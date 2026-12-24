@@ -36,6 +36,8 @@ export interface CodingRound {
   readonly in_worktree?: true;
   /** The round goes on from an unfinished one; `line` is what the continuation says it picks up. */
   readonly continues?: { readonly line: string };
+  /** The linked Goal had changed since the conversation last used it: this round goes by its content as it was when the round started. */
+  readonly goal_changed?: true;
   /** Original reply when the Host could not validate the title drafted during this round. */
   readonly title_draft_reply?: string;
   readonly title_draft_truncated?: boolean;

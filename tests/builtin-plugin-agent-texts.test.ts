@@ -66,7 +66,8 @@ test("RAC-192 every built-in Agent declaration's definition ships a body for eac
     for (const prompt of prompts) assert.ok(body(prompt), `${id} declares prompt ${prompt} without a body`);
     assert.deepEqual(Object.keys(definition.prompt_bodies ?? {}).sort(), [...prompts].sort(), `${id} ships a prompt file nothing declares`);
     if (!declared) continue;
-    if (declared.compaction) assert.ok(body(declared.compaction.prompt_id), `${id} declares compaction prompt ${declared.compaction.prompt_id} without a body`);
+    const summary = declared.conversation?.full?.prompt_id;
+    if (summary) assert.ok(body(summary), `${id} declares the summary prompt ${summary} without a body`);
     for (const skill of declared.skills ?? []) {
       const method = definition.agent_skills?.find(s => s.skill_id === skill.skill_id);
       assert.ok(method?.body.trim(), `${id} declares method ${skill.skill_id} without a body`);

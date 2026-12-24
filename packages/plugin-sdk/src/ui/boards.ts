@@ -3,6 +3,7 @@ import { icon, renderButton, renderStateRing, type StateRingState } from "./stat
 import type { UiBoardFollower } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentBoardHolder, AgentBoardTask, AgentBoardTaskState, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderMenuItem } from "./feedback.js";
+import { renderStepChange, type BoardHand } from "./board-hand.js";
 
 /**
  * Where a task stands, as facts the host can observe. `queued` has no mark: what has not started is only quiet words.
@@ -29,6 +30,8 @@ export type TaskLine = {
   current?: boolean;
   /** Whether the line opens something. What has not started opens nothing, so it is not a button. */
   opens?: boolean;
+  /** What opens in place, drawn right under the line and as far in as it is (`board-hand.ts`). */
+  below?: (depth: number) => string;
   children?: readonly TaskLine[];
   attrs?: Record<string, AttrValue>;
 };
@@ -91,20 +94,21 @@ function renderLine(line: TaskLine, depth: number): string {
   const mark = headed ? "" : renderTaskMark({ state: line.state, label: line.stateLabel, ...(line.worker ? { worker: line.worker } : {}), still: inner });
   const note = line.note && !(inner && !line.phase && line.state === "running") ? `<span class="mw-task-line__note mw-num">${escapeHtml(line.note)}</span>` : "";
   const attrs = renderAttrs({ "data-task": line.id, "data-state": line.state, "data-stage": line.phase, "data-phase": headed, style: depth ? `--depth:${depth}` : undefined, title: line.name, ...line.attrs });
-  const body = `${mark}<span class="mw-task-line__name">${escapeHtml(line.name)}</span>${note}`;
+  const more = line.attrs && "data-step-change" in line.attrs ? `<span class="mw-task-line__more">${icon("more")}</span>` : "";
+  const body = `${mark}<span class="mw-task-line__name">${escapeHtml(line.name)}</span>${more}${note}`;
   const row = line.opens ? `<button type="button" class="mw-task-line"${line.current ? ' aria-current="true"' : ""}${attrs}>${body}</button>` : `<div class="mw-task-line"${attrs}>${body}</div>`;
   // A stage that heads its own tasks keeps them on its axis; any other parent indents what it holds.
-  return row + children.map(child => renderLine(child, headed ? depth : depth + 1)).join("");
+  return row + (line.below?.(depth) ?? "") + children.map(child => renderLine(child, headed ? depth : depth + 1)).join("");
 }
 
 /**
  * The board. `notice` is one quiet line above it (“断线了，这是 14:32 的样子”) and `offline` stills every mark under it. A board
  * that could not be read is not an empty one: give `failure` with a way to read it again.
  */
-export function renderTaskBoard(options: { label: string; lines: readonly TaskLine[]; notice?: string; offline?: boolean; failure?: { text: string; action: string }; className?: string; attrs?: Record<string, AttrValue> }): string {
+export function renderTaskBoard(options: { label: string; lines: readonly TaskLine[]; /** Already drawn, after the last line. */ foot?: string; notice?: string; offline?: boolean; failure?: { text: string; action: string }; className?: string; attrs?: Record<string, AttrValue> }): string {
   const body = options.failure
     ? `<p class="mw-tasks__notice" role="status">${escapeHtml(options.failure.text)}</p><div>${options.failure.action}</div>`
-    : `${options.notice ? `<p class="mw-tasks__notice" role="status">${escapeHtml(options.notice)}</p>` : ""}${options.lines.map(line => renderLine(line, 0)).join("")}`;
+    : `${options.notice ? `<p class="mw-tasks__notice" role="status">${escapeHtml(options.notice)}</p>` : ""}${options.lines.map(line => renderLine(line, 0)).join("")}${options.foot ?? ""}`;
   return `<div class="${cx("mw-tasks", options.className)}" data-slot="task-board" role="group" aria-label="${escapeHtml(options.label)}"${options.offline ? " data-offline" : ""}${renderAttrs(options.attrs)}>${body}</div>`;
 }
 
@@ -168,13 +172,16 @@ export function conversationTaskProgress(tasks: readonly AgentBoardTask[]) {
  * stage: while something in it is under way it says how many of its tasks are done out of those still to be done (a skipped
  * one is neither), and only there. A task under way says how long it has run; one that waits, failed, is held, is being
  * checked or was skipped says so in one word; any other says nothing. A task with no attempt has nothing to open, except one
- * that waits for the person, which leads to the question itself, and a session of another tool, which leads to that session. `current` is the task whose record is open.
+ * that waits for the person, which leads to the question itself, and a session of another tool, which leads to that session. One the
+ * person may change (`hand`) opens its changes in place, and one of those that was begun and stopped its record as well. `current` is the task whose record is open.
  */
 export function conversationTaskLines(view: AgentConversationBoardView, options: {
   readonly words: ConversationBoardWords;
   readonly worker: (holder: AgentBoardHolder) => TaskWorker | undefined;
   readonly now: number;
   readonly current?: string;
+  /** The person's hand, where the page takes changes: a step nobody has begun then opens its changes under it. */
+  readonly hand?: BoardHand;
 }): TaskLine[] {
   const below = new Map<string | undefined, AgentBoardTask[]>();
   const known = new Set(view.tasks.map(task => task.id));
@@ -184,8 +191,9 @@ export function conversationTaskLines(view: AgentConversationBoardView, options:
   }
   const descendants = (id: string): AgentBoardTask[] => (below.get(id) ?? []).flatMap(child => [child, ...descendants(child.id)]);
   const lineOf = (task: AgentBoardTask): TaskLine => {
-    const children = (below.get(task.id) ?? []).map(lineOf);
-    const stage = children.length > 0 && (!task.holder || (task.holder.kind === "session" && task.holder.relation === "self"));
+    const children = (below.get(task.id) ?? []).map(lineOf), changes = Boolean(options.hand && task.changeable), open = changes && options.hand!.at === task.id;
+    // A heading whose steps were all taken off is a step like any other: its own changes open, and it folds nothing.
+    const stage = children.length > 0 && !changes && (!task.holder || (task.holder.kind === "session" && task.holder.relation === "self"));
     const worker = task.holder ? options.worker(task.holder) : undefined;
     let note: string | undefined;
     if (stage) {
@@ -197,7 +205,8 @@ export function conversationTaskLines(view: AgentConversationBoardView, options:
       id: task.id, name: task.title, state: task.state, stateLabel: options.words.states[task.state],
       ...(worker ? { worker } : {}), ...(note ? { note } : {}), ...(stage ? { phase: true } : {}),
       ...(task.id === options.current ? { current: true } : {}),
-      opens: !stage && (task.attempt !== undefined || task.returned_by !== undefined || task.state === "waiting" || task.holder?.kind === "external" || task.holder?.kind === "job" && task.holder.open !== undefined),
+      ...(changes ? { attrs: { "data-step-change": task.attempt || task.returned_by ? "also" : "", "aria-expanded": String(open) } } : {}), ...(open ? { below: (depth: number) => renderStepChange(task, view.tasks, depth, options.hand!.words) } : {}),
+      opens: changes || !stage && (task.attempt !== undefined || task.returned_by !== undefined || task.state === "waiting" || task.holder?.kind === "external" || task.holder?.kind === "job" && task.holder.open !== undefined),
       ...(children.length ? { children } : {}),
     };
   };

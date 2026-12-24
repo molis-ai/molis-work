@@ -11,22 +11,34 @@ import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
  * round stands is the conversation board's (prologue-conversation-board.ts).
  */
 
-const STARTS = new WeakMap<Runtime, { readonly claimed: Pick<ReadonlyMap<string, unknown>, "has">; readonly asked: ReadonlyMap<string, DueContinuation> }>();
+const STARTS = new WeakMap<Runtime, { readonly claimed: Pick<ReadonlyMap<string, unknown>, "has">; readonly asked: ReadonlyMap<string, DueContinuation>; still(next: DueContinuation): boolean; stopped(next: DueContinuation): Promise<boolean> }>();
 /**
  * The continuations the runtime asked the Host to start and still waits for, by request key: while one is being started its claim is the
  * Host's, so the round started for it binds to it.
  */
 export const hostStarting = (runtime: Runtime, key: string) => STARTS.get(runtime)?.claimed.has(key) === true;
-/** The Host itself is having this session go on now. A round that starts in it without that was started by the person. */
-export const goesOnByItself = (runtime: Runtime, sessionId: string) => STARTS.get(runtime)?.asked.has(sessionId) === true;
 /** What the Host is having this very session go on from now, if anything. */
 export const goingOnFrom = (runtime: Runtime, sessionId: string) => STARTS.get(runtime)?.asked.get(sessionId);
+/** Whether that is still there to go on from: a round of the person's may have taken it up while this one was prepared. */
+export const stillThere = (runtime: Runtime, next: DueContinuation) => STARTS.get(runtime)?.still(next) === true;
+/** Whether a stop of the person's holds it for them now: they may have stopped a round of the session since the Host asked for this one. */
+export const heldByStop = async (runtime: Runtime, next: DueContinuation) => await STARTS.get(runtime)?.stopped(next) === true;
 
 /** Who owns a session: its project and installation (the session index's record). */
 type SessionOwnerOf = (sessionId: string) => Promise<{ project_id: string; plugin_id: string; install_id: string } | undefined>;
 
 /** A continuation that may go on by itself now, as the boards hold it. */
 export type DueContinuation = Pick<AgentContinuationStartRequest, "session_id" | "request_key" | "wait_id" | "taskboard_id" | "node_id">;
+
+/** What the boards say of a continuation. */
+export interface ContinuationKinds {
+  /** A round the person queued: it is theirs, not one more alone. */
+  queued(next: DueContinuation): boolean;
+  /** It waits for the sub-tasks the session has at work in the background, not all of them stopped. */
+  subtasks(next: DueContinuation): boolean;
+  /** The runtime claimed it to ask for its start, and no round has taken it up. */
+  claimed(next: DueContinuation): boolean;
+}
 
 /** The first and the longest pause before asking again about a session nothing will tell of. */
 const AGAIN_MS = { first: 2_000, most: 30_000 };
@@ -39,8 +51,8 @@ const AGAIN_MS = { first: 2_000, most: 30_000 };
  * the starter itself, for its owner to run again, for a send that never became a round, or for what the round that took it up was not told
  * is asked for from here, the same way and one session at a time.
  */
-export function createContinuationStarts(ownerOf: SessionOwnerOf, roundsAlone: (sessionId: string) => Promise<number>, hasRun: (sessionId: string, runId: string) => Promise<boolean>) {
-  let starter: AgentContinuationStarter | undefined, due: ((sessionId?: string) => DueContinuation[]) | undefined, queued: ((next: DueContinuation) => boolean) | undefined, closed = false;
+export function createContinuationStarts(ownerOf: SessionOwnerOf, standing: (sessionId: string) => Promise<{ readonly alone: number; readonly stopped: boolean }>, hasRun: (sessionId: string, runId: string) => Promise<boolean>) {
+  let starter: AgentContinuationStarter | undefined, due: ((sessionId?: string) => DueContinuation[]) | undefined, kinds: ContinuationKinds | undefined, closed = false;
   const starting = new Map<string, DueContinuation>(), asking = new Map<string, DueContinuation>();
   /**
    * Why a start was refused, by request key. The runtime is told "later" all the same: its own word for a refusal closes the continuation to
@@ -52,6 +64,8 @@ export function createContinuationStarts(ownerOf: SessionOwnerOf, roundsAlone: (
   const untold = new Map<string, DueContinuation>();
   const open = (sessionId?: string) => [...due?.(sessionId) ?? [], ...[...untold.values()].filter(one => sessionId === undefined || one.session_id === sessionId)];
   const underway = new Map<string, Promise<unknown>>(), again = new Map<string, ReturnType<typeof setTimeout>>();
+  // A stop ends the reply, not the sub-tasks at work, and the person was told that what those bring goes on (2026-12-22). What they queued is theirs, whatever came before it.
+  const holds = (next: DueContinuation, stopped: boolean) => stopped && kinds?.queued(next) !== true && kinds?.subtasks(next) !== true;
   const oneAtATime = async <T>(sessionId: string, work: () => Promise<T>): Promise<T> => {
     while (underway.has(sessionId)) await underway.get(sessionId);
     const done = work(), settled = done.then(() => undefined, () => undefined);
@@ -67,8 +81,9 @@ export function createContinuationStarts(ownerOf: SessionOwnerOf, roundsAlone: (
   const ask = async (next: DueContinuation, pause: number, together: readonly string[] = []): Promise<AgentContinuationStartAnswer> => {
     if (!starter || closed) return { later: { code: "agent.continuation_no_starter" } };
     const session = next.session_id, keys = [next.request_key, ...together];
-    let owner, rounds_alone: number;
-    try { [owner, rounds_alone] = await Promise.all([ownerOf(session), queued?.(next) ? 0 : roundsAlone(session)]); }
+    const queued = kinds?.queued(next) === true;
+    let owner, stands: { readonly alone: number; readonly stopped: boolean };
+    try { [owner, stands] = await Promise.all([ownerOf(session), standing(session)]); }
     catch { askLater(session, pause); return { later: { code: "agent.storage_busy" } }; }
     // What was refused before and is no longer waiting was taken up or given up since.
     for (const [key, held] of refusals) if (held.session === session && !keys.includes(key) && due && !due(session).some(one => one.request_key === key)) refusals.delete(key);
@@ -77,7 +92,8 @@ export function createContinuationStarts(ownerOf: SessionOwnerOf, roundsAlone: (
     let answer: AgentContinuationStartAnswer;
     try {
       answer = await starter({ runtime_id: PROLOGUE_RUNTIME_ID, project_id: owner.project_id, session_id: session, owner: { plugin_id: owner.plugin_id, install_id: owner.install_id },
-        request_key: next.request_key, wait_id: next.wait_id, taskboard_id: next.taskboard_id, node_id: next.node_id, rounds_alone });
+        request_key: next.request_key, wait_id: next.wait_id, taskboard_id: next.taskboard_id, node_id: next.node_id,
+        ...(queued ? { rounds_alone: 0, queued } : { rounds_alone: stands.alone }), ...(holds(next, stands.stopped) ? { stopped: true as const } : {}) });
     } catch {
       // It broke before anything was decided (storage busy, a permission changing that moment), and whoever serves it has logged it. Thrown
       // on, the runtime would close the continuation to every later round.
@@ -110,13 +126,17 @@ export function createContinuationStarts(ownerOf: SessionOwnerOf, roundsAlone: (
     }
   };
   return {
-    starting: starting as Pick<ReadonlyMap<string, unknown>, "has" | "size">,
+    /** The continuations being started this moment, by request key, whoever asked: the runtime, which claimed it, or the Host. None of them can be given up any more. */
+    get starting(): ReadonlySet<string> { return new Set([...starting.keys(), ...[...asking.values()].map(one => one.request_key)]); },
     /** Why the start of this continuation was refused, when it was. */
     refusal: (key: string): { code: string } | undefined => { const held = refusals.get(key); return held && { code: held.code }; },
     /** Bound once the runtime exists: its rounds see which continuations are being started. */
-    bind(runtime: Runtime): void { STARTS.set(runtime, { claimed: starting, asked: asking }); },
-    /** What may go on by itself now, once the boards can be read, and which of it is a round the person queued: that one is theirs, not one more alone. */
-    reads(dueNow: (sessionId?: string) => DueContinuation[], queuedByPerson: (next: DueContinuation) => boolean): void { due = dueNow; queued = queuedByPerson; },
+    bind(runtime: Runtime): void {
+      STARTS.set(runtime, { claimed: starting, asked: asking, still: next => kinds?.claimed(next) === true || open(next.session_id).some(one => one.request_key === next.request_key),
+        stopped: async next => holds(next, (await standing(next.session_id)).stopped) });
+    },
+    /** What may go on by itself now, once the boards can be read, and what is known of each. */
+    reads(dueNow: (sessionId?: string) => DueContinuation[], known: ContinuationKinds): void { due = dueNow; kinds = known; },
     serve(next: AgentContinuationStarter): () => void {
       starter = next;
       void takeUp(undefined, () => true);
@@ -155,6 +175,19 @@ export function roundsAlone(attempts: readonly { readonly run_id?: string; reado
 export function lastStarted(attempts: readonly { readonly run_id?: string; readonly by_itself?: true }[]): { started: string; latest: string } | undefined {
   const rounds = attempts.filter((attempt): attempt is typeof attempt & { readonly run_id: string } => attempt.run_id !== undefined), started = rounds.filter(attempt => !attempt.by_itself).at(-1);
   return started && { started: started.run_id, latest: rounds.at(-1)!.run_id };
+}
+
+/**
+ * Whether the person stopped the session and no round of theirs has run since: what sub-tasks bring back may have run some of its own in
+ * between. A stop of the Host's own says why it was (`stop_category`); a round whose plugin was turned off has neither.
+ */
+export function stoppedByPerson(attempts: readonly { readonly run_id?: string; readonly by_itself?: true; readonly stop_intent?: string; readonly stop_category?: string }[]): boolean {
+  for (const { run_id, by_itself, stop_intent, stop_category } of [...attempts].reverse()) {
+    if (run_id === undefined) continue;
+    if (stop_intent !== undefined && stop_category === undefined) return true;
+    if (!by_itself) return false;
+  }
+  return false;
 }
 
 /** What the Host asks of a parent round before its child is let out: the round's own pre-dispatch check (authority, install, cancel). */

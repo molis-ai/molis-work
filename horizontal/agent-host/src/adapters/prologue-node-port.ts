@@ -66,6 +66,7 @@ export interface RunDeps {
   readonly platformMemory: ReturnType<typeof createPrologueMemory>;
   readonly credentials: PrologueCredentialBridge;
   readonly stepBoards: ReturnType<typeof createConfirmedPlanBoards>;
+  readonly changeBoard: import("./prologue-board-changes.js").BoardChanges;
   readonly conversationBoards: ConversationBoards;
   readonly workGraphs: ReturnType<typeof createWorkGraphs>;
   readonly messages: ReturnType<typeof createSessionMessages>;
@@ -609,7 +610,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       },
       prioritize: prioritize(deps),
     },
-    collaboration: { ...deps.waitsPort.collaboration, serveStarts: starter => deps.starts.serve(starter), ownerRuns: (owner, session) => deps.starts.ownerRuns(owner, session), revise: (run, amendment, actor, ledger) => stepBoards.amend(run, amendment, actor, ledger), boards: deps.workGraphs.port },
+    collaboration: { ...deps.waitsPort.collaboration, serveStarts: starter => deps.starts.serve(starter), ownerRuns: (owner, session) => deps.starts.ownerRuns(owner, session), revise: deps.changeBoard, boards: deps.workGraphs.port },
     // A supplement that is to wait for the next round, or whose round has ended: the session keeps it, under its key, and gives it back while it still waits.
     queue: {
       add: async (sessionId, input) => (await openSessionOf(deps, sessionId)).queueInput(input),

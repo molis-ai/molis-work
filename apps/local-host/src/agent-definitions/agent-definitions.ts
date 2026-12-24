@@ -256,7 +256,7 @@ const EXECUTION_LABELS: Record<AgentRoleRegistration["execution"], string> = {
  */
 export function agentRegistration(ownerId: string, source: AgentDefinitionSource, manifest: AgentManifest | undefined, prompts: readonly PromptDefinition[]): AgentDefinitionRegistration {
   if (!manifest) return { owner_id: ownerId, source, prompts, roles: [] };
-  const composable = prompts.filter(prompt => prompt.kind === "agent" && prompt.prompt_id !== manifest.compaction?.prompt_id);
+  const composable = prompts.filter(prompt => prompt.kind === "agent" && prompt.prompt_id !== manifest.conversation?.full?.prompt_id);
   const roles: AgentRoleRegistration[] = manifest.roles.map(role => {
     const prompt_ids = role.prompts ?? composable.map(prompt => prompt.prompt_id);
     const execution = role.execution ?? "read-only";

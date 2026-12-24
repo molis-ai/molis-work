@@ -7,6 +7,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { withDefaults } from "@molis-ai/molis-work-service-agent-host";
 import { servesSyncCollection } from "./declared-plugin-sync.js";
 import { pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
@@ -276,7 +277,7 @@ export class PartitionPluginHost {
    * that is off, gone or stopping, or whose grant ended, starts nothing now and leaves no record: the session stays ready and is asked
    * about again once the plugin runs (C-09). Any other failure is a refusal the person sees.
    */
-  async continueRound({ owner, project_id, rounds_alone, ...session }: AgentContinuationStartRequest): Promise<AgentContinuationStartAnswer> {
+  async continueRound({ owner, project_id, rounds_alone, queued, stopped, ...session }: AgentContinuationStartRequest): Promise<AgentContinuationStartAnswer> {
     // Turned on just now, it runs before the partition's record says so: asked again once that is saved, and then only if it was.
     if (this.state.installing.has(JSON.stringify([owner.plugin_id, project_id]))) return { later: { code: "actions.plugin_unavailable", again: true } };
     let lease: PartitionPluginLease | undefined;
@@ -284,7 +285,9 @@ export class PartitionPluginHost {
       lease = await this.assembly.acquire(owner.plugin_id, project_id, "call");
       const platform = this.platform(owner.plugin_id, project_id);
       if (!platform) throw new ActionError("actions.plugin_unavailable", "Plugin is not running in this partition", { text_key: "common.error.plugin-unavailable" });
-      if (rounds_alone >= AGENT_ROUNDS_ALONE) return { refused: { code: "agent.auto_round_cap" } };
+      const agent = platform.supervisor.manifest(owner.plugin_id)?.agent;
+      if (stopped) return { refused: { code: "agent.stopped_by_person" } };
+      if (!queued && rounds_alone >= (agent ? withDefaults(agent).conversation.rounds_alone : AGENT_ROUNDS_ALONE)) return { refused: { code: "agent.auto_round_cap" } };
       const answer = await platform.continueRound(owner, { runtime_id: session.runtime_id, session_id: session.session_id, request_key: session.request_key, wait_id: session.wait_id });
       if (!isContinuationAnswer(answer)) throw new TypeError("The plugin's onContinue did not say what came of the start");
       return answer;

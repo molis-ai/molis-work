@@ -69,7 +69,7 @@ export interface Timing {
   ms: number;
   calls: number;
 }
-export type NotTaken = "unavailable" | "moved" | "refused";
+export type NotTaken = "not_default" | "unavailable" | "moved" | "refused";
 export interface Journey {
   id: string;
   phase: "selecting" | "reading" | "arranging" | "review" | "failed" | "adopting" | "complete";
@@ -84,7 +84,8 @@ export interface Journey {
   /** `answer`: what they said to the one thing the scene asks; null once they left it, absent while it is still to be asked. */
   pick?: { plugin_id: string; answer?: AgentQuestionAnswer | null };
   arrangement?: { target: ArrangementTargetKind; work_id?: string; proposal: ArrangementProposal | null; replaced?: { change_id: string } };
-  takers?: Taker[];
+  /** The folder the person chose for the code. */
+  code_folder?: string;
   existing?: boolean;
   failure_kind?: string | null;
   adoption?: { title: string; body: string; blank: boolean; take?: { plugin_id: string; surface: string } };

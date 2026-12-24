@@ -480,6 +480,7 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
   "system.onboarding/onboarding.context.adopt": { title: { key: "workbench.capability-library.system-onboarding--onboarding-context-adopt.title" } },
   "system.onboarding/onboarding.context.create": { title: { key: "workbench.capability-library.system-onboarding--onboarding-context-create.title" } },
   "system.onboarding/onboarding.context.draft": { title: { key: "workbench.capability-library.system-onboarding--onboarding-context-draft.title" } },
+  "system.onboarding/onboarding.context.code_folder": { title: { key: "workbench.capability-library.system-onboarding--onboarding-context-code-folder.title" } },
   "system.onboarding/onboarding.context.reopen": { title: { key: "workbench.capability-library.system-onboarding--onboarding-context-reopen.title" } },
   "system.onboarding/onboarding.context.say": { title: { key: "workbench.capability-library.system-onboarding--onboarding-context-say.title" } },
   "system.onboarding/onboarding.context.secret": { title: { key: "workbench.capability-library.system-onboarding--onboarding-context-secret.title" } },

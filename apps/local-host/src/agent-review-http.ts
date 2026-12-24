@@ -1,3 +1,4 @@
+import { drawReviewWords } from "./ui-text-provider.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isDecidable, renderAgentReviewDocument, renderAgentReviewRecovery, renderAgentReviewSurface, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
 export { reviewSourceSummary };
@@ -63,15 +64,15 @@ export interface AgentReviewHttpPorts {
 type RowWords = (row: AgentReviewRow, draw: () => string) => string;
 
 /** Each asking installation's language files, read once for the rows drawn now: only the very installation that asked words its cards. */
-async function reviewRowWords(rows: readonly AgentReviewRow[], words: AgentReviewHttpPorts["pluginWords"]): Promise<RowWords | undefined> {
-  if (!words) return undefined;
+async function reviewRowWords(rows: readonly AgentReviewRow[], words: AgentReviewHttpPorts["pluginWords"]): Promise<RowWords> {
   const readers = new Map<string, PluginTextReader | null>();
-  for (const { request: { reference: { owner } } } of rows) {
+  if (words) for (const { request: { reference: { owner } } } of rows) {
     if (owner.kind !== "agent-review" || readers.has(owner.install_id)) continue;
     readers.set(owner.install_id, (await words({ plugin_id: owner.plugin_id, install_id: owner.install_id }))?.reader ?? null);
   }
   return (row, draw) => {
-    const owner = row.request.reference.owner;
+    const { document, reference: { owner } } = row.request;
+    if (document.kind === "tool-operation" && isReviewDocumentReadable(document)) return drawReviewWords(document.fields.map(field => field.label_text), draw);
     const reader = owner.kind === "agent-review" ? readers.get(owner.install_id) : null;
     return reader ? runWithRegisteredText(reader, draw) : draw();
   };
@@ -205,7 +206,8 @@ export function projectReviewForTask(row: AgentReviewRow): BackgroundTaskHeldRev
   const summary = reviewSourceSummary(row).title.trim();
   return { id: request.review_id, reference: request.reference, ask: summary || uiText.text("workbench.agent-review.tool"),
     ...(readable && !decisions.approve.available ? { why: say.text(decisions.approve.reason) } : {}),
-    changes: [], review_html: renderAgentReviewDocument(request.document, { escape: escapeHtml, icon }, change),
+    changes: [], review_html: drawReviewWords(request.document.kind === "tool-operation" ? request.document.fields.map(field => field.label_text) : [],
+      () => renderAgentReviewDocument(request.document, { escape: escapeHtml, icon }, change)),
     answers: (["approve", "reject"] as const).filter(role => decisions[role].available && (role === "reject" || readable)).map(role => ({ role })) };
 }
 
@@ -371,7 +373,7 @@ async function handleReviewListHttp(request: IncomingMessage, response: ServerRe
   const permissions = ports.host.permissions?.service;
   const tierOn = permissions !== undefined && storedCommandTier(permissions, projectId).tier === "workspace-auto";
   const html = renderAgentReviewSurface({ rows, primitives: {
-    escape: escapeHtml, icon, formatDate: value => format.date(value, "datetime-with-seconds"), ...(rowWords ? { rowWords } : {}),
+    escape: escapeHtml, icon, formatDate: value => format.date(value, "datetime-with-seconds"), rowWords,
     ...(tierOn ? { commandTierOn: true } : {}),
   } });
   sendLocalWebJson(response, 200, { reviews: rows, html, total: matched.length, omitted: matched.length - rows.length });

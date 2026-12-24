@@ -193,7 +193,8 @@ export class Dispatches {
         if ("work_id" in input) {
           if (!scene.conversation(input.work_id)) return undefined;
           const { part, handout } = await own(input.work_id);
-          return part.taken && !part.gone && !part.taken_back ? permitAgain(scene, now(), { ...part, taken: part.taken }, handout, input.text, signal) : undefined;
+          // One that will not be sent on anyway is refused without asking them.
+          return part.taken && !part.gone && !part.taken_back && part.held !== "stopped" ? permitAgain(scene, now(), { ...part, taken: part.taken }, handout, input.text, signal) : undefined;
         }
         const from = now(), { ref, title, works } = await roleNamed(scene, from, input.role);
         // Without a step to wait on, nothing would be handed out: the person is not asked first.

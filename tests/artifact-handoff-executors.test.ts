@@ -618,7 +618,7 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
       title: "External Studio",
       session_kind: "ext_session",
       capability_ids: { "session.update": `${EXT_EXECUTOR_ID}.session.update`, "run.start": `${EXT_EXECUTOR_ID}.run.start` },
-      modes: [{ id: "execute", title: "Execute", role_id: "builder" }],
+      modes: [{ id: "execute", title: "Execute" }],
       default_mode: "execute",
     },
     {
@@ -728,7 +728,7 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
     title: "External Studio",
     session_kind: "ext_session",
     capability_ids: { "session.update": `${EXT_EXECUTOR_ID}.session.update`, "run.start": `${EXT_EXECUTOR_ID}.run.start` },
-    modes: [{ id: "execute", title: "Execute", role_id: "builder" }],
+    modes: [{ id: "execute", title: "Execute" }],
     default_mode: "execute",
   }];
   await ctx.ensureExecutors(true);
@@ -756,7 +756,7 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
     title: "External Studio",
     session_kind: "ext_session",
     capability_ids: { "session.update": `${EXT_EXECUTOR_ID}.session.update`, "run.start": `${EXT_EXECUTOR_ID}.run.start` },
-    modes: [{ id: "execute", title: "Execute", role_id: "builder" }],
+    modes: [{ id: "execute", title: "Execute" }],
     default_mode: "execute",
   }];
   await ctx.ensureExecutors(true);

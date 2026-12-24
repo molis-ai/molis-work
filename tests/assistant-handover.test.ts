@@ -195,7 +195,7 @@ test("stopping only the reply loses nothing that was handed over: it comes back 
   const id = await b.say("把按钮改成蓝色");
   await b.allow(id);
   await replying.promise;
-  const [{ run_id }] = (await b.read(id)).rounds as [{ run_id: string }];
+  const { run_id } = (await b.read(id)).rounds[0]!;
   await b.service.control(id, { kind: "stop", reply_run_id: run_id });
   await until(async () => (await b.read(id)).rounds[0]!.phase === "stopped", "the stopped reply");
   assert.equal((await b.part(id))!.state, "running");

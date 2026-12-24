@@ -9,7 +9,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginControlActions } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { finishSteps } from "./fixtures/board-report.js";
@@ -17,12 +17,13 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { handOut, OWNER, said, step, world, type Body } from "./fixtures/dispatch-world.js";
-import { MAKER } from "./fixtures/work-taker.js";
+import { MAKER, TAKER } from "./fixtures/work-taker.js";
+import { mayHandWork } from "../horizontal/agent-host/dist/review-decisions.js";
 
 const executorRoles = codingManifest.actions!.filter(row => workExecutorRoleOf(row.action));
 const CODING = builtinPluginUuid("coding"), BUILDER = `plugin:${CODING}/builder`;
 type Call = { name: string; input: object };
-type Reply = (said: string, request: CodingProviderRequest) => string | Call;
+type Reply = (said: string, request: CodingProviderRequest) => string | Call | Promise<string>;
 
 const hand = (more: object = {}): Call => ({ name: "delegate-work", input: { title: "登录页按钮", brief: "把登录页按钮改成蓝色", acceptance: "按钮是蓝色的", role: BUILDER, ...more } });
 const paint = (color: string): Call => ({ name: "run-command", input: { executable: "node", argv: ["-e", `require("node:fs").writeFileSync("button.css", "${color}")`] } });
@@ -41,13 +42,13 @@ async function until<T>(read: () => Promise<T>, stands: () => unknown = () => ""
 /** One project with Coding, and two scripts: what the Assistant's rounds answer their model calls with, and what Coding's do. */
 async function chain(t: TestContext, script: { assistant: Reply[]; coding: Reply[] }) {
   const seen = { assistant: [] as CodingProviderRequest[], coding: [] as CodingProviderRequest[] };
-  const f = await codingProductHost(t, request => {
+  const f = await codingProductHost(t, async request => {
     const names = request.tools?.map(tool => tool.name) ?? [];
     if (!names.length) return cogniaModelResponse("{}");
     const who = names.includes("check-delegated-work") ? "assistant" as const : "coding" as const, said = JSON.stringify(request.messages);
     seen[who].push(request);
     let next: string | Call = "好的。";
-    try { next = script[who].shift()?.(said, request) ?? next; } catch (error) { problems.push(error); }
+    try { next = await script[who].shift()?.(said, request) ?? next; } catch (error) { problems.push(error); }
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
   }, { memoryExtractAside: true });
   const { project_id } = f.project;
@@ -109,7 +110,9 @@ type Grant = { owner: string; id: string; expected: string; title: string; actor
 
 test("S-agent-handover C-08 a no hands nothing over, and 「以后都行」 stands for this project alone, is listed in Settings with who hands out, and is asked for again once taken back", { timeout: 300_000 }, async t => {
   const refused = (said: string) => { assert.match(said, /handout_scope/u); return "那我自己先看看。"; };
-  const h = await chain(t, { assistant: [() => hand(), refused, () => hand(), () => "交出去了。", () => "收到。", () => hand(), () => "又交了一件。", () => "收到。", () => hand(), refused], coding: [() => "第一件好了。", () => "第二件好了。"] });
+  // Each part is done only once the round that handed it over is, so what comes back starts one of its own.
+  const [one, two] = [Promise.withResolvers<string>(), Promise.withResolvers<string>()];
+  const h = await chain(t, { assistant: [() => hand(), refused, () => hand(), () => "交出去了。", () => "收到。", () => hand(), () => "又交了一件。", () => "收到。", () => hand(), refused], coding: [() => one.promise, () => two.promise] });
   const say = () => h.say("把登录页按钮改成蓝色"), first = await say();
   await h.card(first);
   assert.equal((await h.decide(first, "reject")).status, 200);
@@ -118,13 +121,18 @@ test("S-agent-handover C-08 a no hands nothing over, and 「以后都行」 stan
   const second = await say();
   await h.card(second);
   assert.equal((await h.decide(second, "approve", { remember: "permanent" })).status, 200);
+  await h.settled(second, 1);
+  one.resolve("第一件好了。");
   await h.settled(second, 2);
   const [kept] = await h.grants();
   assert.deepEqual([kept!.capability, kept!.scope, kept!.subjectKey, kept!.effect], [`hand:${CODING}`, { kind: "partition", partitionId: h.project_id }, "assistant", "allow"]);
   const third = await say();
+  await h.settled(third, 1);
+  two.resolve("第二件好了。");
   await h.settled(third, 2);
   assert.equal((await h.sessions()).length, 2, "it is let for good here: nothing is asked");
-  const { f: { web } } = h, GRANTS = "/api/settings/authorizations", { entries } = await web.get<{ entries: Grant[] }>(GRANTS), row = entries.find(entry => entry.owner === "plugin-handover")!;
+  const { origin, controlToken, web } = h.f, GRANTS = "/api/settings/authorizations", page = await fetch(origin + GRANTS, { headers: { origin, "x-molis-work-control-token": controlToken } });
+  const row = (await page.json() as { entries: Grant[] }).entries.find(entry => entry.owner === "plugin-handover")!;
   assert.deepEqual([row.title, row.actor, row.project_id, row.changes], ["把活交给 Coding", "助理", h.project_id, ["revoke"]]);
   await web.post(GRANTS, { owner: row.owner, id: row.id, expected: row.expected, kind: "revoke" });
   assert.deepEqual(await h.grants(), []);
@@ -194,6 +202,9 @@ test("S-agent-handover C-09 a part that waits for its turn does not start once �
   await answer(w, "approve", { remember: "permanent" });
   await w.ended(ref);
   assert.deepEqual([w.taker.opened.length, w.taker.started.length], [2, 1], "the second waits for its turn");
+  // What was let for good is this plugin's, to that one, in this project, and nobody else's.
+  const may = (from: object, to = TAKER) => mayHandWork(w.queue.permissions, { project_id: OWNER.project_id, plugin_id: OWNER.plugin_id, ...from }, { plugin_id: to, title: "" });
+  assert.deepEqual([may({}), may({ project_id: "another" }), may({ plugin_id: TAKER }), may({ plugin_id: ASSISTANT_PLUGIN_ID }), may({}, OWNER.plugin_id)], [true, false, false, false, false]);
   await takeBack(w);
   first.resolve("The first is done.");
   await until(async () => { const [one] = await w.parts(); return (await w.rounds(one!.part_id))[0]?.phase === "completed"; });

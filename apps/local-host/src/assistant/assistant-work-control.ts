@@ -1,5 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openThere, partSteps, stopThere, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { openThere, partSteps, stopThere, type AgentHost, type There } from "@molis-ai/molis-work-service-agent-host";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantControl, AssistantSubtaskBinding } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ExecutorControl, ExecutorRunControl, WorkExecutor } from "../work-executor.js";
@@ -27,7 +27,7 @@ export async function takeBackAssistantWork(binding: AssistantSubtaskBinding, po
     await control.beforeEffect();
     assertAssistantSessionSettled(host, child);
     await assertSubtaskGraph(host.adapter(RUNTIME), child, store.get(actorId, binding.parent_work_id));
-    const elsewhere = child.executor.kind === "plugin", there = elsewhere ? await openElsewhere(host, child, ports, control) : undefined;
+    const elsewhere = child.executor.kind === "plugin", there = elsewhere ? await openElsewhere(host, child, ports, "part", control) : undefined;
     const latest = elsewhere ? await latestElsewhere(host, child, ports, control) : await ports.latestRun(host, child);
     control.assertCurrent();
     assertSubtaskWork(store, actorId, binding);
@@ -52,21 +52,22 @@ export async function takeBackAssistantWork(binding: AssistantSubtaskBinding, po
 /**
  * What the plugin's conversation that carries a work is still at. The runtime that runs its rounds tells it, so one whose plugin was turned off
  * long after it ended holds nothing up; that plugin is needed only to stop, pause or go on with a round that is there. The earlier Assistant
- * session can stay on the Work after a handover.
+ * session can stay on the Work after a handover. `what`: all of it where the person means that very conversation, else only what is at work for the
+ * one above, for what they have going on there themselves is not that one's to end.
  */
-async function openElsewhere(host: AgentHost, work: StoredWork, ports: { store: AssistantStore; actorId: string; executor: BoundExecutor }, caller?: AgentActionReviewControl) {
+async function openElsewhere(host: AgentHost, work: StoredWork, ports: { store: AssistantStore; actorId: string; executor: BoundExecutor }, what: There, caller?: AgentActionReviewControl) {
   const { executor } = work;
   if (executor.kind !== "plugin" || !executor.session_id) return;
   const session = executor.session_id, effect = assistantEndControl(ports.store, work, caller), adapter = host.adapter(RUNTIME);
   const bound = () => ports.executor(work, { beforeEffect: async () => { await effect.beforeEffect(); }, assert_authority_current: effect.assertCurrent });
   // One the person began on that plugin's own page and had not run yet is known by nobody else.
   const held = executor.runtime_session_id ?? (await (await bound()).read(session, 1)).runtime_session_id, space = workPartition(work);
-  const open = held ? await openThere(adapter, space, held) : undefined;
+  const open = held ? await openThere(adapter, space, held, what) : undefined;
   effect.assertCurrent();
   if (!held || !open) return;
   const takers = { control: async (_space: string, _taken: unknown, run_id: string, control: ExecutorRunControl) => { await (await bound()).control(session, run_id, control); } };
   return { run: open.run, waiting: open.wait !== undefined,
-    stop: () => stopThere(adapter, { takers, actor_id: ports.actorId }, { space, session_id: held }, effect),
+    stop: () => stopThere(adapter, { takers, actor_id: ports.actorId }, { space, session_id: held }, effect, what),
     control: (kind: "pause" | "resume") => takers.control(space, undefined, open.run.run_id, { kind }) };
 }
 
@@ -115,7 +116,7 @@ async function stopBoundSubtask(work: StoredWork, control: Exclude<AssistantCont
     admitted = true;
     if (work.executor.kind === "plugin") {
       // Its round, or what it waits for after one: either is stopped by the same press.
-      const there = await openElsewhere(host, work, ports, { beforeEffect, assertCurrent: current });
+      const there = await openElsewhere(host, work, ports, "all", { beforeEffect, assertCurrent: current });
       if (!there) throw assistantErrors.stale("Subtask run ended", { key: "workbench.assistant.error.subtask-ended" });
       issued = true;
       if (await there.stop() === "wait") await ports.delegations.stopped(work);
@@ -184,7 +185,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
   if (work.executor.kind === "plugin") {
     const release = ports.store.permissionTransitions.holdWorkPermissions([work.work_id], control.kind === "stop");
     try {
-      const active = await reached(openElsewhere(await ports.host(), work, ports, caller));
+      const active = await reached(openElsewhere(await ports.host(), work, ports, "all", caller));
       if (!active) {
         if (closeForDeletion) return;
         throw assistantErrors.state("Work has no active turn", { key: "workbench.assistant.error.no-round" });
@@ -209,7 +210,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     // permission/deletion cleanup without contacting its former executor.
     const assigned = children.filter(child => !child.archived && !child.delegated_by?.taken_back_at);
     const rounds = await Promise.all(assigned.map(async child => child.executor.kind === "plugin"
-      ? { child, queued: await ports.delegations.waitsForTurn(child), plugin: await reached(openElsewhere(host, child, ports, caller)) }
+      ? { child, queued: await ports.delegations.waitsForTurn(child), plugin: await reached(openElsewhere(host, child, ports, closeForDeletion ? "all" : "part", caller)) }
       : { child, queued: await ports.delegations.waitsForTurn(child), run: await ports.latest(host, child), wait: await ports.continuations.view(child) }));
     for (const member of [work, ...children]) assertAssistantSessionSettled(host, member);
     const running = latest && !isTerminalAgentPhase(latest.phase), queued = await ports.delegations.waitsForTurn(work);

@@ -1,6 +1,6 @@
 import { textArgs, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
-import { Dispatches, eachRound, openPart, replyIn, stopThere, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
+import { Dispatches, eachRound, openPart, replyIn, stopThere, theirOwn, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentConversationBoardPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegation, type AgentHandoutInput, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -169,7 +169,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       const child = work(part), agents = await host(), adapter = agents.adapter(RUNTIME);
       if (part.taken) {
         let run: string | undefined;
-        try { if (await stopThere(adapter, { takers: takers!, actor_id: actorId }, part, { beforeEffect: async () => assertCurrent(), assertCurrent }, ({ run_id }) => { stopping.add(run = run_id); }) === "wait") await ended(part); }
+        try { if (await stopThere(adapter, { takers: takers!, actor_id: actorId }, part, { beforeEffect: async () => assertCurrent(), assertCurrent }, "part", ({ run_id }) => { stopping.add(run = run_id); }) === "wait") await ended(part); }
         catch (error) { if (run) stopping.delete(run); throw error; }
         return;
       }
@@ -234,19 +234,26 @@ export class AssistantDelegations {
     try {
       const adapter = (await this.ports.host()).adapter(RUNTIME), boards = adapter.collaboration?.boards;
       if (!boards || !this.#heard.has(id)) return;
-      this.#heard.set(id, eachRound({ adapter, boards, takers }, part, run => { const work = whenThere(() => this.ports.store.get(this.ports.actorId, id)); if (work) this.ports.watch(work, run); }, error => failures.failed(id, error)));
+      this.#heard.set(id, eachRound({ adapter, boards }, part, run => { const work = whenThere(() => this.ports.store.get(this.ports.actorId, id)); if (work) this.ports.watch(work, run); }, error => failures.failed(id, error)));
     } catch (error) { this.#heard.delete(id); failures.failed(id, error); }
   }
 
   /**
    * A part's round is in this phase now. One in another plugin that was stopped ends its step here, as the runtime does for the Assistant's own;
-   * unless the Assistant stopped it, the person did, here or there: it stays stopped until they go on with it, and what handed it out is told so.
+   * unless the Assistant stopped it, the person did, here or there: it stays stopped until they go on with it, and what handed it out is told so. Their
+   * own business there is not the part's (`theirOwn`).
    */
   phase(work: StoredWork, run: string, phase: AgentRunView["phase"]): void {
     this.slots.phase(work.work_id, run, phase);
     if (phase === "awaiting-input") this.dispatches.returns.asked(conversationOf(work));
-    if (phase !== "stopped" && phase !== "cancelled" || !conversationOf(work).taken) return;
-    void (this.#stopping.delete(run) ? this.#ended(conversationOf(work)) : this.stopped(work)).catch(error => failures.failed(work.work_id, error));
+    const part = conversationOf(work);
+    if (phase !== "stopped" && phase !== "cancelled" || !part.taken) return;
+    void (this.#stopping.delete(run) ? this.#ended(part) : this.#stoppedThere(work, part.session_id!, run)).catch(error => failures.failed(work.work_id, error));
+  }
+  async #stoppedThere(work: StoredWork, session: string, run: string): Promise<void> {
+    const { boards } = (await this.ports.host()).adapter(RUNTIME).collaboration!;
+    await boards!.handouts.load(session);
+    if (!theirOwn(boards!, session, run)) await this.stopped(work);
   }
 
   #ended(part: DispatchConversation): Promise<void> { return this.dispatches.endOpen(part, "This subtask was stopped", this.ports.actorId); }

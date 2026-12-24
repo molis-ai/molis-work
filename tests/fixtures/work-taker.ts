@@ -6,7 +6,7 @@ import { ActionError, type BoundActionClient, type WorkExecutorSession, type Wor
 import { heldForPerson, openWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase, planTextMaterial, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { DispatchSlots, goOn, type AgentHost, type AgentStartAuthority, type DispatchPlace, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
+import { DispatchSlots, goOn, type AgentHost, type AgentStartAuthority, type DispatchPlace, type DispatchTakers, type PartKeeper } from "@molis-ai/molis-work-service-agent-host";
 import { agentPrompt } from "./agent-prompts.js";
 import { roleOfCapability, roleViews } from "./work-executor-fake.js";
 
@@ -69,7 +69,6 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     standing: async () => { standing(); return { title: "Workshop", session_kind: "made_thing", version: "taker", stoppedByPerson: () => false, assertCurrent: standing }; },
     open: async (_space, { role_id, workspace_id }, given, check) => open({ role_id, workspace_id }, given, check),
     start: async (_space, { session_id }, given, check) => start(session_id, given, check),
-    awake: async () => { taker.up++; return { release: () => { taker.up--; } }; },
     read: async (_space, { session_id }) => read(session_id),
     control: async (_space, { session_id }, run_id, given, check) => control(session_id, run_id, given, check),
   };
@@ -87,6 +86,9 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     }
   } } as unknown as BoundActionClient;
   return { taker, takers, client, owner, authority, slots,
+    /** What the Host needs up for a round there (`dispatch/kept.ts`): this one, unless it is off, and whoever handed the part out as `giver` has it. */
+    parts: (failed: (error: unknown) => void, giver: () => Promise<{ release(): void } | null> = async () => ({ release() {} })): PartKeeper => ({ failed: (_session, error) => failed(error),
+      keepUp: async (_space, _plugin, as) => { if (as === "giver") return giver(); if (!taker.on) return null; let held = true; taker.up++; return { release() { if (held) { held = false; taker.up--; } } }; } }),
     /** One of its conversations goes on by itself: the runtime asks, and it starts the round like the last. */
     goOn: async (request: Parameters<typeof goOn>[1]) => taker.refuses ? { refused: { code: taker.refuses } } : goOn(at().host, request, owner, { ...authority(), startedBy: "job" }) };
 }

@@ -1,25 +1,56 @@
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { PluginDispatches, sessionSubagentExecution, type AgentHost, type AgentStartAuthority, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
+import { endHandedOut, PluginDispatches, sessionSubagentExecution, type AgentHost, type AgentStartAuthority, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { SharedAssistantStore } from "./assistant/assistant-store.js";
 import { onwardHanded } from "./assistant/executor-handed.js";
 import { tellPart } from "./notifications/parts.js";
-import { pluginSleeps } from "./partition-plugin-hosts.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
+import { onPluginChanged } from "./partition-plugin-scope.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 
 const recovery = repeatingFailure("agent-host", "plugin_subagent_recovery_failed");
 
 const dispatching = repeatingFailure("agent-host", "plugin_dispatch_failed");
 
-/** What the Agent of a running installation hands to roles in this project, on the Home's one budget of what runs at once (dispatch/plugin-scene.ts). `hosted`: how the Host itself is. `takers`: the other plugins there that take work. */
-export function bindPluginDispatches(caller: HostPluginCaller, project_id: string, homeDirectory: string, host: AgentHost, store: SharedAssistantStore, assertMayStart: () => void, authorize: () => Promise<AgentStartAuthority>, hosted: () => string, takers?: DispatchTakers): void {
+/** What the Agent of a running installation hands to roles in this project, on the Home's one budget of what runs at once (dispatch/plugin-scene.ts). `takers`: the other plugins there that take work. */
+export function bindPluginDispatches(caller: HostPluginCaller, project_id: string, homeDirectory: string, host: AgentHost, store: SharedAssistantStore, assertMayStart: () => void, authorize: () => Promise<AgentStartAuthority>, takers?: DispatchTakers): void {
   const owner = { project_id, plugin_id: caller.plugin_id, install_id: caller.install_id, actor_id: caller.actor_id }, home = store();
   if (host.dispatches(owner) || caller.signal?.aborted) return;
   host.bindDispatches(owner, new PluginDispatches(host, { owner, slots: home.dispatchSlots(LOCAL_PERSON_ACTOR_ID), failures: dispatching, assertActive: () => caller.assertActive(), assertMayStart, authorize, ...(takers ? { takers } : {}),
     tell: (of, part, news) => tellPart(homeDirectory, owner, of, part, news),
-    sleeps: () => hosted() !== "running" || pluginSleeps(homeDirectory, project_id, caller.plugin_id),
     onward: (round, start) => onwardHanded(homeDirectory, host.adapter("prologue"), project_id, caller.plugin_id, round, start),
     limits: () => { const { materialsPerSend, followUps } = home.preferences.budgets(LOCAL_PERSON_ACTOR_ID); return { materials: materialsPerSend, followUps }; } }, caller.signal), caller.signal);
+}
+
+/**
+ * What a plugin handed to others ends where the record says it is off, whatever turned it off and whether or not it ran then (C-09): looked at as the Host
+ * starts and each time a plugin of this Home changed, one look at a time. The Assistant is part of the platform and never off.
+ */
+export function endPartsOfTurnedOff(home: string, host: AgentHost, takers: DispatchTakers, ended: AbortSignal): void {
+  const adapter = host.adapter("prologue"), boards = adapter.collaboration?.boards;
+  if (!boards) return;
+  let looking = false, again = false;
+  const look = async (): Promise<void> => {
+    again = looking;
+    if (looking) return;
+    looking = true;
+    try {
+      const plugins = existingPartitionPluginHost(home);
+      if (plugins) for (const owner of await boards.handouts.givers()) {
+        if (ended.aborted) return;
+        if (owner.plugin_id === ASSISTANT_PLUGIN_ID || plugins.isOn(owner.plugin_id, owner.project_id)) continue;
+        await endHandedOut(adapter, owner, { takers, over: (of, part) => tellPart(home, owner, of, part, null), failed: (part, error) => dispatching.failed(part, error) });
+      }
+      dispatching.worked("turned-off");
+    } catch (error) { if (!ended.aborted) dispatching.failed("turned-off", error); }
+    finally { looking = false; }
+    if (again && !ended.aborted) await look();
+  };
+  const changed = resolveHomeDirectory(home), off = onPluginChanged(which => { if (which === undefined || which === changed) setImmediate(() => { void look(); }); });
+  ended.addEventListener("abort", off, { once: true });
+  void look();
 }
 
 /** A successfully started installation may reclaim only its own unopened SDK children.

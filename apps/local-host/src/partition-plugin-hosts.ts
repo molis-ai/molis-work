@@ -37,8 +37,11 @@ export async function startPartitionPeer(home: string | undefined, partitionId: 
   return host.assembly.acquire(pluginId, partitionId, "call");
 }
 
-/** Asked as an instance ends: whether it only sleeps (`PartitionPluginAssembly.sleeps`), and was not turned off, changed or removed. */
-export const pluginSleeps = (home: string, partitionId: string, pluginId: string): boolean => existingPartitionPluginHost(home)?.assembly.sleeps(pluginId, partitionId) === true;
+/** Keeps a plugin running in this partition until released, starting one that only sleeps. Null for one that is turned off there, taken out of it or gone, which is never started. */
+export async function keepPluginUp(home: string, partitionId: string, pluginId: string): Promise<{ release(): void } | null> {
+  if (existingPartitionPluginHost(home)?.isOn(pluginId, partitionId) === false) return null;
+  return await outsidePluginAction(() => startPartitionPeer(home, partitionId, pluginId)) ?? { release() {} };
+}
 
 /**
  * Runs `work` with the plugins up that it goes through without calling them: the one a source, a web search, or the reader of a site or a document is

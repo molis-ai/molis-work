@@ -5,7 +5,7 @@ import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentHandoutI
 import { agentErrors } from "../errors.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { mayHandWork, reviewField, reviewText } from "../review-decisions.js";
-import { boardsOf, handoutChanged, inHandoutEffect, worksFor } from "./parts.js";
+import { boardsOf, handoutChanged, inHandoutEffect, theirOwn, worksFor } from "./parts.js";
 import type { DispatchConversation, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers } from "./port.js";
 import { dispatchRole, type DispatchRole, type RolePlaces } from "./roles.js";
 
@@ -142,42 +142,50 @@ export function takenState({ state, runs }: Pick<WorkExecutorSession, "state"> &
 /** What is open in a conversation: its latest round, or what it waits for after it (`held`: until the person says so; `decided`: they did, by stopping it). */
 export interface OpenThere { readonly run: AgentRunRef; readonly wait?: { readonly wait_id: string; readonly held: boolean; readonly decided: boolean } }
 
+/** What of a conversation there is meant: all of it, or what is the part's and not the person's own business there (`theirOwn`). */
+export type There = "all" | "part";
+type Runtime = Pick<AgentRuntimeAdapter, "readSession" | "collaboration">;
+
 /**
  * What is open in a conversation of another plugin's, by the runtime its rounds run in: that plugin may be off long after all of it ended.
  * None when nothing goes on there any more. A round the person queued there is theirs, and keeps nothing open.
  */
-export async function openThere(adapter: Pick<AgentRuntimeAdapter, "readSession" | "collaboration">, space: string, session_id: string): Promise<OpenThere | undefined> {
-  // In this order: a round that begins meanwhile has let go of the wait, and then is the latest.
-  const [view] = await waitsThere(adapter, space, session_id), { latest_run } = await adapter.readSession({ runtime_id: "prologue", session_id });
-  if (!latest_run) return undefined;
-  if (!isTerminalAgentPhase(latest_run.phase)) return { run: latest_run.ref };
-  return view ? { run: latest_run.ref, wait: { wait_id: view.wait.wait_id, held: heldForPerson(view), decided: ["agent.stopped_by_person", "agent.continuation_stopped"].includes(view.continuation?.reason?.code ?? "") } } : undefined;
+export async function openThere(adapter: Runtime, space: string, session_id: string, what: There = "all"): Promise<OpenThere | undefined> {
+  const { latest_run, going, waits: [view] } = await lookThere(adapter, space, session_id, what);
+  if (going) return { run: going };
+  return latest_run && view ? { run: latest_run.ref, wait: { wait_id: view.wait.wait_id, held: heldForPerson(view), decided: ["agent.stopped_by_person", "agent.continuation_stopped"].includes(view.continuation?.reason?.code ?? "") } } : undefined;
 }
-/** What it waits for or is held at. A round the person queued there is theirs. */
-const waitsThere = async (adapter: Pick<AgentRuntimeAdapter, "collaboration">, space: string, session_id: string) =>
-  openWaits((await adapter.collaboration?.read(space, session_id))?.[0]).filter(({ wait }) => !queuedByPerson(wait));
+async function lookThere(adapter: Runtime, space: string, session_id: string, what: There) {
+  const boards = adapter.collaboration?.boards;
+  if (what === "part") await boards?.handouts.load(session_id);
+  const meant = (run_id: string | undefined) => what === "all" || !boards || run_id === undefined || !theirOwn(boards, session_id, run_id);
+  // In this order: a round that begins meanwhile has let go of the wait, and then is the latest.
+  const waits = openWaits((await adapter.collaboration?.read(space, session_id))?.[0]).filter(({ wait }) => !queuedByPerson(wait) && meant(wait.run_id));
+  const { latest_run, recovery } = await adapter.readSession({ runtime_id: "prologue", session_id });
+  return { waits, latest_run, recovery, going: latest_run && !isTerminalAgentPhase(latest_run.phase) && meant(latest_run.ref.run_id) ? latest_run.ref : undefined };
+}
 
 /** How it stands by the same record, where its plugin cannot be asked. */
-export async function standingThere(adapter: Pick<AgentRuntimeAdapter, "readSession" | "collaboration">, space: string, session_id: string) {
-  const wait = (await openThere(adapter, space, session_id))?.wait, { latest_run, recovery } = await adapter.readSession({ runtime_id: "prologue", session_id }), phase = latest_run?.phase;
+export async function standingThere(adapter: Runtime, space: string, session_id: string) {
+  const { waits: [wait], latest_run, recovery } = await lookThere(adapter, space, session_id, "all"), phase = latest_run?.phase;
   if (!phase) return "idle";
-  return takenState({ runs: [{ phase }], state: phase === "awaiting-input" || phase === "awaiting-review" || phase === "paused" || isTerminalAgentPhase(phase) && wait?.held ? "waiting-person"
+  return takenState({ runs: [{ phase }], state: phase === "awaiting-input" || phase === "awaiting-review" || phase === "paused" || isTerminalAgentPhase(phase) && wait && heldForPerson(wait) ? "waiting-person"
     : recovery || phase === "reconcile-required" ? "needs-check" : !isTerminalAgentPhase(phase) ? "running" : wait ? "waiting" : "ended" });
 }
 
 /**
  * Stop it there: a round is its plugin's to stop, and all the conversation waits for is taken back by the runtime that keeps it, what is held for
- * the person included, so nothing is left there to go on. `running`: hears of the round before it is stopped. Answers whether one was.
+ * the person included, so nothing of it is left there to go on. `running`: hears of the round before it is stopped. Answers whether one was.
  */
 export async function stopThere(adapter: AgentRuntimeAdapter, { takers, actor_id }: { readonly takers: Pick<DispatchTakers, "control">; readonly actor_id: string }, { space, session_id, taken }: Pick<DispatchConversation, "space" | "session_id" | "taken">,
-  control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, running: (run: AgentRunRef) => void = () => {}): Promise<"round" | "wait" | undefined> {
-  // What it waits for goes first, all of it: a round that is stopped would be an answer to it.
-  const waits = await waitsThere(adapter, space, session_id!);
+  control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, what: There, running: (run: AgentRunRef) => void = () => {}): Promise<"round" | "wait" | undefined> {
+  // What it waits for goes first, all of it: a round that is stopped would be an answer to it. A round that begins meanwhile is seen after it.
+  const { waits } = await lookThere(adapter, space, session_id!, what);
   for (const { wait: { wait_id } } of waits) await inHandoutEffect(adapter, control, () => adapter.collaboration!.control(space, { kind: "cancel-wait", wait_id }, actor_id));
-  const { latest_run } = await adapter.readSession({ runtime_id: "prologue", session_id: session_id! }), run = latest_run && !isTerminalAgentPhase(latest_run.phase) ? latest_run.ref : undefined;
-  if (!run) return waits.length ? "wait" : undefined;
-  running(run);
-  await takers.control(space, taken!, run.run_id, { kind: "stop" }, () => { requireSynchronous(control.assertCurrent()); });
+  const { going } = await lookThere(adapter, space, session_id!, what);
+  if (!going) return waits.length ? "wait" : undefined;
+  running(going);
+  await takers.control(space, taken!, going.run_id, { kind: "stop" }, () => { requireSynchronous(control.assertCurrent()); });
   return "round";
 }
 
@@ -220,27 +228,17 @@ export async function replyIn(adapter: Pick<AgentRuntimeAdapter, "read">, run: A
 
 /**
  * Hear each round of a part another plugin runs, whoever starts it there: it holds a step of the board it was handed out on, which changes
- * whenever a round of it takes that up. The round it has now is told at once. That plugin stays up until the round is over: with the project
- * closed nobody else keeps it, and one that stands idle is stopped with what it does.
+ * whenever a round of it takes that up. The round it has now is told at once.
  */
-export function eachRound({ adapter, boards, takers }: { readonly adapter: Pick<AgentRuntimeAdapter, "observe" | "readSession">; readonly boards: Pick<AgentConversationBoardPort, "watch">; readonly takers: Pick<DispatchTakers, "awake"> },
-  { space, handed_on, session_id, taken }: Pick<DispatchConversation, "space" | "handed_on" | "session_id" | "taken">, began: (run: AgentRunRef) => void, failed: (error: unknown) => void): () => void {
-  let seen: string | undefined, over = false, letGo = () => {};
-  const hold = (run: AgentRunRef) => {
-    letGo();
-    const held = takers.awake(space, taken!.plugin_id).catch(error => { if (!over) failed(error); return undefined; });
-    let done = false, off = () => {};
-    const release = letGo = () => { if (done) return; done = true; off(); void held.then(lease => lease?.release()); };
-    off = adapter.observe(run, ({ phase }) => { if (isTerminalAgentPhase(phase)) release(); });
-    if (done) off();
-  };
+export function eachRound({ adapter, boards }: { readonly adapter: Pick<AgentRuntimeAdapter, "readSession">; readonly boards: Pick<AgentConversationBoardPort, "watch"> },
+  { handed_on, session_id }: Pick<DispatchConversation, "handed_on" | "session_id">, began: (run: AgentRunRef) => void, failed: (error: unknown) => void): () => void {
+  let seen: string | undefined, over = false;
   const look = () => void adapter.readSession({ runtime_id: "prologue", session_id: session_id! }).then(({ latest_run }) => {
     if (over || !latest_run || latest_run.ref.run_id === seen) return;
     seen = latest_run.ref.run_id;
-    if (!isTerminalAgentPhase(latest_run.phase)) hold(latest_run.ref);
     began(latest_run.ref);
   }).catch(error => { if (!over) failed(error); });
   const off = boards.watch(handed_on!, look);
   look();
-  return () => { over = true; off(); letGo(); };
+  return () => { over = true; off(); };
 }

@@ -15,7 +15,7 @@ import { sessionSubagentExecution } from "../run-start.js";
 import { Dispatches } from "./dispatch.js";
 import { eachRound, openPart, openThere, replyIn, rolesFor, standingThere, stopThere, takenState } from "./hand-over.js";
 import { newsOfPart } from "./news.js";
-import { calledBy, checked, handoutChanged, handoutOf, inHandoutEffect, openSteps, partSteps, unstartedOf, worksFor } from "./parts.js";
+import { calledBy, checked, handoutChanged, handoutOf, inHandoutEffect, openSteps, partSteps, unstartedOf, worksFor, theirOwn } from "./parts.js";
 import { tellsOf, type DispatchConversation, type DispatchInput, type DispatchScene, type DispatchTaken, type DispatchTakers, type HandedBackNow } from "./port.js";
 import { dispatchRole } from "./roles.js";
 
@@ -38,8 +38,6 @@ export interface PluginDispatchPorts {
   assertMayStart(): void;
   /** Tells the person what a part of `of` comes to, once; null: what was told of it is over. */
   tell(of: DispatchConversation, part: DispatchConversation, news: WorkExecutorNews | null): void;
-  /** Asked as it ends: whether the plugin only sleeps, with its project or the Host, or for want of anything to do, and was not turned off. */
-  sleeps(): boolean;
   /** What it may start now, outside any call of its own. */
   authorize(): Promise<AgentStartAuthority>;
   /**
@@ -96,10 +94,9 @@ export class PluginDispatches {
 
   /**
    * Nothing of it starts or is told any more. What still runs is being stopped, and is followed to its end: its place is the next one's (`#follow`).
-   * Turned off, it has none of its work going on elsewhere either (C-09); one that only sleeps is there again when a part comes back.
+   * What other plugins took of its work goes on while it only sleeps (`kept.ts`), and ends where it is turned off (`turned-off.ts`).
    */
   close(): void {
-    if (!this.#closed && !this.ports.sleeps()) void this.#turnedOff().catch(error => this.ports.failures.failed(this.ports.owner.install_id, error));
     this.#closed = true;
     this.dispatches.close();
     for (const heard of [this.#taken, this.#waiting]) { for (const off of heard.values()) off(); heard.clear(); }
@@ -228,7 +225,7 @@ export class PluginDispatches {
       this.#stopping.set(stopping = run_id, { part: part.id, ...(person ? { person } : {}), over, settle });
     };
     try {
-      if (part.taken) { if (await stopThere(this.#adapter, { takers: this.ports.takers!, actor_id: this.ports.owner.actor_id }, part, control, begin) === "round") return; }
+      if (part.taken) { if (await stopThere(this.#adapter, { takers: this.ports.takers!, actor_id: this.ports.owner.actor_id }, part, control, "part", begin) === "round") return; }
       else {
         const latest = (await this.#adapter.readSession(this.#ref(part.id))).latest_run;
         control.assertCurrent();
@@ -237,22 +234,6 @@ export class PluginDispatches {
     } catch (error) { if (stopping) this.#stopping.delete(stopping); throw error; }
     // Nothing runs whose end is still to come.
     await this.#endOpen(part, control, person);
-  }
-
-  /** Nothing its parts ask is waited for any more, and what other plugins took and are still at ends, but for what the person went on with there themselves. */
-  async #turnedOff(): Promise<void> {
-    const { takers, owner } = this.ports, { returns } = this.dispatches;
-    for (const id of await this.#boards.handouts.parents(owner)) {
-      const parent = this.#conversation(id);
-      if (!parent?.board) continue;
-      const nodes = await this.#boards.read(parent.board);
-      for (const { part, handout } of returns.parts(this.#boards, parent)) {
-        this.ports.tell(parent, part, null);
-        if (!takers || !part.taken || !worksFor(this.#boards, part.id, handout) || !openSteps(partSteps(nodes, handout.node_id)).length) continue;
-        // One that cannot be stopped keeps no other going.
-        await stopThere(this.#adapter, { takers, actor_id: owner.actor_id }, part, checked(() => {})).catch(error => this.ports.failures.failed(part.id, error));
-      }
-    }
   }
 
   #endOpen(part: DispatchConversation, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, person?: string): Promise<void> {
@@ -302,7 +283,7 @@ export class PluginDispatches {
     const mine = this.#owns(at.owner), giver = mine || !from?.taken_as ? undefined : handouts.session(handouts.conversationOf(from.board) ?? "")?.owner;
     if (!mine && !(giver && this.#owns(giver) && at.owner.project_id === owner.project_id && at.owner.actor_id === owner.actor_id)) return undefined;
     const part = from && !(mine && from.taken_as) ? from : undefined;
-    return { id, title: at.title, session_id: id, space: owner.project_id, ...(at.board ? { board: at.board } : {}), ...(part ? { handed_on: part.board } : {}),
+    return { id, title: at.title, session_id: id, ...(at.item_id === undefined ? {} : { item_id: at.item_id }), space: owner.project_id, ...(at.board ? { board: at.board } : {}), ...(part ? { handed_on: part.board } : {}),
       ...(part?.stopped ? { held: "stopped" as const } : {}), role: part?.as ?? null, ...(mine ? {} : { taken: { plugin_id: at.owner.plugin_id, session_id: from!.taken_as! } }) };
   }
 
@@ -384,7 +365,7 @@ export class PluginDispatches {
   /** Each round of a part in another plugin is followed like one started here, also those that plugin goes on with by itself. */
   #hear(part: DispatchConversation): void {
     if (this.#taken.has(part.id) || !part.handed_on || this.dispatches.returns.over) return;
-    this.#taken.set(part.id, eachRound({ adapter: this.#adapter, boards: this.#boards, takers: this.ports.takers! }, part, run => this.#follow(part.id, run), error => this.ports.failures.failed(part.id, error)));
+    this.#taken.set(part.id, eachRound({ adapter: this.#adapter, boards: this.#boards }, part, run => this.#follow(part.id, run), error => this.ports.failures.failed(part.id, error)));
   }
 
   /** Every change of a part's round is heard here: its place in line, what it asks, and that it is over. */
@@ -405,8 +386,8 @@ export class PluginDispatches {
       if (!part) { stopping?.settle(); return; }
       if (view.phase === "awaiting-input") this.dispatches.returns.asked(part);
       if (!over) return;
-      // The runtime ends no step for a round that was stopped here. One stopped where it runs, in the plugin that took it, the person stopped as well.
-      const there = !stopping && part.taken && (view.phase === "stopped" || view.phase === "cancelled"), person = there ? this.ports.owner.actor_id : stopping?.person;
+      // The runtime ends no step for a round that was stopped here. One stopped where it runs, in the plugin that took it, the person stopped as well, unless it was their own there.
+      const there = !stopping && part.taken && (view.phase === "stopped" || view.phase === "cancelled") && !theirOwn(this.#boards, id, run.run_id), person = there ? this.ports.owner.actor_id : stopping?.person;
       const settled = (there ? this.#hold(part, true) : Promise.resolve()).then(() => stopping || there ? this.#endOpen(part, checked(() => { this.ports.assertActive(); }), person) : undefined);
       void settled.then(() => this.dispatches.returns.roundEnded(part)).catch(error => { if (!this.dispatches.returns.over) this.ports.failures.failed(id, error); })
         .finally(() => stopping?.settle());
@@ -509,6 +490,8 @@ export class PluginDispatches {
         const unstarted = handout?.unstarted && parent?.board ? unstartedOf(handout, partSteps(await this.#boards.read(parent.board), handout.node_id)) : undefined;
         if (unstarted && !unstarted.before) return unstarted.state;
         if (this.#conversation(part.id)?.held === "stopped" && (!phase || isTerminalAgentPhase(phase))) return "stopped";
+        const own = await this.dispatches.aside(part);
+        if (own) return own;
         // That plugin says how it stands. Where it is off, what was done there stands all the same, by the record of the runtime that ran it.
         if (part.taken) return await ports.takers!.read(part.space, part.taken).then(takenState, () => standingThere(adapter, part.space, part.id));
         // One the Host stopped with a question open is still the person's to answer, not something to check.

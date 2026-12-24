@@ -105,6 +105,8 @@ async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: 
     attemptIndex = index.attempts.length;
     recordOriginalInput(index, intent, input.original_input);
     index.attempts.push(intent);
+    if (input.session_title) index.title = input.session_title;
+    if (input.session_item !== undefined) index.item_id = input.session_item;
   });
   const abandon = () => deps.effects.detach(() => deps.index.update(input.session_id, saved => {
     const held = saved.attempts[attemptIndex];

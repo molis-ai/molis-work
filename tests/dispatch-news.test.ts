@@ -10,6 +10,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { newsOfPart } from "../horizontal/agent-host/dist/dispatch/news.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { tellPart } from "../apps/local-host/dist/notifications/parts.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { finishSteps } from "./fixtures/board-report.js";
@@ -103,19 +104,31 @@ test("how an exchange the person started in a role's part ended is told, for no 
 test("it is told in the name of the plugin whose conversation handed it out and opens that conversation, each once, and a question that was answered is over", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-part-news-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const owner = { plugin_id: TAKER, project_id: "board" }, of = { title: "Report", session_id: "above" }, part = { id: "below", title: "Figures" };
-  const open = () => withPersonNotices(home, false, notices => notices.all.current().filter(one => one.state === "new").map(({ channel_id, content: { by, place, open, text } }) => [channel_id, by, place, open?.surface, "key" in text ? text.key : ""]));
+  const owner = { plugin_id: TAKER, project_id: "board" }, of = { title: "Report", item_id: "above" }, part = { id: "below", title: "Figures" };
+  const open = () => withPersonNotices(home, false, notices => notices.all.current().filter(one => one.state === "new").map(({ channel_id, content: { by, place, open, text } }) => [channel_id, by, place, open?.surface, open?.id, "key" in text ? text.key : ""]));
   tellPart(home, owner, of, part, null);
   assert.equal(open(), undefined, "nothing was ever told: nothing is made for it");
-  const asks = { what: "asks", key: "asks:1" } as const, asked = ["confirm", TAKER, "above", TAKER, "workbench.assistant-notice.waiting-input"];
+  const asks = { what: "asks", key: "asks:1" } as const, asked = ["confirm", TAKER, undefined, TAKER, "above", "workbench.assistant-notice.waiting-input"];
   tellPart(home, owner, of, part, asks); tellPart(home, owner, of, part, asks);
   tellPart(home, owner, of, { id: "another", title: "Layout" }, { what: "held", key: "held:1" });
-  assert.deepEqual(open()!.sort(), [[...asked.slice(0, 4), "workbench.assistant-notice.held"], asked].sort());
+  assert.deepEqual(open()!.sort(), [[...asked.slice(0, 5), "workbench.assistant-notice.held"], asked].sort());
   tellPart(home, owner, of, part, null);
-  assert.deepEqual(open(), [[...asked.slice(0, 4), "workbench.assistant-notice.held"]], "only its own is over");
+  assert.deepEqual(open(), [[...asked.slice(0, 5), "workbench.assistant-notice.held"]], "only its own is over");
   const done = { what: "done", key: "round-done:1" } as const;
   tellPart(home, owner, of, part, done); tellPart(home, owner, of, { ...part, title: "Renamed" }, done);
   assert.equal(open()!.length, 2);
+  tellPart(home, owner, { title: "" }, { id: "unnamed", title: "Notes" }, asks);
+  const [unnamed] = withPersonNotices(home, false, notices => notices.all.current().filter(one => one.content.open?.id === undefined))!;
+  assert.deepEqual([unnamed!.content.open, "args" in unnamed!.content.text && unnamed!.content.text.args], [{ surface: TAKER, project_id: "board" }, textArgs({ title: "Notes" })],
+    "a conversation without a name or an id: the part says what it is about, and the plugin's page opens");
+});
+
+test("a conversation is told of by the name its latest round gave it, not the one it was made with", { timeout: 60_000 }, async t => {
+  const w = await world(t, { parent: [() => "Ready.", () => "Ready."], part: [] });
+  const named = async (task: string) => { const { ref } = await w.start(task); await w.ended(ref); return w.adapter.collaboration!.boards!.handouts.session(ref.session_id)!.title; };
+  assert.equal(await named("WRITE_THE_REPORT"), "Report");
+  w.asks({ session_title: "March figures" });
+  assert.equal(await named("AND_THE_FIGURES"), "March figures");
 });
 
 test("a part that goes on from its wait while it is looked at has not ended", async () => {

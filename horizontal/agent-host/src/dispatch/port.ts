@@ -25,6 +25,8 @@ export interface DispatchConversation {
   readonly id: string;
   readonly title: string;
   readonly session_id: string | null;
+  /** What its plugin's page knows it by, where the plugin said so. */
+  readonly item_id?: string;
   /** The board its own hand-outs stand on: its conversation's, once it was opened for that. */
   readonly board?: string;
   /** The board it was handed out on, for a part: that of the conversation that did. */
@@ -73,8 +75,6 @@ export interface DispatchTakers {
   open(space: string, place: DispatchPlace, given: { readonly title: string; readonly done_when: string }, assertCurrent: () => void): Promise<{ readonly session_id: string; readonly runtime_session_id: string }>;
   start(space: string, part: DispatchTaken, given: Pick<WorkExecutorRunStart, "task" | "resume_answer" | "caller_tells"> & { readonly materials?: DispatchInput["materials"]; /** Whose words the task is, for a round told in its own words. */ readonly original_input?: AgentStartRequest["original_input"] }, assertCurrent: () => void): Promise<{ readonly run_id: string }>;
   read(space: string, part: DispatchTaken): Promise<WorkExecutorSession>;
-  /** Keeps that plugin running until released, starting it when it is asleep; none when nothing has to. */
-  awake(space: string, plugin_id: string): Promise<{ release(): void } | undefined>;
   control(space: string, part: DispatchTaken, run_id: string, control: DispatchTakenControl, assertCurrent: () => void): Promise<void>;
 }
 /**

@@ -344,7 +344,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     ...(background ? { background_wait_id: background } : {}),
     ...(typeof body.queued_wait_id === "string" ? { queued_wait_id: body.queued_wait_id } : {}),
     // Listed in the project's work by the name the person sees (a new session is named from its first task).
-    session_title: record.title,
+    session_title: record.title, session_item: record.session_id,
     queued, ...(answer ? { resume_answer: answer } : {}),
     // What the space has reaches the round through the platform's gateway; the role and its Character narrow it (decision 118).
     action_gateway: true,

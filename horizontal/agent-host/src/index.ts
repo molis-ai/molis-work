@@ -26,6 +26,7 @@ import { type ChildInformation, childInformation } from "./delegation-facts.js";
 export { deliverSubagentAnswer, factualQuestion, questionInformation, verifiedAnswer } from "./delegation-facts.js";
 export * from "./dispatch/index.js";
 import { backgroundReturnGuard, handsOut, sessionBinding, subagentExecution } from "./run-start.js";
+import { keptFor, type PartKeeper } from "./dispatch/kept.js";
 import { roundOfPart } from "./dispatch/parts.js";
 import type { PluginDispatches } from "./dispatch/plugin-scene.js";
 import { askedNow } from "./dispatch/port.js";
@@ -321,8 +322,9 @@ export class AgentHost implements AgentHostApi {
   readonly #prompts: AgentPromptResolver | undefined;
   /** The project layer's source, read when a run starts. */
   readonly #projectGuidance: AgentProjectGuidance | undefined;
+  readonly #parts: PartKeeper | undefined;
 
-  constructor(options: { prompts?: AgentPromptResolver; projectGuidance?: AgentProjectGuidance } & (
+  constructor(options: { prompts?: AgentPromptResolver; projectGuidance?: AgentProjectGuidance; /** Who a part another plugin does needs up for it (`dispatch/kept.ts`). */ parts?: PartKeeper } & (
     | { reviews: AgentReviewQueue; permissions?: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService }
     | { reviews?: undefined; permissions: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService })) {
     if (options?.reviews) {
@@ -334,6 +336,7 @@ export class AgentHost implements AgentHostApi {
     }
     this.#prompts = options.prompts;
     this.#projectGuidance = options.projectGuidance;
+    this.#parts = options.parts;
   }
 
   register(adapter: AgentRuntimeAdapter & {
@@ -386,6 +389,14 @@ export class AgentHost implements AgentHostApi {
     signal?.addEventListener("abort", () => { if (this.#dispatches.get(key) === dispatches) this.#dispatches.delete(key); }, { once: true });
   }
   dispatches(owner: Installation): PluginDispatches | undefined { return this.#dispatches.get(installationKey(owner)); }
+
+  /** A part another plugin does is held for the person after its round: the one that handed it out, which tells them, is up to hear of it. */
+  async heldThere({ project_id: space, plugin_id }: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionOwner, "project_id" | "plugin_id">, session: AgentSessionRef): Promise<void> {
+    const boards = this.adapter(session.runtime_id).collaboration?.boards;
+    await boards?.handouts.load(session.session_id);
+    if (!boards || !this.#parts || !roundOfPart(boards.handouts, session.session_id)) return;
+    (await keptFor(boards, this.#parts.keepUp, session.session_id, { space, plugin_id, part: true }))?.release();
+  }
 
   /** Host composition only. The same runtime owner serves both decisions and management. */
   workDelegations(runtimeId: string) { return this.#adapters.get(runtimeId)?.delegations; }
@@ -474,6 +485,7 @@ export class AgentHost implements AgentHostApi {
     let disposed = false;
     // The authority object stays the caller's own (its checks read live state, such as a Character switched off mid-start);
     // only this once-only release is wrapped, and it is handed to the Runtime on its own.
+    let kept: Awaited<ReturnType<typeof keptFor>>;
     const disposeDispatch = () => { if (!disposed) { disposed = true; originalDispose?.(); } };
     try {
     const role_id = asked.role_id ?? await this.#standingRole(runtimeId, asked.session, authority.manifest);
@@ -657,6 +669,9 @@ export class AgentHost implements AgentHostApi {
     const images = await attachedImages(request, authority);
     const checkGoal = ownAction<AgentGoalCheckInput, AgentGoalCheckResult>(authority, runtimeId, request, rules.done.done_action);
     // The memories this run is given: the Host's recall for this consumer. A failed recall runs without memory, never stops the run.
+    // In a conversation another plugin took, whoever the round needs there is up for it, and one that is off lets no round of its part begin (C-09).
+    kept = this.#parts && handouts?.session(session.session.session_id)?.handed_from?.taken_as !== undefined
+      ? await keptFor(adapter.collaboration!.boards!, this.#parts.keepUp, session.session.session_id, { space: request.project_id, plugin_id: request.plugin_id, part }) : undefined;
     await beforeStart();
     // Everything was checked: a default location not made yet is made now, before the Runtime is asked to run in it.
     if (place?.kind === "folder" && request.directory) await authority.prepareFolder?.(request.directory.canonical_path);
@@ -710,10 +725,11 @@ export class AgentHost implements AgentHostApi {
       await adapter.control(handle.ref, { kind: "cancel" });
       throw agentErrors.role_execution_exceeded("Runtime widened the frozen role, run cancelled", { key: "common.error.invalid" });
     }
+    kept?.follow(adapter, handle.ref, error => { this.#parts!.failed(handle.ref.session_id, error); });
     // Not kept, it is told once more: nothing is lost by it.
     await handing?.started().catch(() => undefined);
     return handle;
-    } catch (error) { disposeDispatch(); throw error; }
+    } catch (error) { kept?.release(); disposeDispatch(); throw error; }
   }
 }
 

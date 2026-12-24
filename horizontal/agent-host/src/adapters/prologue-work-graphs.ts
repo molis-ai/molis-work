@@ -15,7 +15,7 @@ import { sameSessionOwner, type SessionIndexStore } from "./prologue-session-ind
 import { isPartStep } from "../dispatch/parts.js";
 import { projectQuestion } from "./prologue-questions.js";
 import { askedForFacts } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentSessionOwner, AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 type Board = ReturnType<Runtime["boards"]["get"]>;
 
@@ -604,20 +604,31 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       }
     }
   }
+  /** The conversations that handed something out, and whose each is. */
+  async function* handing(project?: string): AsyncGenerator<[session: string, whose: AgentSessionOwner]> {
+    for (const ref of runtime.boards.refs()) {
+      const of = boards.owner(ref.id);
+      if (of?.kind !== "conversation" || project !== undefined && of.project !== project || !runtime.boards.get(ref).nodes.some(node => isPartStep(node.id))) continue;
+      const saved = await index.read(of.session);
+      if (saved) yield [of.session, saved.owner];
+    }
+  }
   const port: AgentConversationBoardPort = {
     handouts: { ...index.handouts,
       session: id => { const held = index.handouts.session(id), board = held && boards.boardOf(id); return held && { ...held, ...(board ? { board } : {}) }; },
       conversationOf: boards.conversationOf,
       async parents(owner) {
         const found: string[] = [];
-        for (const ref of runtime.boards.refs()) {
-          const of = boards.owner(ref.id), parts = of?.kind === "conversation" && of.project === owner.project_id ? runtime.boards.get(ref).nodes.filter(node => isPartStep(node.id)) : [];
-          if (of?.kind !== "conversation" || !parts.length) continue;
-          const saved = await index.read(of.session);
-          if (!saved || !sameSessionOwner(saved.owner, owner)) continue;
-          for (const { part_id } of index.handouts.of(of.session)) await index.read(part_id);
-          found.push(of.session);
+        for await (const [session, whose] of handing(owner.project_id)) {
+          if (!sameSessionOwner(whose, owner)) continue;
+          for (const { part_id } of index.handouts.of(session)) await index.read(part_id);
+          found.push(session);
         }
+        return found;
+      },
+      async givers() {
+        const found: AgentSessionOwner[] = [];
+        for await (const [, whose] of handing()) if (!found.some(one => sameSessionOwner(one, whose))) found.push(whose);
         return found;
       } },
     async reconcileDelegations(verify) {
@@ -643,6 +654,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       return last?.session.id === session && (last.state === "running" || last.state === "dispatching"
         || node.state === "running" && last.run?.id === index.handouts.session(session)?.rounds.at(-1)?.run_id);
     })?.id,
+    stepOf: (graphId, run) => runtime.boards.get(boardRef(graphId)).nodes.find(node => node.attempts.at(-1)?.run?.id === run)?.id,
     async read(graphId) { return runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node)); },
     watch(graphId, listener) { return runtime.boards.subscribe(event => { if (event.board === graphId) listener(runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node))); }); },
     goOn: waits.goOn,

@@ -98,6 +98,22 @@ export const openedByPerson = (rounds: AgentHandoutSession["rounds"], upTo?: str
   (upTo === undefined ? rounds : rounds.slice(0, rounds.findIndex(round => round.run_id === upTo) + 1)).filter(round => round.given).at(-1)?.given?.person === true;
 
 /**
+ * Whether a round there (the latest, where none is named) is the person's own business and nothing of the part's: opened in their words, or gone on with
+ * from such a one, on that plugin's own page. What they ask of the part from the page above stands on a step beside it (`placeRound`), so it is the part's.
+ * Only what the record says is taken for theirs: a round it does not have, or a board that cannot be told of, is the part's, so that a stop still reaches it.
+ */
+export function theirOwn({ handouts, stepOf }: Pick<AgentConversationBoardPort, "handouts" | "stepOf">, session: string, run_id = handouts.session(session)?.rounds.at(-1)?.run_id): boolean {
+  const at = handouts.session(session), from = at?.handed_from;
+  return run_id !== undefined && from?.taken_as !== undefined && typeof handouts.conversationOf(from.board) === "string" && openedByPerson(at!.rounds, run_id) && stepOf(from.board, run_id) === undefined;
+}
+
+/** How a part stands by its own steps, once all of them are over. */
+export function endedAs(steps: readonly AgentBoardCell[]): "completed" | "failed" | "stopped" | undefined {
+  const last = openSteps(steps).length ? undefined : lastEnded(steps);
+  return last && (last.state === "succeeded" ? "completed" : last.state === "failed" ? "failed" : "stopped");
+}
+
+/**
  * Whether a round about to start in a conversation another plugin took is one for the part: what it was handed, a call-back, or what goes on
  * from those. One the person opens there in their own words is theirs, like any of that plugin's, and so is everything once the
  * conversation that handed it out is deleted. `original`: the words it opens with, where it opens with any.

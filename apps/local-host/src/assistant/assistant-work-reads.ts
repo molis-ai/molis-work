@@ -46,7 +46,7 @@ export interface AssistantRunSource {
   project(view: AgentRunView): AssistantRound;
 }
 
-export type AssistantWorkReadsLinks = Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown" | "waitsForTurn"> };
+export type AssistantWorkReadsLinks = Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "dispatches" | "shown" | "waitsForTurn"> };
 
 /** R8, §7 C2: initial display size only. Earlier rounds and the remaining objects have continuation cursors. */
 const WORK_VIEW_PAGE = 30;
@@ -275,6 +275,9 @@ export class AssistantWorkReads {
       if (!work.executor.session_id) { this.news.delete(work.work_id); return "idle"; }
       try {
         if (work.delegated_by && await this.link.delegations.waitsForTurn(work)) return "queued";
+        // What the person has going on there themselves says nothing of the part.
+        const own = work.delegated_by?.taken && await this.link.delegations.dispatches.aside(conversationOf(work));
+        if (own) { this.news.delete(work.work_id); return own; }
         const read = await (await this.link.executorOf(work)).read(work.executor.session_id, 1);
         this.stateReads.worked(work.work_id);
         this.news.set(work.work_id, read.for_caller);

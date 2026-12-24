@@ -302,6 +302,8 @@ export interface AgentHandoutSession {
   readonly owner: import("./agent-host-start.js").AgentSessionOwner;
   readonly board?: string;
   readonly handed_from?: AgentHandedFrom;
+  /** What its plugin's page knows it by, as its latest round said (`AgentStartInput.session_item`). */
+  readonly item_id?: string;
   /** Its rounds, oldest first: the plugin's role each ran in, and the words it was started with (`person`: theirs). One it went on with by itself has none. */
   readonly rounds: readonly { readonly run_id: string; readonly role_id: string; readonly given?: { readonly text: string; readonly person: boolean } }[];
 }
@@ -324,6 +326,8 @@ export interface AgentHandoutsPort {
   adopt(session_id: string, from: AgentHandedFrom): Promise<void>;
   /** This installation's conversations that handed something out, themselves and their parts loaded: what a restart takes up again. */
   parents(owner: import("./agent-host-start.js").AgentSessionOwner): Promise<string[]>;
+  /** Every installation with such conversations, whether it runs or not. */
+  givers(): Promise<import("./agent-host-start.js").AgentSessionOwner[]>;
 }
 
 /**
@@ -354,6 +358,8 @@ export interface AgentConversationBoardPort {
   read(taskboard_id: string): Promise<AgentBoardCell[]>;
   /** The step the latest round of this session stands on, or left under way; none for a round that took up no step. */
   standing(taskboard_id: string, session_id: string): string | undefined;
+  /** The step this round was the latest to run on, whether it is over or not. Synchronous. */
+  stepOf(taskboard_id: string, run_id: string): string | undefined;
   /** Every board change, with its current original projection when available. A missing projection cannot prove an unchanged assignment. */
   watch(taskboard_id: string, listener: (nodes?: readonly AgentBoardCell[]) => void): () => void;
   /**

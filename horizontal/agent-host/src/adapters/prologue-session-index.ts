@@ -45,8 +45,11 @@ export interface SessionIndex {
   /** Rooted child sessions may omit this; their frozen intent carries the authorized directory. */
   parent_run?: AgentRunRef;
   ref: ExactRef<"session">;
+  /** As it was made with, or as its latest round that said so did (`session_title`). Empty while its plugin has no name for it. */
   title: string;
   owner: PrologueRestoredSession["owner"];
+  /** What its plugin's page knows it by, as its latest round that said so did (`session_item`). */
+  item_id?: string;
   /** A conversation that went on in a fresh session: the session it began in (its board's key names that one), and those before and after this one. */
   conversation?: string;
   continues?: string;
@@ -135,7 +138,7 @@ export interface SessionIndexStore {
   /** The session was purged: its index goes too. One already gone is fine. */
   remove(id: string): Promise<void>;
   /** All of it but what only the boards know: which board is whose. */
-  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "parents"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
+  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "parents" | "givers"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
 }
 
 /** A round of this session the Host accounts for: one it started, or one carried over when the conversation branched off another. */
@@ -282,7 +285,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
       if (!held) return undefined;
       const written = (attempt: SessionIndex["attempts"][number]) => attempt.original_input
         ?? held.attempts.find(one => one.original_input?.ref.input_id === (attempt.original_input_ref?.input_id ?? ""))?.original_input;
-      return structuredClone({ title: held.title, owner: held.owner, ...(held.handed_from ? { handed_from: held.handed_from } : {}),
+      return structuredClone({ title: held.title, owner: held.owner, ...(held.handed_from ? { handed_from: held.handed_from } : {}), ...(held.item_id === undefined ? {} : { item_id: held.item_id }),
         rounds: held.attempts.flatMap(attempt => {
           const given = written(attempt);
           return attempt.refused || !attempt.run_id ? [] : [{ run_id: attempt.run_id, role_id: attempt.frozen.role_id, ...(given ? { given: { text: given.text, person: given.written_by === "person" } } : {}) }];

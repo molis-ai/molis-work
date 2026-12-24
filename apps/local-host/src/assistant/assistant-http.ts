@@ -390,7 +390,8 @@ async function roleResolvers(ports: AssistantHttpPorts, project: LocalHostProjec
 /**
  * The person's notifications for the page, with `surface` in front. Reading the works is what notices a change of state, so a closed panel
  * still hears that a round finished; what the person already acted on in its plugin is not news any more. Whether something still waits for
- * them is asked where it waits: the approval queue, or the conversation itself.
+ * them is asked where it waits: the approval queue, or the conversation itself. What is told of a part of a plugin's conversation stands until it is
+ * taken down (`notifications/parts.ts`).
  */
 export async function assistantNotifications(ports: AssistantHttpPorts, surface: string | null): Promise<PersonNotifications> {
   const { service, store } = assistantServiceFor(ports);
@@ -399,7 +400,8 @@ export async function assistantNotifications(ports: AssistantHttpPorts, surface:
   await service.notices.settleHandledNotices().catch(error => { hostLog.warn("assistant", "handled_notices_settlement_failed", error); return 0; });
   return personNotifications(ports.homeDirectory, surface, ({ content: { place }, work_id }) => {
     if (place !== undefined) { const asks = ports.agentHost.reviews.awaitedAt(place); return asks.length ? { asks } : undefined; }
-    const work = work_id === undefined ? null : whenThere(() => store.get(WEB_ACTOR, work_id));
+    if (work_id === undefined) return {};
+    const work = whenThere(() => store.get(WEB_ACTOR, work_id));
     // Of a plugin-carried work the plugin says whether it still waits, as also while its session is to be checked after a restart.
     const news = work?.executor.kind === "plugin" ? service.reads.news.get(work.work_id) : undefined;
     return work !== null && !work.archived && (news === undefined ? assistantAsksPerson(store.observed.of(WEB_ACTOR, work.work_id) ?? "idle") : newsWaits(news)) ? {} : undefined;

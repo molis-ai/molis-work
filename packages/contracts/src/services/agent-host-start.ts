@@ -819,6 +819,11 @@ interface AgentStartInputFields extends MaterialNotices {
   /** The supplements waiting in this session that the round takes (agent-inputs); none when absent, unless the session says `auto`. */ queued?: import("./agent-inputs.js").AgentQueuedInputs;
   /** The session's name as the person sees it, for the project's list of work under way. */
   session_title?: string;
+  /**
+   * The plugin's own id of what this conversation is on its page, where that is not the session's: what the platform tells the person of the conversation
+   * opens it there (`open.id` of a notification). It means nothing else to the platform, names nothing of another plugin's and lets nobody at anything.
+   */
+  session_item?: string;
   /** Selected child roots; the Host must independently verify every directory grant. */
   subagent_workspaces?: AgentSubagentWorkspace[];
   /**

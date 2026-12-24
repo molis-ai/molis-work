@@ -454,6 +454,8 @@ export interface PrologueStartInput {
   /** The supplements waiting in the session that this round takes (agent-inputs). */ queued?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInputs;
   /** The session's name as the person sees it. */
   session_title?: string;
+  /** What its plugin's page knows it by. */
+  session_item?: string;
   /** The Host gave the round the side panel's browser and the computer, for as long as this says so (`AgentFrozenRole.side_panel`). */
   side_panel?: () => boolean;
   /** Who starts the round (`AgentFrozenRole.started_by`). */

@@ -44,10 +44,10 @@ async function bench(t: TestContext, script: { assistant: Reply[]; maker: Reply[
   }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), store = new AssistantStore(new DatabaseSync(":memory:")), opened: Array<{ service: AssistantService; adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>> }> = [];
   let host!: AgentHost;
-  const at = () => ({ host, adapter: opened.at(-1)!.adapter }), { takers, client, taker, goOn } = workTaker(at, home, { project_id: PROJECT.project_id, actor_id: "web-user" });
+  const at = () => ({ host, adapter: opened.at(-1)!.adapter }), { takers, client, taker, goOn, parts: kept } = workTaker(at, home, { project_id: PROJECT.project_id, actor_id: "web-user" });
   const roles = { in_project: false, members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant" }, originals: [], plugin_roles: [] } as unknown as CharacterRoleCatalog;
   const open = async () => {
-    host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+    host = new AgentHost({ prompts: declaredPrompts, reviews: queue, parts: kept(error => { throw error; }) });
     const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.assistant-handover", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
       checks: { directoryAuthorized: async (_project, path) => path === home, holdWorkspaceDirectory: async (_project, path) => path === home ? { identity: "folder", beforeEffect: async () => {}, assertCurrent: () => {} } : undefined },
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
@@ -70,7 +70,7 @@ async function bench(t: TestContext, script: { assistant: Reply[]; maker: Reply[
   };
   /** What the part's conversation waits for there. */
   const waits = async (work_id: string) => { const { executor } = store.get("web-user", work_id); return (await at().adapter.collaboration!.read(PROJECT.project_id)).flatMap(one => executor.kind === "plugin" && one.session_id === executor.runtime_session_id && one.wait ? [one.wait] : []); };
-  return { taker, store, waits, say, read, part, allow, get service() { return service; }, get adapter() { return opened.at(-1)!.adapter; },
+  return { taker, takers, store, waits, say, read, part, allow, get service() { return service; }, get adapter() { return opened.at(-1)!.adapter; },
     ended: (id: string, rounds: number) => until(async () => { const view = await read(id); return view.rounds.length === rounds && view.work.state === "completed" ? view : undefined; }, `round ${rounds} of ${id}`),
     async restart() { await close(); service = await open(); await service.notices.attachSchedule(); } };
 }
@@ -311,4 +311,63 @@ test("a part that is over is taken back also while its plugin is off", { timeout
   b.taker.on = false;
   await b.service.takeBack(work_id, { subtask, request_id: randomUUID() });
   assert.ok(b.store.get("web-user", work_id).delegated_by!.taken_back_at);
+});
+
+/** The person's own words in the part's conversation, sent on that plugin's page; and the rounds there. */
+const theyAsk = async (b: Awaited<ReturnType<typeof bench>>, work_id: string, task: string) => { const { executor } = b.store.get("web-user", work_id); assert.ok(executor.kind === "plugin");
+  await b.takers.start(PROJECT.project_id, { plugin_id: TAKER, session_id: executor.session_id! }, { task, caller_tells: [], original_input: { input_id: randomUUID(), text: task, written_by: "person", occurred_at: new Date().toISOString() } }, () => {}); };
+const there = async (b: Awaited<ReturnType<typeof bench>>, work_id: string) => { const { executor } = b.store.get("web-user", work_id); assert.ok(executor.kind === "plugin");
+  const { runs } = await b.adapter.readSession({ runtime_id: "prologue", session_id: executor.runtime_session_id! }); return Promise.all(runs.map(run => b.adapter.read(run))); };
+
+for (const how of ["the whole work is stopped", "the part is taken back", "the work goes on"] as const) test(`what the person has going on in the part's conversation on that plugin's page is theirs while ${how}: the part stands as it ended, and their round runs on`, { timeout: 90_000 }, async t => {
+  const mine = Promise.withResolvers<void>(), running = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>(), replying = Promise.withResolvers<void>();
+  t.after(() => { mine.resolve(); reply.resolve(); });
+  let refused: string | undefined;
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "收到。", ...how === "the whole work is stopped" ? [async () => { replying.resolve(); await reply.promise; return "太晚了。"; }]
+    : [(said: string) => FOLLOW(said), (said: string) => { refused = /handout_\w+/u.exec(said.slice(-700))?.[0] ?? ""; return "好。"; }]], maker: [() => "蓝色好了。", async () => { running.resolve(); await mine.promise; return "标题好了。"; }, () => "又改了。"] });
+  const id = await b.say("把按钮改成蓝色");
+  await b.allow(id);
+  await b.ended(id, 2);
+  const { work_id } = (await b.part(id))!, subtask = await binding(b, work_id);
+  await theyAsk(b, work_id, "标题也改");
+  await running.promise;
+  assert.equal((await b.part(id))!.state, "completed");
+  if (how === "the whole work is stopped") {
+    void b.say("再写一段长的", id).catch(() => {});
+    await replying.promise;
+    await b.service.control(id, { kind: "stop" });
+    await until(async () => (await b.read(id)).rounds.at(-1)!.phase === "stopped", "the stopped reply");
+  } else if (how === "the part is taken back") {
+    // The page shows the part with the round it has now.
+    await b.service.takeBack(work_id, { subtask: { ...subtask, ...(await binding(b, work_id)) }, request_id: randomUUID() });
+  } else {
+    // Their own stop there is no stop of the part: the work may call it back.
+    await b.adapter.control((await there(b, work_id))[1]!.ref, { kind: "stop" });
+    await until(async () => (await there(b, work_id))[1]!.phase === "stopped", "their stop");
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.deepEqual([(await b.part(id))!.state, b.store.get("web-user", work_id).continuation_hold], ["completed", undefined]);
+    await b.say("再改改", id);
+    await until(async () => (await there(b, work_id))[2]?.phase === "completed", "the part, called back");
+    assert.equal(refused, "");
+    return;
+  }
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal((await there(b, work_id))[1]!.phase, "running");
+});
+
+test("what the person asks of the part here ends with the whole work, and what runs there of the part does when the record of it cannot be read", { timeout: 90_000 }, async t => {
+  for (const unread of [false, true]) await t.test(unread ? "a record that cannot be read" : "their words here", async t => {
+    const held = Promise.withResolvers<void>(), running = Promise.withResolvers<void>();
+    t.after(() => held.resolve());
+    const slow = async () => { running.resolve(); await held.promise; return "太晚了。"; };
+    const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "收到。"], maker: unread ? [slow] : [() => "蓝色好了。", slow] });
+    const id = await b.say("把按钮改成蓝色");
+    await b.allow(id);
+    const { work_id } = await until(() => b.part(id), "the part");
+    if (!unread) { await b.ended(id, 2); await b.say("标题也改", work_id); }
+    await running.promise;
+    if (unread) { await b.ended(id, 1); const { handouts } = b.adapter.collaboration!.boards!, session = handouts.session.bind(handouts); t.mock.method(handouts, "session", (one: string) => { const at = session(one); return at?.handed_from ? { ...at, rounds: [] } : at; }); }
+    await b.service.control(id, { kind: "stop" });
+    await until(async () => (await there(b, work_id)).at(-1)!.phase === "stopped", "its end");
+  });
 });

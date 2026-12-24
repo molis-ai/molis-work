@@ -134,6 +134,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(request.background_wait_id ? { background_wait_id: request.background_wait_id } : {}),
     ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}),
     ...(request.session_title ? { session_title: request.session_title } : {}),
+    ...(request.session_item ? { session_item: request.session_item } : {}),
     ...(role.side_panel ? { side_panel: role.side_panel } : {}), ...(role.started_by ? { started_by: role.started_by } : {}),
   };
 }

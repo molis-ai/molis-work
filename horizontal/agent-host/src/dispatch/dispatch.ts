@@ -4,7 +4,7 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentBoardCell, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentHandoutInput, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
-import { boardsOf, checked, followUps, handoutChanged, handoutOf, handoutRequest, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, permissionOf, personStep, unstartedOf } from "./parts.js";
+import { boardsOf, checked, endedAs, followUps, handoutChanged, handoutOf, handoutRequest, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, permissionOf, personStep, theirOwn, unstartedOf } from "./parts.js";
 import type { DispatchConversation, DispatchScene } from "./port.js";
 import { holdPermit, openThere, permitAgain, permitFor, placeOf, roleNamed } from "./hand-over.js";
 import { DispatchReturns, partReply, type MayGoOn } from "./returns.js";
@@ -100,6 +100,15 @@ export class Dispatches {
       const now = this.scene.conversation(of.id);
       if (!now || now.gone || now.taken_back || now.held === "stopped" || now.session_id !== of.session_id) throw handoutChanged("Child assignment withdrawn");
     }, of.id);
+  }
+
+  /** How a part in another plugin stands while the last there is the person's own business: as it ended itself. None where it is still at something, or the last there is its own. */
+  async aside(part: DispatchConversation): Promise<ReturnType<typeof endedAs>> {
+    const parent = this.scene.parentOf(part), handout = part.taken && part.session_id ? await this.handout(part) : undefined;
+    if (!parent?.board || !handout) return undefined;
+    const { boards } = await boardsOf(this.scene);
+    await boards.handouts.load(part.session_id!);
+    return theirOwn(boards, part.session_id!) ? endedAs(partSteps(await boards.read(parent.board), handout.node_id)) : undefined;
   }
 
   /** What a part was handed out as, if it was: its input still waiting for its turn, its acceptance, its step. Loaded with its parent's record. */

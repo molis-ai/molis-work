@@ -60,7 +60,6 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
       return { run_id: await new WorkExecutor(client(as), taker, during(check)).start(session_id, { text: task }, [], resume_answer,
         brought && { material_id: "handed-over", title: only!.title, ...fencedMaterialText(brought) }, caller_tells) };
     }),
-    awake,
     read: (space, { plugin_id, session_id }) => there(space, plugin_id, executor => executor.read(session_id, 1)),
     control: (space, { plugin_id, session_id }, run_id, control, check) => there(space, plugin_id, async ({ provider }, { client }) => { await new WorkExecutor(client(), provider, during(check)).control(session_id, run_id, control); }),
   };

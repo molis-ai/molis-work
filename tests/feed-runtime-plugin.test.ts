@@ -115,7 +115,7 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
     return { ...definition, action: { ...action, output_schema: output } };
   };
   const contract = answering(goalPluginActions.contract, { type: "object", required: ["goal"] });
-  const create = answering(goalEntryActions.create, { type: "object", required: ["goal", "replayed"] });
+  const create = answering(goalEntryActions.create, { type: "object", required: ["goal", "replayed"], properties: { goal: { type: "object", required: ["goal_id"], properties: { goal_id: { type: "string" } } } } });
   const confirm = answering(goalEntryActions.inputsConfirm, { type: "object", required: ["binding", "replayed"] });
   const goals = new Set(known);
   return { manifest: { plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", name: "Goals (test)",

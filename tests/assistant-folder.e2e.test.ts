@@ -57,7 +57,8 @@ test("the composer brings one read-only project folder and a clean handoff start
   assert.deepEqual(await browser.evaluate('[...document.querySelectorAll(".assistant-folder-receipt")].map(tag => tag.textContent.startsWith("默认文件夹"))'), [false, true, false],
     "the default folder is named only where the round before worked in the one the person had chosen");
   assert.equal(await browser.evaluate('document.querySelector(".assistant-thread .assistant-problem")?.innerText'), undefined);
-  await browser.click(".assistant-handoff-end button");
+  await browser.click("[data-assistant-more]");
+  await browser.click("[data-assistant-handoff]");
   await browser.waitFor('document.querySelector("[data-assistant-side] .assistant-handoff input")?.checkVisibility()');
   await browser.click(".assistant-handoff-rows input");
   await browser.click(".assistant-handoff .mw-btn--primary");

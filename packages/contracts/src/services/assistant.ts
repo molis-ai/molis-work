@@ -19,7 +19,7 @@ export type { AssistantRoundChange, AssistantStreamFrame } from "./assistant-par
 export type { AssistantTakeBack, AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-parts.js";
 export type { AssistantMemory, AssistantMemoryCandidate, AssistantRoundMemory } from "./assistant-parts.js";
 export type { AssistantCard, AssistantCardChoice, AssistantPreparedCard } from "./assistant-parts.js";
-export { assistantChildActivity, type AssistantActivity, type AssistantActivityFailure, type AssistantRoundResult } from "./assistant-parts.js";
+export { assistantChildActivity, type AssistantChanges, type AssistantActivity, type AssistantActivityFailure, type AssistantRoundResult } from "./assistant-parts.js";
 /** An effect held for the person's decision in this work, exactly as the Runtime will execute it. */
 export type { AssistantPendingReview } from "./assistant-parts.js";
 export type { AssistantRecovery } from "./assistant-parts.js";
@@ -520,7 +520,7 @@ export interface AssistantWorkView {
   earlier_rounds?: string;
   reviews: AssistantPendingReview[];
   cards: AssistantCard[];
-  /** The objects this work started from, used, produced and handed to, as their owners have them now. */
+  /** The objects this work started from, used, produced and handed to, as their owners have them now: a page of them, then any other that a round shown here made or was given. */
   objects: AssistantWorkObject[];
   /** Continue reading the work’s related objects from their owners. */
   objects_next_cursor?: string;
@@ -556,6 +556,8 @@ export interface AssistantWorkView {
 /** GET /api/assistant/works/:work_id/rounds?before=<run_id>: the page of the Assistant's own rounds before that round, oldest first. */
 export interface AssistantRoundsPage {
   rounds: AssistantRound[];
+  /** The objects these rounds made or were given, as their owners have them now. */
+  objects: AssistantWorkObject[];
   /** Where the page before this one ends, as in `AssistantWorkView.earlier_rounds`; absent at the work's first round. */
   earlier_rounds?: string;
 }
@@ -790,6 +792,8 @@ export interface AssistantUndoable {
   state: "available" | "undone" | "failed";
   created_at: string;
   undone_at?: string;
+  /** What it was done to, and in which round; absent when the change names no object or no round. */
+  made?: { run_id: string; kind: string; id: string };
   /** Why taking it back did not work, in the owner's words. */
   detail?: string;
   /** The owner's capability that takes it back: once it has, the owner's page rereads, as after the change itself. */
@@ -799,6 +803,8 @@ export interface AssistantUndoable {
 export interface AssistantUnsettledChange {
   change_id: string;
   work_id: string;
+  /** The step it was, in its round; absent when the runtime did not say. */
+  step?: { run_id: string; call_id: string };
   /** The capability as the person reads it: provider · title. */
   title: string;
   started_at: string;

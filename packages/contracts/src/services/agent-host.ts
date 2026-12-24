@@ -196,6 +196,7 @@ export type {
   AgentSubagentRequestResult,
   AgentSubagentsCapability,
   AgentRecoveryReport,
+  AgentStepOutcome,
   AgentScheduledTask,
   AgentScheduleCapability,
   AgentRecoveryCapability,

@@ -44,7 +44,7 @@ export const CONVERSATION_READING_STYLES = `
   .mw-process__step { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 8px; padding: 3px 0; }
   .mw-process__step > i { display: grid; place-items: center; height: 20px; color: var(--muted); }
   .mw-process__step > i > svg:not(.mw-state-ring) { width: 13px; height: 13px; }
-  .mw-process__step > span { min-width: 0; overflow-wrap: anywhere; }
+  .mw-process__step > span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .mw-process__step small { display: block; color: var(--muted); font-size: 12px; line-height: 18px; }
   .mw-process__step:is([data-state="failed"], [data-state="verify"]) small { color: var(--ink); }
   .mw-process__detail { grid-column: 2; min-width: 0; margin: 4px 0 6px; }

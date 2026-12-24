@@ -16,7 +16,7 @@ type Bar = "material" | "draft" | "editor";
 export function publishContext(page: CogniaPage, unsaved = false): void {
   const material = page.cur?.material;
   const context: Record<string, unknown> = { plugin_id: page.host.pluginId, surface_title: uiText.text("cognia.directory.name") };
-  if (material) context.object = { kind: "cognia_material", id: material.id, version: material.revision, title: material.title };
+  if (material) context.object = { kind: "cognia_material", id: material.id, version: material.revision + ":" + material.hash, title: material.title };
   if (material && unsaved) Object.assign(context, { unsaved: true, ...(page.drafts.state === "ready" ? { draft_kept: true } : {}) });
   page.root.setAttribute("data-assistant-context", JSON.stringify(context));
 }

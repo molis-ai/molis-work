@@ -49,7 +49,7 @@ function handOverSpark(page: LingguangPage, purpose: string, text: string): void
   }
   window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: {
     message_id: crypto.randomUUID(), purpose, source: { surface: host.pluginId, title: uiText.text("lingguang.page.title") },
-    object: { kind: "lingguang_spark", id: open.id, title: name, version: open.updated_at + ":" + (open.status || "inbox") },
+    object: { kind: "lingguang_spark", id: open.id, title: name, version: open.updated_at },
     text, materials,
   } }));
   page.showAsk(false);

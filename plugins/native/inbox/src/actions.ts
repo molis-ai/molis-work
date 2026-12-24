@@ -345,6 +345,11 @@ function entryRefresh<Input, Output>(definition: ActionDefinition<Input, Output>
   return { ...definition, action: { ...definition.action, invalidates: ["self", "search", "home", "mainline"], result_subject: { id: "entry.entry_key" } } };
 }
 
+/** It answers with a document in Pages, whose number is no Inbox item's. */
+function answersWithOther<Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> {
+  return { ...definition, action: { ...definition.action, invalidates: [], result_subject: false } };
+}
+
 /** These commands publish their affected subjects after the owner commits a change. */
 export function invalidateAfterCommit<Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> {
   return { ...definition, action: { ...definition.action, invalidates: [] } };
@@ -376,7 +381,7 @@ export const inboxActions = {
   pagesResults: withResultItems(define<Page<InboxPagesResult>>()("inbox.pages.results", "生成的文稿", "Lists a page of Inbox drafts and their progress. Filter by source item to see its drafts.", "query",
     { type: "object", properties: { ...pageFields, entry_keys: strings } }, pageSchema(generationSchema), ["inbox:read", "pages:read"], undefined, undefined,
     [DOCUMENT_GENERATION_PROTOCOL["generations.list"]]), { list: "items", id: "request_id", title: "title" }),
-  generatePages: invalidateAfterCommit(define<InboxGeneratedPages>()("inbox.pages.generate", "整理成文稿", "Generate and save a document from the selected items. Reuse request_id when retrying the same task. This does not mark the items done.", "local_write", pagesInput, { type: "object", properties: { document: documentSchema, replayed: { type: "boolean" }, request_id: text, entry_keys: strings },
+  generatePages: answersWithOther(define<InboxGeneratedPages>()("inbox.pages.generate", "整理成文稿", "Generate and save a document from the selected items. Reuse request_id when retrying the same task. This does not mark the items done.", "local_write", pagesInput, { type: "object", properties: { document: documentSchema, replayed: { type: "boolean" }, request_id: text, entry_keys: strings },
     required: ["document", "replayed", "request_id", "entry_keys"] }, ["inbox:read", "pages:read", "pages:write", "model:invoke"],
     // The material is Feed's, read again before the document is written: a client granted the generation must be granted Feed's material read with it.
     [{ capability_id: "feed.items.material", provider_id: FEED_PLUGIN_ID }], { cost: "metered" },

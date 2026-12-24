@@ -73,7 +73,7 @@ export async function assistantGateway(t: TestContext, script: Array<(body: any,
   const ports: ConstructorParameters<typeof AssistantService>[1] = { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views),
       (view, input, output, step) => service.outcomes.recordResult(work, view, input, output, undefined, step), undefined,
-      (view, call) => service.dispatcher.trackUnsettled(work, view, call), undefined, undefined, view => service.dispatcher.noteDispatched(work, view)),
+      (view, call, step) => service.dispatcher.trackUnsettled(work, view, call, step), undefined, undefined, view => service.dispatcher.noteDispatched(work, view)),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" };
   const service: AssistantService = new AssistantService(store, ports, "web-user", options.now);
   return { home, service, ports, store, notes, seen, calls, requests, project, local, unregister,

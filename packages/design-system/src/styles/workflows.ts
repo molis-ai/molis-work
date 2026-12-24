@@ -175,7 +175,7 @@ export const TASK_BOARD_STYLES = `
   }
   .mw-step-change__words {
     display: flex; align-items: flex-end; gap: 6px; min-width: 0; margin: 0;
-    > textarea { flex: 1 1 auto; min-width: 0; min-height: 30px; max-height: 40vh; padding-block: 4px; resize: none; field-sizing: content; font-size: 13px; line-height: 20px; }
+    > textarea { flex: 1 1 auto; min-width: 0; min-height: 30px; padding-block: 4px; font-size: 13px; line-height: 20px; }
     > .mw-btn { flex: none; }
   }
   .mw-step-change__note { width: 100%; min-width: 0; height: 30px; font-size: 13px; }

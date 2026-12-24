@@ -4,7 +4,7 @@ import { readWorkbenchText, runBackgroundWork, hostLog } from "@molis-ai/molis-w
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { isDispatchRefusal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
-import { readWorkView, listWorkViews, type WorkSnapshotOptions, AssistantWorkReads } from "./assistant-work-reads.js";
+import { readWorkView, listWorkViews, readRoundChanges, type WorkSnapshotOptions, AssistantWorkReads } from "./assistant-work-reads.js";
 import { AssistantSdkSubtasks, AssistantWorkSubtasks, AssistantSubtaskReports, subtaskInputSessions } from "./assistant-work-subtasks.js";
 import { assertSubtaskWork, controlAssistantWork } from "./assistant-work-control.js";
 import { changeAssistantSessionLifecycle, assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
@@ -20,7 +20,7 @@ import { ACTION_ERROR_TEXT_KEYS, ActionError, PERSONAL_SPACE_PROJECT_ID, require
 import type { WebLocale } from "../web-locale.js";
 import { AssistantDelegations, conversationOf } from "./assistant-delegation.js";
 import { AssistantOffers } from "./assistant-offers.js";
-import type { AssistantCharacterRef, AssistantContextSnapshot, AssistantControl, AssistantHeldDraft, AssistantTakeBack, AssistantRecovery, AssistantRoundsPage, AssistantSendInput, AssistantSendResult, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantChanges, AssistantCharacterRef, AssistantContextSnapshot, AssistantControl, AssistantHeldDraft, AssistantTakeBack, AssistantRecovery, AssistantRoundsPage, AssistantSendInput, AssistantSendResult, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { adoptSession } from "./assistant-executor.js";
 import { linkSentMaterials, linkWorkOrigin } from "./assistant-relations.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
@@ -159,7 +159,7 @@ export class AssistantService {
     const work = this.store.get(this.actorId, workId);
     if (!work.session_id) throw assistantErrors.not_found("Turn not found in work", { key: "workbench.assistant.error.round-missing" });
     const part = await this.reads.assistantPart(work, before);
-    return { rounds: this.dispatcher.settleUnsent(work, part.rounds), ...(part.earlier_rounds ? { earlier_rounds: part.earlier_rounds } : {}) };
+    return { rounds: this.dispatcher.settleUnsent(work, part.rounds), objects: await this.reads.roundObjects(work, part.rounds), ...(part.earlier_rounds ? { earlier_rounds: part.earlier_rounds } : {}) };
   }
 
   /** The Host closes this service: what it was still doing on its own stops and writes nothing more (C-09). */
@@ -284,10 +284,33 @@ export class AssistantService {
   /** What an interrupted round really did, from the runtime's receipts. Nothing is replayed. */
   async recovery(workId: string): Promise<AssistantRecovery> {
     const work = this.store.get(this.actorId, workId);
-    if (!work.session_id) return { blockers: [], rounds: [] };
+    if (!work.session_id) return { blockers: [], rounds: [], steps: [] };
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     if (!adapter.recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
     return recoveryView(await adapter.recovery.inspect(sessionRef(work)));
+  }
+
+  /** The person checks what became of one round's steps: the receipts answer for each, and what they say is kept with the step. Nothing is replayed. */
+  async checkSteps(workId: string, runId: string, control: AgentActionReviewControl): Promise<AssistantRecovery> {
+    const work = this.store.get(this.actorId, workId), adapter = (await this.ports.host()).adapter(RUNTIME), { recovery } = adapter;
+    if (!work.session_id || !this.store.rounds(work.work_id).some(round => round.run_id === runId)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
+    if (!recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
+    const ref = { session_id: work.session_id, run_id: runId }, steps = await inAssistantWorkEffect(adapter, control, () => recovery.checkSteps(ref));
+    if (steps.some(step => step.outcome !== "unknown")) {
+      const run = await adapter.read(ref);
+      await control.beforeEffect(); control.assertCurrent();
+      this.dispatcher.settleSteps(work, run, steps);
+    }
+    return recoveryView(await recovery.inspect(sessionRef(work)), steps);
+  }
+
+  /** What one round's edits did to an object it changed, for 「查看改动」. */
+  async changes(workId: string, at: { run_id: string; kind: string; id: string }): Promise<AssistantChanges> {
+    const work = this.store.get(this.actorId, workId);
+    const made = this.store.round(work.work_id, at.run_id)?.made?.find(item => item.subject.kind === at.kind && item.subject.id === at.id);
+    const actions = made?.views?.length ? await this.ports.scopeActions?.(work) : undefined;
+    if (!made || !actions) throw assistantErrors.not_found("No changes to read for this result", { key: "common.error.not-found" });
+    return readRoundChanges(actions, made);
   }
 
   /** The person has checked the outcome: close the interrupted round so the work can go on. Never re-runs it. */

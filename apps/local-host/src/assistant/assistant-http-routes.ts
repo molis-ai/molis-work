@@ -339,6 +339,10 @@ async function handleWorkReadRoute(ctx: RouteContext, workId: string, partition:
   if (parts.length === 5 && parts[2] === "subtask" && parts[3] === "requests") {
     return { status: 200, body: await service.checkSubtaskRequest(workId, parts[4]!) };
   }
+  if (parts.length === 3 && parts[2] === "changes") {
+    const [run_id, kind, id] = ["run", "kind", "id"].map(name => url.searchParams.get(name) ?? "") as [string, string, string];
+    return { status: 200, body: await service.changes(workId, { run_id, kind, id }) };
+  }
   if (parts.length === 3 && parts[2] === "recovery") return { status: 200, body: await service.recovery(workId) };
   if (parts.length === 3 && parts[2] === "surroundings") {
     const size = url.searchParams.get("page_size");
@@ -468,7 +472,6 @@ function conversationSource(store: AssistantStore, workId: string, projectId: st
   };
   const read = (expanded: boolean, capture = false) => {
     const relations = store.relations.forWork(identity(workHere()));
-    const result = new Set(relations.filter(row => row.relation === "result").map(row => key(row.object)));
     const unique = new Map<string, ActionSubject>(), witnesses = new Map<string, string[]>();
     const include = ({ kind, id }: ActionSubject, evidence: readonly unknown[]) => {
       const item = key({ kind, id });
@@ -484,7 +487,8 @@ function conversationSource(store: AssistantStore, workId: string, projectId: st
       for (const material of round.materials) if (material.object)
         include(material.object, [round.run_id, material.material_id, material.object.version]);
     const subjects = [...unique.values()];
-    const request = { slot: { kind: "conversation" }, subjects, delivery_subjects: subjects.filter(subject => result.has(key(subject))),
+    // The conversation draws each of them where it belongs (decision 120): here every one is a name that can be looked at, placed or handed over.
+    const request = { slot: { kind: "conversation" }, subjects,
       ...(expanded ? { expanded: true } : {}) } satisfies SurfaceRequest;
     return { request, witnesses };
   };

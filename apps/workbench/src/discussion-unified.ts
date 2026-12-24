@@ -182,7 +182,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-empty{margin:auto 0;text-align:center;color:var(--muted);font-size:var(--type-note-size,12px)}
 .mw-disc-empty[hidden]{display:none}
 /* Said only when it takes a while: what comes at once is not announced by a flicker. */
-.mw-disc-waiting,.mw-disc-scroll[aria-busy=true]::before{margin:auto 0;text-align:center;color:var(--muted);font-size:var(--type-note-size,12px);animation:mw-disc-late .2s .4s both}
+.mw-disc-waiting,.mw-disc-scroll[aria-busy=true]::before{margin:auto 0;text-align:center;color:var(--muted);font-size:var(--type-note-size,12px);animation:mw-disc-late var(--dur-move) var(--ease-quint) var(--dur-arrive) both}
 .mw-disc-scroll[aria-busy=true]::before{content:attr(data-reading)}
 @keyframes mw-disc-late{from{opacity:0}}
 .mw-disc-msg{overflow-wrap:anywhere;display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:var(--r-row,8px);border:1px solid transparent;transition:background-color var(--dur-hover) var(--ease-out),border-color var(--dur-hover) var(--ease-out)}

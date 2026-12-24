@@ -9,7 +9,7 @@ import { recurrenceTimingText, t, dateArg } from "@molis-ai/molis-work-plugin-sd
 import { cancelOperationInput, createTaskInput, id, listInput, operationInput, recoverOperationInput, text, timing, updateTaskInput, wakeInput, type ScheduleListRequest } from "./action-schema.js";
 import { assertProject, SCHEDULE_PLUGIN_ID, scheduleErrors, timingOf, type ScheduleTiming } from "./shared.js";
 import {
-  deleteOperation, deleteTask, dropRetries, getOperation, insertOperation, insertTask, latestRuns, listOperations, listTasks, mustOperation, mustTask, saveTask, setOperationEnabled, unknownRuns,
+  dropRetries, getOperation, insertOperation, insertTask, latestRuns, listOperations, listTasks, mustOperation, mustTask, saveTask, setOperationEnabled, unknownRuns,
   type ScheduleOperation, type ScheduleProblem, type ScheduleRun, type ScheduleTask,
 } from "./store.js";
 import { authorityOf, type ScheduleRuntime } from "./runtime.js";
@@ -173,12 +173,8 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       return one(input.id, caller);
     }),
     bind(scheduleActions.remove, async (input, caller) => {
-      await runtime.write(caller, (tx, touched) => {
-        const operation = getOperation(tx, input.id);
-        if (operation) deleteOperation(tx, input.id); else deleteTask(tx, mustTask(tx, input.id).task_id);
-        touched(operation ? "operation" : "task", input.id);
-      });
-      runtime.stopOperation(input.id);
+      const operation = getOperation(runtime.db, input.id);
+      await runtime.remove(operation ? "operation" : "task", operation ? input.id : mustTask(runtime.db, input.id).task_id, caller);
       return { deleted: true as const };
     }),
     bind(scheduleActions.recover, async (input, caller) => {
@@ -221,8 +217,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     bind(scheduledOperationActions.cancel, async (input, caller) => {
       const { plugin_id } = runtime.callingPlugin(caller);
       if (getOperation(runtime.db, input.scheduleId)?.plugin_id !== plugin_id) return { cancelled: false };
-      await runtime.write(caller, (tx, touched) => { deleteOperation(tx, input.scheduleId); touched("operation", input.scheduleId); });
-      runtime.stopOperation(input.scheduleId);
+      await runtime.remove("operation", input.scheduleId, caller);
       return { cancelled: true };
     }),
   ];

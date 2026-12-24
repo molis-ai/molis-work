@@ -396,6 +396,8 @@ export class ImagesService {
       })),
     } : undefined;
     const job = await writeJobs(this.options, () => this.closed, control, store => store.deleteJob(snapshot.id, retained));
+    // With its time goes what that time told.
+    this.options.due?.cancel(dueKey(job.id));
     if (job.images.length) {
       try {
         await this.options.files.write(writer => {

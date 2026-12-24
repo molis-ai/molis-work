@@ -107,7 +107,7 @@ export default definePlugin({
       ],
       async onDue(delivery, dueContext) {
         dueContext.beforeEffect();
-        return { reminder: { title: delivery.entry_key } };
+        return { reminder: { channel_id: "time-came", title: delivery.entry_key } };
       },
     };
   },

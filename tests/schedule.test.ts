@@ -176,7 +176,7 @@ test("125-4b starting again puts right what a stop left: runs that never ended, 
   await bench.start();
   assert.deepEqual((await bench.item(task.id)).runs[0]!, { due_at: "2026-12-13T15:00:00.000Z", state: "failed", work_id: null, result: null, problem: { text_key: "schedule.run.interrupted" }, reply: null });
   assert.equal((await bench.item(scheduleId)).state, "review", "an operation cut off may have taken effect: the person decides");
-  assert.deepEqual([bench.told.map(sent => [sent.key, sent.channel_id]), bench.entries()], [[["kept", "done"], [`${task.id}:2026-12-13T15:00:00.000Z`, "failed"]], [["task", "2026-12-14T15:00:00.000Z"]]]);
+  assert.deepEqual([bench.told.map(sent => [sent.key, sent.channel_id]), bench.entries()], [[[`${task.id}:2026-12-13T15:00:00.000Z`, "failed"], ["kept", "done"]], [["task", "2026-12-14T15:00:00.000Z"]]]);
   await bench.start();
   assert.equal(bench.told.length, 2, "what was said is not said again by the next start");
 });
@@ -346,4 +346,18 @@ test("125-4b a time nobody was running for leaves the Home's list on the next on
   assert.deepEqual(rows(), ["2026-12-14T15:00:00.000Z"]);
   await bench.at("2026-12-15T02:00:00.000Z");
   assert.deepEqual([rows(), bench.works.size], [["2026-12-15T15:00:00.000Z"], 0]);
+});
+
+test("125-3a one that did not open is told, except to the person who runs it now and sees why; deleted, nothing said about it is left", async t => {
+  const bench = await scheduleBench(t), task = await bench.create({ repeat: daily("23:00") }), { scheduleId } = await bench.schedule({ repeat: daily("23:00"), notify_done: true });
+  bench.world.open = async () => { throw new ActionError("actions.model_required", "No model", { text_key: "common.error.model-required" }); };
+  const { item } = await bench.call<{ item: { runs: { state: string; problem: unknown }[] } }>(scheduleActions.run, { id: task.id });
+  assert.deepEqual([item.runs[0]!.state, item.runs[0]!.problem, bench.told], ["failed", { text_key: "common.error.model-required" }, []]);
+  await bench.at("2026-12-14T15:00:00.000Z");
+  assert.deepEqual(bench.told.map(sent => [sent.channel_id, sent.open!.id]).sort(), [["done", scheduleId], ["failed", task.id]].sort());
+  assert.deepEqual(bench.told.find(sent => sent.channel_id === "failed")!.body, { key: "common.error.model-required" });
+  await bench.call(scheduleActions.remove, { id: task.id });
+  assert.deepEqual(bench.told.map(sent => sent.open!.id), [scheduleId]);
+  assert.deepEqual(await bench.call(scheduledOperationActions.cancel, { scheduleId }, bench.asOwner), { cancelled: true });
+  assert.deepEqual(bench.told, []);
 });

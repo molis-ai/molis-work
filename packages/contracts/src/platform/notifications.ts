@@ -15,8 +15,8 @@ export const NOTIFICATION_LEVELS = ["strong", "gentle", "silent", "off"] as cons
 export type NotificationLevel = (typeof NOTIFICATION_LEVELS)[number];
 
 /**
- * The kind every plugin has without declaring it: a reminder whose time has come. Its words and level are the platform's, so a plugin
- * that only keeps reminder times declares nothing, and none may declare a kind of this name.
+ * The kind a plugin has without declaring it once it keeps reminder times in its overview (`remind_at`): a reminder whose time has come. Its
+ * words and level are the platform's, so a plugin that only keeps those declares nothing, and none may declare a kind of this name.
  */
 export const REMINDER_CHANNEL_ID = "reminder";
 
@@ -70,12 +70,15 @@ export interface PluginNotificationReceipt {
 }
 
 /**
- * `services.notifications`: what this plugin tells the person, straight into their notifications. Both are called in one of the plugin's own
+ * `services.notifications`: what this plugin tells the person, straight into their notifications. `send` is called in one of the plugin's own
  * concurrent actions or jobs that declares `notifications:write`, after the business record is committed: a plugin that must not lose one
  * keeps what it still has to say with that record, and says it again after a stop (the same key says nothing twice).
  */
 export interface PluginNotificationClient {
   send(input: PluginNotificationPost): Promise<PluginNotificationReceipt>;
-  /** Over: what this plugin said about the object, its reminders included, is taken down wherever it stands. */
+  /**
+   * Over: what this plugin said about the object, its reminders included, is taken down wherever it stands. Any call of the plugin's own that
+   * may write can do it, so the action that deletes the object does, with no permission of its own.
+   */
   settle(target: PluginNotificationSettle): Promise<void>;
 }

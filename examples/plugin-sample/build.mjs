@@ -300,6 +300,13 @@ const manifest = parsePluginManifest({
       description: "The helper has written a note you asked for",
       description_text: { key: "notes.notification.helper-done-about" },
       recommended: "gentle",
+    }, {
+      channel_id: "time-came",
+      name: "A time came",
+      name_text: { key: "notes.notification.time-came" },
+      description: "A time the sample set has come",
+      description_text: { key: "notes.notification.time-came-about" },
+      recommended: "strong",
     }],
   },
   prompts: [{

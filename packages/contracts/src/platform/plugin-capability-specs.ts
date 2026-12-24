@@ -257,7 +257,10 @@ export interface PluginDueContext {
  * once the entry's time no longer stands: the overview row lost or moved it, or the plugin cancelled or moved its own entry.
  */
 export interface PluginDueReminder {
-  /** One of the kinds this plugin's Manifest declares; without it, the reminder kind every plugin has. */
+  /**
+   * One of the kinds this plugin's Manifest declares. An overview entry may leave it out, and is told as the platform's reminder; an entry the
+   * plugin registered itself names one, so that the person finds it in their settings.
+   */
   readonly channel_id?: string;
   /** Original subject text to keep and open, e.g. the prompt of a generation. */
   readonly title: string;

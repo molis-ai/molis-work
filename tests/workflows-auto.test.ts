@@ -120,9 +120,11 @@ test("a run that stops for the person tells them once and how much waits; what t
   assert.deepEqual([stands.run.state, s.sent, s.platform.notices.map(notice => [notice.channel_id, notice.open?.id, notice.body])], ["waiting", [], [["waits", id, { key: "workflows.auto.notice.count", args: [{ name: "count", kind: "number", number: 2 }] }]]]);
   const send = stands.items[EACH]![0]!.steps[0]!.send!;
   await s.decide(w.send as never, { id: stands.run.run_id, step: LETTER, item: "1", version: send.version, action: send.action, input: send.input }); await s.settled();
-  assert.deepEqual([s.sent, s.added, s.as, s.platform.notices.length], [["人1"], ["人1"], ["workflow"], 1]);
+  assert.deepEqual([s.sent, s.added, s.as, s.platform.notices.length, s.platform.settled], [["人1"], ["人1"], ["workflow"], 1, []], "one more still waits: what was said stands");
   await s.due(id);
   assert.deepEqual([(await s.runs(id)).length, (await s.get(id)).auto?.note?.kind], [1, "busy"], "while it is not over the next time is let go");
+  await s.call(w.stop, { id: stands.run.run_id });
+  assert.deepEqual(s.platform.settled, [id], "stopped: it waits for nobody");
 });
 
 test("what comes to wait after they dealt with something is told again", async () => {

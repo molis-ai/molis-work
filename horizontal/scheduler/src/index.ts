@@ -153,14 +153,18 @@ export class DueRegistry {
     for (const _ of this.reconcileOverview(owner, { reminders: pages, reminder: key => times.get(key) ?? null })) { /* synchronous registry API */ }
   }
 
-  /** Reconcile bounded groups against the completed projection. A restarted refresh reads the actual outstanding entries and receipts. */
-  *reconcileOverview(owner: DueEntryOwner, stage: Pick<OverviewIndexStage, "reminders" | "reminder">): Generator<void> {
+  /**
+   * Reconcile bounded groups against the completed projection. A restarted refresh reads the actual outstanding entries and receipts.
+   * Answers whether a time already reached no longer stands: what it told is over.
+   */
+  *reconcileOverview(owner: DueEntryOwner, stage: Pick<OverviewIndexStage, "reminders" | "reminder">): Generator<void, boolean> {
     checkOwner(owner);
     const ids = [owner.install_id, owner.partition_id] as const;
-    const scope = "install_id = ? AND partition_id = ? AND source = 'overview'";
+    const scope = "install_id = ? AND partition_id = ? AND source = 'overview'", at = this.now().toISOString();
+    let over = false;
     for (const table of ["due_entries", "due_done"]) {
       const keys = this.db.prepare(`SELECT DISTINCT entry_key FROM ${table} WHERE ${scope} AND entry_key > ? ORDER BY entry_key LIMIT 200`);
-      const prune = this.db.prepare(`DELETE FROM ${table} WHERE ${scope} AND entry_key = ? AND due_at IS NOT ?`);
+      const prune = this.db.prepare(`DELETE FROM ${table} WHERE ${scope} AND entry_key = ? AND due_at IS NOT ? RETURNING due_at`);
       let cursor = "";
       for (;;) {
         const page = keys.all(...ids, cursor);
@@ -168,7 +172,7 @@ export class DueRegistry {
           for (const { entry_key } of page) {
             cursor = String(entry_key);
             const desired = stage.reminder(cursor);
-            prune.run(...ids, cursor, desired === null ? null : iso(desired));
+            for (const gone of prune.all(...ids, cursor, desired === null ? null : iso(desired))) over ||= String(gone.due_at) <= at;
           }
         });
         if (page.length < 200) break;
@@ -178,7 +182,6 @@ export class DueRegistry {
     const insert = this.db.prepare(`INSERT OR IGNORE INTO due_entries (install_id, plugin_id, partition_id, entry_key, due_at, source, registered_at)
       SELECT ?, ?, ?, ?, ?, 'overview', ? WHERE NOT EXISTS
       (SELECT 1 FROM due_done WHERE ${scope} AND entry_key = ? AND due_at = ?)`);
-    const at = this.now().toISOString();
     let first = true;
     for (const page of stage.reminders()) {
       if (!first) yield;
@@ -190,6 +193,7 @@ export class DueRegistry {
         }
       });
     }
+    return over;
   }
 
   /** Clears an installation's entries, in one partition (it was disabled there) or in all of them (it was uninstalled). */

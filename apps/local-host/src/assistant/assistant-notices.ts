@@ -11,6 +11,7 @@ import { identity, type WorkIdentity } from "./assistant-relations.js";
 import { memoryLearningSources } from "./assistant-inputs.js";
 import type { AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
+import type { StoredNotice } from "../notifications/person-notices.js";
 import { LOOKBACK_DEFAULT, lookbackHours } from "./assistant-setting-records.js";
 import { findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionSubjectContext, type ActionView, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonActions } from "./assistant-executor.js";
@@ -137,19 +138,22 @@ export class AssistantNotices {
    * news: they already acted on it. Only works with such open notices are read.
    */
   async settleHandledNotices(): Promise<number> {
-    const open = this.store.notices.all.current().filter(({ channel_id, state, content: { text } }) => channel_id === "done" && state === "new"
+    const open = this.store.notices.all.current().filter(({ work_id, state, content: { text } }) => work_id !== undefined && state === "new"
       // Acting on a parent's earlier artifact does not read a child's later execution result.
       && !("key" in text && text.owner === "workbench" && text.key === SUBTASK_RESULT));
     let settled = 0;
-    for (const workId of new Set(open.flatMap(notice => notice.work_id ? [notice.work_id] : []))) {
+    /** Whether it says the work is done, under the platform's kind or the one of the plugin whose time it was. */
+    const isDone = ({ owner_id, channel_id }: StoredNotice, work: StoredWork) => channel_id === (owner_id === work.told_as?.plugin_id ? work.told_as.done.channel_id : "done");
+    for (const workId of new Set(open.map(notice => notice.work_id!))) {
       // A work that is gone leaves its notices as they are; one that cannot be read is written once and passed over, so the others still settle.
       let work: StoredWork | null;
       try { work = whenThere(() => this.store.get(this.actorId, workId)); this.#unreadableWorks.worked(workId); }
       catch (error) { this.#unreadableWorks.failed(workId, error, { work_id: workId }); continue; }
-      if (!work) continue;
+      const said = work ? open.filter(notice => notice.work_id === workId && isDone(notice, work)) : [];
+      if (!work || !said.length) continue;
       const objects = await this.link.workObjects(work).catch(() => [] as AssistantWorkObject[]);
       if (!objects.some(object => object.relation === "result" && (object.state === "changed" || object.state === "missing"))) continue;
-      for (const notice of open.filter(item => item.work_id === workId)) settled += this.store.notices.settle({ notice_id: notice.notification_id }, "seen");
+      for (const notice of said) settled += this.store.notices.settle({ notice_id: notice.notification_id }, "seen");
     }
     return settled;
   }

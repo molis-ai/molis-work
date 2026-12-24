@@ -39,7 +39,6 @@ import {
   installationSwitchedOff, type PartitionPluginMembers, type ProjectPluginRefreshResult, partitionPluginMembers,
 } from "./project-plugin-state.js";
 import type { ProjectPluginPorts } from "./project-plugins.js";
-import { pluginDisplayName } from "./ui-text-provider.js";
 
 /** A started instance: its own platform, which serves its actions, routes and pages; nothing else runs on it. */
 export interface PartitionPluginInstance {
@@ -269,8 +268,8 @@ async function deliverDue(state: PartitionHostState, entry: DueEntryRecord): Pro
   if (!reminder) return false;
   await tellPartitionReminder(state.host.home, {
     partition_id: entry.partition_id, plugin_id: entry.plugin_id, install_id: entry.install_id, entry_key: entry.entry_key,
-    due_at: entry.due_at, late, source: entry.source, source_title: pluginDisplayName(manifest, null), title: reminder.title, open: reminder.open ?? null,
-    ...(reminder.channel_id === undefined ? {} : { channel: declaredChannel(manifest, reminder.channel_id) }),
+    due_at: entry.due_at, late, source: entry.source, title: reminder.title, open: reminder.open ?? null,
+    ...(entry.source === "overview" && reminder.channel_id === undefined ? {} : { channel: declaredChannel(manifest, reminder.channel_id) }),
     ...(reminder.body === undefined ? {} : { body: ownedTextRef(reminder.body, pluginTextOwner(manifest)) }),
     ...(reminder.interrupted ? { interrupted: true } : {}),
   });

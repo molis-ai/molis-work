@@ -19,7 +19,7 @@ import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 
 const reminder = (over: Partial<PartitionReminder>): PartitionReminder => ({ partition_id: "project-a", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", install_id: "todo-install",
-  entry_key: "task:t1", source: "overview", due_at: "2026-09-29T09:03:00Z", late: false, source_title: "待办", title: "给王总回电话", open: { surface: builtinPluginUuid("todo"), id: "t1" }, ...over });
+  entry_key: "task:t1", source: "overview", due_at: "2026-09-29T09:03:00Z", late: false, title: "给王总回电话", open: { surface: builtinPluginUuid("todo"), id: "t1" }, ...over });
 
 const tell = (store: AssistantStore, item: PartitionReminder) => tellReminder(store.notices, item, "Asia/Shanghai");
 
@@ -47,7 +47,7 @@ test("a reminder that fell due in a partition is told once, where to open it; on
   // B2R-05 / UPP-32. The same saved interruption still has the original subject when the reader changes language.
   for (const late of [false, true]) {
     const entry = reminder({ plugin_id: imagesManifest.plugin_uuid, install_id: installIdentity(imagesManifest), entry_key: `job:${late}`, source: "plugin", late,
-      interrupted: true, source_title: imagesManifest.name, title: "🌃 海报", open: { surface: builtinPluginUuid("images"), id: "poster" } });
+      interrupted: true, title: "🌃 海报", open: { surface: builtinPluginUuid("images"), id: "poster" } });
     assert.equal(tell(store, entry), true);
     assert.equal(tell(store, entry), false);
     const saved = toldNow(store.notices).find(n => n.open?.id === "poster");

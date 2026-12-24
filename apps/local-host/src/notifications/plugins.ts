@@ -21,14 +21,16 @@ const filled = (value: unknown): value is string => typeof value === "string" &&
 /**
  * `services.notifications`: a plugin tells the person something, straight into their notifications. Its identity, where it is said and that
  * the level is the person's are the Host's stamp; the plugin names only one of its own kinds, the occurrence, the words and what to open.
- * Asked again right before each write: the plugin still runs in this generation and holds the permission, and the call it is in can write.
+ * Asked again right before each write: the plugin still runs in this generation, and the call it is in can write. Telling also takes the
+ * permission, held by the plugin and declared by a concurrent action or job. Taking down does not: like `services.due.cancel`, it only ends
+ * what this plugin said here itself, so whatever deletes the object can do it.
  */
 export function pluginNotificationsFor(manifest: PluginManifest, context: PluginStartContext, home: string | undefined, projectId: string,
   assertActive: () => void, record: () => PluginInstanceRecord | null, installations?: InstallationDirectoryClient): PluginNotificationClient | undefined {
   if (home === undefined) return undefined;
   const generation = record()?.installation_generation, owner = pluginTextOwner(manifest);
-  const check = (scope: ReturnType<typeof currentPluginInvocation>) => {
-    assertActive(); context.requireGrant(NOTIFICATIONS_WRITE_PERMISSION);
+  const check = (scope: ReturnType<typeof currentPluginInvocation>, tells: boolean) => {
+    assertActive(); if (tells) context.requireGrant(NOTIFICATIONS_WRITE_PERMISSION);
     const current = record();
     if (!generation || current?.installation_generation !== generation || current.state !== "running") {
       throw new ActionError("actions.forbidden", "Notification sender stopped or lost permission", { text_key: "common.error.forbidden" });
@@ -37,8 +39,8 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
       throw new ActionError("actions.forbidden", "Notifications require a writable call in the current project", { text_key: "common.error.forbidden" });
     }
     assertCapturedPluginActionCurrent(scope, context);
-    if ("definition" in scope && (scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(NOTIFICATIONS_WRITE_PERMISSION))
-      || "job" in scope && !(scope.caller as ActionCallContext).permissions.includes(NOTIFICATIONS_WRITE_PERMISSION)) throw new ActionError("actions.forbidden", "Notification sender lacks a concurrent action or job with write permission", { text_key: "common.error.forbidden" });
+    if (tells && ("definition" in scope && (scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(NOTIFICATIONS_WRITE_PERMISSION))
+      || "job" in scope && !(scope.caller as ActionCallContext).permissions.includes(NOTIFICATIONS_WRITE_PERMISSION))) throw new ActionError("actions.forbidden", "Notification sender lacks a concurrent action or job with write permission", { text_key: "common.error.forbidden" });
   };
   /** The person's own words as they are; the plugin's sentence bound to its own dictionary. */
   const words = (value: string | TextRef, field: string): OwnedTextRef => {
@@ -55,25 +57,25 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
     return { open: { surface: open.surface, id: open.id, project_id: projectId } };
   };
   /** Writes once the call's effect is allowed; everything is asked again after the wait. */
-  const write = async <T>(run: (notices: Parameters<Parameters<typeof withPersonNotices>[2]>[0]) => T): Promise<T> => {
+  const write = async <T>(tells: boolean, run: (notices: Parameters<Parameters<typeof withPersonNotices>[2]>[0]) => T): Promise<T | undefined> => {
     const scope = currentPluginInvocation();
-    check(scope);
+    check(scope, tells);
     await awaitPluginEffect();
-    check(scope);
-    return withPersonNotices(home, true, run)!;
+    check(scope, tells);
+    return withPersonNotices(home, tells, run);
   };
   return Object.freeze<PluginNotificationClient>({
     async send(input) {
-      check(currentPluginInvocation());
+      check(currentPluginInvocation(), true);
       if (!filled(input.key)) throw invalid("key");
       const channel = declaredChannel(manifest, input.channel_id);
       const content = { text: words(input.title, "title"), ...(input.body === undefined ? {} : { detail: words(input.body, "body") }), ...target(input.open) };
-      const { notification_id, outcome } = await write(notices => notices.say({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, partition_id: projectId }, channel, content, `own:${input.key}`));
+      const { notification_id, outcome } = (await write(true, notices => notices.say({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, partition_id: projectId }, channel, content, `own:${input.key}`)))!;
       return Object.freeze({ notification_id, outcome });
     },
     async settle({ id }) {
       if (!filled(id)) throw invalid("id");
-      await write(notices => { notices.all.close({ owner_id: manifest.plugin_uuid, partition_id: projectId, object_id: id }, "over"); });
+      await write(false, notices => { notices.all.close({ owner_id: manifest.plugin_uuid, partition_id: projectId, object_id: id }, "over"); });
     },
   });
 }

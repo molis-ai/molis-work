@@ -307,8 +307,7 @@ export class PartitionPlatformServices {
   }
 
   private *refreshReminders(library: OverviewLibrary, stage: Pick<OverviewIndexStage, "reminders" | "reminder">) {
-    yield* this.due.reconcileOverview(library, stage);
-    overviewRemindersRead(this.home, library, key => stage.reminder(key));
+    if (yield* this.due.reconcileOverview(library, stage)) overviewRemindersRead(this.home, library, key => stage.reminder(key));
     this.timer.arm();
   }
 

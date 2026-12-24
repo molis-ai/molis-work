@@ -1,4 +1,3 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { scriptRssNetwork } from "./fixtures/source-network.js";
 import assert from "node:assert/strict";
@@ -15,7 +14,7 @@ import { scheduledOperationActions } from "@molis-ai/molis-work-plugin-schedule"
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { openScheduleDatabase, scheduledOwnerPlugin, scheduleTold } from "./fixtures/schedule-runtime.js";
-import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
 const automaticSchedule: ActionDefinition<{ text: string; at: string }, { scheduleId: string }> = {
   capability_id: "fixture.periodic.register", operation: "command", action: {

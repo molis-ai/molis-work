@@ -148,8 +148,6 @@ export interface PartitionReminder extends Pick<PluginDueReminder, "interrupted"
   readonly due_at: string;
   /** Reached well after its time: the Host was off or asleep. */
   readonly late: boolean;
-  /** The plugin's name, which the notice says it came from. */
-  readonly source_title: string;
   /** Whether the time is a row's of its overview table or an entry it registered itself. */
   readonly source: "overview" | "plugin";
   /** The declared kind it is told under; without it, the reminder kind every plugin has. */

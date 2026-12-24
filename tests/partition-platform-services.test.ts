@@ -137,6 +137,28 @@ test("UPP-34 a reminder read from the overview table rings once, also after the 
   } finally { due.close(); }
 }));
 
+test("125-3a reading the overview again says whether a time already reached is gone, so that what it told is taken down only then", async () => withHome(home => {
+  let now = new Date("2026-11-24T10:00:00.000Z");
+  const due = openDueRegistry(home, { now: () => now });
+  const read = (times: Record<string, string>) => {
+    const pages = due.reconcileOverview(A, { reminders: function* () { yield Object.entries(times).map(([entry_key, due_at]) => ({ entry_key, due_at })); }, reminder: key => times[key] ?? null });
+    for (;;) { const step = pages.next(); if (step.done) return step.value; }
+  };
+  try {
+    const first = "2026-11-24T10:30:00.000Z", second = "2026-11-24T11:00:00.000Z";
+    assert.equal(read({ first, second }), false);
+    assert.equal(read({ first, second: "2026-11-24T11:30:00.000Z" }), false, "one still ahead moved: nothing was told for it");
+    now = new Date("2026-11-24T10:31:00.000Z");
+    assert.equal(read({ first }), false);
+    for (const entry of due.dueNow().due) due.settle(entry);
+    assert.equal(read({ first }), false, "it rang, and stands");
+    assert.equal(read({}), true);
+    assert.equal(read({}), false, "said once");
+    assert.equal(read({ first: "2026-11-24T10:20:00.000Z" }), false);
+    assert.equal(read({ first: "2026-11-24T12:00:00.000Z" }), true, "moved between being told and being noted down");
+  } finally { due.close(); }
+}));
+
 test("SLIM-20 due registrations, overview reminders and timer delivery continue past the first thousand", async () => withHome(async home => {
   const now = new Date("2026-11-24T10:00:00Z"), registry = openDueRegistry(home, { now: () => now });
   const entries = Array.from({ length: 1_003 }, (_, i) => ({ entry_key: `reminder-${String(i).padStart(4, "0")}`, due_at: now.toISOString() }));

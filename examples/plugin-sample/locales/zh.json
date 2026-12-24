@@ -71,6 +71,8 @@
     "notes.notification.helper-done": "便笺助手写好了",
     "notes.notification.helper-done-about": "你让便笺助手写的那张写好了",
     "notes.notification.helper-wrote": "你要的便笺写好了",
+    "notes.notification.time-came": "到点了",
+    "notes.notification.time-came-about": "示例定的时间到了",
     "notes.error.file-unsupported": "读不了「{name}」：不支持这种格式。",
     "notes.error.file-empty": "「{name}」里没有可读的文字。",
     "notes.settings.greeting": "问候语",

@@ -6,7 +6,7 @@ import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { dateArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { nextAt, SCHEDULE_PLUGIN_ID, scheduleErrors, type ScheduleReader, type ScheduleTiming } from "./shared.js";
 import {
-  beginRun, deleteOperation, endRun, getOperation, getRun, getTask, latestRuns, listOperations, listTasks, retryRun, unfinishedRuns, unknownRuns, type ScheduleOperation, type ScheduleProblem, type ScheduleRun, type ScheduleTask,
+  beginRun, deleteOperation, deleteTask, endRun, getOperation, getRun, getTask, latestRuns, listOperations, listTasks, retryRun, unfinishedRuns, unknownRuns, type ScheduleOperation, type ScheduleProblem, type ScheduleRun, type ScheduleTask,
 } from "./store.js";
 
 /** What a call or a due time lets Schedule do: it is asked right before every write and every call out (C-09). */
@@ -209,7 +209,8 @@ export class ScheduleRuntime {
       }
       await this.write(authority, (tx, touched, notify) => {
         touched("task", id); endRun(tx, id, dueAt, end, stamp());
-        if (end.state === "failed") notify(notOpened(task, dueAt, end.problem));
+        // Who runs it now is there, and sees why; and theirs is no call that may tell.
+        if (end.state === "failed" && asked !== "now") notify(notOpened(task, dueAt, end.problem));
       });
       if (asked === "now") { this.#cutOff.delete(run); this.services.due!.cancel(settle); }
     } finally { this.#opening.delete(run); }
@@ -262,7 +263,7 @@ export class ScheduleRuntime {
     if (!known) { this.#keepTime("operation", id); return; }
     // Removed for good: nothing of it is left to run. Only stopped for now: thrown, so the platform tries this time again within the grace.
     if (this.services.installations!.get(known.installation_id)?.state === "uninstalled" && !this.services.installations!.list().some(item => item.plugin_id === known.plugin_id && item.state !== "uninstalled")) {
-      await this.write(authority, (tx, touched) => { touched("operation", id); deleteOperation(tx, id); });
+      await this.remove("operation", id, authority);
       return;
     }
     const { installation, view } = await this.#target(known);
@@ -306,6 +307,13 @@ export class ScheduleRuntime {
         if (end.state === "failed" || end.state === "succeeded" && operation.notify_done) notify(operationEnded(operation, dueAt, end));
       });
     } finally { this.#running.delete(id); }
+  }
+
+  /** Deleted, with the run under way and what was said about it. */
+  async remove(kind: TimerKind, id: string, authority: Pick<ScheduleAuthority, "beforeEffect">): Promise<void> {
+    await this.write(authority, (tx, touched) => { touched(kind, id); if (kind === "operation") deleteOperation(tx, id); else deleteTask(tx, id); });
+    this.stopOperation(id);
+    await this.services.notifications!.settle({ id });
   }
 
   isRunning(id: string): boolean { return this.#running.has(id); }

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +8,7 @@ import { ActionError, type ActionDefinition, type ActionExecutionContext, type A
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginContribution, PluginNotificationPost, PluginSqlValue, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
-import { createSchedulePlugin, SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleActions, scheduledOperationActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
+import { createSchedulePlugin, SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleActions, scheduledOperationActions, scheduleManifest, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 
 export const PROJECT = "bench-project", OWNER = "c0e291ad-8f48-464e-b0b8-d86e558306a8";
@@ -38,6 +39,8 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
     /** Whether the caller may still act: thrown right before a write. */
     authority: () => {},
   };
+  /** What the running action declares; none for the plugin's own job. */
+  const declared = new AsyncLocalStorage<readonly string[]>();
   const told: PluginNotificationPost[] = [], invalidated: unknown[] = [];
   const now = Date.now;
   Date.now = () => clock.now;
@@ -72,7 +75,9 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
     actions: { invoke, dependencies: { check: async (_reference: unknown, input: { text?: unknown }) => { if (input.text === undefined) throw new ActionError("actions.input_invalid", "text is required", { text_key: "common.error.invalid" }); }, discover: async () => world.owner === "running" ? [target] : [], discoverOne: async () => world.owner === "running" && !world.withdrawn ? target : undefined,
       invoke: (_reference: unknown, input: unknown, execution: ActionExecutionContext) => world.operation(input, execution) } },
     installations: { list: installations, get: (id: string) => installations().find(row => row.install_id === id) ?? null },
-    notifications: { send: async (input: PluginNotificationPost) => { const at = told.findIndex(sent => sent.key === input.key); if (at < 0) told.push(input); else told[at] = input; } },
+    notifications: { settle: async ({ id }: { id: string }) => { for (const over of told.filter(sent => sent.open?.id === id)) told.splice(told.indexOf(over), 1); }, send: async (input: PluginNotificationPost) => {
+      if (declared.getStore()?.includes("notifications:write") === false) throw new ActionError("actions.forbidden", "The action declares no notifications:write", { text_key: "common.error.forbidden" });
+      const at = told.findIndex(sent => sent.key === input.key); if (at < 0) told.push(input); else told[at] = input; } },
     ui: { invalidate: (event: unknown) => { invalidated.push(event); } }, model: { availability: () => ({ available: world.modelReady }) },
     background: { keep: (_job: string, run: (control: object) => Promise<void>) => { reconciled = run({ signal: new AbortController().signal, beforeEffect: async () => {}, assert_authority_current() {} }); } },
   };
@@ -90,7 +95,8 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
 
   const call = async <O>(definition: Pick<ActionDefinition, "capability_id">, input: unknown, caller: Partial<ActionExecutionContext> = {}): Promise<O> => {
     const handler = (instance.actions as ActionHandlerBinding[]).find(entry => entry.capability_id === definition.capability_id)!;
-    return await handler.handle({ actor_id: "person", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["schedule:read", "schedule:write"], beforeEffect: async () => { world.authority(); }, ...caller } as ActionExecutionContext, input) as O;
+    const permissions = scheduleManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.permissions;
+    return await declared.run(permissions, async () => await handler.handle({ actor_id: "person", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["schedule:read", "schedule:write"], beforeEffect: async () => { world.authority(); }, ...caller } as ActionExecutionContext, input)) as O;
   };
   const asOwner = { audience: "plugin", plugin_install_id: "owner-install" } as Partial<ActionExecutionContext>;
   return {

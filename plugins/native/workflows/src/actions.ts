@@ -261,6 +261,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   const halt = async (runId: string): Promise<WorkflowRun> => {
     const { working, stopped } = await ports.write(store => stopIn(store, runId));
     await letGo(runId, working);
+    await auto.dealt(stopped.workflow_id);
     return stopped;
   };
   /** Ends what a workflow had going by itself. What the person pressed themselves comes to its own end first; the last of that ends the run. */
@@ -292,6 +293,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   const isLapsed = (runId: string): boolean => ports.read(store => lapsed(store, runId));
   /** Goes on after the person dealt with something: a run that is the workflow's own as the workflow, while that is on, any other as the person. */
   const goesOnAfter = async (run: WorkflowRun): Promise<void> => {
+    if (!auto.waits(run)) await auto.dealt(run.workflow_id);
     // Whatever carries it on, or is about to, takes this up as well.
     if (active.has(run.run_id) || handed.has(run.run_id)) return;
     // Decided at once: nobody may read the run in between and find it cut off.
@@ -416,7 +418,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       if (keys) { await auto.keep(input.id); if (!auto.starts(input.id)) await auto.stopOwn(input.id); }
       return answer;
     }),
-    bind(workflowsActions.delete, async input => { await ports.write(store => store.delete(input.id)); await auto.keep(input.id); await auto.stopOwn(input.id); return { ok: true as const }; }),
+    bind(workflowsActions.delete, async input => { await ports.write(store => store.delete(input.id)); await auto.keep(input.id); await auto.stopOwn(input.id); await auto.dealt(input.id); return { ok: true as const }; }),
     bind(workflowsActions.runs, async input => ports.read(store => {
       const page = store.runsPage(input.id, input);
       return { ...page, items: page.items.map(item => item.state === "running" ? { ...item, state: standing(store, item.run_id).state } : item) };

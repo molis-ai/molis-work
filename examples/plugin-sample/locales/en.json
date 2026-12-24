@@ -77,6 +77,8 @@
     "notes.notification.helper-done": "Written by the helper",
     "notes.notification.helper-done-about": "The helper has written a note you asked for",
     "notes.notification.helper-wrote": "The note you asked for is written",
+    "notes.notification.time-came": "A time came",
+    "notes.notification.time-came-about": "A time the sample set has come",
     "notes.error.file-unsupported": "“{name}” can’t be read: this format isn’t supported.",
     "notes.error.file-empty": "“{name}” has no text to read.",
     "notes.settings.greeting": "Greeting",

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, partitionPluginScope, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, partitionPluginScope, runningPartitionPlatformServices, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
@@ -17,6 +17,7 @@ import type { ActionCallContext, ActionDefinition, ActionExecutionContext } from
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 const KIND = "result", notice = { channel_id: KIND, key: "one", title: "A reminder", body: "The result is ready." };
 const channels = [{ channel_id: KIND, name: "Results", description: "A result is ready", recommended: "gentle" as const }];
@@ -179,9 +180,13 @@ test("SYS-15-N2: turned off by the person, unauthorized, query and serial notifi
   assert.deepEqual(f.told(), []);
   await a.invoke(async () => { await a.notifications!.send({ ...notice, open: { surface: a.id, id: "1" } }); });
   const settle = async () => { await a.notifications!.settle({ id: "1" }); };
-  await assert.rejects(a.invoke(settle, { permissions: [] }), { code: "actions.forbidden" });
   await assert.rejects(a.invoke(settle, {}, "query"), { code: "actions.forbidden" });
-  assert.equal(f.told().length, 1, "what cannot send cannot take down either");
+  assert.equal(f.told().length, 1, "a query changes nothing");
+  // Taking down one's own tells nothing: an action that deletes the object does it, and still once the person turned the telling off.
+  await f.turnOff(a.id, "notifications:write");
+  await assert.rejects(a.invoke(send), { code: "plugin.grant_denied" });
+  await a.invoke(settle, {}, "serial");
+  assert.deepEqual(f.told(), []);
 });
 
 test("PR-09 / P1-09: notifications.send awaits scope.caller.beforeEffect() and tells nothing when revoked", async t => {
@@ -248,4 +253,32 @@ test("P1-09 notifications.send awaits caller.beforeEffect before writing", async
   );
   assert.deepEqual(events, ["beforeEffect"], "send() must await beforeEffect()");
   assert.deepEqual(f.told(), [], "refused beforeEffect() writes zero notifications");
+});
+
+test("S-notification-source a due entry is told only under a kind the plugin declares, and what it told goes with its time", { timeout: 60_000 }, async t => {
+  const id = testPluginUuid("timekeeper");
+  const set: ActionDefinition = { capability_id: "timekeeper.set", operation: "command", action: { title: "Set a time", description: "Keep a time, or drop it", kind: "operation", effect: "local_write", scope: "project",
+    audiences: ["user"], permissions: ["storage:private"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "timekeeper", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "storage:private", reason: "Keep times" }], notifications: { channels }, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [set],
+    databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "CREATE TABLE IF NOT EXISTS times (id TEXT PRIMARY KEY);" } } },
+    async start({ services }) {
+      return { actions: [{ ...set, handle: (_caller, input) => {
+        const { entry_key, due_at } = input as { entry_key: string; due_at?: string };
+        if (due_at) services!.due!.register({ entry_key, due_at }); else services!.due!.cancel(entry_key);
+        return {};
+      } }], onDue: async ({ entry_key }) => ({ reminder: { title: entry_key, ...(entry_key === "unnamed" ? {} : { channel_id: entry_key }) } }) };
+    } };
+  const home = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } }), project = await home.createProject("Times"), client = home.host.actionClient(project.reference);
+  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["storage:private"] };
+  await client.discover(person);
+  const change = (input: object) => client.invoke(person, set, input), due_at = new Date(Date.now() + 60_000).toISOString(), wrong = ["another", "confirm", "reminder", "unnamed"];
+  for (const entry_key of [KIND, ...wrong]) await change({ entry_key, due_at });
+  const services = runningPartitionPlatformServices(home.home)!;
+  await services.timer.fire(new Date(Date.parse(due_at) + 1000));
+  const told = () => (withPersonNotices(home.home, false, ({ all }) => all.current()) ?? []).filter(row => row.owner_id === id).map(row => [row.channel_id, row.level, row.content.text]);
+  assert.deepEqual(told(), [[KIND, "gentle", { literal: KIND }]]);
+  assert.deepEqual(services.due.entries({ partition_id: project.project_id }).items.filter(entry => entry.plugin_id === id).map(entry => entry.entry_key).sort(), wrong, "a refused answer leaves its time to be tried again");
+  await change({ entry_key: KIND });
+  assert.deepEqual(told(), []);
 });

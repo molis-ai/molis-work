@@ -473,9 +473,9 @@ export async function saveCopy(page: ShelfPage, id: string | undefined, text: st
 
 export async function flushEdit(page: ShelfPage): Promise<void> {
   if (page.editTimer) { page.lifetime.clearTimeout(page.editTimer); page.editTimer = 0; }
-  if (!page.editing || !page.selected) return;
+  if (!page.editing || !page.editBase) return;
   const editor = page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]");
-  if (editor) await saveCopy(page, page.selected.item_id, editor.value);
+  if (editor) await saveCopy(page, page.editBase.id, editor.value);
 }
 
 export async function stopEdit(page: ShelfPage): Promise<void> {
@@ -492,7 +492,8 @@ export async function startEdit(page: ShelfPage): Promise<void> {
   if (button) button.disabled = true;
   try {
     const text = await readFullText(page, item, true);
-    if (page.selected?.item_id !== item.item_id || page.selClip) return;
+    // Back in the list meanwhile, picking it there does not open it: an editor nobody sees would save over whatever is picked next.
+    if (page.selected?.item_id !== item.item_id || page.selClip || page.bench.dataset.expanded !== "true") return;
     editBody(text, page.editBase?.hash ?? "");
     page.editDraft = text;
     page.editing = true;

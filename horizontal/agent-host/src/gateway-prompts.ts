@@ -434,6 +434,8 @@ export const GATEWAY_FEEDBACK = {
     "Only a query refused with service.review_required can be submitted for review. Run the original read tool first, then retry with exactly the same input."),
   accountReview: internalPrompt("system:agent-host", "tool.feedback.account-review",
     "service.review_required: Nothing was sent. Call change-capability with the same input and identity {{reference}} for the person's approval."),
+  readDenied: internalPrompt("system:agent-host", "tool.feedback.read-denied",
+    "Access to this read was denied. The contents and the reason for the denial are unknown. Stop this lookup until access changes. Leave actions that depend on the result undone. Report the denial and its impact without guessing a cause or fix. Continue only independent work."),
   networkOff: internalPrompt("system:agent-host", "tool.feedback.network-off",
     "The person turned the network off for this conversation or its project. Nothing ran. Go on with what is already here. If the work needs the network, tell the person what for and stop there. Do not look for another way to reach it."),
   messageOffline: internalPrompt("system:agent-host", "tool.feedback.message-offline",

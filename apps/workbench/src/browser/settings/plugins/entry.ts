@@ -5,6 +5,7 @@ import type {
   PluginRetainedItem,
 } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import { closedPermissions } from "../../closed-permissions.js";
 import { connectorMarkFallback as connectorMark } from "./connector-mark.js";
 import { retainedWords } from "./retained.js";
 import { bindInstall, pluginPage, restoreChoices, type Plugin, type PluginList, type Preview } from "./page.js";
@@ -300,6 +301,15 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, plugin: Plugin, act?: type
   const body = el("div", "plugin-trust-body");
   if (compact) body.append(status);
   const pending = plugin.pending_keep_data !== undefined;
+  const off = pending ? null : closedPermissions(plugin, {
+    // The plugins of the personal space are listed from every project; what is off for them is that space's.
+    route: act === homeApi ? (path) => "/projects/" + encodeURIComponent(PERSONAL_SPACE_PROJECT_ID) + path : (path) => projectApi.replace(/\/api$/, "") + path,
+    changed: () => { ctx.focusedInstall = plugin.install_id; return Promise.all([ctx.readList("list"), ctx.readList("home")]); },
+  });
+  if (off) {
+    copy.append(el("span", "settings-muted", readText("workbench.closed-permissions.title", { count: plugin.closed_permissions!.length })));
+    body.append(off);
+  }
   if (pending) box.open = Boolean(ctx.broken && ctx.broken.install_id === plugin.install_id);
   else if (plugin.recovery_error) {
     const errorKey =
@@ -319,7 +329,7 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, plugin: Plugin, act?: type
       ),
     );
   }
-  if (plugin.manifest_available) body.append(permissions(plugin.permissions), artifactReads(plugin.artifact_reads), jobs(plugin.jobs));
+  if (plugin.manifest_available) body.append(permissions(plugin.permissions, plugin.closed_permissions, "workbench.closed-permissions.off"), artifactReads(plugin.artifact_reads), jobs(plugin.jobs));
   else if (!pending) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read")));
   body.append(buildConsentsGroup(ctx, plugin, plugin.consents));
   if (!pending && act !== homeApi && plugin.manifest_available && (plugin.state === "crashed" || plugin.state === "quarantined")) {
@@ -435,7 +445,11 @@ export function mount(root: HTMLElement) {
         let installedRow: HTMLElement | undefined;
         drawPluginList(ctx, target, readText(home ? "workbench.settings-plugins.no-plugins-personal-space" : "workbench.settings-plugins.no-plugins-installed-project"), plugins, (plugin) => {
           const row = buildInstalledPluginRow(ctx, plugin, home ? homeApi : undefined);
-          if (plugin.plugin_id === added) installedRow = row;
+          if (plugin.plugin_id === added) {
+            installedRow = row;
+            // Just put back with something the person had turned off: say which, right here.
+            if (plugin.closed_permissions?.length) row.querySelector("details")!.open = true;
+          }
           return row;
         });
         if (installedRow) window.molisCraft?.land(installedRow);

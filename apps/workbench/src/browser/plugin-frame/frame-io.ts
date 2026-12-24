@@ -183,7 +183,7 @@ function dispatchPluginAnnouncement(stage: PresentationStage, method: string, ur
 }
 
 export function frameRequests(port: MessagePort, pageId: string, scope: FrameScope,
-  stage: PresentationStage, takePasted?: (text: string) => boolean) {
+  stage: PresentationStage, takePasted?: (text: string) => boolean, refused?: (failure: unknown) => void) {
   const active = new Map<number, ActiveFetch>();
   const send = (message: FrameAnswer, transfer: Transferable[] = []) => port.postMessage(message, transfer);
   const fail = (id: number, error: unknown) => { stop(id); if (scope.alive) send({ type: "fetch-error", id, message: error instanceof Error ? error.message : "Request failed" }); };
@@ -236,6 +236,7 @@ export function frameRequests(port: MessagePort, pageId: string, scope: FrameSco
       scope.assertCurrent();
       if (!active.has(id)) return;
       dispatchPluginAnnouncement(stage, method, url, response);
+      if (refused && response.status === 403) void response.clone().json().then(refused, () => { /* A refusal that is not the Host's JSON names no permission. */ });
       entry.reader = response.body?.getReader();
       send({ type: "response", id, status: response.status, statusText: response.statusText, headers: [...response.headers] });
       if (!entry.reader) { active.delete(id); send({ type: "end", id }); }

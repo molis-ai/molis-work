@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
+import { openWork, readWork, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import type { IssueModelBehavior } from "./fixtures/issue-model.js";
+
+/**
+ * 134-4 (specs/conversation-execution-ui §8.7, CUI-26 to CUI-29): the Assistant's own rounds, run by the real Host with a scripted model, in the
+ * floating panel and maximized. A document is made from two things that came along, changed in the next round, and a reminder is refused in the last.
+ */
+const EVIDENCE = process.env.MOLIS_TURN_SHOTS;
+async function shot(page: SendBrowser, name: string) {
+  if (!EVIDENCE) return;
+  await mkdir(EVIDENCE, { recursive: true });
+  const image = await page.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, page.sessionId);
+  await writeFile(join(EVIDENCE, name + ".png"), Buffer.from(image.data, "base64"));
+}
+const change = (capability_id: string, provider_id: string, input: unknown) => ({ name: "change-capability", input: { capability_id, provider_id, input } });
+const TITLE = "明早先找谁", FIRST = "还差 6 份，在二号架，王宁明早接着点。\n\n复点完回复客户。", SECOND = "还差 6 份，在二号架，王宁明早接着点。\n\n明早 10 点前回复客户，报复点后的准数。";
+
+export async function say(page: SendBrowser, text: string, work_id?: string, materials: readonly object[] = []) {
+  const sent = await page.evaluate<{ work: { work_id: string }; run_id: string }>(`fetch("/projects/${page.projectId}/api/assistant/send", { method: "POST", headers: molisWorkControlHeaders(),
+    body: JSON.stringify(${JSON.stringify({ text, scope: page.projectId, materials, ...(work_id ? { work_id } : {}) })} && { ...${JSON.stringify({ text, scope: page.projectId, materials, ...(work_id ? { work_id } : {}) })}, request_id: crypto.randomUUID() }) }).then(r => r.json())`);
+  assert.ok(sent.work, JSON.stringify(sent));
+  return { work: sent.work.work_id, run: sent.run_id };
+}
+
+test("134-4 what a round made stays under its own answer, a refusal is no failure, and nothing follows a round that did nothing", { timeout: 120_000 }, async t => {
+  let document_id = "";
+  const behavior: IssueModelBehavior = { script: [
+    change("pages.create", PAGES_PLUGIN_ID, { title: TITLE, markdown: FIRST }), { text: "交接文档写好了。还差 6 份，明早王宁先复点，十点前给客户准数。" },
+    () => change("pages.update", PAGES_PLUGIN_ID, { id: document_id, markdown: SECOND }), { text: "改好了，写成明早 10 点前回复客户，报复点后的准数。" },
+    { name: "read-capability", input: { capability_id: "todo.items.list", provider_id: TODO_PLUGIN_ID, input: {} } },
+    change("todo.items.create", TODO_PLUGIN_ID, { title: "复点还差的 6 份" }), { text: "提醒没有设置。文档没有改，也没有联系别人。" },
+  ] };
+  const page = await sendBrowser(t, true, ["pages", "todo"], behavior);
+  if (!page) return;
+  const { evaluate, waitFor, click, navigate, command, sessionId } = page;
+  await navigate(() => command("Page.navigate", { url: page.origin + "/projects/" + page.projectId + "/" }, sessionId));
+  await waitFor("document.querySelector('[data-assistant-composer] textarea')");
+  const decide = async (id: string, run: string, action: "approve" | "reject") => {
+    await waitWork(page, id, view => view.reviews.some(review => review.run_id === run));
+    await openWork(page, id);
+    const card = `[data-round="${run}"] > [data-review]`;
+    await waitFor(`document.querySelector('${card}')?.checkVisibility()`);
+    await shot(page, "waiting-" + action);
+    assert.equal(await evaluate(`document.querySelector('${card}').previousElementSibling.dataset.entry`), "process", "what waits stands under the line of the round that needs it");
+    await click(`${card} [data-assistant-decision="${action}"]`);
+    return waitWork(page, id, view => view.work.state === "completed" && view.rounds.at(-1)!.run_id === run);
+  };
+  const { work, run: r1 } = await say(page, "把今天的消息和清单整理成一份交接，明早谁先做什么写清楚。", undefined, [
+    { kind: "text", title: "今天的三条消息", text: "仓库：今天到了 42 份，点过 36 份。\n王宁：剩下的 6 份在二号架。\n客户：明早十点前要准数。", explicit: true },
+    { kind: "text", title: "发货清单", text: "36 滤芯 B 型 已点\n37 滤芯 C 型 没点", explicit: true }]);
+  document_id = (await decide(work, r1, "approve")).rounds[0]!.made![0]!.subject.id;
+  const { run: r2 } = await say(page, "把回复客户那句写具体点，加上时间。", work);
+  await decide(work, r2, "approve");
+  const { run: r3 } = await say(page, "明早 9 点提醒我复点还差的 6 份。文档别改，也别联系别人。", work);
+  const view = await decide(work, r3, "reject");
+  assert.deepEqual(view.rounds.map(round => round.made?.map(item => [item.subject.id, item.change, item.changed ?? null]) ?? null), [[[document_id, "created", null]], [[document_id, "updated", { places: 1 }]], null]);
+  await waitFor(`document.querySelector('[data-round="${r3}"] .mw-process__declined')`);
+  await shot(page, "float");
+  // What changed opens in its own place, read from the document's owner.
+  await click(`[data-round="${r2}"] [data-made-changes]`);
+  await waitFor(`document.querySelector('[data-round="${r2}"] .mw-made__changes .mw-diff')`);
+  assert.match(await evaluate(`document.querySelector('[data-round="${r2}"] .mw-made__changes').innerText`), /10 点前回复客户/);
+  await shot(page, "float-changes");
+  await click(`[data-round="${r2}"] [data-made-changes]`);
+  // The row's other actions, then a look without leaving the conversation.
+  await click(`[data-round="${r2}"] [data-made-more]`);
+  await waitFor("document.querySelector('.assistant-made-menu').matches(':popover-open')");
+  await shot(page, "float-menu");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.assistant-made-menu [role=menuitem]')].map(item => item.innerText.trim())"), ["先看一眼", "放进", "交给", "撤销这次修改"]);
+  await click(".assistant-made-menu [data-act='0']");
+  await waitFor("document.querySelector('dialog[data-position-dialog][open]')");
+  await shot(page, "float-peek");
+  await click("dialog[data-position-dialog][open] [data-home-control=close]");
+  await click("[data-assistant-expand]");
+  await waitFor("document.querySelector('[data-assistant-library-key]')?.checkVisibility()");
+  await shot(page, "maximized");
+  await click("[data-assistant-library-key]");
+  await waitFor("document.querySelector('.assistant-library[popover]').matches(':popover-open')");
+  await click(".assistant-library[popover] [data-library-settings]");
+  await shot(page, "maximized-library");
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
+  await click("[data-assistant-more]");
+  await waitFor("document.querySelector('[data-assistant-handoff]')?.checkVisibility()");
+  await shot(page, "maximized-more");
+  await click("[data-assistant-more]");
+  await click(`[data-round="${r3}"] .mw-process__line`);
+  await shot(page, "maximized-steps");
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: "dark" }] }, sessionId);
+  await page.setViewport(390, 844, true);
+  await waitFor("innerWidth === 390");
+  await shot(page, "phone-dark");
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  assert.equal((await readWork(page, work)).rounds.length, 3);
+});

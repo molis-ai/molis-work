@@ -114,7 +114,7 @@ function boardInterruptedWork(word: SampleWord, at: Iso): { view: AssistantWorkV
       act("c-y2", "change", word("workbench.catalog.assistant.send"), "unknown", { capability_id: "mail.messages.send", sequence: 2 })],
   });
   const view = boardView(work, [cut], { problem: { message: word("workbench.catalog.assistant.interrupted") } });
-  const recovery: AssistantRecovery = { blockers: [], rounds: [{ run_id: cut.run_id, version: 1, can_close: true, blockers: [], operations: [
+  const recovery: AssistantRecovery = { blockers: [], steps: [], rounds: [{ run_id: cut.run_id, version: 1, can_close: true, blockers: [], operations: [
     { summary: word("workbench.catalog.assistant.follow-up"), outcome: "completed" }, { summary: word("workbench.catalog.assistant.send"), outcome: "unknown" },
     { summary: word("workbench.catalog.assistant.update-event"), outcome: "failed" }, { summary: word("workbench.catalog.assistant.update-outline"), outcome: "not-dispatched" }] }] };
   const closed = boardView({ ...work, revision: work.revision + 1, state: "stopped", updated_at: at(0) }, [{ ...cut, phase: "stopped", stop_reason: word("workbench.catalog.assistant.checked"), ended_at: at(0) }]);

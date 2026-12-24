@@ -2,7 +2,7 @@ import { commandLine } from "./prologue-common.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { answeredWords } from "./prologue-questions.js";
 import { roundMaterialReads, applyMemoryContext, applyMemoryRecalled, askedOf, closeAwaitingApproval, closeInterruptedPrologueStream, closeReasoning, closeSleep, closeStreaming, closeStreamingText, failureOf, noteSkill, rememberOffer, replaceActivity, runtimeStopCategory, updateUsage, USAGE_HANDLERS, waitForApproval, type ApprovalCallReader } from "./prologue-stream-helpers.js";
-import type { CapabilityWords } from "./prologue-stream-helpers.js";
+import type { CapabilityWords, StepSubjects } from "./prologue-stream-helpers.js";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -141,6 +141,7 @@ export interface PrologueStreamState {
   skill_read_pages?: SkillReadPages;
   /** The round's own record, which the gateway adds to while it runs. */
   capability_words?: CapabilityWords;
+  step_subjects?: StepSubjects;
   methods?: AgentFrozenStart["skills"];
   skill_reads: AgentRunSkillRead[];
   /** While the Run sleeps on its own: when it wakes. */
@@ -223,6 +224,7 @@ function remember(map: WeakMap<PrologueStreamState, Set<string>>, state: Prologu
 export interface RoundDesk {
   readonly skill_read_pages?: SkillReadPages;
   readonly capability_words?: CapabilityWords;
+  readonly step_subjects?: StepSubjects;
   /** The model the person last switched the round to, with its provider: asked for until the round's own events say it was taken. */
   readonly switched_to?: { readonly provider_id: string; readonly model_id: string };
   readonly desktop_target?: string;
@@ -239,6 +241,7 @@ export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, fr
   state.methods = frozen?.skills;
   if (desk.skill_read_pages) state.skill_read_pages = desk.skill_read_pages;
   if (desk.capability_words) state.capability_words = desk.capability_words;
+  if (desk.step_subjects) state.step_subjects = desk.step_subjects;
   if (desk.switched_to) { state.model_requested = desk.switched_to.model_id; state.model_requested_provider = desk.switched_to.provider_id; }
   if (frozen?.text_materials.length) state.material_reads = roundMaterialReads(frozen);
   if (desk.desktop_target) remember(desktopSurfaces, state, desk.desktop_target);
@@ -725,6 +728,10 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   ...Object.fromEntries(["steer-applied", "steer-read", "steer-withdrawn"].map(type => [type, () => false])),
   // No round is offered the runtime's own list tool (tool-catalog.ts): steps are on the conversation's board.
   "todo-changed": () => false,
+  // Which opening texts and memories are said this time: the round's materials and its recall show them.
+  "opening-told": () => false,
+  // What the runtime itself says to the model (go on, say something) is not the conversation's: the page shows what it is about already.
+  "runtime-said": () => false,
 };
 
 /** What may still arrive of a round that has ended: its late accounting, and its recovery. */

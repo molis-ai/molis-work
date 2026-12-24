@@ -36,7 +36,7 @@ function publishEditorContext(page: LingguangPage, unsaved: boolean): void {
     plugin_id: host.pluginId, surface_title: uiText.text("lingguang.page.title"),
   };
   if (s.selected) {
-    context.object = { kind: "lingguang_spark", id: s.selected.id, version: s.selected.updated_at + ":" + (s.selected.status || "inbox"), title: el.titleInput.value || s.selected.title || uiText.text("lingguang.untitled") };
+    context.object = { kind: "lingguang_spark", id: s.selected.id, version: s.selected.updated_at, title: el.titleInput.value || s.selected.title || uiText.text("lingguang.untitled") };
     if (unsaved) context.unsaved = true;
   }
   el.workbench.setAttribute("data-assistant-context", JSON.stringify(context));

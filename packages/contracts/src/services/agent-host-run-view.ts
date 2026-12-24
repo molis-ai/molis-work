@@ -321,6 +321,8 @@ export interface AgentToolActivity {
   provider_id?: string;
   /** The capability of a capability step, for people. Absent when nothing by that identity was there to call. */
   capability?: AgentCapabilityWords;
+  /** The object a capability step was asked to act on (`actionInputSubject`), kept by the platform for one that was declined or failed too. */
+  subject?: { readonly kind: string; readonly id: string };
   /** Safe target summary (path, command, query). Never raw credentials. */
   target: string;
   /** The round used its desktop surface for this activity. */

@@ -60,6 +60,7 @@
     "common.reading.step-unsure": "Not confirmed yet",
     "common.reading.unsure": "Not sure yet whether this happened: {what}",
     "common.reading.checking": "Checking…",
+    "common.reading.no-word": "Nothing on record yet for: {what}. Look at the original before doing it again.",
     "common.reading.seconds": "{n}s",
     "common.reading.minutes": "{m}m {s}s",
     "common.reading.made": "Made in this turn",
@@ -146,24 +147,106 @@
     "workbench.assistant-source.unavailable": "This original is unavailable. Check the source and your access.",
     "workbench.assistant-source.changed": "The original has changed. Select the material again.",
     "workbench.assistant-source.external": "External conversation text was used for that turn only and was not saved.",
-    "workbench.assistant-process.no-receipt": "No receipt is available for this turn yet. Check the original before repeating the action.",
-    "workbench.assistant-process.cannot-check": "Couldn’t read the action record. Check again later.",
     "workbench.assistant-process.skill.bare": "Use skill",
     "workbench.assistant-process.skill.started": "Using skill",
     "workbench.assistant-process.skill.completed": "Used skill",
-    "workbench.assistant-process.skill.inline": "Current task · revision {revision}",
-    "workbench.assistant-process.skill.fork": "Separate run · revision {revision}",
-    "workbench.assistant-process.count": {
+    "workbench.assistant-reading.today": "Today {time}",
+    "workbench.assistant-line.replied": "Last reply at {time}",
+    "workbench.assistant-reading.step": "{action}",
+    "workbench.assistant-reading.step-about": "{action} “{name}”",
+    "workbench.assistant-reading.doing": "{action}…",
+    "workbench.assistant-reading.doing-about": "{action} “{name}”…",
+    "workbench.assistant-reading.tally-materials": {
       "plural_arg": "n",
       "forms": {
-        "one": "{n} step",
-        "other": "{n} steps"
+        "one": "read {n} item",
+        "other": "read {n} items"
       }
     },
-    "workbench.assistant-process.failed-reads": "{n} unreadable",
-    "workbench.assistant-process.failed-count": "{n} failed",
-    "workbench.assistant-process.check-count": "{n} to verify",
-    "workbench.assistant-process.check": "Check actions in this turn",
+    "workbench.assistant-reading.tally-from": "checked {from}",
+    "workbench.assistant-reading.tally-folder": "looked through the folder",
+    "workbench.assistant-reading.tally-commands": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "ran {n} command",
+        "other": "ran {n} commands"
+      }
+    },
+    "workbench.assistant-reading.tally-changed-files": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "changed {n} file",
+        "other": "changed {n} files"
+      }
+    },
+    "workbench.assistant-reading.tally-browser": "used the browser",
+    "workbench.assistant-reading.tally-computer": "used the computer",
+    "workbench.assistant-reading.tally-memories": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "used {n} memory",
+        "other": "used {n} memories"
+      }
+    },
+    "workbench.assistant-reading.tally-asked": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "asked you {n} question",
+        "other": "asked you {n} questions"
+      }
+    },
+    "workbench.assistant-reading.places": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} edit",
+        "other": "{n} edits"
+      }
+    },
+    "workbench.assistant-reading.see-changes": "See changes",
+    "workbench.assistant-reading.some-undone": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} of the edits undone",
+        "other": "{n} of the edits undone"
+      }
+    },
+    "workbench.assistant-reading.hide-changes": "Hide changes",
+    "workbench.assistant-reading.changes-failed": "Couldn’t read these changes. Select again to retry.",
+    "workbench.assistant-reading.no-changes": "The text is the same. Only its format or place may have changed.",
+    "workbench.assistant-reading.check": "Check",
+    "workbench.assistant-reading.checked-done": "Checked: “{what}” went through. No need to do it again.",
+    "workbench.assistant-reading.checked-failed": "Checked: “{what}” did not go through.",
+    "workbench.assistant-reading.checked-not-run": "Checked: “{what}” did not run.",
+    "workbench.assistant-reading.look": "Peek",
+    "workbench.assistant-reading.look-named": "Peek: {title}",
+    "workbench.assistant-reading.open-now": "Open",
+    "workbench.assistant-reading.no-look": "This can’t be opened now. It may have been deleted, or you may not have access.",
+    "workbench.assistant-reading.no-more": "No other actions right now",
+    "workbench.assistant-reading.undo-created": "Undo creation",
+    "workbench.assistant-reading.undo-updated": "Undo this edit",
+    "workbench.assistant-reading.library": "Files in this conversation",
+    "workbench.assistant-reading.library-short": "Files",
+    "workbench.assistant-reading.library-count": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "Files in this conversation, {n} item",
+        "other": "Files in this conversation, {n} items"
+      }
+    },
+    "workbench.assistant-reading.group-made": "Made here",
+    "workbench.assistant-reading.group-given": "You attached",
+    "workbench.assistant-reading.group-linked": "Only linked",
+    "workbench.assistant-reading.started-here": "This conversation started from it",
+    "workbench.assistant-reading.earlier-turn": "Used in an earlier turn",
+    "workbench.assistant-reading.not-used": "Not used in this conversation",
+    "workbench.assistant-reading.go-to-turn": "Go to that message",
+    "workbench.assistant-reading.display": "Display settings",
+    "workbench.assistant-reading.opening": "When you choose a name",
+    "workbench.assistant-reading.opening-mix": "Peek at attachments, open what was made",
+    "workbench.assistant-reading.opening-peek": "Always peek first",
+    "workbench.assistant-reading.opening-open": "Always open",
+    "workbench.assistant-reading.opening-scope": "Only affects your conversations in this project",
+    "workbench.assistant-reading.opening-reset": "Restore default",
     "workbench.assistant-process.choose-search-source": "Choose a search source",
     "workbench.assistant-process.waiting": "Waiting {time}",
     "workbench.assistant-process.used": "Used {skills}",
@@ -4478,12 +4561,9 @@
     "workbench.assistant-conversation.material-has-no-text-preview": "This material has no text to preview",
     "workbench.assistant-conversation.no-longer-valid": "{title} (no longer valid)",
     "workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first": "An operation’s outcome is unconfirmed. Check it first.",
-    "workbench.assistant-conversation.paused-click-continue-go": "Paused. Click Continue to resume.",
     "workbench.assistant-conversation.show-all": "Show all",
     "workbench.assistant-conversation.turn-did-not-finish": "This turn did not finish",
     "workbench.assistant-conversation.turn-s-record-cannot-be-read-its-outcome": "This turn’s record cannot be read; its outcome needs checking.",
-    "workbench.assistant-conversation.turn-was-stopped-anything-already-done-not-undone": "This turn was stopped. Anything already done is not undone.",
-    "workbench.assistant-conversation.working": "Working…",
     "workbench.assistant-delivery.another-project": "In another project",
     "workbench.assistant-delivery.cannot-be-read-now": "Cannot be read now",
     "workbench.assistant-delivery.change": "Change: {target} · {state}",
@@ -4957,7 +5037,6 @@
     "workbench.assistant-process.ask.bare": "ask you",
     "workbench.assistant-process.ask.completed": "Asked you",
     "workbench.assistant-process.ask.started": "Asking you",
-    "workbench.assistant-process.breaks-rule-contract": "Breaks a rule of the contract",
     "workbench.assistant-process.browser-act.bare": "act on the page",
     "workbench.assistant-process.browser-act.completed": "Acted on the page",
     "workbench.assistant-process.browser-act.started": "Acting on the page",
@@ -4968,7 +5047,6 @@
     "workbench.assistant-process.browser-look.completed": "Looked at the page",
     "workbench.assistant-process.browser-look.started": "Looking at the page",
     "workbench.assistant-process.cancelled": "Canceled",
-    "workbench.assistant-process.capability-called": "Capability called",
     "workbench.assistant-process.capability-not-available-now": "This capability is not available now",
     "workbench.assistant-process.change.bare": "change",
     "workbench.assistant-process.change.completed": "Edited",
@@ -5021,7 +5099,6 @@
     "workbench.assistant-process.file-search.bare": "search code for",
     "workbench.assistant-process.file-search.completed": "Searched code for",
     "workbench.assistant-process.file-search.started": "Searching code for",
-    "workbench.assistant-process.has-something-contract-does-not-include": "Has something the contract does not include",
     "workbench.assistant-process.input-did-not-match-capability-s-contract": "The input did not match the capability’s contract",
     "workbench.assistant-process.left-out-length": "Left out for length",
     "workbench.assistant-process.left-out-length-count": "Left out for length or count",
@@ -5050,11 +5127,9 @@
     "workbench.assistant-process.memory-updated-old-text-hidden": "Memory updated; old text hidden",
     "workbench.assistant-process.model-service-unavailable-retrying-time": "The model service is unavailable. Retrying in {time}",
     "workbench.assistant-process.n-left-out": "{n} left out",
-    "workbench.assistant-process.not-allowed-value": "Not an allowed value",
     "workbench.assistant-process.not-authorized-nothing-done": "not authorized, nothing done",
     "workbench.assistant-process.not-finished": "Not finished",
     "workbench.assistant-process.not-permitted-do": "Not permitted to do this",
-    "workbench.assistant-process.original-message": "Original message",
     "workbench.assistant-process.child.started": "Running delegated task",
     "workbench.assistant-process.child.completed": "Completed delegated task",
     "workbench.assistant-process.child.failed": "Delegated task failed",
@@ -5076,7 +5151,6 @@
     "workbench.assistant-process.read.bare": "read",
     "workbench.assistant-process.read.completed": "Read",
     "workbench.assistant-process.read.started": "Reading",
-    "workbench.assistant-process.reason": "Reason",
     "workbench.assistant-process.request-wasn-t-sent-retrying-time": "The request wasn’t sent. Retrying in {time}",
     "workbench.assistant-process.result-unconfirmed": "Result unconfirmed",
     "workbench.assistant-process.retrying": "Retrying…",
@@ -5085,7 +5159,6 @@
     "workbench.assistant-process.sessions-ai-read-open": "Review this switch",
     "workbench.assistant-process.sessions-ai-read-prompt": "AI reading of external sessions is off by default for this project; turn it on if you want the Assistant to read them.",
     "workbench.assistant-process.sessions-ai-read-skip": "Not this time",
-    "workbench.assistant-process.something-required-missing": "Something required is missing",
     "workbench.assistant-process.suggest.bare": "prepare an action card",
     "workbench.assistant-process.suggest.completed": "Prepared an action card",
     "workbench.assistant-process.suggest.started": "Preparing an action card",
@@ -5095,11 +5168,7 @@
     "workbench.assistant-process.too-many-requests-rate-limited": "Too many requests; rate-limited",
     "workbench.assistant-process.turn-reference-not-saved": "Turn reference not saved",
     "workbench.assistant-process.turn-stopped-did-not-run": "the turn stopped; it did not run",
-    "workbench.assistant-process.what-came-back": "What came back",
-    "workbench.assistant-process.what-more": "{what} and more",
     "workbench.assistant-process.what-needed-gone": "What it needed is gone",
-    "workbench.assistant-process.whole-input": "The whole input",
-    "workbench.assistant-process.wrong-type": "Wrong type",
     "workbench.assistant-process.approval.bare": "present for review",
     "workbench.assistant-process.approval.completed": "Presented for review",
     "workbench.assistant-process.approval.started": "Presenting for review",
@@ -11472,7 +11541,6 @@
     "workbench.assistant-context-strip.heading-quoted": "“{heading}”",
     "workbench.assistant-conversation.carried-named": "Handled by {title}",
     "workbench.assistant-conversation.did-not-finish-reason": "This turn did not finish: {reason}",
-    "workbench.assistant-conversation.open-named": "Open: {title}",
     "workbench.assistant-conversation.quoted": "“{text}”",
     "workbench.assistant-followup.scheduled-message": "(Scheduled by you: “{label}”) {text}",
     "workbench.assistant-island.asked-me-remember-named": "You asked me to remember: {text}",

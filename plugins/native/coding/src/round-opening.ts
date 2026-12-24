@@ -3,7 +3,8 @@ import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-wor
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { codingMaterialKey, materialSelection, savedMaterials } from "./materials.js";
-import { codingData, noticeFields, requestWords } from "./words.js";
+import { codingData } from "./model-data.js";
+import { noticeFields, requestWords } from "./words.js";
 import { planExecutionTask, type CodingFixedPlan } from "./plans.js";
 import { reaskMaterial } from "./interaction-data.js";
 import { type CodingRound, lastSuccessfulCheck, readRound, roundTaskText } from "./rounds.js";

@@ -1,5 +1,5 @@
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { roundMaterial } from "./fixtures/round-parts.js";
+import { roundMaterial, roundSourceTexts } from "./fixtures/round-parts.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
@@ -685,15 +685,16 @@ test("text the person attached earlier can be found and read in a later round; a
     assert.match(first.sent[0]!, numbers);
     assert.equal(earlier(first.sent[0]!), undefined, "the first round has nothing earlier");
 
-    // The next round lists all three by title and carries none of their text until one is read.
+    // The person's own copies stay in the conversation where they were given, and the next round lists all three by title, to be read again once
+    // it was compacted. What was lent to its round alone (an outside session, another owner's text, unsaved edits) is gone.
     readTitles = ["Pasted letter", "note.txt", "letter.pdf"];
     const second = await round("earlier-2", { work_id: first.work_id });
     const list = earlier(second.sent[0]!);
     assert.ok(list, "the next round is told what was attached before");
     assert.equal(list.tool, "read-round-text");
     assert.deepEqual(list.attachments.map(({ title, round: at }) => [title, at]), [["Pasted letter", 1], ["note.txt", 1], ["letter.pdf", 1]]);
-    assert.doesNotMatch(second.sent[0]!, numbers, "an old attachment is not pasted into a later round");
-    for (const number of ["555-0177", "555-0188", "555-0142"]) assert.ok(second.sent.at(-1)!.includes(number), `${number} was read back`);
+    for (const number of ["555-0177", "555-0188", "555-0142"]) assert.equal(second.sent[0]!.split(number).length, 2, `${number} is where it was given, and not given again`);
+    for (const number of ["555-0177", "555-0188", "555-0142"]) assert.equal(second.sent.at(-1)!.split(number).length, 3, `${number} was read back`);
     for (const raw of second.sent) assert.doesNotMatch(raw, /SESSION_ONLY_TEXT|OWNER_ONLY_TEXT|DRAFT_ONLY_TEXT/);
     // What is listed changes from round to round, so it never reaches the stable part of the system prompt.
     // How to read it stands with the role, so a round with earlier attachments has the same instructions as one without.
@@ -718,6 +719,7 @@ test("text the person attached earlier can be found and read in a later round; a
     assert.doesNotMatch(JSON.stringify(results), /555-0142|SESSION_ONLY_TEXT/);
     const fifth = await round("earlier-5", { work_id: first.work_id });
     assert.deepEqual(earlier(fifth.sent[0]!)!.attachments.map(item => item.title), ["Pasted letter", "note.txt", "Second letter"]);
+    assert.ok(!roundSourceTexts(fifth.sent[0]!).some(text => text.includes("555-0142")), "a document the person took away is no longer where it was given");
     assert.equal(earlier(fifth.sent[0]!)!.attachments[2]!.id, earlier(fourth.sent[0]!)!.attachments[3]!.id, "a withdrawn one leaves the other numbers as they were");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });

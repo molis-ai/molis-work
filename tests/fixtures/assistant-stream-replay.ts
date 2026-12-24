@@ -3,13 +3,13 @@ import type { TestContext } from "node:test";
 
 /** Keep a genuine conversation, host and composer. Only its incoming frames
  * are controlled, so a test can deliver duplicates, gaps or a late receipt. */
-export async function replayWork(t: TestContext, page: "chooser" | "project" = "chooser") {
+export async function replayWork(t: TestContext, page: "chooser" | "project" = "chooser", lang?: "en" | "ja") {
   const browser = await sendBrowser(t);
   if (!browser) return;
   const id = await seedWork(browser, "按材料核验本周进度");
   const view = await readWork(browser, id);
   if (page === "project") {
-    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
+    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}${lang ? `/locale?lang=${lang}&next=` : ""}/projects/${browser.projectId}/` }, browser.sessionId));
     await browser.waitFor("document.querySelector('[data-assistant-composer] textarea')");
   }
   await browser.evaluate(`(() => {

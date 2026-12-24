@@ -207,7 +207,7 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
     if (dialog) return;
     dialog = doc.createElement("dialog");
     dialog.className = "mw-dialog home-peek"; dialog.dataset.positionDialog = ""; dialog.setAttribute("aria-label", presentationWord("peek"));
-    dialog.innerHTML = '<div class="mw-dialog__shell">' + homeButton("close", uiText.text("common.control.close")) + "<div data-position-peek></div><div data-position-offers></div></div>";
+    dialog.innerHTML = '<div class="mw-dialog__shell"><div class="home-peek__bar">' + homeButton("close", uiText.text("common.control.close")) + "</div><div data-position-peek></div><div data-position-offers></div></div>";
     content = dialog.querySelector<HTMLElement>("[data-position-peek]")!; footer = dialog.querySelector<HTMLElement>("[data-position-offers]")!;
     (root.parentElement ?? doc.body).append(dialog);
     dialog.addEventListener("cancel", event => { event.preventDefault(); close(); });
@@ -281,7 +281,7 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
       content!.querySelector<HTMLElement>("[data-position-retry]")?.focus();
     } finally { if (pending === task) pending = undefined; }
   }
-  return { scrub, refresh, close,
+  return { scrub, refresh, close, showing: () => selection !== undefined,
     open(key: string, original: HTMLElement) { close(); selection = { key, original, source: ports.source() }; void refresh(); },
     destroy() { close(); dialog?.remove(); },
   };
@@ -589,6 +589,16 @@ export type PositionView = {
   paint(data: SurfaceHomeDisplay, index?: number): void; clear(): void; destroy(): void; expanded(): boolean; suspend(): void;
   recovery(): ReturnType<ReturnType<typeof createPositionCorrections>["recovery"]>; update(): Promise<void>;
 };
+/** What can be done to one object where it is listed, besides opening it. */
+export type ObjectAct = "peek" | "place" | "hand_off";
+const OBJECT_ACTS: readonly ObjectAct[] = ["peek", "place", "hand_off"];
+export interface PositionObjects {
+  /** What this object can be asked for here now. */
+  offers(subject: ActionSubject): Promise<ObjectAct[]>;
+  /** False when it is not offered (any more). A look opens beside `trigger`, which gets the focus back. */
+  act(kind: ObjectAct, subject: ActionSubject, trigger: HTMLElement): Promise<boolean>;
+  invalidate(): void; clear(): void; destroy(): void;
+}
 type PositionOptions = { source(): Record<string, unknown>; group?: number; batched?: boolean; defaults?: boolean; headerOnly?: boolean; visibilityRoot?: HTMLElement; onPaint?(): void; onNavigate?(): void };
 export type ReadPosition = <Result>(body: Record<string, unknown>, signal: AbortSignal) => Promise<Result>;
 export type PositionMount = (root: HTMLElement, read: ReadPosition, options: PositionOptions) => PositionView;
@@ -610,7 +620,7 @@ export async function withAnswerWords<Answer>(answer: Answer, words: PositionHos
 /** `shown`: whether the page holding the positions is shown, as its own lifetime says, so nothing here reads the page around it. */
 export function createPositionViews(host: PositionHost & { shown(): boolean; openObject?(subject: ActionSubject): unknown }) {
   const visible = (root: HTMLElement) => root.isConnected && !root.closest("[hidden]") && host.shown();
-  const mounts = new Set<ReturnType<typeof mountRead>>();
+  const mounts = new Set<ReturnType<typeof mountRead>>(), lists = new Set<PositionObjects>();
   const discussionObjects = new Map<HTMLElement, ReturnType<typeof mountDiscussionObjects>>();
   const mount = (root: HTMLElement, read: ReadPosition, options: PositionOptions) => mountRead(root, async <Result>(body: Record<string, unknown>, signal: AbortSignal) =>
     withAnswerWords(await read<Result>(body, signal), host.words, signal), options);
@@ -699,6 +709,53 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
     if (!options.batched) mounts.add(entry);
     return entry;
   }
+  /**
+   * The objects of a position one at a time, for a page that draws them itself where they belong (a conversation's rows and attachments). It reads
+   * the position's own list, so what may be looked at, placed or handed over, and with whose authority, is the same as in that list.
+   */
+  function objects(root: HTMLElement, read: ReadPosition, source: () => Record<string, unknown>): PositionObjects {
+    const worded: ReadPosition = async <Result>(body: Record<string, unknown>, signal: AbortSignal) => withAnswerWords(await read<Result>(body, signal), host.words, signal);
+    const controls = new Map<string, HomeControl>();
+    let data: SurfaceHomeDisplay | undefined, reading: Promise<void> | undefined, stop = new AbortController(), turn = 0;
+    const shown = () => root.isConnected && host.shown();
+    const forget = () => { stop.abort(); stop = new AbortController(); reading = data = undefined; controls.clear(); };
+    const ready = () => reading ??= (async () => {
+      const { signal } = stop, value = await worded<SurfaceHomeDisplay>({ ...source(), expanded: true }, signal);
+      signal.throwIfAborted();
+      data = value; controls.clear();
+      value.groups.forEach((_group, index) => renderPositionGroup(value, index, controls));
+    })().catch(error => { if (!stop.signal.aborted) reading = undefined; throw error; });
+    /** False when the position was left meanwhile. A change that comes while it is being read has it read again. */
+    const settle = async () => {
+      for (const mine = turn; ;) {
+        const { signal } = stop;
+        try { await ready(); return mine === turn; } catch (error) { if (!signal.aborted) throw error; if (mine !== turn) return false; }
+      }
+    };
+    const leave = () => { turn++; forget(); };
+    const keyOf = (subject: ActionSubject, kind: ObjectAct) => [...controls].find(([, { target }]) => target.kind === kind && "subject" in target && target.subject.kind === subject.kind && target.subject.id === subject.id)?.[0];
+    const peek = createPositionPeek(root, worded, host, { source, expanded: () => true, visible: shown, displayed: () => data, lookup: key => controls.get(key),
+      async navigate(click, trigger) {
+        const navigate = host.navigationFrom(root);
+        trigger.setAttribute("aria-busy", "true");
+        try { if (navigate(await worded({ ...source(), click, expanded: true }, stop.signal))) peek.close(false); }
+        finally { trigger.removeAttribute("aria-busy"); }
+      } });
+    const entry = {
+      async offers(subject: ActionSubject) { return await settle() ? OBJECT_ACTS.filter(kind => keyOf(subject, kind)) : []; },
+      async act(kind: ObjectAct, subject: ActionSubject, trigger: HTMLElement) {
+        const key = await settle() ? keyOf(subject, kind) : undefined;
+        if (!key || !shown()) return false;
+        peek.open(key, trigger);
+        return true;
+      },
+      // What is open shows nothing older than the change: its content goes at once and is read again, or it closes when it may no longer be seen.
+      invalidate() { forget(); if (!peek.showing()) return; peek.scrub(); void settle().then(here => { if (here) void peek.refresh(); }, () => peek.close()); },
+      clear() { peek.close(); leave(); }, destroy() { peek.destroy(); leave(); lists.delete(entry); },
+    };
+    lists.add(entry);
+    return entry;
+  }
   function discussion(container: HTMLElement, api: DiscussionApi) {
     discussionObjects.get(container)?.clear();
     // A batch is read once for several messages, so its words are read here and not by each of the views it is drawn in.
@@ -708,6 +765,6 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
     discussionObjects.set(container, mounted);
     return mounted.bridge;
   }
-  const invalidate = () => { for (const entry of mounts) entry.invalidate(); for (const mounted of discussionObjects.values()) mounted.invalidate(); };
-  return { mount, invalidate, discussion };
+  const invalidate = () => { for (const entry of mounts) entry.invalidate(); for (const entry of lists) entry.invalidate(); for (const mounted of discussionObjects.values()) mounted.invalidate(); };
+  return { mount, objects, invalidate, discussion };
 }

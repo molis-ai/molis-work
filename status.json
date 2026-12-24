@@ -1,6 +1,6 @@
 {
-  "revision": "ae9d9ee1ade0cf9fcfbb834b7681c28112f9e7a2",
-  "generatedAt": "2026-12-24T03:19:29Z",
+  "revision": "858caf80328144f22bd1d361befa1d24f09ed0fb",
+  "generatedAt": "2026-12-24T03:29:33Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -8973,7 +8973,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ae9d9ee1ade0cf9fcfbb834b7681c28112f9e7a2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/858caf80328144f22bd1d361befa1d24f09ed0fb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10112,10 +10112,6 @@
       "title": "132-4 后续 · 别处有新消息时列表按钮有圆点，讨论移到右侧收起空面板"
     },
     {
-      "number": 3894,
-      "title": "工作台忙的时候，连接账号最多等 10 秒，不再 1 秒就说没登录"
-    },
-    {
       "number": 3899,
       "title": "134-3 补 · 官方插件的动作说清哪些是「已更新」"
     },
@@ -10133,7 +10129,7 @@
     },
     {
       "number": 3908,
-      "title": "项目关着时，信息流定时拉取会把来源的插件一起叫起来"
+      "title": "项目关着时，到点的工作要用到哪个插件，就把哪个叫起来"
     },
     {
       "number": 3909,

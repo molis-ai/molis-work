@@ -1,6 +1,6 @@
 {
-  "revision": "e8c035a5890d3e5bfc556fea1133a5135b43bfd9",
-  "generatedAt": "2026-12-24T12:25:24Z",
+  "revision": "626da5ca871d76d2c739a50650ef67c6f3bc449a",
+  "generatedAt": "2026-12-24T12:33:31Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8958,7 +8958,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e8c035a5890d3e5bfc556fea1133a5135b43bfd9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/626da5ca871d76d2c739a50650ef67c6f3bc449a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10088,10 +10088,6 @@
       "title": "fix: 修复 2026-12-21 日评复核确认的 P1/P2 缺陷与文档/Skill 收口"
     },
     {
-      "number": 3945,
-      "title": "124-8 收尾 · 整批审查修好，自己跑的工作流可以读这个项目（只放开读）"
-    },
-    {
       "number": 3952,
       "title": "fix(agent-network): close offline guards for images, remote git, starting, and queryGateway"
     },
@@ -10102,14 +10098,6 @@
     {
       "number": 3959,
       "title": "116-3 · 记忆改版的方案和原型定稿（决定 122）"
-    },
-    {
-      "number": 3960,
-      "title": "docs(backlog): fix invalid backlog type, add BL-043 tombstone, and repair living-doc links"
-    },
-    {
-      "number": 3961,
-      "title": "fix(plugin-runtime,host-base,local-host,acceptance): reject ended-route writes, harden review/workspace guards, local-program lifecycle, and acceptance rollback"
     },
     {
       "number": 3963,
@@ -10134,6 +10122,10 @@
     {
       "number": 3968,
       "title": "fix(risk): wire Undo button in status-change toast calling risk.status.restore"
+    },
+    {
+      "number": 3969,
+      "title": "fix(workbench): align dark settings frame ground, restore modal toast region on close, and close direct discussion SSE on revocation"
     }
   ]
 }

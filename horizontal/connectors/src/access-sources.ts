@@ -438,6 +438,8 @@ export async function setWebSearchDefault(home: string, sourceId: string, before
   if (!source) throw webSearchErrors.source_unknown("Search source has no connected account", { key: "workbench.connectors.error.search-connect" });
   if (!searchable(source.view)) throw webSearchErrors.source_unusable("Search account is not ready", { key: "workbench.connectors.error.search-account" });
   writeWebSearchDefault(home, { source_id: sourceId, install_id: source.provider.account?.install_id ?? null });
+  // No search asks the source left behind, so nothing would ever take its refusal back; chosen again, its next search says how it stands.
+  for (const refused of readWebSearchQuotaRefusals(home).keys()) if (refused !== sourceId) writeWebSearchQuotaRefusal(home, refused, null);
   return webSearchSettings(home, partitionId);
 }
 
@@ -509,7 +511,8 @@ export async function runWebSearch(home: string, input: { query: string; count?:
           rememberConnectorCheck(home, source.source_id, { at: new Date().toISOString(), revision, outcome: "failed", authorization: "required", code: SEARCH_AUTH_REFUSED });
         }
         // Kept for the built-in source only: an account may be topped up or given a new key at any time, and its own page says how it stands.
-        if (!scope && outcome.kind === "quota_exhausted") writeWebSearchQuotaRefusal(home, source.source_id, new Date().toISOString());
+        // Not once the person has moved to another source while this search was out.
+        if (!scope && outcome.kind === "quota_exhausted" && readWebSearchDefault(home).source_id === source.source_id) writeWebSearchQuotaRefusal(home, source.source_id, new Date().toISOString());
         throw searchFailure(source, outcome);
       }
       if (outcome?.ok !== true || !Array.isArray(outcome.results)) throw webSearchErrors.provider("Invalid web search results", { key: "workbench.connectors.error.search-invalid", args: { source: source.title } });

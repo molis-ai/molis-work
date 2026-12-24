@@ -74,7 +74,7 @@ export function writeWebSearchLastUse(home: string, use: WebSearchUse): void {
   } finally { db.close(); }
 }
 
-/** When each source last said its quota is used up. Kept until that source answers a search again. */
+/** When each source last said its quota is used up. Kept until that source answers a search again or the person chooses another. */
 export function readWebSearchQuotaRefusals(home: string): ReadonlyMap<string, string> {
   const db = openExistingHomeBlockDatabase(home, WEB_SEARCH_HOME_TABLES);
   if (!db) return new Map();

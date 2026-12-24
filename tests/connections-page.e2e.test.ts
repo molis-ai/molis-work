@@ -529,6 +529,29 @@ test("124-2: the search source changes in its sentence; one without a key asks f
   assert.deepEqual(exceptions, []);
 });
 
+test("the built-in search that ran out of its free quota stops saying so as soon as another source is chosen", { timeout: 60_000 }, async t => {
+  const browser = await openPage(t); if (!browser) return;
+  const { page, open, next, answer, setSearch, exceptions } = browser;
+  setSearch({ default_source: "builtin:anysearch", default_unusable: true, last_use: null, sources: [
+    { source_id: "builtin:anysearch", kind: "builtin", title: "AnySearch", state: "quota_exhausted", refused_at: new Date().toISOString(), is_default: true },
+    { source_id: HOME, kind: "connection", service_id: "brave-search", title: "Brave Search", state: "ready", is_default: false }] });
+  await open("notion");
+  const pick = "document.querySelector('[data-web-search-pick]')", builtin = `${pick}.querySelector('option[value="builtin:anysearch"]')`;
+  const choose = () => page.evaluate(`(${pick}.value = '${HOME}', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
+  assert.match(await text(page, "document.querySelector('.connection-say.is-needed')"), /免费额度用完了/);
+  assert.equal(await text(page, builtin), word("zh", "workbench.connection-lines.builtin-search-used-up"));
+  await choose();
+  answer(await next(), { error: "没有存上", code: "storage.failed" }, 500);
+  await page.wait("!document.querySelector('[data-web-search-error]').hidden");
+  assert.equal(await text(page, builtin), word("zh", "workbench.connection-lines.builtin-search-used-up"), "a change that was not saved leaves it");
+  await choose();
+  answer(await next(), { default_source: HOME });
+  await page.wait(`!${pick}.disabled && ${pick}.value === '${HOME}'`);
+  assert.equal(await page.evaluate("document.querySelector('.connection-say.is-needed')"), null);
+  assert.equal(await text(page, builtin), word("zh", "workbench.connection-lines.builtin-search"));
+  assert.deepEqual(exceptions, []);
+});
+
 // RAR-07 also verifies returning from the OAuth tab before the next real click.
 test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothing; a key is checked before it is saved", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;

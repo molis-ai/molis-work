@@ -63,9 +63,11 @@ export function pluginUnattendedFor(manifest: PluginManifest, context: PluginSta
       if (!own) throw beyond();
       if (!service || !grant || grant.coverage.version !== version) throw off();
       const reference = { capability_id: own.capability_id, provider_id: context.provider_id };
-      const caller = unattendedCaller({ ...options, id: unattendedWorkId(manifest.plugin_uuid, id), grant, own: { reference, effect: own.action.effect, permissions: own.action.permissions }, service, current: () => grantOf(id) });
-      // What set it off goes on with it: it is asked for outside every call from here on.
-      const behind = workBehind(currentPluginInvocation()?.caller);
+      const name = unattendedWorkId(manifest.plugin_uuid, id), outer = currentPluginInvocation()?.caller;
+      const caller = unattendedCaller({ ...options, id: name, grant, own: { reference, effect: own.action.effect, permissions: own.action.permissions }, service, current: () => grantOf(id) });
+      // What set it off goes on with it: it is asked for outside every call from here on. Begun again as its last time ends, it is not set off by what
+      // had set that off: something else may have changed since, the person's own hand included.
+      const behind = outer?.principal.kind === "workflow" && outer.principal.workflow_id === name ? {} : workBehind(outer);
       // Its own instance stays up for as long as the call runs, and whatever work the call accepted.
       const held = await options.startPeer?.(manifest.plugin_uuid);
       caller.hold(held);

@@ -86,9 +86,10 @@ test("a decision is its own durable commit: it is refused inside a transaction, 
   assert.deepEqual(ledger.forgetting.read().decisions, []);
   const reader = openMemoryLedger({ homeDirectory: f.home });
   try { assert.throws(() => reader.forgetting.accept(selection()), { code: "memory.unavailable" }); } finally { reader.close(); }
-  f.close();
+  const held = f.input(); f.close();
   assert.throws(() => ledger.forgetting.accept(selection()), { code: "storage.owner.closed" });
   assert.throws(() => ledger.forgetting.read(), { code: "storage.owner.closed" });
+  assert.throws(() => openMemoryLedger(held), { code: "storage.owner.closed" }, "nor does a new one open on it");
 });
 
 test("the ledger's connection syncs every commit to the disk", t => {
@@ -106,6 +107,8 @@ test("every gate shares one frozen set of decisions until a connection writes", 
   const f = storage(t), ledger = openMemoryLedger(f.input()), other = openMemoryLedger({ homeDirectory: f.home });
   t.after(() => { other.close(); ledger.close(); });
   ledger.forgetting.accept(selection());
+  assert.equal(other.forgetting.read().decisions.length, 1);
+  ledger.forgetting.accept({ ...selection(), operation_id: "written-after-the-other-one-read" });
   const facts = ledger.forgetting.read();
   for (let i = 0; i < 100; i++) assert.equal(ledger.forgetting.read(), facts, "an ordinary check decodes nothing again");
   assert.ok(Object.isFrozen(facts.decisions[0]!.memories[0]));

@@ -16,8 +16,8 @@ const search = serviceAction("asana.task.search", {
   input: objectSchema({ workspace: segment, query: str, cursor }, ["workspace", "query"]),
   output: objectSchema({ items: arraySchema(result), next_cursor: cursor, more: { type: "boolean" } }),
 }, async ({ workspace, query }, { request, cursor }) => {
-  // Asana search has no pages: the next request asks for the tasks created before a moment, up to 100, those of one moment in any order.
-  // So it takes in the last moment of the page before again and leaves out the tasks of it that were given.
+  // Asana search has no pages. It gives up to 100 tasks, newest first, and the rest are asked for by the time they were created before.
+  // Several tasks can share that time, so the end of a page is asked for again and the tasks already given are left out.
   const position = cutPosition(cursor), [before, ...given] = position.at?.split(" ") ?? [];
   const params = new URLSearchParams({ text: query, sort_by: "created_at", sort_ascending: "false", limit: "100",
     opt_fields: "name,completed,created_at" });
@@ -25,12 +25,19 @@ const search = serviceAction("asana.task.search", {
   const { data: { data: found } } = await request("/api/1.0/workspaces/" + encodeURIComponent(workspace) + "/tasks/search?" + params,
     { response: objectSchema({ data: arraySchema(result) }) });
   const items = found.filter(({ gid }) => !given.includes(gid)).map(({ gid, name, completed, created_at }) => ({ gid, name, completed, created_at }));
-  const full = found.length === 100, last = found.at(-1)?.created_at ?? "", tied = found.filter(({ created_at }) => created_at === last).map(({ gid }) => gid);
-  // A page of one moment only may not hold all of it, and nothing asks for the others: go on before it. Tasks asked for again that do not
-  // come mean Asana compares times less finely than it writes them, so others may be missing too.
-  const stuck = full && tied.length === found.length, cut = position.cut || stuck || given.length > 0 && !found.some(({ gid }) => given.includes(gid));
-  const from = stuck || !full ? last : new Date(Date.parse(last) + 1).toISOString();
-  return { items, next_cursor: full && items.length ? position.next([from, ...tied].join(" "), cut) : null, more: full || cut };
+  // None of the tasks asked for again came: Asana did not compare the times as asked, so others may be missing too.
+  const lost = given.length > 0 && !found.some(({ gid }) => given.includes(gid));
+  if (found.length < 100) return { items, next_cursor: null, more: position.cut || lost };
+
+  // Asana's reference does not say how finely it compares times, and for stories it goes by whole seconds. A whole second is right either
+  // way. A page made within one second goes by the millisecond. One made at a single moment cannot be divided: what it does not hold of
+  // that moment cannot be asked for, and the next page starts before it.
+  const times = found.map(({ created_at }) => Date.parse(created_at)), newest = times[0]!, oldest = times.at(-1)!;
+  const from = [Math.floor(oldest / 1000) * 1000 + 1000, oldest + 1].find(time => time <= newest) ?? oldest;
+  const again = found.filter((_, index) => times[index]! <= from).map(({ gid }) => gid);
+  const next = new Date(from).toISOString();
+  // Asking from the same time again would give the same page for ever.
+  return { items, next_cursor: !before || next < before ? position.next([next, ...again].join(" "), position.cut || lost || oldest === newest) : null, more: true };
 });
 
 const read = serviceAction("asana.task.read", {

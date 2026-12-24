@@ -109,13 +109,13 @@ test("an Asana search gives each task once where many were created at the same m
   const at = (second: number) => new Date(Date.UTC(2026, 11, 1) - second * 1000).toISOString();
   const made = (count: number, second: (index: number) => number, name = "t") => Array.from({ length: count }, (_, index) => ({ gid: `${name}${index}`, name: "Task", completed: false, created_at: at(second(index)) }));
   type Task = ReturnType<typeof made>[number];
-  /** Asana as its reference describes it: at most 100, newest first, created before the moment asked for, those of one moment in any order. */
-  const asana = (tasks: Task[], moment = (before: string) => Date.parse(before)) => {
+  /** Asana as its reference describes it: at most 100, newest first, created before the time asked for, those of one moment in any order. */
+  const asana = (tasks: Task[], comes = (created: number, before: number) => created < before) => {
     let turn = 1;
     return (path: string) => {
       const before = new URL(path, "https://app.asana.com").searchParams.get("created_at.before");
       turn = -turn;
-      return { data: tasks.filter(task => !before || Date.parse(task.created_at) < moment(before))
+      return { data: tasks.filter(task => !before || comes(Date.parse(task.created_at), Date.parse(before)))
         .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || turn * a.gid.localeCompare(b.gid)).slice(0, 100) };
     };
   };
@@ -129,13 +129,20 @@ test("an Asana search gives each task once where many were created at the same m
     }
   };
   const sorted = (tasks: Task[]) => tasks.map(({ gid }) => gid).sort();
+  const counted = async (answer: unknown) => { const { gids, more } = await all(answer); return [gids.length, new Set(gids).size, more]; };
+  // Its reference does not say how finely it compares times. For stories it goes by whole seconds.
+  const seconds = (created: number, before: number) => created < Math.floor(before / 1000) * 1000;
   // Tasks 95 to 104 share a moment across the end of the first page, and 190 to 219 across the end of the next.
   const shared = made(250, index => index >= 95 && index < 105 ? 95 : index >= 190 && index < 220 ? 190 : index);
-  assert.deepEqual(await all(asana(shared)), { gids: sorted(shared), more: false });
-  // More of one moment than a page holds: nothing asks for the rest of them. The older ones are still read.
-  const imported = [...made(150, () => 0), ...made(30, index => index + 1, "older")], reached = await all(asana(imported));
-  assert.deepEqual([reached.gids.length, new Set(reached.gids).size, reached.more], [130, 130, true]);
-  // If Asana compared whole seconds only, the last moment of a page would not come again. That is not taken for the whole list either.
-  const close = made(150, index => index * 0.4), coarse = await all(asana(close, before => Math.floor(Date.parse(before) / 1000) * 1000));
-  assert.deepEqual([new Set(coarse.gids).size, coarse.more], [coarse.gids.length, true]);
+  for (const comes of [undefined, seconds]) assert.deepEqual(await all(asana(shared, comes)), { gids: sorted(shared), more: false });
+  // Within one second it goes by the millisecond. Where Asana does not, that shows.
+  const close = made(150, index => 0.1 + index * 0.004);
+  assert.deepEqual(await all(asana(close)), { gids: sorted(close), more: false });
+  assert.deepEqual(await counted(asana(close, seconds)), [100, 100, true]);
+  // More of one moment than a page holds: nothing asks for the rest of them. The older ones are still read, and the last page says so.
+  const imported = [...made(150, () => 0), ...made(130, index => index + 1, "older")];
+  assert.deepEqual(await counted(asana(imported)), [230, 230, true]);
+  // It ends even if Asana took "before" to hold the time itself.
+  const { more } = await all(asana(imported, (created, before) => created <= before));
+  assert.equal(more, true);
 });

@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from "node:util";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMemoryMeta, AgentMemorySourceRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   MEMORY_FORMAL_KINDS, MEMORY_KINDS, memoryAppliesText,
@@ -21,7 +20,7 @@ import { assertFormationFacts, assertManagedMemorySession, automaticMemoryHold, 
 import type { MemoryPreferencesApi } from "./preferences.js";
 import type { Located, MemoryScopeCommandsApi } from "./scope-commands.js";
 import { DO_NOT_REMEMBER, theirMessage, uncheckedReason, unsaidReason } from "./spoken.js";
-import { freezeCaller, isErrorCode, memoryErrors, optSignal, placeOf, projectOf, withoutContent, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
+import { freezeCaller, isErrorCode, memoryErrors, optSignal, placeOf, projectOf, vendorKeyRefused, withoutContent, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
 import { looksLikeInstruction } from "./text.js";
 
 /** Interface signals: at least this many, from at least this many different occasions, before a candidate is made. */
@@ -360,10 +359,10 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
     const { scope, owner, project } = located;
     ports.bindChangeTarget?.({ scope, owner, project: project ?? null });
     if (request.action !== "remove") ports.preferences.assertEnabled(caller.actor_id, located);
-    // The store refuses such an edit under this code, as it does much else (C-02): asked first, everything of the edit it would keep, so that the reason is known.
+    // Asked of everything of the edit the store would keep.
     if ((request.action === "update" || request.action === "reclassify") && await carriesVendorKey(caller, [request.text, ...(request.classification?.scenes ?? []),
       request.applies?.task, ...(request.applies?.plugin_ids ?? []), ...(request.applies?.object_kinds ?? []), ...(request.applies?.objects ?? []).flatMap(one => [one.plugin_id, one.kind, one.id])]))
-      throw new ActionError("MEMORY_NOT_ACCEPTED", "Edit carries a provider key", { kind: "invalid", text_key: "workbench.memory.refused.vendor-key", details: { outcome: "refused" } });
+      throw vendorKeyRefused("Edit carries a provider key");
     caller.signal?.throwIfAborted();
     ports.operations.changeRequest(caller, request, { scope, owner, version: located.entry.version });
     if (!caller.person && request.expected_version !== undefined && request.expected_version !== located.entry.version && !ports.operations.find(caller, `change:${located.entry.memory_id}`))

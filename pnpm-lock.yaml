@@ -124,12 +124,12 @@ importers:
       '@molis-ai/molis-work-service-materials':
         specifier: workspace:*
         version: link:horizontal/materials
-      '@molis-ai/molis-work-service-models':
-        specifier: workspace:*
-        version: link:horizontal/models
       '@molis-ai/molis-work-service-memory':
         specifier: workspace:*
         version: link:horizontal/memory
+      '@molis-ai/molis-work-service-models':
+        specifier: workspace:*
+        version: link:horizontal/models
       '@molis-ai/molis-work-service-notifications':
         specifier: workspace:*
         version: link:horizontal/notifications
@@ -408,12 +408,12 @@ importers:
       '@molis-ai/molis-work-service-materials':
         specifier: workspace:*
         version: link:../../horizontal/materials
-      '@molis-ai/molis-work-service-models':
-        specifier: workspace:*
-        version: link:../../horizontal/models
       '@molis-ai/molis-work-service-memory':
         specifier: workspace:*
         version: link:../../horizontal/memory
+      '@molis-ai/molis-work-service-models':
+        specifier: workspace:*
+        version: link:../../horizontal/models
       '@molis-ai/molis-work-service-notifications':
         specifier: workspace:*
         version: link:../../horizontal/notifications
@@ -776,6 +776,18 @@ importers:
         specifier: 6.3.289
         version: 6.3.289
 
+  horizontal/memory:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+
   horizontal/models:
     dependencies:
       '@molis-ai/molis-work-contracts':
@@ -799,18 +811,6 @@ importers:
       '@molis-ai/molis-work-service-prompts':
         specifier: workspace:*
         version: link:../prompts
-      '@molis-ai/molis-work-storage':
-        specifier: workspace:*
-        version: link:../../packages/storage
-
-  horizontal/memory:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../packages/plugin-sdk
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -1061,6 +1061,9 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk

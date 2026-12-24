@@ -5,7 +5,7 @@ import { createExecutionLifetime, type ExecutionLifetime } from "@molis-ai/molis
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SHELF_BUTTONS } from "./buttons.js";
 import { publicItem, requireItem, saveCatalog, type CatalogAccess } from "./catalog.js";
-import { activeJobs, jobKey, noAi, type CatalogFile, type StoredItem } from "./catalog-shape.js";
+import { activeJob, noAi, registerActiveJob, unregisterActiveJob, type ActiveShelfJob, type CatalogFile, type StoredItem } from "./catalog-shape.js";
 import { DEFAULT_SHORTCUT_KINDS } from "./contract.js";
 import type {
   ShelfAiPorts,
@@ -300,10 +300,10 @@ export async function runShelfJob(
   await assertOriginsUntouched(materials, plan.items, control?.signal);
   // C-09: re-verify authority after async original checks before the run gets its row.
   await beforeShelfEffect(control);
-  const jobId = newId("job"), controller = new AbortController(), key = jobKey(access.root, jobId);
-  const underWay = { controller, item_ids: plan.items.map(item => item.item_id), paths: [] as readonly string[] };
+  const jobId = newId("job"), controller = new AbortController();
+  const underWay: ActiveShelfJob = { controller, item_ids: plan.items.map(item => item.item_id), paths: [] };
   // Known as under way before its row is written, so nobody takes that row for one a crash left behind.
-  activeJobs.set(key, underWay);
+  registerActiveJob(access.root, jobId, underWay);
   const lifetime = createExecutionLifetime({ signal: control?.signal ? AbortSignal.any([control.signal, controller.signal]) : controller.signal });
   try {
     const started = await startJob(access, materials, plan, jobId, underWay, control);
@@ -332,7 +332,7 @@ export async function runShelfJob(
       return await recordFailure(run, error);
     }
   } finally {
-    activeJobs.delete(key);
+    unregisterActiveJob(access.root, jobId, underWay);
     lifetime.dispose();
   }
 }
@@ -356,12 +356,14 @@ export async function tryShelfRecipe(
   const plan = planRun({ recipe: "shortcut", item_ids: input.item_ids, option_id: input.option_id }, action, access, { materials, ai });
   await assertOriginsUntouched(materials, plan.items, control?.signal);
   await beforeShelfEffect(control);
-  const controller = new AbortController(), key = jobKey(access.root, newId("try"));
+  const tryId = newId("try"), controller = new AbortController();
+  let trialRun: ActiveShelfJob | undefined;
   const lifetime = createExecutionLifetime({ signal: control?.signal ? AbortSignal.any([control.signal, controller.signal]) : controller.signal });
   try {
     // Pinned and listed in one step: a delete either came before, and the material is gone here, or finds this run reading it.
     const sources = pinSources(access.read(), access.files, plan, materials);
-    activeJobs.set(key, { controller, item_ids: sources.map(item => item.item_id), paths: sources.map(item => item.relative_path) });
+    trialRun = { controller, item_ids: sources.map(item => item.item_id), paths: sources.map(item => item.relative_path) };
+    registerActiveJob(access.root, tryId, trialRun);
     const beforeEffect = async () => {
       await lifetime.wait(Promise.resolve(control?.beforeEffect?.()));
       lifetime.assertActive();
@@ -377,7 +379,7 @@ export async function tryShelfRecipe(
       throw refusalOf(error);
     }
   } finally {
-    activeJobs.delete(key);
+    if (trialRun) unregisterActiveJob(access.root, tryId, trialRun);
     lifetime.dispose();
   }
 }
@@ -388,7 +390,7 @@ export async function cancelShelfJob(access: CatalogAccess, jobId: string, contr
   const job = access.read().jobs.find((entry) => entry.job_id === jobId);
   if (!job) throw shelfErrors.item_not_found("Shelf job not found", { key: "shelf.error.job-missing" });
   if (job.status !== "running") return job;
-  activeJobs.get(jobKey(access.root, jobId))?.controller.abort(shelfErrors.cancelled("Shelf job cancelled", { key: "shelf.error.job-cancelled" }));
+  activeJob(access.root, jobId)?.controller.abort(shelfErrors.cancelled("Shelf job cancelled", { key: "shelf.error.job-cancelled" }));
   return access.files.write((writer) => {
     control?.signal?.throwIfAborted();
     control?.assertCurrent?.();

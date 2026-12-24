@@ -41,7 +41,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     const { adapter } = at(), session = runtimeOf(id), view = await adapter.readSession(session), runs = await Promise.all(view.runs.map(run => adapter.read(run))), phase = runs.at(-1)?.phase;
     // It says itself that a turn that ended is not its end while it waits for something of its own.
     const wait = (await adapter.collaboration!.read(owner.project_id)).find(one => one.session_id === session.session_id), waits = wait?.wait?.state === "waiting" || wait?.continuation?.state === "armed" || wait?.continuation?.state === "claimed";
-    return { session_id: id, title: "", mode: null, runs, runtime_session_id: session.session_id, recovery: null, queued_inputs: view.queued_inputs,
+    return { session_id: id, title: "", mode: null, runs, runtime_session_id: session.session_id, recovery: null, for_caller: null, queued_inputs: view.queued_inputs,
       state: !phase ? "idle" : ["awaiting-input", "awaiting-review", "paused"].includes(phase) ? "waiting-person" : phase === "reconcile-required" ? "needs-check" : !isTerminalAgentPhase(phase) ? "running" : waits ? "waiting" : "ended" };
   };
   const control = async (id: string, run_id: string, { continue_after_answer, ...given }: { kind?: string; pending_id?: string; continue_after_answer?: false }, check: () => void) => {

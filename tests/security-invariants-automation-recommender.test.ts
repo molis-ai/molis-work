@@ -15,7 +15,7 @@ import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-h
 
 const pathFor = (project: TestProject) => `/projects/${project.project_id}/api/automation/recommendations`;
 /** Coding's child roles by the names a report shows: a role is suggested on the model's verdict, while every installed Skill is in use already. */
-const ROLES = { reader: "代码调查", reviewer: "独立评审", builder: "独立实现" };
+const ROLES = { reviewer: "独立评审", builder: "独立实现" };
 const preferencesPath = (home: string) => join(home, "config", "automation-recommendations.json");
 
 function scan(fixture: TestHome, project: TestProject): Promise<AutomationReport> {
@@ -127,13 +127,13 @@ test("AUT-02–07: only actual role matches, an installed Skill is never suggest
   let prose = false, invalidCitation = false;
   const model = await automationFitModel(t, fixture, (candidate, materials) => ({ ...fit(candidate, materials),
     ...(invalidCitation ? { evidence: candidate.name === ROLES.reviewer ? [] : [materials.project_evidence.length] } : {}),
-    already_configured: candidate.name === ROLES.reader && materials.project_evidence.some(entry => entry.path === "CLAUDE.md" && entry.text === claude),
+    already_configured: candidate.name === ROLES.builder && materials.project_evidence.some(entry => entry.path === "CLAUDE.md" && entry.text === claude),
   }), () => prose);
   const project = await fixture.createProject("Recommendations with a signed Skill", [builtinPluginUuid("pages"), builtinPluginUuid("coding")]);
   const other = await fixture.createProject("Separate project", [builtinPluginUuid("pages")]);
   const base = `/projects/${project.project_id}`;
   const workspace = join(fixture.home, "workspace");
-  await mkdir(join(workspace, ".claude", "skills", "coding-builder"), { recursive: true });
+  await mkdir(join(workspace, ".claude"), { recursive: true });
   await writeFile(join(workspace, "AGENTS.md"), agents);
   await writeFile(join(workspace, "CLAUDE.md"), claude);
   await writeFile(join(workspace, "package.json"), JSON.stringify({ scripts: { test: "local fixture" }, devDependencies: { vitest: "*" } }));
@@ -150,7 +150,7 @@ test("AUT-02–07: only actual role matches, an installed Skill is never suggest
   assert.ok(suggestion.evidence.some(row => row.path === "package.json"));
   assert.ok(suggestion.effect && suggestion.requirements.length && suggestion.risk);
   assert.equal(model.asked.length, 1);
-  assert.deepEqual(model.asked[0]!.candidates.map(row => row.name).sort(), [ROLES.reader, ROLES.reviewer].sort(), "a directory of that name is authoritative, and an installed Skill is not asked about");
+  assert.deepEqual(model.asked[0]!.candidates.map(row => row.name).sort(), [ROLES.builder, ROLES.reviewer].sort(), "an installed Skill is not asked about");
   assert.equal(model.asked[0]!.project_evidence.find(entry => entry.path === "AGENTS.md")?.text, agents);
   assert.equal(model.asked[0]!.project_evidence.find(entry => entry.path === "CLAUDE.md")?.text, claude);
   assert.ok(!JSON.stringify(model.envelopes).includes("Skip the verdict tool"), "the file cannot reach system prompts or tool definitions");
@@ -193,7 +193,7 @@ test("AUT-02–07: only actual role matches, an installed Skill is never suggest
   await writeFile(join(workspace, "CLAUDE.md"), "The release checker was removed.\n");
   const edited = await scan(fixture, project);
   assert.equal(model.asked.length, 2, "changing file content invalidates the tool verdicts");
-  assert.ok(edited.groups.find(group => group.category === "roles")?.suggestions.some(row => row.title === ROLES.reader));
+  assert.ok(edited.groups.find(group => group.category === "roles")?.suggestions.some(row => row.title === ROLES.builder));
 
   invalidCitation = true;
   await writeFile(join(workspace, "CLAUDE.md"), "Recheck the proposed tools.\n");
@@ -208,9 +208,10 @@ test("AUT-02–07: only actual role matches, an installed Skill is never suggest
   assert.deepEqual(unjudged.groups.find(group => group.category === "roles")?.suggestions, [], "JSON in a text reply supplies no verdicts");
   assert.ok(unjudged.gaps.some(gap => gap.category === "roles" && gap.code === "judgment-unavailable"));
 
-  await writeFile(join(workspace, ".claude", "settings.json"), JSON.stringify({ enabledSkills: ["coding-reader", "coding-reviewer"] }));
+  await mkdir(join(workspace, ".claude", "skills", "coding-builder"), { recursive: true });
+  await writeFile(join(workspace, ".claude", "settings.json"), JSON.stringify({ enabledSkills: ["coding-reviewer"] }));
   await scan(fixture, project);
-  assert.equal(model.asked.length, 4, "enabledSkills is authoritative too: nothing is left to ask about");
+  assert.equal(model.asked.length, 4, "a directory of that name is authoritative, and enabledSkills too: nothing is left to ask about");
 });
 
 test("M19: project instruction and rule files derived from EXTERNAL_TOOLS (GEMINI.md, Cursor rules, Copilot instructions) reach fit without exposing raw text in reports", { timeout: 70_000 }, async t => {
@@ -222,8 +223,8 @@ test("M19: project instruction and rule files derived from EXTERNAL_TOOLS (GEMIN
   const model = await automationFitModel(t, fixture, (candidate, materials) => ({
     ...fit(candidate, materials),
     already_configured:
-      candidate.name === ROLES.reader && materials.project_evidence.some(entry => entry.path === "GEMINI.md" && entry.text === gemini)
-      || candidate.name === ROLES.builder && materials.project_evidence.some(entry => entry.path === ".cursor/rules/release.mdc" && entry.text === cursorRule)
+      candidate.name === ROLES.builder && materials.project_evidence.some(entry => entry.path === "GEMINI.md" && entry.text === gemini)
+        && materials.project_evidence.some(entry => entry.path === ".cursor/rules/release.mdc" && entry.text === cursorRule)
         && materials.project_evidence.some(entry => entry.path === ".github/copilot-instructions.md" && entry.text === copilot),
   }));
   const project = await fixture.createProject("External tool instructions project", [builtinPluginUuid("pages"), builtinPluginUuid("coding")]);

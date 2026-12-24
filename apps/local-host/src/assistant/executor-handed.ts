@@ -124,7 +124,7 @@ export class ExecutorHandedWorks {
       const session_id = left?.session_id ?? (await executor.open(input.title.trim())).session_id;
       this.#keep(request, { executor: input.plugin_id, session_id, run_id: null }, work);
       const { material } = input;
-      const run_id = await executor.start(session_id, { text: input.text }, [], undefined, material && { material_id: "handed-over", title: material.title, ...fencedMaterialText([material]) }, true)
+      const run_id = await executor.start(session_id, { text: input.text }, [], undefined, material && { material_id: "handed-over", title: material.title, ...fencedMaterialText([material]) }, input.caller_tells)
         .catch((refused: unknown) => this.#begun(project, input.plugin_id, session_id, theirs, refused));
       const handed = { executor: input.plugin_id, session_id, run_id };
       this.#keep(request, handed);

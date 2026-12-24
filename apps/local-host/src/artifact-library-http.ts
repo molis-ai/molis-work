@@ -198,7 +198,7 @@ async function importRawOriginal(request: IncomingMessage, response: ServerRespo
   const directory = await mkdtemp(join(tmpdir(), "molis-artifact-original-"));
   try {
     const path = join(directory, "original");
-    await receiveFile(request, path);
+    await receiveFile(request, path, { signal });
     const input: ArtifactFileImport = { source: "file", filename, original_file: { filename, mime } };
     const answer = async (on_progress?: (event: ActionProgressEvent) => void) => {
       const saved = await context.offeredActions({ path, install_id: ARTIFACTS_PLUGIN_ID }).invoke(artifactsActions.importFile, input, control, on_progress ? { on_progress } : undefined);

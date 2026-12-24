@@ -45,7 +45,7 @@ async function setDefault(client: ReturnType<MolisWorkLocalHost["actionClient"]>
   return await client.invoke(person, projectDirectoryActions.setDefault, { workspace_path: path, expected_revision: revision }) as ProjectDirectories;
 }
 type Session = { session_id: string; title: string; state: WorkExecutorSessionState; mode: string | null; runs: AgentRunView[]; runtime_session_id: string | null;
-  recovery: { message: string } | null; workspace_id?: string | null };
+  recovery: { message: string } | null; for_caller: object | null; workspace_id?: string | null };
 
 test("W5-01-CODING-70 Coding publishes the protocol's six roles once each, for the person only, and the SDK's checks pass", () => {
   assert.deepEqual(Object.keys(roles).sort(), [...WORK_EXECUTOR_ROLES].sort());
@@ -111,7 +111,7 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     assert.equal(page.session.untitled, true);
     assert.deepEqual(page.configuration, { intent: "plan", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });
     assert.deepEqual(await invoke<Session>("session.read", { session_id: planned.session_id }), { session_id: planned.session_id, title: "", state: "idle",
-      mode: "plan", runs: [], runtime_session_id: planned.runtime_session_id, queued_inputs: [], recovery: null, workspace_id: workspace.workspace_id });
+      mode: "plan", runs: [], runtime_session_id: planned.runtime_session_id, queued_inputs: [], recovery: null, for_caller: null, workspace_id: workspace.workspace_id });
     // Opened as one of its roles and in one of its folders it keeps both; a role and a mode, a role it has not, or a place that is not there open nothing.
     const built = await invoke<{ session_id: string }>("session.open", { title: "改按钮", role_id: "builder", workspace_id: workspace.workspace_id, done_when: "按钮是蓝色的" });
     assert.deepEqual((await own(built.session_id)).configuration, { intent: "execute", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });

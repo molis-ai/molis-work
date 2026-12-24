@@ -116,7 +116,8 @@ test("S-executor-handed a question it stopped on is still waited for after a res
     const { runs } = await f.web.get<{ runs: AgentRunView[] }>(page), asked = runs.at(-1)!, [question] = asked.awaiting_input;
     await f.web.post(page + "/control", { run_id: asked.ref.run_id, kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision, answers: [{ question: 0, value: "this one" }] });
     await until("it did not go on", async () => (await read()).state === "succeeded");
-    await until("the question is still told", () => told().length === 0);
+    // Nothing else tells of it here, as when the person had a check fixed: its end is told too, in place of the question.
+    await until("its end is not told", () => told().join() === "round-done");
   });
 });
 

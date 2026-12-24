@@ -1,3 +1,4 @@
+import { newsWaits } from "./assistant-notices.js";
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { capabilityStepReader } from "../action-words.js";
@@ -399,7 +400,9 @@ export async function assistantNotifications(ports: AssistantHttpPorts, surface:
   return personNotifications(ports.homeDirectory, surface, ({ content: { place }, work_id }) => {
     if (place !== undefined) { const asks = ports.agentHost.reviews.awaitedAt(place); return asks.length ? { asks } : undefined; }
     const work = work_id === undefined ? null : whenThere(() => store.get(WEB_ACTOR, work_id));
-    return work !== null && !work.archived && assistantAsksPerson(store.observed.of(WEB_ACTOR, work.work_id) ?? "idle") ? {} : undefined;
+    // Of a plugin-carried work the plugin says whether it still waits, as also while its session is to be checked after a restart.
+    const news = work?.executor.kind === "plugin" ? service.reads.news.get(work.work_id) : undefined;
+    return work !== null && !work.archived && (news === undefined ? assistantAsksPerson(store.observed.of(WEB_ACTOR, work.work_id) ?? "idle") : newsWaits(news)) ? {} : undefined;
   });
 }
 

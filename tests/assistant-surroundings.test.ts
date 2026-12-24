@@ -32,7 +32,7 @@ function owners() {
     discover: async () => [...roleViews(EXECUTOR, "样例 Agent", "fixture_session")],
     invoke: async (reference: { capability_id: string }, input: unknown) => {
       calls.push(reference.capability_id);
-      if (reference.capability_id === `${EXECUTOR}.session.read`) return { session_id: (input as { session_id: string }).session_id, title: "会话", state: "idle", mode: null, runs: [], runtime_session_id: null, recovery: null, workspace_id: "w-1",
+      if (reference.capability_id === `${EXECUTOR}.session.read`) return { session_id: (input as { session_id: string }).session_id, title: "会话", state: "idle", mode: null, runs: [], runtime_session_id: null, recovery: null, for_caller: null, workspace_id: "w-1",
         mcp_tools: [{ server: "gh", tool: "list_issues", version: "1", configuration_version: 1 }, { server: "gh", tool: "close_issue", version: "1", configuration_version: 1 }, { server: "lin", tool: "create_issue", version: "1", configuration_version: 1, server_label: "Linear" }] };
       if (reference.capability_id === `${EXECUTOR}.state`) return { modes: EXECUTOR_MODES, default_mode: "execute", images: false, workspace_id: "w-0",
         workspaces: [{ workspace_id: "w-0", name: "other", path: "/work/other" }, { workspace_id: "w-1", name: "molis", path: "/work/molis" }],

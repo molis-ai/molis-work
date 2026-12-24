@@ -873,20 +873,35 @@ test("UPP-21 S-partition-isolation recycling a project, here or by a synced recy
     assert.equal(running().includes(p.project_id), false);
     assert.equal(dueIn().includes(p.project_id), true, `${how}: its due entry waits for a restore`);
   };
+  // The Host's own work (the knowledge catch-up two seconds after a project's last change, say) enters a project in many short turns, so one that
+  // was unused a moment ago can be in use again when a door looks. Both doors then refuse, change nothing and say so; whoever asked asks again.
+  const inUse = (error: { code?: unknown; details?: { sync_waiting?: unknown } }) => error.code === "catalog.project_task_live" && error.details?.sync_waiting === true;
+  const recycledNow = (p: typeof here) => catalog.withCatalog({ homeDirectory: f.home }, value => value.recycle.isRecycled(p.project_id));
+  const refused = async (p: typeof here, how: string) => {
+    assert.equal(await recycledNow(p), false, `${how}: a refused recycle leaves the project where it was`);
+    assert.equal(running().includes(p.project_id), true, `${how}: a refused recycle stops nothing`);
+  };
 
   // ① The product entry: the recycle route of the settings page.
   const catalog = f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog);
   const recycle = async (recycled: boolean, operation: string) => f.request(`/api/settings/projects/${here.project_id}/recycle`, { method: "POST",
     body: { recycled, operation_id: operation } });
-  // Plugin inspection can still be using a project after setup. Exercise each recycle once the project is idle.
-  await f.host.projectUnused(here.reference);
-  const recycled = await recycle(true, "upp21-recycle-here");
-  assert.equal(recycled.status, 200, await recycled.clone().text());
+  for (;;) {
+    await f.host.projectUnused(here.reference);
+    const recycled = await recycle(true, "upp21-recycle-here");
+    if (recycled.status === 200) break;
+    const body = await recycled.text();
+    assert.ok(inUse(JSON.parse(body)), body);
+    await refused(here, "recycled here");
+  }
   await closed(here, "recycled here");
 
   // ② Another device recycled it: the personal catalog registration receives it through the lifecycle service the Host gives it.
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
   const lifecycle = new ProjectDeletionService(catalog.withCatalog, { isPanelAlive: () => false,
-    isProjectBusy: databasePath => f.host.synchronization.isProjectBusy(databasePath), releaseProject: async databasePath => { await f.host.closeProject(databasePath); } });
+    isProjectBusy: databasePath => f.host.synchronization.isProjectBusy(databasePath),
+    // Closing waits for the call held below: letting it go here makes a recycle that wrongly gets this far land and fail the test, not hang it.
+    releaseProject: async databasePath => { finish.resolve(); await f.host.closeProject(databasePath); } });
   const registration = createPersonalCatalogRegistration(f.home, owner.spaceId, "alice", () => {}, catalog.withCatalog, { service: lifecycle, assertChildrenSettled() {} });
   await registration.refresh();
   let revision = 0; const base = new Map<string, number>();
@@ -894,10 +909,28 @@ test("UPP-21 S-partition-isolation recycling a project, here or by a synced recy
     const event = next; revision++; registration.withReplica(r => r.acknowledge(event.key, event.operationId, revision)); base.set(event.key, revision);
   }
   const remote = { key: synced.project_id, operationId: "upp21-remote-recycle", base: base.get(synced.project_id)!, revision: revision + 1, value: null };
-  await registration.prepare(remote);
-  await f.host.projectUnused(synced.reference);
-  await registration.withMutation!({ kind: "receive", event: remote, retry: false }, () => registration.withReplica(r => r.receive(remote)));
-  assert.equal(await catalog.withCatalog({ homeDirectory: f.home }, value => value.recycle.isRecycled(synced.project_id)), true, "the synced recycle landed");
+  // One round of sync: a refusal marked `sync_waiting` keeps the event, and the next round receives it again as a retry (`replayDeferred`).
+  const receive = async (retry: boolean) => {
+    await registration.prepare(remote, { retry });
+    await registration.withMutation!({ kind: "receive", event: remote, retry }, () => registration.withReplica(r => r.receive(remote, { retry })));
+  };
+  const using = f.host.withProject(synced.reference, async () => { entered.resolve(); await finish.promise; });
+  await entered.promise;
+  try {
+    await assert.rejects(receive(false), inUse, "a synced recycle waits while the project is in use");
+    await refused(synced, "recycled by sync");
+  } finally { finish.resolve(); await using; }
+  for (let landed = false; !landed;) {
+    await f.host.projectUnused(synced.reference);
+    try { await receive(true); landed = true; }
+    catch (error) {
+      if (!inUse(error as { code?: unknown })) throw error;
+      await refused(synced, "recycled by sync");
+      // Nothing above waits for more than a microtask: without a turn of the event loop a refusal that never ends would hang here, past the test's timeout.
+      await new Promise(resolve => setImmediate(resolve));
+    }
+  }
+  assert.equal(await recycledNow(synced), true, "the synced recycle landed");
   await closed(synced, "recycled by sync");
   assert.deepEqual(running(), [kept.project_id], "the project that stayed keeps its instance");
 

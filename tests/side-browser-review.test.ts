@@ -23,7 +23,7 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
   const reject = { dataset: { browserAction: "reject" } };
   const document = Object.assign(new EventTarget(), {
     body: { dataset: { projectId: "p" }, hasAttribute: () => false }, visibilityState: "visible",
-    activeElement: null as unknown, querySelector: () => root,
+    activeElement: null as unknown, querySelector: (selector: string) => root.querySelector(selector),
   });
   const heading = { focus: () => { document.activeElement = heading; } };
   const copy = { scrollTop: 0, getClientRects: () => [] };
@@ -34,6 +34,7 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
   const root = Object.assign(new EventTarget(), {
     getContext: () => null,
     querySelector(selector: string): object | null {
+      if (selector === "#workbench-plugin-titles") return { textContent: JSON.stringify({ plugin: "Coding" }) };
       if (selector === "[data-browser-approval]") return approval;
       if (selector === '[data-browser-action="reject"]') return approval.innerHTML.includes(selector.slice(1, -1)) ? reject : null;
       return root;
@@ -44,7 +45,7 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
   runInNewContext(SIDE_BROWSER_SCRIPT, {
     document, window: { molisCraft: { ask(node: unknown) { assert.equal(node, approval); asks++; } } }, location: {}, CustomEvent, setTimeout, clearTimeout, TextEncoder,
     WebSocket: EventTarget, ResizeObserver: class { observe() {} },
-    t: { text: (key: string) => key }, say: { text: () => "Unavailable" },
+    t: { text: (key: string, args?: { who?: string }) => args?.who ? `${args.who} ${key}` : key }, say: { text: () => "Unavailable" },
     async molisWorkRequest(path: string) {
       assert.equal(path, "/projects/p/api/agent/reviews?status=pending");
       reads++;
@@ -60,6 +61,7 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
   document.dispatchEvent(new Event("molis-work:attention"));
   await setImmediate();
   assert.deepEqual(choices(), ["reject", "approve-once", "approve-site"]);
+  assert.match(approval.innerHTML, /<h2[^>]*>Coding workbench\.side-panel-browser\.assistant-asks-confirm</u, "it says whose AI asks");
   assert.equal(asks, 1);
   shown(false);
   await advance();

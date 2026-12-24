@@ -3,12 +3,12 @@ import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type Ov
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { clockInstant, createCreationTokenStore, definePluginSyncErrors, definePublishedKind, finishMappedPage, isIsoTimestamp, isRecord, localDate, overviewRows, parseJsonTupleCursor, sqlPlaceholders, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { clockInstant, createCreationTokenStore, definePluginSyncErrors, definePublishedKind, finishMappedPage, isIsoTimestamp, isRecord, localDate, ObjectChanges, overviewRows, type OverviewRowsWriter, parseJsonTupleCursor, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { JellyNotesRequest } from "./actions.js";
 import { assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, JELLY_PAGE_SIZE, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDate, jellyErrors, jellyOccurrences, occurrenceOrder, pageOf, pageSize, validateJellyEntry, validateJellySeries, type JellyCategoryIds } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyNote, type JellyOccurrence, type JellySeries } from "./contract.js";
-import { JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "./ui.js";
+import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "./ui.js";
 
 /**
  * The Jelly store's one current schema (repository-anti-corruption §4.1): one row per category, entry, repeating series and note, each with
@@ -118,6 +118,8 @@ const MISSING_ROW_KEYS = {
   series: "jelly.error.series-missing", note: "jelly.error.note-missing",
 } as const;
 export type JellyRowKind = keyof typeof JELLY_TABLES;
+/** What the platform calls each kind of row: one entry of the calendar is the same kind of thing whether it repeats or not. */
+const SUBJECT_KINDS: Record<JellyRowKind, string> = { category: JELLY_CATEGORY_SUBJECT_KIND, item: JELLY_ITEM_SUBJECT_KIND, series: JELLY_ITEM_SUBJECT_KIND, note: JELLY_NOTE_SUBJECT_KIND };
 /** A one-off entry and a series share the same published subject kind and open target. */
 export function otherEntryKind(kind: JellyRowKind) {
   return kind === "item" ? "series" : kind === "series" ? "item" : null;
@@ -205,6 +207,8 @@ const invalidJellyCursor = (): never => {
 /** Reads and writes rows. A write names the revision it was made on; a row that moved on since is a conflict for that row alone. */
 export class JellyStore {
   constructor(private readonly db: PluginDatabaseTransaction) {}
+  /** What this write did to the entries and notes, for whoever waits for one of them. */
+  readonly changes = new ObjectChanges();
   private one<K extends JellyRowKind>(kind: K, sql: string, parameters: readonly unknown[] = []): JellyRows[K] | null {
     const row = this.db.get(sql, parameters as never);
     return row ? decodeJellyRow(kind, row) : null;
@@ -311,6 +315,7 @@ export class JellyStore {
     const columns = COLUMNS[kind];
     this.db.run(`INSERT INTO ${JELLY_TABLES[kind]} (${columns.join(", ")}) VALUES (${sqlPlaceholders(columns.length)})`, encodeJellyRow(kind, row));
     updateJellyOverview(this.db, kind, row.id, row);
+    this.changes.changed(SUBJECT_KINDS[kind], row.id);
     return row;
   }
   /** Writes `row` over the stored one only if that is still at `expected`; `row.revision` is the new revision. */
@@ -322,6 +327,7 @@ export class JellyStore {
       [...encodeJellyRow(kind, row).slice(1), row.id, expected]);
     if (changed.changes !== 1) this.conflict(kind, row.id);
     updateJellyOverview(this.db, kind, row.id, row);
+    this.changes.changed(SUBJECT_KINDS[kind], row.id);
     return row;
   }
   /**
@@ -355,6 +361,7 @@ export class JellyStore {
     if (changed.changes !== 1) this.conflict(kind, id);
     if (kind === "item") JELLY_ITEM_CREATION_TOKENS.clear(this.db, id);
     updateJellyOverview(this.db, kind, id, null);
+    this.changes.gone(SUBJECT_KINDS[kind], id);
   }
   /** The row is gone or moved on: say which, and its revision now, so the page can reload that one row. */
   conflict(kind: JellyRowKind, id: string): never {

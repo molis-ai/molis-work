@@ -55,7 +55,7 @@ export class FeedOutRuleStore {
 
   private changed(rule: FeedOutRuleRecord) {
     this.db.changed?.("feed_rule", rule.rule_id, ["self"]);
-    if (rule.match.source_id) this.db.changed?.("source", rule.match.source_id, ["self"]);
+    if (rule.match.source_id) this.db.changed?.("source", rule.match.source_id, ["self"], "same");
   }
 
   get(projectId: string, ruleId: string): FeedOutRuleRecord {
@@ -123,7 +123,7 @@ export class FeedOutRuleStore {
     next.name, next.enabled ? 1 : 0, JSON.stringify(next.match), next.updated_at, next.admission, next.judgment ? JSON.stringify(next.judgment) : null, next.revision,
     next.rule_id, expectedRevision ?? null, expectedRevision ?? null);
     if (!result.changes) throw feedErrors.revision_conflict("Capture rule changed before save", { key: "feed.error.rule-changed" });
-    if (formerSource && formerSource !== next.match.source_id) this.db.changed?.("source", formerSource, ["self"]);
+    if (formerSource && formerSource !== next.match.source_id) this.db.changed?.("source", formerSource, ["self"], "same");
     this.changed(next);
     return next;
   }

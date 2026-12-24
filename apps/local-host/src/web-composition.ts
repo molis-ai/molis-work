@@ -212,9 +212,9 @@ export function createWebStorageResources(options: {
   const unregister = registerBrowserSurfaces(localHost, {
     siteDecisions: () => sites.list(),
     driverFor: async projectId => {
-      if (!sites.assistantEnabled || !locateBrowser() || !await projectExists(projectId)) return null;
+      if (!sites.enabled || !locateBrowser() || !await projectExists(projectId)) return null;
       let driver = drivers.get(projectId);
-      if (!driver) drivers.set(projectId, driver = createBrowserSurfaceDriver(browserHost().page(projectId), origin => sites.blocked(origin), () => sites.assistantEnabled));
+      if (!driver) drivers.set(projectId, driver = createBrowserSurfaceDriver(browserHost().page(projectId), origin => sites.blocked(origin), () => sites.enabled));
       return driver;
     },
   });

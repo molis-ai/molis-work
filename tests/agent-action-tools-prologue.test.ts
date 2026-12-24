@@ -156,8 +156,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
       character_id: "c", title: "Scoped writer", instructions: "Use the chosen tools.", host_tools: null, action_tools: [...selected, queryRef],
       project_id: "project", owner_actor_id: "user", saved_at: "2026-09-26T00:00:00Z" };
     let removeOnInvoke = false;
-    const authority: AgentStartAuthority = { authorizedDirectories: [home], manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "operate", prompts: ["base", "writer"], host_tools: ["read-file"] }],
-      characters: { selection: "optional-role", scope: "owner", role_ids: ["writer"] } },
+    const authority: AgentStartAuthority = { authorizedDirectories: [home], manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "operate", prompts: ["base", "writer"], host_tools: ["read-file"] }] },
       prompts: [agentPrompt("base", "Use the selected action.", { layer: "base" }), agentPrompt("writer", "Write a note.", { layer: "role" })],
       resolveCharacter: () => { if (!characterActive) throw new Error("Character disabled"); return structuredClone(character); },
       // Removing the member takes its fixed versions away: a round that runs with one stops at its next dispatch.

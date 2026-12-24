@@ -2,6 +2,7 @@ import "./fixtures/host-provisions-source.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import type { AgentCapabilityWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantActivity } from "@molis-ai/molis-work-contracts/services/assistant";
 import { agentToolActivityKind } from "@molis-ai/molis-work-service-agent-host/testing";
 import { presentActivity } from "../apps/local-host/src/assistant/assistant-service.js";
@@ -14,17 +15,18 @@ const TODO = randomUUID(), PAGES = randomUUID();
 const plugin = (plugin_id: string) => ({ kind: "plugin", plugin_id }), composer = { kind: "assistant-composer" };
 
 test("T-23 T-24 a read or write a plugin completed carries where it went; an unfinished, refused or platform step does not", () => {
-  const titles: NonNullable<Parameters<typeof presentActivity>[1]> = new Map([
-    ["todo.create", { title: "新建待办", provider: "待办", plugin_id: TODO }],
-    ["pages.read", { title: "读文档", provider: "文档", plugin_id: PAGES }],
-    ["memory.read", { title: "读记忆", provider: "记忆" }],
-  ]);
-  const step = (name: string, target: string, state: "started" | "completed" | "failed") => ({ call_id: `${target}:${state}`, name, activity_kind: agentToolActivityKind(name), target, state, summary: "", at: null });
+  const provider = (title: string, plugin_id?: string) => ({ provider_id: title, kind: plugin_id ? "plugin" as const : "system" as const, title, ...(plugin_id ? { plugin_id } : {}) });
+  const capabilities: Record<string, AgentCapabilityWords> = {
+    "todo.create": { title: "新建待办", provider: provider("待办", TODO) },
+    "pages.read": { title: "读文档", provider: provider("文档", PAGES) },
+    "memory.read": { title: "读记忆", provider: provider("记忆") },
+  };
+  const step = (name: string, target: string, state: "started" | "completed" | "failed") => ({ call_id: `${target}:${state}`, name, activity_kind: agentToolActivityKind(name), target, capability: capabilities[target]!, state, summary: "", at: null });
   const hints = presentActivity([
     step("read-capability", "pages.read", "completed"), step("change-capability", "todo.create", "completed"),
     step("change-capability", "todo.create", "started"), step("change-capability", "todo.create", "failed"),
     step("read-capability", "memory.read", "completed"),
-  ] as never, titles);
+  ]);
   assert.deepEqual(hints.map(item => item.verb), ["read", "change", "change", "change", "read"], "the steps are business reads and writes");
   assert.deepEqual(hints.map(item => item.transfer_hint), [{ from: plugin(PAGES), to: composer }, { from: composer, to: plugin(TODO) }, undefined, undefined, undefined]);
 });

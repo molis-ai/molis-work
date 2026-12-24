@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
-import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardChange, AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -163,29 +163,33 @@ test("a person takes a step on, records its result, adds a step for themselves a
     const done = await b.settle(started.ref);
     assert.deepEqual([done.phase, done.stop_category], ["failed", "no-progress"]);
     let view = done.step_board!;
-    const amend = async (amendment: object) => { view = await b.adapter.collaboration!.revise(started.ref, amendment as never, "user"); return view; };
-    await assert.rejects(amend({ kind: "resolve", node: "step-1", state: "succeeded", note: "做完了" }), { code: "agent.plan_step_refused", text_key: "workbench.agent-host.error.step-claim" });
-    await amend({ kind: "assign", node: "step-1", to: "me" });
+    const amend = async (change: AgentBoardChange) => {
+      const { node } = await b.adapter.collaboration!.revise(started.ref.session_id, change, "user");
+      view = (await b.adapter.read(started.ref)).step_board!;
+      return node;
+    };
+    await assert.rejects(amend({ kind: "resolve", node: "plan-1.step-1", state: "succeeded", note: "做完了" }), { code: "agent.plan_step_refused", text_key: "workbench.agent-host.error.step-claim" });
+    await amend({ kind: "assign", node: "plan-1.step-1", to: "me" });
     assert.deepEqual(view.nodes.find(node => node.id === "step-1")!.owner, { kind: "person", label: "User", actor_id: "user" });
-    await assert.rejects(amend({ kind: "assign", node: "step-1", to: "me" }), { code: "agent.plan_step_refused", text_key: "workbench.agent-host.error.step-mine" });
-    await amend({ kind: "resolve", node: "step-1", state: "succeeded", note: "手动改了 a 并跑过测试" });
+    await assert.rejects(amend({ kind: "assign", node: "plan-1.step-1", to: "me" }), { code: "agent.plan_step_refused", text_key: "workbench.agent-host.error.step-mine" });
+    await amend({ kind: "resolve", node: "plan-1.step-1", state: "succeeded", note: "手动改了 a 并跑过测试" });
     const one = view.nodes.find(node => node.id === "step-1")!;
     assert.equal(one.state, "succeeded");
-    assert.deepEqual(one.reports.slice(-2).map(entry => [entry.by, entry.note]), [[{ kind: "person", label: "User" }, "User started handling"], [{ kind: "person", label: "User" }, "User completed: 手动改了 a 并跑过测试"]]);
-    // A step the person adds for themselves is theirs from the start.
-    const acceptance = "检查完成条件：x < 10；由用户处理\n以及完成条件：x > 10";
-    await amend({ kind: "insert", after: "step-2", title: "手工核对页面", acceptance, mine: true });
+    assert.deepEqual(one.reports.slice(-2).map(entry => [entry.by, entry.note]), [[{ kind: "person", label: "User" }, "User started handling"], [{ kind: "person", label: "User" }, "User completed this step: 手动改了 a 并跑过测试"]]);
+    // A step the person adds, and takes on themselves.
+    const own = await amend({ kind: "add", title: "手工核对页面" });
+    await amend({ kind: "assign", node: own, to: "me" });
     const added = view.nodes.find(node => node.inserted)!;
     assert.equal(added.owner?.kind, "person");
-    assert.deepEqual(added.inserted, { acceptance, author: { kind: "person", actor_id: "user" } });
-    await amend({ kind: "assign", node: added.id, to: "session" });
+    assert.deepEqual(added.inserted, { author: { kind: "person", actor_id: "user" } });
+    await amend({ kind: "assign", node: own, to: "session" });
     const handedBack = view.nodes.find(node => node.id === added.id)!;
     assert.equal(handedBack.owner?.kind, "session");
     assert.deepEqual(handedBack.inserted, added.inserted);
-    await amend({ kind: "assign", node: added.id, to: "me" });
+    await amend({ kind: "assign", node: own, to: "me" });
     // Taking one on and handing it back leaves both handovers on the record.
-    await amend({ kind: "assign", node: "step-2", to: "me" });
-    await amend({ kind: "assign", node: "step-2", to: "session" });
+    await amend({ kind: "assign", node: "plan-1.step-2", to: "me" });
+    await amend({ kind: "assign", node: "plan-1.step-2", to: "session" });
     const two = view.nodes.find(node => node.id === "step-2")!;
     assert.equal(two.owner?.kind, "session");
     assert.deepEqual(two.reports.map(entry => entry.note), ["This session → User (User reassigned this step to themselves)", "User → This session (User returned this step to this session)"]);
@@ -199,7 +203,7 @@ test("a person takes a step on, records its result, adds a step for themselves a
     assert.match(later, new RegExp(`${esc(prefix)}\\.step-2.*改 b\\.ts.*\\[ready\\], owner: this session`));
     assert.match(later, new RegExp(`${esc(prefix)}\\.user-1.*手工核对页面.*owner: user`));
     // A question asked after the plan does not close it: the person can still take a step on.
-    await amend({ kind: "assign", node: "step-2", to: "me" });
+    await amend({ kind: "assign", node: "plan-1.step-2", to: "me" });
     assert.equal(view.nodes.find(node => node.id === "step-2")!.owner?.kind, "person");
   } finally { await b.close(); }
 });

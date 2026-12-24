@@ -68,7 +68,7 @@ test("Decision 70 / D-26 / C-09: legacy `browser/sites.json` is ignored and neve
   });
   const before = sha256(file);
   const sites = new BrowserSiteDecisions(home);
-  assert.equal(sites.assistantEnabled, true, "legacy sites.json is ignored (zero migration); switch defaults to enabled in UPS");
+  assert.equal(sites.enabled, true, "legacy sites.json is ignored (zero migration); switch defaults to enabled in UPS");
   assert.deepEqual(sites.list(), [], "legacy sites.json entries are never imported into UPS");
   assert.equal(sites.blocked("https://blocked.example"), false, "no format_version fail-closed or legacy import from browser/sites.json");
   assert.doesNotThrow(() => sites.set("https://a.example", "allow"));
@@ -78,9 +78,9 @@ test("Decision 70 / D-26 / C-09: legacy `browser/sites.json` is ignored and neve
   assert.deepEqual(sites.list(), []);
   const afterForget = new BrowserSiteDecisions(home);
   assert.deepEqual(afterForget.list(), [], "C-09: forgetting a site stays forgotten after restart even when legacy browser/sites.json holds allow");
-  assert.equal(afterForget.assistantEnabled, true, "legacy assistant=false does not override UPS default across restart");
-  assert.doesNotThrow(() => afterForget.setAssistantEnabled(false));
-  assert.equal(new BrowserSiteDecisions(home).assistantEnabled, false, "explicit UPS assistantEnabled=false persists across restarts");
+  assert.equal(afterForget.enabled, true, "legacy assistant=false does not override UPS default across restart");
+  assert.doesNotThrow(() => afterForget.setEnabled(false));
+  assert.equal(new BrowserSiteDecisions(home).enabled, false, "explicit UPS enabled=false persists across restarts");
   assert.equal(sha256(file), before, "writes go to UPS permission_grants without mutating legacy browser/sites.json");
 });
 
@@ -210,14 +210,14 @@ test("Decision 70 / D-26: corrupt legacy `browser/sites.json` is ignored without
   const damaged = place(home, "browser/sites.json", "{");
   const before = sha256(damaged);
   const sites = new BrowserSiteDecisions(home);
-  assert.equal(sites.assistantEnabled, true, "corrupt legacy sites.json is ignored and defaults to enabled");
+  assert.equal(sites.enabled, true, "corrupt legacy sites.json is ignored and defaults to enabled");
   assert.equal(sites.blocked("https://a.example"), false, "corrupt legacy sites.json does not block origins");
   assert.doesNotThrow(() => sites.set("https://b.example", "allow"));
   assert.equal(sites.list().some(row => row.scope === "https://b.example" && row.decision === "allow"), true);
   assert.equal(sha256(damaged), before, "legacy file stays untouched while UPS holds the grant");
   const fresh = testHome(t);
   const freshSites = new BrowserSiteDecisions(fresh.home);
-  assert.equal(freshSites.assistantEnabled, true, "missing sites.json on a fresh Home stays enabled by default");
+  assert.equal(freshSites.enabled, true, "missing sites.json on a fresh Home stays enabled by default");
   assert.equal(freshSites.blocked("https://b.example"), false, "missing sites.json does not block origins");
   freshSites.set("https://b.example", "allow");
   assert.equal(existsSync(join(fresh.home, "browser", "sites.json")), false, "no new parallel browser/sites.json is written once converged to UPS");

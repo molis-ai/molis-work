@@ -6,10 +6,10 @@ import { CODING_SESSION_MARKS, codingUsageSummary } from "../../words.js";
 import { roleNames, subagentGroups } from "../subagents.js";
 import { changeTally, useProjectWorkspace } from "./workspace.js";
 import { codingHistoryFolds, mountResultsIndex, mountRoundHeights } from "./results-index.js";
-import { type CodingHost, api, status, controls, sessionPath, drawComposer, draftKey, showReviews } from "./helpers.js";
+import { type CodingHost, api, status, controls, sessionPath, drawComposer, draftKey, roundActive, showReviews } from "./helpers.js";
 import type { Page, Refs, State } from "./page.js";
 import { readCurrent } from "./read.js";
-import { openChild } from "./board.js";
+import { boardVerified, changeStep, goOnBoard, openChild, tasksOf } from "./board.js";
 import { createCodingTimeline, type CodingChangeTally } from "../../page/timeline.js";
 import { codingTimelineWords } from "../../page/timeline-words.js";
 import { createCodingTurnChanges } from "../../page/turn-changes-client.js";
@@ -56,7 +56,7 @@ function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" 
     methodChoices: [], methodSelections: new Map(), offeredApprovals: new Set(), offsets: new Map(), drawn: "",
     olderPlanEntries: [], olderSubagents: [], olderViews: new Map(), pageLoading: false, paintFrame: 0, phases: phaseWords(readText), planEntries: [],
     progressSaving: false, progressTicket: 0, progressView: null, questionDrafts: new Map(), queuedInputs: undefined, queuedKey: "",
-    records: [], record: "", talkPlace: null, recovery: false, recoveryBusy: false, recoveryKey: "", recoveryLoading: false, renderedText: new WeakMap(),
+    records: [], record: "", stepWork: null, talkPlace: null, recovery: false, recoveryBusy: false, recoveryKey: "", recoveryLoading: false, renderedText: new WeakMap(),
     reportItem: "", reportOutput: null, reportRun: "", reportSaving: false, reportTicket: 0, reportTrigger: undefined, read: null, reviewsOf: "",
     runtimeSessionId: null, selectionTask: undefined, sending: false, sendingSessions: new Set(), sessionOnShow: false,
     state: { sessions: [], models: [], runtimes: [], workspaces: [] }, stateLoaded: false, stateNext: null, stateRead: null, statusKey: "",
@@ -403,7 +403,7 @@ function mountRoundParts(page: Page) {
   const { readText, host, lifetime, q, refs, s } = page;
   refs.integrations = writerIntegration({ lifetime, translate: readText, q, api: s.ports.api, reviews: (box, workspace) => showReviews(page, box, [], null, workspace), status: s.ports.status });
   refs.stepReports = stepReports({ ...s.ports, prepareRework: reason => refs.plans.prepareStepRework(reason), receipts: host.receipts });
-  refs.planProgress = planProgress({ ...s.ports, roleLabel: id => s.ROLE_NAMES[id], openStep: (runId, stepId) => refs.stepReports.open(s.current, runId, stepId), from: node => refs.inputReceipts.from(node), word: state => host.receipts.step(state) });
+  refs.planProgress = planProgress({ ...s.ports, tasks: () => boardVerified(page) ? tasksOf(page) : undefined, running: () => roundActive(page), change: change => changeStep(page, change), goOn: () => goOnBoard(page), redraw: () => refs.hooks.drawRecords(page), roleLabel: id => s.ROLE_NAMES[id], openStep: (runId, stepId) => refs.stepReports.open(s.current, runId, stepId), from: node => refs.inputReceipts.from(node), word: state => host.receipts.step(state) });
   refs.subagents = subagentGroups({
     openConversation: (_session, run, child) => openChild(page, run, child),
     ...s.ports, roleName: id => s.ROLE_NAMES[id] || id || "Agent", openIntegration: refs.integrations.open, usageSummary: usage => codingUsageSummary(usage, readText),

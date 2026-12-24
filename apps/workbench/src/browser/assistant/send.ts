@@ -28,6 +28,8 @@ type Receipt = { state: "unknown" | "not-sent" } | { state: "sent"; result: Assi
 type Result = { consumed: false } | (AssistantSendResult & { consumed: boolean });
 
 interface Options {
+  /** The box is this conversation's from now on, before anything of it has been read: what is sent next must be what it shows. */
+  entered: () => void;
   /** The person's words were taken: what their terminal printed went along. */
   said: () => void;
   inPartition(id: string, path: string): string; drafts: ReturnType<typeof createDrafts>; paintList: () => void;
@@ -161,7 +163,7 @@ function createReceiptStore(
 }
 
 export function createSend(options: Options) {
-  const { said, inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll } = options;
+  const { entered, said, inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll } = options;
   const page = crypto.randomUUID();
   const receipts = createReceiptStore(options, page);
   const detached = (intent: Intent) => !!intent.work && !!intent.owner && drafts.draftAdapters.get(intent.work) !== intent.owner;
@@ -174,12 +176,10 @@ export function createSend(options: Options) {
   const recoveredWork = (work: AssistantWork) => { if (!session.works.some(one => one.work_id === work.work_id)) retainSent(work); };
   const enterWork = (intent: Intent, work: AssistantWork, delivered?: string) => {
     if (!intent.work) {
-      // A box that is a discussion's or a page's was not handed over: it is mounted anew when the person comes back.
-      editorState.handedOver = drafts.newInBox() ? work.work_id : null;
       if (intent.drafted) drafts.promote(work.work_id, delivered, error => { if (session.curId === work.work_id) showError(error); });
       session.askedIn = work.work_id;
     }
-    session.curId = work.work_id; conversation.pending.draw(); remember();
+    session.curId = work.work_id; conversation.pending.draw(); remember(); entered();
   };
   const acceptSent = async (res: AssistantSendResult, intent: Intent) => {
     conversation.pending.settle(intent.body.submission_id, intent.projectOnce ? undefined : res);

@@ -28,6 +28,7 @@ import type { RunDeps, Started, Session } from "./prologue-node-port.js";
 import { roundMaterials } from "./prologue-round-setup.js";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import { goalAbles } from "./prologue-board-view.js";
 import { assertJsonMatches } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL, type AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { createHash } from "node:crypto";
@@ -140,6 +141,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
         if (!ref) throw agentErrors.review_not_permitted("Original authorized operation unavailable", { key: "workbench.agent-review.owner-unreadable" });
         at.exactPermissions.set(id, { ref, control });
       } } : {}), mcp: at.mcp, signal: at.actionController.signal, ...(input.goal_check ? { checkGoal: input.goal_check } : {}),
+    ables: goalAbles(input.provenance.frozen.execution, input.character.tools),
     assertAuthority, steer: steerNotice(deps.index, input.session_id, started.control, assertAuthority) });
   if (at.stepBoard) deps.stepBoards.follow(at.stepBoard, { session_id: session.ref.id, run_id: started.run.ref.id });
   // A main round is live in its conversation until it ends, and what it covers is its conversation's scope; a subtask's is its parent's.
@@ -400,10 +402,13 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
         if (target.managed_response_metadata === true) markManagedCredentialRef(credentialRef);
         await deps.effects.beforeEffect();
         const connection = { protocol: target.protocol, endpoint: target.endpoint, model: target.model, credentialRef };
-        return control.switchModel(connection, { beforeAccept: () => {
+        await control.switchModel(connection, { beforeAccept: () => {
           deps.effects.assertCurrent(); beforeAccept();
           at.compactionConnection.pending = connection;
         } });
+        // The runtime's own event names the model alone: kept here, the round reads back with whose it was after a restart too. The switch is
+        // taken by now, so a failed save costs only that.
+        await deps.index.update(input.session_id, index => { index.attempts[at.attemptIndex]!.switched_to = { provider_id: target.provider_id, model_id: target.model }; }).catch(() => undefined);
       },
       steer: input => deps.effects.untilInputReceipt(() => control.steer(input)),
       withdrawSteer: steerId => deps.effects.untilInputReceipt(() => control.withdrawSteer(steerId)),

@@ -156,7 +156,7 @@ test("an answered question shows what was asked and what the person answered, wh
     { question: 4, type: "reference", value: [{ kind: "project", id: "p-1", label: "预算" }] },
   ] });
   ask("q3", "还要补充什么？");
-  const [written, picked, open] = presentActivity(state.activity, undefined);
+  const [written, picked, open] = presentActivity(state.activity);
   assert.deepEqual([written!.verb, written!.target, written!.answer], ["ask", "截止日期定在哪天？", "下周一"]);
   assert.equal(picked!.answer, "本项目、资料库\n等我回来再定\n0\n  不变\n下一行\n预算");
   assert.equal(open!.answer, undefined, "not answered yet");
@@ -166,7 +166,7 @@ test("an answered question shows what was asked and what the person answered, wh
   const receipt = state.activity.at(-1)!;
   assert.equal(receipt.output?.length, 16_384, "the diagnostic copy is bounded by L5-16");
   assert.equal(receipt.output_truncated, true);
-  const [whole] = presentActivity([receipt], undefined);
+  const [whole] = presentActivity([receipt]);
   assert.equal(whole!.answer, long);
 });
 
@@ -842,15 +842,15 @@ test("handoff declines the step a work asks about without starting it, and the n
   assert.equal(seen.length, 5, "the refusal wakes no model");
 });
 
-test("a handoff carries the AI's own unfinished steps at any depth, and none that is finished, the Host's or someone else's to do", () => {
+test("a handoff carries the unfinished steps the AI or the person wrote at any depth, and none that is finished, the Host's or someone else's to do", () => {
   const step = (title: string, more: Partial<AgentBoardTask> = {}): AgentBoardTask => ({ id: title, generation: 1, title, title_from: "ai", state: "queued", ...more });
   const self = { kind: "session", relation: "self", session_id: "s1" } as const;
   assert.deepEqual(openSteps([
     step("Programme", { state: "running", holder: self }), step("Book the hall", { parent: "Programme", state: "done" }), step("Send invitations", { parent: "Programme" }),
-    step("Print maps", { state: "failed", holder: self }), step("Skipped", { state: "skipped" }), step("This round", { title_from: "host" }),
+    step("Print maps", { state: "failed", holder: self }), step("Skipped", { state: "skipped" }), step("This round", { title_from: "host" }), step("Tell the neighbours", { title_from: "person", holder: self }),
     step("Sign the lease", { state: "waiting", holder: { kind: "person", actor_id: "web-user" } }),
     step("Compare quotes", { state: "running", holder: { kind: "session", relation: "subtask", session_id: "s2", subagent_id: "a", title: "Quotes" } }),
-  ]), ["Programme", "Send invitations", "Print maps"]);
+  ]), ["Programme", "Send invitations", "Print maps", "Tell the neighbours"]);
 });
 
 test("the assistant keeps its steps on the conversation's board: it plans them, reports them, and a handoff carries only those still open", { timeout: 30_000 }, async t => {

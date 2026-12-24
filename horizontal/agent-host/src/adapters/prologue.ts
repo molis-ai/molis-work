@@ -157,7 +157,13 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     if (runtime.projectBoard) this.projectBoard = runtime.projectBoard;
     if (runtime.messages) this.messages = runtime.messages;
     // A plan change goes through the adapter, which knows which round's graph may still change.
-    if (runtime.collaboration) this.collaboration = { ...runtime.collaboration, revise: (run, amendment, actor) => this.#revise(run, amendment, actor) };
+    if (runtime.collaboration) {
+      const { collaboration } = runtime;
+      this.collaboration = { ...collaboration, revise: async (session, change, actor) => {
+        const { runs } = await this.#store.loadSession(session);
+        return collaboration.revise(session, change, actor, () => runs.flatMap(run => this.#store.requireRun(run.run_id).state.turns));
+      } };
+    }
     if (runtime.background) this.background = runtime.background;
     if (runtime.conversationBoard) this.conversationBoard = this.#boards(runtime.conversationBoard);
     if (runtime.conversation) {
@@ -340,6 +346,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     return {
       followed: port.followed,
       read: async session => shown(await port.read(session.session_id)),
+      step: (session, id) => port.work(session.session_id, id),
       observe: (session, listener, failed) => {
         let base: View | undefined, waiting = new Set<Task>();
         const rounds = new Map<string, () => void>();
@@ -388,27 +395,6 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       record.listeners.delete(listener);
       if (record.listeners.size === 0) clearNotifyTimer(record);
     };
-  }
-
-  /**
-   * A person adjusts a plan graph while its round runs, or between rounds while the graph is unfinished and belongs to
-   * the session's latest plan round (later rounds, if any, were only conversation and have ended): "继续计划" carries on
-   * from that same graph, so a blocked step is decided (or a step skipped or added) before the plan continues. An
-   * earlier plan's graph, or a finished one, stays the record it was.
-   */
-  async #revise(run: AgentRunRef, amendment: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStepAmendment, actorId: string) {
-    const current = await this.read(run);
-    if (isTerminalAgentPhase(current.phase)) {
-      const record = await this.#store.loadSession(run.session_id);
-      const at = record.runs.findIndex(entry => entry.run_id === run.run_id);
-      const later = record.runs.slice(at + 1).map(entry => this.#store.requireRun(entry.run_id).view);
-      if (later.some(view => view.frozen.execution_plan || !isTerminalAgentPhase(view.phase))) throw agentErrors.session_busy("A newer plan or active run prevents editing", { key: "workbench.prologue.error.plan-superseded" });
-      if (!current.step_board || current.step_board.terminal) throw agentErrors.session_busy("Plan board has ended", { key: "workbench.prologue.error.plan-ended" });
-    }
-    await this.#runtime.collaboration!.revise(run, amendment, actorId, () => this.#store.requireRun(run.run_id).state.turns);
-    const updated = await this.read(run);
-    if (!updated.step_board) throw agentErrors.collaboration_unknown("Updated plan board unavailable", { key: "workbench.prologue.error.steps-unreadable" });
-    return updated.step_board;
   }
 
   async control(run: AgentRunRef, control: AgentRunControl, fromParent?: Parameters<AgentRuntimeAdapter["control"]>[2]): Promise<void> {

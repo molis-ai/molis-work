@@ -1,7 +1,7 @@
 import { sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { actionDigest } from "./review-decisions.js";
 import { agentErrors } from "./errors.js";
-import { checkOrigin, type RelayedWords, type SupplementAuthority, trustedSupplementInput } from "./material-instructions.js";
+import { type RelayedWords, type SupplementAuthority, trustedSupplementInput } from "./material-instructions.js";
 import { ActionError, actionErrorFromAvailability, exactBoundActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -76,18 +76,23 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       const { runtime_id: _runtime, ...control } = input;
       return { session: await adapter.collaboration.control(ports.projectId(call), control, caller?.actor_id ?? "user") };
     }),
-    // A person's change to a round's plan: the round must be this session's, and the session the caller's.
-    register(agentCollaborationActions.revise, async (call, input) => {
-      const { runtime_id, session_id, run_id, amendment } = input;
-      const run = { session_id, run_id };
-      const view = await ports.requireRun(call, { runtime_id, session_id }, run);
-      const adapter = ports.adapter(call, runtime_id);
-      if (!adapter.collaboration) throw agentErrors.capability_unavailable("Runtime cannot revise the plan", { key: "common.error.invalid" });
-      // Checked once the call is current, so a supplement taken back while it waited is not a step's source (3d-5).
+    register(agentCollaborationActions.step, async (call, { runtime_id, session_id, node }) => {
+      const session = { runtime_id, session_id };
+      if (!await ports.ownsSession(call, session)) throw agentErrors.session_unknown("Session not found in this project", { key: "workbench.agent-host.error.session-missing" });
+      const board = ports.adapter(call, runtime_id).conversationBoard;
+      if (!board) throw agentErrors.capability_unavailable("Runtime keeps no board to read", { key: "common.error.invalid" });
+      const work = await board.step(session, node);
       await fresh(call);
-      if (amendment.kind === "insert" && amendment.origin !== undefined) checkOrigin(amendment.origin, (await adapter.read(run)).turns);
-      // The person deciding: the calling plugin's actor, else the session's owner.
-      return { board: await adapter.collaboration.revise(run, amendment, ports.pluginFor(call)?.actor_id ?? view.owner.actor_id) };
+      return work;
+    }),
+    // A person's change to a conversation's board: the conversation must be the caller's own.
+    register(agentCollaborationActions.revise, async (call, input) => {
+      const { runtime_id, session_id, change } = input, session = { runtime_id, session_id };
+      if (!await ports.ownsSession(call, session)) throw agentErrors.session_unknown("Session not found in this project", { key: "workbench.agent-host.error.session-missing" });
+      const { collaboration } = ports.adapter(call, runtime_id);
+      if (!collaboration) throw agentErrors.capability_unavailable("Runtime keeps no board to change", { key: "common.error.invalid" });
+      await fresh(call);
+      return collaboration.revise(session_id, change, ports.pluginFor(call)?.actor_id ?? "user");
     }),
     register(agentInputActions.send, async (call, input) => {
       const { runtime_id, session_id, run_id, ...send } = input;

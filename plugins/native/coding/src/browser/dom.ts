@@ -129,19 +129,6 @@ export interface SessionRead {
   readonly checkpoint_busy?: boolean;
 }
 
-/** What a person may change on a round's step graph; the Host checks each against the graph's version. */
-export type Amendment =
-  | { kind: "insert"; after: string; title: string; acceptance: string; origin?: string; mine?: true; parent_id?: string; story_points?: number; estimate_reason?: string }
-  | { kind: "move"; node: string; direction: "up" | "down" }
-  | { kind: "unblock"; node: string; note: string }
-  | { kind: "skip"; node: string; reason: string }
-  | { kind: "remove-scope"; node: string; reason: string }
-  | { kind: "estimate"; node: string; story_points: number | null; reason?: string }
-  | { kind: "progress"; node: string; progress: number; basis: string }
-  | { kind: "assign"; node: string; to: "me" | "session" }
-  | { kind: "resolve"; node: string; state: "succeeded" | "failed"; note: string }
-  | { kind: "reconcile"; node: string; action: "confirm-done" | "rerun"; note: string };
-
 /** A plan's identity across the rounds that continued it: its conversation board and which plan on it. */
 export const planKey = (board: { readonly taskboard_id: string; readonly plan: number } | undefined) => board ? `${board.taskboard_id}#${board.plan}` : undefined;
 

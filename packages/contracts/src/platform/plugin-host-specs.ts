@@ -33,6 +33,12 @@ export interface PluginPrivateStorage {
   compareAndSet?(key: string, expected: string | null, value: string): boolean;
 }
 
+/** What a plugin says changed: for the pages that show it, and for whatever waits for one of `subjects` (`services.due.watch`). */
+export interface PluginInvalidateTarget extends InvalidateTarget {
+  /** What became of `subjects`; left out, they changed. `gone`: they were deleted. `same`: only something kept beside them moved on, such as when they were last fetched. */
+  readonly objects?: "gone" | "same";
+}
+
 export interface PluginUiClient {
   register(contribution: UiPageContribution): void;
   unregister(contributionId: string): void;
@@ -40,7 +46,7 @@ export interface PluginUiClient {
    * Ask receiving surfaces to reread under their own authority in this installation's partition. Omitting the target means
    * { topics: ["self"] }. With no receiving surface this is a silent no-op. Calls after deactivation are still refused (C-09).
    */
-  invalidate(target?: InvalidateTarget): void;
+  invalidate(target?: PluginInvalidateTarget): void;
 }
 
 /**

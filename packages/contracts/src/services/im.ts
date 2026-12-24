@@ -156,8 +156,6 @@ export interface ImThread {
   created_by: string;
   created_at: string;
   updated_at: string;
-  reply_count: number;
-  latest_reply: string | null;
 }
 export interface ImRoomList { rooms: ImRoom[] }
 export interface ImRoomState {

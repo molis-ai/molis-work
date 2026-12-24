@@ -364,6 +364,8 @@ function placeCards(page: Page, block: HTMLElement, run: RunView, all: readonly 
   const title = entry?.plan?.content.title ?? "", problem = entry?.error || entry?.board_error || "";
   const under = Math.max(ordered.findIndex(node => node.dataset.kind === "user"), ordered.findIndex(node => node.hasAttribute("data-coding-prep"))) + 1;
   placeLine(block, ordered, "data-coding-round-plan", under, !entry ? [] : problem ? [problem] : [uiText.text("coding.records.plan"), lineLink(title, { codingPlanRecord: run.ref.run_id, title })], problem || title);
+  const goal = run.round?.goal_changed ? uiText.text("coding.turn.goal-changed") : "";
+  placeLine(block, ordered, "data-coding-goal-changed", under, goal ? [goal] : [], goal);
   const unread = s.subagentGroups.find(found => found.run_id === run.ref.run_id)?.error || "";
   placeLine(block, ordered, "data-coding-subtasks-unread", ordered.length, unread ? [unread] : [], unread);
 }

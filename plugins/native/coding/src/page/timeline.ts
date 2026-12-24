@@ -1,4 +1,4 @@
-import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { capabilityStepName, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { FailureFacts } from "../words.js";
 import type { AgentRunView, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activeUiLocale, dateArg, escapeHtml, listArg, renderRoundReportCard, type MwRoundReportCheck, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -48,6 +48,8 @@ export interface TimelineActivity {
   call_id: string;
   name: string;
   activity_kind?: AgentToolActivity["activity_kind"];
+  capability?: AgentToolActivity["capability"];
+  surface?: AgentToolActivity["surface"];
   target: string;
   /** The round's material this step read, once it did. */
   read_material_id?: string;
@@ -117,10 +119,10 @@ function compactionTarget(item: Pick<TimelineActivity, "name" | "target">): stri
   return item.name === "compaction" ? item.target || uiText.text("common.agent.compaction.target") : item.target;
 }
 
-/** What a step worked on, in the person's terms: a material of the round by its label, anything else as the step names it. */
+/** What a step worked on, in the person's terms: a material of the round by its label, a capability by its title and whose it is, anything else as the step names it. */
 function stepTarget(item: TimelineActivity, run: Pick<TimelineRun, "frozen">): string {
   const material = item.read_material_id === undefined ? undefined : run.frozen?.text_materials?.find(one => one.material_id === item.read_material_id);
-  return material && materialLabel(material) || compactionTarget(item);
+  return material && materialLabel(material) || (capabilityStepName(item) ?? compactionTarget(item));
 }
 
 function compactionOutput(item: Pick<TimelineActivity, "name" | "output" | "compaction">): string {
@@ -318,8 +320,7 @@ export function createCodingTimeline(
   options?: { readonly canCommitDraft?: boolean },
 ) {
   const canCommitDraft = options?.canCommitDraft ?? true;
-  const { KIND, explainFailure: explainStructuredFailure, toolHint: hintFor, named, tally } = words;
-  const kindOf = (item: TimelineActivity) => KIND[item.name] ?? named(item.name);
+  const { KIND, kindOf, explainFailure: explainStructuredFailure, toolHint: hintFor, tally } = words;
   /**
    * A board-report that fails with TASKBOARD_CONFLICT is a version-conflict retry, not a real failure, when a later
    * board-report in the same group lands successfully. The host records board-report's target as empty (it only
@@ -338,7 +339,7 @@ export function createCodingTimeline(
     return false;
   };
   /** Only side effects go through review; a read started alongside one is merely held until the round resumes. */
-  const REVIEWED = new Set(["edit", "write", "run-command", "start-command", "dispatch-subagent", "delegate-work", "steer-subagent", "change-capability"]);
+  const REVIEWED = new Set(["edit", "write", "run-command", "start-command", "dispatch-subagent", "delegate-work", "steer-subagent", "change-capability", "surface-act"]);
   const outcome = (item: TimelineActivity, ended: boolean, waiting = false, items?: TimelineActivity[]) => {
     const end = commandEnd(item);
     if (item.state === "started") return ended ? { tone: "unknown", label: uiText.text("coding.timeline.no-result") }
@@ -428,8 +429,8 @@ export function createCodingTimeline(
    */
   const liveLine = (run: TimelineRun) => {
     const steps = run.activity.filter(item => item.name !== "reasoning"), started = steps.filter(item => item.state === "started"), step = started.filter(item => item.name !== "subagent").at(-1) ?? started.at(-1);
-    const draft = run.phase === "running" ? run.tool_previews?.at(-1) : undefined, kind = step ? kindOf(step) : draft && (KIND[draft.name] ?? named(draft.name));
-    const until = step ? sleepsUntil(step) : "", on = until ? waitingUntil(until) : step ? step.name === "subagent" ? "" : compactionTarget(step) : draft?.target;
+    const draft = run.phase === "running" ? run.tool_previews?.at(-1) : undefined, kind = step ? kindOf(step) : draft && kindOf(draft);
+    const until = step ? sleepsUntil(step) : "", on = until ? waitingUntil(until) : step ? step.name === "subagent" ? "" : stepTarget(step, run) : draft?.target;
     const text = !step && run.retry_wait ? uiText.text(RETRY[run.retry_wait.reason], { time: dateArg(run.retry_wait.until, "time-with-seconds") })
       : kind ? [kind.doing, on].filter(Boolean).join(" ") : uiText.text(LIVE_TEXT[run.phase] ?? LIVE_TEXT.running!);
     return { ...facts(steps, run), text };
@@ -465,7 +466,7 @@ export function createCodingTimeline(
     const ended = isTerminalOrReconcilingAgentPhase(run.phase), waiting = latest && run.phase === "awaiting-review";
     const detailData = dataOf(detail);
     if (!detailData.bound) { detailData.bound = "true"; remember(detail, detailData.codingActivity ?? ""); }
-    const signature = JSON.stringify([activeUiLocale(), run.phase, latest, run.command_preview?.bytes, between.map(item => item.sequence), items.map(item => [item.call_id, item.state, item.error_code, item.target, item.compaction?.outcome, item.compaction?.replaced, (item.output ?? "").length, item.output_hidden_lines ?? 0, item.command_end, checkOf(item, run.write_checks)])]);
+    const signature = JSON.stringify([activeUiLocale(), run.phase, latest, run.command_preview?.bytes, between.map(item => item.sequence), items.map(item => [item.call_id, item.state, item.error_code, item.target, item.capability?.title, item.compaction?.outcome, item.compaction?.replaced, (item.output ?? "").length, item.output_hidden_lines ?? 0, item.command_end, checkOf(item, run.write_checks)])]);
     if (detailData.signature === signature && between.every(item => item.node.isConnected)) return; detailData.signature = signature;
     const line = processLine(items, run);
     let summary = detail.querySelector(":scope > summary");

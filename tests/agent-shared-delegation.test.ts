@@ -454,7 +454,7 @@ for (const scenario of ["collaborate", "replaced", "parallel", "early", "moved",
     if (!request.background_wait_id) return original(...args);
     attempts++;
     if (replace) {
-      await replaceCodingGrant(host, runtime, request.session.session_id, request.role_id, authority.sessionInstallation!.generation);
+      await replaceCodingGrant(host, runtime, request.session.session_id, request.role_id!, authority.sessionInstallation!.generation);
     }
     try { return await original(...args); }
     catch (error) { refused = (error as { code: string }).code; throw error; }

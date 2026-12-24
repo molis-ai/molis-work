@@ -2,7 +2,7 @@ import { type ActionCallContext, type ActionMetadata, actionReachesAudience, LOC
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { capability, type EffectClass, type PermissionRevokedEvent, type PermissionScope, permissionScopeKey, type PermissionScopeKey, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginModelResult, type PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { AGENT_SIDE_PANEL_PERMISSION, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginModelResult, type PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { PLUGIN_CONTEXT_ITEM_IDS, pluginContextPermission } from "@molis-ai/molis-work-contracts/platform/plugin-context";
@@ -471,6 +471,7 @@ export const HOST_SERVICE_EFFECTS: Readonly<Record<string, HostServiceEffect>> =
   "attention:write": "local_write", "context-ledger:write": "local_write", "storage:private": "local_write",
   "model:invoke": "local_write", [AGENT_RUN_PERMISSION]: "local_write", "evidence:collect": "local_write",
   "materials:fetch_local": "exec", [TERMINAL_RUN_PERMISSION]: "exec", "vcs:run": "exec", "local-tools:read": "local_read",
+  [AGENT_SIDE_PANEL_PERMISSION]: "exec",
   // The person's own command files in their home folder (~/.molis/commands, ~/.claude/commands): reading this computer itself, so only the
   // person's agreement lets a plugin read them (统筹 12-05 security review, 口径二十四「读这台电脑本身的不放开」).
   [PROMPT_COMMANDS_READ_PERMISSION]: "local_read",

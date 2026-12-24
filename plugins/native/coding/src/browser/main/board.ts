@@ -1,13 +1,14 @@
-import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { UI_ITEM_TITLE_LIMIT, type UiPageMessage, type UiSideContext } from "@molis-ai/molis-work-contracts/platform/ui";
-import { followConversationBoard, t as uiText, type ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { followConversationBoard, t as uiText, type BoardHand, type ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { BoardAnswer, BoardAsk } from "../workbench.js";
 import { subtaskDescription } from "../subagents.js";
 import { sessionTitle } from "../dom.js";
-import { boardActions, boardHtml, childIdOf, glanceHtml, paintBoard, type OpenedStages } from "../task-lines.js";
+import { boardActions, childIdOf, drawTasks, glanceHtml, type OpenedStages } from "../task-lines.js";
 import { loadEarlier, readCurrent } from "./read.js";
 import type { Page } from "./page.js";
-import { status } from "./helpers.js";
+import { api, roundActive, sessionPath, status } from "./helpers.js";
+import { continueRound } from "./configuration.js";
 import type { SessionData } from "./shapes.js";
 
 /** The conversation's task board as the page follows it (91-2T), and the right column that shows it. */
@@ -15,6 +16,8 @@ export interface BoardFollow {
   readonly session: { readonly runtime_id: string; readonly session_id: string };
   state: ConversationBoardState;
   readonly opened: OpenedStages;
+  /** Where the person's hand is on the board where it has the conversation's tab. */
+  readonly hand: BoardHand;
   /** Nothing was being worked on when the page last looked: work seen now began while the person is here. */
   quiet: boolean;
   readAgain: () => void;
@@ -28,11 +31,11 @@ export const tasksOf = (page: Page): readonly AgentBoardTask[] => { const state 
 /** Whether the board on show is freshly read from the Host (neither loading, unreadable, nor kept from before a cut). */
 export const boardVerified = (page: Page): boolean => page.s.board?.state.kind === "board" && !page.s.board.state.offline;
 
-/** Answers what the column waits for once it is news: whose board, and whose record is open. */
+/** Answers what the column waits for once it is news: whose board, whose record is open, and whether a round runs. */
 export function tellColumn(page: Page) {
   const { host, s } = page, asked = s.boardAsk;
   if (!asked) return;
-  const answer: BoardAnswer = { session: s.board?.session ?? null, current: s.records.find(tab => tab.key === s.record)?.task ?? null };
+  const answer: BoardAnswer = { session: s.board?.session ?? null, current: s.records.find(tab => tab.key === s.record)?.task ?? null, running: roundActive(page) };
   if (JSON.stringify(answer) === asked.known) return;
   s.boardAsk = null;
   host.messages.send({ type: "molis:side-context-result", object_id: s.current, request_id: asked.request_id, answer });
@@ -64,7 +67,7 @@ function drawBoard(page: Page) {
 /** The board where the conversation has no room beside it: in a tab of its own. */
 export function drawBoardTab(page: Page) {
   const { board } = page.s, place = page.q("[data-coding-record-tasks]");
-  if (board) paintBoard(place, boardHtml(board.state, board.opened));
+  if (board) drawTasks(place, board.state, board.opened, board.hand, roundActive(page));
 }
 
 export function stopBoard(page: Page) {
@@ -88,7 +91,7 @@ export function followBoard(page: Page, { runtime_id, runtime_session_id: sessio
   const { host, lifetime, s } = page;
   if (!lifetime.visible || !runtime_id || !session_id || s.board?.session.session_id === session_id) return;
   stopBoard(page);
-  const board: BoardFollow = { session: { runtime_id, session_id }, state: { kind: "loading" }, opened: {}, quiet: false, readAgain: () => undefined, stop: () => undefined };
+  const board: BoardFollow = { session: { runtime_id, session_id }, state: { kind: "loading" }, opened: {}, hand: {}, quiet: false, readAgain: () => undefined, stop: () => undefined };
   s.board = board;
   const followed = followConversationBoard(host.boards, board.session, state => {
     if (s.board !== board) return;
@@ -97,6 +100,9 @@ export function followBoard(page: Page, { runtime_id, runtime_session_id: sessio
     drawBoard(page);
     if (state.kind === "board" && !state.offline && s.subagentGroups.some(group => group.children.some(child => child.state === "running"))
       && JSON.stringify(childSteps(before) ?? []) !== JSON.stringify(childSteps(state))) void readCurrent(page);
+    // A running round brings its plan along. With none, a step changed on the board is on an open plan only once the session is read again.
+    else if (state.kind === "board" && before.kind === "board" && before.view.version !== state.view.version && !roundActive(page)
+      && s.records.some(tab => tab.key === s.record && tab.target.kind === "plan")) void readCurrent(page);
   });
   Object.assign(board, followed);
   tellColumn(page);
@@ -168,6 +174,15 @@ export const openChild = (page: Page, run: string, child: string) => page.refs.h
   tasksOf(page).find(task => task.holder?.kind === "session" && task.holder.relation === "subtask" && task.holder.subagent_id === child)?.title
     ?? subtaskDescription(page.s.subagentGroups.flatMap(group => group.children).find(one => one.subagent_id === child)?.task).trim().split("\n")[0]!);
 
+/** Sends the person's change of a step of the conversation on show, as they made it. */
+export const changeStep = (page: Page, change: AgentBoardChange) => api<AgentBoardChangeResult>(page, sessionPath(page.s.current) + "/steps", "POST", { change });
+
+/** 「接着做」 on the board: a round that stopped, or an unfinished plan, goes on from there; after one that ended well a round is asked for the rest of the list. */
+export function goOnBoard(page: Page) {
+  const run = [...page.turns.querySelectorAll<HTMLElement>("[data-coding-continue]")].at(-1)?.dataset.codingContinue;
+  return run ? continueRound(page, run) : continueRound(page, null, { board_go_on: true });
+}
+
 /** What the column asks, the line at the conversation's end, and the board in its tab. */
 export function mountBoard(page: Page) {
   const { host, lifetime, q, s } = page, place = q("[data-coding-record-tasks]"), empty: OpenedStages = {};
@@ -181,13 +196,14 @@ export function mountBoard(page: Page) {
     if (command.kind === "watch") { s.boardAsk = { request_id: command.request_id, known: JSON.stringify(command.known) }; tellColumn(page); }
     else {
       if (command.kind === "open") open(command.task);
+      if (command.kind === "go-on") void goOnBoard(page);
       host.messages.send({ type: "molis:side-context-result", object_id: s.current, request_id: command.request_id });
     }
     drawBoard(page);
   }));
-  const actions = () => boardActions(place, s.board?.opened ?? empty, { open, redraw: () => drawBoardTab(page), readAgain: () => s.board?.readAgain() });
-  lifetime.listen(place, "click", event => actions().click(event));
-  lifetime.listen(place, "keydown", event => actions().keydown(event));
+  const none: BoardHand = {};
+  boardActions(place, lifetime, () => s.board?.opened ?? empty, () => s.board?.hand ?? none,
+    { open, redraw: () => drawBoardTab(page), readAgain: () => s.board?.readAgain(), change: change => changeStep(page, change), goOn: () => goOnBoard(page) });
   // How long a task has run is said in minutes.
   lifetime.poll(() => { if (s.board) drawBoard(page); }, 30_000);
 }

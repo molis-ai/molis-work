@@ -13,7 +13,7 @@ import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { type AgentRunView, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, type ActionSubjectContext, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
-import { describeReview, projectAssistantReview, stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity, type CapabilityTitles } from "./assistant-present.js";
+import { describeReview, projectAssistantReview, stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity } from "./assistant-present.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { identity } from "./assistant-relations.js";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
@@ -22,7 +22,7 @@ import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.
 import type { PersonActions } from "./assistant-executor.js";
 import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
-import type { AssistantOutcomes } from "./assistant-outcomes.js";
+import type { CapabilityStepReader } from "../action-words.js";
 import type { AssistantMaterialAccess } from "./assistant-attachments.js";
 import type { MemoryChange } from "@molis-ai/molis-work-contracts/services/memory";
 import { assistantWorkEnding, assistantSessionLifecycleProblem } from "./assistant-work-permissions.js";
@@ -46,7 +46,7 @@ export interface AssistantRunSource {
   project(view: AgentRunView): AssistantRound;
 }
 
-export type AssistantWorkReadsLinks = Pick<AssistantOutcomes, "capabilityTitles"> & Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
+export type AssistantWorkReadsLinks = Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
 
 /** R8, §7 C2: initial display size only. Earlier rounds and the remaining objects have continuation cursors. */
 const WORK_VIEW_PAGE = 30;
@@ -368,16 +368,16 @@ async function readAssistantPart(
   const { session, views } = await readAssistantInputs(adapter, sessionRef(work), page.map(round => round.run_id));
   const recovery = session?.recovery;
   const hasMethods = page.some(round => round.materials.some(item => item.method) || views.get(round.run_id)?.skill_reads?.length);
-  const [titles, methods] = await Promise.all([link.capabilityTitles(work),
+  const [stepWords, methods] = await Promise.all([ports.stepWords?.(work),
     hasMethods ? readMethods(work.project_ref).catch(() => [] as AssistantMethod[]) : []]);
   const labels = new Map<string, string | undefined>();
   for (const method of methods) {
     const key = methodKey(method);
     labels.set(key, labels.has(key) ? undefined : method.kind === "skill" ? method.skill.name : method.name);
   }
-  const rounds: AssistantRound[] = page.map(round => ({ ...projectRoundView(link, round, views.get(round.run_id), titles, labels), executor: "assistant" as const }));
+  const rounds: AssistantRound[] = page.map(round => ({ ...projectRoundView(link, round, views.get(round.run_id), stepWords, labels), executor: "assistant" as const }));
   const last = page.at(-1), current = last && views.get(last.run_id);
-  if (last && current) capture?.({ run: current, project: view => projectRoundView(link, last, view, titles, labels) });
+  if (last && current) capture?.({ run: current, project: view => projectRoundView(link, last, view, stepWords, labels) });
   const earlier = start > 0 ? { earlier_rounds: stored[start]!.run_id } : {};
   const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
   const memory = new Map([...views].filter(([, view]) => view.memory_recalled).map(([runId, view]) => [runId, view.memory_recalled!]));
@@ -486,12 +486,12 @@ function projectRoundView(
   link: Pick<AssistantWorkReadsLinks, "holdsImage">,
   round: StoredRound,
   view: AgentRunView | undefined,
-  titles: CapabilityTitles | undefined,
+  stepWords: CapabilityStepReader | undefined,
   labels?: ReadonlyMap<string, string | undefined>,
 ): AssistantRound {
   const character = storedCharacter(round.character);
   const text = openingText(round);
-  const turns = spokenTurns(view?.turns ?? [], round, text);
+  const turns = spokenTurns(view?.turns ?? [], round, text), activity = view?.activity ?? [];
   return { run_id: round.run_id, ...(round.submission_id ? { submission_id: round.submission_id } : {}), ...(round.folder ? { folder: round.folder } : {}), text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
     ...(round.opening?.kind === "subtask-update" ? { trigger: round.opening.kind } : {}),
     materials: round.materials.map((material: ReadMaterial) => {
@@ -501,7 +501,7 @@ function projectRoundView(
       const name = rest.method && labels?.get(methodKey(rest.method));
       return rest.method && name ? { ...rest, title: name, method: { ...rest.method, name } } : rest;
     }),
-    phase: view?.phase ?? "unknown", turns, activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials),
+    phase: view?.phase ?? "unknown", turns, activity: presentActivity(stepWords?.(activity) ?? activity, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials),
     ...(round.made?.length ? { made: round.made.map(({ maybe_new: _kept, ...item }) => item) } : {}), awaiting_input: view?.awaiting_input ?? [],
     ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view, view.frozen?.budget?.max_turns) } : {}),
     ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),

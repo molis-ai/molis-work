@@ -143,6 +143,8 @@ export interface FrozenSetup {
   /** Pictures the round was sent with (A3): names and references only; the bytes are read back through the session's route. */
   readonly image_materials?: readonly { readonly material_id: string; readonly title: string; readonly media_type: string }[];
   readonly model_id: string;
+  /** Whose model it is, when the round was started with a chosen one. */
+  readonly provider_id?: string;
   readonly role_id: string;
   readonly directory?: { readonly canonical_path: string };
   readonly subagent_workspaces?: readonly { readonly directory: { readonly canonical_path: string } }[];

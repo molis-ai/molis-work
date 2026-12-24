@@ -5,6 +5,7 @@ import { MEMORY_PERMISSIONS, memoryActions, type MemoryChangeResult, type Memory
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 test("overview and filtered HTTP pages share the real bounded Action and never fetch a formal full list", { timeout: 30_000 }, async t => {
@@ -173,4 +174,35 @@ test("an edit carrying a provider's key is refused in words over HTTP and leaves
   assert.notEqual(retried.status, 200);
   assert.notEqual(retried.body.code, "memory.invalid"); assert.notEqual(retried.body.text_key, "workbench.memory.refused.vendor-key"); assert.equal(retried.body.details?.outcome, undefined);
   assert.deepEqual((await state()).page.map(item => item.text), [text]);
+});
+
+// MR-11, C-02: the same for the words a person puts in place of a suggestion's, whether it stands alone or replaces a memory.
+test("a suggestion reworded with a provider's key is refused in words over HTTP, stays waiting and leaves nothing behind", { timeout: 30_000 }, async t => {
+  const env = await serveHomeRuntime(t), client = bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
+  const key = ["sk-proj-", "abcdefghijklmnopqrstu12345"].join(""); // Put together here, so that this file holds no key shape itself.
+  await ensureSystemAgentService(env.host, env.home).ready;
+  const service = memoryHostFor(env.host)!.service, saved = (await client.invoke(memoryActions.write, { scope: "personal", text: "Answer in short sentences", kind: "preference" }) as MemoryWriteResult).memory!;
+  const suggest = (text: string, supersedes?: string) => service.propose({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true, purpose: "management", operation_id: crypto.randomUUID() },
+    { scope: "personal", text, kind: "preference", basis: "explicit", why: "Said twice this week", from: "work", ...(supersedes ? { supersedes } : {}) });
+  const alone = await suggest("Keep a formal tone in letters"), replacing = await suggest("Answer in one short sentence", saved.memory_id);
+  const accept = async (candidate: { candidate_id: string; version: number }, text: string, operation_id: string = crypto.randomUUID()) => {
+    const response = await env.request(`/api/memory/candidates/${candidate.candidate_id}/accept`, { method: "POST", body: { expected_version: candidate.version, text, operation_id } });
+    return { status: response.status, body: await response.json() as { code?: string; text_key?: string; details?: { outcome?: string } } };
+  };
+  const steps = () => { const ledger = openMemoryLedger({ homeDirectory: env.home }); try { return ledger.tasks("operation", LOCAL_PERSON_ACTOR_ID); } finally { ledger.close(); } };
+  const state = async () => ({ page: (await client.invoke(memoryActions.page, { scope: "personal" })).items, waiting: await client.invoke(memoryActions.candidates, { scope: "personal" }),
+    changes: await client.invoke(memoryActions.changes, { scope: "personal" }), steps: steps() }), before = await state();
+  for (const candidate of [alone, replacing]) {
+    const refused = await accept(candidate, `${candidate.text} with ${key}`);
+    assert.deepEqual([refused.status, refused.body.code, refused.body.text_key, refused.body.details], [400, "memory.invalid", "workbench.memory.refused.vendor-key", { outcome: "refused" }], candidate.text);
+    assert.equal(JSON.stringify(refused.body).includes(key), false);
+  }
+  assert.deepEqual(await state(), before);
+
+  const operation_id = crypto.randomUUID();
+  assert.equal((await accept(alone, "Keep a formal tone in every letter", operation_id)).status, 200);
+  assert.equal((await accept(replacing, "Answer in two short sentences")).status, 200);
+  const retried = await accept(alone, "Keep a friendly tone in letters", operation_id);
+  assert.notEqual(retried.status, 200); assert.notEqual(retried.body.text_key, "workbench.memory.refused.vendor-key"); assert.equal(retried.body.details?.outcome, undefined);
+  assert.deepEqual((await state()).page.map(item => item.text).sort(), ["Answer in two short sentences", "Keep a formal tone in every letter"]);
 });

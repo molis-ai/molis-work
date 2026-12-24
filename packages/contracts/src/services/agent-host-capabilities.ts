@@ -105,7 +105,8 @@ const activityOutput = shape(["call_id", "name", "target", "state", "summary", "
   skill: shape(["id", "revision", "mode", "source", "status"], {
     id: string, revision: number, name: string, mode: { enum: ["inline", "fork"] },
     source: { enum: ["model", "person", "derived"] }, status: { enum: ["succeeded", "failed"] } }),
-  provider_id: string, read_material_id: string, error_code: string, error_kind: { enum: ACTION_ERROR_KIND_NAMES },
+  provider_id: string, capability: shape(["title", "provider"], { title: string, title_text: object, provider: shape(["provider_id", "kind", "title"], { provider_id: string, kind: string, title: string, title_text: object, title_args: object, text_prefix: string, plugin_id: string }) }),
+  read_material_id: string, error_code: string, error_kind: { enum: ACTION_ERROR_KIND_NAMES },
   error_fields: list(shape(["path", "rule"], { path: string, rule: string })),
   failure_reason: { enum: ["declined", "not-authorized", "interrupted", "unavailable"] }, command_end: { anyOf: [{ type: "integer" }, { enum: ["signal", "cancelled", "timed-out"] }] },
   summary: string, answers: list(strings), output: string, output_truncated: { type: "boolean" }, output_hidden_lines: number, at: { type: ["string", "null"] }, sequence: number });
@@ -146,7 +147,7 @@ const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skil
   directory: object, call_id: string,
   prompts: list(shape(["prompt_id", "hash", "layer"], { prompt_id: string, owner_id: string, hash: string, layer: { enum: ["base", "role", "project", "task"] }, user_revision: number })),
   skills: list(shape(["ref", "origin", "name", "tools", "named"], { ref: object, runtime_ref: shape(["id", "revision"], { id: string, revision: number }), origin: { enum: ["own", "catalog"] }, name: string, tools: strings, named: { type: "boolean" } })),
-  reply_locale: { type: "string", pattern: LOCALE_TAG.source },
+  auto_skills: { const: false }, one_call: { const: true }, reply_locale: { type: "string", pattern: LOCALE_TAG.source },
   instructions: shape(["trusted", "files"], { trusted: { type: "boolean" }, files: list(shape(["path", "chars", "truncated", "sha256"], { path: string, chars: number, truncated: { type: "boolean" }, sha256: string })) }),
   code_intelligence: shape(["languages"], { problem: string, languages: list(shape(["language", "command", "state"], { language: string, command: string,
     state: { enum: ["ready", "missing"] }, source: { enum: ["this_machine", "tools"] } })) }),
@@ -225,7 +226,7 @@ const mcpRef = { server: entryId, configuration_version: { type: "integer", mini
 /** The person's picks for a round, by exact reference (`AgentPickedMaterial`). */
 const pickedMaterials = { type: "array", items: { type: "object", required: ["ref", "title"], properties: { ref: MATERIAL_REF_SCHEMA, title: string,
   changed: { enum: [...AGENT_PICK_CHANGED_POLICIES] } } } } as const;
-const startInput = { type: "object", required: ["session", "task", "role_id"], properties: {
+const startInput = { type: "object", required: ["session", "task"], properties: {
   original_input: { type: "object", required: ["input_id", "text", "written_by", "occurred_at"], properties: {
     input_id: entryId, text: string, written_by: { enum: ["person", "host"] }, occurred_at: string } },
   continued_from: runRef, resume: { enum: ["from-stop"] },
@@ -496,7 +497,7 @@ export const agentHostCapabilities = {
   /** Start a Run. The Host checks role, capability and directory before the Runtime is asked. */
   startRun: {
     capability_id: "agent.run.start", operation: "command",
-    action: { title: "Start an agent turn", description: "Start a turn in the caller's own session with a role declared by the plugin. The host first checks the role, capabilities and directory.", kind: "operation", effect: "local_write", ...pluginOnly,
+    action: { title: "Start an agent turn", description: "Start a turn in the caller's own session with a role declared by the plugin. Without one it goes on as the last turn's role, or starts as the role the plugin declares for a new conversation. The host first checks the role, capabilities and directory.", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: inputSchemaFor<[runtimeId: string, input: FlatUnion<AgentStartInput>]>()({ type: "array", minItems: 2, maxItems: 2, items: [runtimeId, startInput], additionalItems: false }),
       output_schema: { type: "object", required: ["ref", "frozen"], properties: { ref: runRefOutput, frozen: frozenOutput } } },
   } as ActionDefinition<[runtimeId: string, input: AgentStartInput], AgentRunHandle>,

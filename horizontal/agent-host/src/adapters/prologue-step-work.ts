@@ -1,0 +1,54 @@
+import type { ExactRef, Runtime } from "@prologue/sdk";
+import { WORKSPACE_COMMAND_RECEIPT_KIND } from "@prologue/sdk";
+import { compareTexts } from "@molis-ai/molis-work-plugin-sdk";
+import type { AgentBoardStepWork } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentErrors } from "../errors.js";
+import { commandEndOf, commandLine } from "./prologue-common.js";
+import type { ConversationBoards } from "./prologue-conversation-board.js";
+import { readResource } from "./prologue-node-kit.js";
+import { sameSessionOwner, type SessionIndexStore } from "./prologue-session-index.js";
+
+/** A write as the runtime recorded it for review: the file before and after. */
+interface Patch { readonly kind?: unknown; readonly path?: unknown; readonly baseExists?: unknown; readonly baseText?: unknown; readonly nextText?: unknown }
+interface CommandRecord { readonly kind?: unknown; readonly executable?: unknown; readonly argv?: unknown;
+  readonly receipt?: { readonly commandId?: unknown; readonly exitCode?: number; readonly timedOut?: boolean; readonly cancelled?: boolean; readonly stopReason?: "cancelled" | "timed-out" } }
+
+/**
+ * What was done at one step of a conversation's board, from the runtime's own receipts on it, never from what a model reported (115-2A).
+ * Every try at the step counts. A try another owner's conversation made keeps its receipts to that owner; a receipt that can no longer be
+ * read is counted, so the page does not show the rest as all of it.
+ */
+export function stepWorkReader({ runtime, index, boards }: { readonly runtime: Runtime; readonly index: Pick<SessionIndexStore, "read">; readonly boards: ConversationBoards }) {
+  const read = async <T>(ref: ExactRef<"resource"> | undefined) => ref && await readResource(runtime, ref).catch(() => undefined) as T | undefined;
+  return async (session: string, id: string): Promise<AgentBoardStepWork> => {
+    const owner = (await index.read(session))?.owner, node = (await boards.read(session)).nodes.find(one => one.id === id);
+    if (!owner || !node) throw agentErrors.plan_step_unknown("Step not found", { key: "workbench.agent-host.error.step-missing" });
+    const files = new Map<string, { before: string; after: string }>(), commands: Array<AgentBoardStepWork["commands"][number]> = [];
+    let unreadable = 0;
+    for (const attempt of node.attempts) {
+      // A sub-task without anything to review keeps no index of its own: it is this conversation's.
+      const theirs = attempt.session.id === session ? owner : (await index.read(attempt.session.id))?.owner
+        ?? (runtime.subagents.list().some(child => child.session.id === attempt.session.id && child.parentSession.id === session) ? owner : undefined);
+      if (!theirs || !sameSessionOwner(theirs, owner)) continue;
+      for (const receipt of attempt.receipts ?? []) {
+        if (receipt.kind === "file") {
+          const patch = await read<Patch>(runtime.effects.get(receipt.effectRef)?.proposal.reviewRef);
+          if (patch?.kind !== "workspace-patch" || typeof patch.path !== "string" || typeof patch.nextText !== "string") { unreadable++; continue; }
+          files.set(patch.path, { before: files.get(patch.path)?.before ?? (patch.baseExists && typeof patch.baseText === "string" ? patch.baseText : ""), after: patch.nextText });
+          continue;
+        }
+        const ran = await read<CommandRecord>(receipt.receiptRef), task = ran ? undefined : runtime.background.get(receipt.commandId);
+        if (ran?.kind === WORKSPACE_COMMAND_RECEIPT_KIND && ran.receipt?.commandId === receipt.commandId && typeof ran.executable === "string") {
+          const { exitCode, timedOut, cancelled, stopReason } = ran.receipt;
+          commands.push({ command: commandLine(ran.executable, ran.argv),
+            end: commandEndOf({ exit_code: exitCode ?? null, timed_out: timedOut === true, cancelled: cancelled === true, ...(stopReason ? { stop_reason: stopReason } : {}) }) });
+        } else if (task) commands.push({ command: task.summary, ...(task.state === "running" ? {} : { end: task.exitCode ?? (task.state === "stopped" ? "cancelled" as const : "signal" as const) }) });
+        else unreadable++;
+      }
+    }
+    return { commands, ...(unreadable ? { unreadable } : {}), files: [...files].map(([path, { before, after }]) => {
+      const { ops } = compareTexts(before, after), count = (kind: "insert" | "delete") => ops.filter(op => op.kind === kind).length;
+      return { path, added_lines: count("insert"), removed_lines: count("delete") };
+    }) };
+  };
+}

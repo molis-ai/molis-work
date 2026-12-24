@@ -1,6 +1,5 @@
 import { compactionAnswer } from "./fixtures/compaction.js";
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
-import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -12,6 +11,13 @@ import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import type { AgentBoardChange, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+
+/** Changes a step of the conversation's board and reads the round's plan back. */
+const changer = (adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>) => async (run: AgentRunRef, change: AgentBoardChange) => {
+  await adapter.collaboration!.revise(run.session_id, change, "user");
+  return (await adapter.read(run)).step_board!;
+};
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: any) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -51,12 +57,13 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
   });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "0b779418-cc11-441a-8703-061d9144bbc4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  const change = changer(adapter);
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const plan = { source: { version_uuid: randomUUID() }, title: "Plan", steps: [
     { id: "step-1", title: "读取样本", acceptance: "读到 EVIDENCE" }, { id: "step-2", title: "核对结论", acceptance: "记录结果" }, { id: "step-3", title: "整理说明", acceptance: "写出总结" }] };
   const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
   try {
-    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
+    const host = new AgentHost({ prompts: await registeredCodingPrompts(join(root, "home"), owner.plugin_id), permissions: testPermissionService() }); host.register(adapter);
     const session = await adapter.createSession({ ...owner, title: "Amend" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Follow steps.", execution_plan: plan, text_materials: [material] },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
@@ -67,16 +74,16 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     assert.equal(current.nodes[1]!.title, "核对结论", "confirmed steps carry the plan's own titles");
 
     // A change applies to the graph as it is now (decision 88 D6); the step's own state still guards it.
-    current = await adapter.collaboration!.revise(started.ref, { kind: "estimate", node: "step-2", story_points: 2, reason: "核对工作量" }, "user");
+    current = await change(started.ref, { kind: "estimate", node: "plan-1.step-2", story_points: 2, reason: "核对工作量" });
     assert.equal(current.nodes.find(node => node.id === "step-2")?.story_points, 2);
-    await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "skip", node: "step-1", reason: "x" }, "user"), { code: "agent.plan_step_refused", text_key: "workbench.agent-host.error.step-running" }, "a running step is not skipped from under the model");
-    await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "unblock", node: "step-2", note: "x" }, "user"), { code: "agent.plan_step_refused", text_key: "workbench.agent-host.error.step-not-blocked" });
+    await assert.rejects(change(started.ref, { kind: "skip", node: "plan-1.step-1", reason: "x" }), { code: "agent.board_step_started", text_key: "workbench.agent-host.error.step-running" }, "a running step is not skipped from under the model");
+    await assert.rejects(change(started.ref, { kind: "unblock", node: "plan-1.step-2", note: "x" }), { code: "agent.plan_step_refused", text_key: "workbench.agent-host.error.step-not-blocked" });
 
-    current = await adapter.collaboration!.revise(started.ref, { kind: "insert", after: "step-1", title: "补一条回归测试", acceptance: "新测试通过" }, "user");
-    assert.deepEqual(current.nodes.map(node => node.id), ["step-1", "user-1", "step-2", "step-3"]);
-    assert.deepEqual(current.nodes[1]!.inserted, { acceptance: "新测试通过", author: { kind: "person", actor_id: "user" } }); assert.deepEqual(current.nodes[2]!.depends_on, ["user-1"], "the step after the insertion now waits for it");
-    current = await adapter.collaboration!.revise(started.ref, { kind: "skip", node: "step-3", reason: "这次不需要总结" }, "user");
-    current = await adapter.collaboration!.revise(started.ref, { kind: "move", node: "step-2", direction: "up" }, "user");
+    current = await change(started.ref, { kind: "add", title: "补一条回归测试" });
+    assert.deepEqual(current.nodes.map(node => node.id), ["step-1", "step-2", "step-3", "user-1"]);
+    assert.deepEqual(current.nodes[3]!.inserted, { author: { kind: "person", actor_id: "user" } }); assert.deepEqual(current.nodes[3]!.depends_on, ["step-3"], "it waits for the last thing there was to do");
+    current = await change(started.ref, { kind: "skip", node: "plan-1.step-3", reason: "这次不需要总结" });
+    current = await change(started.ref, { kind: "order", node: "plan-1.user-1", after: "plan-1.step-2" });
     assert.deepEqual(current.nodes.map(node => node.id), ["step-1", "step-2", "user-1", "step-3"]);
     assert.deepEqual(current.nodes.find(node => node.id === "step-2")!.depends_on, ["step-1"]);
     assert.deepEqual(current.nodes.find(node => node.id === "user-1")!.depends_on, ["step-2"]);
@@ -90,12 +97,12 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     assert.deepEqual(final.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["step-2", "succeeded"], ["user-1", "succeeded"], ["step-3", "cancelled"]]);
     assert.equal(final.terminal, true);
     const notes = (id: string) => final.nodes.find(node => node.id === id)!.reports.map(report => report.note).join(" | ");
-    assert.deepEqual(final.nodes.find(node => node.id === "user-1")!.inserted, { acceptance: "新测试通过", author: { kind: "person", actor_id: "user" } });
+    assert.deepEqual(final.nodes.find(node => node.id === "user-1")!.inserted, { author: { kind: "person", actor_id: "user" } });
     assert.match(notes("step-3"), /User skipped: 这次不需要总结/);
     assert.equal(final.nodes.find(node => node.id === "step-3")!.skipped, true, "the person's skip is on the record");
     assert.equal(final.nodes.find(node => node.id === "step-2")!.skipped, undefined, "a note that reads like a skip is not one");
-    assert.match(notes("step-2"), /User moved this step earlier/);
-    await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "skip", node: "user-1", reason: "x" }, "user"), { code: "agent.session_busy", text_key: "workbench.prologue.error.plan-ended" }, "an ended round keeps its graph as the record");
+    assert.match(notes("user-1"), /this step comes after "核对结论"/);
+    await assert.rejects(change(started.ref, { kind: "skip", node: "plan-1.user-1", reason: "x" }), { code: "agent.board_step_started", text_key: "workbench.agent-host.error.step-ended" }, "a finished step stays the record it was");
   } finally { release(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -129,24 +136,25 @@ test("a later round continues the same unfinished graph, keeping a person's chan
   });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "50e3cb52-9fdd-4600-86cc-c938b9e1b934", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  const change = changer(adapter);
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const plan = { source: { version_uuid: randomUUID() }, title: "Plan", steps: [{ id: "step-1", title: "读取样本", acceptance: "读到" }, { id: "step-2", title: "收尾", acceptance: "完成" }] };
   const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const finish = async (ref: any) => { const until = Date.now() + 20_000; for (;;) { const view = await adapter.read(ref); if (["completed", "failed", "stopped", "cancelled"].includes(view.phase)) return view; if (Date.now() > until) throw new Error("timeout " + JSON.stringify(view)); await new Promise(resolve => setTimeout(resolve, 10)); } };
   try {
-    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
+    const host = new AgentHost({ prompts: await registeredCodingPrompts(join(root, "home"), owner.plugin_id), permissions: testPermissionService() }); host.register(adapter);
     const session = await adapter.createSession({ ...owner, title: "Continue" });
     const request = (extra = {}) => ({ ...owner, session, directory, role_id: "builder", task: "Follow steps.", execution_plan: plan, text_materials: [material], ...extra });
     const first = await host.start("prologue", request(), authority);
     const deadline = Date.now() + 10_000; while (turn < 4) { if (Date.now() > deadline) throw new Error("first round never held"); await new Promise(resolve => setTimeout(resolve, 10)); }
-    await adapter.collaboration!.revise(first.ref, { kind: "insert", after: "step-1", title: "补一个边界测试", acceptance: "测试通过" }, "user");
+    await change(first.ref, { kind: "add", title: "补一个边界测试" });
     await assert.rejects(host.start("prologue", request({ continue_plan_of: first.ref.run_id }), authority), { code: "agent.session_busy", text_key: "workbench.prologue.error.session-busy" }, "a live round's graph is not taken over");
     await adapter.control(first.ref, { kind: "stop" }); const stopped = await finish(first.ref);
-    assert.deepEqual(stopped.step_board!.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "ready"], ["step-2", "not-started"]]);
+    assert.deepEqual(stopped.step_board!.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["step-2", "ready"], ["user-1", "not-started"]]);
     // Between rounds the latest round's unfinished graph can still be changed: the next round carries on from it.
-    let between = await adapter.collaboration!.revise(first.ref, { kind: "move", node: "step-2", direction: "up" }, "user");
-    between = await adapter.collaboration!.revise(first.ref, { kind: "move", node: "step-2", direction: "down" }, "user");
+    let between = await change(first.ref, { kind: "order", node: "plan-1.user-1", after: "plan-1.step-2" });
+    between = await change(first.ref, { kind: "order", node: "plan-1.step-2", after: "plan-1.user-1" });
     assert.ok(between.version > stopped.step_board!.version, "both changes are on the record");
 
     const otherPlan = { ...plan, steps: [...plan.steps, { id: "step-3", title: "多一步", acceptance: "x" }] };
@@ -161,7 +169,7 @@ test("a later round continues the same unfinished graph, keeping a person's chan
     assert.deepEqual([done.step_board!.taskboard_id, done.step_board!.plan], [stopped.step_board!.taskboard_id, stopped.step_board!.plan]);
     assert.deepEqual(done.step_board!.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"], ["step-2", "succeeded"]]);
     assert.equal(done.step_board!.terminal, true);
-    await assert.rejects(adapter.collaboration!.revise(first.ref, { kind: "skip", node: "step-2", reason: "x" }, "user"), { code: "agent.session_busy", text_key: "workbench.prologue.error.plan-superseded" }, "an earlier round's graph stays the record it was");
+    await assert.rejects(change(first.ref, { kind: "skip", node: "plan-1.step-2", reason: "x" }), { code: "agent.board_step_started", text_key: "workbench.agent-host.error.step-ended" }, "a finished step stays the record it was");
     await assert.rejects(host.start("prologue", request({ continue_plan_of: second.ref.run_id }), authority), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.plan-ended" }, "a finished graph is not reopened");
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
@@ -192,12 +200,13 @@ test("F-horiz-runtime-05: reconciling a step keeps planVersion small and rising,
   });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "38879fbd-9cda-4804-84f8-98ac50886e83", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  const change = changer(adapter);
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const plan = { source: { version_uuid: randomUUID() }, title: "Plan", steps: [
     { id: "step-1", title: "第一步", acceptance: "完成第一步" }, { id: "step-2", title: "第二步", acceptance: "完成第二步" }] };
   const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
   try {
-    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
+    const host = new AgentHost({ prompts: await registeredCodingPrompts(join(root, "home"), owner.plugin_id), permissions: testPermissionService() }); host.register(adapter);
     const session = await adapter.createSession({ ...owner, title: "ReconcileCAS" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Follow steps.", execution_plan: plan, text_materials: [material] },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
@@ -208,25 +217,13 @@ test("F-horiz-runtime-05: reconciling a step keeps planVersion small and rising,
     }
     const before = (await adapter.read(started.ref)).step_board!;
     const v0 = before.version;
-    const afterReconcile = await adapter.collaboration!.revise(
-      started.ref,
-      { kind: "reconcile", node: "step-1", action: "confirm-done", note: "人工核对通过" },
-      "user",
-    );
+    const afterReconcile = await change(started.ref, { kind: "reconcile", node: "plan-1.step-1", action: "confirm-done", note: "人工核对通过" });
     const v1 = afterReconcile.version;
     assert.ok(v1 > v0 && v1 < 1_000_000, `expected small monotonic version after reconcile, got v0=${v0}, v1=${v1}`);
-    const afterEstimate = await adapter.collaboration!.revise(
-      started.ref,
-      { kind: "estimate", node: "step-2", story_points: 3, reason: "重估" },
-      "user",
-    );
+    const afterEstimate = await change(started.ref, { kind: "estimate", node: "plan-1.step-2", story_points: 3, reason: "重估" });
     const v2 = afterEstimate.version;
     assert.ok(v2 > v1, `expected subsequent board mutation to advance planVersion, got v1=${v1}, v2=${v2}`);
-    const afterLater = await adapter.collaboration!.revise(
-      started.ref,
-      { kind: "estimate", node: "step-2", story_points: 5, reason: "后续更新估算" },
-      "user",
-    );
+    const afterLater = await change(started.ref, { kind: "estimate", node: "plan-1.step-2", story_points: 5, reason: "后续更新估算" });
     assert.ok(afterLater.version > v2, `expected the later change to advance planVersion, got v2=${v2}, v3=${afterLater.version}`);
     assert.equal(afterLater.nodes.find(node => node.id === "step-2")?.story_points, 5);
     release();

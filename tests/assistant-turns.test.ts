@@ -204,7 +204,7 @@ test("compaction events recorded with locale === null store structured facts and
     const targetWord = read("common.agent.compaction.target");
     assert.ok(targetWord && targetWord !== UI_TEXT_UNAVAILABLE, locale);
     runWithLocale(locale, () => {
-      const presented = presentActivity(frozenActivity, undefined);
+      const presented = presentActivity(frozenActivity);
       assert.equal(presented.length, 6, locale);
       assert.ok(presented.every(item => item.verb === "compact" && item.target === targetWord), locale);
       assert.equal(presented[0]?.detail, undefined, locale);

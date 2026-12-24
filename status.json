@@ -1,6 +1,6 @@
 {
   "revision": "25a1a6fd4b7f438bfdf73f185c7c6de3bbaebd8e",
-  "generatedAt": "2026-12-24T05:07:27Z",
+  "generatedAt": "2026-12-24T05:09:59Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10111,6 +10111,10 @@
     {
       "number": 3922,
       "title": "Feed 新来信 · 来源自动拉到新消息时告诉你，同一来源一条，读完就撤"
+    },
+    {
+      "number": 3924,
+      "title": "132 审查补修 · 选词回车不断行，点正文后 Esc 有用，横屏能写结论"
     }
   ]
 }

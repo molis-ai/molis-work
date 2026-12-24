@@ -18,6 +18,9 @@ export const workflowsErrors = defineErrorCodes("workflows", {
   uncertain: "invalid",
 }, { uncertain: "check_result" });
 
+/** The run is not where whoever asked saw it any more. */
+export const movedOn = (): never => { throw workflowsErrors.conflict("Workflow run moved on", { key: "workflows.error.run-changed" }); };
+
 export type CodedError = Pick<ActionError, "code" | "kind" | "text_key" | "text_args" | "recovery"> & { readonly message: string };
 
 /** Read an ActionError-shaped failure across realms/bundles without relying on `instanceof`. */

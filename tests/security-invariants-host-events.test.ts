@@ -13,7 +13,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, observeReviewSettlements, reviewSettlementForwarder, seedDemoBoard, servicePermission, type AgentWritePlaces } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { currentPluginAction, PluginHostEvents, type PluginHostEventsLifecycle, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginAction, ledBy, PluginHostEvents, type PluginHostEventsLifecycle, SqlitePluginPrivateStorage, workBehind } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -488,6 +488,19 @@ test("X6-08 S-54 a workspace change queued while its subscriber held workspace:r
   await withdrawnWhileQueued(() => { subscriber.permissions = []; });
   assert.equal(send(), 0, "nor while the current Manifest no longer declares it");
   assert.equal(subscriber.heard.length, 2, "in each round only the event dispatched before the withdrawal");
+});
+
+test("S-partition-wake-scope what the Host sent an event for goes on with what its recipient does about it, and the event does not say whose work that was", async () => {
+  const heard: unknown[] = [], records: string[] = [], manifest = { ...manifestFor(W, [CHANGED]), permissions: [READ] };
+  const contribution: PluginContribution = { async onEvent(record) { await new Promise(resolve => setTimeout(resolve, 1)); heard.push(workBehind(undefined).pieces_of_work); records.push(JSON.stringify(record)); } };
+  const events = new PluginHostEvents({ projectId: DEMO_PROJECT_ID, lifecycle: { manifest: () => manifest, generation: () => 1, enabledPluginIds: () => [W], ensureStarted: async () => undefined, contribution: () => contribution,
+    contract: () => ({ plugin_id: W, publishes: new Map(), subscribes: [{ ...CHANGED, from_plugin_ids: new Set<string>() }] }),
+    installation: () => ({ install_id: "install-w", installation_generation: "generation-1", manifest_digest: "digest-1", running: true, holds: () => true }) } });
+  const send = () => events.broadcast({ event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 1, payload: { workspace_id: "w", cause: "plugin-operation" } });
+  assert.deepEqual([ledBy([{ plugin_uuid: V, work: "job-1" }], send), send()], [1, 1]);
+  await events.drain();
+  assert.deepEqual(heard, [[{ plugin_uuid: V, work: "job-1", led: true }], undefined]);
+  assert.doesNotMatch(records.join("\n"), /job-1/u);
 });
 
 test("X6-09 S-54 a workspace change reaches no installation that does not subscribe to it, and none for another project's write", async t => {

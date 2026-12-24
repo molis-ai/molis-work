@@ -5,7 +5,8 @@ import type { CharacterRoleCatalog, CharacterTaskSelection } from "@molis-ai/mol
 import type { SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page as Paged } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { RunView, StepGaps } from "../actions.js";
+import type { RunView } from "../actions.js";
+import type { StepGaps } from "../uses.js";
 import type { AutoLook, AutoView } from "../auto-actions.js";
 import type { Ability, JudgeRule, ObjectSource } from "../catalog.js";
 import type { RunItem, Workflow } from "../run.js";

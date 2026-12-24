@@ -74,6 +74,10 @@ import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
 import { cancelConnectorAuthorizationsForSession, listConnectorConnectionViews, supportsAccountSource } from "@molis-ai/molis-work-service-connectors";
 import { assistantSetupMaterial } from "./assistant-round-materials.js";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { startPartitionPeer } from "../partition-plugin-hosts.js";
+import { homePermissionServiceFor } from "../permission-host.js";
+import { unattendedTakenBack } from "../plugin-unattended.js";
 import { assistantTurnContext } from "./assistant-turn-context.js";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
@@ -313,7 +317,9 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
   const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id), defaultFolder);
   const handedActions = assistantHandedRegistration(() => service.handed, id => ports.projectReference(id), defaultFolder);
-  const executorActions = executorHandedRegistration(new ExecutorHandedWorks({ homeDirectory: ports.homeDirectory, person: project => bindLocalWebActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS) }), id => ports.projectReference(id));
+  const executorActions = executorHandedRegistration(new ExecutorHandedWorks({ homeDirectory: ports.homeDirectory, person: project => bindLocalWebActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS),
+    awake: (project, pluginId) => outsidePluginAction(() => startPartitionPeer(ports.homeDirectory, project.project_id, pluginId)),
+    takenBack: (project, id, ended) => unattendedTakenBack(homePermissionServiceFor(ports.homeDirectory), project.project_id, id, ended) }), id => ports.projectReference(id));
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), lineActions = assistantLineRegistration(() => assistantLineSource(store, taskTable, service, WEB_ACTOR,
     () => undefined, assistantLineAcceptance(ports)));
   try { registerAssistantRuleActions(ports.localHost.actionRegistry(), () => service, ports.homeDirectory,

@@ -4,7 +4,7 @@ import { escapeHtml as esc, icon, renderStateRing, type PluginIconName, type Sta
 import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullSummary, PullTalk, PullThread } from "../pull-schemas.js";
 import { diffLabels } from "./diff.js";
 import { checkTarget } from "../pull-fix-block.js";
-import { fixNote, fixPart, shipPlace, type FixState } from "./pull-fix-view.js";
+import { fixNote, fixPart, notePart, shipPlace, type FixState } from "./pull-fix-view.js";
 import { baseName, commentActs, commentPart, lineSends, mergePart, rerunPart, reviewPart, threadActs, type WritesState } from "./pull-writes-view.js";
 
 const uiText = globalThis.t;
@@ -99,7 +99,7 @@ const unsettled = (pull: PullDetail, stands: boolean) => pull.reviewers.flatMap(
 /** Fixes with something still to be committed whose own place is not on show: the check runs again after another push, or the thread was closed. */
 const strayFixes = (state: PullsState, pull: PullDetail) => !pull.mine || pull.state !== "open" ? [] : state.fixes?.fixes.filter(({ id, kind, target, left, state: at }) => at === "succeeded" && left.length > 0 && !(state.card?.stage === "sent" && state.card.place === shipPlace({ id }))
   && !(kind === "check" ? failing(pull).some(check => checkTarget(pull.check_rows, check) === target)
-    : !state.talk || (kind === "thread" ? openThreads(state).some(thread => thread.id === target) : state.talk.comments.some(comment => comment.id === target && !comment.handled)))) ?? [];
+    : !state.talk || openThreads(state).some(thread => kind === "thread" ? thread.id === target : kind === "note" && thread.comments.some(comment => comment.id === target)) || kind !== "thread" && state.talk.comments.some(comment => comment.id === target && !comment.handled))) ?? [];
 
 /** What stands before the merge, in the order it is dealt with. What is left is counted from this, so the title and the list never disagree. */
 function left(state: PullsState, pull: PullDetail): string[] {
@@ -217,8 +217,9 @@ export function threadHtml(state: PullsState, thread: PullThread, inFile = false
   const [first, ...replies] = thread.comments;
   if (!first) return "";
   const fix = state.detail && !thread.resolved ? fixPart(state, state.detail, "thread", thread.id, inFile) : { act: "", below: "" };
+  const told = (message: PullMessage) => state.detail && !thread.resolved ? notePart(state, state.detail, message, inFile) : "";
   const place = inFile ? "" : `<button type="button" class="pr-at" data-pull-do="line" data-value="${esc(thread.id)}" title="${esc(thread.path)}" translate="no">${esc(baseName(thread.path))}${thread.line ? ":" + thread.line : ""}</button>${thread.outdated ? `<small>${uiText("git.pulls.outdated")}</small>` : ""}`;
-  return `<article class="pr-talk"${thread.resolved ? " data-done" : ""}>${heading(first, place)}${inFile ? "" : excerpt(thread)}${words(state, first)}${replies.map(reply => `<div class="pr-re">${face(reply)}<div><strong>${nameOf(reply)}</strong>${words(state, reply)}</div></div>`).join("")}${
+  return `<article class="pr-talk"${thread.resolved ? " data-done" : ""}>${heading(first, place)}${inFile ? "" : excerpt(thread)}${words(state, first)}${told(first)}${replies.map(reply => `<div class="pr-re">${face(reply)}<div><strong>${nameOf(reply)}</strong>${words(state, reply)}${told(reply)}</div></div>`).join("")}${
     thread.comments_total > thread.comments.length ? `<p class="pr-hint">${uiText("git.pulls.more-replies", { count: thread.comments_total - thread.comments.length })}</p>` : ""}${thread.resolved ? `<p class="pr-hint">${uiText("git.pulls.resolved")}</p>` : ""}${threadActs(state, thread, inFile, fix.act)}${fix.below}</article>`;
 }
 
@@ -231,7 +232,7 @@ function talk(state: PullsState): string {
   if (state.talkFailed && !said) return note(uiText("git.pulls.talk-failed"), action("again", uiText("git.pulls.try-again"), { look: "secondary" }));
   if (!said) return `<p class="pr-hint" role="status">${uiText("git.pulls.reading-talk")}</p>`;
   const open = said.threads.filter(thread => !thread.resolved), done = said.threads.filter(thread => thread.resolved);
-  const rest = [...said.comments.filter(comment => !comment.handled).map(message => { const fix = state.detail && !message.mine ? fixPart(state, state.detail, "comment", message.id) : { act: "", below: "" }; return { message, extra: "", acts: commentActs(state, message, fix.act) + fix.below }; }), ...said.reviews.filter(review => review.body.trim() || verdict(review)).map(review => ({ message: review, extra: verdict(review) ? `<span class="mw-badge">${verdict(review)}</span>` : "", acts: "" }))]
+  const rest = [...said.comments.filter(comment => !comment.handled).map(message => { const fix = state.detail && !message.mine ? fixPart(state, state.detail, "comment", message.id) : { act: "", below: "" }; return { message, extra: "", acts: commentActs(state, message, fix.act) + fix.below + (state.detail ? notePart(state, state.detail, message) : "") }; }), ...said.reviews.filter(review => review.body.trim() || verdict(review)).map(review => ({ message: review, extra: verdict(review) ? `<span class="mw-badge">${verdict(review)}</span>` : "", acts: "" }))]
     .sort((a, b) => Date.parse(a.message.at) - Date.parse(b.message.at));
   const comment = `${lineSends(state)}${state.detail?.state === "open" ? commentPart(state) : ""}`;
   const handled = said.comments.filter(comment => comment.handled);

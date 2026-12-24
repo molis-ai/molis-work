@@ -1,7 +1,7 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { parseFilePath, workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFileChangesReviewDocument, PluginReviewRecord } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -14,6 +14,7 @@ import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
 import { indexDocument, inspectGitIndex, prepareGitIndex, prepareGitOperation, readConflictFile, readGitSummary } from "./operations.js";
 import { gitPulls } from "./pulls.js";
 import { gitPullFixes } from "./pull-fixes.js";
+import { gitPullNotes } from "./pull-notes.js";
 import { gitPullSends } from "./pull-sends.js";
 import { gitSigning } from "./signing.js";
 import { gitDirectorySections, pageByKey, pageGitChanges, parsePorcelainStatus, projectGit } from "./porcelain.js";
@@ -263,7 +264,7 @@ function createActionScope(platform: GitPlatform) {
 
 export function gitActionHandlers(context: PluginStartContext): ActionHandlerBinding[] {
   const services = context.services!, platform = gitPlatform(context);
-  const scope = createActionScope(platform), pulls = gitPulls(platform), signing = gitSigning(platform), sends = gitPullSends(platform, pulls), fixes = gitPullFixes(platform, pulls);
+  const scope = createActionScope(platform), pulls = gitPulls(platform), signing = gitSigning(platform), sends = gitPullSends(platform, pulls), fixes = gitPullFixes(platform, pulls), notes = gitPullNotes(platform, pulls, fixes, () => scope.workspace());
   const browsing = [projectDirectoryActions.get], reading = [...browsing, workspaceReadActions.file];
   let selectionSequence = 0;
   return [
@@ -331,8 +332,19 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     bindOwnerPluginAction(context, gitActions.pullsCheck, input => pulls.check(input.id)),
     bindOwnerPluginAction(context, gitActions.pullsHandle, async (input, beforeWrite) => { await beforeWrite(); await pulls.handle(input.comment_id, input.handled); return { handled: input.handled }; }),
     bindOwnerPluginAction(context, gitActions.pullsFix, async (input, beforeWrite) => ({ fix: await fixes.start((await scope.workspace(input.workspace_id)).workspace_id, input.number, { kind: input.kind, target: input.target }, beforeWrite) }), browsing),
-    bindOwnerPluginAction(context, gitActions.pullsFixes, async input => fixes.list((await scope.workspace(input.workspace_id)).workspace_id, input.number), browsing),
+    bindOwnerPluginAction(context, gitActions.pullsFixes, async input => {
+      const { workspace_id } = await scope.workspace(input.workspace_id), found = await pulls.remote(workspace_id);
+      return { ...await fixes.list(workspace_id, input.number), notes: notes.on(found ? `${found.where.owner}/${found.where.repository}`.toLowerCase() : "", input.number) };
+    }, browsing),
     bindOwnerPluginAction(context, gitActions.pullsFixStop, async (input, beforeWrite) => { await beforeWrite(); return fixes.stop(input.id); }),
+    bindOwnerPluginAction(context, gitActions.notesRead, () => notes.view()),
+    bindOwnerPluginAction(context, gitActions.notesReview, input => notes.offer(input.request_id)),
+    bindOwnerPluginAction(context, gitActions.notesOpen, (input, beforeWrite) => notes.open(input, beforeWrite), browsing),
+    bindOwnerPluginAction(context, gitActions.notesClose, async (_input, beforeWrite) => { await beforeWrite(); await notes.close(); return { on: false as const }; }),
+    // Neither is the person's own call: the platform's at its time, and then the work itself, which `look` holds to its grant.
+    bindActionHandler(gitActions.notesWake, async ({ started }) => { await notes.wake(started); return { looked: true as const }; }),
+    bindActionHandler(gitActions.notesFind, (_input, caller) => notes.find(caller)),
+    bindActionHandler(gitActions.notesLook, async (_input, caller) => { await notes.look(caller); return { looked: true as const }; }),
     bindOwnerPluginAction(context, gitActions.pullsAsk, async (input, beforeWrite) => {
       const { workspace_id } = await scope.workspace(input.workspace_id);
       await beforeWrite();

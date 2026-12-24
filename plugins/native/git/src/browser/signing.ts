@@ -2,6 +2,7 @@ import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser
 import { escapeHtml as esc, icon, renderSettingRow } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { KeyKnown, SigningView } from "../signing-schemas.js";
 import { begin, inFolder, request, type GitPage } from "./page.js";
+import { installNotes, leaveNotes, placeNotes } from "./notes.js";
 import { ask, refreshPrepared } from "./source.js";
 
 const uiText = globalThis.t;
@@ -49,7 +50,7 @@ export function signingHtml(state: Shown): string {
   return `<header><h2>${uiText("git.signing.title")}</h2><small>${uiText("git.signing.scope")}</small><button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-git-signing-close aria-label="${uiText("git.signing.close")}">${icon("x")}</button></header>
     <div data-git-signing-key>${howHtml(state)}</div>
     ${renderSettingRow({ name: uiText.text("git.signing.identity"), hint: by ? uiText.text("git.signing.identity-default", { who: by }) : uiText.text("git.signing.identity-missing"), detail: identity ? `<span>${uiText("git.signing.identity-verify")}</span>` : "", control: `<span class="git-identity">${field("name", uiText("git.signing.name"))}${field("email", uiText("git.signing.email"))}<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-git-identity-save${changed(state) ? "" : " hidden"}><span>${uiText("git.signing.save")}</span></button></span>` })}
-    <p class="git-say" data-git-signing-say role="status"></p>`;
+    <p class="git-say" data-git-signing-say role="status"></p><div data-git-notes></div>`;
 }
 
 const box = (page: GitPage) => page.q("[data-git-signing]");
@@ -57,7 +58,7 @@ const box = (page: GitPage) => page.q("[data-git-signing]");
 export function paintResigning(page: GitPage): void {
   const offered = canResign(page), element = box(page);
   page.q("[data-git-signing-change]").hidden = !offered;
-  if (!offered && element.hasAttribute("data-inline")) element.hidden = true;
+  if (!offered && element.hasAttribute("data-inline")) { element.hidden = true; leaveNotes(page); }
   // What was said of asking again belongs to the card that waited; when it could not be asked, it stays until another is opened.
   if (!offered && page.asked) page.q("[data-git-signing-said]").replaceChildren();
 }
@@ -66,6 +67,7 @@ function draw(page: GitPage, only?: "key"): void {
   if (!state || element.hidden) return;
   const at = document.activeElement, into = only ? element.querySelector<HTMLElement>("[data-git-signing-key]")! : element, held = at !== null && into.contains(at);
   into.innerHTML = only ? howHtml(state) : signingHtml(state);
+  if (!only) placeNotes(page);
   if (!held) return;
   if (at.matches("[data-git-identity-save]")) into.querySelector<HTMLElement>("[data-git-identity=email]")!.focus({ preventScroll: true });
   else if (at instanceof HTMLInputElement && at.dataset.gitIdentity) {
@@ -144,7 +146,8 @@ async function askAgain(page: GitPage): Promise<void> {
 export function installSigning(page: GitPage): void {
   const { lifetime, host, q } = page, element = box(page), more = host.root.querySelector<HTMLElement>(".git-more > summary")!, change = q("[data-git-signing-change]");
   const inline = () => element.hasAttribute("data-inline");
-  const close = (focus = true) => { if (element.hidden) return; element.hidden = true; if (focus) (inline() ? change : more).focus({ preventScroll: true }); };
+  const close = (focus = true) => { if (element.hidden) return; element.hidden = true; leaveNotes(page); if (focus) (inline() ? change : more).focus({ preventScroll: true }); };
+  installNotes(page);
   const ime = createImeGuard();
   ime.bind(element, lifetime.signal);
   lifetime.listen(q("[data-git-signing-open]"), "click", () => void open(page, more));

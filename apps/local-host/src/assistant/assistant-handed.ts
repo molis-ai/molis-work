@@ -52,8 +52,7 @@ export class AssistantHandedWorks {
  * The plugin that hands the work over, on behalf of the person. The Assistant's call, an external tool's, or one the Host makes for a time or a
  * scene, would reach through it everything the person's Assistant may do (C-11), so it is refused.
  */
-export function handingPlugin(caller: ActionExecutionContext): string {
-  const { availability } = handing;
+export function handingPlugin(caller: ActionExecutionContext, { availability }: { availability(caller: ActionCallContext): ActionAvailability } = handing): string {
   const answer = availability(caller);
   if (!answer.available) throw actionErrorFromAvailability(answer);
   return caller.delegated_by!;

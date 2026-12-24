@@ -140,7 +140,7 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
   /** What it is about, as GitHub has it now: something settled meanwhile is not worked on. */
   const materialOf = async (workspaceId: string, pull: PullDetail, { kind, target }: Asked): Promise<{ readonly task: string; readonly title: string; readonly text: string }> => {
     const { number } = pull, gone = () => gitRefusal("What was to be fixed is not there any more", { key: "git.fix.error.gone" }, gitErrors.changed);
-    const given = (title: string, task: string, about: string) => ({ title, task, text: `Pull request #${number}: ${named(pull.title)}\nBranch: ${named(pull.head)}, commit ${pull.head_sha}\n\n${about}` });
+    const given = (title: string, task: string, about: string) => ({ title, task, text: `Pull request #${number}: ${named(pull.title)}\nBranch: ${named(pull.head)}, commit ${pull.head_sha}\n\n${about}`.trimEnd() });
     if (kind === "check") {
       const row = checkOf(pull.check_rows, target);
       if (row?.state !== "failed") throw gone();
@@ -148,6 +148,12 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
       return given(gitSays("git.fix.title-check", { name: named(row.name) }), gitSays("git.fix.task-check", { number }), aboutCheck(check));
     }
     const { threads, comments } = await pulls.talk(workspaceId, number);
+    if (kind === "note") {
+      // Read again: it may have been changed since it was found, and then it is nobody's.
+      const thread = threads.find(one => !one.resolved && one.comments.some(comment => comment.id === target)), note = [...comments, ...thread?.comments ?? []].find(comment => comment.id === target);
+      if (note?.note !== "own") throw gone();
+      return given(gitSays("git.fix.title-note", { number }), gitSays("git.fix.task-note", { number, words: note.body }), thread ? aboutThread(thread) : "");
+    }
     if (kind === "thread") {
       const thread = threads.find(one => one.id === target && !one.resolved);
       if (!thread) throw gone();
@@ -158,16 +164,33 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     return given(gitSays("git.fix.title-comment", { number }), gitSays("git.fix.task-comment", { number }), said(comment));
   };
 
+  const standingOf = async (repository: string, number: number, { kind, target }: Asked) => {
+    const row = stores().read(store => store.all(repository, number)).find(one => one.kind === kind && one.target === target);
+    if (!row) return null;
+    const { work, wrote } = await workOf(row);
+    return { state: work.state, executor: row.executor, files: wrote.map(file => file.path) };
+  };
   return {
-    async list(workspaceId: string, number: number): Promise<PullFixes> {
+    taker: takerOf,
+    /** How one goes, without the folder being asked; `null` when it was never begun. */
+    standing: standingOf,
+    /** Whether something is being fixed from this pull request now. */
+    async busy(repository: string, number: number): Promise<boolean> {
+      for (const row of stores().read(store => store.all(repository, number))) if (["running", "waiting"].includes((await workOf(row)).work.state)) return true;
+      return false;
+    },
+    async list(workspaceId: string, number: number): Promise<Omit<PullFixes, "notes">> {
       const found = await pulls.remote(workspaceId), rows = found ? stores().read(store => store.all(`${found.where.owner}/${found.where.repository}`.toLowerCase(), number)) : [];
       const [taker, now, works] = await Promise.all([knownTaker(), localOf(workspaceId, found?.remote ?? null), Promise.all(rows.map(workOf))]);
       return { taker: taker && { title: taker.title, problem: taker.problem, here: taker.workspace_id === workspaceId }, local: now.local, fixes: await Promise.all(works.map(one => told(one, works, workspaceId, now))) };
     },
-    /** Has it done, in the person's name: `asked` is their press, and the words given are Git's for it. */
-    async start(workspaceId: string, number: number, asked: Asked, beforeWrite: () => Promise<void>): Promise<PullFix> {
+    /**
+     * Has it done, in the person's name: `asked` is their press, or a note of theirs that they let be gone by, and the words given are Git's for it. `agreed`:
+     * who does it with nobody there, as the person read on the card; whether they can now, and in which folder, is said by the platform as it is handed over.
+     */
+    async start(workspaceId: string, number: number, asked: Asked, beforeWrite: () => Promise<void>, agreed?: Pick<ExecutorTaker, "plugin_id" | "title">): Promise<PullFix> {
       const { where, remote } = await pulls.repository(workspaceId), repository = `${where.owner}/${where.repository}`.toLowerCase();
-      const [taker, pull] = await Promise.all([takerOf(), pulls.read(workspaceId, number)]);
+      const [taker, pull] = await Promise.all([agreed ? { ...agreed, workspace_id: workspaceId, problem: null } satisfies ExecutorTaker : takerOf(), pulls.read(workspaceId, number)]);
       if (!taker) throw gitRefusal("No plugin here works on the project's files", { key: "git.fix.error.nobody" });
       const now = await localOf(workspaceId, remote), { local, changed } = now, block = fixBlock(pull, { taker: { title: taker.title, problem: taker.problem, here: taker.workspace_id === workspaceId }, local });
       if (block || !pull.mine || pull.state !== "open") throw gitRefusal("The pull request cannot be worked on from this folder now", { key: block ? REFUSED[block] : "git.fix.error.gone", args: { executor: taker.title, problem: taker.problem ?? "", branch: pull.head, count: pull.files_total } }, gitErrors.changed);

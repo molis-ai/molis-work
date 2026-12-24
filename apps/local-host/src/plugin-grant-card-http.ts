@@ -39,7 +39,8 @@ export async function pageGrantCard(context: WebRequestContext, reference: Local
   if (Object.keys(body).length !== fields.length + 1 || !fields.every(field => Object.hasOwn(body, field)) || typeof body.action !== "string" || typeof body.request_id !== "string") throw invalid("Invalid grant card fields");
   const assertCurrent = () => { serverOptions.assertAccountCurrent?.(); page.assertCurrent(); };
   await page.beforeEffect();
-  const person = await projectReviewPerson({ host, project }, page.signal, assertCurrent), client = await pageOwnerClient(context, project, page);
+  const person = await projectReviewPerson({ host, project }, page.signal, assertCurrent), // Only to look: each action as this plugin's work comes to it, for one of its own may be there for that work alone.
+    client = await pageOwnerClient(context, project, page, { audience: "workflow", delegated_by: page.plugin_id, delegated_audience: "user", allowed_actions: undefined });
   const pending = await readPendingGrant(host, project, { action: { capability_id: body.action, provider_id: page.plugin_id }, request_id: body.request_id }, { caller: person, assertCurrent });
   const { id, title, version, uses } = pending;
   if (![id, title, version].every(value => typeof value === "string") || !id || !version || !Array.isArray(uses) || !uses.every(isUse)) throw invalid("The work to run by itself is not named whole");

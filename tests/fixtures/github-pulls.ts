@@ -33,6 +33,8 @@ const commit = (oid: string, messageHeadline: string, committedDate: string, sig
 export function fakeGithub() {
   const world = {
     offline: false,
+    /** Whose account GitHub answers. */
+    viewer: "linwan",
     /** Replaces every answer while set. */
     answer: null as null | (() => Response),
     /** What was written, in order. */
@@ -118,7 +120,7 @@ export function fakeGithub() {
     }
     const { query, variables } = JSON.parse(init.body) as { query: string; variables: Record<string, unknown> }, kind = /^query (\w+)/u.exec(query)?.[1] ?? "";
     world.requests.push({ kind, variables });
-    const viewer = { login: "linwan" }, one = world.pulls.find(each => each.number === variables.number);
+    const viewer = { login: world.viewer }, one = world.pulls.find(each => each.number === variables.number);
     if (kind === "PullList") return Response.json({ data: { viewer, repository: { open: { totalCount: world.pulls.filter(each => each.state === "OPEN").length, nodes: world.pulls.filter(each => each.state === "OPEN").map(each => row(each, each)) }, merged: { nodes: world.pulls.filter(each => each.state === "MERGED").map(each => row(each, each)) } } } });
     if (kind === "CheckRead") return Response.json({ data: { node: { id: variables.id, name: "check", detailsUrl: "https://github.com/corner-coffee/shop-site/actions/runs/1", ...world.checkDetail } } });
     if (!one) return Response.json({ data: { viewer, repository: { pullRequest: null } }, errors: [{ type: "NOT_FOUND", path: ["repository", "pullRequest"] }] });

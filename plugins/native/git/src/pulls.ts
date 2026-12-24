@@ -7,6 +7,7 @@ import { GIT_PLUGIN_ID } from "./manifest.js";
 import { gitErrors, gitRefusal } from "./errors.js";
 import { GITHUB_SLOT } from "./github-slot.js";
 import { handledComments } from "./pull-handled.js";
+import { noteOf } from "./pull-note-schemas.js";
 import type { PullCheck, PullDetail, PullFile, PullMessage, PullHere, PullsAnswer, PullStanding, PullSummary, PullTalk } from "./pull-schemas.js";
 import { currentBranch, folder, notRepository, optionalGit, remoteBranch, runGit, type GitPlatform } from "./vcs.js";
 
@@ -56,11 +57,13 @@ const RULE_FILE = /(?:^|\/)(?:AGENTS\.md|CLAUDE\.md|\.mcp\.json)$|(?:^|\/)\.(?:m
 const MEMBERS = new Set(["owner", "member", "collaborator"]);
 
 type FromGitHub<T> = Omit<T, "standing" | "here" | "can_merge" | "hidden" | "rules" | "read_at">;
-type SaidOnGitHub = Omit<PullMessage, "hidden" | "outside"> & { readonly association: string };
+type SaidOnGitHub = Omit<PullMessage, "hidden" | "outside" | "note"> & { readonly association: string; /** Folded away on its page. */ readonly hidden: boolean };
 /** What the person is told is there and not shown. The odd invisible character that came with a paste is not worth telling. */
 const unseen = (body: string) => visibleText(body).hidden.filter(part => !part.stray);
-const rowOf = <T extends SaidOnGitHub>({ association, ...row }: T): Omit<T, "association"> & Pick<PullMessage, "hidden" | "outside"> =>
-  ({ ...row, hidden: unseen(row.body), outside: !row.mine && !row.bot && !MEMBERS.has(association) });
+const rowOf = <T extends SaidOnGitHub>({ association, hidden: folded, ...row }: T): Omit<T, "association" | "hidden"> & Pick<PullMessage, "hidden" | "outside" | "note"> => {
+  const hidden = unseen(row.body);
+  return { ...row, hidden, outside: !row.mine && !row.bot && !MEMBERS.has(association), note: noteOf({ ...row, folded, unseen: hidden.length > 0 }) };
+};
 
 /** One after another, with the plugin's other calls let in between: a discussion holds hundreds of texts, and strangers write them. */
 async function messaged<T extends SaidOnGitHub>(rows: readonly T[]): Promise<ReturnType<typeof rowOf<T>>[]> {
@@ -86,6 +89,7 @@ export function gitPulls(platform: GitPlatform) {
     if (!actions) throw new ActionError("actions.unavailable", "Git cannot call other plugins", { text_key: "common.error.unavailable" });
     return actions.invoke<T>({ capability_id: action }, input);
   };
+  const reader = { capability_id: "github.pull.list" } as const;
   const place = async (workspaceId: string): Promise<FolderPlace> => {
     const vcs = platform.vcs(), none = { place: null, branch: null, name: null };
     // A folder that is not made yet, or holds no repository, has no pull requests.
@@ -107,7 +111,7 @@ export function gitPulls(platform: GitPlatform) {
   const listAt = async ({ owner, repository: name }: Where, branch: string | null): Promise<PullsAnswer> => {
     const named = { owner, name };
     try {
-      const answer = await github<{ viewer: string; open: FromGitHub<PullSummary>[]; open_total: number; merged: FromGitHub<PullSummary>[] }>("github.pull.list", { owner, repository: name });
+      const answer = await github<{ viewer: string; open: FromGitHub<PullSummary>[]; open_total: number; merged: FromGitHub<PullSummary>[] }>(reader.capability_id, { owner, repository: name });
       return { state: "ready", repository: named, viewer: answer.viewer, open: answer.open.map(pull => stood(pull, branch)), open_total: answer.open_total, merged: answer.merged.map(pull => stood(pull, branch)), read_at: new Date().toISOString() };
     } catch (error) {
       const code = codeOf(error);
@@ -153,6 +157,13 @@ export function gitPulls(platform: GitPlatform) {
   };
 
   return {
+    /** The plugin that reads GitHub for Git here, to be named while it sleeps: `null` when there is none. */
+    reader: async (): Promise<string | null> => (await platform.services.actions?.dependencies?.discoverOne(reader))?.provider.plugin_id ?? null,
+    /** With the project closed only Git is woken; the one named is started, so that what it does can be found. */
+    async awake(pluginId: string): Promise<void> {
+      const actions = platform.services.actions?.dependencies;
+      if (actions && !await actions.discoverOne(reader)) await actions.discover({ plugin_id: pluginId });
+    },
     remote,
     repository,
     list,

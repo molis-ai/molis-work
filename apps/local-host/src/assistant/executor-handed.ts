@@ -1,8 +1,9 @@
-import { bindActionHandler, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { executorHandedActions, type ExecutorHandedRunInput, type ExecutorHandedWork, type ExecutorTaker } from "@molis-ai/molis-work-contracts/services/executor-handed";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import { executorProviders, WorkExecutor, type ExecutorControl } from "./assistant-executor.js";
@@ -22,13 +23,25 @@ export const EXECUTOR_HANDED_HOME_TABLES: HomeTables = {
 };
 
 interface Handed { readonly executor: string; readonly session_id: string; readonly run_id: string | null }
+interface Watched { readonly taken: AbortSignal; end(): void }
 interface Request { readonly by: string; readonly project_id: string; readonly request_id: string }
 
 export interface ExecutorHandedPorts {
   readonly homeDirectory: string;
   /** The person's own client in the project, bound anew for each piece of work (S-51). */
   person(project: LocalHostProjectReference): BoundActionClient;
+  /** Keeps that plugin running in the project until released, starting it when it is asleep: nobody has the project open while work goes on by itself. */
+  awake(project: LocalHostProjectReference, pluginId: string): Promise<{ release(): void } | undefined>;
+  /** Aborts once what the person let run with nobody there under this id is taken back (S-unattended-work); `ended` lets go of the watch. */
+  takenBack(project: LocalHostProjectReference, id: string, ended: AbortSignal): AbortSignal;
 }
+
+/**
+ * Who hands over: what the person started, as for `assistant.handed.*`, or work they let run with nobody there. The latter's call reaches only what the
+ * platform's card listed (S-unattended-work), so it is here only when they read there that work on the project's files is handed over, and turned it on.
+ */
+const alone = ({ principal }: ActionCallContext): string | undefined => principal.kind === "workflow" ? principal.workflow_id : undefined;
+const handingOver = { availability: (caller: ActionCallContext): ActionAvailability => alone(caller) !== undefined && caller.delegated_by && !caller.judgment_use ? { available: true } : handing.availability(caller) };
 
 /** Rounds of a conversation that are read back: the one handed over and what the person went on with. */
 const READ_ROUNDS = 30;
@@ -43,6 +56,8 @@ const DOING = { "file-read": "read", "file-change": "change", command: "command"
 export class ExecutorHandedWorks {
   /** Being started at this moment, by the request. */
   readonly #starting = new Set<string>();
+  /** Lets go of what a round with nobody there is tied to, by the request; called once it has ended. */
+  readonly #tied = new Map<string, () => void>();
   constructor(private readonly ports: ExecutorHandedPorts) {}
 
   async takers(project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ takers: ExecutorTaker[] }> {
@@ -55,12 +70,15 @@ export class ExecutorHandedWorks {
   }
 
   async run(input: ExecutorHandedRunInput, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ session_id: string; run_id: string }> {
-    const request: Request = { by: handingPlugin(caller), project_id: project.project_id, request_id: input.request_id }, key = JSON.stringify(request);
+    const request: Request = { by: handingPlugin(caller, handingOver), project_id: project.project_id, request_id: input.request_id }, key = JSON.stringify(request);
     if (this.#starting.has(key)) throw assistantErrors.busy("This piece of work is being started", { key: "common.error.conflict" });
     this.#starting.add(key);
+    const work = alone(caller), ties = work === undefined ? undefined : this.#watch(project, work);
+    let up: { release(): void } | undefined, tied = false;
     try {
       const before = this.#find(request);
       if (before?.run_id) return { session_id: before.session_id, run_id: before.run_id };
+      if (ties) up = await this.ports.awake(project, input.plugin_id);
       const executor = await WorkExecutor.bind(this.ports.person(project), input.plugin_id, controlOf(caller));
       if ((await executor.state()).workspace_id !== input.workspace_id) throw assistantErrors.stale("The executor works in another folder", { key: "workbench.assistant-executor.other-folder", args: { executor: executor.provider.title } });
       await caller.beforeEffect();
@@ -69,9 +87,32 @@ export class ExecutorHandedWorks {
       this.#keep(request, { executor: input.plugin_id, session_id, run_id: null });
       const { material } = input;
       const run_id = await executor.start(session_id, { text: input.text }, [], undefined, material && { material_id: "handed-over", title: material.title, ...fencedMaterialText([material]) });
-      this.#keep(request, { executor: input.plugin_id, session_id, run_id });
+      const handed = { executor: input.plugin_id, session_id, run_id };
+      this.#keep(request, handed);
+      if (ties) { this.#tie(key, project, handed, ties, up); tied = true; }
       return { session_id, run_id };
-    } finally { this.#starting.delete(key); }
+    } finally {
+      this.#starting.delete(key);
+      if (!tied) { ties?.end(); up?.release(); }
+    }
+  }
+
+  /** The permission such work goes on under, watched from before anything is begun until `end`. */
+  #watch(project: LocalHostProjectReference, work: string): Watched {
+    const ended = new AbortController();
+    return { taken: this.ports.takenBack(project, work, ended.signal), end: () => ended.abort() };
+  }
+  /** The round is the executor's own, as the person, and would go on. Begun with nobody there, it stops when what the person let run is taken back (C-09). */
+  #tie(key: string, project: LocalHostProjectReference, handed: Handed, { taken, end }: Watched, up: { release(): void } | undefined): void {
+    const untie = () => { if (this.#tied.get(key) !== untie) return; this.#tied.delete(key); taken.removeEventListener("abort", stop); end(); up?.release(); };
+    const stop = () => { void this.#halt(project, handed).catch(error => hostLog.warn("assistant", "handed_work_not_stopped", error)).finally(untie); };
+    this.#tied.set(key, untie);
+    if (taken.aborted) stop(); else taken.addEventListener("abort", stop, { once: true });
+  }
+  /** Only the round that was handed over: what the person went on with in that conversation is theirs. */
+  async #halt(project: LocalHostProjectReference, { executor: pluginId, session_id, run_id }: Handed): Promise<void> {
+    const executor = await WorkExecutor.bind(this.ports.person(project), pluginId), { runs } = await executor.read(session_id, READ_ROUNDS), round = runs.find(run => run.ref.run_id === run_id);
+    if (round && !isTerminalAgentPhase(round.phase)) await executor.control(session_id, round.ref.run_id, { kind: "stop" });
   }
 
   async read(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<ExecutorHandedWork> {
@@ -82,6 +123,7 @@ export class ExecutorHandedWorks {
   }
 
   async stop(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ stopped: true }> {
+    handingPlugin(caller);
     const found = await this.#rounds(requestId, project, caller), latest = found?.rounds.at(-1);
     if (found && latest && !isTerminalAgentPhase(latest.phase)) { await caller.beforeEffect(); await found.executor.control(found.handed.session_id, latest.ref.run_id, { kind: "stop" }); }
     return { stopped: true };
@@ -89,11 +131,19 @@ export class ExecutorHandedWorks {
 
   /** The round handed over and those after it, of a request of the asking plugin's own. */
   async #rounds(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext) {
-    const handed = this.#find({ by: handingPlugin(caller), project_id: project.project_id, request_id: requestId });
+    const request: Request = { by: handingPlugin(caller, handingOver), project_id: project.project_id, request_id: requestId }, handed = this.#find(request), key = JSON.stringify(request);
     if (!handed?.run_id) return undefined;
-    const executor = await WorkExecutor.bind(this.ports.person(project), handed.executor, controlOf(caller));
-    const { runs, recovery } = await executor.read(handed.session_id, READ_ROUNDS), from = runs.findIndex(run => run.ref.run_id === handed.run_id);
-    return { executor, handed, recovery, rounds: from < 0 ? [] : runs.slice(from) };
+    // One that outlived a restart of the Host is tied again by the first look at it.
+    const work = alone(caller), ties = work === undefined || this.#tied.has(key) ? undefined : this.#watch(project, work);
+    let up: { release(): void } | undefined, tied = false;
+    try {
+      if (work !== undefined) up = await this.ports.awake(project, handed.executor);
+      const executor = await WorkExecutor.bind(this.ports.person(project), handed.executor, controlOf(caller));
+      const { runs, recovery } = await executor.read(handed.session_id, READ_ROUNDS), from = runs.findIndex(run => run.ref.run_id === handed.run_id), rounds = from < 0 ? [] : runs.slice(from);
+      if (!rounds[0] || isTerminalAgentPhase(rounds[0].phase)) this.#tied.get(key)?.();
+      else if (ties && !this.#tied.has(key)) { this.#tie(key, project, handed, ties, up); tied = true; }
+      return { executor, handed, recovery, rounds };
+    } finally { if (!tied) { ties?.end(); up?.release(); } }
   }
 
   #find({ by, project_id, request_id }: Request): Handed | undefined {
@@ -133,8 +183,8 @@ export function executorHandedRegistration(works: ExecutorHandedWorks, project: 
   };
   return { definitions: Object.values(executorHandedActions) as ActionDefinition[], handlers: [
     bindActionHandler(executorHandedActions.takers, async (_input, caller) => works.takers(await here(caller), caller), handing),
-    bindActionHandler(executorHandedActions.run, async (input, caller) => works.run(input, await here(caller), caller), handing),
-    bindActionHandler(executorHandedActions.read, async (input, caller) => works.read(input.request_id, await here(caller), caller), handing),
+    bindActionHandler(executorHandedActions.run, async (input, caller) => works.run(input, await here(caller), caller), handingOver),
+    bindActionHandler(executorHandedActions.read, async (input, caller) => works.read(input.request_id, await here(caller), caller), handingOver),
     bindActionHandler(executorHandedActions.stop, async (input, caller) => works.stop(input.request_id, await here(caller), caller), handing),
   ] };
 }

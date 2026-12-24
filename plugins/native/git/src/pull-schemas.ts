@@ -1,5 +1,6 @@
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { arraySchema, nullableSchema, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+import { pullNote } from "./pull-note-schemas.js";
 
 /** What Git's page reads about pull requests. The GitHub plugin talks to GitHub; Git adds which repository and branch, and whose turn it is. */
 const text = { type: "string" } as const, flag = { type: "boolean" } as const, count = { type: "integer", minimum: 0 } as const;
@@ -65,6 +66,8 @@ const message = {
   id: text, body: text, hidden, url: optional, at: text, author: optional, bot: flag, mine: flag, edited_at: optional, edited_by: optional,
   /** Written by someone who does not belong to the repository. */
   outside: flag,
+  /** It begins with `/molis`: whether the person's Molis goes by it. */
+  note: nullableSchema(pullNote),
 } as const;
 const talkOutput = objectSchema({ head_sha: text,
   /** By GitHub's own clock, as every `at` here. */

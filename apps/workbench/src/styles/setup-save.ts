@@ -32,11 +32,11 @@ export const SETUP_SAVE_STYLES = `${SETUP_PART_STYLES}
   .su-save__held li.is-out { opacity: .16; }
   .su-save__held svg { width: 14px; height: 14px; color: var(--muted); }
   .su-save__form { position: absolute; right: 6%; top: 26%; width: min(340px, 36%); max-height: calc(74% - 20px); display: flex; flex-direction: column; padding: 4px; pointer-events: auto; }
-  /* What is read in full scrolls here; the name above it and the buttons below stay in sight. */
-  .su-save__form > [data-setup-body] { flex: 0 1 auto; min-height: 0; margin: 0 -4px; padding: 0 4px; overflow: hidden auto; }
+  /* What is read in full scrolls here and goes out over its last stretch, which is empty once it is read to the end; the name above it and the buttons below stay in sight. */
+  .su-save__form > [data-setup-body] { flex: 0 1 auto; min-height: 0; margin: 0 -4px; padding: 0 4px 20px; overflow: hidden auto; mask-image: linear-gradient(#000 calc(100% - 20px), transparent); }
   .su-save__form > label { color: var(--muted); font-size: 13px; }
   body .su-save__form > input { display: block; width: 100%; height: auto; margin: 0 0 16px; padding: 4px 0 6px; border: 0; border-radius: 0; background: none; color: var(--ink); font-family: inherit; font-size: 30px; font-weight: var(--weight-title, 650); letter-spacing: -.025em; box-shadow: inset 0 -1.5px 0 var(--line); outline: 0; }
-  .su-save__form > p { margin: 16px 0 20px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+  .su-save__form > p { margin: 0 0 20px; color: var(--muted); font-size: 13px; line-height: 1.6; }
   .su-save__form > .su-save__error { margin: 0 0 14px; color: var(--red); }
   .su-save__form > footer { display: flex; gap: 6px; }
   .su-save__wait { display: flex; align-items: center; gap: 10px; min-height: 42px; color: var(--muted); }
@@ -47,7 +47,7 @@ export const SETUP_SAVE_STYLES = `${SETUP_PART_STYLES}
     .su-save__held { display: none; }
     .su-save__form { inset: auto 22px 14px; width: auto; max-height: calc(100% - 34% - 24px); }
     body .su-save__form > input { font-size: 24px; margin-bottom: 6px; }
-    .su-save__form > p { margin: 10px 0 12px; }
+    .su-save__form > p { margin: 0 0 12px; }
   }
   @media (prefers-reduced-motion: reduce) {
     :is(.su-save, .su-save.is-leaving) { animation: none; }

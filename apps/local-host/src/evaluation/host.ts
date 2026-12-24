@@ -63,9 +63,12 @@ export function recordedFailure(failure: ObservationFailureClass): ActionError {
 }
 
 export interface BenchOrder { readonly sample: EvaluationSampleView; readonly model: RoomModel }
-export type BenchReply =
+/** What went wrong in a question's process, for the Host log: never the error's words, which can hold what the question said. */
+export interface BenchError { readonly name: string; readonly code?: string }
+/** `unclosed`: the question's Home would not close. What it answered, or why it did not, stands. */
+export type BenchReply = { readonly unclosed?: BenchError } & (
   | { readonly t: "done"; readonly result: EvaluationBenchResult }
-  | { readonly t: "failed"; readonly reason: EvaluationBenchFailure["reason"]; readonly message: string; readonly error?: { readonly name: string; readonly code?: string } };
+  | { readonly t: "failed"; readonly reason: EvaluationBenchFailure["reason"]; readonly message: string; readonly error: BenchError });
 
 /** How long a question that was told to stop has to close its Host before its process is ended. A Host gives its own steps 10 s. */
 const LEAVE_MS = 12_000;
@@ -97,9 +100,11 @@ async function runBenchProcess(order: BenchOrder, signal?: AbortSignal): Promise
       child.send(order, error => { if (error) reject(error); });
     });
     signal?.throwIfAborted();
+    // The process writes its own log to a stream nobody keeps, and the round only says the question was not done: what went wrong is written here.
+    const { sample_id } = order.sample;
+    if (reply?.unclosed) hostLog.warn("evaluation", "room_close_failed", undefined, { sample_id, error: reply.unclosed.name, code: reply.unclosed.code ?? null });
     if (reply?.t === "done") return reply.result;
-    // The round only says the question was not done: which error it was is kept here, for whoever looks into it. Its words are not: they can hold what the question said.
-    hostLog.warn("evaluation", "question_not_done", undefined, { sample_id: order.sample.sample_id, reason: reply?.reason ?? "no_answer", error: reply?.error?.name ?? null, code: reply?.error?.code ?? null,
+    hostLog.warn("evaluation", "question_not_done", undefined, { sample_id, reason: reply?.reason ?? "no_answer", error: reply?.error.name ?? null, code: reply?.error.code ?? null,
       exit_code: ended?.code ?? null, exit_signal: ended?.signal ?? null });
     throw new EvaluationBenchFailure(reply?.reason ?? "failed", reply?.message ?? `The question's process ended without an answer: ${said}`);
   } finally {

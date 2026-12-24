@@ -130,14 +130,17 @@ test("a question's title never reaches the model, and a recorded refusal reaches
   assert.doesNotMatch(told, /unavailable/u);
 });
 
-test("an answer in hand is kept when its Home fails to close; a question that never answered still fails", { timeout: 120_000 }, async t => {
+test("a Home that will not close takes away neither the answer in hand nor the error that ended the question", { timeout: 120_000 }, async t => {
   const { base } = await scriptedModelServer(t, () => "本周 12 万。"), given = await model(t), room = isolatedEvalHome(), other = isolatedEvalHome();
   t.after(() => { room.remove(); other.remove(); });
   const close = MolisWorkLocalHost.prototype.close;
   t.mock.method(MolisWorkLocalHost.prototype, "close", async function (this: MolisWorkLocalHost) { await close.call(this); throw new Error("Home close timed out"); });
   const asked: EvaluationSampleView = { ...sample, sample_id: "own-slow-close", task: { turns: ["本周收了多少？"] } }, answering = { ...given, provider: { ...given.provider, base_url: base } };
-  assert.equal((await answerInRoom(room.home, asked, answering)).answer.reply, "本周 12 万。");
-  await assert.rejects(answerInRoom(other.home, { ...asked, task: { turns: ["本周收了多少？"], setup: [{ capability_id: "no.such.action", provider_id: "nobody", input: {} }] } }, answering));
+  const unclosed: string[] = [], hear = (error: unknown) => { unclosed.push((error as Error).message); };
+  assert.equal((await answerInRoom(room.home, asked, answering, undefined, hear)).answer.reply, "本周 12 万。");
+  await assert.rejects(answerInRoom(other.home, { ...asked, task: { turns: ["本周收了多少？"], setup: [{ capability_id: "no.such.action", provider_id: "nobody", input: {} }] } }, answering, undefined, hear),
+    { code: "evaluation_host.outside_room" });
+  assert.deepEqual(unclosed, ["Home close timed out", "Home close timed out"]);
 });
 
 test("a recorded source that refused refuses again when read again, and is never told as one with nothing kept", { timeout: 120_000 }, async t => {

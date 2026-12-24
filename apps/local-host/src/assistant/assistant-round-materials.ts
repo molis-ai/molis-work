@@ -163,15 +163,15 @@ function buildMethodsDirectory(methods: readonly AssistantMethod[], materials: r
       skillHandles.set(handle, structuredClone(method.skill.ref));
       needsBindings ||= Boolean(choice.resources || method.skill.connector_categories.length);
       names.skills[handle] = choice.name;
-      methodRows.push({ kind: "skill", handle, ...choice, pack: method.skill.pack.title,
+      methodRows.push({ kind: "skill", handle, ...choice,
         ...(named ? { selected: true, material_id: named } : {}) });
     } else {
       names.roles.push(method.name);
       methodRows.push({ kind: method.kind, plugin_id: method.plugin_id, role_id: method.role_id, name: method.name, purpose: method.summary });
     }
   }
-  // Every name stands at the start: a model often reads only the first few thousand characters, and a method past them was never used. A row says
-  // which package it is from by title. Its id stood there as `provider_id`, and models called the read with that instead of the header's.
+  // Every name stands at the start: a model often reads only the first few thousand characters, and a method past them was never used.
+  // The header holds the only provider id. A row's package id stood beside it under the same name, and models called the read with that.
   const methodsEntry = methodRows.length ? roundDirectory("methods", `${JSON.stringify({ ...methodsHeader, names })}\n${JSON.stringify(methodRows)}`) : undefined;
   return { skillHandles, needsBindings, methodsEntry };
 }

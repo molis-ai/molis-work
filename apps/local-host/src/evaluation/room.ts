@@ -187,11 +187,10 @@ const replyOf = (round: AssistantRound | undefined): string => round ? [
 /**
  * Does one question in an empty Home: a project with what the question names, the Assistant as it ships, the person's model. What the Assistant
  * asks to change in the room is agreed to, as the person would; anything outside it is refused. Returns what was recorded, as plain data, and
- * leaves the Home closed. The caller owns the directory and deletes it.
+ * closes the Home; `unclosed` hears of one that would not close, and the result stands. The caller owns the directory and deletes it.
  */
-export async function answerInRoom(home: string, sample: EvaluationSampleView, model: RoomModel, signal?: AbortSignal): Promise<EvaluationBenchResult> {
+export async function answerInRoom(home: string, sample: EvaluationSampleView, model: RoomModel, signal?: AbortSignal, unclosed: (error: unknown) => void = error => hostLog.warn("evaluation", "room_close_failed", error)): Promise<EvaluationBenchResult> {
   const task = sample.task!;
-  let done: EvaluationBenchResult | undefined;
   installHostUiText();
   let withCatalog!: LocalWebCatalogRunner;
   // A platform action the question holds answers of keeps its place: the platform's own, answering with them (`recordedAnswer`).
@@ -286,17 +285,14 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     const homeCaller = await host.localPersonContext(undefined, signal);
     const work = await collectTaskWork(host.homeActionClient(), homeCaller, () => host.homeActionClient(), sample, project);
     const stopped = run?.stop_category ? { stopped: { category: run.stop_category, ...(run.model_failure ? { model_failure: run.model_failure } : {}) } } : {};
-    done = {
+    return {
       work, model: { provider_id: model.provider.provider_id, model_id: model.model.model_id, api_format: model.provider.api_format },
       answer: { reply: replyOf(last), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
         ...stopped },
     };
   } finally {
-    // With the answer in hand, a Home slow to close on a busy computer does not take it away: the question's process ends next and its directory goes with it.
-    await host.close().catch((error: unknown) => {
-      if (!done) throw error;
-      hostLog.warn("evaluation", "room_close_failed", error, { sample_id: sample.sample_id });
-    });
+    // A Home slow to close on a busy computer takes away neither the answer in hand nor the error that ended the question: the question's process
+    // ends next and its directory goes with it.
+    await host.close().catch(unclosed);
   }
-  return done!;
 }

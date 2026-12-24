@@ -153,10 +153,11 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
 
 /**
  * What a Skill read takes in a round that names Skills by handle, as the round can give it: the contract with a handle where it asks for a whole
- * reference. Shown the contract itself, a model that looked the read up put a reference together from what it had, and was refused.
+ * reference. Shown the contract itself, a model that looked the read up put a reference together from what it had, and was refused. A whole
+ * reference still passes, as the round lists one for a role's own Skills, so its fields are not spelled out.
  */
 function handleInput(schema: ActionView["action"]["input_schema"], handle: string): ActionView["action"]["input_schema"] {
-  const { refs, ref, ...rest } = (schema.properties ?? {}) as Record<string, Record<string, unknown>>, given = { type: "string", description: handle };
+  const { refs, ref, ...rest } = (schema.properties ?? {}) as Record<string, Record<string, unknown>>, given = { type: ["string", "object"], description: handle };
   return { ...schema, properties: { ...(refs ? { refs: { ...refs, items: given } } : {}), ...(ref ? { ref: given } : {}), ...rest } } as ActionView["action"]["input_schema"];
 }
 

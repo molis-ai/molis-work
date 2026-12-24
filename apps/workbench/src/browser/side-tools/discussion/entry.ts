@@ -3,7 +3,7 @@ import { markNoFiles, refuseFiles } from "../../no-files.js";
 import { createReading, type Reading } from "./reading.js";
 import type { DiscussionIntake } from "./given.js";
 import { createObjectPicker, type ObjectPicker } from "./objects.js";
-import { createDrafts, type Drafts } from "./drafts.js";
+import { createDrafts, sweepDrafts, type Drafts } from "./drafts.js";
 import { createConclusionList } from "./conclusions.js";
 import { createNotes } from "./notes.js";
 import { createOutgoing, createSender, type Sender } from "./outgoing.js";
@@ -42,6 +42,8 @@ function bindDockComposer(
   const ime = createImeGuard();
   ime.bind(dockInput);
   const taking = new Set<string>();
+  // Kept as it is typed, unfinished words of an input method too. So nothing is left to save when the page is about to reload, and an
+  // older copy in this window never goes over what another one wrote since.
   dockInput.addEventListener("input", () => writeText(dockInput.value));
   dockInput.addEventListener("keydown", (event) => {
     if (ime.isActive(event)) return;
@@ -345,5 +347,6 @@ export function mountDiscussion(discussionObjects?: DiscussionObjects) {
     if (projectId()) {
       bindDom();
     }
+    void sweepDrafts();
   }
 }

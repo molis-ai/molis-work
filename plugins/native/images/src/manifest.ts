@@ -79,6 +79,8 @@ export const imagesManifest: PluginManifest = {
   databases: { partition: IMAGES_DATABASE },
   // Its generations in the Home's list of background work, read from its own library without starting it (V17, batch 108).
   overview_projection: { kinds: ["background_task"], refresh: { revalidate_on_visible: true } },
+  notifications: { channels: [{ channel_id: "unfinished", name: "没生成完", name_text: { key: "images.notification.unfinished" },
+    description: "生成到一半停了，图片没有出来", description_text: { key: "images.notification.unfinished-about" }, recommended: "gentle" }] },
   mainline: { refresh: { revalidate_on_visible: true } },
   person_settings: { keys: IMAGES_PERSON_SETTINGS },
   owner_files: IMAGES_OWNER_FILES,

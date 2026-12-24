@@ -1,3 +1,4 @@
+import "./fixtures/own-home.js";
 import { isDeepStrictEqual } from "node:util";
 import assert from "node:assert/strict";
 import test from "node:test";

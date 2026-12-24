@@ -72,9 +72,10 @@ export const date = { ...text, pattern: "^\\d{4}-\\d{2}-\\d{2}$" } as const;
 export const time = { ...text, pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$" } as const;
 export const instant = { ...text, minLength: 10, maxLength: 40 } as const;
 export const revision = { type: "integer", minimum: 1 } as const;
-/** A choice each value of which has the name a person reads (cards show the name and send the value). */
-export const choices = <const V extends string>(entries: readonly (readonly [V, string])[], title?: string) => ({ oneOf: entries.map(([value, name]) => ({ const: value, title: name })), ...(title ? { title } : {}) });
-export const status = choices([["open", "Open"], ["doing", "In progress"], ["waiting", "Waiting"], ["done", "Done"], ["cancelled", "Cancelled"]], "Status");
+/** A choice each value of which has the name a person reads (cards show the name and send the value), in Todo's own words where it is given one. */
+export const choices = <const V extends string>(entries: readonly (readonly [V, string, title_text?: { readonly key: string }])[], title?: string) => ({ oneOf: entries.map(([value, name, title_text]) => ({ const: value, title: name, ...(title_text ? { title_text } : {}) })), ...(title ? { title } : {}) });
+export const status = choices([["open", "Open", { key: "todo.status.open" }], ["doing", "In progress", { key: "todo.status.doing" }], ["waiting", "Waiting", { key: "todo.status.waiting" }],
+  ["done", "Done", { key: "todo.status.done" }], ["cancelled", "Cancelled", { key: "todo.status.cancelled" }]], "Status");
 export const subject = object({ kind: { ...id, maxLength: 80 }, id });
 export const open = object({ surface: { ...text, pattern: "^[a-z0-9_-]{1,40}$" }, id });
 const contact = object({ channel: { const: "email" }, address: { ...text, minLength: 1 } });
@@ -82,13 +83,15 @@ export const waiting = object({ who: text, what: text, contact: nullable(contact
 export const repeat = object({ rule: recurrenceRuleSchema, start: date, on: date, remind: nullable(object({ days: { type: "integer" }, time })) });
 /** What a caller may say about a wait. What it leaves out stays as it was while the name does; when they were nudged is Todo's own record. */
 const waitingInput = object({ who: { ...text, title: "Waiting on", title_text: { key: "todo.field.waiting-who" }, description: "The person’s name as the source or the person gives it." }, what: { ...text, title: "Waiting for", title_text: { key: "todo.field.waiting-what" } },
-  follow_up_on: { ...nullable(date), title: "Follow up on", title_text: { key: "todo.field.follow-up" } },
+  follow_up_on: { ...nullable(date), title: "Follow up on", title_text: { key: "todo.field.follow-up" }, description: "The day to follow up. While it is still waiting then, the person is notified at nine that morning, apart from any remind_at." },
   contact: { ...nullable(contact), title: "Their email address", title_text: { key: "todo.field.address" }, description: "Their email address, only when the source states it. Never guess one." },
   since: { ...date, title: "Asked on", title_text: { key: "todo.field.since" }, description: "The day they were asked. Omit it when they are asked today." } }, ["who", "what", "follow_up_on"]);
 export const provenance = { plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA } as const;
-export const linkKind = choices([["goal", "Goal"], ["material", "Material"], ["todo", "Another to-do"], ["outcome", "Outcome"], ["work", "Assistant work"]], "Link kind");
-export const relation = choices([["blocked_by", "Blocked by"], ["blocks", "Blocks"], ["split_from", "Split from"], ["merged", "Merged from"], ["related", "Related"]], "Relation");
-export const outcome = choices([["draft", "Draft"], ["done", "Completed action"]], "Outcome status");
+export const linkKind = choices([["goal", "Goal", { key: "todo.link.kind-goal" }], ["material", "Material", { key: "todo.link.kind-material" }], ["todo", "Another to-do", { key: "todo.link.kind-todo" }],
+  ["outcome", "Outcome", { key: "todo.link.kind-outcome" }], ["work", "Assistant work", { key: "todo.link.work" }]], "Link kind");
+export const relation = choices([["blocked_by", "Blocked by", { key: "todo.relation.blocked-by" }], ["blocks", "Blocks", { key: "todo.relation.blocks" }], ["split_from", "Split from", { key: "todo.relation.split-from" }],
+  ["merged", "Merged from", { key: "todo.relation.merged" }], ["related", "Related", { key: "todo.relation.related" }]], "Relation");
+export const outcome = choices([["draft", "Draft", { key: "todo.link.outcome-draft" }], ["done", "Completed action", { key: "todo.link.outcome-done" }]], "Outcome status");
 
 /** A todo as every action answers with it. */
 const sourceSchema = object({ source_id: id, ...provenance, manually_entered: { type: "boolean" }, title: text, excerpt: text, reason: text, subject: nullable(subject), open: nullable(open), added_at: text });

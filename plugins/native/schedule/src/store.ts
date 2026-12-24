@@ -15,7 +15,7 @@ export interface ScheduleTask extends ScheduleTiming {
 export interface ScheduleOperation extends ScheduleTiming {
   readonly operation_id: string; readonly plugin_id: string; readonly installation_id: string; readonly plugin_title: string;
   /** The action's local name in its plugin, and what the plugin calls it. */
-  readonly action: string; readonly title: string; readonly input: JsonValue; readonly inbox: boolean;
+  readonly action: string; readonly title: string; readonly input: JsonValue; readonly notify_done: boolean;
   readonly enabled: boolean; readonly created_at: string; readonly updated_at: string;
 }
 /** Why a time did not work out: Schedule's own words, or a refusal every plugin may name. Another owner's reason is not kept: its words are not Schedule's to say. */
@@ -33,7 +33,7 @@ const text = (value: unknown): string | null => value === null || value === unde
 const taskOf = (row: Row): ScheduleTask => ({ task_id: String(row.task_id), title: String(row.title), instructions: String(row.instructions), ...decodeTiming(row),
   subject: row.subject_kind === null ? null : { kind: String(row.subject_kind), id: String(row.subject_id) }, enabled: row.enabled === 1, created_at: String(row.created_at), updated_at: String(row.updated_at) });
 const operationOf = (row: Row): ScheduleOperation => ({ operation_id: String(row.operation_id), plugin_id: String(row.plugin_id), installation_id: String(row.installation_id), plugin_title: String(row.plugin_title),
-  action: String(row.action), title: String(row.title), input: JSON.parse(String(row.input)) as JsonValue, inbox: row.inbox === 1, ...decodeTiming(row), enabled: row.enabled === 1,
+  action: String(row.action), title: String(row.title), input: JSON.parse(String(row.input)) as JsonValue, notify_done: row.notify_done === 1, ...decodeTiming(row), enabled: row.enabled === 1,
   created_at: String(row.created_at), updated_at: String(row.updated_at) });
 const runOf = (row: Row): ScheduleRun => ({ timer_id: String(row.timer_id), due_at: String(row.due_at), state: row.state as ScheduleRun["state"], work_id: text(row.work_id), result: text(row.result),
   problem: row.problem === null ? null : JSON.parse(String(row.problem)) as ScheduleProblem, started_at: String(row.started_at), finished_at: text(row.finished_at) });
@@ -78,8 +78,8 @@ export function mustOperation(db: ScheduleReader, id: string): ScheduleOperation
 }
 export function insertOperation(db: ScheduleWriter, input: Omit<ScheduleOperation, "operation_id" | "enabled" | "created_at" | "updated_at">, now: string): ScheduleOperation {
   const id = randomUUID();
-  db.run("INSERT INTO schedule_operations (operation_id, plugin_id, installation_id, plugin_title, action, title, input, inbox, run_at, repeat, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
-    [id, input.plugin_id, input.installation_id, input.plugin_title, input.action, input.title, JSON.stringify(input.input), input.inbox ? 1 : 0, ...timingColumns(input), now, now]);
+  db.run("INSERT INTO schedule_operations (operation_id, plugin_id, installation_id, plugin_title, action, title, input, notify_done, run_at, repeat, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+    [id, input.plugin_id, input.installation_id, input.plugin_title, input.action, input.title, JSON.stringify(input.input), input.notify_done ? 1 : 0, ...timingColumns(input), now, now]);
   return mustOperation(db, id);
 }
 export function setOperationEnabled(db: ScheduleWriter, id: string, enabled: boolean, now: string): void {

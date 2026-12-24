@@ -258,7 +258,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
     const { periodicTasks: periodic } = composition;
     resources.push(["contextual-undos", () => composition.contextualUndoLifetime.abort()], ["periodic", () => periodic.stop()], ["host-wake", onHostWake(() => periodic.wake())]);
     const storageResources = createWebStorageResources({
-      home: storageHome, cloudImLease: serverOptions.cloudImLease, onTeamRevoked: serverOptions.onTeamRevoked, teamReadOnly: serverOptions.teamReadOnly,
+      home: storageHome, cloudImLease: serverOptions.cloudImLease, accountName: serverOptions.accountName, onTeamRevoked: serverOptions.onTeamRevoked, teamReadOnly: serverOptions.teamReadOnly,
       localHost, withCatalog, fixture, periodic, webViewCache, resources, listening,
       ...(serverOptions.voiceHelper ? { voiceHelper: serverOptions.voiceHelper } : {}),
       endComputerRound: computerRoundStop({ ready: () => agents.ready, assistant: () => assistant(), runtime: () => agents.agentHost.adapter("prologue") }),

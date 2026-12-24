@@ -102,7 +102,7 @@ export function renderDetail(item: ScheduleItem, state: ScheduleState): string {
   const change = operation ? "" : renderButton({ label: uiText.text("schedule.action.change"), variant: "ghost", attrs: { "data-schedule-act": "edit" } });
   const who = operation ? `<span>${esc(operation.plugin_title)}</span>` : `<span>${uiText("schedule.detail.assistant")}</span>${
     state.modelReady ? `<small>${uiText("schedule.detail.with-model")}</small>` : renderButton({ label: uiText.text("schedule.no-model.choose"), attrs: { "data-schedule-act": "model" } })}`;
-  const after = operation ? uiText.text(operation.inbox ? "schedule.detail.after-inbox" : "schedule.detail.after-quiet") : uiText.text("schedule.detail.after-task");
+  const after = operation ? uiText.text(operation.notify_done ? "schedule.detail.after-told" : "schedule.detail.after-quiet") : uiText.text("schedule.detail.after-task");
   const paused = item.state === "paused";
   return `${sideHead(item.title)}<div class="sch-side-body">
     ${renderReview(item)}

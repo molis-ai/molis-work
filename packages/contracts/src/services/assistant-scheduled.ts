@@ -7,6 +7,8 @@ const runInput = { type: "object", properties: {
   text: { ...text, description: "What the person wrote to be done, unchanged." },
   about: { type: "object", properties: { kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 } }, required: ["kind", "id"], additionalProperties: false,
     description: "The object the words are about. It is read from its owner as the conversation's own, and grants nothing." },
+  tell: { type: "object", properties: { done: { type: "string", minLength: 1 }, failed: { type: "string", minLength: 1 } }, required: ["done", "failed"], additionalProperties: false,
+    description: "Under which of your own declared notification kinds the person is told how this round ended, instead of under the platform's." },
 }, required: ["request_id", "title", "text"], additionalProperties: false } as const;
 const readInput = { type: "object", properties: {
   work_ids: { type: "array", items: { type: "string", minLength: 1 }, uniqueItems: true }, with_reply: { type: "boolean", description: "Also answer what each one's own round replied, whole." },

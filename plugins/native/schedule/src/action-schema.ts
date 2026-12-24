@@ -26,7 +26,7 @@ export const updateTaskInput = object({ task_id: id, ...taskFields }, ["task_id"
 export type UpdateTaskInput = InferActionInput<typeof updateTaskInput>;
 
 export const operationInput = object({ operation: { type: "string", minLength: 1, maxLength: 120, description: "The calling plugin's own action, by its local name." }, ...timing,
-  input: { type: "object", description: "The action's input, checked now and given again each time." }, inbox: { type: "boolean", description: "Also put a successful result in the inbox. A failed one always goes there." } }, ["operation"]);
+  input: { type: "object", description: "The action's input, checked now and given again each time." }, notify_done: { type: "boolean", description: "Also notify the person of a successful result. They are always notified of a failed one." } }, ["operation"]);
 export type ScheduledOperationInput = InferActionInput<typeof operationInput>;
 export const cancelOperationInput = object({ scheduleId: { type: "string", minLength: 1, maxLength: 100 } });
 export type CancelOperationInput = InferActionInput<typeof cancelOperationInput>;

@@ -16,7 +16,7 @@ const SCHEDULE_SCHEMA = `
   CREATE INDEX schedule_tasks_subject ON schedule_tasks (subject_kind, subject_id);
   CREATE TABLE schedule_operations (
     operation_id TEXT PRIMARY KEY, plugin_id TEXT NOT NULL, installation_id TEXT NOT NULL, plugin_title TEXT NOT NULL, action TEXT NOT NULL, title TEXT NOT NULL,
-    input TEXT NOT NULL, inbox INTEGER NOT NULL CHECK (inbox IN (0, 1)), run_at TEXT, repeat TEXT, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    input TEXT NOT NULL, notify_done INTEGER NOT NULL CHECK (notify_done IN (0, 1)), run_at TEXT, repeat TEXT, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
     CHECK ((run_at IS NULL) <> (repeat IS NULL))
   );

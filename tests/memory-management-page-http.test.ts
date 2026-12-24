@@ -144,3 +144,33 @@ test("B4 selected batch and discovery use the actual protected HTTP Actions and 
   const agent = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", principal: { kind: "assistant" } }));
   await assert.rejects(agent.invoke(memoryActions.operations, { scope: "personal" }), { code: "actions.forbidden" });
 });
+
+// MR-11, C-02: the store's own code never reaches a page, so an edit it refuses for a provider's key is told apart from a write whose outcome is unknown.
+test("an edit carrying a provider's key is refused in words over HTTP and leaves nothing behind; a changed retry is not called refused", { timeout: 30_000 }, async t => {
+  const env = await serveHomeRuntime(t), client = bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
+  const key = ["sk-proj-", "abcdefghijklmnopqrstu12345"].join(""); // Put together here, so that this file holds no key shape itself.
+  const saved = (await client.invoke(memoryActions.write, { scope: "personal", text: "Answer in short sentences", kind: "preference" }) as MemoryWriteResult).memory!;
+  const change = async (body: object) => {
+    const response = await env.request("/api/memory/change", { method: "POST", body: { memory_id: saved.memory_id, expected_version: saved.version, ...body } });
+    return { status: response.status, body: await response.json() as { code?: string; text_key?: string; error?: string; details?: { outcome?: string } } };
+  };
+  const state = async () => ({ page: (await client.invoke(memoryActions.page, { scope: "personal" })).items, history: await client.invoke(memoryActions.history, { memory_id: saved.memory_id }),
+    changes: await client.invoke(memoryActions.changes, { scope: "personal" }), waiting: await client.invoke(memoryActions.operations, { scope: "personal" }) }), before = await state();
+  const steps = () => { const ledger = openMemoryLedger({ homeDirectory: env.home }); try { return ledger.tasks("operation", LOCAL_PERSON_ACTOR_ID); } finally { ledger.close(); } };
+  const started = steps(), kept = { text: saved.text, kind: "preference" as const }, classification = { scenes: ["common"], lifecycle: "long-term" as const };
+  for (const edit of [{ action: "update", text: `Answer with ${key}` }, { action: "reclassify", ...kept, classification, text: `Answer with ${key}` },
+    { action: "update", ...kept, applies: { task: `calling with ${key}` } }, { action: "reclassify", ...kept, classification, applies: { task: `calling with\n${key}` } },
+    { action: "update", ...kept, applies: { object_kinds: [key] } }, { action: "update", ...kept, applies: { objects: [{ plugin_id: "plugin", kind: "page", id: key }] } }]) {
+    const refused = await change({ ...edit, operation_id: crypto.randomUUID() });
+    assert.deepEqual([refused.status, refused.body.code, refused.body.text_key, refused.body.details], [400, "memory.invalid", "workbench.memory.refused.vendor-key", { outcome: "refused" }], JSON.stringify(edit));
+    assert.equal(JSON.stringify(refused.body).includes(key), false);
+  }
+  assert.deepEqual([await state(), steps()], [before, started]);
+
+  const operation_id = crypto.randomUUID(), text = "Answer in one sentence";
+  assert.equal((await change({ action: "update", text, operation_id })).status, 200);
+  const retried = await change({ action: "update", text: "Answer in two sentences", operation_id });
+  assert.notEqual(retried.status, 200);
+  assert.notEqual(retried.body.code, "memory.invalid"); assert.notEqual(retried.body.text_key, "workbench.memory.refused.vendor-key"); assert.equal(retried.body.details?.outcome, undefined);
+  assert.deepEqual((await state()).page.map(item => item.text), [text]);
+});

@@ -1,4 +1,4 @@
-import { actionFieldInput, actionFieldLabel, actionFieldOptions, actionFieldValue, exactBoundActionView, type ActionFieldTextReader, type ActionFieldWords, type EffectClass, type ActionReference, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionFieldChild, actionFieldInput, actionFieldLabel, actionFieldOptions, actionFieldValue, exactBoundActionView, type ActionFieldTextReader, type ActionFieldWords, type EffectClass, type ActionReference, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ACTION_ERROR_TEXT_KEYS, isSharedRefusalTextKey, presentActionResult, type ActionResultPresentation } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -241,7 +241,7 @@ function preparedInput(card: ActionCard, values: Record<string, string>, refuse:
     if (!permitted(key)) throw refuse("invalid", `Card field ${key} is not editable`);
     const [head, child] = key.split(".") as [string, string | undefined];
     const properties = (card.input_schema as Schema).properties;
-    const schema = child ? properties?.[head]?.properties?.[child] : properties?.[head];
+    const schema = child ? actionFieldChild(properties?.[head], child) : properties?.[head];
     let value: unknown = raw;
     const listed = !child ? card.choices?.[head] : undefined;
     // A field with prepared choices takes only them: an array field the picked ones (none picked is an empty list), any other one.
@@ -401,9 +401,9 @@ type SchemaProperties = Record<string, ActionFieldWords & { properties?: SchemaP
  * A field with declared choices is shown by its label and edited by picking one; a day or a moment is picked too. The raw
  * value is what runs.
  */
-const choices = (declared: unknown, value: unknown, readText: ActionFieldTextReader) => {
+const choices = (declared: unknown, value: unknown, readText: ActionFieldTextReader, readTitle: (title: TextRef) => string | undefined) => {
   const raw = typeof value === "string" ? { raw: value } : {};
-  const options = actionFieldOptions(declared, readText);
+  const options = actionFieldOptions(declared, readText, readTitle);
   if (options) return { options, ...raw };
   const input = actionFieldInput(declared);
   return input ? { input, ...raw } : {};
@@ -417,7 +417,8 @@ const choices = (declared: unknown, value: unknown, readText: ActionFieldTextRea
 export function actionCardView(card: ActionCard & { readonly run_id?: string | null; readonly from?: AssistantCard["from"]; readonly source_object?: AssistantCard["source_object"] }, reader?: ActionFieldTextReader): AssistantCard {
   const readText: ActionFieldTextReader = reader ?? tryUiText;
   const readTitle = (title: TextRef) => { const own = card.text_owner && tryOwnedTextRef(title, card.text_owner); return own ? "literal" in own ? own.literal : tryUiText(own.key) : undefined; };
-  const labelOf = (declared: SchemaProperties | undefined, key: string) => actionFieldLabel(key, declared?.[key], readText, readTitle);
+  const labelOf = (key: string, declared: SchemaProperties[string] | undefined) => actionFieldLabel(key, declared, readText, readTitle);
+  const valueOf = (key: string, value: unknown, declared: unknown) => actionFieldValue(key, value, declared, readText, readTitle);
   const properties = (card.input_schema.properties ?? {}) as SchemaProperties;
   const input = plainObject(card.input) ? card.input : null;
   const missingField = (key: string) => card.missing.some(item => item.field === key);
@@ -428,12 +429,13 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
       const editable = card.editable.includes(key) || missingField(key);
       // One level of nesting is shown field by field, the way the person reads it; the parent's permission carries down. A repeat rule is one thing.
       const repeats = recurrenceValueText(properties[key], value);
-      if (repeats !== null) { fields.push({ key, label: labelOf(properties, key), value: repeats, editable: false }); continue; }
+      if (repeats !== null) { fields.push({ key, label: labelOf(key, properties[key]), value: repeats, editable: false }); continue; }
       if (plainObject(value)) {
         for (const [child, inner] of Object.entries(value)) {
           if (inner === undefined || inner === null || inner === "") continue;
-          fields.push({ key: `${key}.${child}`, label: labelOf(properties[key]?.properties, child), value: recurrenceValueText(properties[key]?.properties?.[child], inner) ?? actionFieldValue(child, inner, properties[key]?.properties?.[child], readText), editable: editable || card.editable.includes(`${key}.${child}`),
-            ...choices(properties[key]?.properties?.[child], inner, readText) });
+          const declared = actionFieldChild(properties[key], child);
+          fields.push({ key: `${key}.${child}`, label: labelOf(child, declared), value: recurrenceValueText(declared, inner) ?? valueOf(child, inner, declared), editable: editable || card.editable.includes(`${key}.${child}`),
+            ...choices(declared, inner, readText, readTitle) });
         }
         continue;
       }
@@ -441,13 +443,13 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
       if (listed) {
         const declared = properties[key] as Schema | undefined, now = picked(declared, value) ?? [];
         const labels = now.map(item => listed.find(choice => choice.value === item)?.label ?? item);
-        fields.push({ key, label: labelOf(properties, key), value: actionFieldValue(key, labels, declared, readText), editable, options: listed.map(choice => ({ ...choice })),
+        fields.push({ key, label: labelOf(key, properties[key]), value: valueOf(key, labels, declared), editable, options: listed.map(choice => ({ ...choice })),
           ...(isArrayField(declared) ? { multiple: true, raw: JSON.stringify(now) } : now[0] !== undefined ? { raw: now[0] } : {}) });
         continue;
       }
       // The object it acts on reads by its title, not by its identifier.
       const target = !editable && card.target?.title && value === card.target.id ? card.target.title : null;
-      fields.push({ key, label: labelOf(properties, key), value: target ?? (value !== undefined ? actionFieldValue(key, value, properties[key], readText) : ""), editable, ...choices(properties[key], value, readText) });
+      fields.push({ key, label: labelOf(key, properties[key]), value: target ?? (value !== undefined ? valueOf(key, value, properties[key]) : ""), editable, ...choices(properties[key], value, readText, readTitle) });
     }
   } else fields.push({ key: "", label: readText("common.action-field.content") || "内容", value: actionFieldValue("", card.input, undefined, readText), editable: false });
   return { card_id: card.card_id, revision: card.revision, run_id: card.run_id ?? null, title: card.title, summary: card.summary, provider: card.provider,

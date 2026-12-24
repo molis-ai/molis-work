@@ -151,6 +151,16 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
   };
 }
 
+/**
+ * What a Skill read takes in a round that names Skills by handle, as the round can give it: the contract with a handle where it asks for a whole
+ * reference. Shown the contract itself, a model that looked the read up put a reference together from what it had, and was refused. A whole
+ * reference still passes, as the round lists one for a role's own Skills, so its fields are not spelled out.
+ */
+function handleInput(schema: ActionView["action"]["input_schema"], handle: string): ActionView["action"]["input_schema"] {
+  const { refs, ref, ...rest } = (schema.properties ?? {}) as Record<string, Record<string, unknown>>, given = { type: ["string", "object"], description: handle };
+  return { ...schema, properties: { ...(refs ? { refs: { ...refs, items: given } } : {}), ...(ref ? { ref: given } : {}), ...rest } } as ActionView["action"]["input_schema"];
+}
+
 function capabilityDirectory(items: readonly ActionView[], total: number, next_cursor: string | null, gateway: Gateway, feedback: GatewayFeedback, provider_id?: string) {
   const capabilities: ReturnType<typeof describe>[] = [];
   const candidates = new Map<string, {
@@ -160,7 +170,9 @@ function capabilityDirectory(items: readonly ActionView[], total: number, next_c
     summary?: string;
     capabilities: Array<{ capability_id: string; available: boolean }>;
   }>();
-  for (const view of items) {
+  for (const found of items) {
+    const view = gateway.client.skillHandles && takesSkillHandle(actionRefOf(found))
+      ? { ...found, action: { ...found.action, input_schema: handleInput(found.action.input_schema, feedback("handleField")) } } : found;
     const item = describe(view, mayRunDirect(view, gateway.client.direct?.(view)));
     capabilities.push(item);
     let group = candidates.get(view.provider.provider_id);

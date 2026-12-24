@@ -1,4 +1,5 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { composerDraftKey } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import { imApi, projectId, wordsOf, type DiscussionState, type Quote } from "./room.js";
 import type { ImExcerptInput, ImExcerptOrigin, ImMessagePage } from "@molis-ai/molis-work-contracts/services/im";
 
@@ -124,7 +125,29 @@ const bottomField = () =>
     "[data-assistant-island][data-receiver=discussion] [data-assistant-composer] .mw-composer__input",
   );
 
-/** Drafts are kept per account (`account-transition.ts` scopes the storage), project and conversation. */
+/**
+ * What was written for a project that is no longer in the Home goes, as the shared input's drafts do (`composer-sweep.ts`). The Host is
+ * asked about the project alone, as about a draft of the Workbench's own: not what was written, nor where in the project.
+ */
+export async function sweepDrafts(): Promise<void> {
+  const left = new Map<string, string[]>();
+  try {
+    for (let at = 0; at < localStorage.length; at += 1) {
+      const key = localStorage.key(at),
+        project = key?.startsWith(DRAFTS) ? key.slice(DRAFTS.length).split(":")[0] : "";
+      if (!key || !project || project === "home" || project === projectId()) continue;
+      const asked = composerDraftKey({ project, install: "workbench", entry: "discussion", conversation: "main" });
+      left.set(asked, [...(left.get(asked) ?? []), key]);
+    }
+    if (!left.size) return;
+    const { remove } = await molisWorkRequest<{ remove: string[] }>("/api/composer/drafts/sweep", { body: { keys: [...left.keys()] }, readOnly: true });
+    for (const asked of remove) for (const key of left.get(asked) ?? []) localStorage.removeItem(key);
+  } catch {
+    /* Asked again by the next page. */
+  }
+}
+
+/** Drafts are kept per person and space (`account-transition.ts` scopes the storage), project and conversation; a restart keeps them. */
 export function createDrafts(state: DiscussionState, changed: () => void) {
   const store = createStore();
   // A project has one room, so its draft is known while that room is still opening.
@@ -305,10 +328,6 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     },
     true,
   );
-  document.addEventListener("molis-work:draft-flush", () => {
-    const dock = dockField();
-    if (state.dockedRight && !state.bottomActive && dock?.dataset.draftFor === draftKey()) writeText(dock.value);
-  });
 
   return {
     topicKey,

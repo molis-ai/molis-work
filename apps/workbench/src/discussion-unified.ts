@@ -320,8 +320,10 @@ body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-reco
   body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-stepping]:not([hidden])){--assistant-foot:0px;max-height:var(--assistant-room-y)}
   [data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-stepping])>:is([data-assistant-composer],[data-discussion-carried]){display:none}
 }
-/* A notice passes over the foot of the bottom's panel. What is written there, or finishes it, is there too: then it passes above. */
-body.immersive-workbench:has([data-assistant-panel]:not([hidden]) [data-discussion-bottom]:is([data-recording],[data-stepping]):not([hidden])) :is(.toast,.mw-toast--host){top:calc(var(--desktop-titlebar-height,48px) + 8px);bottom:auto}
+/* A notice passes over the foot of the bottom's panel. What is written there, or finishes it, is there too, as are the steps for what is not
+   settled: then it passes above. So does one with a button, which takes the clicks under it, while the right side has its box there. */
+body.immersive-workbench:has([data-assistant-panel]:not([hidden]) [data-discussion-bottom]:is([data-recording],[data-stepping]):not([hidden]),[data-assistant-panel]:not([hidden]) [data-discussion-bottom]:not([hidden]) [data-discussion-notices]:not([hidden])) :is(.toast,.mw-toast--host){top:calc(var(--desktop-titlebar-height,48px) + 8px);bottom:auto}
+body.immersive-workbench[data-side-open=true]:has([data-side-block=discussion]:not([hidden])) :is(.toast,.mw-toast--host):has(.mw-toast__action){top:calc(var(--desktop-titlebar-height,48px) + 8px);bottom:auto}
 .mw-disc-step-head{display:flex;align-items:center;gap:6px;font-size:var(--type-control-size,13px)}
 .mw-disc-step-field{display:flex;flex-direction:column;gap:4px;font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-step-field textarea{resize:vertical;min-height:88px}

@@ -1,3 +1,4 @@
+import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createStandaloneProject } from "./fixtures/standalone-project.js";

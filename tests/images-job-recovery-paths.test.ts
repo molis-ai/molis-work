@@ -82,7 +82,7 @@ for (const change of ["cancel", "recover in another instance"] as const) {
       assert.deepEqual((await client.invoke(actions.start, input)).job, ended, "replay returns the same terminal job");
       const due = { source: "plugin" as const, entry_key: `job:${id}`, due_at: new Date().toISOString(), late: true };
       assert.deepEqual(await f.platform.deliverDue(imagesManifest.plugin_uuid, due), cancelled ? {} :
-        { reminder: { title: input.prompt, interrupted: true, open: { surface: imagesManifest.plugin_uuid, id } } });
+        { reminder: { channel_id: "unfinished", title: input.prompt, interrupted: true, open: { surface: imagesManifest.plugin_uuid, id } } });
       assert.deepEqual(stored(), expected);
       assert.deepEqual(f.assets(), []);
       assert.equal(f.calls.length, 1);

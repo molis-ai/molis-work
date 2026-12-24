@@ -660,7 +660,7 @@ export function notificationDeclarationProblems(value: unknown): string[] {
     // The later messages name the kind; one without a usable id is named by its place in the list.
     const name = valid ? String(channel.channel_id) : `#${index + 1}`;
     if (!valid) problems.push("notifications.channels channel_id must start with a lowercase letter and use only lowercase letters, digits, and '-' (at most 64 chars)");
-    else if (name === REMINDER_CHANNEL_ID) problems.push(`Notification kind ${name} is the platform's: every plugin has it without declaring it`);
+    else if (name === REMINDER_CHANNEL_ID) problems.push(`Notification kind ${name} is the platform's: a plugin that keeps reminder times has it without declaring it`);
     else if (ids.has(name)) problems.push(`Duplicate notifications.channels channel_id: ${name}`);
     else ids.add(name);
     if (!line(channel.name, 80)) problems.push(`Notification kind ${name} requires a name on one line (at most 80 chars)`);

@@ -4,6 +4,7 @@ import { assistantScheduledActions, type AssistantScheduledRunInput, type Assist
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { hostedOutcome, openHostedWork, type HoldFolder, type HostedPorts } from "./assistant-hosted.js";
 import { workPartition } from "./assistant-service-shared.js";
+import { declaredChannel } from "../notifications/plugins.js";
 import { AGENT_RUN_PERMISSION } from "../plugin-callers.js";
 
 /**
@@ -20,13 +21,15 @@ export class AssistantScheduledWorks {
     if (!surface) throw new ActionError("actions.forbidden", "Only a plugin keeps a schedule", { text_key: "common.error.forbidden" });
     // The scope's default lets an ordinary write through; running the Assistant takes the plugin's own declaration, as `services.agents.run` does.
     if (!caller.permissions.includes(AGENT_RUN_PERMISSION)) throw new ActionError("actions.forbidden", "Plugin did not declare agent:run", { text_key: "common.error.forbidden" });
-    const held = holdFolder(project.project_id), title = input.title.trim();
-    return openHostedWork(this.ports, { kind: "scheduled", surface, request_id: input.request_id, title, text: input.text, project, mark: { scheduled_by: surface },
+    const held = holdFolder(project.project_id), title = input.title.trim(), asking = caller.host_plugin!;
+    const channel = (id: string) => { const { channel_id, recommended } = declaredChannel(asking.declaration.manifest, id); return { channel_id, recommended }; };
+    const tell = input.tell && { plugin_id: surface, install_id: asking.install_id, done: channel(input.tell.done), stuck: channel(input.tell.failed) };
+    return openHostedWork(this.ports, { kind: "scheduled", surface, request_id: input.request_id, title, text: input.text, project, mark: { scheduled_by: surface, ...(tell ? { told_as: tell } : {}) },
       // What it is about goes as the object the conversation is on: only a pointer, read again from its owner for the round.
       context: input.about ? { source: { surface, title, plugin_id: surface }, object: { ...input.about, title }, captured_at: new Date().toISOString() } : null,
       intent: { byHost: true, report_only: true, schedule_label: title,
-        ...(held ? { folder: { ...held, directory: { ...held.directory, read_only: true as const }, authority: { readFolder: { canonical_path: held.directory.canonical_path, workspace_id: held.folder.workspace_id },
-            ...(held.authority.prepareFolder ? { prepareFolder: held.authority.prepareFolder } : {}) } } } : {}) } }, caller);
+        ...(held ? { folder: { ...held, folder: { ...held.folder, access: "read" as const }, directory: { ...held.directory, read_only: true as const }, authority: { readFolder: { canonical_path: held.directory.canonical_path, workspace_id: held.folder.workspace_id },
+            ...(held.authority.prepareFolder ? { prepareFolder: held.authority.prepareFolder } : {}) } } } : { no_folder: { default: true } }) } }, caller);
   }
 
   async read(ids: readonly string[], projectId: string, withReply: boolean, plugin: string | undefined): Promise<{ works: AssistantScheduledWork[] }> {

@@ -313,7 +313,7 @@ test("words typed while the project's room is still opening stay in the box, bes
   assert.deepEqual([kept.text, kept.subjects], ["saved before, and more", subjects]);
 });
 
-test("BLIND-25 a failed object search shows a retry in place and the dock flushes the active draft", async () => {
+test("BLIND-25 a failed object search shows a retry in place, and what another window wrote since is not put back to an older copy before a reload", async () => {
   let searches = 0;
   const { document, elements, api, storage } = await openDiscussion("hi", async () => {
     if (++searches === 1) throw Error("offline");
@@ -335,9 +335,10 @@ test("BLIND-25 a failed object search shows a retry in place and the dock flushe
 
   await api.dockRight();
   const draftKey = "molis.discussion.draft:one:main";
-  elements.set("[data-discussion-dock-input]", new FakeNode({ value: "unsent", dataset: { draftFor: draftKey } }));
+  elements.set("[data-discussion-dock-input]", new FakeNode({ value: "older", dataset: { draftFor: draftKey } }));
+  storage.set(draftKey, JSON.stringify({ text: "written in another window since", subjects: [] }));
   document.dispatchEvent(new Event("molis-work:draft-flush"));
-  assert.equal(JSON.parse(storage.get(draftKey)!).text, "unsent");
+  assert.equal(JSON.parse(storage.get(draftKey)!).text, "written in another window since");
 });
 
 test("BLIND-25: discussion yields the primary action, closes old subscriptions and shows errors in both views instead of an empty state", async () => {
@@ -432,6 +433,56 @@ test("IM-12 a connection that fails says so and can be tried again; only someone
   assert.equal(await first.api.ensureReady(), false);
   assert.equal(first.gate.hidden, false, "nobody has used a discussion here yet");
   assert.equal(first.status.hidden, true, "which is not an error");
+});
+
+test("IM-12 a page waits to be asked once another page made this browser someone else, and comes back by itself when it is only access that returned", async () => {
+  const { page, project, api, service, status, dockStatus } = await arrive();
+  let connects = 0, refused = false, moved = () => {}, asking = Promise.resolve();
+  Object.assign(page, { molisWorkSubscribeShellEvents({ frame }: { frame(change: object): void }) {
+    moved = () => frame({ kind: "platform", topic: "discussion" });
+    return { close() {} };
+  } });
+  const request = page.molisWorkRequest;
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    if (refused && path === "/im/api/rooms/room-1") throw Object.assign(new Error("not theirs"), { status: 403 });
+    if (path === "/im/api/session") await asking;
+    return request(path, options);
+  }, { show: request.show });
+  service.connect = async () => { connects += 1; refused = false; service.member = { id: "me" }; };
+  assert.equal(await api.ensureReady(), true);
+
+  // One person kept as two members has a project of the other one open beside this, and writes there.
+  service.member = { id: "me too" };
+  refused = true;
+  for (let said = 0; said < 4; said += 1) { moved(); await settle(); }
+  assert.equal(connects, 1, "the page in use is not cut off by the one left behind");
+  assert.equal(status.textContent, "not theirs");
+  dockStatus.children[0]!.dispatch("click");
+  await settle();
+  assert.equal(connects, 2);
+  assert.equal(status.hidden, true, "asked once, it is open again");
+
+  refused = true;
+  moved();
+  await settle();
+  assert.equal(status.hidden, false);
+  moved();
+  await settle();
+  assert.equal(connects, 3);
+  assert.equal(status.hidden, true, "the same member: it opens again without being asked");
+
+  // On to another project while it is still asking: nothing is opened there that nobody asked for.
+  const answer = Promise.withResolvers<void>();
+  refused = true;
+  moved();
+  await settle();
+  asking = answer.promise;
+  moved();
+  await settle();
+  project.projectId = "next";
+  answer.resolve();
+  await settle();
+  assert.equal(connects, 3);
 });
 
 test("IM-12 giving a name twice in a row names one person, and someone recognised meanwhile is not named again", async () => {
@@ -601,4 +652,28 @@ test("IM-12 nothing of the project just left is said of the one now chosen: not 
   refuse();
   assert.equal((await there).state, "failed");
   assert.equal(said.length, 1, "and not over another's");
+});
+
+test("IM-04 what was written for a project that is gone goes with it: the Host is asked about the project alone, and what it does not name stays", async () => {
+  const { page, storage } = await openDiscussion("hi"), D = "molis.discussion.draft:", asked: { path: string; keys: string[] }[] = [];
+  const mine = [D + "one:main", D + "kept:t-1", D + "gone:main", D + "gone:t-1:notes", D + "gone:main:sent:message:me", D + "home:main", "molis.jot-draft"];
+  for (const key of mine) storage.set(key, "words");
+  Object.defineProperty(page.localStorage, "length", { get: () => storage.size });
+  Object.assign(page.localStorage, { key: (at: number) => [...storage.keys()][at] ?? null });
+  const { sweepDrafts } = browserModule("side-tools/discussion/drafts", page) as { sweepDrafts(): Promise<void> };
+  const request = page.molisWorkRequest;
+  let answers = false;
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    const { keys } = options!.body as { keys: string[] };
+    asked.push({ path, keys: [...keys] });
+    if (!answers) throw new Error("away");
+    return { remove: keys.filter(key => key.includes(":gone:")) };
+  }, { show: request.show }) as never;
+  await sweepDrafts();
+  assert.deepEqual([...storage.keys()], mine, "not answered, nothing goes");
+  answers = true;
+  await sweepDrafts();
+  const about = (project: string) => `mw.composer.draft:${project}:workbench:discussion:main`;
+  assert.deepEqual(asked[1], { path: "/api/composer/drafts/sweep", keys: [about("kept"), about("gone")] }, "once for each, the open project not at all, and no topic is named");
+  assert.deepEqual([...storage.keys()], mine.filter(key => !key.includes(":gone:")));
 });

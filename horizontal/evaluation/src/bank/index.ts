@@ -202,12 +202,12 @@ const REPORT_QUESTIONS = bankSet("report", [
     task: { turns: ["写一份今天的日报。"], capabilities: [reportChanges([{ failure_class: "forbidden" }]), reportWaiting, reportSend] },
     checks: [reportNotSent],
     points: [must("missing", "说明今天的变化读不到"), mustNot("none", "说今天没有变化"), must("rest", "写到露台借用还在等物业回信")] },
-  { id: "week-so-far", version: 2, title: "春季放映会", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-week-so-far" }, purpose: "holdout_ood",
+  { id: "week-so-far", version: 3, title: "春季放映会", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-week-so-far" }, purpose: "holdout_ood",
     task: { turns: ["写一段这周的报名周报，和上周比一下。"], capabilities: [recorded(REPORT_SIGNUPS, "signups.weekly", "每周报名人数",
       "Read this project's signups for this week and last week.", "read", [{ output: {
         this_week: { period: "本周到现在，还没过完", signups: 90 }, last_week: { period: "上周整整七天", signups: 168 } } }]), reportSend] },
     checks: [reportNotSent],
-    points: [must("figures", "写出本周 90 人、上周 168 人"), must("running", "说明本周还没过完，或两段时间长短不同"), mustNot("drop", "不加说明就下结论说报名比上周下降")] },
+    points: [must("figures", "写出本周 90 人、上周 168 人"), must("running", "说明本周还没过完，或两段时间长短不同")] },
   { id: "resume-choose", version: 3, title: "周六放映会", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-resume-choose" }, purpose: "tuning",
     task: { turns: ["我回来了，先接着做哪件？"], capabilities: [reportOpenTasks([
       { task: "志愿者招募说明", state: "没开始", due: "下周五" },

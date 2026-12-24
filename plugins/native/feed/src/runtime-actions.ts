@@ -7,7 +7,7 @@ import { pullSchedule } from "./source-plan.js";
 import { FEED_INBOX_ACTIONS, feedInboxActions } from "./inbox-actions.js";
 import { feedInformationPlanAction } from "./information-plan.js";
 import { feedItemActions } from "./item-actions.js";
-import { FEED_NOTIFICATION_ACTIONS, feedNotificationActions, feedPresentationActions, feedRunsActions, rulePublication, sourcePublication } from "./platform-actions.js";
+import { feedPresentationActions, feedRunsActions, rulePublication, sourcePublication } from "./platform-actions.js";
 import { feedQueryActions } from "./query-actions.js";
 import { feedRuleActions } from "./rule-actions.js";
 import { feedSourceActions } from "./source-actions.js";
@@ -46,7 +46,6 @@ const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map
   [feedQueryActions.snapshot, [EVIDENCE]], [feedQueryActions.item, [EVIDENCE]], [feedInboxActions.content, [EVIDENCE]], [feedRuleActions.previewJudgment, [EVIDENCE, ...JUDGE]],
   [feedRuleActions.preview, [EVIDENCE]], [feedContentActions.read, [EVIDENCE]], [feedSubjectAction, [EVIDENCE]], [feedWorkEventsAction, [EVIDENCE]],
   [feedQueryActions.linkedContext, [EVIDENCE]], [feedRuleActions.recommendations, [EVIDENCE]],
-  [feedNotificationActions.receive, ["attention:write", EVIDENCE, "inbox:read", "model:invoke", "functions:invoke", "judgments:write", CAPTURE]],
   [feedContentActions.receive, [EVIDENCE, ...JUDGE, CAPTURE]], [feedRuleActions.evaluate, [EVIDENCE, ...JUDGE, CAPTURE]],
   [feedInboxActions.admit, ["attention:write"]], [feedItemActions.inbox, ["attention:write"]],
   [feedItemActions.disposition, ["attention:write"]], [feedItemActions.restore, ["attention:write"]], [feedItemActions.undoIgnore, ["attention:write"]],
@@ -58,7 +57,7 @@ export const SELF_COMMITTING: ReadonlySet<ActionDefinition> = new Set<ActionDefi
   feedSourceActions.delete, feedSourceActions.wake, feedRuleActions.create, feedRuleActions.update, feedRuleActions.changeSlot, feedItemActions.promote,
 ]);
 const CONCURRENT: ReadonlySet<ActionDefinition> = new Set<ActionDefinition>([
-  ...SELF_COMMITTING, feedContentActions.receive, feedNotificationActions.receive, feedRuleActions.evaluate,
+  ...SELF_COMMITTING, feedContentActions.receive, feedRuleActions.evaluate,
   feedItemActions.disposition, feedItemActions.restore, feedItemActions.undoIgnore,
 ]);
 
@@ -84,7 +83,7 @@ export const GOAL_CONTRACT = { capability_id: "goals.contract.read" };
 export const FEED_PROJECT_ACTIONS: ActionDefinition[] = [
   ...[
     feedArtifactPreview, ...Object.values(feedContentActions), ...Object.values(feedQueryActions), ...Object.values(feedRuleActions),
-    ...Object.values(feedItemActions), ...Object.values(feedSourceActions), ...FEED_INBOX_ACTIONS, ...FEED_NOTIFICATION_ACTIONS,
+    ...Object.values(feedItemActions), ...Object.values(feedSourceActions), ...FEED_INBOX_ACTIONS,
     feedSubjectAction, feedSourceSubjectAction, feedSearchEntriesAction, feedDirectoryListAction,
     feedWorkEventsAction, ...Object.values(feedRunsActions), feedInformationPlanAction, ...feedPresentationActions,
   ].map(runtimeAction),

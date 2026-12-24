@@ -1,3 +1,4 @@
+import "./fixtures/own-home.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { serviceInstance, startService } from "./fixtures/integration-plugins.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";

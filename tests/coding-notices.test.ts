@@ -210,6 +210,39 @@ test("a turn held until the person says that it goes on is its caller's to tell,
   assert.deepEqual(await news(["end"], async () => undefined), { what: "done", key: "round-done:r1" });
 });
 
+test("a turn held until the person says that it goes on is told here with why, unless its caller tells what it asks", async () => {
+  const open = { session_id: "sdk", wait: { wait_id: "w1", run_id: "r1" } } as never;
+  for (const [caller, told] of [[[], true], [["end"], true], [["asks"], false]] as const) {
+    const { calls, notices } = recorded(true, [...caller]);
+    await notices.held(open, "没有完成");
+    assert.deepEqual(calls, told ? ["asks | held:w1 | coding.notice.held | 没有完成"] : [], caller.join());
+  }
+});
+
+test("a conversation whose command was cut off as the app closed waits for the person, who is told once and why, until they give it up", { timeout: 180_000 }, async t => {
+  const parked = await parkedSession(t), told = () => (withPersonNotices(parked.home, false, ({ all }) => all.current()) ?? []).filter(row => row.owner_id === CODING).map(({ channel_id, content }) => [channel_id, (content.text as { key: string }).key, (content.detail as { key?: string } | undefined)?.key]);
+  let page = "", id = "";
+  await t.test("it waits for its command", async step => {
+    const f = await parked.open(step), project = await f.createProject("Coding", [CODING]), { workspace_id } = await setProjectDefaultFolder(f.web, project.project_id, parked.folder);
+    page = `/projects/${project.project_id}${coding}/sessions`;
+    id = (await f.web.post<{ session: { session_id: string } }>(page, { title: "改登录" })).session.session_id;
+    await f.web.post(`${page}/${id}/runs`, { task: "PARK_ON_COMMAND run it", intent: "execute", workspace_id, provider_id: "local-only", model_id: "fixture-model" });
+    await until(async () => {
+      for (const review of f.agentHost.reviews.list(project.project_id, "pending")) await f.agentHost.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" });
+      return (await f.adapter.collaboration!.read(project.project_id))[0]?.wait?.state === "waiting" && parked.requests.length === 4 || undefined;
+    }, "it waits", 60_000);
+    assert.deepEqual(told(), []);
+  });
+  await t.test("the app is opened again", async step => {
+    const f = await parked.open(step), queued = async () => (await f.web.get<{ sessions: { queued?: { wait_id: string; note?: string } }[] }>(page.replace(/sessions$/u, "state"))).sessions[0]?.queued;
+    const waits = await until(async () => { const row = await queued(); return row?.note ? row : undefined; }, "it is held");
+    await until(() => told().length || undefined, "told");
+    assert.deepEqual(told(), [["asks", "coding.notice.held", "coding.wait.hold-reconcile"]]);
+    assert.deepEqual(await f.web.post(`${page}/${id}/queued`, { action: "cancel", wait_id: waits.wait_id }), { cancelled: true });
+    assert.deepEqual(told(), [], "they decided");
+  });
+});
+
 test("the end of a turn handed over is its caller's to tell once nothing of it goes on: not while it waits for its command", { timeout: 180_000 }, async t => {
   const parked = await parkedSession(t), f = await parked.open(t), project = await f.createProject("Coding", [CODING]);
   await setProjectDefaultFolder(f.web, project.project_id, parked.folder);
@@ -250,7 +283,7 @@ test("what happened while nobody followed the round is told by the observation, 
     const following = new Map<string, unknown>(), check = Object.assign(async () => {}, { assert_current() {} });
     const actions = { invoke: async (definition: { capability_id: string }) => definition.capability_id === agent.readSessionStatuses.capability_id ? [{ session_id: "sdk", latest_phase: phase, recovery, checkpoint_busy: false }]
       : definition.capability_id === agent.readSession.capability_id ? { latest_run: run(phase, phase === "awaiting-input" ? ["q1"] : []) } : [] };
-    const activation = { projectId: "board", busy: new Set<string>(), following, waits: { openWaits: async () => new Map() }, context: { services: { ...services, actions } } };
+    const activation = { projectId: "board", busy: new Set<string>(), following, waits: { openWaits: async () => new Map() }, heldTold: new Set<string>(), context: { services: { ...services, actions } } };
     const look = async (persist = true) => { await readCodingSessions(activation as never, { sessions, goalTitles: { read: async () => {}, known: () => undefined } } as never, check, persist); return calls.splice(0); };
     const asked = "asks | asks:r1:q1:0 | coding.notice.asking | q1";
     assert.deepEqual(await look(false), [], "a page's read tells nothing");

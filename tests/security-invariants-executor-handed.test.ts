@@ -37,7 +37,7 @@ async function bench(t: TestContext) {
   t.after(() => leave());
   const started = () => { const handed = new ExecutorHandedWorks({ homeDirectory: home, project: async id => molisWorkHostProjectReference({ databasePath: `/tmp/${id}.db`, projectId: id }), person: () => client,
     standing: (_project, by, id) => by === GIT ? world.standing.get(id) ?? null : null,
-    conversation: async () => world.held ? { ...world.held, wait: "wait-1", latest: (world.runs.at(-1)?.ref as { run_id: string } | undefined)?.run_id, busy: false, came: async run_id => !world.theirs.includes(run_id), wrote: async () => [], end: async rounds => { world.ended.push(rounds.map(({ run_id }) => run_id)); world.held = { ...world.held!, next: null }; world.runs = world.runs.map(run => run.phase === "running" ? { ...run, phase: "stopped" } : run); } } : undefined, awake: async (_project, pluginId) => { awake.push(`+${pluginId}`); return { release: () => { awake.push(`-${pluginId}`); } }; }, takenBack: (_project, id, ended) => { watched.push(id); ended.addEventListener("abort", () => { watched.splice(watched.indexOf(id), 1); }); return works.get(id)!.signal; } });
+    conversation: async () => world.held ? { ...world.held, latest: (world.runs.at(-1)?.ref as { run_id: string } | undefined)?.run_id, busy: false, came: async run_id => !world.theirs.includes(run_id), wrote: async () => [], end: async rounds => { world.ended.push(rounds.map(({ run_id }) => run_id)); world.held = { ...world.held!, next: null }; world.runs = world.runs.map(run => run.phase === "running" ? { ...run, phase: "stopped" } : run); } } : undefined, awake: async (_project, pluginId) => { awake.push(`+${pluginId}`); return { release: () => { awake.push(`-${pluginId}`); } }; }, takenBack: (_project, id, ended) => { watched.push(id); ended.addEventListener("abort", () => { watched.splice(watched.indexOf(id), 1); }); return works.get(id)!.signal; } });
     leave(); leave = handedWorksOf.bind(home, handed);
     return executorHandedRegistration(handed).handlers; };
   let handlers = started();
@@ -165,7 +165,6 @@ test("C-09 S-executor-handed S-continuation-start work that waits to go on by it
   assert.equal(await first.state(), "running", "still at it, not done");
   b.world.held = { next: "waiting", started: first.id };
   assert.equal(await first.state(), "waiting", "the person is to say whether it goes on");
-  assert.equal((await b.read(caller, `check:${first.id}`)).held, "wait-1", "and nobody else tells them");
   assert.deepEqual(b.watched, ["w"], "held on to until it has come to its end");
   back(); await untied();
   assert.deepEqual([b.world.ended, await first.state()], [[[first.id]], "failed"], "what it waits for goes too, and it was not done");
@@ -175,7 +174,7 @@ test("C-09 S-executor-handed S-continuation-start work that waits to go on by it
   let_run();
   const asked = await parked();
   b.world.held = { next: null, started: asked.id }; b.world.recovery = { message: "check" };
-  for (const [phase, state] of [["awaiting-input", "waiting"], ["reconcile-required", "failed"]] as const) { b.world.runs = [round(asked.id, phase)]; assert.deepEqual([await asked.state(), (await b.read(caller, `check:${asked.id}`)).held], [state, undefined]); }
+  for (const [phase, state] of [["awaiting-input", "waiting"], ["reconcile-required", "failed"]] as const) { b.world.runs = [round(asked.id, phase)]; assert.equal(await asked.state(), state); }
   b.world.runs = [round(asked.id, "awaiting-input")];
   await asked.stop();
   assert.equal(await asked.state(), "failed");

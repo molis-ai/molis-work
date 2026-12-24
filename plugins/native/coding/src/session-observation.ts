@@ -4,7 +4,7 @@ import { type CodingActivation, priorityOf } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
 import type { CodingSessionRecord, CodingBeforeEffect, CodingSessionStore } from "./store.js";
-import type { CodingWaitView } from "./waits.js";
+import { type CodingWaitView, heldForThem } from "./waits.js";
 import { sessionNotices } from "./notices.js";
 import { codingRefusalText } from "./words.js";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentSessionStatus } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -59,6 +59,7 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
         record = persist ? await execution.sessions.setState(write, projectId, record.session_id, "queued", record.updated_at, guard) : { ...record, state: "queued" };
         if (persist) await tellMoved(a, execution, record, was, actions);
       }
+      if (persist && !record.archived) await tellHeld(a, record, wait);
       return { ...record, background_unreadable, checkpoint_busy: false, ...(steps ? { steps } : {}), queued: a.waits.waitView(wait),
         goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
     }
@@ -85,6 +86,13 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
   const sessions = [];
   for (const record of records) sessions.push(await describe(record));
   return sessions;
+}
+
+/** What a session waited for is over, and only the person can have it go on: they are told, once for each wait. */
+async function tellHeld(a: CodingActivation, { session_id }: CodingSessionRecord, open: CodingWaitView): Promise<void> {
+  if (!heldForThem(open) || a.heldTold.has(open.wait.wait_id)) return;
+  a.heldTold.add(open.wait.wait_id);
+  await sessionNotices(a.context, session_id, () => a.execution.sessions.get(a.projectId, session_id)).held(open, a.waits.heldWhy(open));
 }
 
 /**

@@ -8,7 +8,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
-import { pressCard } from "./fixtures/review-card.js";
+import { cardBroke, cardStands } from "./fixtures/review-card.js";
 
 // Installed before `startChild` calls `hardenFramePort(port)` (BLIND-22 / C-05) so the test can deterministically
 // hold and release `review-layout` or `review-*` messages without weakening production MessagePort hardening.
@@ -60,6 +60,14 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     await browser.waitFor("document.querySelector('[data-workspace][data-directory=closed] [data-cover-close]')?.checkVisibility({ visibilityProperty: true })");
     assert.equal(await child.evaluate("document.body.hidden"), true, "closing only the directory keeps the Git page covered");
     await browser.click("[data-cover-close]");
+  };
+  /** The person reads the card, which stands still, and presses once: the Host asks nothing more. */
+  const pressCard = async (button: string) => {
+    const control = `document.querySelector('[data-host-review-slot] ${button}')`;
+    await browser.waitFor(`${control}?.checkVisibility({ visibilityProperty: true }) && !${control}.disabled`);
+    await cardStands(browser, `[data-host-review-slot] ${button}`);
+    await browser.click(`[data-host-review-slot] ${button}`);
+    if (await browser.evaluate("!!document.querySelector('[data-page-dialog=confirm]')")) assert.fail(`one press on the whole card is the decision: ${await cardBroke(browser)}`);
   };
   let indexPreparations = 0, commitPreparations = 0;
   browser.server.on("request", request => {
@@ -127,7 +135,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await browser.waitFor("!document.querySelector('[data-page-dialog=confirm]')");
   await browser.evaluate("document.getElementById('over-the-card').remove()");
   assert.equal(git("diff", "--cached", "--name-only"), "", "taking the question back decides nothing");
-  await pressCard(browser, "[data-host-review-slot] [data-agent-review-approve]");
+  await pressCard("[data-agent-review-approve]");
   await child.waitFor("[...document.querySelectorAll('[data-git-path]')].some(node=>node.textContent.includes('note.md'))");
   await browser.waitFor("!document.querySelector('[data-host-review-slot] [data-agent-review-approve]')");
   // Batch 109-2: the review is Git's own kind, and Git publishes the index after the person's decision settles it, so the card can leave
@@ -140,7 +148,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await child.waitFor("!document.querySelector('[data-git-refresh]').disabled && document.querySelector('[data-git-index-action]').textContent==='取消暂存' && !document.querySelector('[data-git-index-action]').hidden && !document.querySelector('[data-git-index-action]').disabled");
   try { await child.click("[data-git-index-action]"); } catch(error){t.diagnostic(await child.evaluate("document.querySelector('[data-git-notice]').textContent"));throw error;}
   await browser.waitFor("document.querySelector('[data-host-review-slot] [data-agent-review-reject]')?.getClientRects().length");
-  await pressCard(browser, "[data-host-review-slot] [data-agent-review-reject]");
+  await pressCard("[data-agent-review-reject]");
   await browser.waitFor("!document.querySelector('[data-host-review-slot] [data-agent-review-reject]')");
   assert.equal(git("diff", "--cached", "--name-only").trim(), "note.md", "rejecting the unstage request preserves the index");
   await child.waitFor("document.querySelector('[data-git-results]').dataset.kind==='diff'");
@@ -194,7 +202,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await browser.waitFor(visibleApprove);
   assert.equal(commitPreparations, 1, "showing the existing review never prepares another commit");
   assert.equal(git("log", "-1", "--format=%s").trim(), "first", "the original commit is unchanged before confirmation");
-  await pressCard(browser, "[data-host-review-slot] [data-agent-review-approve]");
+  await pressCard("[data-agent-review-approve]");
   await child.waitFor("document.querySelector('[data-git-commit-message]').value===''");
   assert.equal(git("log", "-1", "--format=%s").trim(), "reviewed commit", "only a settled commit clears its draft");
   assert.equal(git("rev-list", "--count", "HEAD").trim(), "2");

@@ -1,36 +1,22 @@
-import assert from "node:assert/strict";
-
-/** What is asked of the browser here; `click` presses as a person does. */
-interface Browser {
-  evaluate<T = unknown>(expression: string): Promise<T>;
-  click(selector: string): Promise<void>;
-  waitFor(expression: string): Promise<unknown>;
-}
-
-/** The Host's own question, asked where the press on the card did not count. */
-const ASKED = "[data-page-dialog=confirm]";
-/** The page looked at nothing for this long: shorter than the time after which the card is asked about again, for the looks are some way apart. */
-const STALL_MS = 300;
-
 /**
  * Until the review card `control` stands in has been there for as long as one press takes to count (S-47): the same card, in one place, with the same
  * words, and the page drawing all the while. A page that stalled looked at nothing, and the card is asked about again, as it should be. One that is
- * never left alone that long would have people asked again at random: then this fails. From there on it is watched until the next press has landed,
- * and `window.__cardStood.broke` says what took the card away in between.
+ * never left alone that long would have people asked again at random: then this fails. From there on it is
+ * watched until the press on it: `cardBroke` says what came in between.
  */
-export const cardStands = (browser: Pick<Browser, "evaluate">, control: string): Promise<unknown> => browser.evaluate(`new Promise((resolve, reject) => {
-  window.__cardStood?.stop();
+export const cardStands = (browser: { evaluate<T = unknown>(expression: string): Promise<T> }, control: string): Promise<unknown> => browser.evaluate(`new Promise((resolve, reject) => {
   const until = performance.now() + 10_000;
   let since = 0, last = "", card = null, drawn = 0;
   const read = () => { const found = document.querySelector(${JSON.stringify(control)})?.closest("[data-agent-review-item]") ?? null, box = found?.getBoundingClientRect(); return { found, seen: box ? [box.x, box.y, box.width, box.height, found.innerText].join() : "" }; };
   const watch = () => {
-    const watched = window.__cardStood = { broke: null, stop: () => { clearInterval(timer); removeEventListener("click", pressed, true); } };
+    window.__cardStood?.stop();
     const check = () => {
       const now = performance.now(), { found, seen } = read();
-      watched.broke ??= now - drawn > ${STALL_MS} ? "the page stood still for " + Math.round(now - drawn) + " ms" : found !== card ? "the card was drawn anew" : seen !== last ? "the card moved or said something else: " + seen : null;
+      stood.broke ??= now - drawn > 300 ? "the page stood still for " + Math.round(now - drawn) + " ms" : found !== card ? "the card was drawn anew" : seen !== last ? "the card was " + last + " and is " + seen : null;
       drawn = now;
     };
-    const pressed = () => { check(); watched.stop(); }, timer = setInterval(check, 50);
+    const pressed = event => { if (event.isTrusted && card.contains(event.target)) { check(); stood.stop(); } }, timer = setInterval(check, 50);
+    const stood = window.__cardStood = { broke: null, stop: () => { clearInterval(timer); removeEventListener("click", pressed, true); } };
     addEventListener("click", pressed, true);
   };
   const look = () => {
@@ -42,24 +28,5 @@ export const cardStands = (browser: Pick<Browser, "evaluate">, control: string):
   look();
 })`);
 
-/** What took the card away between `cardStands` and the press that followed, or `null` where nothing did. */
-export const cardBroke = (browser: Pick<Browser, "evaluate">): Promise<string | null> => browser.evaluate<string | null>("window.__cardStood?.broke ?? null");
-
-/**
- * The person reads the card, which stands still, and presses once: the Host asks nothing more. On a slow machine the page can stall just between the
- * two, and then asking is right: the question is taken back and the press made again. A question on a card that did stand is never passed over.
- */
-export async function pressCard(browser: Browser, control: string): Promise<void> {
-  await browser.waitFor(`(() => { const control = document.querySelector(${JSON.stringify(control)}); return control?.checkVisibility({ visibilityProperty: true }) && !control.disabled; })()`);
-  for (const broken: string[] = []; ; ) {
-    await cardStands(browser, control);
-    await browser.click(control);
-    if (!await browser.evaluate<boolean>(`document.querySelector('${ASKED}') !== null`)) return;
-    const broke = await cardBroke(browser);
-    assert.ok(broke, "one press on the whole card is the decision");
-    broken.push(broke);
-    assert.ok(broken.length < 5, `the card never stood through a press: ${broken.join("; ")}`);
-    await browser.click(`${ASKED} [type=button]`);
-    await browser.waitFor(`!document.querySelector('${ASKED}')`);
-  }
-}
+/** What came between `cardStands` and the press that followed it: the page stalled, or the card did not stay as it was. */
+export const cardBroke = async (browser: { evaluate<T = unknown>(expression: string): Promise<T> }): Promise<string> => await browser.evaluate<string | null>("window.__cardStood?.broke ?? null") ?? "the card stood there all the while";

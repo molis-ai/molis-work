@@ -31,14 +31,14 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   await browser.waitFor(`document.querySelector('${APPROVE}')?.checkVisibility({ visibilityProperty: true })`, 30_000);
   // Decisions are counted and answered here, so the same card is pressed again and again.
   await browser.evaluate(`(() => { const send = window.fetch; window.decided = 0; window.fetch = (...given) => String(given[0]?.url ?? given[0]).includes("/api/agent/reviews/decide")
-    ? (window.decided++, Promise.resolve(new Response(JSON.stringify({ error: "not now", code: "stub" }), { status: 409, headers: { "content-type": "application/json" } }))) : send(...given); })()`);
+    ? (window.decided++, Promise.resolve(new Response(JSON.stringify({ error: "not now", code: "stub" }), { status: 409, headers: { "content-type": "application/json" } })))
+    : window.older && String(given[0]?.url ?? given[0]).includes("/api/agent/reviews?") ? send(...given).then(async answer => { await window.older; const body = await answer.json(); setTimeout(() => window.reread++, 100); return new Response(JSON.stringify({ ...body, omitted: 1 }), { headers: { "content-type": "application/json" } }); }) : send(...given); })()`);
   const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)), page = (name: string, value: string) => frame.evaluate(`void document.querySelector('[data-git-reviews]').style.setProperty('${name}', '${value}')`);
   /** Long enough for the card to be read, as it stands now. */
   const still = () => cardStands(browser, APPROVE);
   const place = () => browser.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector('${APPROVE}').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
   const mouse = async () => { const at = await place(); for (const type of ["mousePressed", "mouseReleased"]) await command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, sessionId); };
   const enter = async () => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId); };
-  let broke: string | null = null;
   /** What one press came to: it decided, or the Host asked. Then everything is as it was. */
   const pressed = async (press: () => Promise<void> = mouse): Promise<"decided" | "asked"> => {
     await browser.evaluate("void (window.decided = 0)");
@@ -46,20 +46,11 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
     await browser.waitFor(`window.decided > 0 || document.querySelector('${ASKED}')`, 10_000);
     const asked = await browser.evaluate<boolean>(`document.querySelector('${ASKED}') !== null`), decided = await browser.evaluate<number>("window.decided");
     assert.equal(decided, asked ? 0 : 1);
-    broke = await cardBroke(browser);
+    if (asked) t.diagnostic(`asked: ${await cardBroke(browser)}`);
     if (asked) { await browser.click(`${ASKED} [type=button]`); await browser.waitFor(`!document.querySelector('${ASKED}')`); }
     await browser.waitFor(`document.querySelector('${APPROVE}')?.disabled === false`);
     await still();
     return asked ? "asked" : "decided";
-  };
-  /** A press on the card as `still` saw it decides. Where the page stalled just between the two, asking was right, and it is pressed again. */
-  const decides = async (message: string, press?: () => Promise<void>) => {
-    for (const broken: string[] = []; await pressed(press) !== "decided"; await still()) {
-      assert.ok(broke, message);
-      broken.push(broke);
-      assert.ok(broken.length < 5, `${message}: the card never stood through a press: ${broken.join("; ")}`);
-      await browser.evaluate(`document.querySelector('${APPROVE}').focus()`);
-    }
   };
   /** Something of the workbench's own over the card, at `top` pixels from its head. */
   const over = (css: string, into = "document.body") => browser.evaluate(`(() => { const card = document.querySelector('${APPROVE}').closest('[data-agent-review-item]').getBoundingClientRect(), over = ${into}.appendChild(document.createElement("div"));
@@ -67,16 +58,16 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   const bare = () => browser.evaluate("document.getElementById('over-the-card').remove()");
 
   await still();
-  await decides("a card that stands there whole");
+  assert.equal(await pressed(), "decided", "a card that stands there whole");
   for (const [name, away, how] of [["visibility", "hidden", "hidden"], ["max-height", "1px", "cut off"]] as const) {
     await page(name, away); await wait(700); await page(name, ""); await wait(150);
     assert.equal(await pressed(), "asked", `${how} until just before`);
     await page(name, away); await wait(700); await page(name, ""); await still();
-    await decides(`${how}, and back long enough to be read`);
+    assert.equal(await pressed(), "decided", `${how}, and back long enough to be read`);
   }
   await page("margin-top", "60px"); await wait(150);
   assert.equal(await pressed(), "asked", "moved just before");
-  await decides("still there after it was moved");
+  assert.equal(await pressed(), "decided");
   await page("width", "240px"); await still();
   assert.equal(await pressed(), "asked", "too narrow to show its words");
   await page("width", ""); await still();
@@ -88,7 +79,7 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   await bare(); await over(line); await wait(700); await bare(); await wait(100);
   assert.equal(await pressed(), "asked", "covered until just before");
   await over(line); await wait(700); await bare(); await still();
-  await decides("uncovered long enough to be read");
+  assert.equal(await pressed(), "decided");
   // The platform's own blocks over the same page, where the page can put them; this one lets the pointer through.
   await over("position:fixed;pointer-events:none;left:calc(CARD_X + 60px);top:calc(CARD_Y + 40px);width:200px;height:60px", "document.querySelector('[data-host-review-slot]').parentElement"); await still();
   assert.equal(await pressed(), "asked", "another block of the platform's lies across it");
@@ -105,24 +96,33 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   assert.equal(await browser.evaluate(`document.querySelector('${APPROVE}').contains(document.elementFromPoint(${Object.values(await place()).join(",")}))`), true, "the pointer goes through the toast to the button");
   assert.equal(await pressed(), "asked", "under a toast that says what the page wants");
   await toast("Gone", 1); await browser.waitFor(`!${TOAST}`, 10_000); await still();
-  await decides("the same window without it");
+  assert.equal(await pressed(), "decided", "the same window without it");
   await browser.setViewport(900, 900); await still();
+
+  // Something older is under the card, and the list is read again with nothing new in it: nothing the person has read is another.
+  const asksBack = async () => { await over(line); await still(); assert.equal(await pressed(), "asked"); await bare(); };
+  await browser.evaluate("void (window.reread = 0, window.older = Promise.resolve())"); await asksBack();
+  await browser.waitFor("document.querySelector('[data-host-review-slot] [data-review-more]')");
+  await browser.evaluate("void (window.older = new Promise(resolve => { window.answer = resolve; }))"); await asksBack(); await still();
+  await browser.evaluate("void (window.reread = 0, window.answer())"); await browser.waitFor("window.reread > 0");
+  assert.equal(await pressed(), "decided", "read again, with nothing new in it");
+  await browser.evaluate("void (window.older = null)");
 
   await browser.evaluate(`void (document.querySelector('${APPROVE}').closest('[data-agent-review-item]').querySelector('.agent-review-doc p').append(" and more"))`); await wait(100);
   assert.equal(await pressed(), "asked", "it says something else than a moment ago");
-  await decides("the new words had been there to be read");
+  assert.equal(await pressed(), "decided");
 
   // An answer that also allows what comes later reaches past the words on the card.
   await browser.evaluate(`document.querySelector('${APPROVE}').setAttribute('data-agent-review-remember', '')`);
   assert.equal(await pressed(), "asked", "it allows more than this once");
   await browser.evaluate(`document.querySelector('${APPROVE}').removeAttribute('data-agent-review-remember')`);
-  await decides("it allows this once only");
+  assert.equal(await pressed(), "decided");
 
   const focus = () => browser.evaluate(`document.querySelector('${APPROVE}').focus()`);
   await focus();
   assert.equal(await pressed(async () => { await browser.evaluate("document.activeElement.blur()"); await focus(); await enter(); }), "asked", "the focus came just before the key");
   await focus(); await still();
-  await decides("the button had the focus to be seen with", enter);
+  assert.equal(await pressed(enter), "decided", "the button had the focus to be seen with");
   await focus(); await page("visibility", "hidden"); await wait(700); await page("visibility", ""); await wait(100); await focus();
   assert.equal(await pressed(enter), "asked", "the focus stayed on a card nobody could see");
 
@@ -130,7 +130,7 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   await browser.setViewport(1440, 900);
   await frame.evaluate(`window.toHost({ type: 'ui', name: 'openBeside', args: [${JSON.stringify(builtinPluginUuid("diff"))}] })`);
   await browser.waitFor(`document.querySelector('.tab-split')?.checkVisibility() && document.querySelector('${APPROVE}')?.checkVisibility({ visibilityProperty: true })`, 30_000); await still();
-  await decides("beside another page");
+  assert.equal(await pressed(), "decided", "beside another page");
   await over(line); await still();
   assert.equal(await pressed(), "asked", "beside another page, with a line of it covered");
   await bare();

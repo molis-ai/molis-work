@@ -347,14 +347,18 @@ export function createFlow(host: FlowHost) {
   /** The space this round set up: what the adoption answered, or the round's own once the Host has filed it there. */
   const landing = () => { const target = adopted?.target ?? made?.target; return !target ? journeyOf().project_id : target.kind === "project" ? target.project_id : PERSONAL_SPACE_PROJECT_ID; };
   /** Once a plugin has the code folder, it has the first task too, in its own box: that is the page the person lands on. */
+  const taken = () => { const { adoption, take_result: result } = journeyOf(); return Boolean(adoption?.take && result && !result.not_taken); };
   function putFirstTask() {
-    const { adoption, take_result: result } = journeyOf(), task = page.tidy ? "" : firstTask().trim();
-    if (adoption?.take && result && !result.not_taken) forgetFirstTask();
+    const task = page.tidy ? "" : firstTask().trim();
+    if (taken()) forgetFirstTask();
     else if (task) keepFirstTask(landing(), task);
   }
   function land() {
-    const journey = journeyOf(), home = inProject(landing()) + "/";
     if (adopting.state !== "undone") putFirstTask();
+    goIn();
+  }
+  function goIn() {
+    const journey = journeyOf(), home = inProject(landing()) + "/";
     const take = journey.adoption?.take, opened = journey.take_result?.open;
     location.assign(take && !journey.take_result?.not_taken ? objectLinkAt(home.slice(0, -1), opened ? { surface: take.surface, id: opened.item_id, title: opened.title } : { surface: take.surface }) : home);
   }
@@ -393,7 +397,8 @@ export function createFlow(host: FlowHost) {
       const journey = journeyOf();
       // A project the person has knows which scenes it already holds.
       packs = (await api<BlueprintLibraryResult>((journey.existing ? inProject(journey.project_id) : "") + "/api/blueprints/library")).packs;
-      if (journey.phase === "complete") { location.assign(inProject(journey.project_id) + "/"); return; }
+      // Loaded again once it was done: what was kept of the first task stands, with the person's own words, unless the plugin has it.
+      if (journey.phase === "complete") { if (taken()) forgetFirstTask(); goIn(); return; }
       if (journey.requires_reselection) await start();
       if (journeyOf().phase === "selecting") {
         journeyOf().sources = sources.kinds.map(kind => journeyOf().sources.find(source => source.kind === kind) ?? { kind, selected: false, days: 30 });

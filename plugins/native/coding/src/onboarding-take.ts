@@ -23,10 +23,7 @@ export function codingOnboarding(a: CodingActivation): void {
     // The next round's draft holds what onboarding brought, as a delegated session's does; each piece is read when that round starts.
     const keepMaterials = async () => { if (materials.length && storage.get(`materials:${sessionId}`) == null) { await beforeWrite(); storage.set(`materials:${sessionId}`, JSON.stringify(materials)); } };
     // The first thing to do waits in the session's box. Only a box nobody has written in yet: a retry never puts it back over what they did there.
-    const keepFirstTask = async () => {
-      const { inputs } = execution.sessions;
-      if (input.first_task && inputs.read(sessionId).revision === 0) await inputs.write(beforeWrite, sessionId, 0, { draft: input.first_task });
-    };
+    const keepFirstTask = async () => { if (input.first_task) await execution.sessions.inputs.begin(beforeWrite, sessionId, input.first_task); };
     // Coding works where the project works by default: the folder must be its default directory now, as the platform set it just before.
     // Checked on every call, including a retry, so a take that names another folder cannot find a session made for one that was the default then.
     const chosen = (await projectDirectories(api)).directories.find(folder => folder.default);

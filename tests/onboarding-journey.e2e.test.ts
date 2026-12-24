@@ -345,8 +345,8 @@ const defaultFolder = async ({ evaluate, web }: JourneyPage) => {
   return (await web.get<{ directories: { default: boolean; canonical_path: string }[] }>(`/projects/${at}/api/project-settings/directories`)).directories.find(one => one.default)!.canonical_path;
 };
 
-/** The box is the one of the page the person lands on: the Assistant's, there until that page is up, does not count. */
-const inTakersBox = (words: string) => `document.querySelector('[data-assistant-island]')?.dataset.receiver === 'page' && document.querySelector('[data-assistant-island] textarea').value === ${JSON.stringify(words)}`;
+/** The box is the one of the page the person lands on: the Assistant's, there until that page is up, does not count, and has no copy. */
+const inTakersBox = (words: string) => `!sessionStorage.getItem('molis-work:first-task') && !Object.entries(localStorage).some(([key, value]) => key.includes('new-drafts') && value.includes(${JSON.stringify(words)})) && document.querySelector('[data-assistant-island]')?.dataset.receiver === 'page' && document.querySelector('[data-assistant-island] textarea').value === ${JSON.stringify(words)}`;
 
 test("118-3 the code of a scene goes in the default folder, or in the person's own once they choose it in the plan: any folder, read by nobody, and the work starts in it", { timeout: 180_000 }, async t => {
   const page = await openPage(t, { model: false });
@@ -379,7 +379,7 @@ test("118-3 the code of a scene goes in the default folder, or in the person's o
 test("118-3 in the personal space the person's own folder takes the place of its default one, and the plan says so before the yes", { timeout: 120_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
-  const { go, waitFor, evaluate, click, chooses } = page, uuid = "6e1d3f4b-7a2c-4b66-8b1f-3a9a6b5c8d21";
+  const { go, waitFor, evaluate, click, chooses, navigate, command, sessionId } = page, uuid = "6e1d3f4b-7a2c-4b66-8b1f-3a9a6b5c8d21";
   await installScene(page, { uuid, name: "写程序", plugins: [builtinPluginUuid("coding")], first: "读一遍代码" });
   const dir = await mkdtemp(join(tmpdir(), "molis-own-space-")); t.after(() => rm(dir, { recursive: true, force: true }));
   chooses(dir);
@@ -388,9 +388,11 @@ test("118-3 in the personal space the person's own folder takes the place of its
   const said = `${PLAN_WORDS}.includes('它也会成为个人空间的默认文件夹')`;
   assert.equal(await evaluate(said), false);
   await click("[data-where]"); await waitFor(`${on("plan")} && ${said}`);
-  await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
-  assert.equal(await defaultFolder(page), await realpath(dir));
+  await evaluate("document.querySelector('[data-action=adopt]').click()"); await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=land]')`, 20_000);
+  // Loaded again instead of going on with the button: it goes to the same place, and the first task is there once.
+  await navigate(() => command("Page.reload", {}, sessionId));
   await waitFor(inTakersBox("读一遍代码"), 20_000);
+  assert.equal(await defaultFolder(page), await realpath(dir));
 });
 
 test("118-3 a plan of the Assistant's own choice takes a code folder too, stays as it is, and has its first task with one or without", { timeout: 180_000 }, async t => {

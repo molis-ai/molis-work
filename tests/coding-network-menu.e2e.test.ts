@@ -18,18 +18,18 @@ import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 // 115-2: the platform's network menu on the place Coding keeps in a conversation's header, and the card's choice for the same command on
 // another file. The menu is the shell's: the framed page never holds a switch, a rule or what they answer.
 test("115-2: the network menu switches a conversation and its project off, lists the lasting commands and takes one back", { timeout: 240_000 }, async t => {
-  let asked = false;
+  // The person allows the command, and the round asks for one more; a lasting allowance covers that one too.
+  const files = ["tests/signup.test.js", "tests/seats.test.js"], left = [...files];
   const home = await codingProductHost(t, request => {
     const aside = asideReply(JSON.stringify(request));
     if (aside) return cogniaModelResponse(aside);
-    if (asked) return cogniaModelResponse("The seat check passes.");
-    asked = true;
-    return cogniaScriptedResponse({ name: "run-command", input: { executable: "node", argv: ["--test", "tests/signup.test.js"] } });
+    const file = left.shift();
+    return file ? cogniaScriptedResponse({ name: "run-command", input: { executable: "node", argv: ["--test", file] } }) : cogniaModelResponse("The seat check passes.");
   }, { memoryExtractAside: true });
   const project = home.project.project_id, api = "/api/plugins/" + CODING_PLUGIN_ID, service = home.host.permissions!.service;
   const person = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project };
   await mkdir(join(home.directory, "tests"), { recursive: true });
-  await writeFile(join(home.directory, "tests/signup.test.js"), "import test from 'node:test'; test('seats', () => {});\n");
+  for (const file of files) await writeFile(join(home.directory, file), "import test from 'node:test'; test('seats', () => {});\n");
   const { session } = await home.web.post<{ session: { session_id: string } }>("/projects/" + project + api + "/sessions", { title: "Session picker" });
   const started = await home.call<{ run: { ref: AgentRunRef } }>(project, api + "/sessions/" + session.session_id + "/runs", {
     task: "Check the signup page.", intent: "execute", workspace_id: home.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
@@ -64,12 +64,16 @@ test("115-2: the network menu switches a conversation and its project off, lists
     await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
 
     // The command waits for the person. Inside a working sandbox its card offers the same command on another file of the folder.
-    const approve = "[data-deck-card] [data-deck-choice=approve]";
-    await page.wait(`!!document.querySelector('${approve}')`, { timeoutMs: 30_000 });
-    // The conversation makes room for it and goes along, so its foot is above the bar without anything else being drawn.
-    await page.wait(`(() => { const card = document.querySelector('${approve}').closest("[data-agent-review-item]"), at = card.getBoundingClientRect();
-      return card.contains(document.elementFromPoint(at.x + at.width / 2, at.bottom - 6)) && card.contains(document.elementFromPoint(at.x + at.width / 2, at.top + 6)); })()`);
-    await cardStands(page, approve);
+    const approve = "[data-deck-card] [data-deck-choice=approve]", waiting = `(document.querySelector('${approve}')?.closest("[data-agent-review-item]") ?? null)`;
+    /** The card is there, whole: the conversation makes room for it and goes along, so its foot is above the bar without anything else being drawn. */
+    const stands = async (before = "") => {
+      await page.wait(`${waiting} && ${waiting}.dataset.agentReviewItem !== ${JSON.stringify(before)}`, { timeoutMs: 30_000 });
+      await page.wait(`(() => { const card = ${waiting}, at = card.getBoundingClientRect();
+        return card.contains(document.elementFromPoint(at.x + at.width / 2, at.bottom - 6)) && card.contains(document.elementFromPoint(at.x + at.width / 2, at.top + 6)); })()`);
+      await cardStands(page, approve);
+      return page.evaluate<string>(`${waiting}.dataset.agentReviewItem`);
+    };
+    const card = await stands();
     if (process.platform === "darwin") {
       const choice = "[data-deck-card] [data-deck-choice=files]";
       assert.match(await page.evaluate<string>(`document.querySelector('${choice}').textContent`), /tests\/.*\.test\.js|\.test\.js.*tests\//);
@@ -77,9 +81,15 @@ test("115-2: the network menu switches a conversation and its project off, lists
       await page.click(choice);
     } else {
       // One press on the whole card is the decision here too, among all that Coding draws around it (S-47).
-      await page.click(approve);
-      await page.wait(`document.querySelector('[data-page-dialog=confirm][open]') || !document.querySelector('${approve}')?.checkVisibility()`, { timeoutMs: 30_000 });
-      if (await page.evaluate("document.querySelector('[data-page-dialog=confirm][open]') !== null")) assert.fail(`one press on the whole card is the decision: ${await cardBroke(page)}`);
+      const press = async (id: string) => {
+        await page.click(approve);
+        await page.wait(`document.querySelector('[data-page-dialog=confirm][open]') || ${waiting}?.dataset.agentReviewItem !== ${JSON.stringify(id)}`, { timeoutMs: 30_000 });
+        if (await page.evaluate("document.querySelector('[data-page-dialog=confirm][open]') !== null")) assert.fail(`one press on the whole card is the decision: ${await cardBroke(page)}`);
+      };
+      await press(card);
+      const next = await stands(card);
+      assert.equal(await page.evaluate(`${waiting}.closest("[data-host-review-slot]").querySelectorAll("[data-agent-review-item]").length`), 1, "what was allowed before does not stand under the card that waits");
+      await press(next);
       await service.recordGrant(person, { scope: { kind: "partition", partitionId: project }, subjectKey: "plugin:" + CODING_PLUGIN_ID, capability: "exec:cmd:files:fixture", origin: "explicit_grant", source: "approval_card",
       coverage: { kind: "command", command: "node", args: ["--test", "tests/signup.test.js"], cwd: home.directory, file: { argument: 1, directory: "tests", suffix: ".test.js" } } });
     }

@@ -60,7 +60,7 @@ export function holdPlace(page: Page, change: () => void): void {
 }
 
 /** Draws the Host's review cards for some rounds in a container, for as long as the session stays on show. */
-export function showReviews(page: Page, container: Element, refs: readonly { readonly run_id: string }[], sessionId?: string | null, workspaceId?: string | null, scope?: { readonly runSession: string; readonly limit: number }) {
+export function showReviews(page: Page, container: Element, refs: readonly { readonly run_id: string }[], sessionId?: string | null, workspaceId?: string | null, scope?: { readonly runSession?: string; readonly limit: number }) {
   return page.host.showReviews?.(container, refs, sessionId, workspaceId, scope, { lifetime: page.lifetime, signal: page.s.viewSignal });
 }
 

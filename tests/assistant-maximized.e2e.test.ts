@@ -247,8 +247,8 @@ test("the smaller floating menu opens the project workspace and Escape unwinds o
   await replayBoard(page);
   const source = "[data-assistant-block=references] button.assistant-item-title";
   await waitFor(`shown('${source}') && shown('[data-task=plan]') && one('[data-assistant-thread]').innerText.includes('这个排期合适吗')`);
-  await waitFor("shown('[data-card-ask][data-tone=done]')");
-  assert.ok(await evaluate("bounds('[data-task=plan]').bottom < bounds('[data-assistant-block=references]').top && bounds('[data-info-context]').bottom < bounds('[data-card-ask][data-tone=done]').top"));
+  assert.ok(await evaluate("bounds('[data-task=plan]').bottom < bounds('[data-assistant-block=references]').top"));
+  assert.equal(await evaluate("shown('[data-card-ask][data-tone=done]')"), false, "beside the conversation its own card says how it stands, never that the matter is finished (decision 120)");
   await shot(page, "project-board");
   await click(source);
   const back = "[data-side-files-preview][data-returnable] [data-side-files-action=back]";

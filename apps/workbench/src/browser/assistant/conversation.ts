@@ -498,6 +498,7 @@ export function createConversation(options: Options) {
     let terminalPut = false;
     const parts = drawRound(round, run, options.reading(reports));
     const slot = (name: string, markup: string) => {
+      if (!markup && ![...node.children].some(child => child.getAttribute("data-entry") === name)) return;
       const box = keyed(node, "data-entry", name, () => el("div", "assistant-reading"));
       paintReading(box, markup); box.hidden = !markup; put(box);
     };

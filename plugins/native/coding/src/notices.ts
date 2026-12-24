@@ -27,8 +27,8 @@ function question(session: CodingSessionRecord, run: Run): PluginNotificationPos
 }
 
 /**
- * How a round ended. One the person stopped is no news to them, and one to be checked first has not ended. `cancelled` is never the person's:
- * the app closed or Coding was turned off while it went on.
+ * How a round ended. One the person stopped is no news to them, and one to be checked first has not ended. `cancelled` is not the
+ * person's stop, which reads `stopped`: the app closed or Coding was turned off while it went on.
  */
 function result(session: CodingSessionRecord, run: Run): PluginNotificationPost | undefined {
   const done = run.phase === "completed";

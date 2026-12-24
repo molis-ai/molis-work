@@ -12,6 +12,7 @@ import { withPersonNotices } from "../apps/local-host/dist/notifications/person-
 import { codingExecutorActions } from "../plugins/native/coding/dist/executor-actions.js";
 import { CODING_TELL_JOB, sessionNotices } from "../plugins/native/coding/dist/notices.js";
 import { readCodingSessions } from "../plugins/native/coding/dist/session-observation.js";
+import { continuedBody } from "../plugins/native/coding/dist/waits.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
@@ -66,7 +67,7 @@ test("a question is told as an interruption and taken down once answered; how th
   assert.deepEqual([asked.level, asked.state, asked.open, asked.detail], ["strong", "new", open, { literal: "用密码还是验证码？" }]);
   const page = await f.call<{ notifications: PersonNotifications }>(f.project.project_id, "/api/attention");
   const shown = page.body.notifications.items.find(item => item.owner_id === CODING)!;
-  assert.deepEqual([shown.kind, shown.text, shown.detail], ["问你一句", { key: "coding.notice.asking", args: textArgs({ title: "改登录" }), owner: CODING }, { literal: "用密码还是验证码？" }]);
+  assert.deepEqual([shown.kind, shown.text, shown.detail], ["问你一句", { literal: "「改登录」有一句要问你" }, { literal: "用密码还是验证码？" }]);
   // Looked at and not answered: it no longer counts, and the session is still marked as waiting for the person.
   withPersonNotices(f.home, false, notices => notices.settle({ notice_id: shown.notification_id }, "seen"));
   assert.equal(said(f)[0]!.state, "seen");
@@ -176,6 +177,10 @@ test("each question is told once, the next one after it is answered; only an end
   await notices.ended(run("cancelled"));
   await notices.ended(run("stopped", [], { stop_reason_code: "host" }));
   assert.deepEqual(calls, Array(3).fill("round-done | round-done:r1 | coding.notice.unfinished | "));
+});
+
+test("what goes on from a handed turn is still handed, woken or answered after a restart", () => {
+  for (const event of ["wait", "parked_question_answered"] as const) assert.equal((continuedBody({ handed_over: true, origin_task: "把登录改了" }, { event }) as { handed_over?: true }).handed_over, true);
 });
 
 test("without the permission to tell, following the round goes on and what was told can still be taken down", async () => {

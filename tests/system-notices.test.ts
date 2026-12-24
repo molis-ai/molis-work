@@ -1,0 +1,48 @@
+// 125-3b: what the desktop shell shows through the system: the banners no window took, the number on the Dock, and what is still up.
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { PersonNotification } from "@molis-ai/molis-work-contracts/services/notifications";
+import { systemNotifications } from "../apps/local-host/dist/notifications/list.js";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { openTestHome } from "./fixtures/test-home.js";
+
+const NOW = Date.parse("2026-12-24T10:00:00.000Z");
+let made = 0;
+const notice = (more: Partial<PersonNotification>): PersonNotification => ({
+  notification_id: `n${++made}`, owner_id: "system.platform", channel_id: "confirm", partition_id: null, level: "strong", unseen: true,
+  arrived_at: "2026-12-24T09:59:50.000Z", from: "平台", kind: "待确认的事", text: { literal: "发出这封信？" }, banner: false, ...more,
+});
+const shown = (...items: PersonNotification[]) => systemNotifications({ items, put_off: [] }, async id => id === "river" ? "河岸放映会" : null, NOW);
+
+test("the number is what interrupts until it is seen, or done when it waits; only what is not seen stays up", async () => {
+  const fresh = notice({}), waits = notice({ unseen: false, waits: true });
+  const answer = await shown(fresh, waits, notice({ unseen: false }), notice({ level: "gentle" }), notice({ level: "silent" }));
+  assert.deepEqual([answer.badge, answer.standing, answer.banners], [2, [fresh.notification_id], []]);
+});
+
+test("a banner says what the notification says, in whose name and in which project", async () => {
+  const [mine] = (await shown(notice({ banner: true, partition_id: "personal" }))).banners;
+  assert.deepEqual([mine!.title, mine!.subtitle, mine!.body, mine!.partition_id], ["发出这封信？", "平台 · 待确认的事", "", "personal"]);
+  const [project] = (await shown(notice({ banner: true, partition_id: "river", kind: undefined, detail: { literal: "给场地方" } }))).banners;
+  assert.deepEqual([project!.subtitle, project!.body], ["河岸放映会 · 平台", "给场地方"]);
+});
+
+test("one that has just arrived is left to the windows first; the shell is told when to ask again", async () => {
+  const early = notice({ banner: true, arrived_at: "2026-12-24T09:59:59.500Z" }), due = notice({ banner: true });
+  const answer = await shown(early, due);
+  assert.deepEqual([answer.banners.map(one => one.notification_id), answer.again_ms, answer.badge], [[due.notification_id], 1000, 2]);
+  assert.equal((await shown(due)).again_ms, undefined);
+  assert.deepEqual((await shown(notice({ banner: true, unseen: false }))).banners, [], "a window had it in front");
+});
+
+test("the Host answers from the person's own notifications, and gives each banner to one taker", async t => {
+  const home = await openTestHome(t), read = async () => (await (await fetch(`${home.origin}/api/notifications/system`, { headers: { "x-molis-work-control-token": home.controlToken } })).json()) as Awaited<ReturnType<typeof shown>>;
+  withPersonNotices(home.home, true, notices => { notices.raise("stuck", null, { text: { literal: "Not sent" } }, "one"); notices.all.choose({ owner_id: "system.platform", channel_id: "stuck" }, "strong"); notices.raise("stuck", null, { text: { literal: "Not sent either" } }, "two"); });
+  const first = await read();
+  assert.equal(first.badge, 1, "turning a kind up leaves what came before as it was");
+  assert.ok(first.banners.length === 0 && first.again_ms! > 0);
+  withPersonNotices(home.home, false, ({ all }) => all.claimBanners(first.standing));
+  await new Promise(resolve => setTimeout(resolve, first.again_ms! + 20));
+  const next = await read();
+  assert.deepEqual([next.badge, next.banners, next.again_ms], [1, [], undefined], "a window took it");
+});

@@ -4,7 +4,7 @@
 //! (`web_identity::authenticate`, S-14 / SYS-14): nothing but the challenge is written before that
 //! proof, and the request then goes over that same socket. The account bridge, Shelf and the
 //! context-directory upload all use it; only `web_identity` itself speaks `/health`.
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
@@ -229,6 +229,45 @@ pub(crate) fn exchange(
     read_until(&mut stream, deadline, max_body)
 }
 
+/// The Host's event stream, a line at a time for as long as it lasts. Answers its status; what a refusal says is not read.
+pub(crate) fn follow(
+    address: SocketAddr,
+    control: &str,
+    head: &Head<'_>,
+    line: impl FnMut(&str),
+) -> Result<u16, Failure> {
+    let wait = Duration::from_secs(10);
+    let mut stream = open(address, control, Duration::from_millis(800))?;
+    write_until(&mut stream, head.wire()?.as_bytes(), Instant::now() + wait)?;
+    // Silence is no fault of a stream: only its end, or that of the Host, is.
+    stream
+        .set_read_timeout(None)
+        .map_err(|_| Failure::Unreachable)?;
+    read_lines(BufReader::new(stream), line)
+}
+
+/// The Host writes each event whole, so the sizes of a chunked body stand on lines of their own and are none that `line` looks for.
+fn read_lines(mut from: impl BufRead, mut line: impl FnMut(&str)) -> Result<u16, Failure> {
+    let mut raw = Vec::new();
+    let mut next = |raw: &mut Vec<u8>| {
+        raw.clear();
+        from.read_until(b'\n', raw)
+            .map(|read| read > 0)
+            .map_err(|_| Failure::Incomplete)
+    };
+    next(&mut raw)?;
+    let status = std::str::from_utf8(&raw)
+        .ok()
+        .and_then(status_of)
+        .ok_or(Failure::Incomplete)?;
+    while (200..300).contains(&status) && next(&mut raw)? {
+        if let Ok(text) = std::str::from_utf8(&raw) {
+            line(text.trim_end_matches(['\r', '\n']));
+        }
+    }
+    Ok(status)
+}
+
 fn split(raw: &[u8]) -> Option<(&[u8], &[u8])> {
     let position = raw.windows(4).position(|window| window == b"\r\n\r\n")?;
     Some((&raw[..position], &raw[position + 4..]))
@@ -325,6 +364,32 @@ fn decode_chunked(body: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stream_is_read_line_by_line_and_a_refusal_is_not() {
+        let heard = |raw: &str| {
+            let mut lines = Vec::new();
+            let status = read_lines(raw.as_bytes(), |line| lines.push(line.to_string()));
+            (status, lines)
+        };
+        let (status, lines) = heard(
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2b\r\nid: a:1\nevent: attention\ndata: {\"seq\":1}\n\n\r\n0\r\n\r\n",
+        );
+        assert_eq!(status, Ok(200));
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|line| *line == "event: attention")
+                .count(),
+            1
+        );
+        assert_eq!(
+            heard("HTTP/1.1 401 Unauthorized\r\n\r\nevent: attention\n"),
+            (Ok(401), vec![])
+        );
+        assert_eq!(heard("nonsense\n").0, Err(Failure::Incomplete));
+        assert_eq!(heard("").0, Err(Failure::Incomplete));
+    }
 
     #[test]
     fn blind08_reads_identity_chunked_and_short_bodies() {

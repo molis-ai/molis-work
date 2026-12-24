@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import test, { type TestContext } from "node:test";
 import { Worker } from "node:worker_threads";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { openEntryEventStream, openEntryTerminal, seedEntryProject, entryRequestHeaders } from "./fixtures/desktop-entry-streams.js";
 import { desktopEntryAccount } from "./fixtures/desktop-entry-account.js";
 
@@ -204,6 +205,24 @@ test("the desktop shell's own requests reach the signed-in person's space with b
   const upload = await send("POST", `/api/onboarding/context/${journey}/files?path=notes.md`, { ...shell, "transfer-encoding": "chunked" }, { type: "application/octet-stream", bytes: "# Notes" });
   assert.equal(upload.status, 201, JSON.stringify(upload.body));
 
+  // 125-3b: what the system shows of the person's notifications, whether or not a window is open.
+  withPersonNotices(f.businessHome, true, notices => {
+    notices.all.choose({ owner_id: "system.platform", channel_id: "stuck" }, "strong");
+    notices.raise("stuck", null, { text: { literal: "The draft was not sent" } }, "draft");
+  });
+  const listens = (credentials: Record<string, string>) => new Promise<[number, string]>((resolve, reject) => {
+    const outgoing = request(f.origin + "/api/events", { agent: false, headers: { origin: f.origin, connection: "close", accept: "text/event-stream", ...credentials } }, response => {
+      response.setEncoding("utf8").once("data", (first: string) => { resolve([response.statusCode!, first]); outgoing.destroy(); });
+    });
+    outgoing.on("error", reject); outgoing.end();
+  });
+  const [heard, first] = await listens(shell);
+  assert.equal(heard, 200);
+  assert.match(first, /^event: attention$/m, "a stream starts by having the shell read");
+  const shown = await send("GET", "/api/notifications/system", shell);
+  assert.deepEqual([shown.status, shown.body.badge, (shown.body.standing as string[]).length], [200, 1, 1], JSON.stringify(shown.body));
+  assert.deepEqual([(await listens(root))[0], (await send("GET", "/api/notifications/system", root)).status], [401, 401], "the control token alone hears and reads nothing");
+
   const refused = async (credentials: Record<string, string>, status: number, why: string) => {
     const before = kept();
     assert.equal((await admit(credentials, "refused.txt")).status, status, why);
@@ -224,6 +243,7 @@ test("the desktop shell's own requests reach the signed-in person's space with b
   assert.equal((await personal(`prepare?action=ack&page=main-window&id=${leaving}`)).status, 200);
   assert.equal((await personal(`logout?page=main-window&preparation=${leaving}`)).status, 200);
   await refused(shell, 401, "after signing out");
+  assert.deepEqual([(await listens(shell))[0], (await send("GET", "/api/notifications/system", shell)).status], [401, 401], "nobody's notifications are shown then");
 });
 
 /** Two windows of the signed-in person, each with its own page session, and Shelf pages opened in them. */

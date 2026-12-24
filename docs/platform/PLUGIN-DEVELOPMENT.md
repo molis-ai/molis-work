@@ -346,7 +346,7 @@ The project database transaction handle is valid only inside the original callba
 
 ### Telling the person something (`notifications`)
 
-Declare the kinds you have. The person sees each one in Settings › Notifications, under your plugin, and chooses how it reaches them (“Interrupt”, “In the list”, “Mark only” or “Off”). `recommended` holds only until they choose, and no notification carries a level of its own:
+Declare the kinds you have. The person sees each one in Settings › Notifications, under your plugin, and chooses how it reaches them (“Interrupt”, “In the list”, “Mark only” or “Off”). `recommended` holds only until they choose, and no notification carries a level of its own. What interrupts is also shown by the system outside the app, on macOS, so its title has to say enough by itself:
 
 ```json
 "permissions": [{ "permission": "notifications:write", "reason": "Tell you when a report is ready" }],

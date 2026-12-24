@@ -3101,6 +3101,7 @@
     "workbench.catalog.notifications.menu": "A row’s menu",
     "workbench.catalog.notifications.banner": "Banner",
     "workbench.catalog.notifications.later": "Put off with Later",
+    "workbench.catalog.notifications.system": "Desktop app: off in the system; follows Do Not Disturb",
     "workbench.catalog.notifications.settings": "Settings › Notifications"
   }
 }

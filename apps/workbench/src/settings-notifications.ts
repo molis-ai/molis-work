@@ -1,6 +1,6 @@
 import { NOTIFICATION_LEVELS, type NotificationLevel } from "@molis-ai/molis-work-contracts/platform/notifications";
 import type { NotificationKindGroup, NotificationKindRef, NotificationQuietRule, NotificationSettings } from "@molis-ai/molis-work-contracts/services/notifications";
-import { escapeHtml, format, listArg, renderButton, renderChoice, renderSettingRow, renderSettingsSection, renderSwitch, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, format, listArg, renderAlert, renderButton, renderChoice, renderSettingRow, renderSettingsSection, renderSwitch, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LEVEL_WORD } from "./notification-parts.js";
 import { NOTIFICATION_SETTINGS_STYLES } from "./styles/notifications.js";
 
@@ -78,15 +78,23 @@ function quietForms(settings: NotificationSettings): string {
       fold: { label: t.text("workbench.notification.quiet-choose-hours"), body: `<div class="notice-quiet-hours">${time("from", t("workbench.notification.quiet-from"), "22:00")}${time("to", t("workbench.notification.quiet-to"), "08:00")}</div>${add}` } })}</form>`;
 }
 
+/** Shown in the desktop app while the person has it turned off in System Settings: what is missing, and the way there. */
+export const renderSystemNoticesOff = (): string => renderAlert({ title: t.text("workbench.notification.system-off"), body: t.text("workbench.notification.system-off-about"), actions: [
+  { label: t.text("workbench.notification.system-settings"), variant: "secondary", size: "sm", attrs: { "data-system-settings": true } }, { label: t.text("workbench.notification.system-leave"), size: "sm", attrs: { "data-system-leave": true } }] });
+
+/** The one quiet time that is not the person's to set here: the system's own, which holds back its banners. */
+export const renderSystemQuiet = (): string => renderSettingRow({ name: t.text("workbench.notification.quiet-system"), hint: t.text("workbench.notification.quiet-system-about"), control: `<span class="notice-always">${t("workbench.notification.quiet-system-always")}</span>` });
+
 /** Settings › Notifications (125-3a): how each kind reaches the person, and when nothing pops up. Each change is kept as it is made (`browser/settings/notifications/entry.ts`). */
 export function renderNotificationSettings(settings: NotificationSettings): string {
   return `<section class="settings-document notice-settings" data-notification-settings aria-labelledby="settings-title"><style>${NOTIFICATION_SETTINGS_STYLES}</style>
     <script type="application/json" data-notification-data>${JSON.stringify(settings).replaceAll("<", "\\u003c")}</script>
     <header class="settings-heading"><h1 id="settings-title">${t("workbench.account-bar.notices")}</h1><p>${t("workbench.notification.settings-about")}</p></header>
+    <div data-system-off hidden>${renderSystemNoticesOff()}</div>
     <dl class="notice-levels">${NOTIFICATION_LEVELS.map(level => `<div><dt>${t(LEVEL_WORD[level])}</dt><dd>${t(LEVEL_ABOUT[level])}</dd></div>`).join("")}</dl>
     <div class="notice-kinds" data-notice-kinds>${renderNotificationKinds(settings)}</div>
     <p class="notice-keys">${t("workbench.notification.settings-keys")}</p>
     ${renderSettingsSection({ title: t.text("workbench.notification.quiet"), id: "notice-quiet-title", lead: `<p class="mw-settings-section__note">${t("workbench.notification.quiet-about")}</p>`,
-      body: `<div data-quiet-rules>${renderQuietTimes(settings)}</div>${quietForms(settings)}<p class="settings-form-error" role="alert" data-quiet-error hidden></p>` })}
+      body: `<div data-system-quiet hidden>${renderSystemQuiet()}</div><div data-quiet-rules>${renderQuietTimes(settings)}</div>${quietForms(settings)}<p class="settings-form-error" role="alert" data-quiet-error hidden></p>` })}
   </section>`;
 }

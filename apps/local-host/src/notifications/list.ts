@@ -1,5 +1,5 @@
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { NotificationPage, PersonNotification, PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
+import { countsOnBadge, type NotificationPage, type PersonNotification, type PersonNotifications, type SystemNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installedPluginDeclarations, partitionReachesPlugin } from "../effective-plugin-manifests.js";
@@ -12,6 +12,8 @@ import { noticeWords, type StoredNotice, withPersonNotices } from "./person-noti
 type StillWaits = (notice: StoredNotice) => { readonly asks?: readonly string[] } | undefined;
 
 const EARLIER_PAGE = 30;
+/** How long the windows have a banner to themselves: one that has it in front sees to it that nothing pops up. */
+const WINDOWS_FIRST_MS = 1500;
 
 /** What the page shows of the notifications now, with this page in front: nothing that no longer waits, nothing of a plugin that is off, nothing from a project the person put away. */
 export function personNotifications(home: string, surface: string | null, stillWaits: StillWaits): PersonNotifications {
@@ -28,6 +30,18 @@ export function earlierNotifications(home: string, cursor: string | null): { ite
     const page: NotificationPage<StoredNotice["content"]> = all.earlier(cursor, EARLIER_PAGE);
     return { items: shown(home, page.items, () => false).filter(notice => notice.level !== "silent"), next_cursor: page.next_cursor };
   }) ?? { items: [], next_cursor: null };
+}
+
+/** The same for the system's own banners and the number on the Dock. `spaceName` names a project; the person's own space has no name of its own. */
+export async function systemNotifications({ items }: PersonNotifications, spaceName: (partition: string) => Promise<string | null>, now = Date.now()): Promise<SystemNotifications> {
+  const due = items.filter(one => one.banner && one.unseen).map(one => ({ one, left: Date.parse(one.arrived_at) + WINDOWS_FIRST_MS - now }));
+  const early = due.filter(({ left }) => left > 0).map(({ left }) => left);
+  return {
+    badge: items.filter(countsOnBadge).length, standing: items.filter(one => one.level === "strong" && one.unseen).map(one => one.notification_id),
+    banners: await Promise.all(due.filter(({ left }) => left <= 0).map(async ({ one }) => ({ notification_id: one.notification_id, partition_id: one.partition_id, title: say.text(one.text),
+      subtitle: [one.partition_id === null ? null : await spaceName(one.partition_id), one.from, one.kind].filter(Boolean).join(" · "), body: one.detail ? say.text(one.detail) : "" }))),
+    ...(early.length ? { again_ms: Math.min(...early) } : {}),
+  };
 }
 
 /** Whether the space it was said in can be opened, and its plugin is on there. A plugin turned on again, or a project taken back, shows it again. */

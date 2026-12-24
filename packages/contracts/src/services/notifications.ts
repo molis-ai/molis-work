@@ -124,6 +124,23 @@ export interface PersonNotification extends NotificationKindRef {
   readonly banner: boolean;
 }
 
+/** What the badge counts: what interrupts the person, until it is seen, or done when it waits for them. */
+export const countsOnBadge = ({ level, unseen, waits }: Pick<PersonNotification, "level" | "unseen" | "waits">): boolean => level === "strong" && (unseen || waits === true);
+
+/**
+ * What the desktop shell shows through the system (125-3b): the same count and the same banners the pages have, in the reader's language. The
+ * shell adds nothing of its own to it and claims a banner as a window does.
+ */
+export interface SystemNotifications {
+  readonly badge: number;
+  /** Those still to be looked at: what the system shows of any other is taken down. */
+  readonly standing: readonly string[];
+  /** Banners no window took in the time it had for it. */
+  readonly banners: readonly { readonly notification_id: string; readonly partition_id: string | null; readonly title: string; readonly subtitle: string; readonly body: string }[];
+  /** One has just arrived and a window may still take it: ask again after this long. */
+  readonly again_ms?: number;
+}
+
 /** What the page's one read of what waits on the person carries of the notifications. */
 export interface PersonNotifications {
   readonly items: readonly PersonNotification[];

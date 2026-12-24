@@ -1,9 +1,10 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
-import type { PersonNotification, PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
+import { countsOnBadge, type PersonNotification, type PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { Display, Host, Session } from "../assistant/types.js";
 import { loadNotifications } from "./loader.js";
+import { systemDelivery } from "./system.js";
 
 type Notice = PersonNotification;
 type Open = NonNullable<Notice["open"]>;
@@ -51,18 +52,16 @@ export function settingsPathOf(path: string | undefined, projectId: string | und
   return path && /^(\/projects\/[A-Za-z0-9][A-Za-z0-9._-]*)?\/settings\/[a-z]/.test(path) ? path : "";
 }
 
-/** What the number beside 通知 counts: what interrupts the person, until it is seen, or done when it waits for them. */
-export const counted = (notice: Notice): boolean => notice.level === "strong" && (notice.unseen || notice.waits === true);
-
 /**
  * The page's one hold on the person's notifications: the number, the dots, the marks of the conversations, what counts as seen where it
  * happened, and where each one goes. The list and the banner are their own program, fetched when they are first needed.
  */
 export function createNotifications({ host, session, display, panel, openWork, openDiscussion, openObject, openOnItsPage, changed, putAway }: NotificationsOptions) {
-  const { signal } = session, you = document.querySelector<HTMLElement>("[data-bar-you]");
+  const { signal } = session, system = globalThis.molisWorkSystemNotices, you = document.querySelector<HTMLElement>("[data-bar-you]");
   let read: PersonNotifications = { items: [], put_off: [] }, taken: unknown, detail: AttentionDetail = {}, lost = false, changedAt = -1;
   let seeing = false, tried = "", failures = 0, retryAt = 0;
   const listed = new Set<string>(), offered = new Set<string>();
+  let pressed: string | null = null;
   let ui: ReturnType<Awaited<ReturnType<typeof loadNotifications>>["createNotificationsView"]> | undefined;
   const here = () => session.project?.id ?? PERSONAL_SPACE_PROJECT_ID;
   const refresh = () => document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
@@ -72,7 +71,10 @@ export function createNotifications({ host, session, display, panel, openWork, o
   /** The approval's own card is on the page: a task's, a plugin's or the side browser's. */
   const cardShown = (asks: readonly string[]) => [...document.querySelectorAll<HTMLElement>("[data-agent-review-item], [data-task-decision]")]
     .some(card => asks.includes(card.dataset.agentReviewItem ?? card.dataset.taskDecision!) && card.checkVisibility());
+  /** The desktop's window may stand open behind another app: nothing in it is before the person then, and the system tells them. */
+  const behind = () => system !== undefined && document.documentElement.dataset.windowActive === "false";
   const inFront = ({ work_id, open: at, settings_path, asks }: Notice): boolean => {
+    if (behind()) return false;
     if (asks && cardShown(asks)) return true;
     if (settings_path) return document.querySelector<HTMLElement>(`[data-settings-panel="${settings_path.match(/\/settings\/([a-z-]+)/)?.[1] ?? ""}"]`)?.checkVisibility() === true;
     if (work_id) return Boolean(panel && !panel.hidden && !display.discussionMode && session.curId === work_id);
@@ -143,7 +145,7 @@ export function createNotifications({ host, session, display, panel, openWork, o
   };
 
   const paint = () => {
-    const { items } = read, wanted = items.filter(one => counted(one) && !inFront(one)).length;
+    const { items } = read, wanted = items.filter(one => countsOnBadge(one) && !inFront(one)).length;
     const count = document.querySelector<HTMLElement>("[data-bar-notices-count]");
     if (count) { count.hidden = !wanted; count.textContent = wanted ? String(wanted) : ""; }
     const described = (news: boolean) => news ? globalThis.t.text("workbench.notification.has-news") : null;
@@ -176,13 +178,31 @@ export function createNotifications({ host, session, display, panel, openWork, o
   };
   /** The conversation, the discussion or the page in front changed. */
   const look = () => { seeInFront(); paint(); };
-  /** A banner is for what the person does not have in front of them as it arrives, in a window they can see. What was in front then has none later. */
-  const offerBanners = () => {
+  /**
+   * A banner is for what the person does not have in front of them as it arrives, in a window they can see. What was in front then has none
+   * later. Where the system shows them, this window only sees to it that what is in front gets none there either. One that comes while the
+   * window is behind another app is the shell's too when the person was never asked: that is when it asks them.
+   */
+  const offerBanners = async () => {
     if (document.hidden) return;
-    const due = read.items.filter(one => one.banner && one.unseen && !offered.has(arrival(one))), away = due.filter(one => !inFront(one));
+    const due = read.items.filter(one => one.banner && one.unseen && !offered.has(arrival(one))), away = due.filter(one => !inFront(one)), here = due.filter(one => !away.includes(one));
     for (const one of due) offered.add(arrival(one));
-    if (away.length) void view().then(shown => shown.banners(away)).catch(() => { for (const one of away) offered.delete(arrival(one)); });
+    if (!due.length) return;
+    try {
+      const delivery = await systemDelivery(), bySystem = delivery === "on" || delivery === "unasked" && behind();
+      if (bySystem && here.length) await change({ banners: here.map(one => one.notification_id) });
+      else if (!bySystem && away.length) (await view()).banners(away);
+    } catch { for (const one of away) offered.delete(arrival(one)); }
   };
+  /** Goes to the one the person pressed outside the app, once it is known here. One already seen elsewhere is among the earlier ones. */
+  const goToPressed = async () => {
+    const id = pressed; pressed = null;
+    if (id === null) return;
+    const is = (one: Notice) => one.notification_id === id;
+    const notice = read.items.find(is) ?? (await molisWorkRequest<{ items: readonly Notice[] }>(API, { signal })).items.find(is);
+    if (notice && !signal.aborted) go(notice);
+  };
+  const askPressed = () => void system?.pressed().then(id => { if (id !== null && !signal.aborted) { pressed = id; refresh(); } }, () => { /* The window is in front, and it is in the list. */ });
 
   const page: NotificationsPage = {
     signal, items: () => read.items, paused: () => read.paused, lost: () => lost, inFront, change, go, putAway,
@@ -200,10 +220,17 @@ export function createNotifications({ host, session, display, panel, openWork, o
     const fresh = notifications !== undefined && notifications !== taken && !(Number(next.started) < changedAt);
     if (notifications !== undefined) taken = notifications;
     if (fresh) { lost = notifications === null; if (notifications) read = notifications; }
-    seeInFront(); paint(); if (fresh) offerBanners();
+    seeInFront(); paint(); if (fresh) { void offerBanners(); if (notifications) void goToPressed().catch(() => { /* The same. */ }); }
   }, { signal });
   document.addEventListener("molis-work:place-changed", () => queueMicrotask(look), { signal });
   document.addEventListener("molis-work:attention-unreachable", () => { lost = true; ui?.update(); }, { signal });
+  if (system) {
+    const active = new MutationObserver(look);
+    active.observe(document.documentElement, { attributes: true, attributeFilter: ["data-window-active"] });
+    void system.onPressed(askPressed).then(stop => { if (signal.aborted) stop(); else signal.addEventListener("abort", stop, { once: true }); }, () => { /* The next page asks when it is up. */ });
+    signal.addEventListener("abort", () => active.disconnect(), { once: true });
+    askPressed();
+  }
   signal.addEventListener("abort", () => {
     read = { items: [], put_off: [] }; ui?.destroy(); ui = undefined;
     paint();

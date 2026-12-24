@@ -104,8 +104,7 @@ const SECTIONS = /* @__PURE__ */ (() => [
   // notifications (125-3a): how each kind reaches the person, and their quiet times. The Host's notifications/http.ts gives its data and takes its changes.
   { id: "notifications", title: PAGE_TITLE.notifications, row: { label: ROW_LABEL.notifications, icon: "bell", group: ROW_GROUP.notifications, order: 14 } },
   { id: "sync", title: PAGE_TITLE.sync, row: { label: ROW_LABEL.sync, icon: "network", group: ROW_GROUP.sync, order: 15 } },
-  { id: "memory", title: PAGE_TITLE.memory, query: "memory_session_kind memory_session_id memory_session_plugin memory_session_provider",
-    row: { label: ROW_LABEL.memory, icon: "bookmark", group: ROW_GROUP.memory, order: 16 } },
+  { id: "memory", title: PAGE_TITLE.memory, row: { label: ROW_LABEL.memory, icon: "bookmark", group: ROW_GROUP.memory, order: 16 } },
   { id: "work-records", title: PAGE_TITLE["work-records"], row: { label: ROW_LABEL["work-records"], icon: "database", group: ROW_GROUP["work-records"], order: 17 } },
   { id: "usage", title: PAGE_TITLE.usage, row: { label: ROW_LABEL.usage, icon: "activity", group: ROW_GROUP.usage, order: 18 } },
   // models: the Host's page data reads setup/template/provider (modelTemplatePageData reads new with template once the shell opens it).
@@ -245,7 +244,7 @@ export const SETTINGS_ADDRESS_DEFAULTS = /* @__PURE__ */ Object.freeze({ global:
 
 /** Project settings pages that read more than the defaults, by the section the workbench opens. */
 export const PROJECT_SETTINGS_QUERY_EXTRAS: Readonly<Record<string, string>> = /* @__PURE__ */ Object.freeze({
-  guidance: "draft_ref", memory: "memory_session_kind memory_session_id memory_session_plugin memory_session_provider",
+  guidance: "draft_ref",
   // kit: install skill owner role name a linked catalog item.
   kit: "install skill owner role",
 });

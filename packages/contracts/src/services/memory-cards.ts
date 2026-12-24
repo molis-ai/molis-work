@@ -98,3 +98,39 @@ export interface MemoryCardRow {
 
 /** A category as a memory package carries it: what it and its cards are for, never what is on them. */
 export interface MemoryPackedCategory { category_id: string; name: string; keeps: string; open_when: string; cards: Array<{ card_id: string; name: string; keeps: string; open_when: string }> }
+
+/** One memory in a list of the person's own, as a row says it. */
+export interface MemoryBoardRow {
+  memory_id: string; text: string; cards: string[]; spaces: string[];
+  kind: string; source: string; basis: string | null; state: "active" | "disabled"; state_reason: string | null; expires_at: string | null;
+  character: { id: string; title: string } | null;
+  /** The person's own sentence it rests on, for finding it by what they said. */
+  said: string | null;
+}
+/** The 「记忆」 page in one read: every category with its cards, every memory as a row, and what waits for the person. */
+export interface MemoryBoard {
+  categories: MemoryCategory[];
+  rows: MemoryBoardRow[];
+  /** Null: they could not be read, which is not the same as none. */
+  waiting: import("./memory.js").MemoryCandidate[] | null;
+  projects: { project_id: string; display_name: string }[];
+  /** The person's own Characters, for whom a memory can be kept. */
+  characters: { id: string; title: string }[];
+}
+/** 谁能用: one that reads memories, and what of them it opens. */
+export interface MemoryReaderCards {
+  reader: string;
+  name: string;
+  /** The categories with a card it opens, by name. */
+  opens: string[];
+  /** The cards it does not open. */
+  closed: string[];
+}
+/** 「整理过的」: what changed without the person, each with its way back, and the two that say the same or disagree. */
+export interface MemoryTidied {
+  changes: import("./memory.js").MemoryChange[];
+  pairs: import("./memory.js").MemoryPair[];
+  last_upkeep: import("./memory.js").MemoryUpkeepReport | null;
+}
+/** What one conversation did with memories: those it was given, those noted from it, and the cards its AI may not open. */
+export interface MemoryRound { used: string[]; learned: string[]; reader: MemoryReaderCards }

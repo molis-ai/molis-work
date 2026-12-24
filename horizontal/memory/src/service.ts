@@ -12,7 +12,7 @@ import type {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createMemoryCards, type MemoryCardsApi } from "./cards.js";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
-import { memoryActor, memoryUses } from "./facts.js";
+import { memoryActor, memoryUses, sessionWork } from "./facts.js";
 import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryLearning } from "./formation.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
@@ -185,6 +185,8 @@ export class MemoryService {
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse> { return this.scopeCommands.history(caller, memoryId); }
   recall(caller: MemoryCaller, request: MemoryRecallRequest = {}, options: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" } = {}): Promise<MemoryRecallResponse> { return this.scopeCommands.recall(caller, request, options); }
   settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.noteUses(memoryUses(receipt)); }
+  /** What an answer in this conversation was given. Whoever asks has shown the conversation is theirs (`bindMemorySession`). */
+  usedInSession(session: { session_id: string }): string[] { return this.ports.ledger.usedIn(sessionWork(session)); }
   async forRun(caller: MemoryCaller, request: MemoryRecallRequest, options: { skip?: boolean; budgetTokens?: number } = {}): Promise<MemoryRunRecipe | null> { return this.scopeCommands.forRun(caller, request, options); }
 
   async write(caller: MemoryCaller, request: MemoryWriteRequest, options: { originals?: readonly string[]; sources?: readonly AgentMemorySourceRef[] } = {}): Promise<MemoryWriteResult> {

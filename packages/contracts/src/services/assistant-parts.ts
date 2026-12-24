@@ -23,6 +23,8 @@ export interface AssistantActivity {
   skill?: import("./agent-host.js").AgentToolActivity["skill"];
   /** Successful read of one of this round's frozen inputs. */
   read_material_id?: string;
+  /** The memory it kept, for the line under the answer that says where it is used and takes it back. */
+  memory_id?: string;
   /** Original child attempt, independent of the end of the parent round. */
   child_run?: import("./agent-host-runtime.js").AgentRunRef;
   call_id: string;

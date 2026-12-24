@@ -411,6 +411,7 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       }
     }),
     lastUse: memoryId => retention.isForgotten(memoryId) ? null : parse<MemoryUseRecord>(db.prepare("SELECT body FROM memory_events WHERE entry='use' AND memory_id=? ORDER BY at DESC, rowid DESC LIMIT 1").get(memoryId)),
+    usedIn: work => db.prepare("SELECT memory_id FROM memory_events WHERE entry='use' AND json_extract(id,'$[1]')=? ORDER BY at DESC, rowid DESC").all(work).map(row => String(row.memory_id)).filter(id => !retention.isForgotten(id)),
     characterTitle: characterId => {
       const row = db.prepare("SELECT body FROM memory_cards WHERE kind='character' AND actor_id='' AND id=? AND memory_id=''").get(characterId);
       return row ? (JSON.parse(String(row.body)) as { title: string }).title : null;

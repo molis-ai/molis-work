@@ -9,8 +9,6 @@ import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { mountHome } from "../apps/workbench/src/browser/project-home.js";
 import { mountSkillPicks } from "../apps/workbench/src/browser/skill-picks.js";
 import { mount as mountGuidance } from "../apps/workbench/src/browser/settings/project/guidance.js";
-import { createState as createMemoryState } from "../apps/workbench/src/browser/settings/memory/model.js";
-import { memoryParts, type MemoryPage } from "../apps/workbench/src/browser/settings/memory/model.js";
 import { bindAccounts } from "../apps/workbench/src/browser/settings/connectors/accounts.js";
 import type { PromptRecordResponse, PromptUndoState } from "../apps/workbench/src/browser/kit/page.js";
 
@@ -612,7 +610,7 @@ test("PR-35 P1-41 S3-2-P1-13 guidance awaits done() and pages past page 1 for dr
   assert.equal(proposalError.hidden, false);
 });
 
-test("PR-35 P1-41 S3-2-P1-09 memory clear and connector disconnect/remove require C-08 confirmation", async t => {
+test("PR-35 P1-41 connector disconnect/remove require C-08 confirmation", async t => {
   const { doc, setGlobal } = installFakeDom(t);
   const confirms: Array<{ title: string; body?: string; confirmLabel?: string; tone?: string }> = [];
   let allowConfirm = false;
@@ -620,55 +618,6 @@ test("PR-35 P1-41 S3-2-P1-09 memory clear and connector disconnect/remove requir
     confirms.push(opts);
     return allowConfirm;
   });
-
-  const { bindControls: bindMemoryControls } = await import("../apps/workbench/src/browser/settings/memory/entry.js");
-  // Memory clear confirmation
-  const memRoot = doc.createElement("div");
-  const partMap = new Map<string, FakeElement>();
-  const addPart = (name: string, tag = "div") => {
-    const node = doc.createElement(tag);
-    node.setAttribute("data-memory-" + name, "");
-    memRoot.append(node);
-    partMap.set(name, node);
-    return node;
-  };
-  for (const name of ["import", "selection-reset", "pairs-read", "next", "previous", "reload", "add", "upkeep-run", "clear", "export", "error", "new", "clear-status", "list", "retries", "retry-list", "batch", "selected", "page-status"]) {
-    addPart(name, name === "clear" ? "button" : "div");
-  }
-  const sentMemory: string[] = [];
-  const memoryErrors: unknown[] = [];
-  const page = {
-    root: memRoot,
-    state: createMemoryState("project", "p1", []),
-    api: {
-      send: async (cmd: { path: string }) => { sentMemory.push(cmd.path); return { complete: true, removed: 0, items: [] }; },
-      overview: async () => ({ items: [], exhausted: true, stopped: "end", total: { kind: "exact", value: 0 }, scanned: 0, cost: { directory_entries: 0, directory_enumerations: 0, directory_traversal: "bounded", metadata_reads: 0, body_reads: 0 }, labels: { objects: {} } }),
-      page: async () => ({ items: [], exhausted: true, stopped: "end", total: { kind: "exact", value: 0 }, scanned: 0, cost: { directory_entries: 0, directory_enumerations: 0, directory_traversal: "bounded", metadata_reads: 0, body_reads: 0 }, labels: { objects: {} } }),
-      operations: async () => ({ items: [], exhausted: true }),
-      upkeep: async () => {},
-      exportPackage: async () => ({ package: {} }),
-      pairs: async () => ({ pairs: [] }),
-    },
-    part: memoryParts(memRoot as unknown as HTMLElement),
-    fail(err: unknown) { memoryErrors.push(err); },
-    paint() {},
-    paintPairs() {},
-    paintRetries() {},
-  } as unknown as MemoryPage;
-  bindMemoryControls(page);
-
-  partMap.get("clear")!.click();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(confirms.length, 1);
-  assert.equal(confirms[0]!.tone, "danger");
-  assert.equal(sentMemory.length, 0, "cancelling clear sends zero /clear requests");
-
-  allowConfirm = true;
-  partMap.get("clear")!.click();
-  await new Promise(resolve => setImmediate(resolve));
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(memoryErrors, [], "confirmed clear should not error");
-  assert.equal(sentMemory.includes("/clear"), true, "confirming clear dispatches /clear");
 
   // Connector disconnect / remove confirmation (while disable stays direct)
   const box = doc.createElement("div");

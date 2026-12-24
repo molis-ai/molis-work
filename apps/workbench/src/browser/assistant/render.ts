@@ -1,7 +1,6 @@
 import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import type { AssistantRecovery, AssistantWork, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantMemoryChange, AssistantRecovery, AssistantWork, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderAssistantSavedText as savedAssistantText } from "../../assistant-text-html.js";
 import type { createConversation } from "./conversation.js";
@@ -13,12 +12,13 @@ import type { createReceipts } from "./receipts.js";
 import { requestTransfer } from "../shell/spatial-transfer.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, workApiPath } from "./stage.js";
+import { openSide as openMemory } from "../memory/open.js";
 import { memoryPlace } from "./process.js";
 import type { createSubtaskEntry } from "./subtask-entry.js";
 import type { createTurnActs } from "./turn-acts.js";
 import type { TerminalPane } from "./terminal.js";
 import type { Api, Host, Problem, ReadText, Round, Session, StableReply, View } from "./types.js";
-import { represented, workRoute } from "./work-stream.js";
+import { represented } from "./work-stream.js";
 
 export const problemOf = (error: unknown) => {
   const next = error as Problem;
@@ -33,8 +33,8 @@ export function problemAction(box: HTMLElement, shown: Pick<Problem, "action">) 
 interface SummaryOptions {
   pickable: (node: HTMLElement, object: AssistantWorkObject, title: string) => HTMLElement;
   api: Api; adoptView: (id: string, view: View) => boolean;
-  confirmMemoryRemoval: (title: string, body: string, confirmLabel: string) => Promise<boolean>;
-  host: Host; reload: () => Promise<void>; session: Session; setPanel: (open: boolean) => void;
+  takeBackMemory: (change: AssistantMemoryChange) => Promise<void>;
+  session: Session;
   kit: ReturnType<typeof createSideKit>; blocks: Record<string, HTMLElement>; readText: ReadText;
 }
 
@@ -47,7 +47,7 @@ const UNDONE_WORD: Record<string, string> = { auto_replaced: "workbench.assistan
 const FOLLOW_LAST = { failed: "workbench.assistant-followup.last-failed", missed: "workbench.assistant-followup.last-missed", skipped: "workbench.assistant-followup.last-skipped", started: "workbench.assistant-followup.last-started" };
 const RECOVERY_OUTCOME = { completed: "workbench.assistant-island.happened", failed: "workbench.assistant-island.failed-did-not-happen", "not-dispatched": "workbench.assistant-island.not-executed", unknown: "workbench.assistant-island.outcome-unknown-check-where-would-have-happened" };
 
-export function createSummary({ pickable, api, adoptView, confirmMemoryRemoval, host, reload, session, setPanel, kit, blocks, readText }: SummaryOptions) {
+export function createSummary({ pickable, api, adoptView, takeBackMemory, session, kit, blocks, readText }: SummaryOptions) {
   const renderResults = (work: AssistantWork | null) => {
     const node = blocks.results;
     if (!node) return;
@@ -84,19 +84,10 @@ export function createSummary({ pickable, api, adoptView, confirmMemoryRemoval, 
       const remembered = kept.map((change) => {
         const undone = change.state === "undone", actions = [];
         if (change.undoable && !undone) actions.push(kit.sideAct(readText("workbench.assistant-island.undo"), change.text, async () => {
-          if ((change.kind === "auto_kept" || change.kind === "kept") && !await confirmMemoryRemoval(readText("workbench.settings-memory.delete-memory"),
-            globalThis.t.text("workbench.settings-memory.nothing-will-use-text-anywhere-once-deleted-its", { text: change.text }), readText("workbench.settings-memory.delete"))) return;
-          await molisWorkRequest(workRoute(work!.scope.project_id, session, host.route, "/api/memory/changes/" + encodeURIComponent(change.change_id) + "/undo"), { method: "POST", fallback: readText("workbench.assistant-island.could-not-undo") });
-          await reload();
+          await takeBackMemory(change);
         }, false, "secondary", "undo"));
-        if (!undone) actions.push(kit.sideAct(readText("workbench.assistant-island.see-settings"), change.text, async () => {
-          const here = session.project?.id, projects = change.spaces.filter((space) => space !== MEMORY_EVERYWHERE && space !== PERSONAL_SPACE_PROJECT_ID);
-          const scoped = here && projects.includes(here) ? here : projects[0];
-          const href = scoped ? "/projects/" + encodeURIComponent(scoped) + "/settings/memory" : "/settings/memory";
-          const handled = scoped
-            ? !document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href: new URL(href, location.origin).href }, cancelable: true }))
-            : !document.dispatchEvent(new CustomEvent("molis-work:open-settings-section", { detail: { section: "memory" }, cancelable: true }));
-          if (handled) setPanel(false); else location.assign(href);
+        if (!undone && change.memory_id) actions.push(kit.sideAct(readText("workbench.assistant-island.see-memory"), change.text, async () => {
+          if (change.memory_id) openMemory({ view: "one", id: change.memory_id });
         }, true));
         const scope = memoryPlace(change.spaces);
         if (undone && (!UNDONE_WORD[change.kind] || !change.text && !change.text_expired && !change.text_unreadable)) return kit.card({ icon: "sparkles", title: readText("workbench.assistant-island.undone-deleted-memory"), done: true, sub: scope, actions });
@@ -387,12 +378,8 @@ export function createRender(options: Options) {
       if (index >= 0) session.works[index] = Object.assign({}, session.works[index], work, { draft: session.works[index].draft, draft_revision: session.works[index].draft_revision });
       else session.works.unshift(work);
     }
-    const memoryButton = island.querySelector<HTMLAnchorElement>("[data-assistant-memory]");
-    if (memoryButton) {
-      memoryButton.hidden = !work;
-      if (work) memoryButton.href = "/projects/" + encodeURIComponent(work.scope.project_id) + "/settings/memory?memory_session_kind=assistant&memory_session_id=" + encodeURIComponent(work.work_id);
-      else memoryButton.removeAttribute("href");
-    }
+    const memoryButton = island.querySelector<HTMLElement>("[data-assistant-memory]");
+    if (memoryButton) memoryButton.hidden = !work;
     pathPanel.renderAttention(work); pathPanel.renderPath(work); surroundings.paint(work); sideContext.paint(); results.renderResults(work); usagePane.paint(work);
     if (empty) { empty.hidden = Boolean(session.curId || session.curEvent); empty.textContent = readText("workbench.assistant-dock.empty-line", { name: session.project ? session.project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal") }); }
     heading.paintEmpty();

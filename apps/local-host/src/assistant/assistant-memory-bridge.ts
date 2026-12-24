@@ -1,10 +1,10 @@
 import { memoryStorePlace, type AgentMemoryTools, type AgentMemoryExecutionControl, type AgentMemorySourceSnapshot, type AgentMemoryRecallFact, type AgentRuntimeAdapter, type AgentRunView, type AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { findSubjectReader, ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type AssistantMemory, type AssistantMemoryCandidate, type AssistantContextSnapshot, type AssistantRound, type AssistantRoundMemory, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { type AssistantMemory, type AssistantMemoryCandidate, type AssistantContextSnapshot, type AssistantMemoryChange, type AssistantRound, type AssistantRoundMemory, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AssistantStore, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkForSession } from "./assistant-store.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantActionContext } from "./assistant-round-actions.js";
-import { MEMORY_EVERYWHERE, memoryLine, type MemoryChange, type MemoryItem, type MemoryCandidate } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_EVERYWHERE, memoryLine, type MemoryItem, type MemoryCandidate } from "@molis-ai/molis-work-contracts/services/memory";
 import { type MemoryCaller, type MemoryService, formationAllowed, memoryDuplicateState, memoryErrors, spaceOf, switchesOf, theirMessage, usedIn, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
 import { memoryInputSnapshots, memoryInputSource } from "../memory/memory-plugin-scene.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
@@ -136,18 +136,17 @@ export class AssistantMemoryBridge {
 
   /** What each round was given from memory and what did not fit, and what this work changed in memory (for the panel). */
   async memoryTrail(work: StoredWork, rounds: AssistantRound[],
-    facts: ReadonlyMap<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryRecallFact>): Promise<{ changes: MemoryChange[] }> {
+    facts: ReadonlyMap<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryRecallFact>): Promise<{ changes: AssistantMemoryChange[] }> {
     const memory = this.ports.memory?.();
     if (!memory) return { changes: [] };
-    const caller = this.memoryCaller(null, null, true);
-    if (facts.size) {
-      const items = new Map((await memory.list(caller).catch(() => ({ items: [] as MemoryItem[] }))).items.map(item => [item.memory_id, item]));
-      for (const round of rounds) {
-        const fact = facts.get(round.run_id), trail = fact && assistantMemoryTrail(fact, items);
-        if (trail) round.memories_used = trail;
-      }
+    const caller = this.memoryCaller(null, null, true), changes = await memory.changes(caller, { work_id: work.work_id, limit: 20 });
+    if (!facts.size && !changes.length) return { changes: [] };
+    const listed = await memory.list(caller).catch(() => null), items = new Map((listed?.items ?? []).map(item => [item.memory_id, item]));
+    for (const round of rounds) {
+      const fact = facts.get(round.run_id), trail = fact && assistantMemoryTrail(fact, items);
+      if (trail) round.memories_used = trail;
     }
-    return { changes: (await memory.changes(caller, { work_id: work.work_id, limit: 20 })) };
+    return { changes: changes.map(change => ({ ...change, ...(listed ? { now: items.get(change.memory_id ?? "")?.spaces ?? null } : {}) })) };
   }
 }
 

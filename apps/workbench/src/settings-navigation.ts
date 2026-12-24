@@ -235,7 +235,7 @@ export function renderPersonalMenuItems(primitives: SettingsDirectoryPrimitives,
   const row = (tag: "a" | "button", glyph: PluginIconName, label: string, attrs: string, after = "") =>
     `<${tag}${tag === "button" ? ' type="button"' : ""} class="mw-menu__item" ${attrs}>${icon(glyph)}<span>${label}</span>${after}</${tag}>`;
   return row("button", "bell", uiText("workbench.account-bar.notices"), "data-bar-notices", `<b class="mw-account-count" data-bar-notices-count hidden></b>`)
-    + row("a", "note", uiText("workbench.bar.memory"), `href="/settings/memory"`)
+    + row("button", "note", uiText("workbench.bar.memory"), `data-work-surface-open="memory"`)
     + row("a", "sparkles", uiText("workbench.kit.title"), `href="__SYSTEM_CAPABILITIES__" data-capabilities-open`)
     + row("button", "settings", uiText("workbench.account-bar.settings"), `data-plugin-id="settings" data-directory-open="settings"`)
     + (appearance ? row("button", "undo", uiText("workbench.settings-directory.restore-built-appearance"), "data-appearance-restore") : "");

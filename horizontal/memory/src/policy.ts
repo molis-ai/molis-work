@@ -99,6 +99,13 @@ export function requestedMemoryClassification(caller: MemoryCaller, expiresAt: s
 }
 
 /** An explicit correction never supplies new-input defaults or changes hidden canonical constraints. */
+/** Kept until a day is short-term and kept for good is long-term, however that was chosen; a session's own memory stays the session's. */
+export function keptUntil(meta: AgentMemoryMeta, expiresAt: string | null | undefined): AgentMemoryMeta {
+  const { classification } = meta;
+  if (expiresAt === undefined || !classification || classification.lifecycle === "session") return meta;
+  return { ...meta, classification: { ...classification, lifecycle: expiresAt === null ? "long-term" : "short-term" } };
+}
+
 export function correctedMemoryMeta(previous: AgentMemoryMeta, request: MemoryChangeRequest, now: Date, caller?: MemoryCaller): AgentMemoryMeta {
   const target = request.classification;
   if (!request.kind || !MEMORY_FORMAL_KINDS.includes(request.kind))

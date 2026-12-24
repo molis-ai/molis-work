@@ -6,6 +6,7 @@ import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-gro
 import { createMaterialTitle } from "./attachments.js";
 import type { createConnection } from "./connection.js";
 import { folderReceipt, questionEditors } from "./question-editors.js";
+import { memoryAck } from "./memory-ack.js";
 import { drawRound, type ReadingContext } from "./reading.js";
 import type { createReceipts } from "./receipts.js";
 import type { createReview } from "./review.js";
@@ -548,7 +549,7 @@ export function createConversation(options: Options) {
       }
       if ((kind === "user" || kind === "host") && carried) { put(carried); carried = null; }
     }
-    if (carried) put(carried); if (!terminalPut) putTerminal(); putProcess(); updateRoundStatus(node, round, run, entries, kit, put, parts.unsettled); slot("after", parts.after);
+    if (carried) put(carried); if (!terminalPut) putTerminal(); putProcess(); updateRoundStatus(node, round, run, entries, kit, put, parts.unsettled); slot("after", parts.after); slot("memory", memoryAck(run, session.view, session.project?.title));
     const pendingQuestions = round.awaiting_input || [];
     [...node.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.question && !pendingQuestions.some((q) => q.pending_id === card.dataset.question)) { releaseQuestions(card); card.remove(); } });
     pendingQuestions.forEach((question) => { const card = keyed(node, "data-question", question.pending_id, () => el("div")); renderQuestion(card, work, round, question); put(card); });

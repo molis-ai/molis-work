@@ -10,7 +10,7 @@ import {
 import { changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, fromEntryMeta, isExpired, memoryActor, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations, MemoryPurgeTarget } from "./operations.js";
-import { assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta } from "./policy.js";
+import { keptUntil, assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import { reachedFrom, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { covers, sameSpaces } from "./spaces.js";
@@ -139,7 +139,7 @@ export function createMemoryEdits(ports: {
           const meta: MemoryMetaRecord = { ...located.meta, ...(request.kind ? { kind: request.kind } : {}), ...(request.applies ? { applies: request.applies } : {}),
             ...(request.expires_at !== undefined ? { expires_at: request.expires_at } : {}), updated_at: at };
           const entry = await ports.backend.withCaller(caller).update({ memory_id: located.entry.memory_id,
-            ...ports.operations.formal(caller, located, "update", baseVersion), change: { text: text ?? located.entry.text, meta: toEntryMeta(meta, located.entry.meta) } });
+            ...ports.operations.formal(caller, located, "update", baseVersion), change: { text: text ?? located.entry.text, meta: toEntryMeta(meta, keptUntil(located.entry.meta, request.expires_at)) } });
           const mark = ports.operations.find(caller, `update:${entry.memory_id}`)!;
           await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
           const change = ports.ledger.transaction(() => {

@@ -9,8 +9,9 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
-  isMemorySessionBindingAction, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, memoryActions, memoryLearningActions, type MemoryListResponse, type MemoryPageResponse,
+  isMemorySessionBindingAction, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions, type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryListResponse, type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryRound, type MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import { CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import {
@@ -19,6 +20,7 @@ import {
   type MemoryCaller, type MemoryServicePorts,
 } from "@molis-ai/molis-work-service-memory";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantMemorySources, assistantMemorySourceWork, type AssistantMemoryLearningRequest } from "../assistant/assistant-memory-bridge.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
@@ -32,7 +34,7 @@ import { learnFromQueuedWork, pluginMemoryLearning } from "./memory-learning.js"
 import {
   memorySceneChoices, memoryWorkEvents, memoryWorkEventsAction, pluginMemoryScene, readMemoryInputSource,
 } from "./memory-plugin-scene.js";
-import { memoryCardsPort, readCardReaders, saveCardReader } from "./memory-cards.js";
+import { memoryCardsPort, readCardReaders, readReaderCards, saveCardReader } from "./memory-cards.js";
 import { memoryReaderAccess, readersSpace, readMemoryReaders, saveMemoryReader } from "./memory-readers.js";
 import { memoryRuntimePolicy, memorySources, type MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";
 import { bindMemorySession, type AssistantMemoryBindingReader, type MemorySessionOwnerView } from "./memory-session-binding.js";
@@ -72,6 +74,10 @@ interface MemoryHost {
   learnLater(request: AssistantMemoryLearningRequest): Promise<void>;
   /** Reads again which projects there are, before a Run or a call in the personal space binds what it may read across to. */
   refreshProjects(): Promise<void>;
+  /** What of these the Assistant and each plugin with an AI opens (谁能用, 谁会翻). */
+  readerCards(categories: readonly MemoryCategory[]): MemoryReaderCards[];
+  /** The projects a memory can be used in, by name. The personal space is a choice of its own. */
+  projectNames(): Promise<MemoryBoard["projects"]>;
   /** Reject new business while the original runtime drains its persisted usage. */
   stopBusiness(): void;
   close(): void;
@@ -346,6 +352,8 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
       await context.beforeEffect();
       return saveMemoryReader(permissions, context, where, input.reader, input.allowed);
     }),
+    bindActionHandler(memoryActions.directory, (_input, context) => ({ sections: [{ rows: [...forCall(context).cards(caller(context)).map(({ category_id, name }) => ({ id: category_id, title: name, opens: "collection" as const })),
+      { id: MEMORY_UNFILED, title: t.text("workbench.memory-page.unfiled"), opens: "collection" as const }] }], more: 0 })),
     bindActionHandler(memoryActions.cards, (_input, context) => ({ categories: forCall(context).cards(caller(context)) })),
     bindActionHandler(memoryActions.changeCards, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.changeCards(caller(context), input); }),
     bindActionHandler(memoryActions.cardReaders, (input, context) => ({ readers: readCardReaders(ports.homeDirectory, permissions, forCall(context).cards(caller(context)), input.card_id) })),
@@ -397,6 +405,9 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     caller,
     learnLater,
     refreshProjects,
+    readerCards: categories => readReaderCards(ports.homeDirectory, permissions, categories),
+    projectNames: async () => (await Promise.all((await ports.projects?.() ?? []).filter(id => id !== PERSONAL_SPACE_PROJECT_ID)
+      .map(async project_id => ({ project_id, display_name: await ports.projectTitle?.(project_id) ?? "" })))).filter(one => one.display_name),
     stopBusiness: () => {
       stopped = true;
       if (!shutdown.signal.aborted) {
@@ -590,6 +601,42 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
           ...(pluginTitles ? { plugin_titles: pluginTitles } : {}),
           labels: await pageLabels(page as MemoryPageResponse), scenes: memorySceneChoices(hosts.get(ports.localHost)!.home), last_upkeep: memoryHostFor(ports.localHost)?.service.lastUpkeep(LOCAL_PERSON) ?? null } };
       }
+      // The 「记忆」 page in one read, each part the person's own action.
+      if (method === "GET" && parts.length === 1 && parts[0] === "board") {
+        const [{ categories }, { items }, waiting, projects, characters] = await Promise.all([
+          call(memoryActions.cards, {}) as Promise<{ categories: MemoryBoard["categories"] }>, call(memoryActions.list, {}) as Promise<MemoryListResponse>,
+          // The failed Action keeps its diagnostic; null means unread, never an empty list.
+          (call(memoryActions.candidates, {}) as Promise<{ candidates: MemoryBoard["waiting"] }>).then(one => one.candidates, error => { if (abort.signal.aborted) throw error; return null; }),
+          memoryHostFor(ports.localHost)!.projectNames(),
+          (client.invoke(await context(), { capability_id: characterRoleActions.list.capability_id, provider_id: CHARACTER_PLUGIN_ID }, {}) as Promise<CharacterRoleCatalog>)
+            .then(catalog => catalog.originals.map(one => ({ id: one.ref.character_id, title: one.title })), error => { if (abort.signal.aborted) throw error; return []; }),
+        ]);
+        return { status: 200, body: { categories, waiting, projects, characters, rows: items.map(item => ({ memory_id: item.memory_id, text: item.text, cards: item.cards, spaces: item.spaces, kind: item.kind,
+          source: item.source, basis: item.basis, state: item.state, state_reason: item.state_reason, expires_at: item.expires_at,
+          character: item.character_id ? { id: item.character_id, title: item.character_title ?? "" } : null, said: item.evidence.find(one => one.kind === "said")?.text ?? null })) } satisfies MemoryBoard };
+      }
+      const readerCards = async () => memoryHostFor(ports.localHost)!.readerCards((await call(memoryActions.cards, {}) as { categories: MemoryCategory[] }).categories);
+      if (method === "GET" && parts.length === 1 && parts[0] === "tidied") {
+        const [{ changes }, { pairs }] = await Promise.all([call(memoryActions.changes, { limit: 30 }) as Promise<Pick<MemoryTidied, "changes">>, call(memoryActions.pairs, {}) as Promise<Pick<MemoryTidied, "pairs">>]);
+        return { status: 200, body: { changes: changes.filter(one => one.by !== "person"), pairs, last_upkeep: memoryHostFor(ports.localHost)!.service.lastUpkeep(LOCAL_PERSON) } satisfies MemoryTidied };
+      }
+      // 「设置 › 记忆」: the switches of this scope, who may use memories and what of them each opens, and what a stop left half done.
+      if (method === "GET" && parts.length === 1 && parts[0] === "choices") {
+        const wanted = scope(url.searchParams.get("scope")) ?? (projectRef ? "project" : "personal");
+        const [prefs, readers, who, unfinished] = await Promise.all([call(memorySettingActions.read, { keys: [MEMORY_SETTING_KEYS[wanted]] }).then(preferenceView),
+          call(memoryActions.readers, { scope: wanted }) as Promise<MemoryReadersView>, readerCards(), call(memoryActions.operations, {}) as Promise<MemoryOperationsPage>]);
+        return { status: 200, body: { ...prefs, readers, who, unfinished: unfinished.items.length } };
+      }
+      if (session && method === "GET" && parts.length === 1 && parts[0] === "round") {
+        const reader = sessionOwner!.plugin_id ?? "assistant", [who, { items }] = await Promise.all([readerCards(), call(memoryActions.page, {}) as Promise<MemoryPageResponse>]);
+        return { status: 200, body: { used: memoryHostFor(ports.localHost)!.service.usedInSession(session.session), learned: items.map(item => item.memory_id),
+          reader: who.find(one => one.reader === reader) ?? { reader, name: sessionOwner!.title ?? reader, opens: [], closed: [] } } satisfies MemoryRound };
+      }
+      if (method === "GET" && parts.length === 2 && parts[0] === "items") {
+        const item = (await call(memoryActions.list, {}) as MemoryListResponse).items.find(one => one.memory_id === parts[1]);
+        if (!item) throw memoryErrors.not_found("Memory not found in the current scope", { key: "workbench.memory.error.not-found" });
+        return { status: 200, body: { item } };
+      }
       if (method === "GET" && parts.length === 1 && parts[0] === "cards") return { status: 200, body: await call(memoryActions.cards, {}) };
       if (method === "GET" && parts.length === 1 && parts[0] === "card-readers") return { status: 200, body: await call(memoryActions.cardReaders, { card_id: url.searchParams.get("card") ?? "" }) };
       if (method === "GET" && parts.length === 1 && parts[0] === "pairs") return { status: 200,
@@ -616,12 +663,18 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       if (parts.length === 3 && parts[0] === "candidates" && parts[2] === "accept") return { status: 200, body: await call(memoryActions.accept, { candidate_id: parts[1], expected_version: body.expected_version, ...(typeof body.text === "string" && body.text.trim() ? { text: body.text } : {}) }) };
       if (parts.length === 3 && parts[0] === "candidates" && parts[2] === "discard") return { status: 200, body: await call(memoryActions.discard, { candidate_id: parts[1], expected_version: body.expected_version }) };
       if (parts.length === 3 && parts[0] === "changes" && parts[2] === "undo") return { status: 200, body: await call(memoryActions.undo, { change_id: parts[1] }) };
+      if (parts.length === 1 && parts[0] === "erase") return { status: 200, body: await call(memoryActions.erase, { memory_id: body.memory_id, passage: body.passage }) };
       if (parts.length === 1 && parts[0] === "forget") return { status: 200, body: await call(memoryActions.forget, body) };
       if (parts.length === 3 && parts[0] === "forget" && parts[2] === "undo") return { status: 200, body: await call(memoryActions.takeBack, { forget_id: parts[1] }) };
       if (parts.length === 1 && parts[0] === "signals") return { status: 200, body: await call(memoryActions.signal, body) };
       if (parts.length === 3 && parts[0] === "pairs" && parts[2] === "resolve") return { status: 200, body: await call(memoryActions.resolvePair, { pair_id: parts[1], keep: body.keep }) };
       if (parts.length === 1 && parts[0] === "upkeep") return { status: 200, body: await call(memoryActions.upkeep, {}) };
-      if (parts.length === 1 && parts[0] === "clear") return { status: 200, body: await call(memoryActions.clear, body) };
+      if (parts.length === 1 && parts[0] === "clear") {
+        // Asked for without spaces it is everything there is, wherever it is used.
+        const spaces = body.spaces ?? [...new Set([MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID, ...((await call(memoryActions.list, {})) as MemoryListResponse).items.flatMap(one => one.spaces),
+          ...((await call(memoryActions.candidates, {})) as { candidates: MemoryCandidate[] }).candidates.flatMap(one => one.spaces)])];
+        return { status: 200, body: await call(memoryActions.clear, { ...body, spaces }) };
+      }
       if (parts.length === 1 && parts[0] === "export") return { status: 200, body: await call(memoryActions.export, body) };
       if (parts.length === 1 && parts[0] === "import") return { status: 200, body: await call(memoryActions.import, body) };
       return null;

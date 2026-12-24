@@ -5,6 +5,7 @@ import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "../platform/partit
 import { UUID_PATTERN } from "../platform/uuid.js";
 import { type MemoryPrefs, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryReadersView, type MemoryReaderWriteRequest, memoryPageAction, isMemorySessionTarget, memorySessionActions, memorySessionOperationSchemas, MEMORY_SCENE_SCHEMA } from "./memory-parts.js";
 import type { ActionDefinition } from "../platform/actions.js";
+import { defineDirectoryListAction } from "../platform/workbench-directory.js";
 
 export { type MemoryPrefs, type MemoryPrefsChange, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryPreset, type MemoryReader, type MemoryReadersView, type MemoryReaderWriteRequest } from "./memory-parts.js";
 export { memoryLearningActions } from "./memory-parts.js";
@@ -20,7 +21,7 @@ export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgett
 import type { MemoryCardChange, MemoryCardChangeResult, MemoryCardReader, MemoryCategory, MemoryProposedCard } from "./memory-cards.js";
 export { MEMORY_UNFILED } from "./memory-cards.js";
 export type {
-  MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine, MemoryCardPlace, MemoryCardReader, MemoryCardRow, MemoryCategory, MemoryCategoryOrigin, MemoryPackedCategory, MemoryProposedCard,
+  MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine, MemoryCardPlace, MemoryCardReader, MemoryCardRow, MemoryCategory, MemoryBoard, MemoryBoardRow, MemoryCategoryOrigin, MemoryPackedCategory, MemoryProposedCard, MemoryReaderCards, MemoryRound, MemoryTidied,
 } from "./memory-cards.js";
 export { isMemorySessionTarget };
 
@@ -684,6 +685,8 @@ export const memoryActions = {
     input_schema: inputSchemaFor<MemoryReaderWriteRequest>()({ type: "object", properties: { scope: scopeSchema,
       reader: { anyOf: [{ enum: ["assistant", "plugins", "mcp_clients"] }, { type: "string", pattern: UUID_PATTERN }] }, allowed: { type: "boolean" } }, required: ["reader", "allowed"] }),
     output_schema: readersSchema } } as ActionDefinition<MemoryReaderWriteRequest, MemoryReadersView>,
+  /** The left directory of the 「记忆」 page: its categories. */
+  directory: defineDirectoryListAction("memory.directory.list", [MEMORY_READ_PERMISSION], "home"),
   cards: { capability_id: "memory.cards.list", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_READ_PERMISSION],
     title: "View memory categories and cards", description: "Read the categories memories are kept in, their cards, and what each is for.",
     input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
@@ -923,6 +926,8 @@ export interface MemoryLedgerPort {
   /** Keeps the latest twenty pieces of work for each memory. */
   noteUses(uses: readonly MemoryUseRecord[]): void;
   lastUse(memoryId: string): MemoryUseRecord | null;
+  /** The memories one piece of work was given, the latest first. */
+  usedIn(work: string): string[];
   /** The name a Character had when a memory of its own was last kept. */
   characterTitle(characterId: string): string | null;
   noteCharacter(input: { character_id: string; title: string }): void;

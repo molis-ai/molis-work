@@ -13,7 +13,7 @@ import type { AgentRetryWait, AgentRunPhase, AgentRunUsage, AgentUsageCoverage, 
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { PartitionId } from "../platform/partition-scope.js";
-import type { MemoryChange } from "./memory.js";
+import type { MemoryChange, MemorySpaces } from "./memory.js";
 
 export type { AssistantRoundChange, AssistantStreamFrame } from "./assistant-parts.js";
 export type { AssistantTakeBack, AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-parts.js";
@@ -493,6 +493,9 @@ export interface AssistantHandoffCheck {
   state: "pending" | "completed" | "failed";
 }
 
+/** One change of a work, with where its memory is used now: null once the memory is gone, absent when that could not be read. */
+export type AssistantMemoryChange = MemoryChange & { now?: MemorySpaces | null };
+
 /** The person's terminal in a conversation while it runs: the panel a page attaches to. */
 export interface AssistantTerminal { panel_id: string }
 
@@ -535,7 +538,7 @@ export interface AssistantWorkView {
   /** What this work suggests keeping, waiting for the person. Null means this section could not be read; absent means none. */
   memory_candidates?: AssistantMemoryCandidate[] | null;
   /** What this work kept, replaced or forgot in the platform memory; an automatic one can be undone (`POST /api/memory/changes/<id>/undo`). */
-  memory_changes?: MemoryChange[];
+  memory_changes?: AssistantMemoryChange[];
   /** Background work this work started in plugins, and how each stands. */
   jobs?: AssistantBackgroundJob[];
   /**

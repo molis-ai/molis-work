@@ -129,6 +129,8 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/characters/entry.ts"], outfile: "dist/characters-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/characters/loader.ts"], outfile: "dist/characters-loader.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/sessions/entry.ts"], outfile: "dist/sessions-client.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/memory/entry.ts"], outfile: "dist/memory-client.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/memory/loader.ts"], outfile: "dist/memory-loader.js" },
   {
     ...DEFAULT_BROWSER,
     entryPoints: ["src/browser/write-checkers-factory.ts"],
@@ -307,6 +309,8 @@ const evaluationClient = new URL("../dist/evaluation-client.js", import.meta.url
 writeFileSync(evaluationClient, compactClientScript(readFileSync(evaluationClient, "utf8")));
 const sessions = new URL("../dist/sessions-client.js", import.meta.url);
 writeFileSync(sessions, compactClientScript(readFileSync(sessions, "utf8")));
+const memory = new URL("../dist/memory-client.js", import.meta.url);
+writeFileSync(memory, compactClientScript(readFileSync(memory, "utf8")));
 const memorySettings = new URL("../dist/settings-memory-client.js", import.meta.url);
 writeFileSync(memorySettings, compactClientScript(readFileSync(memorySettings, "utf8")));
 const mainline = new URL("../dist/mainline-client.js", import.meta.url);

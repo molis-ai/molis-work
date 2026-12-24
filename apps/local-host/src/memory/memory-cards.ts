@@ -4,7 +4,7 @@ import type { MemoryCategoryRead, PluginManifest, PluginMemoryDeclaration } from
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MemoryCardReader, MemoryCategory } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryCardReader, MemoryCategory, MemoryReaderCards } from "@molis-ai/molis-work-contracts/services/memory";
 import { pluginTextOwner, resolveManifestText, say, tryUiText, uiTextOrFallback, WORKBENCH_TEXT_OWNER, type ManifestTextResolver } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { memoryErrors, type BroughtCategories, type BroughtGuide, type MemoryCardsPort } from "@molis-ai/molis-work-service-memory";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -110,15 +110,28 @@ const cardAt = (categories: readonly MemoryCategory[], cardId: string): { card_i
   return found;
 };
 
-/** Who opens one card: the Assistant, and every installed plugin with an AI of its own. */
-export function readCardReaders(home: string, permissions: Pick<UnifiedPermissionService, "memoryCard">, categories: readonly MemoryCategory[], cardId: string): MemoryCardReader[] {
-  const at = cardAt(categories, cardId), { assistant, plugins } = declaredMemory(home)();
+/** Everyone who opens cards: the Assistant, and every installed plugin with an AI of its own. */
+function cardReaders(home: string) {
+  const { assistant, plugins } = declaredMemory(home)();
   return [{ reader: "assistant", name: assistant.name, provider_id: assistant.provider_id, reads: [] as PluginMemory["reads"], key: ASSISTANT_KEY },
-    ...plugins.filter(one => one.agent).map(one => ({ reader: one.provider_id, name: one.name, provider_id: one.provider_id, reads: one.reads, key: pluginSubjectKey(one.provider_id as Parameters<typeof pluginSubjectKey>[0]) }))].map(({ reader, name, provider_id, reads, key }) => {
-      const chosen = accessOf(permissions, at, key), own = permissions.memoryCard(at.card_id, [key]) !== undefined, asked = reads.find(read => `${read.provider_id}/${read.category_id}` === at.category_id);
-      return { reader, name, opens: chosen !== "deny", reason: asked?.shown ?? null,
-        because: own ? "person" : at.category_id.startsWith(`${provider_id}/`) ? "own" : asked ? "asked" : "usual" };
-    });
+    ...plugins.filter(one => one.agent).map(one => ({ reader: one.provider_id, name: one.name, provider_id: one.provider_id, reads: one.reads, key: pluginSubjectKey(one.provider_id as Parameters<typeof pluginSubjectKey>[0]) }))];
+}
+
+export function readCardReaders(home: string, permissions: Pick<UnifiedPermissionService, "memoryCard">, categories: readonly MemoryCategory[], cardId: string): MemoryCardReader[] {
+  const at = cardAt(categories, cardId);
+  return cardReaders(home).map(({ reader, name, provider_id, reads, key }): MemoryCardReader => {
+    const own = permissions.memoryCard(at.card_id, [key]) !== undefined, asked = reads.find(read => `${read.provider_id}/${read.category_id}` === at.category_id);
+    return { reader, name, opens: accessOf(permissions, at, key) !== "deny", reason: asked?.shown ?? null,
+      because: own ? "person" : at.category_id.startsWith(`${provider_id}/`) ? "own" : asked ? "asked" : "usual" };
+  });
+}
+
+/** Each of them with the categories it opens anything of, and the cards it does not. */
+export function readReaderCards(home: string, permissions: Pick<UnifiedPermissionService, "memoryCard">, categories: readonly MemoryCategory[]): MemoryReaderCards[] {
+  return cardReaders(home).map(({ reader, name, key }) => {
+    const shut = (card: MemoryCategory["cards"][number]) => accessOf(permissions, card, key) === "deny";
+    return { reader, name, opens: categories.filter(one => one.cards.some(card => !shut(card))).map(one => one.name), closed: categories.flatMap(one => one.cards.filter(shut).map(card => card.card_id)) };
+  });
 }
 
 /** The person's choice for one card and one reader, kept until they change it. Closed, the round now reading stops being given it (C-09). */

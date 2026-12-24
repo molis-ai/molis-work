@@ -238,12 +238,14 @@ export function revisionView(sdkRev: { version: number; text: string; origin: st
 }
 
 /** Only an answer that came back counts as use. The Run remains the owner of every individual model call. */
+/** How the uses of a conversation that is no work of its own are kept. */
+export const sessionWork = (session: { session_id: string }) => `session:${session.session_id}`;
 export function memoryUses(receipt: AgentMemoryUseReceipt): MemoryUseRecord[] {
   const consumer = MEMORY_CONSUMERS.find(value => value === receipt.consumer);
   if (!consumer) throw new Error("Invalid consumer on memory usage receipt");
   const work_id = receipt.usage?.work_id ?? null, title = (receipt.usage?.title ?? tryUiText("workbench.memory.usage.model-run") ?? "Model run").slice(0, 160);
   return receipt.contexts.filter(context => context.status === "response-observed").flatMap(context => context.references)
-    .map(reference => ({ memory_id: reference.memory_id, memory_version: reference.version, work: work_id ?? `session:${receipt.run.session_id}`, work_id, at: receipt.started_at, consumer, title }));
+    .map(reference => ({ memory_id: reference.memory_id, memory_version: reference.version, work: work_id ?? sessionWork(receipt.run), work_id, at: receipt.started_at, consumer, title }));
 }
 
 /* ---- Export package reading ---- */

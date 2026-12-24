@@ -7,7 +7,7 @@ import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/pl
 import type { PluginReviewReconcileAnswer, PluginReviewReconcileInput } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { isDirectoryListSource, type DirectoryList, type DirectoryListInput, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { hostErrors, hostLog, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
+import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
 import { directoryList } from "@molis-ai/molis-work-plugin-sdk";
@@ -48,7 +48,6 @@ import { handleMainlineEventSurfacesHttp } from "./mainline-http.js";
 import { handleMainlineHttp, mainlineAttention } from "./mainline-http.js";
 import { handleMaterialsHttp } from "./side-files-http.js";
 import { handleMemoryHttp } from "./memory/memory-host.js";
-import { validSelectorId } from "./memory/memory-session-binding.js";
 import { handleObservationHttp } from "./observation-http.js";
 import { handleObservationShellHttp } from "./observation-http.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
@@ -81,7 +80,7 @@ import { directoryWordResolver } from "./ui-text-provider.js";
 import { handleLocalCatalogWebRequest } from "./web-catalog.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
-import { decodeLocalWebPathPart, readLocalWebBody as readBody, refuseLocalWebRequest, requestHeader, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { decodeLocalWebPathPart, readLocalWebBody as readBody, requestHeader, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
 import { contextualPorts, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
 import type { WebRequestContext, WebRoute } from "./web-routing.js";
@@ -195,20 +194,6 @@ export const CATALOG_INDEX_ROUTES: readonly WebRoute<CatalogIndexContext>[] = [
   { id: "plugin-context", handle: handlePluginContextSettingsHttp },
   { id: "authorization-management", handle: handleAuthorizationManagementHttp },
   { id: "personal-cross-space", handle: handlePersonalCrossSpaceHttp },
-  { id: "assistant-session-memory-settings", handle: ({ request, response, url, assistant, serverOptions }) => {
-    if (request.method !== "GET" || url.pathname !== "/settings/memory" || !assistant) return false;
-    const params = url.searchParams, kinds = params.getAll("memory_session_kind"), ids = params.getAll("memory_session_id");
-    const [id] = ids;
-    if (kinds.length !== 1 || kinds[0] !== "assistant" || ids.length !== 1 || !validSelectorId(id)
-      || params.has("memory_session_plugin") || params.has("memory_session_provider")) return false;
-    if (pluginPageRequest(request) || !webManagementAuthenticated(request)) { refuseLocalWebRequest(response); return true; }
-    serverOptions.assertAccountCurrent?.();
-    const { project_ref } = assistantServiceFor(assistant).service.memorySessionBinding(id);
-    const selection = new URLSearchParams({ memory_session_kind: "assistant", memory_session_id: id });
-    response.writeHead(302, { location: `/projects/${encodeURIComponent(project_ref.project_id)}/settings/memory?${selection}`, "cache-control": "no-store" });
-    response.end();
-    return true;
-  } },
   // Personal memories are managed from the global settings, outside any project.
   { id: "memory", handle: async ({ request, response, url, serverOptions, localHost, assistant }) =>
     Boolean(serverOptions.homeDirectory) && url.pathname.startsWith("/api/memory/") && await handleMemoryHttp(request, response, url,

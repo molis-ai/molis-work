@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import type { UiRequestInit } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createMemoryApi } from "../apps/workbench/src/browser/settings/memory/model.js";
 
 // W3-10-1b: the Settings group (and the five programs that moved with it for the page budget) is the first part of the Workbench to send every
 // request through the page's one request helper (`molisWorkRequest`, ui-host). What these programs may no longer carry is a request of their
@@ -19,6 +17,9 @@ const PROGRAMS: ReadonlyArray<readonly [string, string]> = [
   ["settings-assistant computer", "browser/settings/assistant/sections.ts"],
   ["settings-assistant rules", "browser/settings/assistant/sections.ts"],
   ["settings-agent-diagnostics", "browser/settings/diagnostics.ts"],
+  ["settings-memory", "browser/settings/memory/entry.ts"],
+  ["memory page", "browser/memory/store.ts"],
+  ["memory beside a conversation", "browser/memory/side.ts"],
   ["settings-models", "browser/settings/models/entry.ts"],
   ["settings-models fallback", "browser/settings/models/entry.ts"],
   ["settings-web-service", "browser/settings/web-service.ts"],
@@ -50,23 +51,6 @@ const read = (file: string): string => readFileSync(new URL(SOURCES + file, impo
 const ownRequest = (source: string) => /(?<![.\w])fetch\(/.test(source);
 const ownHeaders = (source: string) => /molisWorkControlHeaders|x-molis-work-control-token|x-molis-work-idempotency-key|molis-work-page-session/.test(source);
 const ownCaching = (source: string) => /cache:\s*["']no-store["']/.test(source);
-
-test("memory settings delegates reads, writes and retries to the page helper without adding headers or caching", async () => {
-  const calls: { url: string; init?: UiRequestInit }[] = [];
-  const failure = new Error("host unavailable");
-  const api = createMemoryApi(async (url, init) => { calls.push({ url, init }); throw failure; }, "a/b");
-  const { signal } = new AbortController();
-  const body = { operation_id: "decision", action: "update", memory_id: "id", expected_version: 4, text: "edited" };
-  const command = { id: body.operation_id, path: "/change", body: JSON.stringify(body), removal: false, title: "" } as const;
-  await assert.rejects(api.overview("project", signal), failure);
-  await assert.rejects(api.send(command), failure);
-  await assert.rejects(api.send(command), failure);
-  assert.deepEqual(calls, [
-    { url: "/projects/a%2Fb/api/memory/overview?scope=project", init: { signal } },
-    { url: "/projects/a%2Fb/api/memory/change", init: { body } },
-    { url: "/projects/a%2Fb/api/memory/change", init: { body } },
-  ]);
-});
 
 for (const [name, file] of PROGRAMS) {
   test(`${name} sends its requests through the page's request helper and carries no request machinery of its own`, () => {

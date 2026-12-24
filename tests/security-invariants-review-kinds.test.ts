@@ -267,7 +267,7 @@ test("S-50 PG-009 a review whose installation stopped while it was asked, or sto
 // below lacks the others, not vcs:run, so it still reaches the step its case is about).
 const GIT_ACTION_GRANTS = ["artifact:read", "artifact:write", "storage:private", VCS];
 const INDEX = "review:git-index", OPERATION = "review:git-operation", WORKTREE = "review:git-worktree", INTEGRATION = "review:git-integration";
-const gitReviewActions = [gitActions.prepareIndex, gitActions.prepareOperation, gitActions.operations, gitActions.results];
+const gitReviewActions = [gitActions.prepareIndex, gitActions.prepareOperation, gitActions.prepareRemoteOperation, gitActions.operations, gitActions.results];
 const writerActions = [gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead, gitActions.integrationPrepare];
 
 /**
@@ -384,6 +384,9 @@ test("PG035-GIT-03 the inputs are the actions' schemas: an extra field is droppe
     ["an operation id that is too short", gitActions.prepareOperation, h.branch(revision.operation, "short")],
     ["an operation id with a path in it", gitActions.prepareOperation, h.branch(revision.operation, "../../operation")],
     ["an operation Git does not offer", gitActions.prepareOperation, { ...h.branch(revision.operation, "operation-reset"), operation: { action: "reset", hard: true } }],
+    ["a remote push sent to the local operation action", gitActions.prepareOperation, { ...h.branch(revision.operation, "operation-push-local"), operation: { action: "push", remote: "origin", set_upstream: false } }],
+    ["a remote pull sent to the local operation action", gitActions.prepareOperation, { ...h.branch(revision.operation, "operation-pull-local"), operation: { action: "pull" } }],
+    ["a remote commit-push sent to the local operation action", gitActions.prepareOperation, { ...h.branch(revision.operation, "operation-commit-push-local"), operation: { action: "commit-push", paths: ["README.md"], message: "x", remote: "origin" } }],
   ];
   for (const [label, action, input] of invalid) await assert.rejects(holder.actions.invoke(action as typeof gitActions.prepareIndex, input as never), { code: "actions.input_invalid" }, label);
   assert.deepEqual(h.reviews.list(h.projectId), [], "no refused input reached Git's review");
@@ -401,7 +404,7 @@ test("PG035-GIT-03 the inputs are the actions' schemas: an extra field is droppe
   // is always `--no-rebase`), and starts no review of its own.
   const outcome = (call: Promise<unknown>) => call.then(value => ({ value }), (error: { code?: string }) => ({ code: error.code }));
   const pull = (operation_id: string, operation: Record<string, unknown>) =>
-    outcome(holder.actions.invoke(gitActions.prepareOperation, { ...h.branch(revision.operation, operation_id), operation } as never));
+    outcome(holder.actions.invoke(gitActions.prepareRemoteOperation, { ...h.branch(revision.operation, operation_id), operation } as never));
   const plainPull = await pull("operation-pull", { action: "pull" });
   assert.ok("code" in plainPull, "the fixture repository has no upstream, so a pull stops before any review");
   assert.deepEqual(await pull("operation-rebase", { action: "pull", rebase: true }), plainPull, "a pull asking to rebase");

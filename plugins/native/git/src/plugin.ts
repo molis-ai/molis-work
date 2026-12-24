@@ -9,7 +9,7 @@ import {
   type PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { chunkedJsonRoute, createPluginRouteBinder, routePageQuery } from "@molis-ai/molis-work-plugin-sdk";
-import { gitActions } from "./action-definitions.js";
+import { gitActions, isRemoteGitOperationAction } from "./action-definitions.js";
 import { GIT_OPERATION_UPDATED_EVENT, type GitOperationUpdate, gitEventTypes } from "./events.js";
 import { GIT_PUSHES_JOB, gitManifest, gitUiContribution } from "./manifest.js";
 import { gitActionHandlers } from "./actions.js";
@@ -35,6 +35,8 @@ const paged = (request: { query?: Record<string, string | undefined> }, filter?:
 
 function gitRoutes(context: PluginStartContext): PluginRouteBinding[] {
   const { route } = createPluginRouteBinder(context);
+  const prepareLocal = route(gitActions.prepareOperation, request => request.body);
+  const prepareRemote = route(gitActions.prepareRemoteOperation, gitActions.prepareOperation.capability_id, request => request.body);
   return [
     route(gitActions.state, request => paged(request)),
     route(gitActions.results, request => paged(request, "review_id")),
@@ -62,7 +64,13 @@ function gitRoutes(context: PluginStartContext): PluginRouteBinding[] {
     route(gitActions.pullsFixStop, request => request.body),
     route(gitActions.conflict, request => ({ path: String(request.query?.path ?? ""), ...named(request) })),
     route(gitActions.operations, request => paged(request, "operation_id")),
-    chunkedJsonRoute(route(gitActions.prepareOperation, request => request.body)),
+    chunkedJsonRoute({
+      route_id: gitActions.prepareOperation.capability_id,
+      handle: request => {
+        const body = request.body as { operation?: { action?: unknown } } | null;
+        return (isRemoteGitOperationAction(body?.operation?.action) ? prepareRemote : prepareLocal).handle(request);
+      },
+    }),
   ];
 }
 

@@ -365,6 +365,10 @@ export function gitActionHandlers(context: PluginStartContext, platform: GitPlat
       const current = await scope.workspace(input.workspace_id);
       return prepareOperationReview(platform, pushes, { workspace_id: current.workspace_id, operation_id: input.operation_id, revision: input.revision, operation: gitOperation(input.operation) }, beforeWrite);
     }, reading),
+    bindOwnerPluginAction(context, gitActions.prepareRemoteOperation, async (input, beforeWrite) => {
+      const current = await scope.workspace(input.workspace_id);
+      return prepareOperationReview(platform, pushes, { workspace_id: current.workspace_id, operation_id: input.operation_id, revision: input.revision, operation: gitOperation(input.operation) }, beforeWrite);
+    }, reading),
     bindOwnerPluginAction(context, gitActions.pushesFollow, async (input, beforeWrite) => { await pushes.follow(input.operation, beforeWrite); return { followed: true as const }; }),
     bindOwnerPluginAction(context, gitActions.directoryList, async ({ limit }) => {
       const current = await scope.findWorkspace();

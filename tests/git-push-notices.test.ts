@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonNotification, PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
-import { gitActions, gitManifest, type GitOperation } from "@molis-ai/molis-work-plugin-git";
+import { gitActions, gitManifest, isRemoteGitOperationAction, type GitOperation, type GitRemoteOperation } from "@molis-ai/molis-work-plugin-git";
 import { readBranchId } from "../plugins/native/git/dist/changes.js";
 import { pushProblem } from "../plugins/native/git/dist/push-notices.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
@@ -38,9 +38,12 @@ async function pushShop(t: TestContext) {
   let actions = await asPerson();
   const commit = (message: string) => { git("commit", "-q", "--allow-empty", "-m", message); };
   /** Asks for an operation as the page does and approves it where the person does. Answers what Git's record says of it. */
+  const isRemoteOperation = (operation: GitOperation): operation is GitRemoteOperation => isRemoteGitOperationAction(operation.action);
   const run = async (operation: GitOperation, meanwhile?: () => void) => {
     const { summary } = await actions.invoke(gitActions.summary, { workspace_id }), operation_id = randomUUID();
-    const { review_id } = await actions.invoke(gitActions.prepareOperation, { workspace_id, operation_id, revision: summary!.revision, operation });
+    const { review_id } = isRemoteOperation(operation)
+      ? await actions.invoke(gitActions.prepareRemoteOperation, { workspace_id, operation_id, revision: summary!.revision, operation })
+      : await actions.invoke(gitActions.prepareOperation, { workspace_id, operation_id, revision: summary!.revision, operation });
     const { reviews } = await s.web.get<{ reviews: { request: { review_id: string; reference: { version: string } } }[] }>(`${api}/agent/reviews?status=pending`);
     const { reference: { version } } = reviews.find(row => row.request.review_id === review_id)!.request;
     meanwhile?.();

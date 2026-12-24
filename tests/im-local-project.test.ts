@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import { openTestSqlite } from '@molis-ai/molis-work-test-kit/sqlite';
-import {createLocalImServer} from '../apps/local-host/dist/im-server.js';
+import {createLocalImServer,type DiscussionAccount} from '../apps/local-host/dist/im-server.js';
 import {authorizeLocalWebRequest, homeStores, installHostUiText} from '@molis-ai/molis-work-app-local-host';
 import {PERSONAL_SPACE_PROJECT_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {serveHomeRuntime} from './fixtures/home-runtime.js';
@@ -136,9 +136,9 @@ test('UPP-31 R21 the personal space\'s right-panel discussion is a group of one 
 });
 
 /** The local mount behind the same request guard as the workbench. A browser is its cookies; `connect` is what a workbench page asks first. */
-async function serveDiscussion(t:TestContext){
+async function serveDiscussion(t:TestContext,account?:DiscussionAccount){
   const home=await mkdtemp(join(tmpdir(),'molis-im-operator-')),token='isolated-operator-test-token',mutations=new Map();
-  const im=createLocalImServer(home,async id=>({id,title:id}));
+  const im=createLocalImServer(home,async id=>({id,title:id}),undefined,undefined,false,account);
   let origin='';
   const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url!,origin);
@@ -229,4 +229,66 @@ test('where one person already became two owners, opening a new project adds no 
   assert.equal(await two.connect('fourth'),200,'each keeps opening projects as before');
   const owners=db.prepare('SELECT id,owner_id FROM mw_projects ORDER BY id').all().map(row=>({...row as object}));
   assert.deepEqual(owners,[{id:'first',owner_id:lee!.id},{id:'fourth',owner_id:again!.id},{id:'second',owner_id:again!.id},{id:'third',owner_id:lee!.id}]);
+});
+
+test('signed in, the person is never asked for a name: they go by their account, in any browser and whatever a browser was used for before',async t=>{
+  const account={name:()=>'Lee',own:true};
+  const {browser,database}=await serveDiscussion(t,account);
+  const usual=browser();
+  assert.equal(await usual.connect('first',''),403,'signing in does not stand in for the control token');
+  assert.equal(await usual.member(),null);
+  assert.equal(await usual.connect('first'),200);
+  const lee=await usual.member();
+  assert.equal(lee?.display_name,'Lee');
+  assert.equal(await usual.room('first'),200);
+
+  // Used for another name before, such as from an invitation: at this workbench it is the person signed in.
+  const used=browser();
+  await used.member();await used.name('Kim');
+  assert.equal(await used.connect('first',''),403);
+  assert.equal((await used.member())?.display_name,'Kim','without the control token nothing changes hands');
+  assert.equal(await used.connect('first'),200);
+  assert.deepEqual(await used.member(),lee);
+  assert.equal(await used.room('first'),200);
+  assert.equal(await used.connect('second'),200);
+  assert.deepEqual(await used.member(),lee);
+
+  account.name=()=>'Lee Chen';
+  assert.equal(await usual.connect('second'),200);
+  assert.deepEqual(await usual.member(),{id:lee!.id,display_name:'Lee Chen'},'the account was renamed, and it is still the same member');
+  assert.deepEqual(database().prepare('SELECT DISTINCT owner_id FROM mw_projects').all().map(row=>({...row as object})),[{owner_id:lee!.id}]);
+});
+
+test('signed in, one person who became two owners opens the projects of both from one browser, and nothing said is changed',async t=>{
+  const signedIn={name:()=>'Lee',own:true};
+  const {browser,database}=await serveDiscussion(t,signedIn);
+  const usual=browser();
+  assert.equal(await usual.connect('old'),200);
+  const lee=await usual.member(),storage=database(),again=randomUUID();
+  storage.prepare('INSERT INTO mw_members VALUES (?,?)').run(again,'Lee again');
+  storage.prepare("INSERT INTO mw_projects VALUES ('new','new',?,'{}')").run(again);
+  storage.prepare("INSERT INTO mw_access VALUES ('new',?,'owner')").run(again);
+  for(const [project,id] of [['new',again],['old',lee!.id],['new',again]] as const){
+    assert.equal(await usual.connect(project),200,project);
+    assert.deepEqual(await usual.member(),{id,display_name:'Lee'},'the owner of '+project+', by the one name');
+    assert.equal(await usual.room(project),200,project+' opens');
+  }
+  assert.deepEqual(storage.prepare('SELECT id,owner_id FROM mw_projects ORDER BY id').all().map(row=>({...row as object})),[{id:'new',owner_id:again},{id:'old',owner_id:lee!.id}]);
+  assert.equal(await usual.connect('third'),200);
+  assert.equal((await usual.member())?.id,again,'a project opened for the first time goes to whom they are now');
+});
+
+test('in the device\'s own space, which every account on it shares, whoever signs in opens the discussions and renames nobody',async t=>{
+  const shared={name:()=>'Lee',own:false};
+  const {browser}=await serveDiscussion(t,shared);
+  const usual=browser();
+  assert.equal(await usual.connect('first'),200);
+  const lee=await usual.member();
+  assert.equal(lee?.display_name,'Lee');
+  shared.name=()=>'Kim';
+  const next=browser();
+  for(const project of ['first','second']){
+    assert.equal(await next.connect(project),200);
+    assert.deepEqual(await next.member(),lee,'what Lee said there still goes by their name');
+  }
 });

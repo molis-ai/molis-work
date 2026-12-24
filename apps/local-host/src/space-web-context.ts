@@ -371,6 +371,10 @@ function openSpaceSurface(state: SpaceState, selected: SelectedSpace): Surface {
     listener: { address: state.address },
     webServiceManager: state.options.webServiceManager, installationDiagnostics: state.options.installationDiagnostics,
     ...(surfaceLease && space.kind !== "local" ? { cloudImLease: surfaceLease } : {}),
+    ...(auth && initialLease ? { accountName: () => {
+      const person = auth.identity();
+      return person?.userId === initialLease.userId ? person.displayName : undefined;
+    } } : {}),
     ...(surfaceLease ? { isNativeAccountRequest: request => !!state.account.context(request, true), assertAccountCurrent } : {}),
     }));
   } catch (error) {

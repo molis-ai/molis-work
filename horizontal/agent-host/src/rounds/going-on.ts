@@ -77,7 +77,7 @@ export async function goOn(host: AgentHost, { runtime_id, session_id, request_ke
   // One call of the plugin's owned that round, and it is answered: what is left of it goes on for nobody.
   if (waited.frozen.one_call) return later("agent.continuation_not_own");
   const request = { ...nextRound(waited, view.wait, withDefaults(authority.manifest).conversation), ...owner, session, session_title: title } as AgentStartInput & AgentSessionOwner;
-  const start = () => host.start(runtime_id, request, { ...authority, round_instructions: [...authority.round_instructions ?? [], CONTINUATION_RESUME] });
+  const start = () => host.start(runtime_id, request, { ...authority, task_instruction: CONTINUATION_RESUME });
   try {
     const { ref } = await (adapter.withEffect
       ? adapter.withEffect({ beforeEffect: async () => { await authority.beforeStart?.(); }, assert_current: () => { authority.assertBeforeStart?.(); } }, start) : start());

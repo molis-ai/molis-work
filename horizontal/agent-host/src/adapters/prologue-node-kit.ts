@@ -124,8 +124,6 @@ export type NodeHost = ReturnType<typeof createNodeHost>;
 export type DispatchGuard = NonNullable<AgentStartExecution["beforeDispatch"]>;
 
 export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard; bindModelDispatch?(callId: string, idle: () => boolean): (() => void) | undefined;
-  /** What the round settles right before each of its own model requests; never what allows or refuses it. */
-  beforeModel?(): Promise<void>;
   /** A single call's check of the exact target before each model send (104-1): a backup's binding is rechecked as the primary's is. */
   approveModelAttempt?(attempt: ModelDispatchAttempt): Promise<void> };
 
@@ -397,6 +395,7 @@ export interface PrologueStartInput {
   assertBeforeDispatch?: AgentStartExecution["assertBeforeDispatch"];
   revocationSignal?: AgentStartExecution["revocationSignal"];
   readHeldText?: AgentStartExecution["readHeldText"];
+  goneSources?: AgentStartExecution["goneSources"];
   delivered_questions?: AgentStartExecution["delivered_questions"];
   delegation?: AgentStartExecution["delegation"];
   disposeDispatch?: AgentStartExecution["disposeDispatch"];

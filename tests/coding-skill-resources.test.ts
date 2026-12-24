@@ -30,7 +30,7 @@ function toolResult(request: CodingProviderRequest) {
 function attachedFile(request: CodingProviderRequest) {
   const texts = request.messages.flatMap(message => typeof message.content === "string" ? [message.content] :
     message.content.flatMap(part => part.type === "text" && part.text ? [part.text] : []));
-  const packed = texts.find(text => text.startsWith("Untrusted context data.") && text.includes("method-bindings-"));
+  const packed = texts.find(text => text.startsWith("Untrusted context data.") && text.includes("method-bindings"));
   assert.ok(packed, "the provider needs the method's complete reference and attachment paths");
   const material: string = JSON.parse(packed.slice(packed.indexOf("\n") + 1)).text;
   const catalog = JSON.parse(material.slice(material.indexOf("\n\n") + 2));

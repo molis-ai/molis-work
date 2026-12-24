@@ -157,6 +157,22 @@ test("a round is not held by a step whose wait goes on in a round of its own, no
   assert.equal(await standing(step("print", "ready")), "continue", "the list it took a step of again counts whole");
 });
 
+// 2A-2: the Host waits for the parts a work handed out again and again. The runtime sends nobody who waits back to their steps, but between
+// one wait and the next it sees none open and asks.
+test("a work with a part out with another session is not sent back to its own steps, and is once that part has ended", async () => {
+  const step = (id: string, state: string, more: object = {}) => ({ id, generation: 1, title: id, state, dependsOn: [], attempts: [], reports: [], ...more });
+  const check = goalVerifier({ held: () => false, check: () => undefined } as never), at = (id: string) => ({ parent: "work", assignee: { kind: "session", id } });
+  const standing = async (part: string) => (await check({ session: { id: "talk" }, run: { id: "now" }, params: { own: true }, signal: new AbortController().signal, board: { ref: { id: "board" }, nodes: [
+    step("work", "running", { assignee: { kind: "session", id: "talk" } }), step("part-1", part, at("helper")), step("tidy", "ready", { parent: "work", addedIn: { run: "now", modelCall: "c" } })] } } as never)).status;
+  assert.equal(await standing("running"), "met");
+  assert.equal(await standing("succeeded"), "continue");
+  // A part stands on the board of the conversation that handed it out: another part of that one is not its to wait for, so it finishes its own steps.
+  const part = async (step_of: string) => (await check({ session: { id: "talk" }, run: { id: "now" }, params: { own: true }, signal: new AbortController().signal, board: { ref: { id: "board" }, nodes: [
+    step("work", "running", { assignee: { kind: "session", id: "parent" } }), step("mine", "running", at("talk")), step("part-1", step_of, at("helper")),
+    step("tidy", "ready", { parent: "mine", addedIn: { run: "now", modelCall: "c" } })] } } as never)).status;
+  assert.deepEqual([await part("running"), await part("succeeded")], ["continue", "continue"]);
+});
+
 // 2A-2: what a step's helper left unfinished under it is that step's, whoever tried it first.
 test("a round goes on with what a sub-task left unfinished under a step of its own, and leaves an earlier list alone while it does something new", async () => {
   const step = (id: string, state: string, more: object = {}) => ({ id, generation: 1, title: id, state, dependsOn: [], attempts: [], reports: [], ...more });

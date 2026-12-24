@@ -1,7 +1,7 @@
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { citationAnchor, citationHeader, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { platformErrorKind, type ActionProvider, type ActionSubject, type ActionSubjectContext, type ExactActionReference, ActionError, type ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions, type MaterialRef, type MaterialsReadInput, type MaterialsReadResult, type MaterialsReadWindow } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -14,6 +14,8 @@ import { skillCatalogActions, type SkillBodyReadAnswer, type SkillBodyReadResult
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { AgentReviewQueue } from "./reviews.js";
 import { agentTool } from "./tool-catalog.js";
+import { fencedByDigest } from "./rounds/openings.js";
+import type { AgentStartAuthority } from "./index.js";
 
 /** One owner's exact reader of a kind (`isSubjectReader`): the action and the installation it belongs to. */
 export type AgentSubjectReader = ExactActionReference & Pick<ActionProvider, "kind" | "plugin_install_id" | "plugin_id">;
@@ -116,7 +118,7 @@ export async function withPickedMaterials(request: AgentStartRequest, readers: A
   const limits = AGENT_PICK_LIMITS;
   const { reads, failed } = await readPickedMaterials(picks, readers, { changed: materials_changed ?? "refuse", with_text: limits.inline, pick_chars: limits.pick_chars, signal });
   if (failed.length) throw unreadablePicks(failed);
-  const read = pickedTextMaterials(reads, limits, materials_cite), at = materials_at ?? 0;
+  const read = pickedTextMaterials(reads, limits, materials_cite ? sha256Json(reads.map(read => [read.ref, read.revision])).slice(0, 8) : undefined), at = materials_at ?? 0;
   return { request: { ...rest, text_materials: [...own.slice(0, at), ...read, ...own.slice(at)] }, picks: reads };
 }
 
@@ -246,7 +248,7 @@ async function findDefinition(ref: MaterialRef, readers: AgentMaterialReaders, c
 /**
  * The round's materials from picks read in order: the first `limits.inline` each with its text (`pickedTextMaterial`), the rest as one
  * on-demand list, each pinned to the revision it was checked at, so a later read in the round gets that same revision (S-41). With a
- * send's citation name (`AgentStartRequest.materials_cite`) each pick with its text is addressed by its place among the picks.
+ * citation name (`AgentStartRequest.materials_cite`) each pick with its text is addressed by its place among the picks.
  */
 export function pickedTextMaterials(reads: readonly AgentPickText[], limits: AgentPickLimits, cite?: string): AgentTextMaterial[] {
   const inline = reads.slice(0, limits.inline).map((read, at) => pickedTextMaterial(read, { ...limits, ...(cite ? { cite: citationAnchor(cite, at + 1) } : {}) }));
@@ -255,10 +257,20 @@ export function pickedTextMaterials(reads: readonly AgentPickText[], limits: Age
   return [...inline, planTextMaterial({
     material_id: `selected-materials-overflow@${listed.length}`,
     title: "Selected materials on demand",
-    ...fencedMaterialText({ source: "selected_materials", data: { total: reads.length, inline: inline.length, items: listed.map(({ title, pointer }) => ({ title, ...pointer })) } }),
+    ...fencedByDigest({ source: "selected_materials", data: { total: reads.length, inline: inline.length, items: listed.map(({ title, pointer }) => ({ title, ...pointer })) } }),
     delivery: "on-demand",
     overflow_materials: listed.map(({ pointer: _pointer, ...item }) => item),
+    quotes: listed.map(item => item.material_ref!), told_once: true,
   })];
+}
+
+/** The sources a caller can no longer read (`AgentStartAuthority.sourceStands`). A stopped start answers nothing for them. */
+export async function goneSources(stands: AgentStartAuthority["sourceStands"], quotes: readonly MaterialRef[], signal?: AbortSignal): Promise<MaterialRef[]> {
+  const asked = await Promise.all(quotes.map(async quote => {
+    try { if (!stands) return quote; await stands(quote); return undefined; }
+    catch { signal?.throwIfAborted(); return quote; }
+  }));
+  return asked.filter(quote => quote !== undefined);
 }
 
 /** How much of a pick's own text a round takes: its first `pick_chars`, and whether that is only part of the piece. */
@@ -284,18 +296,18 @@ export function pickedTextMaterial(read: AgentPickText, options: AgentPickMateri
     // Where to read on: the same reference (whole lines of a file read in full, by their range), or the window after this one. A folder
     // listing the workspace read stopped short goes as clipped too, but nothing reads further into it.
     const readOn = dropped > 0 || Boolean(read.window?.next_cursor || read.window?.start);
-    const body = fencedMaterialText({ source: materialsActions.read.capability_id, ref: read.ref, revision: read.revision, title: read.title,
+    const body = fencedByDigest({ source: materialsActions.read.capability_id, ref: read.ref, revision: read.revision, title: read.title,
       ...(read.selection ? { selection: read.selection } : {}), ...(read.window ? { window: read.window } : {}), ...(read.truncated ? { truncated: true } : {}), clipped,
       ...(readOn ? { next: { ref: read.ref, mode: "text", ...(dropped === 0 && read.window?.next_cursor ? { cursor: read.window.next_cursor } : {}) } } : {}), ...cite, lines });
     return envelope(read, body, { ...meta, total_chars: text.length }, options);
   }
   if (read.via === "knowledge.read") {
-    const body = fencedMaterialText({ source: knowledgeActions.read.capability_id, subject: read.subject, revision: read.revision, title: read.title, clipped,
+    const body = fencedByDigest({ source: knowledgeActions.read.capability_id, subject: read.subject, revision: read.revision, title: read.title, clipped,
       ...(clipped ? { remaining: read.remaining + dropped, owner_truncated: read.owner_truncated, next: { subject: read.subject, expected_revision: read.revision, offset: read.end - dropped } } : {}),
       ...cite, lines });
     return envelope(read, body, { ...meta, total_chars: read.total_chars }, options);
   }
-  const body = fencedMaterialText({ source: read.reader.capability_id, subject: read.subject, revision: read.revision, title: read.title, clipped, ...cite, lines });
+  const body = fencedByDigest({ source: read.reader.capability_id, subject: read.subject, revision: read.revision, title: read.title, clipped, ...cite, lines });
   return envelope(read, body, { ...meta, total_chars: text.length }, options);
 }
 
@@ -353,7 +365,7 @@ function envelope(read: AgentPickRead, body: MaterialText, meta: { delivery: "fu
   options: AgentPickMaterialOptions): AgentTextMaterial {
   const fixed = fixedVersion(read.pick.ref), { subject } = read.pick.ref;
   const origin = options.pins_round === false ? {} : { subject: { kind: subject.kind, id: subject.id }, read_revision: read.revision, material_ref: read.ref };
-  const plain: AgentTextMaterial = { material_id: options.material_id ?? pickId(read.pick, read.revision), title: read.title, ...body, ...meta, ...origin };
+  const plain: AgentTextMaterial = { material_id: options.material_id ?? pickId(read.pick, read.revision), title: read.title, ...body, ...meta, ...origin, quotes: [read.ref], told_once: true };
   // The same envelope and bound as every text material: past the caller's room it goes whole through the round's reader.
   return planTextMaterial(fixed ? { ...plain, source_version_uuid: fixed.version_uuid } : plain, options.material_chars);
 }
@@ -636,5 +648,5 @@ export async function stoppedRoundMaterial(source: StoppedRoundSource, request: 
     announcement_without_tools: announced ? clip(announced, 120) : undefined,
     ...(resultTool ? { result_tool: SUBMIT_RESULT_TOOL } : {}),
   };
-  return planTextMaterial({ material_id: STOPPED_ROUND_MATERIAL_PREFIX + ref.run_id, title: "Where the earlier round stopped", text: JSON.stringify(record) });
+  return { material_id: STOPPED_ROUND_MATERIAL_PREFIX + ref.run_id, title: "Where the earlier round stopped. Read it before going on", text: JSON.stringify(record), told_once: true };
 }

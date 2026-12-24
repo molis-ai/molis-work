@@ -20,8 +20,9 @@ export const previewInput = { type: "object", properties: { bundle: { type: "obj
 oneOf: [{ required: ["bundle"] }, { required: ["bundled"] }] } as const;
 export type PluginInstallPreviewInput = InferActionInput<typeof previewInput>;
 
-/** `inherit_predecessor_grants`: opt-in; copy lasting grants from `manifest.supersedes` intersected with this package's declared capabilities (default `false`, S14/C-11). */
-export const confirmInput = { type: "object", properties: { preview_id: { type: "string", minLength: 1, maxLength: 80 }, consent: { type: "boolean" }, inherit_predecessor_grants: { type: "boolean" } },
+/** `inherit_predecessor_grants`: opt-in; copy lasting grants from `manifest.supersedes` intersected with this package's declared capabilities (default `false`, S14/C-11).
+ * `reopen_permissions`: the person agreed on a sheet that marked what they had turned off for this plugin; without it those stay off (C-09). */
+export const confirmInput = { type: "object", properties: { preview_id: { type: "string", minLength: 1, maxLength: 80 }, consent: { type: "boolean" }, inherit_predecessor_grants: { type: "boolean" }, reopen_permissions: { type: "boolean" } },
   required: ["preview_id", "consent"] } as const;
 export type PluginInstallConfirmInput = InferActionInput<typeof confirmInput>;
 
@@ -33,6 +34,16 @@ export const noInput = { type: "object", properties: {} } as const;
 export const restoreInput = { type: "object", required: ["plugin_id", "target", "package_digest"],
   properties: { plugin_id: pluginId, target: uninstallTarget, package_digest: { type: "string", pattern: "^[0-9a-f]{64}$" } } } as const;
 export type PluginRestoreInput = InferActionInput<typeof restoreInput>;
+
+/** Turning on again what the person had turned off for an installed plugin (`open`, each named with the refusals they were shown), or taking that press back (`close`). */
+export const permissionsInput = { type: "object", required: ["plugin_id", "target"], oneOf: [{ required: ["open"] }, { required: ["close"] }], properties: {
+  plugin_id: pluginId, target: uninstallTarget,
+  open: { type: "array", minItems: 1, maxItems: 200, items: { type: "object", required: ["permission", "expected"], properties: {
+    permission: { type: "string", minLength: 1, maxLength: 200 }, expected: { type: "string", minLength: 1, maxLength: 200 } } } },
+  close: { type: "array", minItems: 1, maxItems: 200, items: { type: "object", required: ["permission", "scopes"], properties: {
+    permission: { type: "string", minLength: 1, maxLength: 200 }, scopes: { type: "array", minItems: 1, maxItems: 2, items: { enum: ["project", "home"] } } } } },
+} } as const;
+export type PluginPermissionsInput = InferActionInput<typeof permissionsInput>;
 
 export const repairInput = { type: "object", required: ["plugin_id", "target"],
   properties: { plugin_id: pluginId, target: uninstallTarget, bundle: { type: "object" } } } as const;

@@ -10,7 +10,8 @@ import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-
 import type { PluginContinuation, PluginJobControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_ROUNDS_ALONE, agentCollaborationActions as collaboration, queuedByPerson, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentHostCapabilities as agent, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
 import { readStart } from "./rounds.js";
 import type { CodingSessionRecord } from "./store.js";
@@ -35,29 +36,34 @@ export const waitingFor = (wait: AgentCollaborationWait) => queuedByPerson(wait)
 /** What the page shows about a waiting session; `note` is what was kept when the wait was held for the person. */
 export const waitViewOf = (view: CodingWaitView, note: string | undefined) => ({ wait_id: view.wait.wait_id, after_title: waitingOnUi(view.wait), waiting_for: waitingFor(view.wait),
   reason: view.wait.reason, at: view.wait.created_at, ...(note ? { note } : {}) });
-/** Whether a wait that is over starts the next round on its own, or waits for the person (and why). */
-export const holdReason = (view: CodingWaitView): string | undefined => {
+const HOLD_WORDS = { expired: "coding.wait.hold-expired", failed: "coding.wait.hold-failed", reconcile: "coding.wait.hold-reconcile", stopped: "coding.wait.hold-stopped",
+  rounds: "coding.wait.hold-rounds", start: "coding.wait.hold-start", manual: "coding.wait.hold-manual" } as const;
+/** Whether a wait that is over starts the next round on its own, or waits for the person: which sentence says why, and what stands in it. */
+const holdOf = (view: CodingWaitView): [why: keyof typeof HOLD_WORDS, fallback: string, values?: Record<string, string | number>] | undefined => {
   const continuation = view.continuation, on = waitingOnUi(view.wait);
   if (continuation?.state === "blocked") {
     return view.wait.state === "expired"
-      ? waitWord("coding.wait.hold-expired", `${on}等到期限也没有结果，这一轮还在等你决定：现在开始，或取消等待。`, { on })
-      : waitWord("coding.wait.hold-failed", `${on}没有完成，这一轮还在等你决定：现在开始，或取消等待。`, { on });
+      ? ["expired", `${on}等到期限也没有结果，这一轮还在等你决定：现在开始，或取消等待。`, { on }]
+      : ["failed", `${on}没有完成，这一轮还在等你决定：现在开始，或取消等待。`, { on }];
   }
   if (continuation?.state === "needs-reconciliation") {
-    return waitWord("coding.wait.hold-reconcile", `${on}：服务重启后结果需要核对，这一轮还在等你决定：现在开始，或取消等待。`, { on });
+    return ["reconcile", `${on}：服务重启后结果需要核对，这一轮还在等你决定：现在开始，或取消等待。`, { on }];
   }
   if (continuation?.state === "eligible" && continuation.reason) {
     if (continuation.reason.code === "agent.stopped_by_person")
-      return waitWord("coding.wait.hold-stopped", `${on}已经有结果。你停下过这个对话，所以没有自动接着做：现在开始，或取消等待。`, { on });
+      return ["stopped", `${on}已经有结果。你停下过这个对话，所以没有自动接着做：现在开始，或取消等待。`, { on }];
     return continuation.reason.code === "agent.auto_round_cap"
-      ? waitWord("coding.wait.hold-rounds", `已经连着自动做了 ${AGENT_ROUNDS_ALONE} 轮，先停下等你：现在开始，或取消等待。`, { count: AGENT_ROUNDS_ALONE })
-      : waitWord("coding.wait.hold-start", "自动开始没有成功，这一轮等你决定：现在开始，或取消等待。");
+      ? ["rounds", `已经连着自动做了 ${AGENT_ROUNDS_ALONE} 轮，先停下等你：现在开始，或取消等待。`, { count: AGENT_ROUNDS_ALONE }]
+      : ["start", "自动开始没有成功，这一轮等你决定：现在开始，或取消等待。"];
   }
   if (continuation?.state === "eligible" && !continuation.auto) {
-    return waitWord("coding.wait.hold-manual", `${on}已经有结果，这一轮等你决定：现在开始，或取消等待。`, { on });
+    return ["manual", `${on}已经有结果，这一轮等你决定：现在开始，或取消等待。`, { on }];
   }
   return undefined;
 };
+export const holdReason = (view: CodingWaitView): string | undefined => { const hold = holdOf(view); return hold && waitWord(HOLD_WORDS[hold[0]], hold[1], hold[2]); };
+/** Only the person can have it go on, and they do not know it yet: not so of a round they queued themselves, nor where they stopped the conversation. */
+export const heldForThem = (view: CodingWaitView): boolean => !queuedByPerson(view.wait) && holdOf(view) !== undefined && view.continuation?.reason?.code !== "agent.stopped_by_person";
 /**
  * The round a wait goes on to: what it waited for, how each thing stands, and the task it had been doing. What the wait
  * brought (a reply, a command's output) is put into the session's next turn by the Runtime; this only says where things
@@ -158,6 +164,11 @@ export function codingWaits<Execution>(deps: CodingWaitDeps<Execution>) {
     },
     /** What the page shows of it: a start that failed says why in the words kept here, a wait held for the person from the wait itself. */
     waitView: (view: CodingWaitView) => waitViewOf(view, noteOf(view.wait.wait_id) ?? holdReason(view)),
+    /** The same, for a notification: the sentence follows the person's language, but for one kept as it was said. */
+    heldWhy: (view: CodingWaitView): string | TextRef | undefined => {
+      const note = noteOf(view.wait.wait_id), hold = holdOf(view);
+      return note ?? (hold && { key: HOLD_WORDS[hold[0]], ...(hold[2] ? { args: textArgs(hold[2]) } : {}) });
+    },
     /** Keep the round the person queued, by the wait that will start it. */
     keepQueued: (waitId: string, body: Record<string, unknown>) => storage()!.set(queuedKey(waitId), JSON.stringify({ body })),
     /**

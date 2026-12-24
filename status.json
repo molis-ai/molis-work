@@ -1,6 +1,6 @@
 {
-  "revision": "2db07fd1a44828285bfa8cb9e5507c4a8ab7d143",
-  "generatedAt": "2026-12-24T03:50:00Z",
+  "revision": "d1b248504bf040c92573020abd6117dca3feed67",
+  "generatedAt": "2026-12-24T03:55:35Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8946,7 +8946,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2db07fd1a44828285bfa8cb9e5507c4a8ab7d143/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/d1b248504bf040c92573020abd6117dca3feed67/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10120,10 +10120,6 @@
     {
       "number": 3910,
       "title": "打开平台积分后，点名的模型不再被换掉；分包收尾"
-    },
-    {
-      "number": 3911,
-      "title": "换了搜索来源就不再写着自带搜索的额度用完；助理里的链接按钮不再被裁"
     },
     {
       "number": 3912,

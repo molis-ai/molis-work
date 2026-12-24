@@ -1,0 +1,271 @@
+import { createHash } from "node:crypto";
+import { setTimeout as pause } from "node:timers/promises";
+import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionHandlerBinding, type FileEntry, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  actionErrorKind, createActionDefinition, defineFileContentAction, defineFileEntriesAction, defineSubjectContextAction, fileContentOf, objectSchema, subjectContextPage,
+} from "@molis-ai/molis-work-plugin-sdk";
+import type { PluginBackgroundClient, PluginJobControl, PluginJobDeclaration, PluginMaterialsClient, PluginOwnerFilesClient, PluginOwnerFilesDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginConnectorSourceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
+import type { FeedApplication } from "./application.js";
+import { FEED_PLUGIN_ID } from "./constants.js";
+import { feedErrors, type FeedAttachmentRecord } from "./contract/feed.js";
+import { connectorSlotOf, feedDisplayTitle, integrationKeyOf } from "./helpers.js";
+import { cursorPair } from "./page-schema.js";
+import type { FeedItemRecord } from "./projection.js";
+import {
+  attachmentFetches, dropLeftFetches, findFeedAttachment, hasFeedAttachments, nextAskedAttachment, pageFeedAttachments, settleAttachment, type FeedAttachmentFailure,
+} from "./store/attachments.js";
+import type { FeedSql } from "./store/index.js";
+
+// The files a message came with (124-5, the user's decisions of 2026-12-24): the original is kept on this computer, whatever its size, and its
+// text is read only when the person asks about that file. Rules, judgments and other background reads get the names and nothing more.
+
+const FOLDER = "attachments";
+export const FEED_FILES_READ = "feed:files:read", FEED_FILES_WRITE = "feed:files:write";
+export const FEED_OWNER_FILES: PluginOwnerFilesDeclaration = { entries: [{ name: FOLDER, kind: "directory" }], read_permission: FEED_FILES_READ, write_permission: FEED_FILES_WRITE };
+export const FEED_ATTACHMENT_KIND = "feed_attachment";
+const FETCH_PERMISSIONS = ["connections:use", "sources:pull_connector", FEED_FILES_READ, FEED_FILES_WRITE];
+
+export const feedAttachmentsJob: PluginJobDeclaration = {
+  job_id: "feed-attachments",
+  reason: "把新来信的附件原件存到这台电脑",
+  permissions: FETCH_PERMISSIONS,
+};
+
+/** Kinds the side panel draws itself. Its whole content travels to the page, so a larger one opens in the computer's own program. */
+const SHOWN_BESIDE = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "text/plain", "text/markdown", "text/csv", "application/json"]);
+const BESIDE_BYTES = 32 * 1024 * 1024;
+
+export interface FeedAttachmentView extends FeedAttachmentRecord {
+  /** Here already, on its way, not fetched yet, or not here for a reason. */
+  readonly state: "here" | "coming" | "listed" | FeedAttachmentFailure;
+  /** Where 「打开」 shows it: beside the page, in the computer's own program, or nowhere (a program, or a kind nobody here knows). */
+  readonly opens: "beside" | "program" | null;
+  /** Whether its text can be read, so that it can be asked about. */
+  readonly asks: boolean;
+  /** Its place in Feed's own folder, for the desktop to open. */
+  readonly file: string;
+  readonly subject_id: string;
+}
+
+const subjectId = (itemId: string, attachmentId: string) => `${itemId}/${attachmentId}`;
+function parseSubject(id: string): { item_id: string; attachment_id: string } {
+  const at = id.indexOf("/");
+  if (at <= 0 || at === id.length - 1) throw attachmentMissing();
+  return { item_id: id.slice(0, at), attachment_id: id.slice(at + 1) };
+}
+const attachmentMissing = () => feedErrors.attachment_not_found("Attachment not found", { key: "feed.error.attachment-missing" });
+
+/** Named by the ids, never by what the sender called it; the ending is kept, so that the computer knows which program opens it. */
+function fileOf(itemId: string, attachment: Pick<FeedAttachmentRecord, "attachment_id" | "name">): string {
+  const named = createHash("sha256").update(attachment.attachment_id).digest("hex").slice(0, 32);
+  const ending = materialFormatOf(attachment.name)?.mime ? /\.[a-z0-9]{1,8}$/iu.exec(attachment.name)?.[0]?.toLowerCase() ?? "" : "";
+  return `${FOLDER}/${itemId}/${named}${ending}`;
+}
+
+const mediaTypeOf = (attachment: FeedAttachmentRecord): string => materialFormatOf(attachment.name)?.mime ?? attachment.media_type;
+
+function opensOf(attachment: FeedAttachmentRecord): FeedAttachmentView["opens"] {
+  // Only what the platform knows as a document, a picture or a recording. A program, an archive or an Office file with a program in it is
+  // never opened from here (C-06), and neither is a web page, which could be made to look like a sign-in.
+  const type = materialFormatOf(attachment.name)?.mime;
+  if (!type || type === "text/html" || type === "image/svg+xml") return null;
+  return SHOWN_BESIDE.has(type) && (attachment.byte_length ?? 0) <= BESIDE_BYTES ? "beside" : "program";
+}
+const asksOf = (attachment: FeedAttachmentRecord): boolean => { const format = materialFormatOf(attachment.name); return Boolean(format?.extractor || format?.office); };
+
+const failureOf = (error: unknown): FeedAttachmentFailure => {
+  const code = String((error as { code?: unknown } | null)?.code ?? "");
+  if (code === "connector.source_pull.attachment_gone") return "gone";
+  if (code === "host.owner_file_no_space") return "no_space";
+  if (code === "connector.source_pull.account_unavailable" || code === "connector.plugin_requests.connection_unavailable") return "account";
+  return "failed";
+};
+const FAILURE_ERRORS = {
+  gone: () => feedErrors.attachment_gone("Attachment is gone at the service", { key: "feed.attachment.gone" }),
+  no_space: () => feedErrors.attachment_no_space("No space for the attachment", { key: "feed.attachment.no-space" }),
+  account: () => feedErrors.attachment_account("Attachment account is unavailable", { key: "feed.attachment.account" }),
+  failed: () => feedErrors.attachment_failed("Attachment could not be fetched", { key: "feed.attachment.failed" }),
+} satisfies Record<FeedAttachmentFailure, () => ActionError>;
+
+const id = { type: "string", minLength: 1, maxLength: 200 } as const;
+const attachmentKinds = [{ kind: FEED_ATTACHMENT_KIND, title: "来信附件", surface: FEED_PLUGIN_ID }];
+const attachmentInput = objectSchema({ item_id: id, attachment_id: id });
+export const feedAttachmentActions = {
+  save: createActionDefinition<InferActionInput<typeof attachmentInput>, { state: "here" }>("feed.attachments.save", "local_write", {
+    title: "存下附件", description: "Keep one attachment of a message on this computer. It does not read the file.", scheduling: "concurrent", audiences: ["user"],
+    invalidates: [], permissions: ["feed:read", "feed:write", ...FETCH_PERMISSIONS], subject_kinds: [],
+    input_schema: attachmentInput, output_schema: objectSchema({ state: { const: "here" } }),
+  }),
+  read: defineSubjectContextAction("feed.attachments.read", FEED_ATTACHMENT_KIND, "message attachment", ["feed:read", "materials:read", FEED_FILES_READ]),
+  entries: defineFileEntriesAction("feed.attachments.files", attachmentKinds, "来信附件", ["feed:read", FEED_FILES_READ]),
+  content: defineFileContentAction("feed.attachments.content", attachmentKinds, "来信附件", ["feed:read", FEED_FILES_READ]),
+} as const;
+
+export interface FeedAttachmentPorts {
+  readonly feed: Pick<FeedApplication, "getFeedItem" | "sources">;
+  readonly projectId: string;
+  readonly sql: FeedSql;
+  readonly files: PluginOwnerFilesClient | undefined;
+  readonly connector: PluginConnectorSourceClient | undefined;
+  readonly materials: PluginMaterialsClient | undefined;
+}
+type Commit = <T>(body: () => T) => Promise<T>;
+
+export class FeedAttachments {
+  /** Downloads under way, so that the person's press, the background and a question wait for the same one. */
+  private readonly saving = new Map<string, Promise<void>>();
+  private wakeJob: (() => void) | undefined;
+  private asked = false;
+  private untidy = true;
+
+  constructor(private readonly ports: FeedAttachmentPorts) {}
+
+  /** New mail may have files to fetch. */
+  wake(): void { this.asked = true; this.wakeJob?.(); }
+  /** Messages may be gone, and their files with them. */
+  tidy(): void { this.untidy = true; this.wake(); }
+
+  views(item: Pick<FeedItemRecord, "item_id" | "attachments">): FeedAttachmentView[] {
+    const { sql, files } = this.ports, fetches = attachmentFetches(sql, item.item_id);
+    return item.attachments.map(attachment => {
+      const file = fileOf(item.item_id, attachment), subject_id = subjectId(item.item_id, attachment.attachment_id), fetch = fetches.get(attachment.attachment_id);
+      const state = files?.stat(file)?.kind === "file" ? "here" : this.saving.has(subject_id) || fetch === null ? "coming" : fetch ?? "listed";
+      return { ...attachment, state, opens: opensOf(attachment), asks: asksOf(attachment), file, subject_id };
+    });
+  }
+
+  private located(itemId: string, attachmentId: string): { item: FeedItemRecord; attachment: FeedAttachmentRecord; file: string } {
+    const item = this.ports.feed.getFeedItem(this.ports.projectId, itemId), attachment = findFeedAttachment(this.ports.sql, itemId, attachmentId);
+    if (!attachment) throw attachmentMissing();
+    return { item, attachment, file: fileOf(itemId, attachment) };
+  }
+
+  /** Puts the file into Feed's folder when it is not there. Several asks at once share one download. */
+  async save(itemId: string, attachmentId: string, commit: Commit, signal?: AbortSignal): Promise<void> {
+    const { files } = this.ports, { item, file } = this.located(itemId, attachmentId), key = subjectId(itemId, attachmentId);
+    if (files?.stat(file)?.kind === "file") return;
+    const running = this.saving.get(key);
+    if (running) return waitFor(running, signal);
+    const download = this.download(item, attachmentId, file, commit, signal).finally(() => this.saving.delete(key));
+    this.saving.set(key, download);
+    return download;
+  }
+
+  private async download(item: FeedItemRecord, attachmentId: string, file: string, commit: Commit, signal: AbortSignal | undefined): Promise<void> {
+    const { connector, feed, projectId, sql } = this.ports;
+    const settle = (failure: FeedAttachmentFailure | null) => commit(() => {
+      settleAttachment(sql, item.item_id, attachmentId, failure, new Date().toISOString());
+      // The message itself is as it was; what is shown beside it is not.
+      sql.changed?.("feed_item", item.item_id, ["self"], "same");
+    });
+    const source = item.source_id === null ? null : feed.sources.get(projectId, item.source_id);
+    const slot_id = source && connectorSlotOf(source), integration_id = source && integrationKeyOf(source);
+    try {
+      if (!connector?.saveAttachment || !source || !slot_id || !integration_id || !item.external_id) throw FAILURE_ERRORS.account();
+      const scope = source.sync_kind === "gmail" && typeof source.config.scope === "string" ? { scope: source.config.scope } : undefined;
+      await connector.saveAttachment({ slot_id, integration_id, record_key: source.source_id, item_id: item.external_id.slice(source.source_id.length + 1), attachment_id: attachmentId, file,
+        ...(scope ? { settings: scope } : {}) }, signal ? { signal } : undefined);
+    } catch (error) {
+      // The call that asked is over: nothing is known of the file, so nothing is written of it.
+      if (signal?.aborted || actionErrorKind(error) === "cancelled") throw error;
+      const failure = error instanceof ActionError && error.code === "feed.attachment_account" ? "account" : failureOf(error);
+      await settle(failure);
+      throw FAILURE_ERRORS[failure]();
+    }
+    await settle(null);
+  }
+
+  /** Fetches what new mail came with, one file at a time, and clears away the files of messages that are gone. */
+  keep(background: PluginBackgroundClient | undefined, commit: <T>(control: PluginJobControl, body: () => T) => Promise<T>): void {
+    if (!this.ports.files || !this.ports.connector) return;
+    try {
+      background?.keep(feedAttachmentsJob.job_id, async control => {
+        await pause(0, undefined, { signal: control.signal });
+        this.asked = true;
+        while (!control.signal.aborted) {
+          if (!this.asked) await new Promise<void>(resolve => {
+            const done = () => { control.signal.removeEventListener("abort", done); this.wakeJob = undefined; resolve(); };
+            this.wakeJob = done; control.signal.addEventListener("abort", done, { once: true });
+          });
+          this.asked = false;
+          control.signal.throwIfAborted();
+          if (this.untidy) { this.untidy = false; await this.clear(control, commit); }
+          for (let next = nextAskedAttachment(this.ports.sql); next; next = nextAskedAttachment(this.ports.sql)) {
+            control.assert_authority_current();
+            // A failure is written beside the file, for the person to try again; the next one goes on.
+            await this.save(next.item_id, next.attachment_id, body => commit(control, body), control.signal).catch(error => { control.signal.throwIfAborted(); control.assert_authority_current(); if (!isFetchFailure(error)) throw error; });
+          }
+        }
+      });
+    } catch (error) {
+      // The person does not let Feed use the account by itself: files are fetched when they are opened, each by the person's own press.
+      if ((error as { code?: unknown }).code !== "plugin.grant_denied") throw error;
+    }
+  }
+
+  private async clear(control: PluginJobControl, commit: <T>(control: PluginJobControl, body: () => T) => Promise<T>): Promise<void> {
+    const { files, sql } = this.ports;
+    const left = files!.list(FOLDER).filter(({ name }) => !hasFeedAttachments(sql, name)).map(({ name }) => name);
+    if (left.length) await files!.write(writer => { for (const name of left) writer.removeTree(`${FOLDER}/${name}`); });
+    await commit(control, () => dropLeftFetches(sql));
+  }
+
+  handlers(commit: <T>(caller: ActionExecutionContext, body: () => T) => Promise<T>): ActionHandlerBinding[] {
+    const { files, materials, sql } = this.ports;
+    const here = async (subject: string, signal: AbortSignal | undefined) => {
+      const { item_id, attachment_id } = parseSubject(subject), found = this.located(item_id, attachment_id);
+      const running = this.saving.get(subject);
+      if (running) await waitFor(running, signal);
+      if (!files || files.stat(found.file)?.kind !== "file") throw feedErrors.attachment_not_here("Attachment is not on this computer", { key: "feed.error.attachment-not-here" });
+      return { ...found, files };
+    };
+    return [
+      bindActionHandler(feedAttachmentActions.save, async (input, caller) => {
+        await this.save(input.item_id, input.attachment_id, body => commit(caller, body), caller.signal);
+        return { state: "here" as const };
+      }),
+      bindActionHandler(feedAttachmentActions.read, async (input, caller) => {
+        const { item, attachment, file, files } = await here(input.subject_id, caller.signal);
+        const blob = files.open(file);
+        if (!blob || !materials?.extract) throw feedErrors.attachment_not_here("Attachment cannot be read", { key: "feed.error.attachment-not-here" });
+        const read = await materials.extract({ file_name: attachment.name, blob }, caller.signal ? { signal: caller.signal } : undefined);
+        if (!read.text.trim()) throw feedErrors.attachment_no_text("Attachment has no readable text", { key: "feed.error.attachment-no-text" });
+        return subjectContextPage({ subject: { kind: FEED_ATTACHMENT_KIND, id: input.subject_id }, revision: String(blob.info.size), title: attachment.name, content: read.text,
+          attached_to: [{ kind: "feed_item", id: item.item_id }], open: { surface: FEED_PLUGIN_ID, id: item.item_id } }, input, caller);
+      }),
+      bindActionHandler(feedAttachmentActions.entries, input => {
+        const rows = pageFeedAttachments(sql, input.cursor === null ? ["", ""] : cursorPair(input.cursor), input.limit + 1);
+        const page = rows.slice(0, input.limit), last = page.at(-1);
+        const entries = page.flatMap((row): FileEntry[] => files?.stat(fileOf(row.item_id, row))?.kind === "file" ? [{ subject: { kind: FEED_ATTACHMENT_KIND, id: subjectId(row.item_id, row.attachment_id) },
+          revision: `${row.item_id}:${row.byte_length ?? ""}`, title: row.name, folder: [feedDisplayTitle(row)], media_type: mediaTypeOf(row), size: row.byte_length, updated_at: row.updated_at,
+          open: { surface: FEED_PLUGIN_ID, id: row.item_id } }] : []);
+        return { entries, next_cursor: rows.length > page.length && last ? JSON.stringify([last.item_id, last.attachment_id]) : null,
+          collection_revision: createHash("sha256").update(JSON.stringify(entries.map(entry => [entry.subject.id, entry.revision]))).digest("hex") };
+      }),
+      bindActionHandler(feedAttachmentActions.content, async (input, caller) => {
+        const { attachment, file, files } = await here(input.subject.id, caller.signal), media_type = mediaTypeOf(attachment);
+        const about = { subject: input.subject, revision: String(files.stat(file)?.kind === "file" ? attachment.byte_length ?? "" : ""), title: attachment.name, media_type };
+        if (input.name_only) return fileContentOf({ ...about, revision: about.revision || "0", bytes: new Uint8Array() });
+        const size = files.open(file)?.info.size ?? 0;
+        if (size > BESIDE_BYTES || !SHOWN_BESIDE.has(media_type)) throw feedErrors.attachment_not_shown("Attachment is not shown beside the page", { key: "feed.error.attachment-not-shown" });
+        const bytes = files.read(file)!;
+        return fileContentOf({ ...about, revision: String(size), ...(media_type.startsWith("text/") || media_type === "application/json" ? { text: new TextDecoder().decode(bytes) } : { bytes }) });
+      }),
+    ];
+  }
+}
+
+const isFetchFailure = (error: unknown): boolean => String((error as { code?: unknown } | null)?.code ?? "").startsWith("feed.attachment_");
+
+/** Waits for a download somebody else began, for as long as this caller is there. */
+async function waitFor(running: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
+  if (!signal) return running;
+  signal.throwIfAborted();
+  await new Promise<void>((resolve, reject) => {
+    const stop = () => reject(signal.reason as Error);
+    signal.addEventListener("abort", stop, { once: true });
+    running.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}

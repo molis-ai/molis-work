@@ -34,7 +34,7 @@ test("RAC-127 / RAC-128: provider preserves resolver receivers, per-call tokens,
         return url.searchParams.has("pageToken") ? Response.json({ messages: [{ id: "m1" }, { id: "m2" }] })
           : Response.json({ messages: [{ id: "m1" }], nextPageToken: "more" });
       }
-      assert.equal(url.searchParams.get("format"), "metadata");
+      assert.equal(url.searchParams.get("format"), "full");
       return Response.json({ id: url.pathname.split("/").at(-1), snippet: "Read the document", labelIds: ["INBOX", "UNREAD", "STARRED"], payload: { headers: [{ name: "Subject", value: "A decision" }, { name: "From", value: "colleague@example.test" }, { name: "To", value: "me@example.test" }] } });
     },
   };

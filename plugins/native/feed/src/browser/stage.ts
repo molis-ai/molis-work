@@ -339,6 +339,36 @@ export function feedStage(page: FeedPage) {
     host.showToast(uiText.text("feed.stage.ignored-title", { title }), { undo: () => void unignore(itemId) });
     await page.reread(view, page.refreshSubject("feed_item", itemId));
   };
+  /**
+   * 「问」 puts the file in the message box at once, and nothing of it is read before the person sends; the original is fetched meanwhile when it
+   * is not here yet. 「打开」 fetches it first, then shows it beside the page or in the computer's own program.
+   */
+  const useAttachment = async (button: HTMLButtonElement): Promise<void> => {
+    const row = button.closest<HTMLElement>("[data-feed-attachment]");
+    if (!row || button.disabled) return;
+    const { feedAttachment, feedItemId, feedSubject, feedName, feedFile, feedOpens, feedState } = row.dataset as Record<string, string>;
+    const asks = button.dataset.feedAttachmentAction === "ask", check = page.guard(), subject = { kind: "feed_attachment", id: feedSubject! };
+    if (asks) document.dispatchEvent(new CustomEvent("molis:assistant-open", { cancelable: true, detail: { materials: [{ title: feedName, subject }], open: false, ask: true } }));
+    const status = q("[data-feed-action-status]", row.closest("[data-feed-detail]") || host.root);
+    button.disabled = true; row.setAttribute("aria-busy", "true");
+    try {
+      if (feedState !== "here") {
+        const note = q("[data-feed-attachment-note]", row);
+        if (note) note.textContent = uiText.text("feed.attachment.coming");
+        await host.invokeAction({ capability_id: "feed.attachments.save" }, { item_id: feedItemId, attachment_id: feedAttachment });
+        row.dataset.feedState = "here";
+      }
+      if (asks || !page.holds(check)) return;
+      const native = host.nativeFiles;
+      if (feedOpens === "beside") document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "files", target: { subject, title: feedName }, focus: false } }));
+      else if (native) await native.open(feedFile!);
+      else page.error(new Error(uiText.text("feed.attachment.open-in-desktop")), status);
+    } catch (error) { page.failed(check, error, () => page.error(error, status)); }
+    finally {
+      if (button.isConnected) { button.disabled = false; row.removeAttribute("aria-busy"); }
+      if (feedState !== "here" && page.holds(check)) await page.reread(check, page.refreshSubject("feed_item", feedItemId!));
+    }
+  };
   const click = async (target: Element, event: MouseEvent): Promise<void> => {
     const materialPager = target.closest<HTMLButtonElement>("[data-feed-material-page]");
     if (materialPager) {
@@ -348,6 +378,8 @@ export function feedStage(page: FeedPage) {
       finally { if (materialPager.isConnected) materialPager.disabled = false; }
       return;
     }
+    const attachment = target.closest<HTMLButtonElement>("[data-feed-attachment-action]");
+    if (attachment) { await useAttachment(attachment); return; }
     const pager = target.closest<HTMLButtonElement>("[data-feed-page]");
     if (pager) {
       if (pager.disabled || !pager.dataset.feedPage) return;

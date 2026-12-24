@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginBackgroundClient, PluginJobControl, PluginMaterialsClient, PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginConnectorSourceClient, SourceAttachmentSave } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import type { SourceAttachment } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { feedAttachmentActions, FeedAttachments, feedOutRuleMatches } from "@molis-ai/molis-work-plugin-feed";
+import { askForAttachments, fromProjectConnection, nextAskedAttachment } from "@molis-ai/molis-work-plugin-feed/store";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
+import { accountSourceRecord } from "./fixtures/feed-account-source.js";
+import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
+
+// 124-5, the user's decisions of 2026-12-24: a message's files are kept as they are, and the text of one is read only when the person asks about it.
+
+const pdf: SourceAttachment = { attachment_id: "1", name: "布景清单.pdf", media_type: "application/pdf", byte_length: 1_200_000 };
+const files: readonly SourceAttachment[] = [pdf,
+  { attachment_id: "2", name: "报价.xls", media_type: "application/vnd.ms-excel", byte_length: 86_000 },
+  { attachment_id: "3", name: "搭建录像.mov", media_type: "video/quicktime", byte_length: 18_000_000 },
+  { attachment_id: "4.0", name: "../../lights.exe", media_type: "application/pdf", byte_length: 3_000_000 },
+  { attachment_id: "5", name: "扫描.pdf", media_type: "application/pdf", byte_length: 40_000_000 },
+  { attachment_id: "6", name: "sign-in.html", media_type: "text/html", byte_length: 900 }];
+const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
+const refused = (value: string) => Object.assign(new Error(value), { code: value });
+
+/** Feed's own folder, in memory. */
+function folder() {
+  const kept = new Map<string, Uint8Array>();
+  const under = (at: string) => [...kept.keys()].filter(path => path.startsWith(`${at}/`));
+  const client = {
+    stat: (path: string) => { const bytes = kept.get(path); return bytes ? { kind: "file", byte_length: bytes.length } : under(path).length ? { kind: "directory" } : null; },
+    read: (path: string) => kept.get(path) ?? null,
+    open: (path: string) => { const bytes = kept.get(path); return bytes ? blobFromBytes(bytes) : null; },
+    list: (path: string) => [...new Set(under(path).map(one => one.slice(path.length + 1).split("/")[0]!))].map(name => ({ name, kind: "directory" as const })),
+    write: async <T>(run: (writer: PluginOwnerFilesWriter) => T) => run({ removeTree: (path: string) => { for (const one of under(path)) kept.delete(one); } } as PluginOwnerFilesWriter),
+  } as unknown as PluginOwnerFilesClient;
+  return { kept, client };
+}
+
+function rig(t: TestContext) {
+  const directory = mkdtempSync(join(tmpdir(), "feed-attachments-")); t.after(() => rmSync(directory, { recursive: true, force: true }));
+  mkdirSync(directory, { recursive: true });
+  const database = join(directory, "project.sqlite"); seedDemoBoard(database);
+  const store = new LocalProjectDatabase(database); t.after(() => store.close());
+  const feed = createLocalFeedApplication(store.db, undefined, DEMO_PROJECT_ID), sql = fromProjectConnection(feedDatabaseOf(store.db, DEMO_PROJECT_ID));
+  const source = feed.sources.upsert(accountSourceRecord("gmail", { status: "active" }));
+  const box = folder(), asked: SourceAttachmentSave[] = [], reads: string[] = [];
+  let fetch: (request: SourceAttachmentSave) => Promise<void> = async () => {};
+  const connector = { async saveAttachment(request: SourceAttachmentSave) { asked.push(request); await fetch(request); box.kept.set(request.file, Buffer.from(`bytes of ${request.attachment_id}`)); return { byte_length: 1 }; } } as unknown as PluginConnectorSourceClient;
+  const materials = { async extract({ file_name }: { file_name: string }) { reads.push(file_name); return { text: `text of ${file_name}` }; } } as unknown as PluginMaterialsClient;
+  const attachments = new FeedAttachments({ feed, projectId: DEMO_PROJECT_ID, sql, files: box.client, connector, materials });
+  const commit = async <T>(body: () => T) => sql.transaction(body);
+  const message = (external: string, list: readonly SourceAttachment[] = files, revision = 1) => feed.ingestItem({ source, externalId: `${source.source_id}:${external}`, title: "布景清单，请查收", summary: "请确认", body: "附件里是布景。",
+    kind: "message", occurredAt: new Date().toISOString(), attention: false, attachments: list, signal: { signal_id: `signal-${external}`, revision } }).item;
+  const caller = { actor_id: "owner", audience: "user", project_id: DEMO_PROJECT_ID, permissions: [] } as unknown as ActionExecutionContext;
+  const handlers = attachments.handlers((_caller, body) => commit(body));
+  const run = async <Input, Output>(action: { capability_id: string }, input: Input): Promise<Output> => await handlers.find(one => one.capability_id === action.capability_id)!.handle(caller, input) as Output;
+  /** The job the installation keeps, until it has nothing left to do. */
+  const work = async () => {
+    const stop = new AbortController(), control = { signal: stop.signal, assert_authority_current() {}, async beforeEffect() {} } as unknown as PluginJobControl;
+    let kept: Promise<unknown> | undefined;
+    attachments.keep({ keep: (_id: string, job: (control: PluginJobControl) => Promise<void>) => { kept = job(control); } } as unknown as PluginBackgroundClient, (_control, body) => commit(body));
+    for (let waited = 0; waited < 200 && (waited < 2 || nextAskedAttachment(sql)); waited++) await new Promise(resolve => setTimeout(resolve, 5));
+    stop.abort(); await kept?.catch(() => {});
+  };
+  const view = (itemId: string) => attachments.views(feed.getFeedItem(DEMO_PROJECT_ID, itemId));
+  return { feed, sql, source, attachments, box, asked, reads, message, commit, run, work, view, fetches(next: typeof fetch) { fetch = next; },
+    ask: (itemId: string) => askForAttachments(sql, itemId, new Date().toISOString()) };
+}
+
+test("a message lists its files with what can be done with each: a program and a web page are only kept, a video is not read", t => {
+  const f = rig(t), item = f.message("m1");
+  assert.deepEqual(f.view(item.item_id).map(({ name, byte_length, state, opens, asks }) => ({ name, byte_length, state, opens, asks })), [
+    { name: "布景清单.pdf", byte_length: 1_200_000, state: "listed", opens: "beside", asks: true },
+    { name: "报价.xls", byte_length: 86_000, state: "listed", opens: "program", asks: true },
+    { name: "搭建录像.mov", byte_length: 18_000_000, state: "listed", opens: "program", asks: false },
+    { name: "../../lights.exe", byte_length: 3_000_000, state: "listed", opens: null, asks: false },
+    { name: "扫描.pdf", byte_length: 40_000_000, state: "listed", opens: "program", asks: true },
+    { name: "sign-in.html", byte_length: 900, state: "listed", opens: null, asks: true },
+  ]);
+  for (const { file, name } of f.view(item.item_id)) {
+    assert.match(file, new RegExp(`^attachments/${item.item_id}/[0-9a-f]{32}(?:\\.[a-z0-9]+)?$`, "u"), "a sender's name is never a path");
+    if (name.endsWith(".exe")) assert.doesNotMatch(file, /exe/u);
+  }
+});
+
+test("new mail's files are kept in the background, whatever their size, and none of them is read", async t => {
+  const f = rig(t), item = f.message("m1");
+  f.ask(item.item_id); await f.work();
+  assert.deepEqual(f.view(item.item_id).map(file => file.state), files.map(() => "here"));
+  assert.deepEqual(f.asked.map(({ item_id, attachment_id, slot_id, integration_id, record_key }) => ({ item_id, attachment_id, slot_id, integration_id, record_key })),
+    files.map(({ attachment_id }) => ({ item_id: "m1", attachment_id, slot_id: "gmail", integration_id: "gmail", record_key: f.source.source_id })), "one after another, in the message's order");
+  assert.deepEqual(f.reads, [], "keeping a file is not reading it");
+});
+
+test("only the file asked about is read, and only from this computer", async t => {
+  const f = rig(t), item = f.message("m1"), [first, second] = f.view(item.item_id);
+  await assert.rejects(f.run(feedAttachmentActions.read, { subject_id: first!.subject_id }), code("feed.attachment_not_here"));
+  assert.deepEqual(f.asked, [], "a question never downloads by itself");
+  await f.run(feedAttachmentActions.save, { item_id: item.item_id, attachment_id: "1" });
+  const read = await f.run<unknown, { content: string; title: string; subject: unknown }>(feedAttachmentActions.read, { subject_id: first!.subject_id });
+  assert.deepEqual([read.title, read.content, read.subject], ["布景清单.pdf", "text of 布景清单.pdf", { kind: "feed_attachment", id: first!.subject_id }]);
+  assert.deepEqual(f.reads, ["布景清单.pdf"]);
+  await assert.rejects(f.run(feedAttachmentActions.read, { subject_id: second!.subject_id }), code("feed.attachment_not_here"));
+  await assert.rejects(f.run(feedAttachmentActions.read, { subject_id: "nothing" }), code("feed.attachment_not_found"));
+});
+
+test("a question sent while its file is still coming waits for it, and presses at once share one download", async t => {
+  const f = rig(t), item = f.message("m1"), arrived = Promise.withResolvers<void>();
+  f.fetches(() => arrived.promise);
+  const save = () => f.run(feedAttachmentActions.save, { item_id: item.item_id, attachment_id: "1" });
+  const pressed = [save(), save()], question = f.run<unknown, { content: string }>(feedAttachmentActions.read, { subject_id: f.view(item.item_id)[0]!.subject_id });
+  assert.equal(f.view(item.item_id)[0]!.state, "coming");
+  arrived.resolve(); await Promise.all(pressed);
+  assert.equal((await question).content, "text of 布景清单.pdf");
+  assert.equal(f.asked.length, 1);
+});
+
+test("a file that could not be fetched says why, does not hold up the next one, and can be tried again", async t => {
+  const f = rig(t), item = f.message("m1"), reasons = ["connector.source_pull.attachment_gone", "host.owner_file_no_space", "connector.source_pull.account_unavailable", "connector.plugin_requests.upstream"];
+  f.fetches(async ({ attachment_id }) => { const reason = reasons[Number(attachment_id[0]) - 1]; if (reason) throw refused(reason); });
+  f.ask(item.item_id); await f.work();
+  assert.deepEqual(f.view(item.item_id).map(file => file.state), ["gone", "no_space", "account", "failed", "here", "here"]);
+  const before = f.asked.length; await f.work();
+  assert.equal(f.asked.length, before, "a failure waits for the person");
+  await assert.rejects(f.run(feedAttachmentActions.save, { item_id: item.item_id, attachment_id: "2" }), code("feed.attachment_no_space"));
+  f.fetches(async () => {});
+  await f.run(feedAttachmentActions.save, { item_id: item.item_id, attachment_id: "2" });
+  assert.equal(f.view(item.item_id)[1]!.state, "here");
+});
+
+test("the list follows the source, and a deleted source takes its files with it", async t => {
+  const f = rig(t), item = f.message("m1"), other = f.message("m2", [pdf]);
+  f.ask(item.item_id); f.ask(other.item_id); await f.work();
+  f.message("m1", [files[1]!], 2);
+  assert.deepEqual(f.view(item.item_id).map(file => file.name), ["报价.xls"]);
+  assert.equal(f.box.kept.size, files.length + 1);
+  f.message("m1", [], 3); f.attachments.tidy(); await f.work();
+  assert.deepEqual([...f.box.kept.keys()], [f.view(other.item_id)[0]!.file], "the files of a message without any are cleared away; another message keeps its own");
+});
+
+test("rules see a file's name and never what is in it", t => {
+  const f = rig(t), item = f.feed.getFeedItem(DEMO_PROJECT_ID, f.message("m1").item_id);
+  const rule = (contains: string) => ({ enabled: true, match: { contains } }) as unknown as Parameters<typeof feedOutRuleMatches>[0];
+  assert.equal(feedOutRuleMatches(rule("报价.xls"), item), true);
+  assert.equal(feedOutRuleMatches(rule("text of"), item), false);
+});
+
+test("the side panel lists and shows what is here, and a large or unknown kind is not sent to it", async t => {
+  const f = rig(t), item = f.message("m1");
+  for (const attachment_id of ["1", "2", "5"]) await f.run(feedAttachmentActions.save, { item_id: item.item_id, attachment_id });
+  const listed = await f.run<unknown, { entries: { title: string; folder: string[] }[]; next_cursor: string | null }>(feedAttachmentActions.entries, { cursor: null, limit: 2 });
+  const rest = await f.run<unknown, typeof listed>(feedAttachmentActions.entries, { cursor: listed.next_cursor, limit: 10 });
+  assert.deepEqual([...listed.entries, ...rest.entries].map(entry => [entry.title, entry.folder]), [["布景清单.pdf", ["布景清单，请查收"]], ["报价.xls", ["布景清单，请查收"]], ["扫描.pdf", ["布景清单，请查收"]]]);
+  const [first, second] = f.view(item.item_id), shown = (id: string) => f.run<unknown, { data: string; media_type: string; encoding: string }>(feedAttachmentActions.content, { subject: { kind: "feed_attachment", id } });
+  const content = await shown(first!.subject_id);
+  assert.deepEqual([content.media_type, content.encoding, Buffer.from(content.data, "base64").toString()], ["application/pdf", "base64", "bytes of 1"]);
+  await assert.rejects(shown(second!.subject_id), code("feed.attachment_not_shown"));
+});

@@ -3,7 +3,7 @@ import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/servic
 import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { catalogAction } from "../../fallback-text.js";
 import { decideGmailScopeChangeRecovery, decideGmailSyncFromCursor } from "./history-cursor.js";
-import { GMAIL_HOST, PROFILE_PATH, runFullSync, runIncremental, type GmailFetchContext } from "./provider-sync.js";
+import { GMAIL_HOST, locateAttachment, PROFILE_PATH, runFullSync, runIncremental, type GmailFetchContext } from "./provider-sync.js";
 import { classifyGmailHttpBoundaryFailure, invalidCursorFailure, liveFailure, normalizeGmailScope, safeFetchUnavailableFailure, type GmailScope } from "./scope.js";
 
 export { classifyGmailForbiddenPayload, type GmailForbiddenDisposition } from "./scope.js";
@@ -122,6 +122,13 @@ export function createGmailProvider(opts?: {
     type: "gmail",
     health: checkGmailHealth.bind(undefined, operations),
     sync: syncGmail.bind(undefined, operations),
+    async attachment(input, control) {
+      const request = operations.fetchForCall?.(control) ?? operations.fetchImpl;
+      const usable = await operations.resolveUsable(control);
+      await control.beforeEffect(); control.current();
+      if (!usable.ok || !request) throw new Error("Gmail credentials missing");
+      return locateAttachment({ fetchImpl: controlledConnectorFetch(request, control), token: usable.accessToken }, input);
+    },
   };
 }
 

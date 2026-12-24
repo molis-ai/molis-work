@@ -142,7 +142,7 @@ export function feedOutRuleMatches(rule: FeedOutRuleRecord, item: FeedItemRecord
   if (source_id && item.source_id !== source_id) return false;
   if (source_kind && item.source_kind !== source_kind) return false;
   if (!contains) return true;
-  const haystack = [item.title, item.summary, item.body ?? "", ...item.tags]
+  const haystack = [item.title, item.summary, item.body ?? "", ...item.tags, ...item.attachments.map(attachment => attachment.name)]
     .join("\n")
     .toLocaleLowerCase();
   return haystack.includes(contains.toLocaleLowerCase());

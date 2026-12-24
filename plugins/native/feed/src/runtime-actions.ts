@@ -2,6 +2,7 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { collectPagesSync } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedApplication } from "./application.js";
+import { feedAttachmentActions, FEED_FILES_READ } from "./attachments.js";
 import { feedArtifactPreview, feedContentActions, feedDirectoryListAction, feedSearchEntriesAction, feedSourceSubjectAction, feedSubjectAction, feedWorkEventsAction } from "./content-actions.js";
 import { pullSchedule } from "./source-plan.js";
 import { FEED_INBOX_ACTIONS, feedInboxActions } from "./inbox-actions.js";
@@ -43,7 +44,7 @@ const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map
   [feedSourceActions.wake, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, ...JUDGE, CONNECTIONS, CONNECTOR_PULL, EVIDENCE_COLLECT, EVIDENCE, CAPTURE, "notifications:write"]],
   [feedSourceActions.disconnect, [CONNECTIONS]],
   [feedInboxActions.material, [CONNECTIONS, EVIDENCE]],
-  [feedQueryActions.snapshot, [EVIDENCE]], [feedQueryActions.item, [EVIDENCE]], [feedInboxActions.content, [EVIDENCE]], [feedRuleActions.previewJudgment, [EVIDENCE, ...JUDGE]],
+  [feedQueryActions.snapshot, [EVIDENCE]], [feedQueryActions.reader, [FEED_FILES_READ]], [feedQueryActions.item, [EVIDENCE]], [feedInboxActions.content, [EVIDENCE]], [feedRuleActions.previewJudgment, [EVIDENCE, ...JUDGE]],
   [feedRuleActions.preview, [EVIDENCE]], [feedContentActions.read, [EVIDENCE]], [feedSubjectAction, [EVIDENCE]], [feedWorkEventsAction, [EVIDENCE]],
   [feedQueryActions.linkedContext, [EVIDENCE]], [feedRuleActions.recommendations, [EVIDENCE]],
   [feedContentActions.receive, [EVIDENCE, ...JUDGE, CAPTURE]], [feedRuleActions.evaluate, [EVIDENCE, ...JUDGE, CAPTURE]],
@@ -54,7 +55,7 @@ const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map
 
 export const SELF_COMMITTING: ReadonlySet<ActionDefinition> = new Set<ActionDefinition>([
   feedSourceActions.register, feedSourceActions.update, feedSourceActions.add_account, feedSourceActions.sync,
-  feedSourceActions.delete, feedSourceActions.wake, feedRuleActions.create, feedRuleActions.update, feedRuleActions.changeSlot, feedItemActions.promote,
+  feedSourceActions.delete, feedSourceActions.wake, feedRuleActions.create, feedRuleActions.update, feedRuleActions.changeSlot, feedItemActions.promote, feedAttachmentActions.save,
 ]);
 const CONCURRENT: ReadonlySet<ActionDefinition> = new Set<ActionDefinition>([
   ...SELF_COMMITTING, feedContentActions.receive, feedRuleActions.evaluate,
@@ -85,7 +86,7 @@ export const FEED_PROJECT_ACTIONS: ActionDefinition[] = [
     feedArtifactPreview, ...Object.values(feedContentActions), ...Object.values(feedQueryActions), ...Object.values(feedRuleActions),
     ...Object.values(feedItemActions), ...Object.values(feedSourceActions), ...FEED_INBOX_ACTIONS,
     feedSubjectAction, feedSourceSubjectAction, feedSearchEntriesAction, feedDirectoryListAction,
-    feedWorkEventsAction, ...Object.values(feedRunsActions), feedInformationPlanAction, ...feedPresentationActions,
+    feedWorkEventsAction, ...Object.values(feedRunsActions), feedInformationPlanAction, ...feedPresentationActions, ...Object.values(feedAttachmentActions),
   ].map(runtimeAction),
 ];
 

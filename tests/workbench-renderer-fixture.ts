@@ -59,7 +59,7 @@ export function ownerStageFacts(view: MolisWorkWebView & Partial<{ goals: readon
 
 export function renderPersistedFeedItemDetail(item: FeedItemRecord, routePrefix = "") {
   return runWithLocale(currentLocale(), () => runWithRegisteredText(pluginPackageText(feedManifest)!, () => {
-    return drawItem(buildFeedReaderUiModel({ data: { item, materials: { items: item.materials, next_cursor: null }, inbox_active: false, promote_available: true },
+    return drawItem(buildFeedReaderUiModel({ data: { item, materials: { items: item.materials, next_cursor: null }, inbox_active: false, promote_available: true, attachments: [] },
       object: { id: item.item_id, surface: "persisted-detail" } }, routePrefix));
   }));
 }

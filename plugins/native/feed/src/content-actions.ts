@@ -15,6 +15,7 @@ import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_PLUGIN_ID, HAND_IN_SOURCES, isHandI
 import { categoryForSource, feedDisplayTitle, feedItemBody, type FeedHydrate, type ServiceCategoryMap } from "./helpers.js";
 import { throwIfCallRefused } from "./out-rules.js";
 import type { FeedSourceRecord } from "./projection.js";
+import { feedAttachmentNames } from "./projection.js";
 
 /** A captured message as Markdown (specs/artifact-positioning A4): its title, summary, source and link as captured. */
 export const feedArtifactPreview = defineArtifactPreviewAction("feed.artifacts.preview", "Captured message", ["feed:read"]);
@@ -169,7 +170,7 @@ export function createFeedContentHandlers(
       const item = await hydrate(feed.getFeedItem(board, input.subject_id));
       if (item.disposition === "archived") throw new ActionError("actions.subject_unavailable", "Feed material is archived", { text_key: "feed.error.material-archived" });
       return subjectContextPage({
-        subject: { kind: "feed_item", id: item.item_id }, revision: String(item.revision), title: feedDisplayTitle(item), content: feedItemBody(item),
+        subject: { kind: "feed_item", id: item.item_id }, revision: String(item.revision), title: feedDisplayTitle(item), content: [feedItemBody(item), feedAttachmentNames(item)].filter(Boolean).join("\n\n"),
         ...(item.linked_goal_id ? { attached_to: [{ kind: "goal", id: item.linked_goal_id }] } : {}), open: { surface: FEED_PLUGIN_ID, id: item.item_id },
       }, input, caller);
     }),

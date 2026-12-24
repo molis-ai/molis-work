@@ -22,9 +22,9 @@ export interface HiddenText {
 /** Attributes that only place or address an element. Any other one is something said where it is not seen. */
 const LAYOUT_ATTRIBUTES = new Set("align valign width height href src srcset sizes media class id name open start type rel target lang dir border cellpadding cellspacing colspan rowspan style role tabindex loading hidden".split(" "));
 const NOT_SHOWN = new Set<string>([...NON_TEXT_TAGS, "template", "iframe", "object", "head", "title", "noembed", "noframes", "svg"]);
-const VOID_TAGS = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
+export const VOID_TAGS = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
 /** CSS that leaves nothing to see. A property and its value, not a word list. */
-const UNSEEN_STYLE = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*0(?:\.0*)?%?|font-size\s*:\s*0(?:\.0*)?(?:[a-z]+|%)?)\s*(?:!\s*important\s*)?(?=;|$)/iu;
+export const UNSEEN_STYLE = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*0(?:\.0*)?%?|font-size\s*:\s*0(?:\.0*)?(?:[a-z]+|%)?)\s*(?:!\s*important\s*)?(?=;|$)/iu;
 const REFERENCE = /&(?:#\d{1,7}|#x[\da-f]{1,6}|[a-z][a-z\d]{1,31});/giu;
 
 const references = new Map<string, string>();
@@ -37,7 +37,7 @@ function characterOf(reference: string): string {
   if (references.size < 500) references.set(reference, read);
   return read;
 }
-const decoded = (text: string): string => text.replace(REFERENCE, characterOf);
+export const decoded = (text: string): string => text.replace(REFERENCE, characterOf);
 
 /** Reads the HTML of a text piece by piece: an element opened in one piece may be closed in a later one, with Markdown between them. */
 class HtmlReader {

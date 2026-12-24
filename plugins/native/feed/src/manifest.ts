@@ -3,6 +3,7 @@ import { ATTENTION_TABLE_SQL, OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDe
 import { HOST_CONNECTION_CHANGED_EVENT, HOST_CONNECTIONS_OBSERVE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { PLUGIN_EVIDENCE_COLLECT_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
+import { FEED_FILES_READ, FEED_FILES_WRITE, FEED_OWNER_FILES, feedAttachmentsJob } from "./attachments.js";
 import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION, FEED_PLUGIN_ID, INBOX_PLUGIN_ID } from "./constants.js";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { FEED_OUT_RULES_SCHEMA_SQL } from "./out-rules.js";
@@ -82,6 +83,9 @@ const FEED_PERMISSIONS: PluginPermissionDeclaration[] = [
   { permission: "connections:use", reason: "检查你为账号来源选好的账号当前是否可用", reason_text: { key: "feed.permission.connections-use.reason" } },
   { permission: "sources:pull_connector", reason: "用你为账号来源选好的账号拉取新消息", reason_text: { key: "feed.permission.sources-pull-connector.reason" } },
   { permission: HOST_CONNECTIONS_OBSERVE_PERMISSION, reason: "在账号连接状态变化时及时同步账号来源状态", reason_text: { key: "feed.permission.connections-observe.reason" } },
+  { permission: FEED_FILES_WRITE, reason: "把来信的附件原件存到这台电脑", reason_text: { key: "feed.permission.files-write.reason" } },
+  { permission: FEED_FILES_READ, reason: "打开存在这台电脑上的来信附件", reason_text: { key: "feed.permission.files-read.reason" } },
+  { permission: "materials:read", reason: "你问到某个附件时，读取它的文字", reason_text: { key: "feed.permission.materials-read.reason" } },
   { permission: "notifications:write", reason: "来源自动拉到新消息时告诉你", reason_text: { key: "feed.permission.notifications-write.reason" } },
 ];
 
@@ -137,7 +141,8 @@ export const feedManifest: PluginManifest = {
     { route_id: "feed.item.action", method: "POST", path: "/items/:item_id/:action", permission: "feed:write" },
   ],
   events: { publishes: [], subscribes: [{ event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: 1 }] },
-  background: { jobs: [feedReconcileJob] },
+  background: { jobs: [feedReconcileJob, feedAttachmentsJob] },
+  owner_files: FEED_OWNER_FILES,
   ui: {
     locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "feed" },
     help: {

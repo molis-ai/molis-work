@@ -53,7 +53,7 @@ const DRAFT: ConnectorSignalDraft = { kind: "notification", occurred_at: EVENT.o
 const RECEIPT: ConnectorPullReceipt = { receipt_id: "receipt-1", driver_id: "github", started_at: EVENT.observed_at, completed_at: EVENT.observed_at,
   result: { ok: true, mode: "live", events: [EVENT], cursor_after: "c1" } };
 
-interface Calls { open: number; pull: number; adapt: number; accounts: number }
+interface Calls { open: number; pull: number; adapt: number; accounts: number; saves?: unknown[] }
 /** A Host side that counts what reaches it; `extra` replaces a method. */
 function stub(calls: Calls, extra: Partial<PluginConnectorPort> = {}): PluginConnectorPort {
   return {
@@ -61,6 +61,10 @@ function stub(calls: Calls, extra: Partial<PluginConnectorPort> = {}): PluginCon
     async pullConfigured() { calls.pull += 1; return RECEIPT; },
     async open() { calls.open += 1; return { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", version: "1.3.0" }; },
     async pull() { calls.pull += 1; return RECEIPT; },
+    async saveAttachment(target, request, run, receive) {
+      (calls.saves ??= []).push({ record_key: target.record_key, ...request });
+      return receive((async function* () { yield Buffer.from("file"); })(), async () => { run.current(); });
+    },
     async adapt() { calls.adapt += 1; return DRAFT; },
     async catalog() { return []; },
     async accounts(ids) { calls.accounts += 1; return Object.fromEntries(ids.map(id => [id, { bound: false, pullable: true, title: id === "github" ? "GitHub" : id }])); },

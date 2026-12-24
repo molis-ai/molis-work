@@ -60,6 +60,10 @@ export interface FeedSnapshot {
   out_rules: FeedOutRuleRecord[];
 }
 
+/** The names of a message's files for a model; what is in them is not said here, and is read only when the person asks about one. */
+export const feedAttachmentNames = (item: Pick<FeedItemRecord, "attachments">): string =>
+  item.attachments.length ? `Attachments (names only): ${item.attachments.map(attachment => attachment.name).join(", ")}` : "";
+
 /** The item as a Goal's context, every text whole (secrets redacted, C-02); the reader refuses at its own size limit, never a cut here. */
 export function feedItemContext(item: FeedItemRecord): string {
   // Every material the item has: none is dropped for how many there are (spec slimming §5.4, "feed 5+ 资料丢弃").
@@ -80,6 +84,7 @@ export function feedItemContext(item: FeedItemRecord): string {
     item.summary ? `Summary: ${item.summary.trim()}` : "",
     item.body ? `Body:\n${item.body.trim()}` : "",
     materials ? `Referenced materials:\n${materials}` : "",
+    feedAttachmentNames(item),
   ].filter(Boolean).join("\n\n"));
 }
 

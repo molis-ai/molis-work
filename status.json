@@ -1,11 +1,11 @@
 {
   "revision": "f9e6536473ff8fe580b584262068a566b37087dd",
-  "generatedAt": "2026-12-24T16:11:25Z",
+  "generatedAt": "2026-12-24T16:12:17Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
+    "active": 5,
     "next": 2,
-    "ready": 9,
+    "ready": 8,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -13,6 +13,7 @@
   "groups": {
     "active": [
       "115-2A",
+      "123-6",
       "124-5",
       "124-6",
       "134-4"
@@ -27,7 +28,6 @@
       "118-4",
       "120-3",
       "122-2",
-      "123-6",
       "124-8",
       "125-3",
       "134-5"
@@ -7144,15 +7144,19 @@
       "batch": "123",
       "title": "文稿和数据整体验收",
       "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3985"
+      ],
+      "openPrs": [
+        "3985"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3985 lane/123-6-plugin-eval",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

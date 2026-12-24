@@ -36,7 +36,7 @@ import { AssistantReportRounds, REPORT_SURFACE } from "./assistant-task-reports.
 import { AssistantHandedWorks } from "./assistant-handed.js";
 import type { HostedPorts } from "./assistant-hosted.js";
 import { AssistantScheduledWorks } from "./assistant-scheduled.js";
-import { recoveryView, stateOf, type CapabilityTitles } from "./assistant-present.js";
+import { recoveryView, stateOf } from "./assistant-present.js";
 import { AssistantDispatch } from "./assistant-dispatch.js";
 import { AssistantOutcomes } from "./assistant-outcomes.js";
 import { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
@@ -85,7 +85,6 @@ export class AssistantService {
   /** The maps a round being started keeps until it is recorded, shared by the collaborators that prepare it. */
   readonly handoff: AssistantHandoff;
   private readonly starting = new Map<string, string>();
-  private readonly titles = new Map<string, CapabilityTitles>();
   private readonly chosenMemory = new Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>();
   private readonly memorySourceWithdrawals = new Set<(eventId: string) => void>();
   /** What this service does on its own after a call returned (a new work's automatic title): ended when the service closes. */
@@ -120,7 +119,7 @@ export class AssistantService {
     private readonly now = () => new Date()) {
     if (typeof ports.personalSpace !== "function") throw new Error("Assistant requires a personalSpace partition resolver");
     const wired = wireAssistantCollaborators(this, store, ports, actorId, () => this.now(), {
-      starting: this.starting, titles: this.titles,
+      starting: this.starting,
       chosenMemory: this.chosenMemory, memorySourceWithdrawals: this.memorySourceWithdrawals,
       background: this.background,
       createWork: (...args) => this.createWork(...args), controlPorts: () => this.controlPorts(),
@@ -339,7 +338,6 @@ function wireAssistantCollaborators(
   now: () => Date,
   w: {
     starting: Map<string, string>;
-    titles: Map<string, CapabilityTitles>;
     chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>;
     memorySourceWithdrawals: Set<(eventId: string) => void>;
     background: AbortController;
@@ -426,10 +424,10 @@ function wireAssistantCollaborators(
       } finally { signal.removeEventListener("abort", release); }
     } });
   const materialAccess = new AssistantMaterialAccess(store, actorId, ports.attachments, (work, item, signal) => checkMaterialEdition(work, item, ports, signal));
-  const reads = new AssistantWorkReads(store, ports, actorId, now, { startingAt: (...a) => service.dispatcher.startingAt(...a), capabilityTitles: (...a) => service.outcomes.capabilityTitles(...a), executorOf: (...a) => service.dispatcher.executorOf(...a), holdsImage: (...a) => materialAccess.holdsImage(...a), continuations, delegations });
+  const reads = new AssistantWorkReads(store, ports, actorId, now, { startingAt: (...a) => service.dispatcher.startingAt(...a), executorOf: (...a) => service.dispatcher.executorOf(...a), holdsImage: (...a) => materialAccess.holdsImage(...a), continuations, delegations });
   const handoff = new AssistantHandoff(store, actorId, () => ports.host(), service, (id, control, transfer) => service.archive(id, true, control, transfer));
-  const dispatcher = new AssistantDispatch(store, ports, actorId, now, w.starting, w.titles, w.chosenMemory, { assistantPart: (...a) => reads.assistantPart(...a), workObjects: (...a) => reads.workObjects(...a), stateSafely: (...a) => reads.stateSafely(...a), executorGone: (...a) => reads.executorGone(...a), summary: work => reads.summary(work), roundMaterials: (...a) => materials.roundMaterials(...a), memoryForRound: (...a) => memory.memoryForRound(...a), notice: (...a) => notices.notice(...a), read: (...a) => service.read(...a), continuations, delegations });
-  const outcomes = new AssistantOutcomes(store, ports, actorId, now, w.titles, { signal: background.signal, executorOf: (...a) => dispatcher.executorOf(...a), dispatch: (...a) => dispatcher.dispatch(...a), latestRun: (...a) => reads.latestRun(...a), read: (...a) => service.read(...a), jobs });
+  const dispatcher = new AssistantDispatch(store, ports, actorId, now, w.starting, w.chosenMemory, { assistantPart: (...a) => reads.assistantPart(...a), workObjects: (...a) => reads.workObjects(...a), stateSafely: (...a) => reads.stateSafely(...a), executorGone: (...a) => reads.executorGone(...a), summary: work => reads.summary(work), roundMaterials: (...a) => materials.roundMaterials(...a), memoryForRound: (...a) => memory.memoryForRound(...a), notice: (...a) => notices.notice(...a), read: (...a) => service.read(...a), continuations, delegations });
+  const outcomes = new AssistantOutcomes(store, ports, actorId, now, { signal: background.signal, executorOf: (...a) => dispatcher.executorOf(...a), dispatch: (...a) => dispatcher.dispatch(...a), latestRun: (...a) => reads.latestRun(...a), read: (...a) => service.read(...a), jobs });
   const workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes, dispatch: (...args) => dispatcher.dispatch(...args), executorOf: (...args) => dispatcher.executorOf(...args), parentOf: work => delegations.parentOf(work), read: workId => service.read(workId), summary: work => reads.summary(work),
     publicWork: (work, state) => reads.publicWork(work, state),
     applyControl: (work, control, caller) => controlAssistantWork(work, control, w.controlPorts(), caller) });

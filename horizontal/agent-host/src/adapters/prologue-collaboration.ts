@@ -11,7 +11,7 @@ import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
  * round stands is the conversation board's (prologue-conversation-board.ts).
  */
 
-const STARTS = new WeakMap<Runtime, { readonly claimed: Pick<ReadonlyMap<string, unknown>, "has">; readonly asked: ReadonlySet<string> }>();
+const STARTS = new WeakMap<Runtime, { readonly claimed: Pick<ReadonlyMap<string, unknown>, "has">; readonly asked: ReadonlyMap<string, DueContinuation> }>();
 /**
  * The continuations the runtime asked the Host to start and still waits for, by request key: while one is being started its claim is the
  * Host's, so the round started for it binds to it.
@@ -19,6 +19,8 @@ const STARTS = new WeakMap<Runtime, { readonly claimed: Pick<ReadonlyMap<string,
 export const hostStarting = (runtime: Runtime, key: string) => STARTS.get(runtime)?.claimed.has(key) === true;
 /** The Host itself is having this session go on now. A round that starts in it without that was started by the person. */
 export const goesOnByItself = (runtime: Runtime, sessionId: string) => STARTS.get(runtime)?.asked.has(sessionId) === true;
+/** What the Host is having this very session go on from now, if anything. */
+export const goingOnFrom = (runtime: Runtime, sessionId: string) => STARTS.get(runtime)?.asked.get(sessionId);
 
 /** Who owns a session: its project and installation (the session index's record). */
 type SessionOwnerOf = (sessionId: string) => Promise<{ project_id: string; plugin_id: string; install_id: string } | undefined>;
@@ -39,7 +41,7 @@ const AGAIN_MS = { first: 2_000, most: 30_000 };
  */
 export function createContinuationStarts(ownerOf: SessionOwnerOf, roundsAlone: (sessionId: string) => Promise<number>, hasRun: (sessionId: string, runId: string) => Promise<boolean>) {
   let starter: AgentContinuationStarter | undefined, due: ((sessionId?: string) => DueContinuation[]) | undefined, queued: ((next: DueContinuation) => boolean) | undefined, closed = false;
-  const starting = new Map<string, DueContinuation>(), asking = new Set<string>();
+  const starting = new Map<string, DueContinuation>(), asking = new Map<string, DueContinuation>();
   /**
    * Why a start was refused, by request key. The runtime is told "later" all the same: its own word for a refusal closes the continuation to
    * every round but a new wait's, and this one stays ready for the person, for their next round, and for one more try after a restart.
@@ -71,7 +73,7 @@ export function createContinuationStarts(ownerOf: SessionOwnerOf, roundsAlone: (
     // What was refused before and is no longer waiting was taken up or given up since.
     for (const [key, held] of refusals) if (held.session === session && !keys.includes(key) && due && !due(session).some(one => one.request_key === key)) refusals.delete(key);
     if (!owner) { untold.delete(next.request_key); refuse(session, keys, { code: "agent.continuation_unknown" }); return { refused: { code: "agent.continuation_unknown" } }; }
-    asking.add(session);
+    asking.set(session, next);
     let answer: AgentContinuationStartAnswer;
     try {
       answer = await starter({ runtime_id: PROLOGUE_RUNTIME_ID, project_id: owner.project_id, session_id: session, owner: { plugin_id: owner.plugin_id, install_id: owner.install_id },

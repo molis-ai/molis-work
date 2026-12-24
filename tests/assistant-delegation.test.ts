@@ -163,7 +163,7 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", context_tokens: 80_000 }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   // What each round asked the Host for: a delegated work never gets the person's side panel browser.
-  const starts: Array<{ task: string; queued?: unknown; sidePanel?: true }> = [];
+  const starts: Array<{ task: string; queued?: unknown; sidePanel?: () => boolean }> = [];
   const start = host.start.bind(host);
   host.start = (async (runtime, input, authority) => { starts.push({ ...input, ...(authority?.sidePanel ? { sidePanel: authority.sidePanel } : {}) } as never); return start(runtime, input, authority); }) as typeof host.start;
   const store = new AssistantStore(new DatabaseSync(":memory:"));
@@ -188,7 +188,7 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     // The hand-off fills the context. The SDK compacts it once the parent has been sent it, and leaves the child's result, which it has not, whole.
     assert.deepEqual(done.rounds[0]!.activity.map(item => item.verb), ["delegate", "delegate-check", "compact"]);
     // The side panel is a grant the Assistant gives its own conversation's round; a delegated work's round is not given it.
-    assert.equal(starts[0]!.sidePanel, true, "the person's own work may use the side panel browser");
+    assert.equal(starts[0]!.sidePanel?.(), true, "the person's own work may use the side panel browser");
     assert.ok(starts.length > 1 && starts.slice(1).every(input => input.sidePanel === undefined), "the delegated work starts without it");
     assert.equal(starts[0]!.queued, "carry", "RC-06: the person's Send carries words kept by that session");
     assert.ok(starts.slice(1).every(input => input.queued === "leave"), "automatic assignments cannot send the person's queued words");

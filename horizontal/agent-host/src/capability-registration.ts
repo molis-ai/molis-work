@@ -2,7 +2,7 @@ import { requireSynchronous, type ActionDefinition, ActionError } from "@molis-a
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHost, AgentStartAuthority } from "./index.js";
 import { type AgentConversationAskResult, agentConversationActions as actions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { type AgentMcpLibrary, type AgentRunRef, type AgentSessionRef, type AgentSessionView, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, isTerminalAgentPhase, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, isTerminalAgentPhase, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { conversationText } from "./material-instructions.js";
 import { agentErrors } from "./errors.js";
 import { placeOf, sessionSubagentExecution } from "./run-start.js";
@@ -56,6 +56,8 @@ export interface AgentCallPorts<C extends Call> {
   readScopedSession(call: C, session: AgentSessionRef): Promise<AgentSessionView>;
   /** As readScopedSession, and the round is one of that session's own. */
   requireRun(call: C, session: AgentSessionRef, run: AgentRunRef): Promise<AgentSessionView>;
+  /** The run with its capability steps' titles in the reader's language. */
+  readableRun(call: C, run: AgentRunView): Promise<AgentRunView>;
 }
 
 /** A conversation's goal, step pause and sessions, for the plugin that owns it (agent-conversations). */
@@ -243,7 +245,7 @@ function registerRunActions<C extends Call>(register: Register<C>, ports: AgentC
     ...registerSubagentActions(register, ports),
     register(agentHostCapabilities.readRun, async (context, [session, run]) => {
       await requireRun(context, session, run);
-      return ports.agentHost(context).adapter(session.runtime_id).read(run);
+      return ports.readableRun(context, await ports.agentHost(context).adapter(session.runtime_id).read(run));
     }),
 
     // Following a live round (run-wait.ts). The answer is dropped if the caller lost its authority while it waited.
@@ -251,9 +253,10 @@ function registerRunActions<C extends Call>(register: Register<C>, ports: AgentC
       const caller = pluginFor(context);
       if (!caller) throw denied();
       await requireRun(context, session, run);
-      const answer = await waitForRunChange(ports.agentHost(context).adapter(session.runtime_id), run, since, timeoutMs, context.invocation.signal);
+      const { version, view: changed } = await waitForRunChange(ports.agentHost(context).adapter(session.runtime_id), run, since, timeoutMs, context.invocation.signal);
+      const view = await ports.readableRun(context, changed);
       await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
-      return answer;
+      return { version, view };
     }),
     register(agentHostCapabilities.listSubagents, async (context, [session, run]) => {
       await requireRun(context, session, run);
@@ -333,6 +336,8 @@ interface AgentCapabilityPorts<Context> {
    * check, run again right before anything is written. A failure here never undoes the change itself.
    */
   mcpChanged?(context: Context, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner, check: () => void): void | Promise<void>;
+  /** A run as a page hands it to its reader: its capability steps with their titles in the reader's language. */
+  readableRun?(context: Context, run: AgentRunView): Promise<AgentRunView>;
   /** Answers a question beside a conversation with one call of the configured model; the call's own checks run before it is sent. */
   answerAside?(context: Context, aside: AsideMaterial, invocation: HostCapabilityInvocation): Promise<AgentConversationAskResult>;
   /** The project's workspaces as the catalog reads them now, and where the runtime keeps their after-write checkers. */
@@ -357,6 +362,7 @@ export function registerAgentHostCapabilities<Context>(
   };
   const ports = {
     agentHost: (call: Call) => owners.agentHost(call.source),
+    readableRun: async (call: Call, run: AgentRunView) => await owners.readableRun?.(call.source, run) ?? run,
     projectId: (call: Call) => owners.projectId(call.source),
     // After the call's last check, and checked again before anything is written: a cancelled, revoked or stopped call republishes nothing.
     mcpChanged: async (call: Call, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner) => {

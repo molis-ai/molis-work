@@ -716,12 +716,12 @@ test("approval values use the page language for lists, including nested fields",
 });
 
 test("activity and review read in the person's terms", () => {
-  const titles = new Map([["fixture.notes.write", { title: "Save a note", provider: "Notes" }]]);
+  const capability = { title: "Save a note", provider: { provider_id: "notes", kind: "plugin" as const, title: "Notes" } };
   assert.deepEqual(presentActivity([
     { call_id: "r", name: "reasoning", target: "", state: "completed", summary: "推理", at: null },
-    { call_id: "a", name: "change-capability", activity_kind: "capability-change", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", error_code: "EFFECT_NOT_AUTHORIZED", at: null },
+    { call_id: "a", name: "change-capability", activity_kind: "capability-change", target: "fixture.notes.write", capability, state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", error_code: "EFFECT_NOT_AUTHORIZED", at: null },
     { call_id: "b", name: "find-capabilities", target: "Notes", state: "completed", summary: "find-capabilities", at: null },
-  ], titles), [
+  ]), [
     { call_id: "a", verb: "change", target: "Notes · Save a note", provider: "Notes", state: "failed", capability_id: "fixture.notes.write", reason: "not-authorized", error_code: "EFFECT_NOT_AUTHORIZED" },
     { call_id: "b", verb: "lookup", target: "Notes", state: "completed" },
   ]);
@@ -729,7 +729,7 @@ test("activity and review read in the person's terms", () => {
   assert.deepEqual(presentActivity([
     { call_id: "d", name: "change-capability", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", output: "EFFECT_NOT_AUTHORIZED: This effect is denied; only an authorized effect may be dispatched. Policy blocked it: the decision was \"rule-ask\"", error_code: "EFFECT_NOT_AUTHORIZED", ended_by: "person-declined", at: null },
     { call_id: "c", name: "change-capability", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", output: "EFFECT_NOT_AUTHORIZED: Hook \"h\" blocked \"change-capability\": actions.input_invalid: 输入不符合能力合同：/text type", error_code: "actions.input_invalid", at: null },
-  ] as never, titles).map(item => [item.call_id, item.reason ?? null, item.detail?.slice(0, 20)]), [["d", "declined", "This effect is denie"], ["c", null, "Hook \"h\" blocked \"ch"]]);
+  ] as never).map(item => [item.call_id, item.reason ?? null, item.detail?.slice(0, 20)]), [["d", "declined", "This effect is denie"], ["c", null, "Hook \"h\" blocked \"ch"]]);
   assert.deepEqual(inputFields({ properties: { title: { title: "标题" } } }, { title: "Q4", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Line one" }] }, { type: "paragraph", content: [{ type: "text", text: "Line two" }] }] } }),
     [{ key: "title", label_text: ["标题"], value: "Q4", subject: true },
       { key: "body", label_text: [{ owner: "workbench", key: "common.action-field.body" }], value: "Line one\nLine two" }]);

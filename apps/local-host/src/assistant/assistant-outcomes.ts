@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { exactRevision } from "./assistant-inputs.js";
-import { activityLocale, activityTitles, titleIn, type CapabilityTitles } from "./assistant-present.js";
+import { titleIn } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
@@ -64,7 +64,7 @@ function changeOf(action: ActionView["action"], { subject, revision }: { subject
  * `link`.
  */
 export class AssistantOutcomes {
-  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "madeInRound" | "permissionTransitions" | "notices" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "madeInRound" | "permissionTransitions" | "notices" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantOutcomesLinks) {}
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string; workspace_id?: string;
     answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<AssistantWorkView> {
@@ -225,23 +225,6 @@ export class AssistantOutcomes {
     }
     this.store.workChanged(workId);
     return this.link.read(workId);
-  }
-
-  /**
-   * How the scope's capabilities are called, for showing a round's steps by name. Kept from the last dispatch; after a
-   * restart it is read again from the current catalog rather than showing internal identifiers.
-   */
-  async capabilityTitles(work: StoredWork): Promise<CapabilityTitles | undefined> {
-    const known = this.titles.get(activityLocale(work));
-    if (known) return known;
-    try {
-      const authority = await this.ports.authority(work);
-      if (!authority.actions) return undefined;
-      const views = await (await authority.actions(RUNTIME)).discover();
-      const titles = await activityTitles(this.ports, work, views);
-      this.titles.set(activityLocale(work), titles);
-      return titles;
-    } catch { return undefined; }
   }
 
   /**

@@ -720,10 +720,12 @@ export interface AgentFrozenRole {
   character_skill_ids?: string[];
   subagent_workspaces?: AgentSubagentWorkspace[];
   /**
-   * Trusted Host composition only: the round may use the project's side panel (specs/archive/side-panel), under the person's switches;
-   * a round that may not operate only looks. Never from a plugin's start.
+   * Trusted Host composition only: the round may use the side panel's browser and the computer (specs/archive/side-panel), under the person's
+   * switches; a round that may not operate only looks. Asked again before each look and act: false once the person took the permission back.
    */
-  side_panel?: true;
+  side_panel?: () => boolean;
+  /** A job of the plugin starts the round, no action of the person's: with `side_panel`, only as it goes on from a round that had it. */
+  started_by_job?: true;
   /** Trusted Host composition only: where the round works, frozen into its record (`directories`). */
   directories?: RunDirectories;
   subagents?: AgentFrozenSubagentRole[];

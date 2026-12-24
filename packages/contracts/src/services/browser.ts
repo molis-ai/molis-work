@@ -56,7 +56,8 @@ export interface BrowserPageState {
   /** The page asked for a file; the person picks one in the panel (the assistant uses its own upload action). */
   readonly file_chooser: { readonly id: string; readonly multiple: boolean } | null;
   readonly downloads: readonly BrowserDownload[];
-  readonly control: { readonly mode: BrowserControlMode; readonly work_id: string | null; readonly activity: BrowserAssistantActivity | null };
+  /** Who uses the page: the session of its round, and the plugin whose AI that is. */
+  readonly control: { readonly mode: BrowserControlMode; readonly work_id: string | null; readonly plugin_id?: string; readonly activity: BrowserAssistantActivity | null };
   /** Why the page cannot be shown: structured code and parameters rendered by the UI dictionary. */
   readonly problem: BrowserPageProblem | null;
   /** The browser in use, e.g. "Google Chrome"; null when none was found. */
@@ -103,7 +104,7 @@ export type BrowserModifiers = number; // CDP bit mask: Alt=1, Ctrl=2, Meta=4, S
 
 export type BrowserClientMessage =
   | { readonly type: "auth"; readonly token: string }
-  /** Hear this project's page state without starting the browser (the panel opens itself when the Assistant acts). */
+  /** Hear this project's page state without starting the browser (the panel opens itself when AI acts). */
   | { readonly type: "watch"; readonly project_id: string }
   | { readonly type: "attach"; readonly project_id: string; readonly viewport: BrowserViewport }
   | { readonly type: "visible"; readonly visible: boolean }
@@ -128,7 +129,7 @@ export type BrowserClientMessage =
   | { readonly type: "dialog"; readonly id: string; readonly accept: boolean; readonly prompt_text?: string }
   | { readonly type: "file-chooser-cancel"; readonly id: string }
   | { readonly type: "popup-close" }
-  /** The person takes the page over from the Assistant, or hands it back. */
+  /** The person takes the page over from AI, or hands it back. */
   | { readonly type: "takeover" }
   | { readonly type: "handback" };
 

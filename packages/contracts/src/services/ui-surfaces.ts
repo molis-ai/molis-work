@@ -1,8 +1,8 @@
 import type { TextRange } from "../text-range.js";
 
 /**
- * An interface the Assistant may watch and act on: the side panel's browser page (specs/archive/side-panel D05–D10) or
- * the person's Mac desktop, one app at a time (specs/computer-use). The local Host implements each driver; the Agent
+ * An interface AI may watch and act on: the side panel's browser page (specs/archive/side-panel D05–D10) or the
+ * person's Mac desktop, one app at a time (specs/computer-use). The local Host implements each driver; the Agent
  * Host adapts it to Prologue's `UiSurface` and attaches it to the runtime, so every observation and action goes through
  * Prologue's policy, approval, receipts and screenshot redaction.
  *
@@ -32,7 +32,7 @@ export type HostSurfaceAction =
   | { readonly what: "menu"; readonly path: readonly string[] };
 
 /**
- * Why a driver will not look or act right now — the same four reasons Prologue names, so the Assistant and the person
+ * Why a driver will not look or act right now — the same four reasons Prologue names, so the model and the person
  * read why, and nothing is retried another way: the driver or its helper is unavailable (or lacks a permission); the
  * person is using the mouse and keyboard or has taken over; the screen is locked or the person is away; the point is
  * not on the target app.
@@ -67,6 +67,10 @@ export type HostSurfaceRoundEnd = "completed" | "failed" | "stopped";
 /** Trusted, in-process control fixed to one original round. Object identity also identifies its exact driver lease. */
 export interface HostSurfaceContext {
   readonly session_id: string | null;
+  /** Whose round it is, so the person is told by name who uses the page. */
+  readonly plugin_id?: string;
+  /** The person no longer lets this round use the interface (its plugin or its network is off): the next round that asks gets it. */
+  withdrawn?(): boolean;
   beforeEffect(): void | Promise<void>;
   /** Must be synchronous; called after the last wait, immediately before IO or a round-owned state change. */
   assertCurrent(): void;

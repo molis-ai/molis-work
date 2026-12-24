@@ -1,6 +1,7 @@
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { answeredWords } from "./prologue-questions.js";
 import { roundMaterialReads, applyMemoryContext, applyMemoryRecalled, askedOf, closeAwaitingApproval, closeInterruptedPrologueStream, closeReasoning, closeSleep, closeStreaming, closeStreamingText, failureOf, noteSkill, rememberOffer, replaceActivity, runtimeStopCategory, updateUsage, USAGE_HANDLERS, waitForApproval, type ApprovalCallReader } from "./prologue-stream-helpers.js";
+import type { CapabilityWords } from "./prologue-stream-helpers.js";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -137,6 +138,8 @@ export interface PrologueStreamState {
   /** The catalog reads still under way, by ledger sequence, and the Skill bodies the round's reads returned (the catalog's own answers). */
   skill_read_calls: Map<number, { capability: string; handles: readonly (string | undefined)[] }>;
   skill_read_pages?: SkillReadPages;
+  /** The round's own record, which the gateway adds to while it runs. */
+  capability_words?: CapabilityWords;
   methods?: AgentFrozenStart["skills"];
   skill_reads: AgentRunSkillRead[];
   /** While the Run sleeps on its own: when it wakes. */
@@ -221,6 +224,7 @@ function remember(map: WeakMap<PrologueStreamState, Set<string>>, state: Prologu
 /** The desk a round was given, when the desktop is attached: the round's start returns it and its attempt keeps it. */
 export interface RoundDesk {
   readonly skill_read_pages?: SkillReadPages;
+  readonly capability_words?: CapabilityWords;
   readonly desktop_target?: string;
   readonly desktop_targets?: readonly string[];
 }
@@ -234,6 +238,7 @@ export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, fr
   state.prompt_includes_cache = promptIncludesCache;
   state.methods = frozen?.skills;
   if (desk.skill_read_pages) state.skill_read_pages = desk.skill_read_pages;
+  if (desk.capability_words) state.capability_words = desk.capability_words;
   if (frozen?.text_materials.length) state.material_reads = roundMaterialReads(frozen);
   if (desk.desktop_target) remember(desktopSurfaces, state, desk.desktop_target);
   for (const id of desk.desktop_targets ?? []) remember(desktopSurfaces, state, id);

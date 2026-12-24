@@ -231,7 +231,7 @@ export function createComposer(options: Options) {
     const page = display.discussionMode ? null : pageInFront(), desiredMount = composerKey();
     if (!page && !display.discussionMode && draftHere && mountedFor !== desiredMount && draftHere === drafts.draftAdapters.get(desiredMount)) { editorState.mountedEditor = mountedFor = desiredMount; editorState.handedOver = false; painted = ""; }
     if ((page ? editorState.boundPage !== page : mountedFor !== desiredMount) && !(editorState.sending && editorState.handedOver && !page)) {
-      if (composer && draftHere) { if (composer.files().length || composer.materials().length) withFiles.add(draftHere); else withFiles.delete(draftHere); }
+      if (composer && draftHere) { if (composer.files().length || composer.materials().length) withFiles.add(draftHere); else withFiles.delete(draftHere); drafts.noteLeft(); }
       folders.clear(); composer?.destroy(); editorState.boundPage?.bind(null); editorState.boundPage = null; editorState.handedOver = false; closeSendTo(false);
       return page ? mountPage(page) : mountComposer();
     }

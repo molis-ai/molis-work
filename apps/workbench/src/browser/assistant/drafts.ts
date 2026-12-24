@@ -27,6 +27,10 @@ type Saved = { value: string | null; swapped?: boolean };
 export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   write(text: string): Promise<unknown>;
   savedEdit?: string;
+  /** What the box last held for this draft: words not sent yet, without those of a send on its way. */
+  left?: string;
+  /** Set while the stored words are still being read, so an empty box does not yet mean that there are none. */
+  reading?: object;
   capture?(text: string, before?: string): Promise<unknown> | void;
   prepare?(text: string): Promise<number>;
   settle?(revision: number): Promise<void>;
@@ -150,9 +154,9 @@ function createTeamNewDraft(key: string, route: string, api: Api): Draft {
       return write(text);
     },
     async read() {
-      const loading = current;
+      const loading = current, reading = this.reading = {};
       await pending?.catch(() => undefined);
-      const { value } = await change({});
+      const { value } = await change({}).finally(() => { if (this.reading === reading) delete this.reading; });
       if (current === loading && value !== current?.value) {
         current = { value };
         typed = undefined;
@@ -177,7 +181,7 @@ function createTeamNewDraft(key: string, route: string, api: Api): Draft {
 function createWorkDraft(
   id: string, options: Options, worksIn: Promise<void>,
   going: Map<string, Flight>, later: Map<string, string>, writing: Map<string, { text: string; promise: Promise<number> }>,
-  before?: Draft["held"],
+  before?: Draft["held"], delivered?: string,
 ): Draft {
   const { workAddress, host, api, session } = options;
   const path = workApiPath(id, "/draft");
@@ -220,9 +224,10 @@ function createWorkDraft(
     const cached = session.works.find(row => row.work_id === id);
     if (cached) cached.held_drafts = saved.held_drafts;
   };
-  // A new conversation's held messages move here with its draft, before anything else is said about them.
+  // A new conversation's held messages move here with its draft, before anything else is said about them. The one that was
+  // delivered, and so began this conversation, is no longer waiting for anything.
   const inOrder = ordered(before?.read().then(async messages => {
-    for (const keep of messages) { await changeHeld({ keep }); await before.drop(keep.id); }
+    for (const keep of messages) { if (keep.id !== delivered) await changeHeld({ keep }); await before.drop(keep.id); }
   }));
   return {
     serializesWrites: true,
@@ -259,8 +264,8 @@ export function createDrafts(options: Options) {
     if (draft) draftAdapters.set(id, draft);
     archived.delete(id);
   };
-  const makeDraft = (id: string | null, before?: Draft["held"]): Draft => id
-    ? createWorkDraft(id, options, worksIn, going, later, writing, before)
+  const makeDraft = (id: string | null, before?: Draft["held"], delivered?: string): Draft => id
+    ? createWorkDraft(id, options, worksIn, going, later, writing, before, delivered)
     : host.teamComposerDrafts
       ? createTeamNewDraft(newDraftKey(), host.route("/api/assistant/composer-draft"), api)
       : createNewLocalDraft(newDraftKey(), store);
@@ -281,17 +286,28 @@ export function createDrafts(options: Options) {
     if (owner) delete owner.savedEdit;
     void owner?.capture?.(input.value, base)?.catch(() => undefined);
   }, { signal: session.signal });
-  const promote = (id: string, onFailure: (error: unknown) => void) => {
+  /** Before the box turns to another receiver, or its new conversation gets a name. */
+  const noteLeft = () => {
+    const draft = getDraft();
+    if (draft && (input.value || !draft.reading)) draft.left = input.value;
+  };
+  /** The box is this new conversation's now, not a discussion's or a page's. */
+  const newInBox = () => draftAdapters.get(newDraftKey()) === getDraft();
+  /** The new conversation has become `id`: its draft goes along, also while the box is another receiver's. `delivered` is the message that began it. */
+  const promote = (id: string, delivered: string | undefined, onFailure: (error: unknown) => void) => {
     const key = newDraftKey(), adapter = draftAdapters.get(key);
-    if (!adapter || adapter !== getDraft() || draftAdapters.has(id)) return;
-    const next = input.value;
-    const saved = adapter.sent;
+    if (!adapter || draftAdapters.has(id)) return;
+    if (adapter === getDraft()) noteLeft();
+    const next = adapter.left, saved = adapter.sent, held = adapter.held;
     draftAdapters.delete(key);
     delete adapter.capture;
     delete adapter.savedEdit;
-    Object.assign(adapter, makeDraft(id, adapter.held));
+    delete adapter.left;
+    const work = makeDraft(id, held && { ...held }, delivered);
+    // A mounted editor keeps hold of `held` itself: what it lets go of later must leave the conversation's list.
+    Object.assign(adapter, work, held && { held: Object.assign(held, work.held) });
     draftAdapters.set(id, adapter);
     void (next ? adapter.write(next) : Promise.resolve()).then(() => saved?.()).catch(onFailure);
   };
-  return { writing, draftFor, retainForRestore, restore, promote, going, later, draftAdapters, worksArrived };
+  return { writing, draftFor, retainForRestore, restore, noteLeft, newInBox, promote, going, later, draftAdapters, worksArrived };
 }

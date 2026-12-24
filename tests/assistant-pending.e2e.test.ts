@@ -212,6 +212,107 @@ test("CUI-18: the first receipt adopts the pending bubble and the next draft in 
   } finally { await barrier.close(); }
 });
 
+const newWords = async (browser: SendBrowser, text: string) => {
+  await browser.evaluate(`${field}.focus()`);
+  await browser.command("Input.insertText", { text }, browser.sessionId);
+};
+const receiver = "document.querySelector('[data-assistant-island]').dataset.receiver";
+const toDiscussion = async (browser: SendBrowser) => {
+  await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom'))");
+  await browser.waitFor(`${receiver} === 'discussion'`);
+};
+const toAssistant = async (browser: SendBrowser) => {
+  await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { ask: true } }))");
+  await browser.waitFor(`${receiver} !== 'discussion'`);
+};
+async function projectPage(t: TestContext, model = true) {
+  const browser = await sendBrowser(t, model, ["pages"], {}, chrome); if (!browser) return null;
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
+  await browser.waitFor(`window.molisComposerProgram && window.molisWorkDiscussion && ${field}?.hasAttribute("data-draft-kept")`);
+  return browser;
+}
+const reopened = async (browser: SendBrowser, text: string) => {
+  await browser.evaluate(flush); await browser.reloadPage();
+  await browser.waitFor(`window.molisComposerProgram && ${field}?.value === ${JSON.stringify(text)}`);
+};
+
+for (const switches of [false, true]) test(`CUI-18: a first message that was delivered is never offered again${switches ? " after a look at the discussion" : ""}, and later words stay`, { timeout: 90_000 }, async t => {
+  const browser = await projectPage(t); if (!browser) return;
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
+  try {
+    await newWords(browser, "first words"); await browser.click(send);
+    const post = await barrier.next();
+    await newWords(browser, "later words");
+    if (switches) {
+      await toDiscussion(browser); await newWords(browser, "for the others"); await toAssistant(browser);
+      await browser.waitFor(`${field}.value === "later words"`);
+    }
+    await barrier.release(post);
+  } finally { await barrier.close(); }
+  await browser.waitFor(`${CURRENT_WORK} && ${idle} && !document.querySelector('.assistant-round[data-pending]')`);
+  assert.equal(await browser.evaluate(`${field}.value`), "later words");
+  const id = await browser.evaluate<string>(CURRENT_WORK);
+  const view = await waitWork(browser, id, one => one.work.state === "completed" && one.work.draft === "later words");
+  assert.deepEqual(view.rounds.map(one => one.text), ["first words"]);
+  await reopened(browser, "later words");
+  await browser.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === '${id}' && document.querySelector('.assistant-round')`);
+  assert.equal(await browser.evaluate(`!!document.querySelector('${restore}')`), false, "what arrived is not waiting to be sent");
+  assert.deepEqual((await readWork(browser, id)).work.held_drafts ?? [], []);
+  if (switches) { await toDiscussion(browser); await browser.waitFor(`${field}.value === "for the others"`); }
+});
+
+for (const later of ["", "later words"]) test(`CUI-18: a first message delivered while the discussion has the box leaves ${later ? "the later words" : "an empty box"} in its conversation`, { timeout: 90_000 }, async t => {
+  const browser = await projectPage(t); if (!browser) return;
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }, { urlPattern: "*/api/assistant/works/work-*", requestStage: "Request" }]);
+  try {
+    await newWords(browser, "first words"); await browser.click(send);
+    const post = await barrier.next();
+    if (later) await newWords(browser, later);
+    await toDiscussion(browser); await newWords(browser, "for the others");
+    await barrier.release(post);
+    // The new conversation is still being read when the person comes back: the box is the assistant's at once, not the discussion's.
+    await barrier.next();
+    await toAssistant(browser);
+    await browser.waitFor(`${field}.value === ${JSON.stringify(later)}`, 3_000);
+  } finally { await barrier.close(); }
+  await browser.waitFor(`${CURRENT_WORK} && ${idle}`);
+  const id = await browser.evaluate<string>(CURRENT_WORK);
+  const view = await waitWork(browser, id, one => one.work.state === "completed" && one.work.draft === later);
+  assert.deepEqual(view.rounds.map(one => one.text), ["first words"]);
+  await reopened(browser, later);
+  assert.equal(await browser.evaluate(`!!document.querySelector('${restore}')`), false);
+  await toDiscussion(browser); await browser.waitFor(`${field}.value === "for the others"`);
+  await toAssistant(browser);
+  await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
+  await browser.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === 'new'`);
+  assert.equal(await browser.evaluate(`${field}.value`), "", "nothing of it is left for the next new conversation");
+});
+
+test("CUI-18: a first message refused while the discussion has the box comes back beside later words, both after a reload too", { timeout: 90_000 }, async t => {
+  const browser = await projectPage(t, false); if (!browser) return;
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
+  try {
+    await newWords(browser, "first words"); await browser.click(send);
+    const post = await barrier.next();
+    assert.equal(post.responseStatusCode, 503, "the Host keeps the conversation but did not take the message");
+    await newWords(browser, "later words");
+    await toDiscussion(browser);
+    await barrier.release(post);
+  } finally { await barrier.close(); }
+  await browser.waitFor(CURRENT_WORK);
+  await toAssistant(browser);
+  await browser.waitFor(`${field}.value === "later words" && document.querySelector('${restore}')?.checkVisibility()`);
+  await browser.click(restore);
+  assert.equal(await browser.evaluate(`${field}.value`), "first words");
+  const id = await browser.evaluate<string>(CURRENT_WORK);
+  const view = await waitWork(browser, id, one => one.work.draft === "first words" && one.work.held_drafts?.length === 1);
+  assert.deepEqual(view.work.held_drafts?.map(one => one.text), ["later words"], "taken back, it is the draft and waits nowhere else");
+  await reopened(browser, "first words");
+  await browser.waitFor(`document.querySelector('${restore}')?.checkVisibility()`);
+  await browser.click(restore);
+  assert.equal(await browser.evaluate(`${field}.value`), "later words");
+});
+
 test("CUI-18: a refresh restores the check for A and never posts or clears B", { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const id = await seedWork(browser, "未核对的回执");

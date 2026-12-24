@@ -156,7 +156,7 @@ async function readState(page: Page) {
   s.stateLoaded = true;
   const afterRecord = s.current ? result.sessions.find(item => item.session_id === s.current) : undefined;
   retitle(page, s.current, before, afterRecord ? sessionTitle(afterRecord) : undefined);
-  composerModels.fill(result.models);
+  composerModels.fill(result.models, result.starting_model);
   if (s.current && !s.configurations.get(s.current) && !composerModels.value() && result.starting_model) {
     composerModels.choose(JSON.stringify([result.starting_model.provider_id, result.starting_model.model_id]));
   }

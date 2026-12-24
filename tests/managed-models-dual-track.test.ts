@@ -238,7 +238,10 @@ test("a model the person named stays theirs while platform credits are on; only 
   assert.deepEqual([...new Set(configuredModelChoices(home).map(choice => choice.provider_id))], ["molis-managed", "ollama"]);
   assert.ok(judgmentModelOptions(home).some(option => option.provider_id === "ollama"));
 
-  assert.deepEqual(defaultTextModel(home), { provider_id: "molis-managed", model_id: "molis/deepseek-flash" });
+  for (const model_id of ["molis/deepseek-v4-pro", "molis/deepseek-flash"] as const) {
+    saveManagedPreferences(home, { model_id });
+    assert.deepEqual([defaultTextModel(home)?.model_id, configuredModelChoices(home)[0]?.model_id], [model_id, model_id], "the platform model set as the default is the one a list starts from");
+  }
 
   // Signed out: a call that names none has no model, but the named one goes on and can still be picked.
   controller.abort();

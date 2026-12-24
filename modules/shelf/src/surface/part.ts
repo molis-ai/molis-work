@@ -195,7 +195,8 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       await check();
       const availability = status(input.selection);
       if (!availability.available) throw actionErrorFromAvailability(availability);
-      const seesPictures = availability.choices.find(choice => choice.provider_id === input.selection.provider_id && choice.model_id === input.selection.model_id)?.vision !== false;
+      const listed = availability.choices.find(choice => choice.provider_id === input.selection.provider_id && choice.model_id === input.selection.model_id);
+      const seesPictures = (listed ?? model.availability(input.selection)).vision !== false;
       const { text, images, coverage, notes, use } = await prepareSources(input, materials, control, check, seesPictures);
       await check();
       input.used?.(use);

@@ -435,7 +435,7 @@
 |  | [`127-2` · 英文化、补登记与去重](reference/batches/127.md#batch-127-item-2) |
 |  | [`127-3` · 角色、技能与场景能力收口（对齐 115–126 新结构，搬迁前留一次本机默认模型轻量对照）](reference/batches/127.md#batch-127-item-3) |
 |  | [`127-4` · 界面文案侧：平台不点名插件、不走词典的出口收回、二元语言分支清零、未引用词条升 CI 报错](reference/batches/127.md#batch-127-item-4) |
-|  | [`127-5` · 开发文档英文化与对账（排在 `111-3b` 后；只收口已落地 `113`/`111` 与可选组件 规范英文终稿与决定 79 反填表软指引，6 份 Opt-In 合同文档由 `91B-0`/`62-4A`/`119-5`/`121-2`/`124-6`/`125-3` 各自同 PR 追加）](reference/batches/127.md#batch-127-item-5) |
+|  | [`127-5` · 开发文档英文化与对账（排在 `111-3b` 后；只收口已落地 `113`/`111` 与可选组件 规范英文终稿与决定 79 反填表软指引，5 份 Opt-In 合同文档由 `91B-0`/`62-4A`/`119-5`/`121-2`/`125-3` 各自同 PR 追加）](reference/batches/127.md#batch-127-item-5) |
 | [128](reference/batches/128.md) | [`128-1` · 平台合同、`molisCraft.transfer` 动效内核与 `/__ui/catalog` 交互定样（定样关口）](reference/batches/128.md#batch-128-item-1)（2026-12-03 新增，等 `91B-1` 合入，与 `91B-2/3`、`62`、`104`、`105` 并行；3 项各一个 PR，[决定 80](reference/decisions.md#decision-80)、[需求](../spatial-transfer/spec.md)） |
 |  | [`128-2` · 外壳 `spatial-transfer` 锚点引擎、`srcdoc` 安全快照桥接与全平台既有枢纽自动接管（覆盖 A～E、G 类含 `openBehind` 后台开标签）](reference/batches/128.md#batch-128-item-2) |
 |  | [`128-3` · AI 跨插件协作与端口联动 SSE `transfer_hint`（克制触发＋叠堆节流）、文档/Skill 同步与全量验收](reference/batches/128.md#batch-128-item-3) |

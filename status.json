@@ -1,6 +1,6 @@
 {
   "revision": "28f7cea13f89faf690119336e9559efca418ab72",
-  "generatedAt": "2026-12-24T09:49:34Z",
+  "generatedAt": "2026-12-24T09:58:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -10124,6 +10124,10 @@
     {
       "number": 3951,
       "title": "fix(schedule,plugin-sdk,scheduler): lock schedule recover to direct person and harden recurrence"
+    },
+    {
+      "number": 3952,
+      "title": "fix(agent-network): close offline guards for images, remote git, starting, and queryGateway"
     }
   ]
 }

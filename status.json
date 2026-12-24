@@ -1,11 +1,11 @@
 {
   "revision": "2eb732330e1a11a73db466c6768f13446d673100",
-  "generatedAt": "2026-12-24T21:00:21Z",
+  "generatedAt": "2026-12-24T21:02:28Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
-    "next": 5,
-    "ready": 4,
+    "active": 5,
+    "next": 4,
+    "ready": 5,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -16,13 +16,11 @@
       "120-3",
       "122-2",
       "124-6",
-      "125-3",
       "134-5"
     ],
     "next": [
       "121-2",
       "124-7",
-      "125-5",
       "132-6",
       "134-6"
     ],
@@ -30,7 +28,8 @@
       "114-1",
       "115-2A",
       "116-3",
-      "124-8"
+      "124-8",
+      "125-5"
     ],
     "design": [],
     "check": [],
@@ -7375,10 +7374,10 @@
       "batch": "125",
       "title": "应用内提醒、角标与系统通知",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "3821",
         "3825",
@@ -7394,14 +7393,10 @@
         "3962",
         "3993"
       ],
-      "openPrs": [
-        "3993"
-      ],
-      "parts": [
-        "125-3a"
-      ],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3993 lane/125-3b-macos-notifications。此前125-3a ① 通知合同与 Manifest 校验；剩余底座和搬迁、界面、插件入口，角标做不做待本人定，以及 125-3b；125-3a ② 通知底座与现有来源搬迁；剩余界面、插件入口，以及 125-3b；125-3a ③ 通知的界面与待批准来源；剩余插件入口，以及 125-3b；125-3a 全部四张完成（插件登记种类、直接说通知）；剩余 125-3b；#3917 125-3a 整批审查后的修正：停用后不显示、撞名、重启重复、插件句子读得到；#3922 Feed 登记「新来信」通知：同一来源一条，读完就撤，首次拉取不说；Coding 登记两种通知；剩余 125-3b、Feed 和 Git 的种类；#3929 Git 插件登记「推送没成」通知；明确被拒的推送不再锁住文件夹；#3934 从通知点开的标签页显示名字，不再是编号；#3946 结果没能确认的 Git 操作有了出口；已知结果的直接记清楚；#3955 Git 页打开什么就留在什么上，审批了结后回到原处；#3962 每一轮只由一方通知",
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "125-3b macOS 系统横幅与 Dock 角标",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7423,6 +7418,25 @@
       "parts": [],
       "who": "",
       "note": "平台重复规则、Jelly 迁移与多选、Schedule 收成纯定时、Feed 与助理跟进迁平台调度",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "125-5": {
+      "code": "125-5",
+      "anchor": "batch-125-item-5",
+      "batch": "125",
+      "title": "日程与提醒整体验收",
+      "kind": "验收运维",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8333,27 +8347,6 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "125-5": {
-      "code": "125-5",
-      "anchor": "batch-125-item-5",
-      "batch": "125",
-      "title": "日程与提醒整体验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 125-3",
-      "group": "next",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "125-3"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
     "132-6": {
       "code": "132-6",
       "anchor": "batch-132-item-6",
@@ -8654,8 +8647,7 @@
       ],
       "partial": [
         "118-5",
-        "118-6",
-        "125-3"
+        "118-6"
       ],
       "externalPrereqs": []
     },
@@ -8906,7 +8898,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、125-3",
+      "condition": "等 57",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8914,8 +8906,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "57",
-        "125-3"
+        "57"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9463,7 +9454,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 60 项",
+      "condition": "等 57、73-B 等 59 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9527,7 +9518,6 @@
         "124-6",
         "124-8",
         "124-7",
-        "125-3",
         "125-5",
         "126-3",
         "132-6"
@@ -9587,7 +9577,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 REL-2-FINAL、REL-2-PREP 等 6 项",
+      "condition": "等 REL-2-FINAL、REL-2-PREP 等 5 项",
       "group": "release",
       "prs": [],
       "openPrs": [],
@@ -9599,7 +9589,6 @@
         "REL-2-PREP",
         "REL-4-B",
         "REL-4-C",
-        "125-3",
         "REL-1-1"
       ],
       "partial": [],

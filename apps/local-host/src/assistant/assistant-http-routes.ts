@@ -475,7 +475,6 @@ function conversationSource(store: AssistantStore, workId: string, projectId: st
   };
   const read = (expanded: boolean, capture = false) => {
     const relations = store.relations.forWork(identity(workHere()));
-    const result = new Set(relations.filter(row => row.relation === "result").map(row => key(row.object)));
     const unique = new Map<string, ActionSubject>(), witnesses = new Map<string, string[]>();
     const include = ({ kind, id }: ActionSubject, evidence: readonly unknown[]) => {
       const item = key({ kind, id });
@@ -491,7 +490,8 @@ function conversationSource(store: AssistantStore, workId: string, projectId: st
       for (const material of round.materials) if (material.object)
         include(material.object, [round.run_id, material.material_id, material.object.version]);
     const subjects = [...unique.values()];
-    const request = { slot: { kind: "conversation" }, subjects, delivery_subjects: subjects.filter(subject => result.has(key(subject))),
+    // The conversation draws each of them where it belongs (decision 120): here every one is a name that can be looked at, placed or handed over.
+    const request = { slot: { kind: "conversation" }, subjects,
       ...(expanded ? { expanded: true } : {}) } satisfies SurfaceRequest;
     return { request, witnesses };
   };

@@ -235,7 +235,12 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const scopeLabel = (scope: AssistantWork["scope"], title?: string) => !scope ? "" : scope.project_id === personalSpaceId ? readText("workbench.assistant-island.personal")
     : title || (session.project && scope.project_id === session.project.id ? (session.project.title || readText("workbench.assistant-island.project")) : readText("workbench.assistant-island.another-project"));
   const getWork = () => session.view?.work.work_id === session.curId ? session.view.work : session.works.find((work) => work.work_id === session.curId) ?? null;
-  const when = (iso: string) => { const at = new Date(iso); return Number.isFinite(at.getTime()) ? readText("common.generated.formatted", { value: { kind: "date", at: at.toISOString(), style: "datetime" } }) : ""; };
+  const when = (iso: string) => {
+    const at = new Date(iso), today = at.toDateString() === new Date().toDateString();
+    if (!Number.isFinite(at.getTime())) return "";
+    const value = { kind: "date" as const, at: at.toISOString(), style: today ? "time" as const : "datetime" as const };
+    return today ? readText("workbench.assistant-reading.today", { time: value }) : readText("common.generated.formatted", { value });
+  };
   const remember = () => store.set(scoped("current"), session.curId);
   const newDraftKey = () => scoped(session.curEvent ? "event-drafts:" + session.curEvent : targeting.talkDraft ? "talk-drafts:" + targeting.talkDraft : "new-drafts");
   const effects = createEffectAnnouncer(thread, panel, session);

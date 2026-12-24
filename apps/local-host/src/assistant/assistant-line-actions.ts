@@ -1,6 +1,6 @@
 import { workPartition, decideInput, type ReviewDecision, addFollowUpInput, roleInput, relatedInput, type RelatedInput, startThreadInput, threadId as id, threadTarget as target } from "./assistant-service-shared.js";
 import { withinWorkEventWindow, type WorkEventWindow, bindActionHandler, defineBackgroundTasksAction, type InferActionInput, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, requireSynchronous, type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget, type TaskServesResult, type WorkEvent, type WorkEventCollection, defineRunDecisionAction, defineRunsOverviewAction, type ActionRegistryPort, type ActionSchema, ActionError, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
-import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ReviewRequest, StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import { type AssistantPendingReview, type AssistantSendInput, type AssistantWorkState, assistantUnderWay, assistantWaitsOnPerson, type AssistantRelatedWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { refusedAsUnreadable } from "@molis-ai/molis-work-app-workbench";
@@ -134,6 +134,8 @@ const RING: Readonly<Record<AssistantWorkState, StateRingState>> = { idle: "idle
 
 /** The state as one phrase, said in the reader's language when the line or the table is read (not kept). */
 const words = (state: AssistantWorkState) => uiText.text(STATE_WORD[state]);
+/** A round that is over was answered: whether the matter itself is finished is the person's to say. */
+const replied = (at: string) => uiText.text("workbench.assistant-line.replied", { time: dateArg(at, new Date(at).toDateString() === new Date().toDateString() ? "time" : "datetime") });
 
 const nameOf = (work: StoredWork) => work.title || uiText.text("workbench.assistant-line.untitled");
 
@@ -161,7 +163,7 @@ export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; sta
   const partsGoing = new Set(works.filter(({ work, state }) => !isEvent(work) && assistantUnderWay(state))
     .flatMap(({ work }) => (work.serves ?? []).filter(one => one.kind === ASSISTANT_WORK_KIND).map(one => one.id)));
   return works.filter(({ work, state }) => isEvent(work) && (assistantUnderWay(state) || partsGoing.has(work.work_id) || state === "completed" && !!window && withinWorkEventWindow(work.updated_at, window))).map(({ work, state }): WorkEvent => ({
-    event_id: work.work_id, ...(state === "completed" ? { event_kind: "work-finished" } : {}), subject: subjectOf(work), title: nameOf(work), summary: words(state), content: "", facts: [], category: "personal",
+    event_id: work.work_id, ...(state === "completed" ? { event_kind: "work-finished" } : {}), subject: subjectOf(work), title: nameOf(work), summary: state === "completed" ? replied(work.updated_at) : words(state), content: "", facts: [], category: "personal",
     placement: state === "completed" && !partsGoing.has(work.work_id) ? "occurred" : "active", occurred_at: work.updated_at, state: RING[state],
     // What waits on the person is said by the task table's row for the same work, so the line counts it once.
     needs_attention: false, open: openOf(work) }));

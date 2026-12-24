@@ -192,7 +192,9 @@ const documentPage = object({ next_cursor: PAGE_REQUEST_PROPERTIES.cursor, items
 const forPeople = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, audiences: ["user", "workflow"] } });
 const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "invalidates" | "result_subject">>> = {
   create: recordChange, outline: recordChange, outline_ai: recordChange,
-  update: deckChange, "images.add": deckChange, "charts.set": deckChange, "charts.refresh": deckChange, delete: afterWrite,
+  update: deckChange, "images.add": deckChange, "charts.set": deckChange, delete: afterWrite,
+  // The same figures read again leave the deck as it was: a refresh says a new version only when it wrote one.
+  "charts.refresh": { ...afterWrite, result_subject: { id: "presentation.id", revision: "revision" } },
 };
 /** They wait for a model, another plugin or the version store, so they do not hold the project's queue. */
 const CONCURRENT = new Set(["outline", "outline_ai", "charts.set", "charts.refresh"]);
@@ -247,8 +249,8 @@ export const pptActions = {
     object({ ...identity, slide_id: id, ...tableChoice, title: text }, ["id", "slide_id", "provider_id", "item_id", "group_by"]), changed),
   checkCharts: define<{ charts: { slide_id: string; state: PptChartState }[] }>()("charts.check", "核对图表数据", "Compare every chart of a deck with its table without changing the deck. current: they agree. changed: the table has newer figures. missing: the table or a column is gone. stopped: its plugin cannot be asked. unread: reading failed. detached: the chart came from a fixed version or a copy without its table.", "query",
     object({ id }), object({ charts: array(object({ slide_id: text, state: { enum: ["current", "changed", "missing", "stopped", "unread", "detached"] } })) }), read),
-  refreshCharts: define<{ presentation: PptRecord }>()("charts.refresh", "刷新图表数据", "Read the latest figures for one slide's chart, or for every chart of the deck without slide_id. Titles, words and layout stay. Fixed versions keep the figures they were fixed with.", "local_write",
-    object({ ...identity, slide_id: id }, ["id"]), changed),
+  refreshCharts: define<{ presentation: PptRecord; revision?: number }>()("charts.refresh", "刷新图表数据", "Read the latest figures for one slide's chart, or for every chart of the deck without slide_id. Titles, words and layout stay. Fixed versions keep the figures they were fixed with.", "local_write",
+    object({ ...identity, slide_id: id }, ["id"]), object({ presentation: record, revision: { ...version, description: "The deck's new version. Absent when the figures were the same." } }, ["presentation"])),
   /**
    * Where a deck lives (specs/archive/work-placement): each partition keeps its own library, so placement carries a deck across
    * (export here, put there, then remove here for a move); the platform rolls the carry back if a step fails.
@@ -442,7 +444,10 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
         // The same figures read again leave the slide, and what is fixed from it, as they are.
         if (!sameFigures(now, chart)) fresh.set(id, { chart: titled(now, chart.title), expected: chart });
       }
-      return fresh.size ? changedWrite(store => ({ presentation: store.setCharts(deckId, fresh) })) : { presentation: deck };
+      return fresh.size ? changedWrite(store => {
+        const presentation = store.setCharts(deckId, fresh);
+        return { presentation, revision: presentation.version };
+      }) : { presentation: deck };
     }),
     withAuthority(pptActions.outline, async (input, caller) => {
       const { asked, source } = await prepareOutline(input, caller);

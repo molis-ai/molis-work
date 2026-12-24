@@ -139,8 +139,14 @@ export interface StoredRound {
   /** The Host started it only to report a task no conversation started (`reportOnlyAuthority`): the work did not go on in it. Rounds stored before the mark (2026-11-19) have none and count as they did. */
   report_only?: true;
   /** What it created or changed, as each change succeeded (`AssistantRound.made`). */
-  made?: AssistantRoundResult[];
+  made?: StoredRoundResult[];
 }
+
+/**
+ * A round's result as kept. `maybe_new`: the step that brought it in neither named it nor is a creation entry (`intake`), so it may have
+ * been made then. A later edit in the round does not say it was there before. Never shown.
+ */
+export type StoredRoundResult = AssistantRoundResult & { maybe_new?: true };
 
 /** A card as stored: the public view's facts plus the exact reference and input it runs. */
 export interface StoredCard {
@@ -496,13 +502,20 @@ export class AssistantStore extends AssistantStoreEntries {
     this.emitChange(workId, "round");
   }
 
-  private readonly making = new Map<string, AssistantRoundResult[]>();
+  private readonly making = new Map<string, StoredRoundResult[]>();
   /** An object a running round created or changed. One object is one entry of its round, at its latest revision there; another round that changes it has its own. */
-  madeInRound(workId: string, runId: string, result: AssistantRoundResult): void {
+  madeInRound(workId: string, runId: string, result: StoredRoundResult): void {
     const round = this.round(workId, runId), made = round ? round.made ?? [] : this.making.get(runId) ?? [];
     const same = made.find(one => one.subject.kind === result.subject.kind && one.subject.id === result.subject.id);
-    // Made and then edited in one round is still made in it: how the round came to it is its first step's to say.
-    const next = same ? made.map(one => { if (one !== same) return one; const { change: _later, ...now } = result; return { ...same, ...now, call_ids: [...same.call_ids, ...result.call_ids] }; }) : [...made, result];
+    // Made and then edited in one round is still made in it: how the round came to it is its first step's to say. A later step that did something
+    // else to it (deleted it, published it) is not one the entry speaks for, and one that tells no revision does not unsay the last. An edit after
+    // steps that left it as it was (a snapshot, a run) turns the entry into that edit's alone.
+    const joined = (one: StoredRoundResult): StoredRoundResult => {
+      const { change, revision, call_ids, maybe_new: _new, ...named } = result, turned = !one.change && !one.maybe_new && change === "updated";
+      return { ...one, ...named, ...(turned ? { change } : {}), revision: revision ?? one.revision,
+        call_ids: turned ? call_ids : one.change && !change ? one.call_ids : [...one.call_ids, ...call_ids] };
+    };
+    const next = same ? made.map(one => one === same ? joined(one) : one) : [...made, result];
     // As with a joined material: a step can succeed a moment before its round is recorded.
     if (!round) { this.making.set(runId, next); return; }
     this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, made: next }), workId, runId);

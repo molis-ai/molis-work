@@ -6,9 +6,9 @@ import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionDotPathValue, actionResultSubject, type ActionSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import { folderQuestion, type AssistantRoundResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { folderQuestion, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
-import { changeIdentity, type AssistantStore, type StoredWork } from "./assistant-store.js";
+import { changeIdentity, type AssistantStore, type StoredRoundResult, type StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
 import { randomUUID } from "node:crypto";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
@@ -51,11 +51,12 @@ export interface AssistantAnswerExecution {
 /**
  * Whether a change made its object or changed one that was there, by what the action declares. Made: an `intake` for this kind of object.
  * Changed: the input names the object and the action declares the new revision it answers with. Naming it alone proves nothing: a delete, a
- * snapshot or a run started from it name it too and leave no new revision of it, so nothing is said for them.
+ * snapshot or a run started from it name it too and leave no new revision of it, so nothing is said for them. An object that is neither named
+ * nor a creation entry's may be new: that is kept, so a later edit in the round is not taken for a change to one that was there.
  */
-function changeOf(action: ActionView["action"], { subject, revision }: { subject: ActionSubject; revision: string | null }, input: unknown): Pick<AssistantRoundResult, "change"> {
+function changeOf(action: ActionView["action"], { subject, revision }: { subject: ActionSubject; revision: string | null }, input: unknown): Pick<StoredRoundResult, "change" | "maybe_new"> {
   if (actionDotPathValue(input, action.input_subject?.id ?? "id") === subject.id) return action.result_subject?.revision && revision !== null ? { change: "updated" } : {};
-  return action.intake?.item_kind === subject.kind ? { change: "created" } : {};
+  return action.intake?.item_kind === subject.kind ? { change: "created" } : { maybe_new: true };
 }
 
 /**
@@ -271,9 +272,12 @@ export class AssistantOutcomes {
     this.recordUndo(work, view, output);
     const result = actionResultSubject(view.action, input, output);
     if (!result) return;
-    this.store.relations.link(identity(work), "result", { kind: result.subject.kind, id: result.subject.id, revision: result.revision },
+    const { kind, id } = result.subject;
+    // A step that names no new version left the object as the work last recorded it. That version is what tells a later edit by the person apart.
+    const revision = result.revision ?? this.store.relations.forWork(identity(work)).find(({ relation, object }) => relation === "result" && object.kind === kind && object.id === id)?.object.revision ?? null;
+    this.store.relations.link(identity(work), "result", { kind, id, revision },
       `${view.provider.title} · ${view.action.title}`);
-    const title = titleIn(output, result.subject.id);
+    const title = titleIn(output, id);
     if (title) this.store.rememberObjectTitle(this.actorId, workPartition(work), result.subject, title);
     // Only the runtime says which round it was. Without its word the object stays the work's, under no round.
     if (step?.run_id) this.store.madeInRound(work.work_id, step.run_id, { subject: result.subject, revision: result.revision, call_ids: [step.call_id],

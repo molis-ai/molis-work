@@ -195,6 +195,7 @@
     "workbench.assistant-source.loading": "原文を読み込み中…",
     "workbench.assistant-source.open": "原文を開く",
     "workbench.assistant-source.close": "プレビューを閉じる",
+    "workbench.assistant-source.back": "元の文に戻る",
     "workbench.assistant-source.attached": "添付資料",
     "workbench.assistant-source.cited": "引用元",
     "workbench.assistant-source.jump": "{name} の引用に移動（全 {count} か所）",

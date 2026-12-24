@@ -195,6 +195,7 @@
     "workbench.assistant-source.loading": "正在读取原文…",
     "workbench.assistant-source.open": "打开原件",
     "workbench.assistant-source.close": "关闭预览",
+    "workbench.assistant-source.back": "返回原句",
     "workbench.assistant-source.attached": "已附材料",
     "workbench.assistant-source.cited": "引用自",
     "workbench.assistant-source.jump": "{name}，定位引用，共 {count} 处",

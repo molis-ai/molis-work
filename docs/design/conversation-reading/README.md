@@ -1,6 +1,6 @@
 # 对话内体验定样（第 134-1 步）
 
-2026-12-23 出稿，三件事一骏当天说「都按推荐定」（[决定 120](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-120)）。还没实现。范围是个人助理浮窗、助理最大化和 Coding 的对话正文，需求见[对话与执行 §8](../../../specs/conversation-execution-ui/spec.md#conversation-134)。外框照现在画，归 [133](../../../specs/post-anticorruption-roadmap/reference/batches/133.md)。
+2026-12-23 出稿，三件事一骏当天说「都按推荐定」（[决定 120](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-120)）。共用部件由 134-3 做成，个人助理的浮窗和最大化由 134-4 接上，Coding 归 134-5。范围是个人助理浮窗、助理最大化和 Coding 的对话正文，需求见[对话与执行 §8](../../../specs/conversation-execution-ui/spec.md#conversation-134)。外框照现在画，归 [133](../../../specs/post-anticorruption-roadmap/reference/batches/133.md)。
 
 先 `pnpm build`，再生成一个能直接打开的网页：
 
@@ -47,7 +47,7 @@ node docs/design/conversation-reading/build.mjs
 
 ## 实现前要补的
 
-- **产出没有记是哪一轮做的。** 对象关系只有记录时间，步骤里也没有对象编号。就近放要先在记录里加上轮次，由 C1 做最小合同改动。补上之前，认不准的只放进「资料」，不靠时间或标题猜。
+- **产出没有记是哪一轮做的。** 134-3 已在记录里加上轮次。认不准的仍只放进「资料」，不靠时间或标题猜。
 - 新建待办的审批卡在中文界面里显示 `Title` 和 `Reminder time (with offset)`，来自待办插件的字段名，和本批分开修。
 
 ## 哪些是真的，哪些是模拟

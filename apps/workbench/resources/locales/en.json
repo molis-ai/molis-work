@@ -249,6 +249,7 @@
     "workbench.assistant-source.loading": "Reading the source…",
     "workbench.assistant-source.open": "Open original",
     "workbench.assistant-source.close": "Close preview",
+    "workbench.assistant-source.back": "Back to sentence",
     "workbench.assistant-source.attached": "Attached",
     "workbench.assistant-source.cited": "Cited from",
     "workbench.assistant-source.jump": "{name}, go to citation ({count} in this reply)",

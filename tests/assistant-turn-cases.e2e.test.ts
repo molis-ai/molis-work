@@ -101,7 +101,7 @@ test("CUI-27: how names open is this person's choice in this project, can be tak
   await click(`${list} label:has(input[value=peek])`);
   await waitFor(`document.querySelector('${list} input:checked').value === "peek" && document.querySelector('${list} [data-library-reset]')`);
   const kept = await evaluate<string[]>("Object.keys(localStorage).filter(key => key.includes('.opening'))");
-  assert.equal(kept.length, 1); assert.ok(kept[0]!.includes(page.projectId), "kept for this project: " + kept[0]);
+  assert.equal(kept.length, 1); assert.ok(kept[0]!.includes(String(page.projectId)), "kept for this project: " + kept[0]);
   await shot(page, "case-settings");
   await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, page.sessionId);
   await waitFor("document.activeElement === document.querySelector('[data-assistant-library-key]')");

@@ -1009,7 +1009,8 @@ for (const state of ["active", "disabled"] as const) for (const failure of ["sdk
         meta: { kind: "preference", source: "auto", classification: { scenes: ["coding"], lifecycle: "long-term" }, applies_when: { spaces: ["*"] } } });
       if (state !== "active") original = await env.raw.disable({ memory_id: original.memory_id,
         expected_version: original.version, operation_id: "original-state", reason: "Original state reason" });
-      const pack = await env.service.exportPackage(caller("export-adopt"), ["*", "personal"]), who = caller("adopt-import");
+      // The person wrote the same words themselves in what they take in, so the one here becomes theirs.
+      const pack = await env.service.exportPackage(caller("export-adopt"), ["*", "personal"]), who = caller("adopt-import"); pack.entries[0]!.source = "manual";
       let responses = 0;
       setup.afterUpdate(async () => { responses++; if (failure === "sdk-response") throw new Error("facts response interrupted"); });
       const saveTask = env.ledger.saveTask.bind(env.ledger);
@@ -1040,7 +1041,7 @@ for (const revoke of [false, true]) test(`import adoption ${revoke ? "revocation
   try {
     const original = await env.raw.write({ operation_id: "tail-seed", text: "Prefer concise release notes", origin: "Original observation",
       meta: { kind: "preference", source: "auto", classification: { scenes: ["coding"], lifecycle: "long-term" }, applies_when: { spaces: ["*"] } } });
-    const pack = await env.service.exportPackage(caller("tail-export"), ["*", "personal"]), who = caller("tail-import"), controller = new AbortController();
+    const pack = await env.service.exportPackage(caller("tail-export"), ["*", "personal"]), who = caller("tail-import"), controller = new AbortController(); pack.entries[0]!.source = "manual";
     const key = "tail-import:import:0:import-duplicate";
     let checkpoint: ReturnType<typeof operationStep>;
     setup.afterUpdate(async () => {
@@ -1064,7 +1065,7 @@ test("an interrupted import adoption cannot use a later imported label as its SD
   try {
     const original = await env.raw.write({ operation_id: "successor-seed", text: "Prefer concise release notes", origin: "Original observation",
       meta: { kind: "preference", source: "auto", classification: { scenes: ["coding"], lifecycle: "long-term" }, applies_when: { spaces: ["*"] } } });
-    const pack = await env.service.exportPackage(caller("successor-export"), ["*", "personal"]), who = caller("successor-import");
+    const pack = await env.service.exportPackage(caller("successor-export"), ["*", "personal"]), who = caller("successor-import"); pack.entries[0]!.source = "manual";
     setup.afterUpdate(async () => { throw new Error("original adoption response lost"); });
     await assert.rejects(env.service.importPackage(who, ["*"], pack), { code: "memory.conflict" }); setup.afterUpdate();
     const adopted = (await env.raw.list())[0]!;
@@ -1250,6 +1251,7 @@ test("whole import identity includes ordered content and every retained constrai
     const changes: Array<[string, (value: MemoryExportPackage) => void]> = [
       ["text", value => { value.entries[1]!.text = "Different release examples"; }],
       ["kind", value => { value.entries[1]!.kind = "convention"; }],
+      ["who noted it", value => { value.entries[1]!.source = "auto"; }],
       ["origin", value => { value.entries[1]!.origin = "Another original source"; }],
       ["basis", value => { value.entries[1]!.basis = "explicit"; }],
       ["expiry", value => { value.entries[1]!.expires_at = "2099-01-01T00:00:00Z"; }],
@@ -1274,7 +1276,7 @@ test("whole import identity includes ordered content and every retained constrai
       applies: { plugin_ids: entry.applies.plugin_ids, task: entry.applies.task },
       classification: { lifecycle: entry.classification!.lifecycle, scenes: entry.classification!.scenes } } as typeof entry));
     reordered.exported_at = "2099-01-01T00:00:00Z";
-    reordered.entries[0]!.source = "auto"; reordered.entries[0]!.text = `  ${reordered.entries[0]!.text}  `;
+    reordered.entries[0]!.source = "said"; reordered.entries[0]!.text = `  ${reordered.entries[0]!.text}  `;
     assert.deepEqual(await env.service.importPackage(who, ["*"], reordered), { written: 2, skipped: 0, refused: 0 });
     assert.deepEqual(await env.raw.list(), before);
     assert.deepEqual(before.map(entry => ({ revisions: env.ledger.revisions(entry.memory_id), changes: env.ledger.changesOf(entry.memory_id) })), snapshots);

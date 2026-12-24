@@ -122,7 +122,8 @@ test("export has a version and no secrets or absolute paths; importing twice add
   assert.deepEqual(await memory.importPackage(person(), ["project-a"], pack), { written: 3, skipped: 0, refused: 0 });
   assert.deepEqual(await memory.importPackage(person(), ["project-a"], pack), { written: 0, skipped: 3, refused: 0 });
   const imported = (await memory.list(person(), { spaces: ["project-a"] })).items;
-  assert.ok(imported.every(item => item.source === "imported" && /Imported/.test(item.origin)));
+  assert.ok(imported.every(item => /Imported/.test(item.origin)));
+  assert.deepEqual(imported.map(item => [item.text, item.source]).sort(), pack.entries.map(item => [item.text, item.source === "auto" ? "auto" : "imported"]).sort(), "what an AI noted is still the AI's (MR-29)");
   // A damaged or unknown package: refused whole, nothing written.
   const before = (await memory.list(person(), { spaces: ["project-a"] })).items.length;
   await assert.rejects(memory.importPackage(person(), ["project-a"], { ...pack, version: 2 }), { code: "memory.invalid", text_key: "workbench.memory.error.import-version", text_args: { version: "2" } });
@@ -1052,7 +1053,7 @@ test("MEM-10 MEM-19 automatic changes record structured policy version and trigg
   assert.deepEqual(gateChange.policy, { policy: "memory.write-gate", version: 1 });
   assert.equal(gateChange.rule, "Auto-remember · Rule v1");
   assert.ok(gateChange.trigger_evidence && gateChange.trigger_evidence.length >= 2);
-  assert.ok(gateChange.trigger_evidence!.every(ev => ev.kind === "said" && typeof ev.ref === "object" && ev.ref?.kind === "memory-source"));
+  assert.deepEqual([...new Set(gateChange.trigger_evidence!.map(ev => `${ev.kind} ${typeof ev.ref === "object" ? ev.ref?.kind : ""}`))], ["said memory-source", "work work"], "their words, and the work they were said in");
   const undoneGate = await memory.undo({ ...person(), operation_id: "undo-auto-gate-ev" }, gateChange.change_id);
   assert.equal(undoneGate.change.state, "undone");
   assert.equal(undoneGate.change.text, "");
@@ -1261,7 +1262,7 @@ function assertImportedEntries(imported: MemoryManagementItem[], pack: MemoryExp
     assert.ok(item);
     assert.deepEqual(item.spaces, [projectId]);
     assert.equal(item.kind, entry.kind);
-    assert.equal(item.source, "imported");
+    assert.equal(item.source, entry.source === "auto" ? "auto" : "imported");
     assert.equal(item.basis, entry.basis, "import keeps the original basis rather than inventing evidence");
     assert.equal(item.approved_by, null, "import does not invent a person or policy approval");
     assert.deepEqual(item.evidence, []);

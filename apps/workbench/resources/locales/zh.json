@@ -14801,7 +14801,7 @@
     "workbench.settings-memory.opens-all": "全部分类",
     "workbench.settings-memory.opens-none": "一类都没让它翻",
     "workbench.settings-memory.later-plugins": "以后装的插件",
-    "workbench.settings-memory.later-plugins-hint": "装上就按这一项来，之后可以单独改。",
+    "workbench.settings-memory.later-plugins-hint": "没有单独设过的插件也按这一项来，之后可以单独改。",
     "workbench.settings-memory.outside-tools": "外部工具（MCP）",
     "workbench.settings-memory.outside-tools-hint": "连到这里的其他 AI 工具，能读你自己的记忆。",
     "workbench.settings-memory.outside-tools-project-hint": "连到这里的其他 AI 工具，能读这个项目的记忆，不能改。",

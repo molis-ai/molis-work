@@ -329,7 +329,7 @@ export function createMemoryErase(ports: {
 
 interface DuplicateInput {
   text: string; source: MemorySource; basis: MemoryBasis | null; approved_by: MemoryApproval | null;
-  evidence: MemoryEvidence[]; retainedMeta?: AgentMemoryMeta; sources?: readonly AgentMemorySourceRef[];
+  evidence: MemoryEvidence[]; retainedMeta?: AgentMemoryMeta; noted?: true; sources?: readonly AgentMemorySourceRef[];
   replaces?: string; spaces: string[]; character_id: string | null; kind: MemoryMetaRecord["kind"]; applies: MemoryMetaRecord["applies"]; expires_at: string | null;
 }
 
@@ -364,7 +364,7 @@ export function createMemoryDuplicates(ports: {
     const importing = key === "import-duplicate", previous = operations.find(caller, key);
     const adoptKind = importing ? "import-adopt" : `${input.source}-adopt`;
     const skipKind = importing ? "import-skip" : `${input.source}-${unsaid ? "unverified" : "skip"}`;
-    const adopting = previous ? previous.kind === adoptKind : EXPLICIT_SOURCES.includes(input.source) && same.meta.source === "auto" && !unsaid && !isExpired(same.meta, ports.now());
+    const adopting = previous ? previous.kind === adoptKind : EXPLICIT_SOURCES.includes(input.source) && !input.noted && same.meta.source === "auto" && !unsaid && !isExpired(same.meta, ports.now());
     const mark = operations.begin(caller, key, { kind: previous?.kind ?? (adopting ? adoptKind : skipKind),
       memory_id: same.entry.memory_id, expected_version: previous?.expected_version ?? same.entry.version,
       ...(!importing ? { evidence_count: input.evidence.length } : {}) });

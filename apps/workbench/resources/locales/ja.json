@@ -14661,7 +14661,7 @@
     "workbench.settings-memory.opens-all": "すべての分類",
     "workbench.settings-memory.opens-none": "どの分類も開いていません",
     "workbench.settings-memory.later-plugins": "今後追加するプラグイン",
-    "workbench.settings-memory.later-plugins-hint": "追加するとこの設定で始まり、あとで個別に変えられます。",
+    "workbench.settings-memory.later-plugins-hint": "個別に設定していないプラグインにも適用されます。あとで個別に変えられます。",
     "workbench.settings-memory.outside-tools": "外部ツール（MCP）",
     "workbench.settings-memory.outside-tools-hint": "ここに接続したほかの AI ツールが、あなた自身のメモリを読めます。",
     "workbench.settings-memory.outside-tools-project-hint": "ここに接続したほかの AI ツールが、このプロジェクトのメモリを読めます。変更はできません。",

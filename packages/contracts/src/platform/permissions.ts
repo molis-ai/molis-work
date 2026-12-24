@@ -300,8 +300,8 @@ export interface UnifiedPermissionService {
   agentNetworkOpen(partitionId: string): boolean;
   /**
    * The person's switch for who may use the memories of a space (`capability.memoryUse`), synchronous from the index: every memory read asks
-   * it when it starts and again before it answers (C-09). `subjectKeys` are all the switches the reader is under, its own and its group's: one
-   * of them off is off. A project's own switch comes before the Home's, which is for every project. Untouched, a project's memories are open
+   * it when it starts and again before it answers (C-09). `subjectKeys` are the switches the reader is under, its group's before its own: its
+   * own decides where the person set it, the group's otherwise. A project's own switches come before the Home's, which are for every project. Untouched, a project's memories are open
    * to every reader of that project, and the person's own to everything but an outside MCP client.
    */
   memoryUse(partitionId: string, subjectKeys: readonly string[]): boolean;

@@ -39,6 +39,8 @@ interface MemoryCommitInput {
   evidence: MemoryEvidence[]; approved_by: MemoryApproval | null; replaces?: string; said?: string; originals?: readonly string[]; why?: string; from?: MemoryCandidate["from"]; origin?: string;
   candidate_id?: string; candidate_version?: number; check_first?: boolean; sources?: readonly AgentMemorySourceRef[]; card_id?: string | null;
   classificationMeta?: Pick<AgentMemoryMeta, "classification" | "session_ref">; retainedMeta?: AgentMemoryMeta;
+  /** Taken in from a package, it was noted by an AI there and still is: tidied and corrected like any other (MR-29). */
+  noted?: true;
 }
 
 export interface MemoryWritesPorts {
@@ -198,7 +200,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
         applies_text: appliesText, memory: ports.scopes.item(caller, { entry: updated, meta }), candidate: null, change_id: change.change_id };
     }
     const origin = input.origin ?? formatOrigin(caller, input.spaces, input.source, ports.date(at), { said: input.said, why: input.why });
-    const facts = { kind: input.kind, source: input.source, basis: input.basis, evidence: input.evidence.slice(-6), applies: input.applies, expires_at: input.expires_at,
+    const facts = { kind: input.kind, source: input.noted ? "auto" as const : input.source, basis: input.basis, evidence: input.evidence.slice(-6), applies: input.applies, expires_at: input.expires_at,
       approved_by: input.approved_by, spaces: input.spaces, character_id: input.character?.id ?? null, plugin_id: input.retainedMeta?.namespace ?? (caller.consumer === "plugin" ? caller.plugin_id ?? null : null) };
     const creation = ports.operations.begin(caller, "append", { kind: "append", asks: true, spaces: input.spaces });
     const candidate = requiresPromotion ? await policyCandidate(caller, input.candidate_id, "promote") : undefined;

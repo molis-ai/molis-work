@@ -624,12 +624,13 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
         const [{ changes }, { pairs }] = await Promise.all([call(memoryActions.changes, { limit: 30 }) as Promise<Pick<MemoryTidied, "changes">>, call(memoryActions.pairs, {}) as Promise<Pick<MemoryTidied, "pairs">>]);
         return { status: 200, body: { changes: changes.filter(one => one.by !== "person"), pairs, last_upkeep: memoryHostFor(ports.localHost)!.service.lastUpkeep(LOCAL_PERSON) } satisfies MemoryTidied };
       }
-      // 「设置 › 记忆」: the switches of this scope, who may use memories and what of them each opens, and what a stop left half done.
+      // 「设置 › 记忆」: the switches of this scope, who may use memories and what of them each opens, and what a stop left half done. One
+      // stopped before it was decided forgot nothing: those memories are all still there, and the person asks again if they want to.
       if (method === "GET" && parts.length === 1 && parts[0] === "choices") {
         const wanted = scope(url.searchParams.get("scope")) ?? (projectRef ? "project" : "personal");
         const [prefs, readers, who, unfinished] = await Promise.all([call(memorySettingActions.read, { keys: [MEMORY_SETTING_KEYS[wanted]] }).then(preferenceView),
           call(memoryActions.readers, { scope: wanted }) as Promise<MemoryReadersView>, readerCards(), call(memoryActions.operations, {}) as Promise<MemoryOperationsPage>]);
-        return { status: 200, body: { ...prefs, readers, who, unfinished: unfinished.items.length } };
+        return { status: 200, body: { ...prefs, readers, who, unfinished: unfinished.items.filter(one => one.forgetting !== "not-accepted").length } };
       }
       if (session && method === "GET" && parts.length === 1 && parts[0] === "round") {
         const host = memoryHostFor(ports.localHost)!, reader = sessionOwner!.plugin_id ?? "assistant", own: MemoryRound["own"] = [];

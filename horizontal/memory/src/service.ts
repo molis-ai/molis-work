@@ -107,7 +107,7 @@ export class MemoryService {
       preferences: this.preferences, conversations: this.conversations, access: ports.access, cards, operations: this.operations, forgetting: this.forgetting, now, newId,
       timeZone: ports.timeZone, locale: ports.locale, limits: ports.managementPages, sourceSession: ports.sourceSession,
       importEntry: (caller, spaces, item, origin) => this.writes.commit(caller, { spaces, character: item.character ?? null, text: item.text, kind: item.kind, applies: item.applies,
-        expires_at: item.expires_at, source: "imported", basis: item.basis, evidence: [], approved_by: null, origin,
+        expires_at: item.expires_at, source: "imported", ...(item.source === "auto" ? { noted: true as const } : {}), basis: item.basis, evidence: [], approved_by: null, origin,
         retainedMeta: { classification: item.classification, session_ref: item.session_ref, namespace: item.namespace } }),
       clear: createSpaceClear({ ledger: ports.ledger, backend: ports.backend, operations: this.operations, forgetting: this.forgetting, now, beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent }),
       recordClear,

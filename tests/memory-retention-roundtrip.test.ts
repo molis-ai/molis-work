@@ -301,11 +301,14 @@ test("missing classification and a non-current envelope are refused before any i
   assert.equal((await f.inProject()).length, 2, "same text with different lifecycle is not silently deduplicated");
 });
 
-test("importing an existing automatic value preserves repeated basis while the person adopts it", async t => {
+test("taking in what an AI noted leaves it the AI's; the same words written by the person make the one here theirs, its repeated basis kept", async t => {
   const f = await fixture(t), classification = { scenes: ["common"], lifecycle: "long-term" };
   const entry = await f.raw().write({ text: "Keep the release summary concise", origin: "Repeated request", operation_id: "seed",
     meta: { kind: "convention", source: "auto", basis: "repeated", approved_by: { by: "person" }, classification, applies_when: { spaces: ["project-a"] } } });
   const pack = await f.service.exportPackage(caller("export"), ["project-a"]);
+  assert.deepEqual(await f.service.importPackage(caller("import-noted"), ["project-a"], pack), { written: 0, skipped: 1, refused: 0 });
+  assert.deepEqual((await f.raw().list()).map(one => [one.version, one.meta.source]), [[1, "auto"]]);
+  pack.entries[0]!.source = "manual";
   assert.deepEqual(await f.service.importPackage(caller("import"), ["project-a"], pack), { written: 0, skipped: 1, refused: 0 });
   await f.reopen();
   const current = (await f.raw().list())[0]!;

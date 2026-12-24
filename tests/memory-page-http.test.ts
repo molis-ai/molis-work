@@ -54,6 +54,11 @@ test("the settings read the switches, everyone who may use memories with what ea
   await f.web.post("/api/memory/readers", { scope: "personal", reader: CODING, allowed: false });
   const next = await choices();
   assert.deepEqual([next.who.find(one => one.reader === CODING)!.closed, next.readers.plugin, next.readers.plugins], [[NOTICES], { [CODING]: false }, true], "one plugin switched off leaves the others as they were");
+  // Its own switch is what counts, whatever the one for all plugins says; one that has none goes by that.
+  const mayUse = (plugin_id: string) => memoryHostFor(f.host)!.service.bindableSpaces({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "agent", plugin_id }).length > 0;
+  await f.web.post("/api/memory/readers", { scope: "personal", reader: "plugins", allowed: false }); await f.web.post("/api/memory/readers", { scope: "personal", reader: CODING, allowed: true });
+  const own = await choices(); assert.deepEqual([own.readers.plugin, own.readers.plugins], [{ [CODING]: true }, false]);
+  assert.deepEqual([mayUse(CODING), mayUse("1f390ec9-90d4-40dc-9d14-6a9f4f341144")], [true, false]);
   const here = await choices(`/projects/${project.project_id}/api/memory/choices?scope=project`);
   assert.equal(here.readers.project_id, project.project_id);
 });

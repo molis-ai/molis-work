@@ -15879,7 +15879,7 @@
     "workbench.settings-memory.opens-all": "Every category",
     "workbench.settings-memory.opens-none": "No category is open to it",
     "workbench.settings-memory.later-plugins": "Plugins you add later",
-    "workbench.settings-memory.later-plugins-hint": "New plugins start with this. You can change each one later.",
+    "workbench.settings-memory.later-plugins-hint": "For every plugin you have not set on its own, too. You can change each one later.",
     "workbench.settings-memory.outside-tools": "Outside tools (MCP)",
     "workbench.settings-memory.outside-tools-hint": "Other AI tools connected here can read your own memories.",
     "workbench.settings-memory.outside-tools-project-hint": "Other AI tools connected here can read this project's memories, not change them.",

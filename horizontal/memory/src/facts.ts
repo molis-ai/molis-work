@@ -322,7 +322,7 @@ export function readPackage(pack: unknown): MemoryExportPackage["entries"] {
       throw memoryErrors.invalid("Invalid memory basis", { key: "workbench.memory.error.import-basis", args: { position } });
     const normalizedState = item.state === undefined ? undefined : normalizeImportState(item.state, position);
     return {
-      text: item.text.trim(), kind: item.kind, source: "imported", basis: item.basis, applies: structuredClone(item.applies ?? {}), origin: item.origin, expires_at: item.expires_at ?? null,
+      text: item.text.trim(), kind: item.kind, source: item.source === "auto" ? "auto" : "imported", basis: item.basis, applies: structuredClone(item.applies ?? {}), origin: item.origin, expires_at: item.expires_at ?? null,
       classification: structuredClone(classification), ...(session ? { session_ref: { ...session } } : {}), ...(item.namespace ? { namespace: item.namespace } : {}),
       ...(character ? { character: { id: character.id, title: character.title } } : {}), ...(normalizedState?.disabled ? { state: normalizedState } : {}),
       ...(item.cards?.length ? { cards: [...new Set(item.cards)] } : {}),

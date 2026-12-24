@@ -626,10 +626,10 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     memoryUse: (partitionId, subjectKeys) => {
       ensureLoaded(state);
       const at = (scope: PermissionScope) => subjectKeys.map(key => lookup.find(permissionScopeKey(scope), key, capabilities.memoryUse));
-      const own = at({ kind: "partition", partitionId });
-      if (own.some(slot => slot.deny)) return false;
-      if (own.some(slot => slot.allow)) return true;
-      return partitionId === PERSONAL_SPACE_PROJECT_ID ? !subjectKeys.includes(ALL_MCP_CLIENTS_SUBJECT_KEY) : !at({ kind: "home" }).some(slot => slot.deny);
+      // The reader's own switch before its group's: set apart, it is what the settings page shows.
+      const chosen = (scope: PermissionScope) => at(scope).reverse().find(slot => slot.deny || slot.allow);
+      const own = chosen({ kind: "partition", partitionId }) ?? (partitionId === PERSONAL_SPACE_PROJECT_ID ? undefined : chosen({ kind: "home" }));
+      return own ? !own.deny : partitionId !== PERSONAL_SPACE_PROJECT_ID || !subjectKeys.includes(ALL_MCP_CLIENTS_SUBJECT_KEY);
     },
     memoryCard: (cardId, subjectKeys) => {
       ensureLoaded(state);

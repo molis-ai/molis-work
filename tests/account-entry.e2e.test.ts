@@ -144,8 +144,9 @@ test("standalone sign-in offers the other methods beside the one in use", { time
   await page.click(".account-form input[type=checkbox]");
   await page.click(".account-form button[type=submit]");
   await page.wait("document.querySelector('.account-form input[name=code]')?.checkVisibility()");
+  // A mistyped number is one step back.
   await page.click(".account-back");
-  await page.wait("document.querySelector('.account-form input[type=tel]')?.checkVisibility()", "a mistyped number is one step back");
+  await page.wait("document.querySelector('.account-form input[type=tel]')?.checkVisibility()");
   await page.click(switchMethod);
   await page.wait("document.querySelector('.account-form input[type=password]')?.checkVisibility()");
 });

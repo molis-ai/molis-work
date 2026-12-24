@@ -3531,8 +3531,8 @@ test("IM-13 with a phone turned sideways a conclusion is written and saved witho
   await onPhone(page);
   await page.command("Emulation.setDeviceMetricsOverride", { width: 852, height: 393, mobile: true, deviceScaleFactor: 2 });
   const whole = (place: string, inner: string) => page.wait(`(() => {
-    const host = document.querySelector('${place} [data-discussion-note]').getBoundingClientRect(), box = document.querySelector('${place} ${inner}').getBoundingClientRect();
-    return box.height > 0 && box.top >= host.top && box.bottom <= Math.min(host.bottom, innerHeight);
+    const room = document.querySelector('${place}').getBoundingClientRect(), box = document.querySelector('${place} ${inner}').getBoundingClientRect();
+    return box.height > 0 && box.top >= room.top - 1 && box.bottom <= Math.min(room.bottom, innerHeight) + 1;
   })()`);
   await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))");
   await page.wait(`${said(bottom, asked)}?.checkVisibility()`);

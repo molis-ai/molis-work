@@ -327,10 +327,12 @@ body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-reco
   [data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-stepping]){min-height:56px}
   body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-stepping]:not([hidden])){--assistant-foot:0px;max-height:var(--assistant-room-y)}
   [data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-stepping])>:is([data-assistant-composer],[data-discussion-carried]){display:none}
-  /* A conclusion takes what it needs of that room, and leaves a line of the messages it is about. */
+  /* A conclusion takes what it needs of that room, and leaves a line of the messages it is about. With more said around it than fits, all of
+     it scrolls, to where the words are written. */
+  [data-recording]{overflow:auto}
   [data-recording]>.mw-disc-scroll{flex-shrink:999;min-height:32px}
   [data-recording]>.mw-disc-latest{display:none}
-  .mw-disc-note-host{flex:0 1 auto;max-height:none;padding-block:6px}
+  .mw-disc-note-host{max-height:none;padding-block:6px}
 }
 /* Turned sideways there is width instead: the words with what finishes them beside them. */
 @media(max-height:560px) and (min-width:600px){

@@ -295,6 +295,14 @@ test("a feed known only by its address goes to the source that reads feeds, what
     assert.equal((await service.ports.sourcePull!.connector!.catalog())[0]!.integration_id, "page-notes", "the other source is still the first that takes an address");
     const { source } = await add();
     assert.deepEqual([source.kind, source.definition_id], ["rss", "custom-rss"]);
+
+    // Another source that reads feeds too, and comes first: an address already followed stays the source it is.
+    const both = new IntegrationRegistry();
+    await startFixture(both, pageSource(undefined, true)); await startFixture(both, servicePlugin("rss"));
+    const later = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => createTestSourcePull({ integrations: async () => both }));
+    const again = await later.register({ kind: "address", url: "https://feeds.example.com/by-address.xml" });
+    assert.deepEqual([again.registered, again.source.source_id], [false, source.source_id]);
+    assert.equal((await later.register({ kind: "address", url: "https://feeds.example.com/new.xml" })).source.definition_id, "page-notes");
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 

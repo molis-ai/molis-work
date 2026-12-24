@@ -116,11 +116,14 @@ test("a source that refuses an input is quoted only in its own words, never the 
     assert.deepEqual([refused.code, refused.kind, refused.details, refused.recovery], ["host.source.configuration", "invalid", undefined, undefined]);
     return [refused.text_key, refused.text_args];
   };
-  const refusal = (text_key: string) => new ActionError("pagenotes.refused", "Refused", { kind: "conflict", text_key, text_args: { limit: 3 }, details: { address: "typed" }, recovery: "reconnect" });
+  const refusal = (text_key: string, kind: "conflict" | "unavailable" = "conflict") => new ActionError("pagenotes.refused", "Refused", { kind, text_key, text_args: { limit: 3 }, details: { address: "typed" }, recovery: "reconnect" });
   // A plugin that declares no words of its own is keyed by its UUID.
   const own = `${testPluginUuid("page-notes")}.error.too-many`;
   assert.deepEqual(await said(refusal(own)), [own, { limit: 3 }]);
-  for (const key of ["workbench.connectors.error.source-failed", "rss.error.address-invalid"]) assert.doesNotMatch(String((await said(refusal(key)))[0]), /^(?:workbench|rss)\./u);
+  // Nor does the sentence for its kind stand in: "try again later" is no answer to an input.
+  for (const key of ["workbench.connectors.error.source-failed", "rss.error.address-invalid", "common.error.unavailable"]) for (const kind of ["conflict", "unavailable"] as const) {
+    assert.deepEqual(await said(refusal(key, kind)), ["common.error.invalid", undefined]);
+  }
   assert.deepEqual(await said(new Error("uncoded")), ["common.error.invalid", undefined]);
 });
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION, type SourceConfiguration, type SourceValues } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorCallControl, ConnectorPollResult } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { checkedAddress, readSource, sourceUrl, untilAborted } from "@molis-ai/molis-work-host-base";
@@ -94,7 +94,8 @@ const invalid = () => errors.configuration("Invalid source configuration", { key
 /** What the source itself said about the input, in its own words; a failure without any says only that the input is not valid. */
 function refusedInput(error: unknown) {
   const source = refusingActivation(error);
-  return source && error instanceof ActionError && error.text_key
+  // Words that are not its own arrive as a shared sentence, such as "try again later": about an input that would mislead.
+  return source && error instanceof ActionError && error.text_key && !isSharedRefusalTextKey(error.text_key)
     ? inPluginWords(source, errors.configuration("Source refused the configuration", { key: error.text_key, args: error.text_args })) : invalid();
 }
 const unavailable = () => errors.unavailable("Source provider unavailable", { key: "common.error.unavailable" });
@@ -148,7 +149,11 @@ async function resolveConfiguredSource(
   let canonical: SourceValues;
   try {
     canonical = !preset && source.normalize ? await source.normalize(structuredClone(input)) : input;
-  } catch (error) { throw refusedInput(error); }
+  } catch (error) {
+    // A source turned off or replaced while it looked has not judged the input.
+    current();
+    throw refusedInput(error);
+  }
   current();
   if (!canonical || Object.keys(canonical).length !== fields.length) throw invalid();
   for (const { key, pattern } of fields) {

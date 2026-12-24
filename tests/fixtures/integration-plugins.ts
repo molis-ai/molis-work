@@ -53,14 +53,14 @@ export function servicePlugin(serviceId: string) {
   return registration.find(({ manifest }) => manifest.connection_services?.some(service => service.service_id === serviceId))!.create();
 }
 
-/** A source that takes the address of a page of its own kind. It is no reader of feeds, and says nothing of being one. */
-export function pageSource(normalize?: BoundSource["normalize"]): PluginDefinition {
+/** A source that takes the address of a page of its own kind. It is no reader of feeds, and says nothing of being one unless a test has it say so. */
+export function pageSource(normalize?: BoundSource["normalize"], reads_feeds?: true): PluginDefinition {
   const manifest: PluginManifest = { plugin_uuid: testPluginUuid("page-notes"), name: "Page notes", publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [{ permission: "sources:pull_public_feed", reason: "Read the page" }],
     connection_services: [{ service_id: "page-notes", title: "Page notes", summary: "Notes of one page", group_id: "search", auth_kind: "none", auth: { methods: [] },
       origins: ["https://notes.example"], capabilities: [{ label: "Notes", fulfillment: "live" }] }],
     integrations: [{ integration_id: "page-notes", service_id: "page-notes", kind: "source",
-      setup: { fields: [{ key: "address", label: "Page" }], target: { transport: "https", url_field: "address" } } }],
+      setup: { fields: [{ key: "address", label: "Page" }], target: { transport: "https", url_field: "address", ...(reads_feeds && { reads_feeds }) } } }],
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
   const unused = async () => { throw new Error("unused"); };
   return definePlugin({ manifest, async start() {

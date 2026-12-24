@@ -54,6 +54,12 @@ export function mount(root: HTMLElement | null, connected: (id: string, service:
     saved = view.default_source;
     root.dataset.webSearchDefault = saved;
     root.querySelector(".connection-say.is-needed")?.remove();
+    // The Host forgets that the built-in search ran out once another source is chosen.
+    for (const left of pick.querySelectorAll<HTMLOptionElement>('option[data-state="quota_exhausted"]')) {
+      if (left.value === saved) continue;
+      left.dataset.state = "ready";
+      left.textContent = globalThis.t.text("workbench.connection-lines.builtin-search");
+    }
     const message = globalThis.t.text("workbench.connection-lines.search-now", { source: name });
     say(message);
     return message;

@@ -219,48 +219,51 @@ test("a task that waits for the person leads to the question itself, and answeri
   await side.waitFor(`!document.querySelector(${JSON.stringify(waiting)})`, 30_000);
 });
 
-/** A conversation whose round opens a task and then waits to `ask` the person about it; what reaches the page can be held (`hold`) and let go (`release`). */
+/**
+ * A conversation whose round opens a task and then waits to `ask` the person about it. `hold("board")` keeps the conversation's own board
+ * where it is (the column has a stream of its own), `hold("read")` the answers to its reads of the session, until `release`.
+ */
 async function askingConversation(t: TestContext) {
   const asked = Promise.withResolvers<void>();
   t.after(() => asked.resolve());
   let turn = 0;
-  // The board comes over a stream of its own to each page: here only the conversation's is held, the column's goes on.
   const opened = await openConversation(t, async () => {
     if (++turn === 1) return cogniaScriptedResponse({ name: "board-open", input: { id: "reminder", title: "Write the reminder", onFailure: "block-for-human" } });
     if (turn > 2) return cogniaModelResponse("The reminder is written.");
     await asked.promise;
     return cogniaScriptedResponse({ name: "ask-user", input: { why: "Who gets it", questions: [{ prompt: "Send it to whom?", options: [{ label: "Volunteers" }, { label: "Everyone" }] }] } });
-  }, `(()=>{if(window!==window.top)return;let gate=null,go=()=>{};window.hold=()=>{gate=new Promise(done=>{go=done;});};window.release=()=>{gate=null;go();};const inner=window.fetch;
-    window.fetch=async(input,init)=>{const answer=await inner(input,init);if(!answer.body||!String(input?.url||input).includes('/plugin-board-stream'))return answer;
-      return new Response(answer.body.pipeThrough(new TransformStream({async transform(chunk,to){await gate;to.enqueue(chunk);}})),{status:answer.status,headers:answer.headers});};})()`);
+  }, `(()=>{if(window!==window.top)return;const held={},inner=window.fetch;window.hold=what=>{let go;const gate=new Promise(done=>{go=done;});held[what]={gate,go};};window.release=what=>{held[what].go();delete held[what];};
+    window.fetch=async(input,init)=>{const answer=await inner(input,init),path=String(input?.url||input);if(path.includes('?window='))await held.read?.gate;if(!path.includes('/plugin-board-stream')||!answer.body)return answer;
+      return new Response(answer.body.pipeThrough(new TransformStream({async transform(chunk,to){await held.board?.gate;to.enqueue(chunk);}})),{status:answer.status,headers:answer.headers});};})()`);
   const { side } = await opened.work("Write a reminder.");
   await side.waitFor("document.querySelector('[data-coding-tasks] button[data-task][data-state=running]')", 30_000);
-  return { ...opened, side, ask: asked.resolve };
+  const say = (what: "hold" | "release", of: "board" | "read") => opened.page.evaluate(`window.${what}('${of}')`);
+  return { ...opened, side, ask: asked.resolve, hold: (of: "board" | "read") => say("hold", of), release: (of: "board" | "read") => say("release", of) };
 }
 const question = "document.querySelector('[data-coding-question]')", waitingTask = "[data-coding-tasks] button[data-task][data-state=waiting]";
 const inQuestion = `document.hasFocus() && ${question}?.contains(document.activeElement)`, recordTabs = "document.querySelectorAll('[data-coding-records] [role=tab]').length";
 
 test("a press on a waiting task leads to the question while the conversation's own board is still behind", { timeout: 120_000 }, async t => {
-  const { page, frame, side, ask } = await askingConversation(t);
-  await page.evaluate("window.hold()");
+  const { frame, side, ask, hold, release } = await askingConversation(t);
+  await hold("board");
   ask();
   await frame.waitFor(question + "?.checkVisibility()", 30_000);
   await side.click(waitingTask, 1, "center", 30_000);
   await frame.waitFor(inQuestion, 10_000);
-  await page.evaluate("window.release()");
+  await release("board");
   assert.equal(await frame.evaluate(recordTabs), 0, "no record of the round was opened instead");
 });
 
-for (const goesOn of [false, true]) test("a press on a waiting task leads to the question once it is read, and leaves the keyboard with a person who went on to write, goes on=" + goesOn, { timeout: 120_000 }, async t => {
-  const { page, frame, side, ask } = await askingConversation(t);
-  // The question's card comes with a read of the session, which the board does not wait for.
-  await frame.evaluate(`(()=>{let go;const gate=new Promise(done=>{go=done;}),inner=window.fetch;window.letRead=go;window.fetch=async(input,init)=>{if(String(input?.url||input).includes('?window='))await gate;return inner(input,init);};})()`);
+for (const goesOn of [false, true]) test("a press on a waiting task leads to the question once its card is read, and a person who went on to write keeps the keyboard, goes on=" + goesOn, { timeout: 120_000 }, async t => {
+  const { page, frame, side, ask, hold, release } = await askingConversation(t);
+  // The card comes with a read of the session, which the column's board does not wait for.
+  await hold("read");
   ask();
   await side.click(waitingTask, 1, "center", 30_000);
   await frame.waitFor("document.hasFocus()", 10_000);
   assert.equal(await frame.evaluate(`Boolean(${question})`), false, "the card is not there yet");
   if (goesOn) { await page.click(CODING_BOX); await page.fill(CODING_BOX, "Meanwhile"); }
-  await frame.evaluate("window.letRead()");
+  await release("read");
   await frame.waitFor(goesOn ? question + "?.checkVisibility()" : inQuestion, 30_000);
   assert.equal(await frame.evaluate(recordTabs), 0, "the question is answered in the conversation, not in a record of the round");
   if (goesOn) assert.deepEqual(await page.evaluate(`[document.activeElement === document.querySelector(${JSON.stringify(CODING_BOX)}), ${box}]`), [true, "Meanwhile"]);
@@ -271,14 +274,17 @@ test("the keyboard reaches the question at every press, however late the browser
   ask();
   await frame.waitFor(question + "?.checkVisibility()", 30_000);
   // The press is told to the conversation at once; the keyboard follows as late as a busy machine brings it.
-  await page.evaluate("(()=>{const focus=HTMLIFrameElement.prototype.focus;window.late=0;HTMLIFrameElement.prototype.focus=function(...given){setTimeout(()=>focus.apply(this,given),window.late);};})()");
-  for (const late of [0, 0, 150, 0]) {
-    await page.evaluate(`void(window.late=${late})`);
+  await page.evaluate(`(()=>{const frame=document.querySelector('[data-work-surface="${CODING_PLUGIN_ID}"] iframe[data-plugin-frame]'),page=frame.contentWindow,later=bring=>setTimeout(bring,150);
+    frame.focus=(...given)=>later(()=>HTMLElement.prototype.focus.apply(frame,given));Object.defineProperty(frame,'contentWindow',{configurable:true,get:()=>({focus:()=>later(()=>page.focus())})});
+    window.inTime=()=>{delete frame.focus;delete frame.contentWindow;};})()`);
+  for (const press of ["late", "late again", "in time", "in time again"]) {
+    if (press === "in time") await page.evaluate("window.inTime()");
     await side.click(waitingTask, 1, "center", 30_000);
     await frame.waitFor(inQuestion, 10_000);
-    await frame.evaluate("new Promise(done=>setTimeout(done,250))");
-    assert.equal(await frame.evaluate(inQuestion), true, "nothing that comes later takes the keyboard from it");
+    await frame.evaluate("new Promise(done=>setTimeout(done,300))");
+    assert.equal(await frame.evaluate(inQuestion), true, press + ": nothing that comes later takes the keyboard from it");
   }
+  // The same question told in other words is a card drawn again.
   await frame.evaluate(`${question}.querySelector('[data-ix-option="1"]').focus()`);
   await frame.evaluate(`(()=>{window.before=${question};const inner=window.fetch;window.fetch=async(input,init)=>{const path=String(input?.url||input);if(!path.includes('?window='))return inner(input,init);
     const answer=await inner(path.replace(/&known=[^&]*/,''),init),read=await answer.json();for(const run of read.runs)for(const item of run.awaiting_input||[])if(item.view)item.view.title='Who gets it, in other words';return new Response(JSON.stringify(read),{status:answer.status,headers:answer.headers});};})()`);

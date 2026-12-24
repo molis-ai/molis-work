@@ -499,12 +499,15 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   private readonly making = new Map<string, AssistantRoundResult[]>();
-  /** An object a running round created or changed. One object is one entry of its round, at its latest revision there; another round that changes it has its own. */
+  /** An object a running round created or changed. One object is one entry of its round, at the latest revision told there; another round that changes it has its own. */
   madeInRound(workId: string, runId: string, result: AssistantRoundResult): void {
     const round = this.round(workId, runId), made = round ? round.made ?? [] : this.making.get(runId) ?? [];
     const same = made.find(one => one.subject.kind === result.subject.kind && one.subject.id === result.subject.id);
-    // Made and then edited in one round is still made in it: how the round came to it is its first step's to say.
-    const next = same ? made.map(one => { if (one !== same) return one; const { change: _later, ...now } = result; return { ...same, ...now, call_ids: [...same.call_ids, ...result.call_ids] }; }) : [...made, result];
+    // Made and then edited in one round is still made in it: how the round came to it is its first step's to say. A later step that did something
+    // else to it (deleted it, published it) is not one the entry speaks for, and one that tells no revision does not unsay the last.
+    const joined = (one: AssistantRoundResult): AssistantRoundResult => { const { change, revision, call_ids, ...named } = result;
+      return { ...one, ...named, revision: revision ?? one.revision, call_ids: one.change && !change ? one.call_ids : [...one.call_ids, ...call_ids] }; };
+    const next = same ? made.map(one => one === same ? joined(one) : one) : [...made, result];
     // As with a joined material: a step can succeed a moment before its round is recorded.
     if (!round) { this.making.set(runId, next); return; }
     this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, made: next }), workId, runId);

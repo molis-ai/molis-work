@@ -17,6 +17,8 @@ export type ReadingOutcome =
   | "declined"
   /** The turn was over before it ran. */
   | "not-run"
+  /** It had begun when the person ended it, by itself or with what it belonged to. Nothing went wrong, and what it had done by then stays. */
+  | "stopped"
   | "failed"
   /** Sent, and nothing says whether it happened. */
   | "unknown";
@@ -33,9 +35,9 @@ export interface ReadingStep {
   readonly tally?: { readonly key: string; readonly thing?: string; readonly ran?: true; readonly say: (count: number) => string };
   /** It changes or checks something. Then a failure or a doubt outlives the turn and is said outside the folded line; a read only served the answer. */
   readonly matters?: boolean;
-  /** A row under the answer already says it. */
+  /** A row under the answer already says what this step did. A step that deleted or published what an earlier one edited is not said by the edit's row. */
   readonly shown?: boolean;
-  /** The same call on the same object: a later one that is done makes good an earlier failure, and one that ran, or was refused again, speaks for an earlier refusal. */
+  /** The same call on the same object, by the record of both. Which action it was is not enough: two reminders are two things. A later one that is done makes good an earlier failure, and one that ran, or was refused again, speaks for an earlier refusal. */
   readonly same?: string;
   /** Work of its own, such as a subtask in the background: the turn may be over while it goes on. The line then says so. It also `matters`. */
   readonly outlives?: true;
@@ -45,7 +47,7 @@ export interface ReadingStep {
   readonly detail?: string;
   /** What is right to do now, from the owner of the step. Never offered for a refusal. */
   readonly action?: MwButtonOptions;
-  /** Its owner is being asked, or has answered, what became of an unknown one. */
+  /** Its owner is being asked, or has answered, what became of an unknown one. Only an answer that names this step counts: with an answer about the turn alone, leave it out. */
   readonly checked?: "checking" | { readonly happened: boolean; readonly text: string };
 }
 
@@ -78,7 +80,7 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** A failure a later call of the same thing made good, or a refusal a later one speaks for: the person took it back, or refused it again. */
 const madeGood = (step: ReadingStep, at: number, steps: readonly ReadingStep[]) => step.same !== undefined && steps.slice(at + 1).some(later => later.same === step.same
-  && (step.outcome === "failed" ? later.outcome === "done" : step.outcome === "declined" && later.outcome !== "not-run"));
+  && (step.outcome === "failed" || step.outcome === "stopped" ? later.outcome === "done" : step.outcome === "declined" && later.outcome !== "not-run"));
 
 export function readingTime(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds));
@@ -91,7 +93,7 @@ export const madeVerb = (change: "created" | "updated" | undefined): string => t
 
 function stepLine(step: ReadingStep, good: boolean): MwProcessStep {
   const note = step.outcome === "waiting" ? t.text("common.reading.waiting") : step.outcome === "declined" ? t.text("common.reading.step-declined") : step.outcome === "not-run" ? t.text("common.reading.step-not-run")
-    : good ? t.text("common.reading.step-again") : step.outcome === "failed" ? step.reason ?? t.text("common.reading.step-failed")
+    : step.outcome === "stopped" ? t.text("common.reading.step-stopped") : good ? t.text("common.reading.step-again") : step.outcome === "failed" ? step.reason ?? t.text("common.reading.step-failed")
     : step.outcome === "unknown" ? typeof step.checked === "object" ? step.checked.text : t.text("common.reading.step-unsure") : undefined;
   const settled = step.outcome === "unknown" && typeof step.checked === "object";
   return { icon: step.icon, text: step.outcome === "running" ? step.words.doing : step.outcome === "done" ? step.words.done : step.words.name,
@@ -106,6 +108,7 @@ function endedLine(turn: ReadingTurn, good: ReadonlySet<ReadingStep>): string {
   for (const step of turn.steps) {
     // Still going on, or held for the person, after the turn: only one that `outlives` it is.
     if (step.outcome === "running" || step.outcome === "waiting") whole.add(step.outcome === "running" ? step.words.doing : t.text("common.reading.waiting"));
+    if (step.outcome === "stopped" && step.matters && !step.shown && !good.has(step) && turn.phase !== "stopped") whole.add(t.text("common.reading.stopped-one", { what: step.words.short ?? step.words.name }));
     const unsaid = step.outcome === "done" && !step.shown && (step.matters || !cut);
     if (!step.tally) { if (unsaid && step.matters) whole.add(step.words.done); continue; }
     if (!unsaid && !(step.tally.ran && !cut && (step.outcome === "done" || step.outcome === "failed"))) continue;

@@ -1,3 +1,4 @@
+import "./fixtures/own-home.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";

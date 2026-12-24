@@ -148,7 +148,7 @@ function renderMainlineSwitcherShell(state: SwitcherRenderState): string {
   const chips = renderMainlineSourceChips(state), name = e(uiText.text("workbench.mainline.new-item"));
   const create = `<details class="ml-create" data-ml-create-box><summary class="mw-menu__item">${icon("plus")}<span>${name}</span></summary>`
     + `<form class="ml-create-form" data-ml-create-form><input class="mw-input ml-create-input" type="text" data-mainline-create-input placeholder="${e(uiText.text("workbench.mainline.new-item-placeholder"))}" aria-label="${name}" autocomplete="off">`
-    + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.create"), attrs: { type: "submit", "data-ml-create-submit": "" } })
+    + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.create"), type: "submit", attrs: { "data-ml-create-submit": "" } })
     + `</form><div class="ml-source-chips" data-ml-source-chips${chips ? "" : " hidden"}>${chips}</div></details>`;
   return `${search}<div class="ml-scroll" data-ml-scroll>${renderMainlineSwitcherBody(state)}</div>${create}`
     + `<button class="mw-menu__item" type="button" data-mainline-organize-open>${icon("list")}<span>${e(uiText.text("workbench.mainline.organize"))}</span></button>`;

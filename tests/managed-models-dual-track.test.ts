@@ -7,18 +7,10 @@ import { LocalSqliteStorage, ensureStorageSpace, teamStorageSpace } from "@molis
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  ModelProviderStore,
-  MolisWorkLocalHost,
-  bindManagedAccount,
-  clearManagedStatusCache,
-  configuredModelChoices,
-  ensureSystemAgentService,
-  hostCompleteText,
-  initializeCatalog,
-  managedSettingsView,
-  saveManagedPreferences,
-  type HostTextOptions,
-} from "@molis-ai/molis-work-app-local-host";
+  ModelProviderStore, bindManagedAccount, clearManagedStatusCache, configuredModelChoices, hostCompleteText, managedSettingsView,
+  saveManagedPreferences, type HostTextOptions,
+} from "@molis-ai/molis-work-service-models";
+import { MolisWorkLocalHost, ensureSystemAgentService, initializeCatalog } from "@molis-ai/molis-work-app-local-host";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";

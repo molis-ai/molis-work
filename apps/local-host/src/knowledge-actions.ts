@@ -26,7 +26,7 @@ import {
 import type { SearchService } from "@molis-ai/molis-work-service-search";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE } from "./agent-definitions/system-prompts.js";
-import { hostTextGeneration, hostTextOrigin, observeHostTextUsage, type HostTextGeneration, type HostTextObservationOrigin } from "./host-complete-text.js";
+import { hostTextGeneration, hostTextOrigin, observeHostTextUsage, type HostTextGeneration, type HostTextObservationOrigin } from "@molis-ai/molis-work-service-models";
 import { matchingActions, selectedActionClient, type HostActionClient } from "./local-host-project-line.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";

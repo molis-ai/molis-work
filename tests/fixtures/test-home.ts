@@ -1,3 +1,4 @@
+import "./own-home.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import type { Socket } from "node:net";

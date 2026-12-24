@@ -1,6 +1,6 @@
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { MODEL_SETTINGS_HOME_TABLES } from "../../apps/local-host/dist/model-settings.js";
+import { MODEL_SETTINGS_HOME_TABLES } from "@molis-ai/molis-work-service-models";
 
 /** The person's own model setting as this Home already has it, without going through their settings page. */
 export function keepModelSetting(home: string, key: string, value: unknown): void {

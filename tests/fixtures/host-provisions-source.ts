@@ -3,3 +3,4 @@
 import "../../apps/local-host/src/ui-text-provider.js";
 import "../../apps/local-host/src/product-home.js";
 import "../../apps/local-host/src/connector-host.js";
+import "../../apps/local-host/src/model-host.js";

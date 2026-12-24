@@ -55,10 +55,23 @@ export function scopedMolisWorkHome(): string | undefined {
   return homeScope.getStore();
 }
 
+/**
+ * The Home of someone who set none. A test that reaches it stops here instead of opening the person's real Home: `node --test` sets
+ * NODE_TEST_CONTEXT, and the processes a test starts inherit it. Under a HOME of its own the default is the test's, so it is allowed.
+ */
+function defaultHomeDirectory(): string {
+  const userHome = os.homedir();
+  if (process.env.NODE_TEST_CONTEXT && resolveHomeDirectory(userHome) === resolveHomeDirectory(os.userInfo().homedir)) {
+    throw new Error("This test would open the real Molis Work Home because it names none. Give the test its own Home, or run it with "
+      + "`node scripts/run-tests.mjs <file>`, which makes one (or set MOLIS_WORK_HOME to a temporary directory and MOLIS_WORK_SECRET_BACKEND=file).");
+  }
+  return path.join(userHome, DEFAULT_HOME_DIRNAME);
+}
+
 export function resolveMolisWorkHome(): string {
   const scoped = homeScope.getStore();
   if (scoped) return scoped;
-  return resolveHomeDirectory(readProductEnv("HOME") ?? path.join(os.homedir(), DEFAULT_HOME_DIRNAME));
+  return resolveHomeDirectory(readProductEnv("HOME") ?? defaultHomeDirectory());
 }
 
 export function resolveProjectDatabaseFile(directory: string): string {

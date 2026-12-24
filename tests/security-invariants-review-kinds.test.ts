@@ -127,13 +127,13 @@ test("S-50 PG-009 a review: permission without its declared kind, a declared kin
   }
 });
 
-test("S-50 PG-009 Git declares exactly review:git-index, review:git-operation, review:git-worktree and review:git-integration, Coding none, all required", () => {
+test("S-50 PG-009 Git declares exactly review:git-index, review:git-operation, review:git-commit-push, review:git-worktree and review:git-integration, Coding none, all required", () => {
   // W5-01-CODING-47: the built-in plugins are declared like any other; the Host no longer knows them by name. Batch 109-2: a review is
-  // asked for by the plugin that writes (services.reviews), so Git declares all four kinds, including the worktree and integration
+  // asked for by the plugin that writes (services.reviews), so Git declares every kind, including the worktree and integration
   // reviews Coding asks Git for through Git's actions; Coding declares none. Install means grant, so declaring a kind is holding it.
   const reviews = (manifest: PluginManifest) => manifest.permissions.filter(declared => declared.permission.startsWith("review:"));
   const git = reviews(gitManifest), coding = reviews(codingManifest);
-  assert.deepEqual(git.map(declared => declared.permission).sort(), ["review:git-index", "review:git-integration", "review:git-operation", "review:git-worktree", "review:git-worktree-remove"]);
+  assert.deepEqual(git.map(declared => declared.permission).sort(), ["review:git-commit-push", "review:git-index", "review:git-integration", "review:git-operation", "review:git-worktree", "review:git-worktree-remove"]);
   assert.deepEqual(coding.map(declared => declared.permission).sort(), []);
   assert.ok([...git, ...coding].every(declared => declared.reason.trim() !== "" && !Object.hasOwn(declared, "required")), "each with a reason, none marked required");
   // Each declares exactly the kinds its permissions name (batch 109-2), with a title from its own language files.

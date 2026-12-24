@@ -1,3 +1,4 @@
+import { judgmentConnection } from "@molis-ai/molis-work-service-models";
 import { isDeepStrictEqual } from "node:util";
 import { AGENT_MCP_DESTINATION_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import {
@@ -14,7 +15,6 @@ import {
   admitUseRules, functionsModelAvailable, openFunctionsService,
   projectRules, ruleDeclarer, type FunctionsHostOptions, type SubjectOfferSource,
 } from "./judgment-rules-host.js";
-import { judgmentConnection } from "./judgment-model.js";
 import { createProjectJudgments, judgmentMismatch, judgmentUseOwner } from "./judgment-uses.js";
 import type { HostActionClient } from "./local-host-project-line.js";
 import { HOME_PROVIDER_ID } from "./local-provider-permissions.js";

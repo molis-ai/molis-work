@@ -4,7 +4,7 @@ import {
   TEXT_MODEL_API_FORMATS,
   type ModelFallbackSetting,
   type ModelPrice,
-} from "@molis-ai/molis-work-contracts/modules/model-providers";
+} from "@molis-ai/molis-work-contracts/services/models";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
 import { updateConnectionProgress, type ConnectionProgressState } from "../../service-connection-item.js";

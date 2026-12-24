@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import { OVERVIEW_TABLE, type PluginOwnerFilesClient, type PluginOwnerFilesReader, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AggregateReplicaContext } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import type { PluginSyncBusinessReader, PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";

@@ -32,7 +32,7 @@ export function configuredKeyName({ format, key }: Pick<Configured, "format" | "
 }
 
 /** The operations that make a commit. */
-const COMMITS: ReadonlySet<string> = new Set(["commit", "merge", "pull"]);
+const COMMITS: ReadonlySet<string> = new Set(["commit", "commit-push", "merge", "pull"]);
 /** For what makes no commit: nothing to say and nothing to set. */
 export const NO_AUTHORSHIP: Authorship = { fields: [], check: async () => {} };
 
@@ -84,7 +84,7 @@ export function gitSigning(platform: GitPlatform) {
       const choice = saved(), byGit = async (now: PluginVcsClient) => ({ ...await configuredAuthorship(now, workspaceId), picked: action === "commit" ? await pickedAuthor(now, workspaceId) : null });
       const configured = await byGit(vcs), { identity, picked } = configured;
       // A merge or a pull may need no new commit; a commit always does, and Git would refuse it after the person approved.
-      if (action === "commit" && !choice.identity && !identity) throw gitRefusal("Git has no name and email for a commit", { key: "git.error.signing.no-identity" });
+      if ((action === "commit" || action === "commit-push") && !choice.identity && !identity) throw gitRefusal("Git has no name and email for a commit", { key: "git.error.signing.no-identity" });
       const author: PluginReviewField = { label_text: gitText("git.review.field.author"), ...(!identity ? { value_text: gitText("git.review.value.no-identity") }
         : picked ? { value_text: gitText("git.review.value.picked-author", { author: picked, committer: written(identity.committer) }) }
         : written(identity.author) === written(identity.committer) ? { value: written(identity.author) } : { value_text: gitText("git.review.value.author-committer", { author: written(identity.author), committer: written(identity.committer) }) }) };

@@ -1,3 +1,4 @@
+import "./fixtures/own-home.js";
 import "./fixtures/host-provisions.js";
 import { WORKBENCH_LANGUAGES } from "@molis-ai/molis-work-app-workbench";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -20,7 +21,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { hostTextGeneration } from "../apps/local-host/dist/host-complete-text.js";
+import { hostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { fitKey, modelAutomationFit } from "../apps/local-host/dist/automation-recommender/fit.js";
 import { scanProjectAutomation } from "../apps/local-host/dist/automation-recommender/scan.js";
 import { createPrologueInference } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";
@@ -244,7 +245,7 @@ test("#2693 a model check's temporary key is destroyed after success, a refusal 
 });
 
 test("#2693 a keyless model is refused past this machine with its own reason, and reached on loopback", { timeout: 20_000 }, async () => {
-  const { modelCheckReason } = await import("../apps/local-host/dist/model-provider-setup.js");
+  const { modelCheckReason } = await import("@molis-ai/molis-work-service-models");
   const home = await mkdtemp(join(tmpdir(), "prologue-keyless-probe-"));
   let requests = 0, authorization: string | undefined;
   const server = createServer((request, response) => {

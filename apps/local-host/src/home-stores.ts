@@ -28,6 +28,7 @@ import {
   type HomeStore, type HomeStoreDeclaration, type HomeStoreRegistry, type HomeTables,
 } from "@molis-ai/molis-work-storage";
 import { AGENT_DECLARATIONS_HOME_TABLES } from "./agent-definitions/skill-settings.js";
+import { EXECUTOR_HANDED_HOME_TABLES } from "./assistant/executor-handed.js";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
 import { charactersOwner } from "./character-runs.js";
 import { CLOUD_IM_TABLES } from "./cloud-im-client.js";
@@ -38,7 +39,7 @@ import {
 import { CONNECTORS_HOME_TABLES, OUTBOUND_MCP_HOME_TABLES, WEB_SEARCH_HOME_TABLES } from "@molis-ai/molis-work-service-connectors";
 import { RUN_HOME_STORE } from "./host-endpoint.js";
 import { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES, ORIGINAL_FILES_HOME_TABLES } from "@molis-ai/molis-work-service-materials";
-import { MODEL_SETTINGS_HOME_TABLES } from "./model-settings.js";
+import { MODEL_SETTINGS_HOME_TABLES } from "@molis-ai/molis-work-service-models";
 import { NAVIGATION_PINS_HOME_TABLES } from "./navigation-pins-store.js";
 import { PERSON_SETTINGS_HOME_TABLES } from "./person-settings/index.js";
 import { NATIVE_SESSION_FILE } from "./personal-auth.js";
@@ -66,6 +67,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   CONTEXT_LEDGER_HOME_TABLES,
   HOME_PLUGIN_RUNTIME_HOME_TABLES,
   ASSISTANT_HOME_TABLES,
+  EXECUTOR_HANDED_HOME_TABLES,
   TEAM_PAGE_DRAFT_TABLES,
   TEAM_PUBLICATION_TABLES,
   PLACEMENT_HOME_TABLES,

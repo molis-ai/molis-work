@@ -2,8 +2,10 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { prologueModelConfiguration, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { createAgentConnectorPorts } from "@molis-ai/molis-work-service-connectors";
-import { MANAGED_CREDENTIAL_REF, managedAccountLease, managedModelRetryControl, recordManagedRuntimeResponse } from "./managed-models.js";
-import { savedModelIdleMinutes } from "./model-settings.js";
+import {
+  MANAGED_CREDENTIAL_REF, managedAccountLease, managedModelRetryControl, recordManagedRuntimeResponse, savedModelIdleMinutes, configuredRunModel,
+  openConfiguredModels, type ModelProviderStore, bindPrologueInference,
+} from "@molis-ai/molis-work-service-models";
 import { homePrompts } from "./agent-definitions/instructions.js";
 import { flushPendingOfferedSkills, withSkillToolAttempt } from "./agent-definitions/skill-catalog-host.js";
 import { composeAgentHost, workspaceRefFor, type AgentHostComposition, type AgentHostCompositionOptions } from "./agent-host-composition.js";
@@ -12,19 +14,16 @@ import { hostBoardPermission } from "./board-permission.js";
 import { browserSurfacesFor } from "./browser/browser-http.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { computerSurfacesFor } from "./computer/computer-http.js";
-import { configuredRunModel, openConfiguredModels } from "./configured-models.js";
 import { hostErrors } from "@molis-ai/molis-work-host-base";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { memoryRuntime, recordMemoryUsage, registerMemoryHost } from "./memory/memory-host.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
-import type { ModelProviderStore } from "./model-provider-store.js";
 import { pluginStudioAgentPort, pluginStudioSandboxFor, registerPluginStudioAgent } from "./plugin-studio-sandbox.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { ProjectDeletedDeferred, projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { AGENT_SESSIONS_OWNER, agentSessionsOwnerWithoutService } from "./project-deletion-service.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { bindPrologueInference } from "./prologue-inference-host.js";
 import { bindSavedHistory } from "./configured-text-port.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 

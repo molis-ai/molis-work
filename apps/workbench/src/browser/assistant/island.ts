@@ -10,7 +10,7 @@ import { createChoosers } from "./choosers.js";
 import { createComposer } from "./composer.js";
 import { createConnection } from "./connection.js";
 import { createConversation } from "./conversation.js";
-import { createDrafts } from "./drafts.js";
+import { createDrafts, type OpenWindows } from "./drafts.js";
 import { conversationFlights } from "./flights.js";
 import { followWork } from "./follow.js";
 import { createHandoff } from "./handoff.js";
@@ -32,9 +32,12 @@ import { createTerminalPane } from "./terminal.js";
 import { createThreadReply } from "./thread-reply.js";
 import type { Api, Display, Editor, Host, Problem, Project, Round, Selection, Session, Store, Subject, Tray, View } from "./types.js";
 import { hasTasks, taskBoard, taskRecords } from "./work-objects.js";
+import { openWindows } from "./windows.js";
 import { readingPlaces, workRoute } from "./work-stream.js";
 import { conversationDirectory, createPresentation, createWorkItem, createWorks } from "./works.js";
 
+/** One for the document: the assistant may be made again in it. */
+let windows: OpenWindows | undefined;
 const WORK_KIND = "assistant_work", MAX_EVENTS = 6;
 const WAITING = new Set(Object.entries(ASSISTANT_WORK_STATE_TRAITS).flatMap(([state, traits]) => traits.waits_on_person ? [state] : []));
 const STATE_LABELS: Record<string, string> = {
@@ -232,7 +235,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const getWork = () => session.view?.work.work_id === session.curId ? session.view.work : session.works.find((work) => work.work_id === session.curId) ?? null;
   const when = (iso: string) => { const at = new Date(iso); return Number.isFinite(at.getTime()) ? readText("common.generated.formatted", { value: { kind: "date", at: at.toISOString(), style: "datetime" } }) : ""; };
   const remember = () => store.set(scoped("current"), session.curId);
-  const newDraftKey = () => scoped(session.curEvent ? "event-draft:" + session.curEvent : targeting.talkDraft ? "talk-draft:" + targeting.talkDraft : "new-draft");
+  const newDraftKey = () => scoped(session.curEvent ? "event-drafts:" + session.curEvent : targeting.talkDraft ? "talk-drafts:" + targeting.talkDraft : "new-drafts");
   const effects = createEffectAnnouncer(thread, panel, session);
   const offline = el("div", "assistant-muted"); offline.setAttribute("role", "status"); offline.append(document.createTextNode(readText("workbench.assistant-stream.offline")));
   const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", readText("workbench.assistant-stream.refresh")); retry.type = "button"; retry.onclick = () => follower.refresh(); offline.append(retry);
@@ -318,7 +321,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const materials = createMaterials({ getWork, isLive, choices, externalMentions: () => composer.externalMentions(), addFiles: (...args) => composer.addFiles(...args), toAssistant: () => composer.toAssistant(), pickFile: () => composer.pickFile(), conversation, stripPending: () => composer.stripPending(), api, blocks, kit, usageBox, panel, input, openRelated: id => { composer.askAssistant(); void switchTo(id); setPanel(true); }, heading, island, readText, session, settled, tray });
   const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input });
   const catalog = createCatalog({ choices, compose, tray, materials, starters, input, session, readText });
-  const drafts = createDrafts({ newDraftKey, store, host, api: request, session, workAddress, getDraft: () => composer.getDraft(), input });
+  const drafts = createDrafts({ newDraftKey, store, windows: windows ??= openWindows(), host, api: request, session, workAddress, getDraft: () => composer.getDraft(), input });
   const sender = createSend({ entered: () => composer.syncComposer(), said: () => terminal.said(layout.spacious()), inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });
   const control = async (kind: string, extra?: object) => { const id = session.curId; if (!id) return; try { adoptView(id, await api(workApiPath(id, "/control"), "POST", { kind, ...extra })); } catch (error) { showWorkError(id, error); } finally { if (session.curId === id) poll(); } };
   const composer = createComposer({ api, permissions, refreshDiscussion: () => recipients.refreshDiscussion(), switchTo, scopeLabel, info, targeting, choices, openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo: (...args) => recipients.closeSendTo(...args), isLive, paintItemPill: () => workItem.paintItemPill(), sender, starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, workNav, setWorks, worksToggle, materials, attention, layout, sideToggle, panel, display, island, setPanel, input });

@@ -22,8 +22,23 @@ export function beforeSendFailure(error: unknown, readText: ReadText): Error {
   return error instanceof Error ? error : new Error(readText("workbench.subtask-conversation.draft-unsaved"));
 }
 
-type Change = { value: string | null; typedBase?: string; expected?: string | null };
-type Saved = { value: string | null; swapped?: boolean };
+/** One whole text of a new conversation, exactly as written, and the window it belongs to: that window's `draft`, or a held message. */
+interface Entry extends ComposerHeldMessage {
+  /** The window that wrote it. Once that one is gone the next window takes it over. */
+  readonly from: string;
+  readonly draft?: true;
+  /** In a team space: what the box held before the person typed. Leaving the team gives back only what was added to it. */
+  readonly base?: string;
+}
+/** The one list every window keeps its new conversation's entries in. Changes are applied in the order they were asked for. */
+interface EntryList {
+  read(): Promise<readonly Entry[]>;
+  /** `next` may run again when another window changed the list meanwhile. The same list back changes nothing. */
+  change(next: (now: readonly Entry[]) => readonly Entry[]): Promise<readonly Entry[]>;
+}
+/** Which windows are open now. */
+export interface OpenWindows { readonly id: string; others(): Promise<ReadonlySet<string>> }
+
 export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   write(text: string): Promise<unknown>;
   savedEdit?: string;
@@ -31,9 +46,9 @@ export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   left?: string;
   /** Set until the stored words have been read or the person writes here: an empty box does not yet mean that there are none. */
   reading?: object;
-  /** A message left from here: this window's words are in `left`, and the shared draft may hold another window's. Set until that is read again. */
-  asked?: "waiting" | "answered";
-  /** The held messages this window kept or showed. Every window's are in the one list. */
+  /** Its message is on its way, and is still in the list: until the answer, the words not sent yet are in `left`. */
+  sending?: true;
+  /** The held messages this window kept or showed. */
   ownHeld?(): Promise<ComposerHeldMessage[]>;
   /** The held messages a new conversation brought along have left the shared list. */
   heldMoved?: Promise<unknown>;
@@ -63,6 +78,7 @@ interface Options {
   newDraftKey: () => string;
   workAddress(path: string): string;
   store: Store;
+  windows: OpenWindows;
   host: Host;
   api: Api;
   session: Session;
@@ -70,48 +86,24 @@ interface Options {
   input: HTMLTextAreaElement;
 }
 
-function createNewLocalDraft(key: string, store: Store): Draft {
-  type Typed = { edit: string; text: string };
-  // Compare the edit we actually read or wrote. Another window may
-  // have started a new draft with exactly the same words.
-  let saved: Typed | null = null, recovered = false;
-  const stored = (): Partial<Typed> & { held?: ComposerHeldMessage[] } => JSON.parse(store.get(key) || "null") ?? {};
-  const typedIn = ({ edit, text }: Partial<Typed>) => edit && text ? { edit, text } : null;
-  const put = (typed: Typed | null, held: readonly ComposerHeldMessage[] = []) => {
-    const next = typed || held.length ? JSON.stringify({ ...typed, ...(held.length ? { held } : {}) }) : null;
-    store.set(key, next);
-    if (store.get(key) !== next) throw Object.assign(new Error("Assistant draft storage rejected the edit"), { text_key: "workbench.assistant.draft-save-failed" });
-  };
+/** On this machine. A change is stored before `change` returns: the page may be closing. */
+function localList(key: string, store: Store): EntryList {
+  const stored = (): readonly Entry[] => JSON.parse(store.get(key) || "[]");
   return {
-    async read() {
-      // A refused send stays with this window's attachments across conversation switches.
-      if (!recovered) saved = typedIn(stored());
-      this.savedEdit = saved?.edit;
-      return saved?.text ?? "";
-    },
-    async write(text) {
-      // Restoring an edit must not overwrite a newer draft in another window.
-      // Fresh input clears savedEdit, even when the person retypes the same words.
-      recovered = !!this.savedEdit && saved?.edit === this.savedEdit && saved.text === text;
-      if (recovered) return;
-      saved = text ? { edit: crypto.randomUUID(), text } : null;
-      put(saved, stored().held);
-      this.savedEdit = saved?.edit;
-    },
-    async sent() {
-      recovered = false;
-      const now = stored();
-      if (saved && saved.edit === now.edit) put(null, now.held);
-    },
-    held: {
-      read: async () => stored().held ?? [],
-      async keep(message) { const now = stored(); put(typedIn(now), [...without(now.held, message.id), message]); },
-      async drop(id) { const now = stored(); put(typedIn(now), without(now.held, id)); },
+    read: async () => stored(),
+    async change(next) {
+      const now = stored(), list = next(now);
+      if (list === now) return now;
+      const value = list.length ? JSON.stringify(list) : null;
+      store.set(key, value);
+      if (store.get(key) !== value) throw Object.assign(new Error("Assistant draft storage rejected the edit"), { text_key: "workbench.assistant.draft-save-failed" });
+      return list;
     },
   };
 }
 
-const without = (held: readonly ComposerHeldMessage[] = [], id: string) => held.filter(one => one.id !== id);
+const without = (list: readonly Entry[], id: string) => list.filter(one => one.id !== id);
+const lastDraft = (list: readonly Entry[], of: (one: Entry) => boolean = () => true) => list.filter(one => one.draft && of(one)).at(-1);
 
 /** Runs one owner's writes in the order they were asked for. */
 function ordered(after: Promise<unknown> = Promise.resolve()) {
@@ -123,90 +115,116 @@ function ordered(after: Promise<unknown> = Promise.resolve()) {
   };
 }
 
-function createTeamNewDraft(key: string, route: string, api: Api): Draft {
-  const change = (draft: Partial<Change> & { key?: string }) => api<Saved>("", "POST", { key, ...draft }, route);
-  let pending: Promise<Saved> | undefined, queued: { draft: Change } | undefined;
-  let current: Change | undefined, typed: { value: string; base: string } | undefined;
-  const queue = (draft: Change) => {
-    if (queued) { queued.draft = draft; return pending!; }
-    const next = queued = { draft };
-    const saved = (pending ?? Promise.resolve()).catch(() => undefined).then(() => {
-      queued = undefined;
-      return change(next.draft);
-    });
-    pending = saved;
-    void saved.catch(() => { if (pending === saved) pending = undefined; });
-    return saved;
-  };
-  const write = (text: string) => {
-    const value = text || null, typedBase = value !== null && typed?.value === value ? typed.base : undefined;
-    if (current?.value === value && current.typedBase === typedBase && pending) return pending;
-    return queue(current = { value, ...(typedBase === undefined ? {} : { typedBase }) });
-  };
-  // The held messages are a row of their own beside the draft: its compare-and-swap is about one text.
-  const heldKey = key + ":held", inOrder = ordered();
-  const parse = (value: string | null): ComposerHeldMessage[] => JSON.parse(value ?? "[]");
-  const rewrite = (next: (now: ComposerHeldMessage[]) => ComposerHeldMessage[]) => inOrder(async () => {
-    for (let swapped: boolean | undefined = false; swapped === false;) {
-      const { value: expected } = await change({ key: heldKey }), list = next(parse(expected));
-      ({ swapped } = await change({ key: heldKey, expected, value: list.length ? JSON.stringify(list) : null }));
-    }
-  });
-  return { write,
-    held: { read: () => inOrder(async () => parse((await change({ key: heldKey })).value)), keep: message => rewrite(now => [...without(now, message.id), message]), drop: id => rewrite(now => without(now, id)) },
-    capture(text, before) {
-      if (before !== undefined) typed = { value: text, base: typed?.value === before ? typed.base : before };
-      else if (typed?.value !== text) typed = undefined;
-      return write(text);
-    },
-    async read() {
-      const loading = current, reading = this.reading = {};
-      await pending?.catch(() => undefined);
-      const { value } = await change({});
-      if (this.reading === reading) delete this.reading;
-      if (current === loading && value !== current?.value) {
-        current = { value };
-        typed = undefined;
-        pending = undefined;
+/** In a team space, with this member's replica of it. */
+function teamList(key: string, route: string, api: Api): EntryList {
+  const ask = (change: { value?: string | null; expected?: string | null }) => api<{ value: string | null; swapped?: boolean }>("", "POST", { key, ...change }, route);
+  const inOrder = ordered(), parse = (value: string | null): readonly Entry[] => JSON.parse(value ?? "[]");
+  // What the list was when last seen here. Undefined: not known, so it is read before it is changed.
+  let seen: string | null | undefined;
+  const look = async () => seen = (await ask({})).value;
+  return {
+    read: () => inOrder(async () => parse(await look())),
+    change: next => inOrder(async () => {
+      for (;;) {
+        const expected = seen === undefined ? await look() : seen, now = parse(expected), list = next(now);
+        if (list === now) return now;
+        const value = list.length ? JSON.stringify(list) : null;
+        seen = undefined;
+        if ((await ask({ expected, value })).swapped) { seen = value; return list; }
       }
-      return value ?? "";
-    },
-    async sent() {
-      const snapshot = current;
-      if (!snapshot?.value) return;
-      await pending?.catch(() => undefined);
-      if (current !== snapshot) return;
-      current = { value: null };
-      typed = undefined;
-      const clearing = queue({ expected: snapshot.value, value: null });
-      const { swapped } = await clearing;
-      if (!swapped && pending === clearing) pending = undefined;
-    },
+    }),
   };
 }
 
 /**
- * Every window writes its new conversation in one shared draft. While this window's message is on its way it takes nothing in from there,
- * nor afterwards over words it still has. `handedOver`: the draft before this one is still leaving the store for its conversation.
+ * The new conversation as this window writes it. Every open window has its own draft and its own messages on their way; what a closed
+ * one left is taken over: its last draft into an empty box, the rest as held messages. A window just opened shows the draft another open
+ * one has, which stays that one's: what is written over it here is this window's own.
+ * `typing`: the box holds words already. `handedOver`: the draft before this one is still leaving the list for its conversation.
  */
-function sharedDraft(draft: Draft, handedOver?: Promise<unknown>): Draft {
-  const { read, held } = draft, own = new Set<string>();
-  const keepsOwn = () => draft.asked === "waiting" || Boolean(draft.asked && draft.left);
-  return Object.assign(draft, {
-    async read(signal: AbortSignal) {
-      if (handedOver && !keepsOwn()) await handedOver;
-      if (keepsOwn()) return draft.left ?? "";
-      delete draft.asked;
-      return read.call(draft, signal);
+function createNewDraft(list: EntryList, windows: OpenWindows, evidence: boolean, typing: (draft: Draft) => boolean, handedOver?: Promise<unknown>): Draft {
+  // What the box was last given or saved. `looked`: it has had words or been read, so another open window's draft no longer comes into it.
+  let saved: Entry | undefined, unchanged = false, looked = false, queued = false, pending: Promise<unknown> | undefined;
+  let typed: { value: string; base: string } | undefined;
+  /** The held messages known here. */
+  const own = new Set<string>(), message = ({ id, text }: ComposerHeldMessage) => ({ id, text });
+  const mine = (one: Entry) => Boolean(one.draft) && one.from === windows.id;
+  /** The draft of a closed window that this box is to take over. */
+  const left = (now: readonly Entry[], others: ReadonlySet<string>) =>
+    now.some(mine) || draft.sending || typing(draft) ? undefined : lastDraft(now, one => !others.has(one.from));
+  const save = (text: string) => {
+    looked = true;
+    saved = text ? { id: crypto.randomUUID(), text, from: windows.id, draft: true, ...(typed?.value === text ? { base: typed.base } : {}) } : undefined;
+    draft.savedEdit = saved?.id;
+    // Only the last of the edits made during a slow write is written after it.
+    if (queued) return pending!;
+    queued = true;
+    const writing = pending = list.change(now => {
+      queued = false;
+      return saved && mine(saved) ? [...now.filter(one => !mine(one)), saved] : now.some(mine) ? now.filter(one => !mine(one)) : now;
+    });
+    writing.catch(() => { queued = false; if (pending === writing) pending = undefined; });
+    return writing;
+  };
+  const draft: Draft = {
+    async read() {
+      if (handedOver && !draft.sending) await handedOver;
+      if (draft.sending) return draft.left ?? "";
+      const before = saved, reading = draft.reading = {};
+      await list.read();
+      const others = await windows.others(), now = await list.change(now => {
+        const taken = left(now, others);
+        return taken ? now.map(one => one === taken ? { ...one, from: windows.id } : one) : now;
+      });
+      if (draft.reading === reading) delete draft.reading;
+      // A refused send stays with this window's attachments across conversation switches.
+      if (!unchanged && saved === before) {
+        saved = now.find(mine) ?? (looked ? now.find(one => one.id === saved?.id) : lastDraft(now));
+        looked = true;
+        typed = saved?.base === undefined ? undefined : { value: saved.text, base: saved.base };
+      }
+      draft.savedEdit = saved?.id;
+      return saved?.text ?? "";
     },
-  }, held && {
-    ownHeld: async () => (await held.read()).filter(one => own.has(one.id)),
+    async write(text) {
+      if (evidence && pending && saved?.text === text) return pending;
+      // Putting an edit back is not a new one. Fresh input clears savedEdit, even when the person retypes the same words.
+      unchanged = Boolean(draft.savedEdit) && saved?.id === draft.savedEdit && saved?.text === text;
+      if (!unchanged) await save(text);
+    },
+    async sent() {
+      unchanged = false;
+      const sent = saved;
+      if (!sent) return;
+      saved = typed = undefined;
+      await list.change(now => without(now, sent.id));
+    },
+    ownHeld: async () => (await list.read()).filter(one => own.has(one.id)).map(message),
     held: {
-      async read() { await handedOver; const all = await held.read(); for (const { id } of all) own.add(id); return all; },
-      keep(message: ComposerHeldMessage) { own.add(message.id); return held.keep(message); },
-      drop: held.drop,
+      async read() {
+        await handedOver;
+        await list.read();
+        const others = await windows.others();
+        let held: readonly Entry[] = [];
+        // Told apart in the list as it is at that moment: the draft may be on its way into the box right now.
+        await list.change(now => {
+          const taken = left(now, others);
+          held = now.filter(one => one !== taken && !mine(one) && !others.has(one.from));
+          return now;
+        });
+        for (const { id } of held) own.add(id);
+        return held.map(message);
+      },
+      keep(kept) { own.add(kept.id); return list.change(now => [...without(now, kept.id), { ...message(kept), from: windows.id }]); },
+      drop: id => list.change(now => without(now, id)),
     },
-  });
+    ...(evidence ? { capture(text: string, before?: string) {
+      if (before !== undefined) typed = { value: text, base: typed?.value === before ? typed.base : before };
+      else if (typed?.value !== text) typed = undefined;
+      return save(text);
+    } } : {}),
+  };
+  return draft;
 }
 
 function createWorkDraft(
@@ -300,9 +318,8 @@ export function createDrafts(options: Options) {
   let handedOver: Promise<unknown> | undefined;
   const makeDraft = (id: string | null, before?: Draft["held"], delivered?: string): Draft => id
     ? createWorkDraft(id, options, worksIn, going, later, writing, before, delivered)
-    : sharedDraft(host.teamComposerDrafts
-      ? createTeamNewDraft(newDraftKey(), host.route("/api/assistant/composer-draft"), api)
-      : createNewLocalDraft(newDraftKey(), store), handedOver);
+    : createNewDraft(host.teamComposerDrafts ? teamList(newDraftKey(), host.route("/api/assistant/composer-draft"), api) : localList(newDraftKey(), store),
+      options.windows, Boolean(host.teamComposerDrafts), draft => getDraft() === draft && Boolean(input.value), handedOver);
   const draftFor = (id: string | null) => {
     const key = id || newDraftKey();
     if (!draftAdapters.has(key)) draftAdapters.set(key, makeDraft(id));
@@ -328,8 +345,8 @@ export function createDrafts(options: Options) {
   /** The box has handed over this new conversation's message; call the result once its answer is known. */
   const sending = (draft: Draft) => {
     draft.left = "";
-    draft.asked = "waiting";
-    return () => { if (draft.asked) draft.asked = "answered"; };
+    draft.sending = true;
+    return () => { delete draft.sending; };
   };
   /** The new conversation has become `id`: its draft goes along, also while the box is another receiver's. `delivered` is the message that began it. */
   const promote = (id: string, delivered: string | undefined, onFailure: (error: unknown) => void) => {
@@ -341,7 +358,7 @@ export function createDrafts(options: Options) {
     delete adapter.capture;
     delete adapter.savedEdit;
     delete adapter.left;
-    delete adapter.asked;
+    delete adapter.sending;
     delete adapter.ownHeld;
     const work = makeDraft(id, held && { ...held, read: ownHeld! }, delivered);
     // A mounted editor keeps hold of `held` itself: what it lets go of later must leave the conversation's list.

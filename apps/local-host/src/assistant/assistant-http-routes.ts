@@ -115,7 +115,7 @@ export async function handleAssistantActions(
       if (composerDraft) {
         const project = ports.projectRef;
         if (method !== "POST" || !project || project.project_id === PERSONAL_SPACE_PROJECT_ID) return null;
-        if (!body || Array.isArray(body) || Object.keys(body).some(k => !["key", "value", "expected", "typedBase"].includes(k)))
+        if (!body || Array.isArray(body) || Object.keys(body).some(k => !["key", "value", "expected"].includes(k)))
           throw assistantErrors.invalid("Invalid draft payload", { key: "common.error.invalid" });
         markSyncUnchanged(response);
         policyControl.assertCurrent();

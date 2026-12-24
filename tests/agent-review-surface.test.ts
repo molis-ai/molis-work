@@ -2,7 +2,7 @@
 import { reviewDocuments, reviewPrimitives as p, receipt, row } from "./fixtures/agent-review-row.js";
 import assert from "node:assert/strict";
 import { isReviewDocumentReadable } from "@molis-ai/molis-work-plugin-sdk";
-import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import nodeTest from "node:test";
 import { ensureSystemAgentService, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
@@ -525,6 +525,28 @@ test("105-1b: one submission sends only the answered cards, a lasting allow alon
   assert.deepEqual(apart.items, []);
   assert.deepEqual(apart.singles.map(item => [item.review_id, item.decision]), [["a", "approve"], ["b", "approve"], ["c", "reject"], ["d", "reject"], ["e", "reject"]]);
   assert.doesNotThrow(() => new Function(`return ${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}`), "the page program, planner included, parses");
+});
+
+test("a part that may go to another plugin is asked in the words for it on both cards: once, for good, or no, with the folder to pick where several could be meant", () => {
+  const review = row(), words = (key: string, literal: string) => ({ key, label_text: [{ owner: "workbench", key: `workbench.assistant-review.field.${key}` }], value: literal });
+  review.request.remember_tool = true;
+  review.request.document = { kind: "tool-operation", tool: "delegate-work", summary_text: [{ owner: "workbench", key: "workbench.assistant-review.hand-over", args: textArgs({ title: "按钮", plugin: "Coding" }) }],
+    fields: [words("hand-role", "执行"), words("hand-task", "把按钮改成蓝色")], folders: { chosen: "main", items: [{ workspace_id: "main", name: "官网" }, { workspace_id: "docs", name: "<文档>" }] } } as never;
+  const pending = projectAssistantReview(review.request, () => null, review.decisions);
+  pending.remember_tool = true;
+  assert.equal(pending.fields.at(-1)!.value, "官网", "where nothing can be picked, the card says which folder a yes means");
+  const deck = renderAgentReviewSurface({ rows: [review], primitives: p }), assistant = assistantReviewHtml(pending, pageText("zh"), assistantReviewDisplay(pending));
+  for (const card of [deck, assistant]) {
+    assert.match(card, /把「按钮」交给 Coding 做/u);
+    const at = ["把按钮改成蓝色", 'value="main" selected>官网', 'value="docs">&lt;文档&gt;', "这次可以", "以后都行", "不行"].map(part => card.indexOf(part));
+    assert.ok(at.every((place, index) => place > (at[index - 1] ?? -1)), JSON.stringify(at));
+    assert.doesNotMatch(card, /跳过这次|允许执行|这个工具以后/u);
+  }
+  assert.doesNotMatch(deck, /data-deck-more-body/u, "what goes there stands on the card, not behind it");
+  assert.deepEqual(agentReviewDeckDecisions([{ review_id: "a", version: "1", choice: "always", folder: "docs" }, { review_id: "b", version: "1", choice: "skip", folder: "docs" }], true).items,
+    [{ review_id: "a", version: "1", decision: "approve", remember: "permanent", folder: "docs" }, { review_id: "b", version: "1", decision: "reject" }]);
+  delete (review.request as { remember_tool?: true }).remember_tool;
+  assert.doesNotMatch(renderAgentReviewSurface({ rows: [review], primitives: p }), /以后都行/u, "it is let for good already: only the folder is asked");
 });
 
 test("R-2B: step-continuation cards explain batch continuation in zh/en/ja in every Agent's page and in the Assistant's", () => {

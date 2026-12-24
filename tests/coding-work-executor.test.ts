@@ -326,6 +326,32 @@ test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same
   } finally { await reopened.close(); }
 });
 
+test("the session says where the whole conversation stands: a turn that ended while its helper works is not its end, and a stop ends that wait too", { timeout: 180_000 }, async t => {
+  const held = Promise.withResolvers<void>(), told: string[] = [];
+  t.after(() => held.resolve());
+  const f = await codingProductHost(t, async request => {
+    const said = JSON.stringify(request.messages);
+    if (said.includes("FIND_THE_SOURCES") && !said.includes("PAINT_THE_BUTTON")) { await held.promise; return cogniaModelResponse("找到了。"); }
+    told.push(said);
+    if (told.length === 1) return cogniaScriptedResponse({ name: "board-open", input: { id: "button", title: "改按钮", onFailure: "block-for-human" } });
+    return told.length === 2 ? cogniaScriptedResponse({ name: "delegate-work", input: { subagent: { instruction: "FIND_THE_SOURCES", idempotencyKey: "sources", background: true } } }) : cogniaModelResponse("等它找完。");
+  }, { memoryExtractAside: true });
+  const { invoke } = executorClient(f), { session_id } = await invoke<{ session_id: string }>("session.open", { title: "改按钮", role_id: "builder", workspace_id: f.workspaceId, done_when: "BLUE_IS_DONE" });
+  const read = () => invoke<Session>("session.read", { session_id }), state = async (wanted: WorkExecutorSessionState) => {
+    for (const end = Date.now() + 60_000; ; await new Promise(resolve => setTimeout(resolve, 50))) { const now = await read(); if (now.state === wanted) return now; assert.ok(Date.now() < end, `${now.state} becomes ${wanted}`); }
+  };
+  assert.equal((await read()).state, "idle");
+  const { run_id } = await invoke<{ run_id: string }>("run.start", { session_id, task: "PAINT_THE_BUTTON" });
+  const waiting = await state("waiting");
+  assert.deepEqual(waiting.runs.map(run => [run.ref.run_id, run.phase]), [[run_id, "completed"]]);
+  assert.match(told[0]!, /BLUE_IS_DONE/u, "each of its turns is told what counts as done");
+  assert.deepEqual(await invoke("run.control", { session_id, run_id, kind: "stop" }), { accepted: true });
+  assert.equal((await state("ended")).runs.length, 1);
+  held.resolve();
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal((await read()).runs.length, 1, "nothing of it goes on by itself");
+});
+
 test("Coding receipts follow the delivered task, handover and queued supplement on the same role call", { timeout: 90_000 }, async t => {
   const material = { material_id: "work-handover", title: "📔 Evidence", ...fencedMaterialText({ source: "work-handover", last_reply: "handover-last-line" }) };
   let read = false;

@@ -373,10 +373,10 @@ test("automatic writes follow the gate table, show in recent changes with their 
   const [change] = (await memory.changes(person(), { spaces: ["project-a"] }));
   assert.equal(change!.kind, "auto_kept");
   assert.equal(change!.rule, MEMORY_GATE_RULE);
-  assert.equal(change!.reason, "Two independent statements from you, verified under the current rule");
+  assert.equal(change!.reason, "Noted from what you said, checked against your own words");
   assert.equal(change!.undoable, true);
   assert.equal((await memory.list(person())).counts.auto_this_week, 1);
-  // Only inferred, a background fact, or automatic writing switched off: candidates, never written.
+  // Offered with nothing the runtime formed from the person's own words, or with automatic writing switched off: candidates, never written.
   assert.equal((await memory.offer(assistant(null), { text: "喜欢深色", kind: "preference", basis: "inferred", why: "看起来", from: "extraction" })).outcome, "candidate");
   assert.equal((await memory.offer(assistant(), { text: "项目甲预算 50 万", kind: "fact", basis: "repeated", why: "说过两次", from: "extraction" })).outcome, "candidate");
   memory.savePrefs(person(), "personal", { auto: false });
@@ -395,14 +395,13 @@ test("automatic writes follow the gate table, show in recent changes with their 
   await assert.rejects(memory.undo(assistant(), change!.change_id), { code: "memory.forbidden" });
 });
 
-// MEM-12: an experience needs the person's decision even when repeated; approval does not erase history or undo safety.
-test("repeated experience waits across restart, then a person's acceptance replaces the entry and retires its automatic undo", { timeout: 60_000 }, async t => {
+test("what an AI would change without the person's words behind it waits across restart, then a person's acceptance replaces the entry and retires its automatic undo", { timeout: 60_000 }, async t => {
   const env = await memoryHome(t);
   const memory = await env.open();
   const automatic = await env.automatic(memory, "发布前先检查告警");
   const held = await memory.offer(assistant(), { text: "缓存预热通常能减少发布告警", kind: "experience", basis: "repeated", why: "两次项目复盘提到", from: "extraction", supersedes: automatic.memory!.memory_id });
   assert.equal(held.outcome, "candidate");
-  assert.match(held.reason, /experience.*future work/);
+  assert.match(held.reason, /Missing a suggestion linked to the original source/);
   assert.equal(held.memory, null);
   assert.deepEqual((await env.raw().list()).map(item => item.text), ["发布前先检查告警"], "a candidate never overwrites the formal entry");
   assert.equal((await memory.history(person(), automatic.memory!.memory_id)).revisions.length, 1);
@@ -901,9 +900,10 @@ test("an exact repeat is a duplicate and a formatting-only restatement is a new 
 
   const exact = await memory.write(work(11), { text: typedText, said: typedText }, { originals: [typedText] });
   assert.deepEqual([exact.outcome, exact.memory!.memory_id, exact.memory!.source], ["duplicate", spaced.memory!.memory_id, "said"]);
-  assert.deepEqual(exact.memory!.evidence.slice(0, 2), spaced.originals.map(source => ({ kind: "said",
+  assert.deepEqual(exact.memory!.evidence.slice(0, 2), spaced.originals.map(source => ({ kind: "said", text: automaticText,
     ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: new Date(source.occurred_at_ms).toISOString() })),
-  "both canonical original identities remain exact without copying their bodies into the ledger");
+  "both canonical original identities remain exact, with the words quoted");
+  assert.doesNotMatch(JSON.stringify(env.ledger().changes(LOCAL_PERSON_ACTOR_ID, 200)), /NSM/, "the ledger holds none of them");
   assert.equal(exact.memory!.evidence.length, 3);
   assert.equal(exact.memory!.evidence[2]!.text, typedText);
 

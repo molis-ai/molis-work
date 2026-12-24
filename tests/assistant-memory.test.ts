@@ -29,6 +29,8 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 import { memoryUses } from "./fixtures/memory-uses.js";
+import { scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
+import { memoryInputSnapshots } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 
 installHostUiText();
 
@@ -60,25 +62,20 @@ async function toolsFor(service: AssistantService, work: Parameters<AssistantSer
   return service.memory.memoryTools(work)!;
 }
 
-/** The automatic-memory precondition comes from two actual originals and the production candidate/promotion gates. */
+/** What a background pass drew out of one actual original and the production gate let take effect. */
 async function gateKept(memory: MemoryService, adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, store: AssistantStore, text: string) {
-  const sources: Array<{ event_id: string; version: string }> = [];
-  let work: Awaited<ReturnType<typeof originalWork>> | undefined;
-  for (let index = 0; index < 2; index++) {
-    work = await originalWork(memory, adapter, store, `原始表态 ${index + 1}`, text);
-    const view = await adapter.readSession({ session_id: work.session_id!, runtime_id: adapter.descriptor.runtime_id });
-    const original = view.latest_run!.original_input!;
-    assert.equal(view.latest_run!.phase, "completed"); assert.equal(original.written_by, "person"); assert.equal(original.text, text);
-    sources.push({ event_id: "molis-input:1:" + JSON.stringify([LOCAL_PERSON_ACTOR_ID, original.ref.session_id, "original", original.ref.input_id]), version: "1" });
-  }
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant" as const, session_id: work!.session_id!,
-    source_use: "learning" as const, spaces: (await adapter.readSession({ session_id: work!.session_id!, runtime_id: adapter.descriptor.runtime_id })).latest_run!.memory_spaces, work: { work_id: work!.work_id, title: work!.title } };
-  const input = { text, kind: "convention" as const, basis: "repeated" as const, why: "两份本人原件都这样要求", from: "extraction" as const };
-  const candidate = await memory.propose(caller, input, { sources });
-  const kept = await memory.offer(caller, { ...input, candidate_id: candidate.candidate_id });
-  assert.equal(kept.outcome, "written", kept.reason); assert.ok(kept.memory && kept.change_id);
-  return kept;
+  const work = await originalWork(memory, adapter, store, "原始表态", text);
+  const run = (await adapter.readSession({ session_id: work.session_id!, runtime_id: adapter.descriptor.runtime_id })).latest_run!, original = run.original_input!;
+  assert.deepEqual([run.phase, original.written_by, original.text], ["completed", "person", text]);
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant" as const, session_id: work.session_id!, spaces: run.memory_spaces, work: { work_id: work.work_id, title: work.title } };
+  drawn.set([{ text, kind: "convention", basis: "explicit", quote: text }]);
+  const { learned, recording_error } = await memory.learnFromWork(caller, { said: [text], sources: memoryInputSnapshots(LOCAL_PERSON_ACTOR_ID, [run]) });
+  assert.deepEqual([recording_error, learned.map(one => one.outcome)], [undefined, ["written"]], learned[0]?.reason);
+  const [change] = await memory.changes({ ...caller, consumer: "ui", person: true, session_id: undefined, spaces: undefined });
+  return { ...learned[0]!, memory: (await memory.list({ ...caller, consumer: "ui", person: true, session_id: undefined, spaces: undefined })).items.find(one => one.memory_id === learned[0]!.memory_id)!, change_id: change!.change_id };
 }
+/** The model's answer to the background pass; everything around it is the product's. */
+const drawn = scriptedMemoryExtraction();
 
 /** The platform memory over the test's own runtime (Prologue Memory) and a ledger in its Home, as the Host wires it (the projects' names included: a project memory may carry its project's name). */
 /**
@@ -128,7 +125,7 @@ function platformMemory(host: AgentHost, home: string, t: { after(fn: () => void
     projectTitle: async id => id === "project-a" ? "项目甲" : "项目乙" });
   t.after(async () => { registered.close(); db.close(); await localHost.close(); storageOwner.release(); });
   const memory = registered.service, policy = registered.policy;
-  const memoryPolicy = { ...memoryRuntimePolicy(() => policy), sources: memorySources(home, () => ({
+  const memoryPolicy = { ...memoryRuntimePolicy(() => policy, memoryExtractor(home, () => drawn.generate)), sources: memorySources(home, () => ({
     adapter: host.adapter("prologue"), policy, sourceAllowed: (actor, refs) => memory.sourceAllowed(actor, refs),
     sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID
       && ["project-a", "project-b", PERSONAL_SPACE_PROJECT_ID].includes(owner.project_id)

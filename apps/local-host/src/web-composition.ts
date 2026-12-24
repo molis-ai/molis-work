@@ -164,6 +164,7 @@ function homeShelf(localHost: HostPersonEntry): () => ComputerShelf {
 export function createWebStorageResources(options: {
   onTeamRevoked?: () => void;
   cloudImLease?: PersonalAccountLease;
+  accountName?: () => string | undefined;
   teamReadOnly?: () => boolean;
   home: string;
   localHost: MolisWorkLocalHost;
@@ -185,7 +186,7 @@ export function createWebStorageResources(options: {
   });
   resources.unshift(["project-schedules", () => projectSchedulers.stop()]);
   const endpoint = options.cloudImLease && cloudServiceEndpoint()?.endpoint;
-  const teamId = readStorageSpace(home)?.teamId ?? undefined;
+  const space = readStorageSpace(home), teamId = space?.teamId ?? undefined;
   const cloud = endpoint && options.cloudImLease
     ? new CloudImClient(home, endpoint, options.cloudImLease, teamId, options.teamReadOnly, options.onTeamRevoked)
     : undefined;
@@ -197,7 +198,7 @@ export function createWebStorageResources(options: {
       const project = projectOrNull(catalog, id);
       return project ? { id: project.project_id, title: project.display_name, reference: molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }) } : null;
     });
-  }, localHost, cloud, Boolean(teamId));
+  }, localHost, cloud, Boolean(teamId), options.accountName && { name: options.accountName, own: space?.kind === "personal" });
   resources.push(["discussion", () => im.close()]);
   const browserHost = lazyBrowserHost(home, options.listening);
   resources.push(["browser", () => browserHost.current()?.close()]);

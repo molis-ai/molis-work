@@ -10,7 +10,7 @@
 import { writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { LOCAL_PERSON_ACTOR_ID, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, projectActionAvailability, type LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host";
 import { TODO_PLUGIN_ID, todoActions, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";

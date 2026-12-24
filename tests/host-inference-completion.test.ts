@@ -1,7 +1,9 @@
+import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
 import { pageText } from "./fixtures/page-text.js";
 import test from "node:test";
-import { installHostUiText, hostCompleteText, hostTextGeneration, sendUnhandledWebError, type HostTextOptions, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
+import { hostCompleteText, hostTextGeneration, type HostTextOptions, type HostTextReceipt } from "@molis-ai/molis-work-service-models";
+import { installHostUiText, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
 import { PrologueInferenceError, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { markDispatchRefusal } from "../horizontal/agent-host/dist/inference.js";

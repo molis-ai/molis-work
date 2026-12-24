@@ -206,7 +206,7 @@ export function projectReviewForTask(row: AgentReviewRow): BackgroundTaskHeldRev
   const summary = reviewSourceSummary(row).title.trim();
   return { id: request.review_id, reference: request.reference, ask: summary || uiText.text("workbench.agent-review.tool"),
     ...(readable && !decisions.approve.available ? { why: say.text(decisions.approve.reason) } : {}),
-    changes: [], review_html: drawReviewWords(request.document.kind === "tool-operation" ? request.document.fields.map(field => field.label_text) : [],
+    changes: [], review_html: drawReviewWords(request.document.kind === "tool-operation" && readable ? request.document.fields.map(field => field.label_text) : [],
       () => renderAgentReviewDocument(request.document, { escape: escapeHtml, icon }, change)),
     answers: (["approve", "reject"] as const).filter(role => decisions[role].available && (role === "reject" || readable)).map(role => ({ role })) };
 }
@@ -330,7 +330,7 @@ async function handleReviewListHttp(request: IncomingMessage, response: ServerRe
   const sessionId = url.searchParams.get("session_id");
   const workspaceId = url.searchParams.get("workspace_id");
   const limitParam = url.searchParams.get("limit"), limit = limitParam === null ? undefined : Number(limitParam);
-  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)) {
+  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0 || limit > 1000)) {
     refuse(response, new ActionError("actions.input_invalid", "Invalid review limit", { text_key: "workbench.agent-review.bad-limit" }));
     return true;
   }

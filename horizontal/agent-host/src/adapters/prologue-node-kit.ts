@@ -16,7 +16,7 @@ import type { ReviewDecisionControl } from "../review-decisions.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import type { ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
-import type { ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelThinking } from "@molis-ai/molis-work-contracts/services/models";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { McpProgramFolders } from "./mcp-client.js";
 import type { SupplementaryLocation } from "./prologue-model-switch.js";
@@ -48,7 +48,7 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
    * The Host's one price lookup (75-A, decision 99 ⑥, M-05), read for each request whose provider sent no cost, by the request's protocol,
    * model and origin. Absent, or no price for that model: only a provider's own cost is kept, never a guess.
    */
-  modelPrice?(target: { readonly protocol: string; readonly model: string; readonly origin: string }): import("@molis-ai/molis-work-contracts/modules/model-providers").ModelPrice | undefined;
+  modelPrice?(target: { readonly protocol: string; readonly model: string; readonly origin: string }): import("@molis-ai/molis-work-contracts/services/models").ModelPrice | undefined;
   /** Reads the personal model-stream idle setting when a round starts. */
   modelIdleMinutes?(): number | undefined;
   /**

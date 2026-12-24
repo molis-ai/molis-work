@@ -1,6 +1,6 @@
 import type { ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorAccountActionProvider, connectorPluginSlotSwitch, connectorPluginSlotUsages, connectorSetupAction } from "@molis-ai/molis-work-service-connectors";
-import { modelConnectionUsages, modelConnectionUsagesHandler, modelProviderSwitch, modelProviderSwitchHandler } from "./model-provider-setup.js";
+import { modelConnectionUsages, modelConnectionUsagesHandler, modelProviderSwitch, modelProviderSwitchHandler } from "@molis-ai/molis-work-service-models";
 import { webSearchActions, webSearchHandlers } from "./web-search-actions.js";
 
 type Named = { readonly capability_id: string };

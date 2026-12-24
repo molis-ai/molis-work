@@ -1,13 +1,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { TEXT_MODEL_API_FORMATS, isTranscriptionModelApiFormat, inspectPromptCacheChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { TEXT_MODEL_API_FORMATS, isTranscriptionModelApiFormat, inspectPromptCacheChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { LocalSqliteStorage, createFileSecretStore, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { assertCurrentCatalog, assertOwnedCatalog } from "./catalog-schema.js";
+import { LocalSqliteStorage, createLazyFileSecretStore, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import type { ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
 import { type ConnectorConnectionStore, connectorChangeMark, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { modelHost } from "./model-host.js";
 import { ModelProviderStore, modelProvidersChanged, type ModelSecretPort } from "./model-provider-store.js";
 
 import { MANAGED_PROVIDER_ID, isManagedModelId, isTrustedManagedProvider, managedChoiceList, managedModelRecord, managedPreferences } from "./managed-models.js";
@@ -26,7 +26,8 @@ export function createModelSecretPort(home: string): ModelSecretPort {
         return currentModelConnection(store, connection, provider);
       }, true) === true;
       if (!allowed) return null;
-      return runWithMolisWorkHome(home, () => createFileSecretStore().get(authRef));
+      // An entry that is gone is skipped before the Keychain is asked, as the choice of a single call skips it.
+      return createLazyFileSecretStore(home).get(authRef);
     },
   };
 }
@@ -36,8 +37,7 @@ export function openConfiguredModels(home: string): { storage: LocalSqliteStorag
   if (!existsSync(path)) return undefined;
   const storage = new LocalSqliteStorage(path);
   try {
-    assertOwnedCatalog(storage, path);
-    assertCurrentCatalog(storage, path);
+    modelHost().catalog.assertCurrent(storage, path);
     return { storage, store: new ModelProviderStore({ db: storage.db, secrets: createModelSecretPort(home), onChanged: () => modelProvidersChanged(home) }) };
   } catch (error) { storage.close(); throw error; }
 }

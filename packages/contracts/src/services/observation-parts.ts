@@ -1,7 +1,7 @@
 import { objectSchema } from "../platform/shared-helpers.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-types-meta.js";
-import type { ModelPrice } from "../modules/model-providers.js";
+import type { ModelPrice } from "./models.js";
 import type { ObservationCoverageState, ObservationOutcome, ObservationQueryInput, ObservationRecordingState, ObservationService } from "./observation.js";
 
 // ── observation-types.ts ──

@@ -21,6 +21,8 @@ export async function accountRefreshFixture(t:TestContext,createCore:(home:strin
  const server=createSpaceWebServer({homeDirectory:home,controlToken:token},options=>createCore(options.homeDirectory!,options),undefined,{
   render:token=>'<meta name="molis-work-page-session" content="'+token+'"><p data-account-entry>登录</p>',renderSameOriginEntry:()=>'',asset:()=>false,
  });
+ // As in local-web-core.ts: this one process can stand still longer than the server keeps an idle connection.
+ server.keepAliveTimeout=0;
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address();assert.ok(address&&typeof address==='object');
  const origin='http://127.0.0.1:'+address.port;config={...trialAccountConfig(authOrigin,origin,'work','web-test'),environmentKind:'TEST'};process.env.MOLIS_WORK_ACCOUNT_CONFIG=JSON.stringify(config);let cookie='',control=token,sequence=0;
  const page='account-refresh-page';

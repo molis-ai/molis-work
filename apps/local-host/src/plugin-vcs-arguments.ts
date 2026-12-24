@@ -471,7 +471,7 @@ function planGitWrite(sub: string | undefined, rest: readonly string[], args: re
       // treats the message text alone, no file, program or network.
       const p = parse(rest, 1, { "-F": { arity: 1, form: "space", dashValue: "-" }, "--cleanup": eq(value => value === "verbatim") }, {});
       if (!p.values.has("-F")) throw vcsErrors.value_invalid("commit requires -F - to read the message from stdin", { key: "common.error.invalid" });
-      return gitPlan("commit", "write", args, { stdin: "text" });
+      return gitPlan("commit", "write", args, { stdin: "text", scratchIndex: "optional" });
     }
     case "switch": {
       requireGitWrite(mode, "switch");

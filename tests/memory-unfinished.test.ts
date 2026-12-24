@@ -106,6 +106,18 @@ test("an erase finished later stays the Assistant's own, and leaves the copy as 
   assert.deepEqual(await f.storedBodies(memory.memory_id), []);
 });
 
+test("an erase whose cleanup stopped cannot be asked for again or deleted by hand; tidying now finishes it", async t => {
+  const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!, target = { memory_id: memory.memory_id };
+  const erase = (service: MemoryService, id: string) => service.change(person(id), { action: "erase", passage: "full smoke test", ...target });
+  await assert.rejects(erase(f.stopping(() => cutShort), "decided"), { code: "memory.unavailable", text_key: "workbench.memory.error.erase-cleanup" });
+  await assert.rejects(erase(f.service(), "again"), { code: "memory.not_found" });
+  await assert.rejects(f.service().change(person("by-hand"), { action: "remove", ...target }), { code: "memory.not_found" });
+  assert.ok((await f.left()).includes(TEXT), "still waiting to be cleaned up");
+  await f.service().upkeep(person(), { projects: ["project-a"] });
+  assert.deepEqual([await f.left(), await f.waiting()], [["Deploys wait for the ••••"], []]);
+  assert.deepEqual(await f.storedBodies(memory.memory_id), []);
+});
+
 test("an erase is finished even when its copy has been forgotten too", async t => {
   const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!;
   await assert.rejects(f.stopping(() => cutShort).change(person("decided"), { action: "erase", passage: "full smoke test", memory_id: memory.memory_id, expected_version: memory.version }), { code: "memory.unavailable" });

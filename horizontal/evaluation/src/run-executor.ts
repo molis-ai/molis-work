@@ -7,7 +7,7 @@ import {
   type ActionReference,
   type ActionView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import type {
   EvaluationAnswer,
   EvaluationExpectationResult,

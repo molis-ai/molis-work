@@ -22,7 +22,7 @@ import { createHostObservation } from '../apps/local-host/dist/observation-host.
 import { homePrompts } from '../apps/local-host/dist/agent-definitions/instructions.js';
 import { pluginPrompts, registerPluginAgentDefinitions } from '../apps/local-host/dist/plugin-instructions.js';
 import { createPluginModelPort } from '../apps/local-host/dist/plugin-model-service.js';
-import { bindPrologueInference } from '../apps/local-host/dist/prologue-inference-host.js';
+import { bindPrologueInference } from "@molis-ai/molis-work-service-models";
 import { bindTeamAi, invokeManaged, readTeamAiAccess } from '../apps/local-host/dist/team-ai.js';
 import { handleTeamAiHttp, runTeamAi } from '../apps/local-host/dist/team-ai.js';
 import { castTeamApproval } from '../apps/local-host/dist/team-spaces.js';

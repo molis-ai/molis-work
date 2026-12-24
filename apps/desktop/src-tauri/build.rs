@@ -52,6 +52,7 @@ fn tray_words() {
         "workbench.native-folders.",
         "workbench.native-language.",
         "workbench.native-links.",
+        "workbench.native-notice.",
         // Words only the other platforms' fallbacks show: compiled off macOS only, so on macOS every word is one the shell reads.
         "workbench.native-other-platform.",
         "workbench.native-service.",

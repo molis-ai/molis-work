@@ -3105,6 +3105,7 @@
     "workbench.catalog.notifications.menu": "一条的菜单",
     "workbench.catalog.notifications.banner": "横幅",
     "workbench.catalog.notifications.later": "用「稍后」拿开的",
+    "workbench.catalog.notifications.system": "桌面版：系统里关了；跟着系统勿扰",
     "workbench.catalog.notifications.settings": "设置 › 通知"
   }
 }

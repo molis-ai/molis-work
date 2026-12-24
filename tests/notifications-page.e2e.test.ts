@@ -25,6 +25,40 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
       return /\\/api\\/attention\\?/.test(url) ? real(input, init).then(answer => answer.json()).then(body => Response.json({ ...body, tasks: { tasks, issues: [] } })) : real(input, init); };
   })()`);
 
+  await t.test("a banner whose claim did not get through is offered again", async () => {
+    await page.evaluate("globalThis.refusing = true, undefined");
+    withPersonNotices(home.home, true, notices => { notices.all.choose({ owner_id: "system.platform", channel_id: "stuck" }, "strong"); notices.raise("stuck", null, { text: { literal: "Not sent" } }, "refused"); });
+    await page.evaluate("globalThis.refused = 0, addEventListener('unhandledrejection', () => refused++), document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
+    await page.wait("document.querySelector('[data-bar-notices-count]').textContent === '1'");
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.equal(await page.evaluate("document.querySelectorAll('.notice-banner').length + refused"), 0);
+    await page.evaluate("globalThis.refusing = false, document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
+    await page.wait("document.querySelector('.notice-banner')?.textContent.includes('Not sent')");
+    await page.click("[data-banner-close]");
+    withPersonNotices(home.home, false, notices => { notices.over("stuck", "refused"); notices.all.choose({ owner_id: "system.platform", channel_id: "stuck" }, null); });
+    await page.evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
+  });
+
+  await t.test("设置 › 通知 in the desktop app: what is missing while the system has it off, and the quiet it brings while it is on", async () => {
+    const open = "document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', { detail: { href: location.origin + '/settings/notifications' } }))";
+    const shows = (part: string) => `document.querySelector('[data-system-${part}]')?.checkVisibility() === true`, bound = "document.querySelector('[data-notification-settings]')?.dataset.bound === ''";
+    await page.evaluate(`globalThis.asked = [], globalThis.delivery = "off", globalThis.molisWorkSystemNotices = { state: async () => delivery, sample: async () => { asked.push("sample"); return delivery; }, openSettings: async () => { asked.push("settings"); } }, ${open}`);
+    await page.wait(`${bound} && ${shows("off")} && !(${shows("quiet")})`);
+    await page.click("[data-system-settings]");
+    // They turned it on there and came back.
+    await page.evaluate("globalThis.delivery = 'on', document.documentElement.dataset.windowActive = 'false', undefined");
+    await page.evaluate("document.documentElement.dataset.windowActive = 'true', undefined");
+    await page.wait(`!(${shows("off")}) && ${shows("quiet")}`);
+    await page.evaluate("document.querySelector('[data-kind][data-channel=confirm] [data-notice-try]').click()");
+    await page.wait("asked.join() === 'settings,sample'");
+    assert.equal(await page.evaluate("document.querySelectorAll('.notice-banner').length"), 0, "the system shows the sample");
+    await page.evaluate("globalThis.delivery = 'off', document.querySelector('[data-kind][data-channel=confirm] [data-notice-try]').click()");
+    await page.wait("document.querySelector('.notice-banner')");
+    await page.click("[data-banner-close]");
+    await page.click("[data-cover-close]");
+    await page.evaluate("delete globalThis.molisWorkSystemNotices");
+  });
+
   await t.test("设置 › 通知", async () => {
     await page.evaluate("document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', { detail: { href: location.origin + '/settings/notifications' } }))");
     const level = (channel: string) => `document.querySelector('[data-kind][data-owner="system.platform"][data-channel="${channel}"] [aria-checked=true]')?.dataset.level`;

@@ -32,5 +32,5 @@ export { type PathNowView, type PathView, renderMatterDay, renderMatterList, ren
 export * as onboardingParts from "./onboarding-parts.js";
 export { ONBOARDING_PART_STYLES } from "./styles/arrival.js";
 export { renderChoices, renderNoticeBanner, renderNoticeList, renderNoticeRow } from "./notification-parts.js";
-export { renderNotificationSettings } from "./settings-notifications.js";
+export { renderNotificationSettings, renderSystemNoticesOff, renderSystemQuiet } from "./settings-notifications.js";
 export { NOTIFICATION_STYLES } from "./styles/notifications.js";

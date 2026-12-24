@@ -74,6 +74,8 @@ button.notice-banner__main{cursor:pointer}
 export const NOTIFICATION_SETTINGS_STYLES = `
 .notice-settings{container:notice-settings/inline-size}
 .notice-settings [hidden]{display:none}
+.notice-settings [data-system-off]{margin:0 0 20px}
+.notice-always{color:var(--muted);font-size:12px}
 .notice-levels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 20px;margin:0 0 18px}
 .notice-levels>div{min-width:0}
 .notice-levels dt{color:var(--ink);font-size:13px;font-weight:600}

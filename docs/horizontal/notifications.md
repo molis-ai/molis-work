@@ -10,6 +10,8 @@
 - A plugin declares its kinds in the Manifest (`notifications.channels`) and says things through `services.notifications` ([how](../platform/PLUGIN-DEVELOPMENT.md#telling-the-person-something-notifications)).
 - The kinds the platform has, and who says what, are the Host's: [`apps/local-host/src/notifications`](../../apps/local-host/src/notifications).
 
+- The windows and the desktop shell show the same ones: a window's banner and the system's are claimed the same way, and the number beside 通知 and the one on the Dock are one rule (`countsOnBadge`). How the system shows them: [DESKTOP.md](../platform/DESKTOP.md#3-what-the-desktop-app-does-today).
+
 ## Does not own
 
 When something is worth telling, the words, the approval queue, and the pages that show it.

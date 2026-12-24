@@ -112,6 +112,8 @@ interface AccountSourceCall {
   provider<T>(step: () => Promise<T>): Promise<T>;
   /** The Host refused the declared origin because it resolves to this computer or a private network: the source's setup, not a passing fault (BL-1008). */
   privateAddress(): boolean;
+  /** The Host could not use the account when the provider asked with it, however the provider then failed. */
+  accountRefused(): boolean;
 }
 
 /** Runs `work` on the account the person bound to this record, or answers `unbound` when it has none that can be used as it is. */
@@ -160,17 +162,18 @@ async function withAccountSource<T>(options: ConnectorSourcePortOptions, target:
         owned(current);
       } };
     const accountClient = sourceAccountClientForScope(home, scope, account.connection_id, call, options.requests);
-    let privateAddress = false;
+    let privateAddress = false, accountRefused = false;
     const control: ConnectorCallControl = { ...call, account: Object.freeze({ ...accountClient,
       async request(input: Parameters<SourceAccountClient["request"]>[0]) {
         try {
           return await accountClient.request(input);
         } catch (error) {
           if (error instanceof Error && privateAddressRefusals.has(error)) privateAddress = true;
+          if (error instanceof ActionError && error.code === "connector.plugin_requests.connection_unavailable") accountRefused = true;
           throw error;
         }
       } }) };
-    return work({ connection_id: account.connection_id, driver, signal, scope, control, current, privateAddress: () => privateAddress,
+    return work({ connection_id: account.connection_id, driver, signal, scope, control, current, privateAddress: () => privateAddress, accountRefused: () => accountRefused,
       async provider(step) {
         try { return await runWithMolisWorkHome(home, () => untilAborted(step(), signal)); }
         catch (error) {
@@ -229,11 +232,13 @@ async function pullAccountSource(
  */
 async function saveAccountAttachment(options: ConnectorSourcePortOptions, target: PluginConnectionTarget,
   request: Parameters<NonNullable<PluginConnectorPort["saveAttachment"]>>[1], run: SourceRun, receive: AttachmentReceiver): Promise<{ byte_length: number }> {
-  const unbound = () => { throw connectorSourcePullErrors.account_unavailable("No usable account is bound to the source", { key: "workbench.connectors.error.source-unbound" }); };
-  return withAccountSource<{ byte_length: number }>(options, target, request, run, unbound, async ({ connection_id, driver, signal, scope, control, current, provider }) => {
+  const unbound = (): never => { throw connectorSourcePullErrors.account_unavailable("No usable account is bound to the source", { key: "workbench.connectors.error.source-unbound" }); };
+  return withAccountSource<{ byte_length: number }>(options, target, request, run, unbound, async ({ connection_id, driver, signal, scope, control, current, provider, accountRefused }) => {
     const { attachment } = driver;
     if (!attachment) throw connectorSourcePullErrors.integration_unavailable("Source has no attachments", { key: "workbench.connectors.error.source-unavailable" });
-    const location = checkedLocation(await provider(() => attachment.call(driver, { item_id: request.item_id, attachment_id: request.attachment_id }, control)));
+    const location = checkedLocation(await provider(() => attachment.call(driver, { item_id: request.item_id, attachment_id: request.attachment_id }, control))
+      .catch((error: unknown) => { if (accountRefused() && error instanceof ActionError && error.code === "connector.source_pull.provider_failed") return unbound(); throw error; }));
+    if ("refused" in location) return unbound();
     const kept = async () => { await run.beforeEffect(); current(); if (!scope.live()) throw sourceStopped(); };
     await kept();
     let saved: { byte_length: number } | undefined;
@@ -247,6 +252,7 @@ async function saveAccountAttachment(options: ConnectorSourcePortOptions, target
           saved = await receive(withoutCredentials(file, secrets), kept);
         } });
       if (response.status === 404 || response.status === 410) throw attachmentGone();
+      if (response.status === 401) return unbound();
       if (!saved) throw connectorSourcePullErrors.attachment_refused("Service refused the attachment", { key: "workbench.connectors.error.attachment-refused", args: { status: response.status } }, { status: response.status });
     }
     return saved;
@@ -260,6 +266,7 @@ function checkedLocation(value: SourceAttachmentLocation | null): SourceAttachme
   if (value === null) throw attachmentGone();
   const text = (one: unknown): one is string => typeof one === "string" && one.length > 0;
   if (value && typeof value === "object") {
+    if ("refused" in value && value.refused === "needs_auth") return { refused: "needs_auth" };
     if ("content_base64" in value && typeof value.content_base64 === "string") return { content_base64: value.content_base64 };
     if ("url" in value && text(value.url) && URL.canParse(value.url)) {
       const { url, json_field } = value;
@@ -335,11 +342,12 @@ export function assertProviderEvents(result: ConnectorPullReceipt["result"]): vo
 
 /**
  * What a pull reads (design §3): with no cursor, what the account already held when the source was first connected; with a rebuilt cursor,
- * the changes a break missed, at their own times. Neither is new work done now, so neither may count as it. Any other pull is real.
+ * the changes a break missed, at their own times. Neither is new work done now, so neither may count as it. Any other pull is real. The later
+ * batches of either say which they go on with, since the cursor by then does not.
  */
 function pullClass(cursor: unknown, intent: Readonly<Record<string, unknown>> | undefined): ObservationOwnerSourceClass | undefined {
-  if (cursor === null || cursor === undefined) return "first_read";
-  return intent?.sync_mode === "rebuild_cursor" ? "catch_up" : undefined;
+  if (cursor === null || cursor === undefined || intent?.sync_mode === "first_read") return "first_read";
+  return intent?.sync_mode === "rebuild_cursor" || intent?.sync_mode === "catch_up" ? "catch_up" : undefined;
 }
 
 /** One pull from a bound account as a work record, in the call that asked for it; what the plugin made of the events is the plugin's. */

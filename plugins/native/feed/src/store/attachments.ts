@@ -58,6 +58,12 @@ export function askForAttachments(db: Pick<FeedSql, "run">, itemId: string, at: 
   db.run("INSERT OR IGNORE INTO feed_attachment_fetches (item_id, attachment_id, asked_at) SELECT item_id, attachment_id, ? FROM feed_attachments WHERE item_id = ?", at, itemId);
 }
 
+/** The person asked for this one: it is the next to be fetched, and still is when they have left the page that asked. */
+export function askForAttachment(db: Pick<FeedSql, "run">, itemId: string, attachmentId: string): void {
+  db.run(`INSERT INTO feed_attachment_fetches (item_id, attachment_id, state, asked_at) VALUES (?, ?, 'waiting', '')
+    ON CONFLICT (item_id, attachment_id) DO UPDATE SET state = 'waiting', asked_at = ''`, itemId, attachmentId);
+}
+
 /** The next file to fetch, oldest first; what failed waits for the person. A message gone meanwhile has none. */
 export function nextAskedAttachment(db: Pick<FeedSql, "get">): { item_id: string; attachment_id: string } | null {
   return db.get<{ item_id: string; attachment_id: string }>(`SELECT f.item_id AS item_id, f.attachment_id AS attachment_id FROM feed_attachment_fetches f

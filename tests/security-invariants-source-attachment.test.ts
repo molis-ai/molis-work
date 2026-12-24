@@ -32,7 +32,7 @@ const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest(
 type Answer = (response: ServerResponse, attempt: number) => void;
 
 /** `card`: how the service's credential is made up. `network`: scripted in place of the loopback server, for what is sent before the download. */
-async function rig(t: TestContext, options: { card?: PluginConnectionCardDeclaration; token?: string; network?: OAuthNetworkAnswer } = {}) {
+async function rig(t: TestContext, options: { card?: PluginConnectionCardDeclaration; token?: string; network?: OAuthNetworkAnswer; silentMs?: number } = {}) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "source-attachment-"))); t.after(() => rm(dir, { recursive: true, force: true }));
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", `/CN=${HOST}`, "-addext", `subjectAltName=DNS:${HOST}`,
     "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem")], { stdio: "ignore" });
@@ -65,7 +65,7 @@ async function rig(t: TestContext, options: { card?: PluginConnectionCardDeclara
   const registry = await homeIntegrationRegistry(home);
   assert.equal(await registry.attach(serviceInstance(manifest, `install:${manifest.plugin_uuid}`, { partitionId: PROJECT, contribution: () => contribution, live: () => true, granted: () => true })), true);
   const port = createConnectorSourcePort({ home, partitionId: PROJECT, registry: async () => registry, requests: options.network ? {} : {
-    lookup: (_host, callback) => callback(null, [{ address: "127.0.0.1", family: 4 }]), allowAddress: () => true, testServer: { port: (server.address() as AddressInfo).port, ca: cert } } });
+    lookup: (_host, callback) => callback(null, [{ address: "127.0.0.1", family: 4 }]), allowAddress: () => true, testServer: { port: (server.address() as AddressInfo).port, ca: cert }, ...(options.silentMs ? { silentMs: options.silentMs } : {}) } });
   if (options.network) oauthNetwork(t, options.network);
   const target = { plugin_id: APP, install_id: "install-app", slot_id: "mail", service_id: SERVICE, project_id: PROJECT, record_key: "src-1" };
   const connect = () => withConnectorConnections(home, store => store.createToken({ serviceId: SERVICE, displayName: "Mail", token: options.token ?? BEARER }))!;
@@ -109,6 +109,20 @@ test("S-57 a connection lost halfway starts the file again; one that keeps faili
   await assert.rejects(f.save(), code("connector.plugin_requests.upstream"));
   assert.equal(digest(readFileSync(join(f.base, "attachments/one/a1"))), digest(file), "the earlier file stands");
   assert.deepEqual(f.left(), ["a1"], "no part is left behind");
+});
+
+test("a download that goes silent is a broken one: it is asked for again, and one that keeps coming slowly is left alone", { timeout: 60_000 }, async t => {
+  const f = await rig(t, { silentMs: 400 }), file = randomBytes(5_000);
+  f.answers((response, attempt) => {
+    response.writeHead(200);
+    if (attempt === 1) { response.write(file.subarray(0, 1_000)); return; }
+    let at = 0;
+    const next = () => { response.write(file.subarray(at, at + 1_000)); at += 1_000; if (at < file.length) setTimeout(next, 150); else response.end(); };
+    next();
+  });
+  assert.deepEqual(await f.save(), { byte_length: file.length });
+  assert.equal(f.seen.length, 2);
+  assert.equal(digest(readFileSync(join(f.base, "attachments/one/a1"))), digest(file));
 });
 
 test("S-57 C-02 a file that repeats the credential is refused even when the network cuts it in two, and nothing of it is kept", { timeout: 60_000 }, async t => {
@@ -155,6 +169,11 @@ test("an attachment the service no longer has, or will not give, says which", { 
   await assert.rejects(f.save(), code("connector.source_pull.attachment_refused"));
   f.at(null);
   await assert.rejects(f.save(), code("connector.source_pull.attachment_gone"));
+  // The account refused, by the service at the download or before it, is the person's to connect again.
+  f.at({ refused: "needs_auth" });
+  await assert.rejects(f.save(), code("connector.source_pull.account_unavailable"));
+  f.at({ url: `${ORIGIN}/files/f1` }); f.answers(response => { response.writeHead(401); response.end(); });
+  await assert.rejects(f.save(), code("connector.source_pull.account_unavailable"));
   assert.deepEqual(f.left(), []);
 });
 

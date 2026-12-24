@@ -14,7 +14,7 @@ import { connectorSlotOf, feedDisplayTitle, integrationKeyOf } from "./helpers.j
 import { cursorPair } from "./page-schema.js";
 import type { FeedItemRecord } from "./projection.js";
 import {
-  attachmentFetches, dropLeftFetches, findFeedAttachment, hasFeedAttachments, nextAskedAttachment, pageFeedAttachments, settleAttachment, type FeedAttachmentFailure,
+  askForAttachment, attachmentFetches, dropLeftFetches, findFeedAttachment, hasFeedAttachments, nextAskedAttachment, pageFeedAttachments, settleAttachment, type FeedAttachmentFailure,
 } from "./store/attachments.js";
 import type { FeedSql } from "./store/index.js";
 
@@ -137,6 +137,8 @@ export class FeedAttachments {
   /** Downloads under way, so that the person's press, the background and a question wait for the same one. */
   private readonly saving = new Map<string, Promise<void>>();
   private wakeJob: (() => void) | undefined;
+  /** Whether the background fetches files here at all: without the person's leave each is fetched by the press that asks, and by nothing else. */
+  private kept = false;
   private asked = false;
   private untidy = true;
   /** The text last asked for: a question about a long file comes back for it part by part. A saved file never changes. */
@@ -199,6 +201,11 @@ export class FeedAttachments {
     const slot_id = source && connectorSlotOf(source), integration_id = source && integrationKeyOf(source);
     try {
       if (!connector?.saveAttachment || !source || !slot_id || !integration_id || !item.external_id) throw FAILURE_ERRORS.account();
+      // Noted before it begins: when whoever pressed leaves the page, the background goes on with it.
+      if (this.kept && attachmentFetches(this.ports.sql, item.item_id).get(attachmentId) !== "waiting") {
+        await commit(() => askForAttachment(this.ports.sql, item.item_id, attachmentId));
+        this.wake();
+      }
       const scope = source.sync_kind === "gmail" && typeof source.config.scope === "string" ? { scope: source.config.scope } : undefined;
       await connector.saveAttachment({ slot_id, integration_id, record_key: source.source_id, item_id: item.external_id.slice(source.source_id.length + 1), attachment_id: attachmentId, file,
         ...(scope ? { settings: scope } : {}) }, signal ? { signal } : undefined);
@@ -216,7 +223,8 @@ export class FeedAttachments {
   keep(background: PluginBackgroundClient | undefined, commit: <T>(control: PluginJobControl, body: () => T) => Promise<T>): void {
     if (!this.ports.files || !this.ports.connector) return;
     try {
-      background?.keep(feedAttachmentsJob.job_id, async control => {
+      if (!background) return;
+      background.keep(feedAttachmentsJob.job_id, async control => {
         await pause(0, undefined, { signal: control.signal });
         this.asked = true;
         while (!control.signal.aborted) {
@@ -234,6 +242,7 @@ export class FeedAttachments {
           }
         }
       });
+      this.kept = true;
     } catch (error) {
       // The person does not let Feed use the account by itself: files are fetched when they are opened, each by the person's own press.
       if ((error as { code?: unknown }).code !== "plugin.grant_denied") throw error;
@@ -251,10 +260,16 @@ export class FeedAttachments {
     const { files, materials, sql } = this.ports;
     const here = async (subject: string, signal: AbortSignal | undefined) => {
       const { item_id, attachment_id } = parseSubject(subject), found = this.located(item_id, attachment_id);
-      const running = this.saving.get(subject);
-      if (running) await waitFor(running, signal);
-      if (!files || files.stat(found.file)?.kind !== "file") throw feedErrors.attachment_not_here("Attachment is not on this computer", { key: "feed.error.attachment-not-here" });
-      return { ...found, files };
+      for (let left = false; files?.stat(found.file)?.kind !== "file";) {
+        const running = this.saving.get(subject);
+        if (running) {
+          // Whoever began it left the page; the background takes it up, and this question goes on waiting.
+          try { await waitFor(running, signal); }
+          catch (error) { if (signal?.aborted || isFetchFailure(error)) throw error; left = true; }
+        } else if (left && this.kept && attachmentFetches(sql, item_id).get(attachment_id) === "waiting") await pause(100, undefined, signal ? { signal } : {});
+        else throw feedErrors.attachment_not_here("Attachment is not on this computer", { key: "feed.error.attachment-not-here" });
+      }
+      return { ...found, files: files! };
     };
     return [
       bindActionHandler(feedAttachmentActions.save, async (input, caller) => {
@@ -263,6 +278,8 @@ export class FeedAttachments {
       }),
       bindActionHandler(feedAttachmentActions.read, async (input, caller) => {
         const { item, attachment, file, files } = await here(input.subject_id, caller.signal);
+        // As the message itself: what the person set aside is given to no model. They can still open the file.
+        if (item.disposition === "archived") throw new ActionError("actions.subject_unavailable", "Feed material is archived", { text_key: "feed.error.material-archived" });
         const blob = files.open(file);
         if (!blob || !materials?.extract) throw feedErrors.attachment_not_here("Attachment cannot be read", { key: "feed.error.attachment-not-here" });
         const read = this.lastRead?.file === file ? this.lastRead : { file, ...await wholeText(materials.extract, { file_name: attachment.name, blob }, caller.signal) };

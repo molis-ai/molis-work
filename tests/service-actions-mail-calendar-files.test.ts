@@ -85,7 +85,7 @@ test("Gmail searches by the original query and reads a multipart thread without 
   answer({ messages: [{ id: ref.id, payload: { mimeType: "multipart/mixed", headers: [{ name: "Subject", value: "A & B" }],
     parts: [part("开始\n  finish"), { ...part("attachment"), filename: "notes.txt" }] } }] });
   assert.deepEqual(await call("gmail.thread.read", { threadId: ref.threadId }),
-    { messages: [{ id: ref.id, from: "", subject: "A & B", date: "", body: "开始\n  finish" }] });
+    { messages: [{ id: ref.id, from: "", subject: "A & B", date: "", body: "开始  \n  finish" }] });
   assert.equal(sent[2]!.url.href, "https://gmail.googleapis.com/gmail/v1/users/me/threads/f012?format=full");
   const original = "To: team@example.org\r\nSubject: Review\r\n\r\nFirst line\r\n  next";
   const file = await importFile("review.eml", original);

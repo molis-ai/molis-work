@@ -56,6 +56,9 @@ const BLOCKS = new Set("address article aside blockquote body caption center dd 
 /** An element left open inside these does not reach past them. */
 const HOLDS = new Set(["table", "td", "th", "caption", "html"]);
 
+/** HTML lets these end without an end tag. */
+const UNSAID = new Set(["p", ...Object.keys(ENDS)]);
+
 /** How far up an end tag looks for its element. A page nests less deep than this; a text made to be slow does not. */
 const REACH = 512;
 
@@ -133,15 +136,31 @@ function shownParts(html: string, scripted: boolean): { parts: Part[]; title: st
     return { name: tag.name, gone: around?.gone === true || UNSEEN.has(tag.name) || attribute(tag, "hidden") !== undefined || said.some(says => says.gone),
       visible: said.find(says => says.visible !== undefined)?.visible ?? around?.visible ?? true, sized: said.find(says => says.sized !== undefined)?.sized ?? around?.sized ?? true };
   };
-  const hidden = () => { const around = open.at(-1); return around !== undefined && (around.gone || !around.visible || !around.sized); };
+  const hidden = () => { const around = open.at(-1); return around !== undefined && unseen(around); };
   const say = (text: string) => { if (hidden()) return; if (typeof parts.at(-1) === "string") parts[parts.length - 1] += text; else parts.push(text); };
-  /** Closes the nearest of these that is open, and what was left open inside it. */
-  const close = (names: readonly string[]) => {
+  const unseen = (one: { gone: boolean; visible: boolean; sized: boolean }) => one.gone || !one.visible || !one.sized;
+  /**
+   * Ends what is open from here on. The end of each that was shown is told, so that a `<nav>` or a `<pre>` nobody closed does not go on over what
+   * follows it; those HTML itself lets end unsaid (a paragraph, a cell) are told only when the document says so (`said`, of the outermost).
+   */
+  const end = (from: number, said = false) => {
+    const ended = open.splice(from), tell = (name: string) => parts.push({ name, closing: true, empty: false, end: 0, attributes: [] });
+    for (let at = ended.length - 1; at >= 0; at--) {
+      const one = ended[at]!;
+      if (!(said && at === 0) && UNSAID.has(one.name)) continue;
+      if (!unseen(one)) tell(one.name);
+      // Not begun for the reader, but what it held may have been seen: a block still ends the line.
+      else if (!one.gone && BLOCKS.has(one.name)) tell("div");
+    }
+  };
+  /** Closes the nearest of these that is open, and what was left open inside it. Answers whether there was one. */
+  const close = (names: readonly string[], said = false): boolean => {
     for (let at = open.length - 1; at >= Math.max(0, open.length - REACH); at--) {
       const { name } = open[at]!;
-      if (names.includes(name)) { open.length = at; return; }
-      if (HOLDS.has(name)) return;
+      if (names.includes(name)) { end(at, said); return true; }
+      if (HOLDS.has(name)) return false;
     }
+    return false;
   };
   let title = "", at = 0;
   while (at < html.length) {
@@ -159,22 +178,20 @@ function shownParts(html: string, scripted: boolean): { parts: Part[]; title: st
     const { name, closing } = tag;
     if (RAW.has(name)) {
       if (closing) continue;
-      const end = new RegExp(`</${name}(?=[\\s/>])`, "giu");
-      end.lastIndex = at;
-      const ends = end.exec(html)?.index ?? html.length;
+      const closed = new RegExp(`</${name}(?=[\\s/>])`, "giu");
+      closed.lastIndex = at;
+      const ends = closed.exec(html)?.index ?? html.length;
       if (name === "title" && !title) title = words(html.slice(at, ends)).replace(/\s+/gu, " ").trim();
       at = html.indexOf(">", ends) + 1 || html.length;
       continue;
     }
     if (closing) {
-      const shown = !hidden();
-      close([name]);
-      // The end of what was shown; the end of a hidden element is not.
-      if (shown) parts.push(tag);
+      // An end without a beginning still breaks a line where it stands.
+      if (!close([name], true) && !hidden()) parts.push(tag);
       continue;
     }
     if (ENDS[name]) close(ENDS[name]);
-    else if (BLOCKS.has(name) && open.at(-1)?.name === "p") open.pop();
+    else if (BLOCKS.has(name) && open.at(-1)?.name === "p") end(open.length - 1);
     if (VOID_TAGS.has(name) || tag.empty && (UNSEEN.has(name))) { if (!hidden()) parts.push(tag); continue; }
     open.push(standing(tag));
     if (!hidden()) parts.push(tag);
@@ -205,13 +222,23 @@ function without(parts: readonly Part[], names: ReadonlySet<string>): Part[] {
 }
 
 const ADDRESS = /^(?:https?|mailto):/iu;
+/** A `<` Markdown would take for the start of a tag; an address between angle brackets is one, and stays. */
+const TAG_LIKE = /<(?!(?:https?:\/\/|mailto:)[^\s<>]+>|[^\s<>@]+@[^\s<>@]+>)(?=[a-zA-Z/!?])/gu;
+
+/** Plain text someone else wrote, in Markdown that shows it as it was written: every line on its own, and nothing in it taken for a tag. */
+export function plainMarkdown(text: string): string {
+  return text.replace(/\r\n?/gu, "\n").replace(TAG_LIKE, "\\<")
+    // A line of dashes or equals signs would make a heading of the words above it.
+    .replace(/^( {0,3})(?=(?:-+|=+)[ \t]*$)/gmu, "$1\\")
+    .replace(/(\S)[ \t]*\n(?=[ \t]*\S)/gu, "$1  \n");
+}
 
 export function htmlText(source: string, options: HtmlTextOptions = {}): { text: string; title?: string } {
   const { markdown = false, links = false, scripted = false, article } = options;
   const shown = shownParts(source, scripted);
   let { parts } = shown;
   if (article) parts = without(within(parts, "article") ?? within(parts, "main") ?? parts, new Set(article.without));
-  const written = (text: string) => links ? text.replace(/<(?=[a-zA-Z/!?])/gu, "\\<") : text;
+  const written = (text: string) => links ? text.replace(TAG_LIKE, "\\<") : text;
   // Whole lines and the one being written, so that nothing already read is looked through again.
   const lines: string[] = [];
   let line = "", code = 0, link: { href: string; words: string } | null = null;

@@ -90,6 +90,31 @@ test("a mail larger than one read keeps its summary and its files, and the mails
   assert.doesNotMatch(f.details()[1]!.searchParams.get("fields")!, /\bdata\b/u);
 });
 
+test("a text Google keeps apart from the mail is read too, and one that cannot be is said to be missing", async () => {
+  const apart = (attachmentId: string) => ({ partId: "0", mimeType: "text/html", filename: "", body: { size: 400_000, attachmentId } });
+  const plain = { partId: "1", mimeType: "text/plain", filename: "", body: { size: 5, data: text("Short") } };
+  const payloads: Record<string, unknown> = { apart: { mimeType: "multipart/mixed", headers, parts: [apart("T-1")] }, vast: { mimeType: "multipart/mixed", headers, parts: [apart("T-big")] },
+    both: { mimeType: "multipart/alternative", headers, parts: [apart("T-big"), plain] } };
+  const provider = createGmailProvider({ accessToken: "token", fetchImpl: async input => {
+    const url = new URL(input), id = url.pathname.split("/").at(-1)!;
+    if (id === "T-big") throw new ActionError("connector.plugin_requests.too_large", "too large", { kind: "too_large", text_key: "common.error.too-large" });
+    if (id === "T-1") return Response.json({ size: 400_000, data: text("<p>The whole letter</p>") });
+    if (id === "profile") return Response.json({ historyId: "100", emailAddress: "me@example.com" });
+    return id === "messages" ? Response.json({ messages: Object.keys(payloads).map(one => ({ id: one })) }) : Response.json({ ...message, id, payload: payloads[id] });
+  } });
+  const result = await provider.sync({ cursor: null }, connectorControl());
+  assert.ok(result.ok);
+  assert.deepEqual(result.items.map(item => [item.externalId, item.body, item.body_omitted]),
+    [["gmail-msg-apart", "The whole letter", undefined], ["gmail-msg-vast", undefined, "too_large"], ["gmail-msg-both", "Short", undefined]]);
+});
+
+test("an account Google refuses is said to be refused, not that the file failed", async () => {
+  const locate = (provider: ReturnType<typeof createGmailProvider>) => provider.attachment!({ item_id: "gmail-msg-m1", attachment_id: "1" }, connectorControl());
+  assert.deepEqual(await locate(rig(() => new Response("", { status: 401 })).provider), { refused: "needs_auth" });
+  assert.deepEqual(await locate(createGmailProvider({ fetchImpl: async () => assert.fail("nothing is asked without an account") })), { refused: "needs_auth" });
+  await assert.rejects(locate(rig(() => new Response("", { status: 500 })).provider), /Gmail message HTTP 500/u);
+});
+
 test("a file is found by its part, whatever Google calls the download today", async () => {
   let gone = false;
   const f = rig(url => gone ? new Response("", { status: 404 }) : Response.json(url.searchParams.has("fields") ? { ...message, payload: outlineOf(payload) } : message));

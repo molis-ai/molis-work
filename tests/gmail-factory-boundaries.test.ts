@@ -44,7 +44,8 @@ test("RAC-127 / RAC-128: provider preserves resolver receivers, per-call tokens,
   const result = await provider.sync({ cursor: null }, connectorControl());
   assert.equal(result.ok, true, JSON.stringify(result));
   if (!result.ok) assert.fail("full sync failed");
-  assert.deepEqual(paths, ["/gmail/v1/users/me/profile", "/gmail/v1/users/me/profile", "/gmail/v1/users/me/messages", "/gmail/v1/users/me/messages/m1", "/gmail/v1/users/me/messages", "/gmail/v1/users/me/messages/m2"]);
+  assert.deepEqual(paths, ["/gmail/v1/users/me/profile", "/gmail/v1/users/me/profile", "/gmail/v1/users/me/messages", "/gmail/v1/users/me/messages/m1"]);
+  assert.equal(result.more, true, "the first sync comes in batches, each stored before the next is read");
   assert.equal(options.calls, 2);
   // W5-10 equivalence guard preserves the original count of clock reads, not a public plugin contract.
   // Reassess this count if an accepted W5-11 spec changes the behavior.
@@ -52,7 +53,7 @@ test("RAC-127 / RAC-128: provider preserves resolver receivers, per-call tokens,
   const cursor = result.cursor;
   assert.ok(cursor && typeof cursor === "object" && "historyId" in cursor);
   assert.equal(cursor.historyId, "200");
-  assert.deepEqual(result.items.map(item => item.externalId), ["gmail-msg-m1", "gmail-msg-m2"]);
+  assert.deepEqual(result.items.map(item => item.externalId), ["gmail-msg-m1"]);
   const item = result.items[0];
   assert.equal(item.externalId, "gmail-msg-m1");
   assert.equal(item.title, "A decision");
@@ -90,14 +91,40 @@ test("a failed later Gmail page leaves the watermark uncommitted and a retry inc
       return Response.json({ id: "last", labelIds: ["INBOX", "UNREAD"], snippet: "Last page", payload: { headers: [] } });
     },
   });
-  const initial = await provider.sync({ cursor: null }, connectorControl());
+  const first = await provider.sync({ cursor: null }, connectorControl());
+  assert.ok(first.ok);
+  assert.deepEqual([first.more, (first.cursor as { listing?: string }).listing], [true, "next"], "what is stored says where the listing goes on, not that it is done");
+  const initial = await provider.sync({ cursor: first.cursor }, connectorControl());
   assert.equal(initial.ok, false);
   assert.ok(!("cursor" in initial));
   failing = false;
-  const retry = await provider.sync({ cursor: null }, connectorControl());
+  const retry = await provider.sync({ cursor: first.cursor }, connectorControl());
   assert.ok(retry.ok);
+  assert.equal(retry.more, undefined);
+  assert.equal((retry.cursor as { listing?: string }).listing, undefined);
   assert.deepEqual(retry.items.map(item => item.externalId), ["gmail-msg-last"]);
   assert.equal((retry.cursor as { historyId?: string } | null)?.historyId, "301");
+});
+
+test("a first sync goes on from its page; a page Google has forgotten, or another range, begins it again", async () => {
+  const listed: (string | null)[] = [], known = new Set(["p2"]);
+  const provider = (scope?: string) => createGmailProvider({ accessToken: "token", ...(scope ? { scope } : {}), fetchImpl: async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/profile")) return Response.json({ historyId: "400", emailAddress: "me@example.test" });
+    if (!url.pathname.endsWith("/messages")) return Response.json({ id: url.pathname.split("/").at(-1), labelIds: ["INBOX", "UNREAD"], snippet: "x", payload: { headers: [] } });
+    const page = url.searchParams.get("pageToken"); listed.push(page);
+    if (page && !known.has(page)) return new Response(null, { status: 400 });
+    return Response.json(page ? { messages: [{ id: "old" }] } : { messages: [{ id: "new" }], nextPageToken: "p2" });
+  } });
+  const first = await provider().sync({ cursor: null }, connectorControl()); assert.ok(first.ok);
+  const second = await provider().sync({ cursor: structuredClone(first.cursor) }, connectorControl()); assert.ok(second.ok);
+  assert.deepEqual([second.items.map(item => item.externalId), second.more], [["gmail-msg-old"], undefined]);
+  const other = await provider("in:inbox").sync({ cursor: first.cursor }, connectorControl()); assert.ok(other.ok);
+  assert.deepEqual(other.items.map(item => item.externalId), ["gmail-msg-new"]);
+  known.clear();
+  const forgotten = await provider().sync({ cursor: first.cursor }, connectorControl()); assert.ok(forgotten.ok);
+  assert.deepEqual([forgotten.items.map(item => item.externalId), forgotten.more], [["gmail-msg-new"], true]);
+  assert.deepEqual(listed, [null, "p2", null, "p2", null]);
 });
 
 test("P1-27 C-04 all Gmail fetch calls set redirect: 'error' across health, full sync, and history sync", async () => {

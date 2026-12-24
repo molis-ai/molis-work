@@ -144,7 +144,12 @@ export interface AccountDispatch extends PluginConnectionDispatch {
   receive?(body: AsyncIterable<Uint8Array>, secrets: readonly string[]): Promise<void>;
 }
 
+/** How long a download may bring nothing before it counts as a broken connection. Not a limit on the whole: one that keeps coming goes on. */
+const SILENT_MS = 60_000;
+
 export interface PluginConnectionsPortOptions {
+  /** Only for tests: `SILENT_MS`. */
+  readonly silentMs?: number;
   /** Only for tests: how names resolve, which addresses a connection may use (a local server) and that server. */
   readonly lookup?: PublicLookup;
   allowAddress?(address: string): boolean;
@@ -591,6 +596,7 @@ async function receiveOnce(dispatch: PluginConnectionDispatch, receive: NonNulla
   const response = await sendPublicHttpsResponse({ url: dispatch.url, method: dispatch.method,
     headers: { "user-agent": "Molis-Work", ...dispatch.headers, "accept-encoding": "identity", ...credential },
     signal: dispatch.signal, beforeEffect: dispatch.beforeEffect, current: dispatch.current, redirect: check ? { check, credentials: Object.keys(credential ?? {}) } : "manual",
+    timeoutMs: options.silentMs ?? SILENT_MS,
     ...(options.lookup ? { lookup: options.lookup } : {}),
     ...(options.allowAddress ? { allowAddress: options.allowAddress } : {}), ...(options.testServer ? { testServer: options.testServer } : {}),
     failure: reason => FAILURES[reason]() });
@@ -605,7 +611,10 @@ async function receiveOnce(dispatch: PluginConnectionDispatch, receive: NonNulla
     try {
       for (;;) {
         // A connection lost halfway reads as the service's failure, so a file that changes nothing is asked for again (`send`).
-        const next = await parts.read().catch(() => { throw dispatch.signal.aborted ? dispatch.signal.reason : FAILURES.read(); });
+        // So does one that says nothing any more: a computer that slept, or a network that changed, leaves it open with nobody at the other end.
+        let silent: NodeJS.Timeout | undefined;
+        const next = await Promise.race([parts.read(), new Promise<never>((_, reject) => { silent = setTimeout(() => reject(new Error("silent")), options.silentMs ?? SILENT_MS); })])
+          .catch(() => { throw dispatch.signal.aborted ? dispatch.signal.reason : FAILURES.read(); }).finally(() => clearTimeout(silent));
         if (next.done) return;
         dispatch.current();
         yield next.value;

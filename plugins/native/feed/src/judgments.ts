@@ -7,7 +7,7 @@ import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_USE_ID, FEED_OPEN_OPTION_ID, FEED_
 import type { FeedHydrate } from "./helpers.js";
 import { feedOutRuleMatches } from "./out-rules.js";
 import type { FeedItemRecord, FeedOutRuleRecord } from "./projection.js";
-import { feedAttachmentNames } from "./projection.js";
+import { feedAttachmentNames, feedTextLeftOut } from "./projection.js";
 import type { FeedRuleJudgmentSelection } from "./rule-actions.js";
 import { callerMayNot, hasLapsed, type JudgmentAsked } from "./waiting-judgments.js";
 
@@ -33,7 +33,7 @@ export const feedCaptureUse: JudgmentUse = {
 };
 
 export const feedCaptureContent = (item: FeedItemRecord) =>
-  redactSecrets([item.title, item.summary, item.body ?? "", ...item.materials.map(material => material.content ?? ""), feedAttachmentNames(item)].filter(Boolean).join("\n"));
+  redactSecrets([item.title, item.summary, item.body ?? "", ...item.materials.map(material => material.content ?? ""), feedTextLeftOut(item), feedAttachmentNames(item)].filter(Boolean).join("\n"));
 
 export function feedCaptureSubjectRevision(item: FeedItemRecord): string {
   return sha256Json([item.revision, feedCaptureContent(item)]);

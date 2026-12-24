@@ -126,7 +126,8 @@ export function createGmailProvider(opts?: {
       const request = operations.fetchForCall?.(control) ?? operations.fetchImpl;
       const usable = await operations.resolveUsable(control);
       await control.beforeEffect(); control.current();
-      if (!usable.ok || !request) throw new Error("Gmail credentials missing");
+      if (!usable.ok) return { refused: "needs_auth" };
+      if (!request) throw new Error("Gmail request is unavailable");
       return locateAttachment({ fetchImpl: controlledConnectorFetch(request, control), token: usable.accessToken }, input);
     },
   };
@@ -185,9 +186,11 @@ async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: 
   const decision = baseDecision.decision === "incremental" && baseDecision.cursor.scope !== operations.scope
     ? decideGmailScopeChangeRecovery()
     : baseDecision;
+  // A full sync of another range is not gone on with either.
+  const from = decision.decision === "full_sync" && decision.from?.scope === operations.scope ? decision.from : undefined;
   const ctx: GmailFetchContext = { fetchImpl, token: usable.accessToken, scope: operations.scope, nowMs: operations.getNowMs?.() };
   try {
-    const result = decision.decision === "full_sync" ? await runFullSync(ctx)
+    const result = decision.decision === "full_sync" ? await runFullSync(ctx, from)
       : decision.decision === "incremental" ? await runIncremental(ctx, decision.cursor) : invalidCursorFailure(decision.message);
     await control.beforeEffect(); control.current();
     return result;

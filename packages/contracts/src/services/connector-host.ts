@@ -108,11 +108,12 @@ export interface SourceAttachment {
 /**
  * Where the Host reads one file's bytes. The provider answers with an address of its declared origins and, for a service that wraps the
  * file in JSON, the top-level text field that holds it; the Host downloads and decodes. `content_base64` is for a file so small that the
- * service already sent it with the item.
+ * service already sent it with the item. `refused` is the account being refused: the person has to connect it again.
  */
 export type SourceAttachmentLocation =
   | { readonly url: string; readonly json_field?: { readonly name: string; readonly encoding: "base64" | "base64url" } }
-  | { readonly content_base64: string };
+  | { readonly content_base64: string }
+  | { readonly refused: "needs_auth" };
 
 export interface PollDetails {
   readonly outcome: "completed" | "partial" | "failed" | "cancelled" | "reconciliation_required";

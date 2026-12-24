@@ -8,7 +8,7 @@ import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-c
 import type { PluginBackgroundClient, PluginJobControl, PluginMaterialsClient, PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectorSourceClient, SourceAttachmentSave } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { SourceAttachment } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { feedAttachmentActions, FeedAttachments, feedOutRuleMatches } from "@molis-ai/molis-work-plugin-feed";
+import { feedAttachmentActions, FeedAttachments, feedCaptureContent, feedItemContext, feedOutRuleMatches } from "@molis-ai/molis-work-plugin-feed";
 import { askForAttachments, fromProjectConnection, nextAskedAttachment } from "@molis-ai/molis-work-plugin-feed/store";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
@@ -60,11 +60,11 @@ function rig(t: TestContext) {
   const run = async <Input, Output>(action: { capability_id: string }, input: Input, signal?: AbortSignal): Promise<Output> =>
     await handlers.find(one => one.capability_id === action.capability_id)!.handle(signal ? { ...caller, signal } : caller, input) as Output;
   /** The job the installation keeps, until it has nothing left to do. */
-  const work = async () => {
+  const work = async (rounds = 2) => {
     const stop = new AbortController(), control = { signal: stop.signal, assert_authority_current() {}, async beforeEffect() {} } as unknown as PluginJobControl;
     let kept: Promise<unknown> | undefined;
     attachments.keep({ keep: (_id: string, job: (control: PluginJobControl) => Promise<void>) => { kept = job(control); } } as unknown as PluginBackgroundClient, (_control, body) => commit(body));
-    for (let waited = 0; waited < 200 && (waited < 2 || nextAskedAttachment(sql)); waited++) await new Promise(resolve => setTimeout(resolve, 5));
+    for (let waited = 0; waited < 200 && (waited < rounds || nextAskedAttachment(sql)); waited++) await new Promise(resolve => setTimeout(resolve, 5));
     stop.abort(); await kept?.catch(() => {});
   };
   const view = (itemId: string) => attachments.views(feed.getFeedItem(DEMO_PROJECT_ID, itemId));
@@ -159,6 +159,36 @@ test("when the person leaves a page whose download the background waits for, the
   setTimeout(() => left.abort(), 30);
   await Promise.all([assert.rejects(pressed, { name: "AbortError" }), f.work()]);
   assert.deepEqual(f.view(item.item_id).map(file => file.state), files.map(() => "here"));
+});
+
+test("a question about a file goes on when the person leaves the page that began its download", async t => {
+  const f = rig(t), item = f.message("m1", [pdf]), left = new AbortController(), subject_id = f.view(item.item_id)[0]!.subject_id;
+  let first = true;
+  f.fetches(async () => { if (!first) return; first = false; await new Promise((_, reject) => left.signal.addEventListener("abort", () => reject(left.signal.reason as Error))); });
+  const working = f.work(120);
+  const pressed = f.run(feedAttachmentActions.save, { item_id: item.item_id, attachment_id: "1" }, left.signal).catch((error: Error) => error.name);
+  const question = f.run<unknown, { content: string }>(feedAttachmentActions.read, { subject_id });
+  setTimeout(() => left.abort(), 30);
+  assert.equal(await pressed, "AbortError");
+  assert.equal((await question).content, "text of 布景清单.pdf");
+  await working;
+});
+
+test("the files of a mail the person set aside are read by no model, and still open for the person", async t => {
+  const f = rig(t), item = f.message("m1", [pdf]), subject_id = f.view(item.item_id)[0]!.subject_id;
+  await f.run(feedAttachmentActions.save, { item_id: item.item_id, attachment_id: "1" });
+  f.feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
+  await assert.rejects(f.run(feedAttachmentActions.read, { subject_id }), code("actions.subject_unavailable"));
+  assert.deepEqual(f.reads, []);
+  assert.equal((await f.run<unknown, { media_type: string }>(feedAttachmentActions.content, { subject: { kind: "feed_attachment", id: subject_id } })).media_type, "application/pdf");
+});
+
+test("a model given a mail whose text was too large is told that this is not all of it", t => {
+  const f = rig(t), item = f.feed.getFeedItem(DEMO_PROJECT_ID, f.message("m1", []).item_id);
+  for (const given of [feedCaptureContent, feedItemContext]) {
+    assert.match(given({ ...item, body: null, body_omitted: true }), /too large to read/u);
+    assert.doesNotMatch(given(item), /too large to read/u);
+  }
 });
 
 test("a file that could not be fetched says why, does not hold up the next one, and can be tried again", async t => {

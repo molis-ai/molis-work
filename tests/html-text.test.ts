@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { htmlText } from "@molis-ai/molis-work-plugin-sdk/html-text";
+import { htmlText, plainMarkdown } from "@molis-ai/molis-work-plugin-sdk/html-text";
+import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 
 const mail = (html: string) => htmlText(html, { markdown: true, links: true }).text;
 
@@ -35,6 +36,21 @@ test("an element nobody closed hides only what it holds", () => {
   assert.equal(mail(`<table><tr><td><p style="display:none">gone<p>shown<td style="display:none">gone too<td>beside</tr></table>after`), "shown beside\nafter");
   assert.equal(mail(`<ul><li hidden>gone<li>shown</ul>`), "- shown");
   assert.equal(mail(`before<div style="display:none">gone, to the end`), "before");
+});
+
+test("what comes after a part nobody closed inside is still read", () => {
+  const web = { scripted: true, article: { without: ["nav"] } };
+  assert.equal(htmlText("<nav><p hidden>menu</nav><p>The article</p>", web).text, "The article");
+  assert.equal(htmlText("<div><nav>menu</div><p>The article</p>", web).text, "The article");
+  assert.equal(htmlText("<article><ul><li hidden>x</article><p>related</p>", web).text, "");
+  assert.equal(mail("<pre>a<span hidden>b</pre><p>one\n two</p>"), "```\na\n```\n\none two");
+});
+
+test("plain text is shown as it was written, line for line and with nothing taken for a tag", () => {
+  const drawn = (text: string) => renderRichText(plainMarkdown(text)).replace(/<br\s*\/?>\n?/gu, "⏎");
+  assert.equal(drawn("姓名：王\r\n电话：123\r\n\r\nHi <Project Name>, use List<String>"), "<p>姓名：王⏎电话：123</p>\n<p>Hi &lt;Project Name&gt;, use List&lt;String&gt;</p>");
+  assert.equal(drawn("Regards,\n-- \nMo\n====="), "<p>Regards,⏎--⏎Mo⏎=====</p>");
+  assert.match(drawn("See <https://a.example/x> or <mo@a.example>"), /href="https:\/\/a\.example\/x".*mo@a\.example/u);
 });
 
 test("words keep their lines, links their address, and letters their characters", () => {

@@ -12,10 +12,10 @@ import { safeExternalHref, t as uiText, tryUiText } from "@molis-ai/molis-work-p
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { FeedApplication } from "./application.js";
 import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_PLUGIN_ID, HAND_IN_SOURCES, isHandInSource } from "./constants.js";
-import { categoryForSource, feedDisplayTitle, feedItemBody, type FeedHydrate, type ServiceCategoryMap } from "./helpers.js";
+import { categoryForSource, feedDisplayTitle, feedItemBody, feedItemWhole, type FeedHydrate, type ServiceCategoryMap } from "./helpers.js";
 import { throwIfCallRefused } from "./out-rules.js";
 import type { FeedSourceRecord } from "./projection.js";
-import { feedAttachmentNames } from "./projection.js";
+import { feedAttachmentNames, feedTextLeftOut } from "./projection.js";
 
 /** A captured message as Markdown (specs/artifact-positioning A4): its title, summary, source and link as captured. */
 export const feedArtifactPreview = defineArtifactPreviewAction("feed.artifacts.preview", "Captured message", ["feed:read"]);
@@ -135,7 +135,7 @@ export function createFeedContentHandlers(
         .map(item => ({ item_id: item.item_id, title: feedDisplayTitle(item), caption: item.source_label || item.source_kind || "Feed", at: item.imported_at })), request, 100, caller),
       read: async ({ item_id }): Promise<WorkflowPayload> => {
         const item = await hydrate(feed.getFeedItem(board, item_id));
-        return { title: item.title, body: feedItemBody(item), url: item.url ?? null, source: item.source_label || item.source_kind || "Feed", source_ref: { kind: "feed_item", id: item.item_id } };
+        return { title: item.title, body: feedItemWhole(item), url: item.url ?? null, source: item.source_label || item.source_kind || "Feed", source_ref: { kind: "feed_item", id: item.item_id } };
       },
       receive: (input, caller) => {
         const now = new Date().toISOString();
@@ -170,7 +170,7 @@ export function createFeedContentHandlers(
       const item = await hydrate(feed.getFeedItem(board, input.subject_id));
       if (item.disposition === "archived") throw new ActionError("actions.subject_unavailable", "Feed material is archived", { text_key: "feed.error.material-archived" });
       return subjectContextPage({
-        subject: { kind: "feed_item", id: item.item_id }, revision: String(item.revision), title: feedDisplayTitle(item), content: [feedItemBody(item), feedAttachmentNames(item)].filter(Boolean).join("\n\n"),
+        subject: { kind: "feed_item", id: item.item_id }, revision: String(item.revision), title: feedDisplayTitle(item), content: [feedItemBody(item), feedTextLeftOut(item), feedAttachmentNames(item)].filter(Boolean).join("\n\n"),
         ...(item.linked_goal_id ? { attached_to: [{ kind: "goal", id: item.linked_goal_id }] } : {}), open: { surface: FEED_PLUGIN_ID, id: item.item_id },
       }, input, caller);
     }),

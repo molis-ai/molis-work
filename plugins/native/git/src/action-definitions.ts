@@ -11,6 +11,7 @@ import { object, id, text, integer, path, workspace, reference, nullable, boolea
 import type { GitListItem, GitStateView } from "./porcelain.js";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { type PullFix, type PullFixes, pullFixesInput, pullFixesOutput, pullFixInput, pullFixOutput, pullFixStopInput, pullFixStopOutput } from "./pull-fix-schemas.js";
+import { notesCheckOutput, notesCloseOutput, notesFindOutput, type NotesFound, notesLookOutput, notesOpenInput, notesOpenOutput, notesOutput, type NotesView } from "./pull-note-schemas.js";
 import { type PullSend, sendAskInput, sendCheckInput, sendInput, sendOutput, sendsInput, sendsOutput } from "./pull-send-schemas.js";
 import { type KeyKnown, keyKnownInput, keyKnownOutput, signingOutput, signingReadInput, signingSetInput, type SigningView, withdrawInput } from "./signing-schemas.js";
 import { type PullCheck, pullCheckInput, type PullHere, pullHereOutput, type PullDetail, type PullFile, pullFileInput, pullHandleInput, pullHandleOutput, pullInput, pullOutputs, type PullsAnswer, pullsInput, type PullTalk } from "./pull-schemas.js";
@@ -26,6 +27,7 @@ const sPath = { type: "array", minItems: 1, maxItems: 64, items: { type: "string
 const sText = { type: "string" } as const, sBool = { type: "boolean" } as const;
 const limited = <const N extends number>(max: N) => ({ type: "string", maxLength: max } as const);
 
+const none = objectSchema({});
 /** The project folder the page shows (page state); none names the project's output. */
 const named = objectSchema({ workspace_id: sId }, []);
 const paging = { workspace_id: sId, cursor: nullableSchema(sText), page_size: { type: "integer", minimum: 1 } } as const;
@@ -304,6 +306,14 @@ const ACTION_TEXT = {
   "git.pulls.fix": ["git.cap.pulls-fix.title", "git.cap.pulls-fix.description"],
   "git.pulls.fixes": ["git.cap.pulls-fixes.title", "git.cap.pulls-fixes.description"],
   "git.pulls.fix-stop": ["git.cap.pulls-fix-stop.title", "git.cap.pulls-fix-stop.description"],
+  "git.notes.read": ["git.cap.notes-read.title", "git.cap.notes-read.description"],
+  "git.notes.review": ["git.cap.notes-review.title", "git.cap.notes-review.description"],
+  "git.notes.open": ["git.cap.notes-open.title", "git.cap.notes-open.description"],
+  "git.notes.close": ["git.cap.notes-close.title", "git.cap.notes-close.description"],
+  "git.notes.check": ["git.cap.notes-check.title", "git.cap.notes-check.description"],
+  "git.notes.wake": ["git.cap.notes-wake.title", "git.cap.notes-wake.description"],
+  "git.notes.find": ["git.cap.notes-find.title", "git.cap.notes-find.description"],
+  "git.notes.look": ["git.cap.notes-look.title", "git.cap.notes-look.description"],
   "git.pulls.ask": ["git.cap.pulls-ask.title", "git.cap.pulls-ask.description"],
   "git.pulls.sends": ["git.cap.pulls-sends.title", "git.cap.pulls-sends.description"],
   "git.pulls.send-offer": ["git.cap.pulls-send-offer.title", "git.cap.pulls-send-offer.description"],
@@ -407,6 +417,13 @@ const concurrent = <Input, Output>(definition: ActionDefinition<Input, Output>):
 const aboutSend = <Input, Output>(definition: ActionDefinition<Input, Output>, more: Partial<ActionDefinition["action"]> = {}): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, subject_kinds: ["git_send"], ...more } });
 const pullsSendOffer = aboutSend(forPerson(define<TrustedReviewOffer>()("git.pulls.send-offer", "发出前看一眼", "Show exactly what would go out, for the person to read and change before it does.", "query", ["storage:private"], TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, { type: "object" })));
 
+/** What the person writes on their own pull requests for Molis to do (S-git-pull-notes): one piece of work, turned on from the platform's card and by nothing else. */
+const aboutNotes = <Input, Output>(definition: ActionDefinition<Input, Output>, more: Partial<ActionDefinition["action"]> = {}): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, subject_kinds: ["git_notes"], ...more } });
+/** Not the person's own call: the platform's, at its time, and the work itself, which holds no more than the card said. */
+const byItself = <Input, Output>({ action: { owner_only: _owner, ...action }, ...definition }: ActionDefinition<Input, Output>, audience: "plugin" | "workflow"): ActionDefinition<Input, Output> => ({ ...definition, action: { ...action,
+  audiences: [audience], subject_kinds: [], scheduling: "concurrent", ...(definition.operation === "query" ? {} : { permissions: [...new Set([...action.permissions, "notifications:write"])], execution: { cost: "metered" as const } }) } });
+const notesReview = aboutNotes(forPerson(readingPulls(define<TrustedReviewOffer>()("git.notes.review", "打开前看一眼", "Show what would go on by itself, for the person to read before turning it on.", "query", ["storage:private"], TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, { type: "object" }))));
+
 const gitActionDefinitions = {
   directoryList: readingRepository(defineDirectoryListAction("git.directory.list", read)),
   // Version 2: the view gives the upstream as fields (name, ahead, behind) instead of one sentence (user 2026-10-23 ⑧).
@@ -428,6 +445,15 @@ const gitActionDefinitions = {
   pullsFix: concurrent(forPerson(readingPulls(define<{ fix: PullFix }>()("git.pulls.fix", "去修复", "Hand one failed check, open thread or comment on the person's own pull request to a plugin that works in the project's folder.", "operation", ["storage:private"], pullFixInput, pullFixOutput)))),
   pullsFixes: concurrent(forPerson(readingPulls(define<PullFixes>()("git.pulls.fixes", "读取正在修的", "Read how the fixes started from a pull request go, and whether another can start from this folder.", "query", ["storage:private"], pullFixesInput, pullFixesOutput)))),
   pullsFixStop: forPerson(define<{ stopped: true }>()("git.pulls.fix-stop", "停下修复", "Stop a fix the person started here. What it changed stays.", "operation", ["storage:private"], pullFixStopInput, pullFixStopOutput)),
+  notesRead: forPerson(define<NotesView>()("git.notes.read", "读取听不听 PR 里的留话", "Read whether comments that start with /molis on the person's own pull requests are acted on here, whose they are and who does the work.", "query", ["storage:private", "connections:use"], none, notesOutput)),
+  notesReview,
+  notesOpen: aboutNotes(forPerson(readingPulls(define<{ on: true }>()("git.notes.open", "听我在 PR 里留的话", "Turn on acting on the person's own /molis comments, for exactly what they have just read.", "operation", ["storage:private"], notesOpenInput, notesOpenOutput))),
+    { requires_trusted_decision: true, trusted_decision_request: { capability_id: notesReview.capability_id }, trusted_grant: { id: "id", title: "title", version: "version", uses: "uses" } }),
+  notesClose: forPerson(define<{ on: false }>()("git.notes.close", "不再听 PR 里的留话", "Stop acting on /molis comments. What was begun from one stops too; what it changed stays.", "operation", ["storage:private"], none, notesCloseOutput)),
+  notesCheck: byItself(readingPulls(define<{ wake: boolean }>()("git.notes.check", "看有没有要照做的留话", "Ask whether there is a new /molis comment, or an end to tell of, before anything is woken for it.", "query", ["storage:private"], none, notesCheckOutput)), "plugin"),
+  notesWake: byItself(readingPulls(define<{ looked: true }>()("git.notes.wake", "到点看留话", "The platform woke Git to look for new comments.", "operation", ["storage:private"], objectSchema({ started: { type: "boolean" } }), notesLookOutput)), "plugin"),
+  notesFind: byItself(readingPulls(define<{ found: NotesFound | null }>()("git.notes.find", "读你在自己 PR 里的留话", "Read the person's own pull requests for /molis comments that were not acted on yet.", "query", ["storage:private"], none, notesFindOutput)), "workflow"),
+  notesLook: byItself(readingPulls(define<{ looked: true }>()("git.notes.look", "看有没有新的留话", "Look for new /molis comments of the person's own and hand the next one to a plugin that changes the project's files.", "operation", ["storage:private"], none, notesLookOutput)), "workflow"),
   signingRead: forPerson(readingRepository(define<SigningView>()("git.signing.read", "读取提交签名设置", "Read how this project's commits are signed and who they are by, what Git itself is configured to do, and the keys ssh-agent holds.", "query", ["storage:private"], signingReadInput, signingOutput))),
   signingSet: forPerson(readingRepository(define<SigningView>()("git.signing.set", "更改提交签名设置", "Choose how this project's commits are signed and who they are by.", "operation", ["storage:private"], signingSetInput, signingOutput))),
   signingKnown: readingGithub(define<KeyKnown>()("git.signing.known", "核对 GitHub 上的签名公钥", "Check whether the connected GitHub account lists this public key as a signing key.", "query", [], keyKnownInput, keyKnownOutput)),

@@ -830,7 +830,7 @@ async function librarySetup(t: TestContext, home = false) {
       // Every session in the project waits on something; what the Runtime answers is the whole project's, or the one session's.
       read: async (_project: string, sessionId?: string) => [...sessions.keys()].filter(id => !sessionId || id === sessionId).map(id => ({ session_id: id, wait: { wait_id: `wait-${id}`, session_id: id } })) as never,
       control: async (_project: string, control: { wait_id: string }) => { controlled.push(control.wait_id); return { session_id: control.wait_id.slice(5) }; },
-      revise: unused,
+      revise: unused, lastStarted: unused,
       serveStarts: () => () => {}, ownerRuns() {},
     },
   } as AgentRuntimeAdapter);

@@ -1,7 +1,7 @@
 import { escapeHtml as esc, icon, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { checkNameOf, fixBlock, type FixBlock } from "../pull-fix-block.js";
 import type { PullFix, PullFixes } from "../pull-fix-schemas.js";
-import type { PullDetail } from "../pull-schemas.js";
+import type { PullDetail, PullMessage } from "../pull-schemas.js";
 import { baseName, type WritesState } from "./pull-writes-view.js";
 
 const uiText = globalThis.t, format = globalThis.format;
@@ -53,7 +53,10 @@ function told({ executor, state, doing, files, left, commit }: PullFix): string 
 }
 
 /** What a commit of a fix is called until the person says otherwise. */
-const messageFor = ({ kind, target, files }: PullFix): string => kind === "check" ? uiText.text("git.fix.message-check", { name: checkNameOf(target) }) : uiText.text("git.fix.message-talk", { files: format.list.text(files.map(baseName)) });
+function messageFor({ kind, target, files }: PullFix): string {
+  const names = { files: format.list.text(files.map(baseName)) };
+  return kind === "check" ? uiText.text("git.fix.message-check", { name: checkNameOf(target) }) : kind === "note" ? uiText.text("git.fix.message-note", names) : uiText.text("git.fix.message-talk", names);
+}
 export const messageOf = (state: FixState, fix: PullFix): string => state.messages.get(fix.id) ?? messageFor(fix);
 
 /**
@@ -88,4 +91,21 @@ export function fixPart(state: FixState, pull: PullDetail, kind: PullFix["kind"]
   const ship = shipPart(state, pull, fix, inFile), sent = state.card?.place === shipPlace(fix) && state.card.stage === "sent";
   return { act, below: `<div class="pr-work" data-pull-anchor="fix:${esc(place)}"><p role="status">${renderStateRing({ state: RINGS[fix.state], size: 16 })}<span>${sent ? uiText("git.fix.shipped") : told(fix)}</span></p>${files}${mixed}${beside}${ship.above}<div class="pr-acts">${ship.act}${
     goes(fix) ? button("fix-stop", uiText("git.fix.stop"), fix.id) : ""}${fix.session ? button("fix-open", uiText(fix.state === "waiting" ? "git.fix.answer" : "git.fix.open"), fix.id, fix.state === "waiting" ? "secondary" : "ghost") : ""}</div>${trouble}</div>` };
+}
+
+/** Why a comment that begins with `/molis` is not gone by, for the person whose comment it is or who reads what somebody else tried. */
+const NOT_GONE_BY: Readonly<Record<Exclude<NonNullable<PullMessage["note"]>, "own">, string>> = { stranger: "git.notes.stranger", edited: "git.notes.edited", folded: "git.notes.folded", unseen: "git.notes.unseen", empty: "git.notes.empty" };
+/**
+ * What became of a comment that begins with `/molis`, under it. The person's own that is not begun by itself, or could not be, has the button any other
+ * thing to fix has; while they are not gone by here, nothing is said of anybody's.
+ */
+export function notePart(state: FixState, pull: PullDetail, { id, note, at }: Pick<PullMessage, "id" | "note" | "at">, inFile = false): string {
+  const notes = state.fixes?.notes, hint = (words: string) => `<p class="pr-hint" data-pull-note="${esc(id)}">${words}</p>`;
+  if (!note || !pull.mine || !notes) return "";
+  if (note !== "own") return notes.on ? hint(uiText(NOT_GONE_BY[note])) : "";
+  const { act, below } = fixPart(state, pull, "note", id, inFile), taken = notes.taken.find(one => one.id === id);
+  if (state.fixes!.fixes.some(fix => fix.kind === "note" && fix.target === id && fix.state !== "gone")) return (act ? `<div class="pr-acts">${act}</div>` : "") + below;
+  const coming = !taken && notes.on && notes.since !== null && Date.parse(at) >= Date.parse(notes.since);
+  const words = coming ? uiText("git.notes.coming") : taken?.refused ? uiText("git.notes.not-done", { why: taken.refused }) : taken ? uiText("git.notes.unbegun") : notes.on ? uiText("git.notes.before") : "";
+  return (words ? hint(words) : "") + (act && !coming ? `<div class="pr-acts">${act}</div>` : "") + below;
 }

@@ -39,6 +39,6 @@ export async function pullShop(t: TestContext, more: readonly string[] = []) {
   const mine = world.pulls[0]!;
   mine.headRefOid = run("rev-parse", "HEAD");
   coding.workspace_id = folder;
-  const list = () => actions.invoke(gitActions.pullsFixes, { number: 18 }), fix = async (kind: "check" | "thread" | "comment", target: string) => (await actions.invoke(gitActions.pullsFix, { number: 18, kind, target })).fix;
+  const list = () => actions.invoke(gitActions.pullsFixes, { number: 18 }), fix = async (kind: "check" | "thread" | "comment" | "note", target: string) => (await actions.invoke(gitActions.pullsFix, { number: 18, kind, target })).fix;
   return { s, project, coding, world, mine, root, bare, run, folder, actions, list, fix };
 }

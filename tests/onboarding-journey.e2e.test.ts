@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pressReadLost } from "@molis-ai/molis-work-test-kit/browser";
 import { ARRANGEMENT_PROVIDER_ID, arrangementActions as tools } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -391,6 +392,9 @@ test("118-3 in the personal space the person's own folder takes the place of its
   await evaluate("document.querySelector('[data-action=adopt]').click()"); await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=land]')`, 20_000);
   // Loaded again instead of going on with the button: it goes to the same place, and the first task is there once.
   await navigate(() => command("Page.reload", {}, sessionId));
+  // The page loaded again goes on by itself, so it may be replaced while it is being read.
+  const arrived = () => evaluate<boolean>("location.pathname.startsWith('/projects/')").catch(error => { if (pressReadLost(error)) return false; throw error; });
+  for (const until = Date.now() + 20_000; !await arrived();) { assert.ok(Date.now() < until, "it stayed on the setup page"); await new Promise(resolve => setTimeout(resolve, 25)); }
   await waitFor(inTakersBox("读一遍代码"), 20_000);
   assert.equal(await defaultFolder(page), await realpath(dir));
 });

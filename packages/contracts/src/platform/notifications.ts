@@ -53,8 +53,8 @@ export interface PluginNotificationPost {
   /** The person's own words are given as they are; the plugin's sentence as a reference to its dictionary, so it follows the language. */
   readonly title: string | TextRef;
   readonly body?: string | TextRef;
-  /** The object it opens: the page of a plugin enabled in this partition, and the object's id there. */
-  readonly open?: { readonly surface: string; readonly id: string };
+  /** The object it opens: the page of a plugin enabled in this partition, the object's id there, and its name, which its tab carries. */
+  readonly open?: { readonly surface: string; readonly id: string; readonly title: string };
 }
 
 /** What is over: every notification of this plugin about one object, whichever kind it was. */

@@ -105,7 +105,7 @@ export default definePlugin({
           // Said from here, under a kind the Manifest declares: the report itself may only write the plugin's own data. The key is this one
           // occurrence, so a repeat says nothing twice.
           if (report) await services.notifications.send({ channel_id: "helper-done", key: "written:" + report.note.id, title: { key: "notes.notification.helper-wrote" }, body: report.note.title,
-            open: { surface: manifest.plugin_uuid, id: report.note.id } });
+            open: { surface: manifest.plugin_uuid, id: report.note.id, title: report.note.title } });
           return { session, phase };
         }),
       ],

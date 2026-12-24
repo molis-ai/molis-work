@@ -51,10 +51,11 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
   const target = (open: PluginNotificationPost["open"]) => {
     if (open === undefined) return {};
     if (!filled(open.id)) throw invalid("open.id");
+    if (!filled(open.title)) throw invalid("open.title");
     if (open.surface !== manifest.plugin_uuid && !installations?.list().some(item => item.plugin_id === open.surface)) {
       throw new ActionError("actions.input_invalid", "Notification target is not installed in this project", { text_key: "workbench.plugin-notification.error.target-missing" });
     }
-    return { open: { surface: open.surface, id: open.id, project_id: projectId } };
+    return { open: { surface: open.surface, id: open.id, title: open.title, project_id: projectId } };
   };
   // Each call waits for its own caller's check, so a later one may write first. What counts is the order they were asked in: taking down
   // reaches what was asked to be told before it, though not written yet, and nothing that was asked after it.

@@ -51,7 +51,7 @@ test("125-4b a time nothing was running for is missed, never made up, and said a
   assert.deepEqual(item.runs.map(run => [run.due_at, run.state]), [["2026-12-15T15:00:00.000Z", "missed"], ["2026-12-14T15:00:00.000Z", "missed"]]);
   assert.equal(item.next_at, "2026-12-16T15:00:00.000Z");
   const missed = (count: number, at: string) => [{ channel_id: "failed", key: `missed:${task.id}:2026-12-14T15:00:00.000Z`, title: { key: "schedule.notification.missed", args: textArgs({ title: "周一简报" }) },
-    body: { key: "schedule.notification.missed-last", args: textArgs({ count, at: dateArg(at, "month-day-time") }) }, open: { surface: SCHEDULE_PLUGIN_ID, id: task.id } }];
+    body: { key: "schedule.notification.missed-last", args: textArgs({ count, at: dateArg(at, "month-day-time") }) }, open: { surface: SCHEDULE_PLUGIN_ID, id: task.id, title: "周一简报" } }];
   assert.deepEqual(bench.told, missed(2, "2026-12-15T15:00:00.000Z"), "the times missed since it last ran are one notice");
   await bench.at("2026-12-17T08:00:00.000Z");
   assert.deepEqual(bench.told, missed(3, "2026-12-16T15:00:00.000Z"), "one more is said in the same notice");
@@ -118,7 +118,7 @@ test("125-4b another plugin's own action runs at its time with the input it gave
   assert.deepEqual(items.map(item => [item.kind, item.title, item.operation!.plugin_title, item.instructions]), [["operation", "汇总", "定时笔记", null], ["operation", "汇总", "定时笔记", null]]);
   await bench.at("2026-12-14T15:00:00.000Z");
   assert.deepEqual(bench.told, [{ channel_id: "done", key: `${loud.scheduleId}:2026-12-14T15:00:00.000Z`, title: { key: "schedule.notification.operation-succeeded", args: textArgs({ plugin: "定时笔记", title: "汇总" }) }, body: "今天",
-    open: { surface: SCHEDULE_PLUGIN_ID, id: loud.scheduleId } }]);
+    open: { surface: SCHEDULE_PLUGIN_ID, id: loud.scheduleId, title: "汇总" } }]);
   assert.deepEqual([(await bench.item(quiet.scheduleId)).runs[0]!.state, (await bench.item(loud.scheduleId)).state], ["succeeded", "ended"]);
   bench.world.operation = async () => { throw new Error("private diagnostic"); };
   await bench.at("2026-12-15T15:00:00.000Z");

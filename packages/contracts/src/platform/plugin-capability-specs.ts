@@ -162,10 +162,12 @@ export interface PluginKeptJob {
 /**
  * One thing a piece of work does when nobody is there, as the plugin names it for the platform's card. With `action` the card says what that action
  * is and whose; without one it is `model` (the plugin's own text model) or `person` (it stops there for the person). `about` says what it is done
- * to, in the plugin's words; `later` that this is known only once an earlier step has run.
+ * to, in the plugin's words; `later` that this is known only once an earlier step has run. `role` names the role an action reads how to work as
+ * (`characters.content.read`): the card says its name as it is kept, and the work reads that one and no other.
  */
 export type UnattendedUse =
-  | { readonly action: import("./actions.js").ExactActionReference; readonly account?: string; readonly about?: string; readonly later?: true }
+  | { readonly action: import("./actions.js").ExactActionReference; readonly account?: string;
+      readonly role?: import("../modules/character-refs.js").CharacterChoiceRef; readonly about?: string; readonly later?: true }
   | { readonly kind: "model" | "person"; readonly about?: string };
 
 /** What a person's grant for work with nobody there covers, as the card listed it (`capability.runsByItself`). */
@@ -175,7 +177,12 @@ export interface UnattendedCoverage {
   readonly version: string;
   readonly uses: readonly { readonly action: import("./actions.js").ExactActionReference; readonly effect: import("./shared-helpers.js").EffectClass;
     /** What the action asked for then. */
-    readonly permissions: readonly string[]; readonly account?: string }[];
+    readonly permissions: readonly string[]; readonly account?: string; /** The one role it reads (`characterRefKey`). */ readonly role?: string;
+    /** It may read what the project's plugins keep while it is called (`ActionMetadata.reads_project`): the actions of `reads`. */ readonly reads_project?: true }[];
+  /** The reading actions the project offered when the person agreed that it reads what they can see there. One that came later is not among them. */
+  readonly reads?: readonly { readonly action: import("./actions.js").ExactActionReference; readonly permissions: readonly string[] }[];
+  /** With `reads`: the providers whose content is the person's alone (`owner_only`, their roles), which the card said is not read. */
+  readonly apart?: readonly string[];
   /** What it stops at for the person each time, such as a send: it may look these up to say what waits, and calls none of them. */
   readonly asks: readonly import("./actions.js").ExactActionReference[];
 }

@@ -108,6 +108,7 @@ export const workflowsManifest: PluginManifest = {
   notifications: { channels: [
     { channel_id: "waits", name: "停下来等你", name_text: { key: "workflows.auto.kind.waits" }, description: "自己跑的工作流有要你看的，看过才接着走", description_text: { key: "workflows.auto.kind.waits-about" }, recommended: "gentle" },
     { channel_id: "cut", name: "没跑完", name_text: { key: "workflows.auto.kind.cut" }, description: "自己跑的工作流跑到一半断了", description_text: { key: "workflows.auto.kind.cut-about" }, recommended: "gentle" },
+    { channel_id: "off", name: "自己关上了", name_text: { key: "workflows.auto.kind.off" }, description: "自己跑的工作流没法再跑，已经关上", description_text: { key: "workflows.auto.kind.off-about" }, recommended: "gentle" },
   ] },
   // When each workflow that starts by itself starts next, beside everything else that is to come.
   overview_projection: { kinds: ["scheduled_run"] },

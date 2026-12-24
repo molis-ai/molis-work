@@ -310,7 +310,7 @@ test("124-8 an entry that waits for an object falls due a while after its last c
   registry.settle(second!);
   assert.deepEqual([due(), registry.expired().items], [[], []]);
   // Deleted, and taken back out of the trash in time: only the last word on it counts.
-  registry.changed("p1", form); registry.changed("p1", form, [], true);
+  registry.changed("p1", form); registry.changed("p1", form, [], { gone: true });
   c.set("2026-12-22T08:10:00.000Z");
   assert.equal(hand()[0]!.change!.gone, true);
   registry.changed("p1", form);
@@ -318,6 +318,11 @@ test("124-8 an entry that waits for an object falls due a while after its last c
   const [back] = hand();
   assert.equal(back!.change!.gone, undefined);
   registry.settle(back!);
+  // Saved again as it was is no change; the same words again after others are one.
+  const told = (revision?: string) => registry.changed("p1", form, [], revision === undefined ? {} : { revision });
+  assert.deepEqual([told("v1"), told("v1"), told("v2"), told("v1"), told(), told("v1"), told("v1")], [true, false, true, true, true, true, false]);
+  registry.settle(registry.dueNow({}, new Date("2026-12-22T09:00:00.000Z")).due[0]!);
+  assert.deepEqual([told("v1"), due()], [false, []], "also once the change it was is dealt with");
   // The same watch again keeps what was noted; another object, a time under the same key, or taking it off lets go of it.
   registry.changed("p1", form);
   registry.watch(OWNER, "watch:a", { subject: form, quiet_ms: 2 * minutes, most_ms: 30 * minutes });

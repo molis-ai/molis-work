@@ -196,8 +196,8 @@ export function registerPartitionDue(home: string, owner: DueEntryOwner, entry: 
  * Objects of a plugin changed in a partition: whatever waits for one of them (`services.due.watch`) falls due a while later. The caller's own
  * account of which piece of work it is on goes with it. Without the Host's running services nobody waits.
  */
-export function partitionObjectsChanged(home: string, partitionId: string, pluginUuid: string, subjects: readonly ActionSubject[], caller?: Pick<ActionCallContext, "pieces_of_work">, gone = false): void {
-  runningPartitionPlatformServices(home)?.objectsChanged(partitionId, pluginUuid, subjects, caller?.pieces_of_work ?? [], gone);
+export function partitionObjectsChanged(home: string, partitionId: string, pluginUuid: string, subjects: readonly ActionSubject[], caller?: Pick<ActionCallContext, "pieces_of_work">, what: { readonly gone?: boolean; readonly revision?: string } = {}): void {
+  runningPartitionPlatformServices(home)?.objectsChanged(partitionId, pluginUuid, subjects, caller?.pieces_of_work ?? [], what);
 }
 
 /** As `registerPartitionDue`, for an entry that waits for an object to change. */
@@ -351,10 +351,10 @@ export class PartitionPlatformServices {
     return record;
   }
 
-  objectsChanged(partitionId: string, pluginUuid: string, subjects: readonly ActionSubject[], pieces: readonly { readonly plugin_uuid: string; readonly work: string }[], gone: boolean): void {
+  objectsChanged(partitionId: string, pluginUuid: string, subjects: readonly ActionSubject[], pieces: readonly { readonly plugin_uuid: string; readonly work: string }[], what: { readonly gone?: boolean; readonly revision?: string }): void {
     let waited = false;
     // A change that cannot be noted is no reason to fail what made it.
-    for (const { kind, id } of subjects) try { waited = this.due.changed(partitionId, { plugin_uuid: pluginUuid, kind, id }, pieces, gone) || waited; } catch { continue; }
+    for (const { kind, id } of subjects) try { waited = this.due.changed(partitionId, { plugin_uuid: pluginUuid, kind, id }, pieces, what) || waited; } catch { continue; }
     if (waited) this.timer.arm();
   }
 
@@ -696,7 +696,7 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
  * to the registry, armed when the Host next starts.
  */
 const WATCH_QUIET_MS = 2 * 60_000, WATCH_MOST_MS = 30 * 60_000;
-export function pluginDueFor(home: string | undefined, scope: PartitionPluginScope | undefined, manifest: PluginManifest, instance: Instance, assertActive: () => void): PluginDueClient | undefined {
+export function pluginDueFor(home: string | undefined, scope: PartitionPluginScope | undefined, manifest: PluginManifest, instance: Instance & Pick<PluginStartContext, "requireGrant">, assertActive: () => void): PluginDueClient | undefined {
   if (!scope || home === undefined) return undefined;
   const matchesScope = scope.plugin_id === manifest.plugin_uuid && scope.install_id === instance.install_id;
   if (!matchesScope) {
@@ -735,9 +735,8 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
     watch(entryKey, { subject, quiet_ms = WATCH_QUIET_MS, most_ms = Math.max(WATCH_MOST_MS, quiet_ms) }) {
       assertActive();
       assertPluginActionCurrent(instance);
-      if (subject.plugin_uuid !== manifest.plugin_uuid && !manifest.permissions.some(({ permission }) => permission === ACTIONS_DELEGATE_PERMISSION)) {
-        throw new ActionError("actions.forbidden", "Watching another plugin's object needs actions:delegate", { text_key: "common.error.forbidden" });
-      }
+      // Asked again before what changed is handed over (`deliverDue`).
+      if (subject.plugin_uuid !== manifest.plugin_uuid) instance.requireGrant(ACTIONS_DELEGATE_PERMISSION);
       watchPartitionDue(home, owner, entryKey, { subject: { plugin_uuid: subject.plugin_uuid, kind: subject.kind, id: subject.id }, quiet_ms, most_ms });
     },
     cancel(entryKey) {

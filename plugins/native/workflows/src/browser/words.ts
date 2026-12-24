@@ -20,10 +20,10 @@ export function listFor(ui: Ui, steps: readonly WorkflowStep[], step: EachStep) 
   const [use] = step.uses, from = use && flatSteps(steps).find(one => one.step_id === use.step);
   return from?.type === "ability" ? abilityFor(ui, from)?.lists.find(list => list.path === use!.path) : undefined;
 }
-/** What one thing of that list holds, for the steps inside. */
-const heldBy = (ui: Ui, steps: readonly WorkflowStep[], step: EachStep): readonly HandedValue[] => {
-  const gives = listFor(ui, steps, step)?.gives ?? [];
-  return gives.length ? gives : [{ path: "item", type: "text", title: t.text("workflows.value.item") }];
+/** What one thing of that list holds, for the steps inside: the thing itself, and each part of it. */
+export const heldBy = (ui: Ui, steps: readonly WorkflowStep[], step: EachStep): readonly HandedValue[] => {
+  const gives = listFor(ui, steps, step)?.gives ?? [], title = t.text("workflows.value.item");
+  return gives.length ? [{ path: "item", type: "object", title }, ...gives] : [{ path: "item", type: "text", title }];
 };
 
 /** What each step hands on, as a blank of the step `reader` can take it: inside a step done for each thing, that is the thing at hand. */

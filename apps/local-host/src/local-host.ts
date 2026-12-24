@@ -6,7 +6,7 @@ import type {
   LocalHostProjectReference,
   LocalHostStatus,
 } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionService, callerSees, inDirectoryPass, refuseCall, providerReplaced, referenceError, registeredActionMetadata, registeredOneActionMetadata, resolutionAvailability, resolveAction, type ActionSelection, type CallReports, type CapabilityRegistry, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
+import { ActionService, callerSees, inDirectoryPass, refuseCall, providerReplaced, referenceError, runningHandlerContext, registeredActionMetadata, registeredOneActionMetadata, resolutionAvailability, resolveAction, type ActionSelection, type CallReports, type CapabilityRegistry, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionHandler, requireSynchronous, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type SyncActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference,
   type ActionProviderRegistration, type ActionView, type ExactActionReference, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostBoundSession } from "@molis-ai/molis-work-plugin-sdk";
@@ -268,6 +268,31 @@ function createHostActionRegistry<Runtime>(
   };
 }
 
+/** A caller kept to its grant lists what is offered for its own work alone (`ActionCallContext.kept_to_grant`). */
+function assertListsForItself({ kept_to_grant: kept }: ActionCallContext): void {
+  const inside = kept?.own !== undefined && runningHandlerContext()?.current_action;
+  if (inside && inside.provider_id !== kept!.own) throw kept!.refusal();
+}
+/** What such a caller asks for by name, inside an action that is not its own: there and not given is refused, never answered as not there. */
+async function assertGiven(capabilities: Parameters<typeof resolveAction>[0], caller: ActionCallContext, reference: ActionReference): Promise<void> {
+  const kept = caller.kept_to_grant, inside = kept && runningHandlerContext()?.current_action;
+  if (!inside || inside.provider_id === kept.own) return;
+  const found = resolveAction(capabilities, caller, reference);
+  if (found.kind === "found" ? !callerSees(caller)(found.descriptor) : await kept.declared?.(reference)) throw kept.refusal();
+}
+/**
+ * Calls `invoke` with such a caller. An action that only reads answers with the refusal of a listing whatever it made of it. One that writes answers for
+ * itself: what it wrote before or beside the listing is written, and saying otherwise would have it done twice.
+ */
+async function answeredWhole<T>(caller: ActionCallContext, reference: ActionReference, reads: () => boolean, invoke: (caller: ActionCallContext) => Promise<T>): Promise<T> {
+  const kept = caller.kept_to_grant;
+  if (!kept || reference.provider_id === kept.own || !reads()) return invoke(caller);
+  let refused: ActionError | undefined;
+  const own = { ...caller, kept_to_grant: { ...kept, refusal: () => refused = kept.refusal() } };
+  try { const answer = await invoke(own); if (refused) throw refused; return answer; }
+  catch (error) { throw refused ?? error; }
+}
+
 function buildHomeActionClient<Runtime>(host: HostClientContext<Runtime>, step: boolean): HostActionClient {
   const contextFor = (caller: ActionCallContext) => {
     host.assertRunning();
@@ -275,8 +300,8 @@ function buildHomeActionClient<Runtime>(host: HostClientContext<Runtime>, step: 
     return verifiedCaller(snapshotCaller(caller));
   };
   return {
-    discover: async caller => host.availability.discover(contextFor(caller)),
-    discoverMatching: async (caller, select) => host.availability.discover(contextFor(caller), select),
+    discover: async caller => { assertListsForItself(caller); return host.availability.discover(contextFor(caller)); },
+    discoverMatching: async (caller, select) => { assertListsForItself(caller); return host.availability.discover(contextFor(caller), select); },
     discoverOne: async (caller, reference) => host.availability.lookupOne(contextFor(caller), reference, "offered"),
     resolveForCall: async (caller, reference) => host.availability.lookupOne(contextFor(caller), reference, "call"),
     invoke: async (caller, capability, input) => {
@@ -311,45 +336,53 @@ function buildProjectActionClient<Runtime>(
     caller.signal?.throwIfAborted();
     return bound;
   };
-  const discover = async (caller: ActionCallContext, select?: ActionSelection) => host.availability.discover(await ready(caller), select);
+  const discover = async (caller: ActionCallContext, select?: ActionSelection) => { assertListsForItself(caller); return host.availability.discover(await ready(caller), select); };
+  const invoke: ProjectActionClient["invoke"] = async (caller, capability, input) => {
+    let bound = caller, dispatched = false;
+    try {
+      bound = callerFor(caller);
+      const catalog = host.projectCatalogActionDescriptor(capability);
+      if (routing && (!catalog || capability.provider_id !== catalog.action_provider?.provider_id)) {
+        throw new ActionError("actions.forbidden", "Exact directory action required", { text_key: "common.error.forbidden" });
+      }
+      if (catalog) {
+        const signal = callSignal(catalog, () => host.line.existingObservation(project), bound.signal);
+        const context = hostAuthorityContext({ ...bound, ...signal }, () => {
+          if (host.capabilities.descriptor(capability) !== catalog) throw new ActionError("actions.provider_changed", "Action reloaded before effect", { text_key: "workbench.local.error.provider-changed" });
+          return host.running() && !host.line.isClosing(project.storage_key);
+        });
+        return host.homeLine.run(() => host.actionService.invoke(context, capability, input), runsBesideLine(catalog) ? "concurrent" : step ? "step" : "serial");
+      }
+      await host.withRuntime(project, () => undefined);
+      caller.signal?.throwIfAborted();
+      host.assertRunning();
+    } catch (error) { return refuseCall(host.reports, bound, capability, error); }
+    if (bound.kept_to_grant) try { await assertGiven(host.capabilities, bound, capability); } catch (error) { return refuseCall(host.reports, bound, capability, error); }
+    const resolution = resolveAction(host.capabilities, bound, capability, callerSees(bound));
+    if (resolution.kind !== "found") return refuseCall(host.reports, bound, capability, referenceError(host.capabilities, bound, capability, resolution));
+    const descriptor = resolution.descriptor;
+    return host.line.enqueue(project, descriptor, () => {
+      bound = { ...bound, ...callSignal(descriptor, () => host.line.currentScope()?.entry, bound.signal) };
+      dispatched = true;
+      return host.actionService.invoke(bound, capability, input);
+    }, step)
+      .catch(error => { if (dispatched) throw error; return refuseCall(host.reports, bound, capability, error); });
+  };
   return {
     discover: caller => discover(caller),
     discoverMatching: discover,
-    discoverOne: async (caller, ref) => host.availability.lookupOne(await ready(caller), ref, "offered"),
-    resolveForCall: async (caller, ref) => host.availability.lookupOne(await ready(caller), ref, "call"),
+    discoverOne: async (caller, ref) => { const bound = await ready(caller); await assertGiven(host.capabilities, bound, ref); return host.availability.lookupOne(bound, ref, "offered"); },
+    resolveForCall: async (caller, ref) => { const bound = await ready(caller); await assertGiven(host.capabilities, bound, ref); return host.availability.lookupOne(bound, ref, "call"); },
     discoverRetained: async caller => {
       if (!caller.retainAuthority) throw new ActionError("actions.host_context_missing", "Original caller authority required for composition", { text_key: "common.error.unavailable" });
       return host.availability.discoverRetained(await ready(caller, false), caller.retainAuthority);
     },
     invoke: async (caller, capability, input) => {
-      let bound = caller, dispatched = false;
-      try {
-        bound = callerFor(caller);
-        const catalog = host.projectCatalogActionDescriptor(capability);
-        if (routing && (!catalog || capability.provider_id !== catalog.action_provider?.provider_id)) {
-          throw new ActionError("actions.forbidden", "Exact directory action required", { text_key: "common.error.forbidden" });
-        }
-        if (catalog) {
-          const signal = callSignal(catalog, () => host.line.existingObservation(project), bound.signal);
-          const context = hostAuthorityContext({ ...bound, ...signal }, () => {
-            if (host.capabilities.descriptor(capability) !== catalog) throw new ActionError("actions.provider_changed", "Action reloaded before effect", { text_key: "workbench.local.error.provider-changed" });
-            return host.running() && !host.line.isClosing(project.storage_key);
-          });
-          return host.homeLine.run(() => host.actionService.invoke(context, capability, input), runsBesideLine(catalog) ? "concurrent" : step ? "step" : "serial");
-        }
-        await host.withRuntime(project, () => undefined);
-        caller.signal?.throwIfAborted();
-        host.assertRunning();
-      } catch (error) { return refuseCall(host.reports, bound, capability, error); }
-      const resolution = resolveAction(host.capabilities, bound, capability, callerSees(bound));
-      if (resolution.kind !== "found") return refuseCall(host.reports, bound, capability, referenceError(host.capabilities, bound, capability, resolution));
-      const descriptor = resolution.descriptor;
-      return host.line.enqueue(project, descriptor, () => {
-        bound = { ...bound, ...callSignal(descriptor, () => host.line.currentScope()?.entry, bound.signal) };
-        dispatched = true;
-        return host.actionService.invoke(bound, capability, input);
-      }, step)
-        .catch(error => { if (dispatched) throw error; return refuseCall(host.reports, bound, capability, error); });
+      let reading: Awaited<ReturnType<NonNullable<ActionCallContext["reads_through"]>>>;
+      if (caller.reads_through) try { const bound = await ready(caller, false); reading = await caller.reads_through(caller, capability, () => registeredActionMetadata(host.capabilities, bound)); }
+      catch (error) { return refuseCall(host.reports, caller, capability, error); }
+      const reads = () => { const found = resolveAction(host.capabilities, caller, capability); return found.kind === "found" && found.descriptor.action?.effect === "read"; };
+      try { return await answeredWhole(reading?.caller ?? caller, capability, reads, own => invoke(own, capability, input)); } finally { reading?.release(); }
     },
   };
 }

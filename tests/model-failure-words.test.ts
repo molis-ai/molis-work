@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
 import { sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MODEL_FAILURE_TEXT_KEYS, modelFailureRecovery, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_FAILURE_TEXT_KEYS, modelFailureRecovery, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 import type { PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginRaised } from "@molis-ai/molis-work-plugin-runtime";
 import { createPrologueInference } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";

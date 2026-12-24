@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { IMAGE_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { IMAGE_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/services/models";
 import {
   ActionError,
   IMAGE_GENERATION_PROTOCOL,

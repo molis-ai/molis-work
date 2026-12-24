@@ -1,7 +1,7 @@
 import { button, parseDimensions, text, type ImageApiFormat, type ImageConnection, type ImagesPage } from "./page.js";
 import { paintEmpty } from "./history.js";
 import { IMAGES_DIRECTORY_TOPIC } from "../constants.js";
-import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/services/models";
 import { renderChoice } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const uiText = globalThis.t;

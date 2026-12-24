@@ -1,4 +1,3 @@
-import type { ModelTemplateChoice } from "@molis-ai/molis-work-app-workbench";
 import type { ModelWireTraits } from "@molis-ai/molis-work-service-agent-host";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
@@ -12,8 +11,9 @@ import type {
   ModelPromptCacheMode,
   ModelAuthMode,
   ModelRecord,
+  ModelTemplateChoice,
   ModelThinkingMode,
-} from "@molis-ai/molis-work-contracts/modules/model-providers";
+} from "@molis-ai/molis-work-contracts/services/models";
 import {
   ALL_MODEL_API_FORMATS,
   COMPACT_AT_PERCENT,
@@ -24,7 +24,7 @@ import {
   isModelPrice,
   isModelThinkingMode,
   providerHealth,
-} from "@molis-ai/molis-work-contracts/modules/model-providers";
+} from "@molis-ai/molis-work-contracts/services/models";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 
 /**

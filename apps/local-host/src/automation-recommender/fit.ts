@@ -8,8 +8,7 @@ import {
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { preparePrompt, promptFingerprint, promptRequest } from "../agent-definitions/instructions.js";
 import { AUTOMATION_FIT } from "../agent-definitions/system-prompts.js";
-import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
+import { hostTextGeneration, type HostTextGeneration, hostTextOrigin, observeHostTextUsage } from "@molis-ai/molis-work-service-models";
 import { modelRoundLocale } from "../product-home.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 

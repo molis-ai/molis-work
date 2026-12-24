@@ -12,7 +12,7 @@ import { knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/
 import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, cardFor, cardSeen, knowledgeCatalog, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece, type KnowledgeWriter, KNOWLEDGE_HOME_TABLES, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import { forgetHomeProject, homeSqlitePath, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { knowledgeModelWriter } from "../apps/local-host/dist/knowledge-actions.js";
-import { hostTextGeneration } from "../apps/local-host/dist/host-complete-text.js";
+import { hostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";

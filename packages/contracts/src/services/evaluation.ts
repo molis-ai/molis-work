@@ -2,7 +2,7 @@ import { objectSchema } from "../platform/shared-helpers.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh.js";
-import { ALL_MODEL_API_FORMATS } from "../modules/model-providers.js";
+import { ALL_MODEL_API_FORMATS } from "./models.js";
 import { EFFECT_CLASSES } from "../platform/permissions.js";
 import { EVALUATION_JUDGE_OPTIONS_SCHEMA, EVALUATION_MODEL_CHOICE_SCHEMA, evaluationRoundActions } from "./evaluation-tasks.js";
 import { OBSERVATION_OUTCOMES, OBSERVATION_QUERY_FIELDS, OBSERVATION_SOURCE_CLASSES } from "./observation-parts.js";

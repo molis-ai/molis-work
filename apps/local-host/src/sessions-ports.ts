@@ -46,8 +46,7 @@ import {
   cliCall, connectorCli, ConnectorCliError, type ConnectorProtocolConfiguration, readCliIdentity, refreshRefused, withConnectorConnections,
   withConnectorProtocols,
 } from "@molis-ai/molis-work-service-connectors";
-import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage } from "./host-complete-text.js";
+import { hostTextGeneration, type HostTextGeneration, hostTextOrigin, observeHostTextUsage } from "@molis-ai/molis-work-service-models";
 import { homePermissionServiceFor, onHomePermissionRevoked } from "./permission-host.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";

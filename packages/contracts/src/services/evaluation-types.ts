@@ -1,4 +1,4 @@
-import type { ModelApiFormat } from "../modules/model-providers.js";
+import type { ModelApiFormat } from "./models.js";
 import type {
   ObservationMissingReason,
   ObservationOutcome,

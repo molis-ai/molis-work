@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ModelPriceChoice } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelPriceChoice } from "@molis-ai/molis-work-contracts/services/models";
 import type { ObservationSettingsView } from "@molis-ai/molis-work-contracts/services/observation";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";

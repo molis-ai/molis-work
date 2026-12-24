@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
-import type { ModelSettingsModel } from "@molis-ai/molis-work-app-workbench";
 import {
   TEXT_MODEL_API_FORMATS,
   isModelPrice,
@@ -13,7 +12,8 @@ import {
   type ModelProviderCheckReason,
   type ModelProviderHealth,
   type ModelProviderRecord,
-} from "@molis-ai/molis-work-contracts/modules/model-providers";
+  type ModelTemplateChoice,
+} from "@molis-ai/molis-work-contracts/services/models";
 import { ActionError, bindActionHandler, defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
@@ -38,9 +38,13 @@ import {
   connectionSwitchErrors, type ConnectorConnectionStore, lastConnectorCheck, refusalCode, rememberConnectorCheck, shownState, switchTarget,
   withConnectorConnections, withConnectorObservations,
 } from "@molis-ai/molis-work-service-connectors";
-import { modelProviderTemplate, modelTemplateChoices, modelTemplateName, type ModelProviderInput } from "./model-provider-store.js";
+import { modelProviderTemplate, modelTemplateChoices, modelTemplateName, type ModelProviderInput, type ModelProviderStore } from "./model-provider-store.js";
 import { testConfiguredModel } from "./model-provider-test.js";
-import type { MolisWorkProjectCatalog } from "./project-catalog.js";
+
+/** An open project catalog, as far as the models are concerned: the providers saved in it. */
+export interface ModelCatalog {
+  readonly models: ModelProviderStore;
+}
 
 function originOf(address: string): string | undefined {
   try { return new URL(address).origin; } catch { return undefined; }
@@ -126,7 +130,9 @@ function modelProviderDraft(templateId: string | null | undefined): { provider: 
  * The template part of the settings page data: the choices the page draws (never an address) and, for `?new=1`, the form
  * `?template=` starts. The page is given this and has no catalog of its own.
  */
-export function modelTemplatePageData(query: URLSearchParams): Pick<ModelSettingsModel, "templates" | "draft_provider" | "draft_template_id"> {
+export function modelTemplatePageData(query: URLSearchParams): {
+  templates: readonly ModelTemplateChoice[]; draft_provider?: ModelProviderRecord; draft_template_id?: string | null;
+} {
   const draft = query.get("new") === "1" ? modelProviderDraft(query.get("template")) : null;
   return { templates: modelTemplateChoices(), ...(draft ? { draft_provider: draft.provider, draft_template_id: draft.template_id } : {}) };
 }
@@ -165,13 +171,13 @@ const modelProviderSetupErrors = defineErrorCodes("model_provider", {
   list_failed: "invalid",
 });
 
-function assertProviderVersion(catalog: MolisWorkProjectCatalog, id: string, expected: string | null | undefined) {
+function assertProviderVersion(catalog: ModelCatalog, id: string, expected: string | null | undefined) {
   if (expected !== undefined && (catalog.models.get(id)?.updated_at ?? null) !== expected) {
     throw modelProviderSetupErrors.setup_invalid("Provider changed while the model form was open", { key: "workbench.model-price.changed" });
   }
 }
 
-function assertSaveable(catalog: MolisWorkProjectCatalog, save: ModelProviderSave) {
+function assertSaveable(catalog: ModelCatalog, save: ModelProviderSave) {
   assertProviderVersion(catalog, save.provider_id, save.expected_updated_at);
   if (save.api_key && save.connection_id) throw modelProviderSetupErrors.setup_invalid("Both a connection and a new key were supplied", { key: "workbench.model-provider-setup.choose-saved-connection-enter-new-api-key-not" });
   if (save.check_connection && save.input.models?.some(model => !model.model_id.trim())) {
@@ -183,7 +189,7 @@ function assertSaveable(catalog: MolisWorkProjectCatalog, save: ModelProviderSav
 /**
  * Whether the person's change of a provider's address may take its saved key along (user decision 108, 2026-12-04).
  */
-export function assertModelKeyMayFollow(catalog: MolisWorkProjectCatalog, store: ConnectorConnectionStore,
+export function assertModelKeyMayFollow(catalog: ModelCatalog, store: ConnectorConnectionStore,
   connection: { connection_id: string; credential_ref: string | null }, providerId: string, address: string): void {
   const pinned = store.targetOrigin(connection.connection_id), origin = new URL(address).origin;
   if (!pinned || pinned === origin) return;
@@ -196,7 +202,7 @@ export function assertModelKeyMayFollow(catalog: MolisWorkProjectCatalog, store:
   if (shared) throw modelProviderSetupErrors.connection_pinned("Shared connection cannot change origin", { key: "workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new", args: { pinned, origin } });
 }
 
-export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: string | undefined, save: ModelProviderSave): ResolvedModelSelection | null {
+export function planConnectionCheck(catalog: ModelCatalog, home: string | undefined, save: ModelProviderSave): ResolvedModelSelection | null {
   const record = assertSaveable(catalog, save);
   if (!save.check_connection || !record.enabled || !TEXT_MODEL_API_FORMATS.includes(record.api_format)) return null;
   const existing = catalog.models.get(save.provider_id);
@@ -284,7 +290,7 @@ export async function verifyModelConnection(selection: ResolvedModelSelection, o
 }
 
 /** Captures the current provider and connection revisions before an async connectivity check so commit rejects concurrent edits (3C #3). */
-export function captureModelProviderRevisions(catalog: MolisWorkProjectCatalog, home: string | undefined, save: ModelProviderSave): {
+export function captureModelProviderRevisions(catalog: ModelCatalog, home: string | undefined, save: ModelProviderSave): {
   expected_updated_at: string | null;
   expected_connection_updated_at?: string;
 } {
@@ -304,7 +310,7 @@ export function captureModelProviderRevisions(catalog: MolisWorkProjectCatalog, 
 }
 
 /** Write the provider (and, for a typed key, the connection that holds it). The key is stored, not echoed. */
-export function commitModelProvider(catalog: MolisWorkProjectCatalog, home: string | undefined, save: ModelProviderSave) {
+export function commitModelProvider(catalog: ModelCatalog, home: string | undefined, save: ModelProviderSave) {
   assertSaveable(catalog, save);
   const { provider_id: providerId, input, api_key: apiKey, connection_id: requestedConnection } = save;
   if (!home && (apiKey || requestedConnection)) throw modelProviderSetupErrors.connection_unavailable("Missing connection store", { key: "workbench.model-provider-setup.local-connection-store-unavailable" });
@@ -339,7 +345,7 @@ export function commitModelProvider(catalog: MolisWorkProjectCatalog, home: stri
 }
 
 /** Remove a provider; its key stays in its connection, and is named back when nothing uses it any more. */
-export function removeModelProvider(catalog: MolisWorkProjectCatalog, home: string | undefined, providerId: string, expected?: string) {
+export function removeModelProvider(catalog: ModelCatalog, home: string | undefined, providerId: string, expected?: string) {
   assertProviderVersion(catalog, providerId, expected);
   const previousRef = catalog.models.get(providerId)?.credential_ref;
   const removed = catalog.models.remove(providerId);
@@ -351,7 +357,7 @@ export function removeModelProvider(catalog: MolisWorkProjectCatalog, home: stri
 export interface ReleasedModelKey { connection_id: string; revision: string }
 
 /** The connection that held `previousRef`, when no provider and no plugin slot uses it any more. Read-only. */
-export function releasedModelKey(catalog: MolisWorkProjectCatalog, home: string | undefined, previousRef: string | undefined): ReleasedModelKey | undefined {
+export function releasedModelKey(catalog: ModelCatalog, home: string | undefined, previousRef: string | undefined): ReleasedModelKey | undefined {
   if (!home || !previousRef || catalog.models.list().some(provider => provider.credential_ref === previousRef)) return undefined;
   return withConnectorConnections(home, store => {
     const row = store.list("model-api").find(entry => entry.credential_ref === previousRef);
@@ -380,7 +386,7 @@ export function readModelListBody(body: Record<string, unknown>): { base_url: st
 }
 
 /** The key to ask with: the typed one, else the chosen connection's, else the saved provider's. Read-only. */
-export function modelListKey(catalog: MolisWorkProjectCatalog, home: string | undefined, providerId: string,
+export function modelListKey(catalog: ModelCatalog, home: string | undefined, providerId: string,
   form: ReturnType<typeof readModelListBody>): ModelListAsk {
   const { base_url, api_format, api_key, connection_id, keyless } = form;
   if (keyless) return { base_url, api_format, api_key: "" };

@@ -12,7 +12,7 @@ import { writeCheckCache } from "./writers.js";
 import type { CodingEnvironmentReadiness } from "./executor.js";
 import type { WorkspaceEntry } from "./materials.js";
 import { startRound } from "./start-round.js";
-import { codingWakeLoop } from "./wake-loop.js";
+import { codingWaits } from "./waits.js";
 import { codingText } from "./words.js";
 import type { CodingSavedReport } from "./report.js";
 
@@ -20,7 +20,7 @@ export type Capabilities = NonNullable<NonNullable<PluginStartContext["services"
 
 /**
  * One started Coding activation: what its routes share. The routes of each resource (routes-*.ts) take it; nothing
- * else keeps per-activation state. What runs on after a request (a round's follower, the loop taking up fired waits) is a
+ * else keeps per-activation state. What runs on after a request (a round's follower) is a
  * job the platform keeps for this activation (PG-038), and stops with it.
  */
 export interface CodingActivation {
@@ -46,7 +46,7 @@ export interface CodingActivation {
     running: "current" | "next" | null;
   };
   readonly route: ReturnType<typeof codingRouteEntry>;
-  readonly waits: ReturnType<typeof codingWakeLoop<CodingExecution>>;
+  readonly waits: ReturnType<typeof codingWaits<CodingExecution>>;
   /** The followers of subagents a person set going again (subtask-follow.ts). */
   readonly subtasks: ReturnType<typeof codingSubtaskFollow>;
 }
@@ -56,26 +56,14 @@ export function startCodingActivation(context: PluginStartContext, execution: Co
   failure: (error: unknown) => { status: number; body: unknown }): CodingActivation {
   const projectId = context.project_id ?? "";
   const busy = new Set<string>();
-  // A session's step that waits, and the loop that takes up its continuation once the wait is over (wake-loop.ts). The
-  // loop belongs to this activation: it reads and starts with the activation's own capabilities and execution (the store is
-  // the activation's too, so a loop a request set off never reads through that request's execution).
-  const waits = codingWakeLoop<CodingExecution>({ context, projectId, busy, records: from => from.sessions.list(projectId),
-    record: (from, id) => from.sessions.get(projectId, id),
+  const waits = codingWaits<CodingExecution>({ context, busy, execution, of: (runtimeId, runtimeSession) => execution.sessions.list(projectId).find(record => record.runtime_id === runtimeId && record.runtime_session_id === runtimeSession),
     startRound: (record, body, api, from, beforeWrite) => startRound(activation, record, body, api, from, beforeWrite) });
   const activation: CodingActivation = { context, execution, projectId, busy, summaries: summaryCache(), writeChecks: writeCheckCache(),
     fileIndexes: createInFlightCoalescer(), environmentChecks: createInFlightCoalescer(), reports: createInFlightCoalescer(), following: new Map(),
     state: { coalescer: createInFlightCoalescer(), gates: { current: null, next: null }, running: null }, route: codingRouteEntry(context, execution, actions, failure), waits, subtasks: codingSubtaskFollow(context) };
-  // The loops' job and the subagents' followers are kept while the activation starts, the one place outside a command they may be
-  // kept from: a later `coding.state` read or subagent route only wakes them. Idle, they ask the Agent runtime nothing.
-  waits.keep();
+  // The subagents' followers are kept while the activation starts, the one place outside a command or a job they may be kept from: a later
+  // subagent route only wakes them. Idle, they ask the Agent runtime nothing.
   activation.subtasks.keep();
-  // Recovery after a restart: only a project with sessions tied to an Agent run starts the Agent runtime here. Starting the
-  // plugin (or discovering its actions) must not initialize the runtime's storage when there is nothing to wake. Coding does not
-  // wait for the runtime to be ready first: the Agent capability handlers initialize it themselves (agent-host-composition.ts),
-  // so the loop's first read does that. If that first read fails, the loop ends instead of retrying (wake-loop.ts, `recovery`);
-  // the next `coding.state` read or round starts it again.
-  const resumed = new Set(execution.sessions.list(projectId).filter(record => record.runtime_session_id).map(record => record.runtime_id));
-  if (context.services?.actions && resumed.size) for (const runtimeId of resumed) waits.wakeLoop(context.services.actions, execution, runtimeId, true);
   return activation;
 }
 

@@ -10,7 +10,7 @@ import { feedRules } from "./rule-authoring.js";
 const uiText = globalThis.t;
 type FeedField = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
-export type FeedHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "placeKey" | "search" | "view" | "openView" | "openItem" | "openPlugin" | "showToast" | "invalidate" | "onRefresh" | "onOpenRecord" | "connectionSlot" | "connectionNeed" | "invokeAction" | "actionAvailability" | "confirm">;
+export type FeedHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "placeKey" | "search" | "view" | "openView" | "openItem" | "openPlugin" | "showToast" | "invalidate" | "onRefresh" | "onOpenRecord" | "recordSelected" | "connectionSlot" | "connectionNeed" | "invokeAction" | "actionAvailability" | "confirm">;
 export interface FeedPage {
   host: FeedHost;
   q<T extends HTMLElement = HTMLElement>(selector: string, within?: ParentNode): T | null;
@@ -341,8 +341,11 @@ export default function feedClient(host: FeedHost): void {
     const detail = (event as CustomEvent<{ itemId?: string | null; view?: string; panel?: string; intent?: string }>).detail;
     if (!detail) return;
     event.preventDefault();
-    page.select(detail.view ?? "all", detail.intent, detail.panel);
-    if (typeof detail.itemId === "string") void stage.open(detail.itemId).catch(error => page.error(error));
+    // A source opened from elsewhere (search, the running panel, a notification) is chosen as in the source menu, and names its tab.
+    const source = page.all("[data-feed-task]").find(node => detail.itemId && node.dataset.feedTask === detail.itemId);
+    page.select(source ? detail.itemId! : detail.view ?? "all", detail.intent, detail.panel);
+    if (source) host.recordSelected?.(detail.itemId!, source.querySelector("strong")?.textContent || "Feed");
+    else if (typeof detail.itemId === "string") void stage.open(detail.itemId).catch(error => page.error(error));
     else if (detail.itemId === null) { if (stage.collapse() && scope.visible) void page.refresh().catch(error => page.error(error)); }
   });
   page.listen("click", event => {

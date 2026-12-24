@@ -5,6 +5,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CONNECTION_NEED_HEIGHTS, connectionNeedHtml, isConnectionLoginUrl, sayNamed, type ConnectionNeedStage, type ConnectionNeedView } from "../../connection-need-card.js";
 import { childFramedAreaRequest, gateFramedAreaPress, type FramedArea, type PageFramedAreas } from "./framed-area.js";
 import { isSafePositiveId } from "./port-rpc.js";
+import { outerWindow } from "../outer-window.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 import type { ConnectionNeedDown, ConnectionNeedUp, FrameDown, FrameScope, FrameUp, Translate } from "./types.js";
 
@@ -386,7 +387,9 @@ export function pageConnectionSlot(port: MessagePort, scope: FrameScope, frame: 
       check();
       const accounts = directory.connections.filter((connection): connection is ConnectorConnectionView => !("project_id" in connection));
       if (!accounts.length) { finish(null, undefined, true); return; }
-      popup = document.createElement("dialog"); popup.className = "mw-dialog mw-dialog--form"; popup.setAttribute("aria-label", uiText.text("common.connection-slot.choose-account-connection"));
+      // In the workbench's own window, so that nothing out there lies over the accounts when a side view asks.
+      const { page, x, y } = outerWindow(), view = page.defaultView!;
+      popup = page.createElement("dialog"); popup.className = "mw-dialog mw-dialog--form"; popup.setAttribute("aria-label", uiText.text("common.connection-slot.choose-account-connection"));
       const area = document.createElement("div"); area.className = "mw-dialog__body"; area.style.cssText = "display:grid;gap:8px;overflow:auto"; popup.append(area);
       popup.addEventListener("cancel", event => { event.preventDefault(); finish(null); });
       const authLabel = (method: string) => method === "oauth" ? uiText.text("common.connection-slot.auth-oauth")
@@ -410,11 +413,11 @@ export function pageConnectionSlot(port: MessagePort, scope: FrameScope, frame: 
       popup.style.cssText = "max-height:min(400px,80vh);max-width:min(440px,90vw)";
       const box = frame.getBoundingClientRect(), anchor = message.box;
       if (anchor && Object.values(anchor).every(Number.isFinite)) popup.style.cssText += ";position:fixed;inset:auto;margin:0;translate:none;transform:none;width:min(440px,90vw)";
-      check(); document.body.append(popup); popup.showModal();
+      check(); page.body.append(popup); popup.showModal();
       if (anchor && Object.values(anchor).every(Number.isFinite)) {
         const bounds = popup.getBoundingClientRect();
-        popup.style.left = Math.max(8, Math.min(innerWidth - bounds.width - 8, box.left + anchor.x)) + "px";
-        popup.style.top = Math.max(8, Math.min(innerHeight - bounds.height - 8, box.top + anchor.y + anchor.height)) + "px";
+        popup.style.left = Math.max(8, Math.min(view.innerWidth - bounds.width - 8, x + box.left + anchor.x)) + "px";
+        popup.style.top = Math.max(8, Math.min(view.innerHeight - bounds.height - 8, y + box.top + anchor.y + anchor.height)) + "px";
       }
     } catch (error) { if (current === request && !settled) finish(null, error instanceof Error ? error.message : String(error)); }
   };

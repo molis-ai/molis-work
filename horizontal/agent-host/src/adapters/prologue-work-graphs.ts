@@ -7,6 +7,7 @@ import { readSdkRunEvents } from "./prologue-refusals.js";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ACTION_QUERY_CHECKER, jobQueryRef, jobQueryTool, FILE_PRESENT_CHECKER, matchedState } from "./prologue-checkers.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
+import type { ContinuationStarts, DueContinuation } from "./prologue-collaboration.js";
 import type { RoundState } from "./prologue-node-kit.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
@@ -715,16 +716,25 @@ const waitView = async (runtime: Runtime, sessions: WaitSessions, wait: StepWait
  * that round by the SDK; otherwise the continuation stays eligible until the session's next round is started under its
  * request key.
  */
-export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
+export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, starts: Pick<ContinuationStarts, "starting" | "refusal">) {
   const now = async () => (await runtime.readClock()).wallTimeMs;
   const inProject = async (project: string, sessionId: string) => (await sessions.project(sessionId)) === project;
   const nodeOf = (board: string, node: string) => boardNode(runtime, board, node);
   const continuationOf = (wait: StepWait): AgentContinuationView | undefined => {
     const continuation = nodeOf(wait.scope.board, wait.scope.node)?.continuation;
     if (!continuation || continuation.wait.ref.id !== wait.ref.id) return undefined;
+    const reason = continuation.reason ?? (continuation.state === "eligible" ? starts.refusal(continuation.requestKey) : undefined);
     return { taskboard_id: wait.scope.board, node_id: wait.scope.node, session_id: continuation.target.session.id, request_key: continuation.requestKey, state: continuation.state,
-      auto: continuation.auto, ...(continuation.run ? { run_id: continuation.run.id } : {}), ...(continuation.reason ? { reason: { code: continuation.reason.code, ...(continuation.reason.note ? { note: continuation.reason.note } : {}) } } : {}) };
+      auto: continuation.auto, ...(continuation.run ? { run_id: continuation.run.id } : {}), ...(reason ? { reason: { code: reason.code, ...("note" in reason && reason.note ? { note: reason.note } : {}) } } : {}),
+      ...(continuation.state === "claimed" && starts.starting.has(continuation.requestKey) ? { starting: true as const } : {}) };
   };
+  /** What may go on by itself now, of one session or of all (`createContinuationStarts`). */
+  const due = (sessionId?: string): DueContinuation[] => runtime.waits.list(sessionId ? { session: sessionId } : undefined).filter(isStepWait).flatMap(wait => {
+    const next = wait.afterwards === "end-step" ? undefined : continuationOf(wait);
+    return next?.state === "eligible" && next.auto ? [{ session_id: next.session_id, request_key: next.request_key, wait_id: wait.ref.id, taskboard_id: next.taskboard_id, node_id: next.node_id }] : [];
+  });
+  /** A round the person queued behind another conversation: the wait the Host armed on that queue's own cell, never on a work's root. */
+  const queuedByPerson = ({ wait_id, node_id }: DueContinuation) => node_id !== ROOT && runtime.waits.get(wait_id)?.by === "app";
   /**
    * A continuation held for the person stays held while its step does: once the person starts a round or gives the wait
    * up, the step is given back and the continuation is left as it was (the SDK has no way out of it but a new wait).
@@ -758,7 +768,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
     return wait;
   };
   // A person's plan change (`revise`) is the step boards' own; the adapter adds it.
-  const collaboration: Omit<AgentCollaborationPort, "revise" | "serveStarts"> = {
+  const collaboration: Omit<AgentCollaborationPort, "revise" | "serveStarts" | "ownerRuns"> = {
     read,
     async control(project, control: AgentCollaborationControl, actorId) {
       const wait = await owned(project, control.wait_id), at = await now();
@@ -787,6 +797,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
   };
   return {
     collaboration,
+    due, queuedByPerson,
     background: {
       async read(project: string, sessionId?: string, allowSession?: (sessionId: string) => Promise<boolean> | boolean): Promise<AgentBackgroundTask[]> {
         if (sessionId && allowSession && !(await allowSession(sessionId))) return [];

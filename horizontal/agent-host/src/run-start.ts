@@ -574,7 +574,7 @@ export async function backgroundReturnGuard(adapter: AgentRuntimeAdapter, sessio
   const view = (await adapter.collaboration?.read(session.owner.project_id, id, waitId))?.[0];
   const parts = view?.wait?.background_subtasks;
   if (!slot || !port?.assertCurrent || !port.admission || !parts?.length || view?.wait?.wait_id !== waitId
-    || view.continuation?.state !== "eligible" || !view.continuation.auto || view.session_id !== id) throw stale();
+    || view.continuation?.state !== "eligible" && !view.continuation?.starting || !view.continuation!.auto || view.session_id !== id) throw stale();
   const checks = await Promise.all(parts.map(async ({ parent_run, child_run, subagent_id }) => {
     if (parent_run.session_id !== id) throw stale();
     const proof = await slot(child_run.session_id);

@@ -1,14 +1,23 @@
 import { compactionAnswer } from "./fixtures/compaction.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { codingSdkRuntime, codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { cogniaModelResponse, planningResponse } from "./fixtures/cognia-model-response.js";
-import { readyWithin } from "./fixtures/continuation-ready.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";
-import { HOST_AGENT_CONTINUATION_READY_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
+import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 const configuration = { intent: "execute", workspace_id: "work", provider_id: "fixture", model_id: "fixture" };
 type Started = { run: { ref: AgentRunRef } };
@@ -93,57 +102,144 @@ test("a failed SDK background read preserves the last actual command observation
   assert.equal(recovered.sessions.find(row => row.session_id === "A")?.background_unreadable, false); assert.deepEqual(fixture.sessions.backgroundOf("A"), observed);
 });
 
-// W2-18-CODING-WAKE-01: a persisted real SDK wait wakes on activation alone, despite four consecutive read failures.
-// The loop's first read is the one that starts the runtime; a first read that fails ends a loop the activation started
-// (W5-01-CODING-31, tests/coding-input-ports.test.ts), and a loop whose first read was answered keeps retrying. Since batch 32
-// the loop waits for the Host's word between reads (`host.agent.continuation.ready@1`, no polling): here the first read
-// answers nothing ready at that instant, the word comes, and the four failures come after it.
-// The command ends while the plugin is stopped, so the wait is over on the record before the SDK reopens: a finished
-// fact may start the next round by itself (specs/prologue-adoption §4.6.4). A command the restart cut off is not one: its
-// result is unknown, so the step is held for the person (needs-reconciliation) and nothing is started.
-test("Coding activation resumes a persisted SDK wait without opening a page and keeps retrying transient owner failures", { timeout: 100_000 }, async t => {
-  const fixture = await codingSdkRuntime(t); await fixture.create("A"); let turn = 0; const requests: string[] = [];
-  fixture.answerModel(async (_url: unknown, init: RequestInit) => {
-    const wire = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
-    const messages = JSON.stringify(JSON.parse(wire).messages); requests.push(messages); turn++;
+/**
+ * A Coding session in the product's own Home whose first round started a command and parked on it: `waits` reads the session's wait back,
+ * `finish` lets the command end, and `requests` are the model requests of the session's rounds.
+ */
+async function parkedSession(t: TestContext) {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "coding-goes-on-"))), folder = join(home, "repository"), gate = join(folder, "gate");
+  const requests: string[] = [];
+  await recordingTextModel(t, home, async body => {
+    const messages = JSON.stringify(body.messages);
+    if (!messages.includes("PARK_ON_COMMAND") || !(body.tools as unknown[] | undefined)?.length) return "Goes on by itself";
+    requests.push(messages);
     // A wait hangs on a step this round holds (SDK): the round takes one up before it parks.
-    if (turn === 1) return codingToolResponse("board-open", { id: "controlled-command", title: "Run the controlled command", onFailure: "block-for-human" });
-    if (turn === 2) return codingToolResponse("start-command", { executable: "node", argv: ["-e", "setTimeout(()=>{},4000)"] });
-    if (turn === 3) { const task = messages.match(/started (\S+) in the background/)?.[1]; assert.ok(task); return codingToolResponse("await-commands", { handles: [task], park: true, reason: "Wait for the controlled command." }); }
-    return cogniaModelResponse(turn === 4 ? "Parked without polling." : "WOKE_FROM_PERSISTED_COMMAND");
+    if (requests.length === 1) return codingToolResponse("board-open", { id: "controlled-command", title: "Run the controlled command", onFailure: "block-for-human" });
+    if (requests.length === 2) return codingToolResponse("start-command", { executable: "sh", argv: ["-c", "while [ ! -e gate ]; do sleep 0.1; done"] });
+    if (requests.length === 3) return codingToolResponse("await-commands", { handles: [messages.match(/started (\S+) in the background/)![1]], park: true, reason: "Wait for the controlled command." });
+    return requests.length === 4 ? "Parked without polling." : "WENT_ON_AFTER_THE_COMMAND";
   });
-  const opened = body<Started>(await fixture.call("/sessions/A/runs", { ...configuration, task: "Start and park on a controlled command.", intent: "execute" }));
-  await until("command approval did not appear", () => fixture.reviews.list(DEMO_PROJECT_ID, "pending").length > 0);
-  for (const review of fixture.reviews.list(DEMO_PROJECT_ID, "pending")) await fixture.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" });
-  await settle(fixture, opened.run.ref); const parked = (await fixture.adapter.collaboration!.read(DEMO_PROJECT_ID)).flatMap(view => view.wait ?? []); assert.equal(parked.length, 1); assert.equal(parked[0]!.state, "waiting");
-  const installation = fixture.platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!; await fixture.platform.runtime.stop(installation.install_id!);
-  await until("the command did not end the wait", async () => (await fixture.adapter.collaboration!.read(DEMO_PROJECT_ID))[0]?.continuation?.state === "eligible", 15_000);
-  await fixture.reopenSdk(); const persisted = (await fixture.adapter.collaboration!.read(DEMO_PROJECT_ID))[0]!;
-  assert.deepEqual([persisted.wait?.wait_id, persisted.wait?.state, persisted.continuation?.state], [parked[0]!.wait_id, "satisfied", "eligible"], "the wait is over on the record");
-  assert.equal(turn, 4, "reopening asks no model");
-  // The loop's reads of the project's waits (no session named): one answered with nothing, then four that fail, then the record.
-  const original = fixture.adapter.collaboration!.read.bind(fixture.adapter.collaboration), answered = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(); let failures = 0, reads = 0;
-  t.mock.method(fixture.adapter.collaboration!, "read", async (project: string, sessionId?: string) => {
-    if (sessionId !== undefined) return original(project, sessionId);
-    if (reads++ === 0) { answered.resolve(); return []; }
-    if (failures < 4) { failures++; entered.resolve(); throw new Error("transient owner read failure"); }
-    return original(project);
+  await mkdir(folder);
+  const open = async (step: TestContext) => {
+    const f = await openTestHome(step, { homeDirectory: home, host: { completeText: undefined } }), system = ensureSystemAgentService(f.host, home);
+    await system.ready;
+    // Hooks run in the order they were given: the folder goes once the Home, whose close was registered just above, is closed.
+    t.after(() => rm(home, { recursive: true, force: true }));
+    return { ...f, agentHost: system.agentHost, adapter: system.agentHost.adapter("prologue"), plugins: () => existingPartitionPluginHost(home)! };
+  };
+  return { home, requests, open, folder, finish: () => writeFile(gate, "") };
+}
+type ParkedHome = Awaited<ReturnType<Awaited<ReturnType<typeof parkedSession>>["open"]>>;
+const CODING = codingManifest.plugin_uuid;
+/** Sends the round that parks, through the page's own route, and gives the project once it is parked. */
+async function park(f: ParkedHome, folder: string) {
+  const project = await f.createProject("Coding", [CODING]), workspace = await setProjectDefaultFolder(f.web, project.project_id, folder);
+  const sessions = `/projects/${project.project_id}/api/plugins/${CODING}/sessions`, { session } = await f.web.post<{ session: { session_id: string } }>(sessions, {});
+  const { run } = await f.web.post<Started>(`${sessions}/${session.session_id}/runs`, { task: "PARK_ON_COMMAND run it, then tell me.", intent: "execute", workspace_id: workspace.workspace_id,
+    provider_id: "local-only", model_id: "fixture-model" });
+  await until("the round did not park", async () => {
+    for (const review of f.agentHost.reviews.list(project.project_id, "pending")) await f.agentHost.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: LOCAL_PERSON_ACTOR_ID, decision: "approve" });
+    return (await f.adapter.read(run.ref)).phase === "completed";
+  }, 30_000);
+  const view = (await f.adapter.collaboration!.read(project.project_id))[0]!;
+  assert.deepEqual([view.wait?.state, view.continuation?.state], ["waiting", "armed"]);
+  return { project, session_id: run.ref.session_id, page: `${sessions}/${session.session_id}` };
+}
+/** The session went on in one round of its own, told what it had waited for, and nothing is left to go on. */
+async function wentOn(f: ParkedHome, project: string, session_id: string, requests: string[]) {
+  await until("the session did not go on by itself", () => requests.length >= 5, 30_000);
+  assert.match(requests[4]!, /the wait on your step is over/); assert.match(requests[4]!, /Wait for the controlled command/);
+  await until("the round that went on did not take the wait up", async () => (await f.adapter.collaboration!.read(project))[0]?.wait === undefined);
+  assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id })).runs.length, 2);
+}
+
+// W2-18-CODING-WAKE-01: a session goes on by itself whether or not Coding runs when its wait ends (S-continuation-start). The runtime asks,
+// and the platform starts Coding in the session's project for it: no page is opened and no plugin watches for it.
+test("a parked Coding session goes on by itself when its wait ends with the project closed: the platform starts Coding for it", { timeout: 120_000 }, async t => {
+  const parked = await parkedSession(t), f = await parked.open(t), { project, session_id, page } = await park(f, parked.folder);
+  await f.host.closeProject(project.reference);
+  await until("Coding still runs", () => f.plugins().assembly.instances().length === 0);
+  await parked.finish();
+  await wentOn(f, project.project_id, session_id, parked.requests);
+  assert.ok(f.plugins().platform(CODING, project.project_id), "the platform started Coding");
+  assert.deepEqual([...new Set(f.plugins().assembly.instances().map(item => item.partition_id))], [project.project_id], "and nothing in any other space");
+  // Its round is followed as any other: the session's own record says it is done.
+  await until("the round that went on was not followed", async () => (await f.web.get<{ session: { state: string } }>(page)).session.state === "done");
+});
+
+// Turned off and on again in the same Home, with nothing else to wake it: the plugin's own return is what takes the session up.
+test("a parked Coding session whose wait ended while Coding was off goes on as soon as Coding is on again", { timeout: 120_000 }, async t => {
+  const parked = await parkedSession(t), f = await parked.open(t), { project, session_id } = await park(f, parked.folder), trust = `/projects/${project.project_id}/api/plugin-trust`;
+  await f.web.post(trust + "/installed/disable", { plugin_id: CODING });
+  await parked.finish();
+  await until("the command did not end the wait", async () => (await f.adapter.collaboration!.read(project.project_id))[0]?.continuation?.state === "eligible");
+  const { plugins } = await f.web.get<{ plugins: ProjectPluginInstalledView[] }>(trust + "/overview"), row = plugins.find(plugin => plugin.plugin_id === CODING)!.uninstall_target!;
+  assert.equal(parked.requests.length, 4, "a plugin that is off starts nothing");
+  await f.web.post(trust + "/installed/enable", { plugin_id: CODING, expected_installation: projectInstallation(row) });
+  await wentOn(f, project.project_id, session_id, parked.requests);
+});
+
+// A wait that ends while the person has Coding off starts nothing and is lost by nothing: it is ready on the record, over a restart too, and
+// goes on once Coding is on again.
+test("a parked Coding session whose wait ends while Coding is off stays ready over a restart and goes on once Coding is on", { timeout: 120_000 }, async t => {
+  const parked = await parkedSession(t);
+  let project!: Awaited<ReturnType<typeof park>>["project"], session_id!: string;
+  const trust = () => `/projects/${project.project_id}/api/plugin-trust`;
+  const ready = async (f: ParkedHome) => (await f.adapter.collaboration!.read(project.project_id))[0]?.continuation;
+  await t.test("off when the wait ends", async step => {
+    const f = await parked.open(step);
+    ({ project, session_id } = await park(f, parked.folder));
+    await f.web.post(trust() + "/installed/disable", { plugin_id: CODING });
+    await parked.finish();
+    await until("the command did not end the wait", async () => (await ready(f))?.state === "eligible");
+    assert.equal((await ready(f))?.reason, undefined, "nothing for the person to decide on");
   });
-  await fixture.platform.supervisor.restart("4195638c-0ef3-4d89-9f95-e97baad5e8c8"); await answered.promise;
-  // The Host's word that the session may go on (what the Home's starter does for the runtime's start request): the loop reads again.
-  const restarted = fixture.platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!;
-  assert.ok(fixture.platform.hostEvents.notify({ plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: restarted.install_id! }, { event_type_id: HOST_AGENT_CONTINUATION_READY_EVENT, type_version: 1,
-    payload: { runtime_id: "prologue", session_id: persisted.session_id, request_key: persisted.continuation!.request_key, wait_id: persisted.wait!.wait_id }, correlation_id: persisted.continuation!.request_key }));
-  await entered.promise;
-  // No HTTP/directory/session read starts this work: only the new plugin activation owns the loop.
-  await until("activation stopped retrying or failed to resume the persisted wait", () => turn >= 5, 70_000);
-  assert.equal(failures, 4); assert.match(requests[4]!, /the wait on your step is over/); assert.match(requests[4]!, /Wait for the controlled command/);
-  // Taken up once: the round that went on holds it, and nothing is left to go on.
-  await until("the wake did not take its wait up", async () => (await fixture.adapter.collaboration!.read(DEMO_PROJECT_ID))[0]?.wait === undefined);
-  assert.deepEqual(await readyWithin(fixture.adapter.collaboration!, DEMO_PROJECT_ID, 0), []);
+  await t.test("on after a restart", async step => {
+    const f = await parked.open(step);
+    assert.equal((await ready(f))?.state, "eligible");
+    assert.equal(parked.requests.length, 4, "a plugin that is off starts nothing");
+    const { plugins } = await f.web.get<{ plugins: ProjectPluginInstalledView[] }>(trust() + "/overview"), row = plugins.find(plugin => plugin.plugin_id === CODING)!.uninstall_target!;
+    await f.web.post(trust() + "/installed/enable", { plugin_id: CODING, expected_installation: projectInstallation(row) });
+    await wentOn(f, project.project_id, session_id, parked.requests);
+  });
 });
 
 // W2-18-CODING-REPORT-01: current SDK inserted graph -> user verdict -> immutable report, including SDK reopening.
+test("S-continuation-start a parked session whose model is gone when its wait ends says why and leaves it to the person", { timeout: 120_000 }, async t => {
+  const parked = await parkedSession(t), f = await parked.open(t), { project, page } = await park(f, parked.folder);
+  await (f.host.ensureWebCatalog(parked.home, openMolisWorkProjectCatalog)).withCatalog({ homeDirectory: parked.home }, catalog => {
+    const provider = catalog.models.list().find(item => item.provider_id === "local-only")!;
+    catalog.models.upsert({ ...provider, models: [{ model_id: "fixture-model", enabled: false }] });
+  });
+  await parked.finish();
+  const held = async () => (await f.adapter.collaboration!.read(project.project_id))[0]?.continuation;
+  await until("the start was not refused", async () => Boolean((await held())?.reason), 30_000);
+  // Ready still, for the person: nothing goes on by itself, and nothing is lost.
+  assert.deepEqual([(await held())?.state, (await held())?.reason?.code], ["eligible", "actions.model_required"]);
+  const { session } = await f.web.get<{ session: { queued: { note?: string } } }>(page);
+  assert.match(session.queued.note ?? "", /自动开始没有成功/);
+  assert.equal(parked.requests.length, 4, "no model was asked");
+});
+
+for (const asks of ["runtime", "Host"]) test(`S-continuation-start a wait whose round is being started, asked for by the ${asks}, can no longer be given up, and the person is told so`, { timeout: 120_000 }, async t => {
+  const parked = await parkedSession(t), f = await parked.open(t), { project, session_id, page } = await park(f, parked.folder);
+  const { wait } = (await f.adapter.collaboration!.read(project.project_id))[0]!, entered = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
+  const start = f.adapter.start.bind(f.adapter), plugins = f.plugins(), continueRound = plugins.continueRound.bind(plugins);
+  t.mock.method(f.adapter, "start", async (...given: Parameters<typeof start>) => { entered.resolve(); await go.promise; return start(...given); });
+  // The Host asks by itself once the plugin the runtime's ask did not find is back.
+  let first = asks === "Host";
+  t.mock.method(plugins, "continueRound", async (request: Parameters<typeof continueRound>[0]) => {
+    if (!first) return continueRound(request);
+    first = false;
+    setTimeout(() => f.adapter.collaboration!.ownerRuns({ project_id: request.project_id, ...request.owner }), 500);
+    return { later: { code: "actions.plugin_unavailable" } };
+  });
+  await parked.finish(); await entered.promise;
+  await assert.rejects(f.web.post(page + "/queued", { action: "cancel", wait_id: wait!.wait_id }), /没有在等待/);
+  go.resolve();
+  await wentOn(f, project.project_id, session_id, parked.requests);
+});
+
 test("a real inserted SDK step and its verdict are saved in a fixed report that later evaluation cannot rewrite", { timeout: 45_000 }, async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A");
   fixture.answerModel(planningResponse({ title: "One step", steps: [{ title: "Read", acceptance: "Record evidence" }], blockers: [] }));

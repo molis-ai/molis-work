@@ -35,20 +35,19 @@ test("a round that ends waiting on an answer or a background command waits as th
       on_failure: park.on_failure ?? "block", deadline_at: now(), conditions: [{ ...park.condition, last: { status: "pending", at: now() } }], state: "waiting", created_at: now() },
     continuation: { taskboard_id: "board-b", node_id: "session", session_id: "sdk-b", request_key: `board-b.${park.wait_id}`, state: "armed", auto: true } });
   // How the task graph settles a wait: success, or (until settled, or on_failure continue) a failure, lets the step go on; otherwise it is held.
-  const fire = (id: string, status: "satisfied" | "failed", note?: string, state?: AgentCollaborationWait["state"]) => {
+  // Then the runtime asks for the start of a continuation that may go on by itself, and the platform has Coding start it: `fire` answers what
+  // came of that, or undefined when nothing was asked.
+  const fire = async (id: string, status: "satisfied" | "failed", note?: string, state?: AgentCollaborationWait["state"]) => {
     const one = waits.find(item => item.wait.wait_id === id)!;
     one.wait.conditions[0]!.last = { status, at: now(), ...(note ? { note } : {}) };
     const goes = status === "satisfied" || one.wait.until === "settled" || one.wait.on_failure === "continue";
     one.wait.state = state ?? (status === "satisfied" || one.wait.until === "settled" ? "satisfied" : "failed");
     one.continuation.state = goes ? "eligible" : "blocked";
-    // The runtime asks the Home's starter for a continuation that may go on by itself; the Host tells Coding.
-    if (goes) void events.tell(one);
+    return goes ? events.tell(one) : undefined;
   };
   const actions = pluginActions(store, DEMO_PROJECT_ID), events = continuationEvents(store, DEMO_PROJECT_ID);
-  // The wake loop's reads of the project's waits (no session named); a page's reads name their session.
-  let loopReads = 0;
   actions.registry.registerProvider({ provider: { provider_id: "fe35184e-25e4-431f-b521-881725439ead", title: "fixture", kind: "system" }, definitions: [collaboration.read, collaboration.control], handlers: [
-    { ...collaboration.read, handle: async (_caller, input) => { const session = (input as { session_id?: string }).session_id; if (session === undefined) loopReads++;
+    { ...collaboration.read, handle: async (_caller, input) => { const session = (input as { session_id?: string }).session_id;
       // As the Host serves it: one view a session, its latest wait that still matters (open, or not taken up or given up).
       const latest = (id: string) => [...waits].reverse().find(one => one.session_id === id && (one.wait.state === "waiting" || !["started", "cancelled"].includes(one.continuation.state))) ?? { session_id: id };
       return { sessions: (session === undefined ? [...new Set(waits.map(one => one.session_id))] : [session]).map(id => structuredClone(latest(id))) }; } },
@@ -57,7 +56,7 @@ test("a round that ends waiting on an answer or a background command waits as th
       // Given up while it waits: cancelled. Over already, its step held for the person: the step is given back, and the
       // Host no longer shows it (here, as a cancelled continuation).
       if (kind === "cancel-wait") { if (one.wait.state === "waiting") one.wait.state = "cancelled"; one.continuation.state = "cancelled"; cancelledWaits.push(wait_id); }
-      else { one.wait.state = "cancelled"; one.wait.continued = true; one.continuation.state = "eligible"; continued.push(wait_id); void events.tell(one); }
+      else { one.wait.state = "cancelled"; one.wait.continued = true; one.continuation.state = "eligible"; continued.push(wait_id); }
       return { session: structuredClone(one) }; } },
   ] });
   const agentHost = { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
@@ -89,8 +88,7 @@ test("a round that ends waiting on an answer or a background command waits as th
     throw new Error(`Unexpected capability ${id}`);
   } };
   const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
-    escapeHtml: (value: unknown) => String(value), translate: (value: string) => value, observeContinuations: events.observeContinuations,
-    agentHost,
+    escapeHtml: (value: unknown) => String(value), translate: (value: string) => value, agentHost,
   }, [], PROJECT_SETTINGS_READS);
   const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), host()).catch(error => { response.writeHead(500); response.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -123,16 +121,16 @@ test("a round that ends waiting on an answer or a background command waits as th
     // The answer comes: B goes on with its original task, in the same way of working (the answer itself reaches it
     // through the task graph), and the continuation is taken up. The next round waits again, on a check it starts.
     parks.push({ wait_id: "w2", condition: { kind: "command", ref: "bg-0", label: "后台命令 npm test结束" }, reason: "再等一次测试" });
-    fire("w1", "satisfied");
-    await until("B goes on", () => starts.length === 2);
+    assert.deepEqual(await fire("w1", "satisfied"), { run: { session_id: "sdk-b", run_id: "rb2" } }, "the platform hears which round took the wait up");
+    assert.equal(starts.length, 2);
     assert.equal(requestData(starts[1].task, "resume_event").reason, "改完告诉我");
     assert.deepEqual(requestData(starts[1].task, "resume_event").conditions, [{ kind: "envelope", ref: "m1", status: "satisfied" }]);
     assert.ok(starts[1].task.startsWith("在调用方用新参数\n\n"));
-    await until("the continuation is taken up", () => waits[0]!.continuation.state === "started");
+    assert.equal(waits[0]!.continuation.state, "started");
     // Going on a second time, it still goes on with the person's task, not the text it went on with before.
     await until("B waits again", () => sessions.get(DEMO_PROJECT_ID, "b").state === "queued");
-    fire("w2", "satisfied");
-    await until("B goes on again", () => starts.length === 3);
+    await fire("w2", "satisfied");
+    assert.equal(starts.length, 3);
     assert.ok(starts[2].task.startsWith("在调用方用新参数\n\n"));
     assert.doesNotMatch(starts[2].task, /改完告诉我/);
     assert.deepEqual(requestData(starts[2].task, "resume_event").conditions, [{ kind: "command", ref: "bg-0", status: "satisfied" }]);
@@ -146,23 +144,18 @@ test("a round that ends waiting on an answer or a background command waits as th
     const after = await call("/state");
     assert.equal(after.status, 200, JSON.stringify(after.body));
     assert.deepEqual([after.body.sessions.find((session: any) => session.session_id === "b").queued.waiting_for], ["command"]);
-    fire("w3", "failed", "exit 1，2 failing");
-    await until("B goes on after the restart", () => starts.length === 5);
+    await fire("w3", "failed", "exit 1，2 failing");
+    assert.equal(starts.length, 5, "B goes on after the restart");
     assert.deepEqual(requestData(starts[4].task, "resume_event").conditions, [{ kind: "command", ref: "bg-1", status: "failed", note: "exit 1，2 failing" }]);
     assert.ok(starts[4].task.startsWith("跑完整测试再修\n\n"));
-    // The loop's passes run one after another: the Host's word, told twice more, wakes two more reads, and the second begins
-    // only once the pass after the start is over. A loop that went on again would have started by then.
-    for (let more = 1, base = loopReads; more <= 2; more++) {
-      await events.tell(waits.find(one => one.wait.wait_id === "w3")!);
-      await until(`the loop read again (${more})`, () => loopReads >= base + more);
-    }
-    assert.equal(starts.length, 5, "gone on once");
+    assert.deepEqual(await events.tell(waits.find(one => one.wait.wait_id === "w3")!), { later: { code: "coding.wait_settled" } });
+    assert.equal(starts.length, 5, "gone on once, however often it is asked for");
     await until("B's round ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
     // A request that expires unanswered does not start a round on its own: the person decides.
     parks.push({ wait_id: "w5", condition: { kind: "envelope", ref: "m5", label: "会话「改接口」的答复" }, reason: "等 m5 的答复" });
     assert.equal((await call("/sessions/b/runs", send("第三件事"))).status, 200);
     await until("B waits a third time", () => sessions.get(DEMO_PROJECT_ID, "b").state === "queued");
-    fire("w5", "failed", undefined, "expired");
+    assert.equal(await fire("w5", "failed", undefined, "expired"), undefined);
     for (const deadline = Date.now() + 5_000; !(await call("/sessions/b")).body.session.queued?.note;) {
       if (Date.now() > deadline) throw new Error("no note for the person"); await new Promise(resolve => setTimeout(resolve, 50));
     }
@@ -196,8 +189,8 @@ test("a round that ends waiting on an answer or a background command waits as th
     parks.push({ wait_id: "w7", condition: { kind: "envelope", ref: "m7", label: "会话「改接口」的答复" }, reason: "等 m7 的答复", on_failure: "continue" });
     assert.equal((await call("/sessions/b/runs", send("第五件事"))).status, 200);
     await until("B waits a fifth time", () => sessions.get(DEMO_PROJECT_ID, "b").state === "queued");
-    fire("w7", "failed", "收信的会话那一轮失败了，没有答复");
-    await until("B goes on when the other round failed", () => starts.length === 10);
+    await fire("w7", "failed", "收信的会话那一轮失败了，没有答复");
+    assert.equal(starts.length, 10, "B goes on when the other round failed");
     assert.deepEqual(requestData(starts[9].task, "resume_event").conditions, [{ kind: "envelope", ref: "m7", status: "failed", note: "收信的会话那一轮失败了，没有答复" }]);
     await until("the last answer round ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
     const redo = await call("/sessions/b/runs", { ...send("不得换掉原任务"), repeat_run_id: "rb10", auto_skills: false });

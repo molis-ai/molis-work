@@ -137,6 +137,8 @@ export interface FeedReconcilePorts {
   hold: ((sourceId: string, contentRefs: readonly string[]) => Promise<void>) | undefined;
   /** Notified when account reconciliation moves one or more sources between active and disconnected states. */
   onSourceStateChanged?: () => void;
+  /** Takes down what was told of messages read, or of sources stopped, without a call here: on another device, or before a stop. */
+  settleNewMail?: (control: PluginJobControl) => Promise<void>;
 }
 
 /**
@@ -287,6 +289,7 @@ function keepReconcileJob(
         } catch (error) {
           unlessStopped(control, error);
         }
+        try { await ports.settleNewMail?.(control); } catch (error) { unlessStopped(control, error); }
         await drainPendingHolds(ports, control, watch);
         await watch.next(control.signal);
         await drainPendingHolds(ports, control, watch);

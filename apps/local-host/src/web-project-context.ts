@@ -8,7 +8,6 @@ import { effectivePluginManifests, pluginReachDirectory } from "./effective-plug
 import { currentProjectPluginState } from "./project-plugin-state.js";
 import { partitionUiDirectory, type ProjectPageRoute } from "./shelf-part-http.js";
 import { observeReviewSettlements } from "./periodic-tasks.js";
-import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import { bindLocalWebActions, bindWebEntryActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext, type LocalWebActionClient, type LocalWebEntry } from "./local-web-actions.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
@@ -71,7 +70,7 @@ export function readProjectUi(context: ProjectRequestContext) {
 }
 
 /** The services every project plugin surface is given: the unified action client, the Home, its plugins and settled reviews. */
-type ProjectPluginServices = Pick<ProjectPluginHttpPorts, "dependencyCheck" | "actions" | "homeDirectory" | "observeReviewSettlements" | "observeContinuations" | "servicePermits" | "recordBuildMemberPermissions">;
+type ProjectPluginServices = Pick<ProjectPluginHttpPorts, "dependencyCheck" | "actions" | "homeDirectory" | "observeReviewSettlements" | "servicePermits" | "recordBuildMemberPermissions">;
 
 export function projectRequestContext(context: WebRequestContext, options: ResolvedWebBoardOptions): ProjectRequestContext {
   const { localHost, composition, serverOptions } = context;
@@ -179,7 +178,6 @@ export function projectPluginServices({ localHost, hostReference, options, agent
     // These ports are used while the project Runtime starts. Re-entering its public preparation would wait on that same start.
     actions: { registry: localHost.actionRegistry(hostReference), client: { ...localHost.actionClient(hostReference, false), ...localHost.syncActionClient(hostReference) }, judgments: localHost.judgments(hostReference), project_id: hostReference.project_id, inspect: caller => localHost.inspectRegisteredActions(caller, hostReference) },
     observeReviewSettlements: listener => observeReviewSettlements(agentHost.reviews, options.projectId, listener),
-    observeContinuations: listener => agentContinuationStarts(agentHost).observeProject(options.projectId, listener),
     homeDirectory: serverOptions.homeDirectory,
     dependencyCheck: hostDependencyCheck(localHost.client(hostReference)),
     servicePermits: servicePermission(() => localHost.permissions?.service, options.projectId),

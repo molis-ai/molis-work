@@ -291,7 +291,7 @@ export { announceConnectionChanged } from "./periodic-tasks.js";
 export { mergePluginDirectories, pagePluginDirectory, runningPluginDirectory, type DirectorySource } from "./plugin-directory.js";
 export { runningPluginText, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
 export { observeReviewSettlements, reviewSettlementForwarder, type AgentWritePlaces, type ObserveReviewSettlements, type ReviewSettlement } from "./periodic-tasks.js";
-export { agentContinuationStarts, continuationForwarder, type AgentContinuationStarts, type ContinuationStartHost, type ObserveContinuations } from "./agent-continuation-starts.js";
+export { agentContinuationStarts, type AgentContinuationStarts, type ContinuationStartHost } from "./agent-continuation-starts.js";
 export { pluginReviewsFor, pluginSourceRunResolver, type PluginReviewVcsExecution, type PluginReviewsHostPorts, type PluginReviewsServiceOptions } from "./plugin-reviews-service.js";
 export { folderBusyNotice, holdFolders, FOLDER_BUSY_TEXT } from "./directory-access.js";
 

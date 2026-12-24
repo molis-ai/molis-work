@@ -1,5 +1,6 @@
 import type { UiPageFiles } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { COVER_WORDS, watchCover } from "./card-cover.js";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import { checkPageGrant, createPortRpc, errorMessage } from "./port-rpc.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
@@ -158,6 +159,15 @@ export function pageFilePicker(port: MessagePort, scope: FrameScope, frame: HTML
         const selected = await invoke<{ name: string; bytes_base64: string }>("platform_read_selected_file", { path });
         await check(); lifetime.signal.throwIfAborted(); finish({ file: selected });
       })().catch(error => finish({ error: errorMessage(error) }));
+      // In a side view the window around lies over it, a toast with the page's own words too: no file leaves by a press on those.
+      let refused: ReturnType<typeof watchCover> | undefined;
+      const seen = () => {
+        const reason = refused?.() ?? null;
+        said.hidden = reason === null; said.textContent = reason ? uiText.text(COVER_WORDS[reason]) : "";
+        return reason === null;
+      };
+      const said = document.createElement("p");
+      said.setAttribute("role", "status"); said.hidden = true; said.style.cssText = "margin:8px 4px;color:var(--muted)";
       const disable = () => { for (const control of popup?.querySelectorAll<HTMLButtonElement>("[data-native-file-choice],[data-native-file-browse]") ?? []) control.disabled = true; };
       popup = document.createElement("div");
       popup.className = "mw-popover";
@@ -165,7 +175,7 @@ export function pageFilePicker(port: MessagePort, scope: FrameScope, frame: HTML
       popup.setAttribute("role", "dialog");
       popup.setAttribute("aria-label", uiText.text("common.file-picker.add-file"));
       const box = frame.getBoundingClientRect();
-      popup.style.cssText = `position:fixed;z-index:10000;left:${Math.max(8, box.left + 12)}px;top:${Math.max(8, box.top + 44)}px;max-width:calc(100vw - 32px);width:320px;max-height:${Math.min(280, Math.max(120, box.height - 80))}px;overflow:auto;padding:8px;background:var(--popover,var(--paper));color:var(--ink);border:0;border-radius:var(--r-card,12px);box-shadow:var(--lift-3),inset 0 1px 0 var(--edge-highlight,transparent)`;
+      popup.style.cssText = `position:fixed;z-index:10000;left:${Math.max(8, Math.min(box.left + 12, innerWidth - 336))}px;top:${Math.max(8, box.top + 44)}px;max-width:calc(100vw - 32px);width:320px;max-height:${Math.min(280, Math.max(120, box.height - 80))}px;overflow:auto;padding:8px;background:var(--popover,var(--paper));color:var(--ink);border:0;border-radius:var(--r-card,12px);box-shadow:var(--lift-3),inset 0 1px 0 var(--edge-highlight,transparent)`;
       const head = document.createElement("div");
       head.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 4px 8px;border-bottom:1px solid var(--line)";
       const label = document.createElement("strong");
@@ -178,7 +188,7 @@ export function pageFilePicker(port: MessagePort, scope: FrameScope, frame: HTML
       browse.type = "button"; browse.className = "mw-btn mw-btn--ghost mw-btn--sm";
       browse.textContent = uiText.text("common.file-picker.choose-in-finder"); browse.dataset.nativeFileBrowse = "";
       browse.addEventListener("click", event => {
-        if (!event.isTrusted || lifetime.signal.aborted) return;
+        if (!event.isTrusted || lifetime.signal.aborted || !seen()) return;
         disable();
         void (async () => {
           await check();
@@ -189,7 +199,7 @@ export function pageFilePicker(port: MessagePort, scope: FrameScope, frame: HTML
       });
       const actions = document.createElement("div");
       actions.style.cssText = "display:flex;align-items:center;gap:4px";
-      actions.append(browse, cancel); head.append(label, actions); popup.append(head);
+      actions.append(browse, cancel); head.append(label, actions); popup.append(head, said);
       if (!found.length) {
         const empty = document.createElement("p");
         empty.style.cssText = "margin:8px 4px;color:var(--muted)";
@@ -207,13 +217,15 @@ export function pageFilePicker(port: MessagePort, scope: FrameScope, frame: HTML
           folder.textContent = file.folder; button.append(folder);
         }
         button.addEventListener("click", event => {
-          if (!event.isTrusted || lifetime.signal.aborted) return;
+          if (!event.isTrusted || lifetime.signal.aborted || !seen()) return;
           disable(); release(file.path);
         });
         popup.append(button);
       }
       document.addEventListener("keydown", event => { if (event.key === "Escape") finish(); }, { signal: lifetime.signal });
       document.body.append(popup);
+      const shown = popup;
+      refused = watchCover(document, () => [shown], { signal: lifetime.signal, fresh: true });
     } catch (error) { finish({ error: errorMessage(error) }); }
   };
 }

@@ -2493,6 +2493,8 @@
     "coding.wait.hold-failed": "{on} didn’t finish. Decide whether to start now or cancel the wait.",
     "coding.wait.hold-reconcile": "{on}: check the result after the service restart, then decide whether to start now or cancel the wait.",
     "coding.wait.hold-manual": "{on} has a result. Decide whether to start now or cancel the wait.",
+    "coding.wait.hold-rounds": "It has gone on by itself for {count} rounds in a row, so it stops here for you: start now, or cancel the wait.",
+    "coding.wait.hold-start": "It could not start by itself. This round waits for you: start now, or cancel the wait.",
     "coding.wait.auto-start-failed": "Automatic start failed: {reason}",
     "coding.server.character-not-in-project": "This Character isn’t in this project; choose another",
     "coding.server.character-disabled": "This Character is disabled; enable it or choose another",

@@ -17,8 +17,8 @@ const note = async (f: Awaited<ReturnType<typeof externalChecks>>) => (await f.w
 const at = (value: unknown, ...keys: readonly (string | number)[]) => keys.reduce<unknown>((one, key) => typeof one === "object" && one !== null ? (one as Record<string, unknown>)[key] : undefined, value);
 type Checks = Awaited<ReturnType<typeof externalChecks>>;
 /**
- * PA-17's second half: the wait is over, the Host says so once, and one round goes on. Told again (the wake loop asks
- * again, the Host comes back), nothing more starts: the Session gains one Run and the continuation is taken up.
+ * PA-17's second half: the wait is over and one round goes on. Asked for again (or the Host comes back), nothing more starts: the
+ * Session gains one Run and the continuation is taken up.
  */
 const goesOnOnce = async (t: TestContext, f: Checks, before: Awaited<ReturnType<Checks["spent"]>>, checker: string, extra: object = {}) => {
   const sent = f.requests.length, eligible = (await f.continuation())!;
@@ -213,4 +213,38 @@ test("wait parameter corrections name the invalid fields without returning the s
   assert.match(results.at(-1)!, /WAIT_CONDITION_INVALID.*\$\.status\.pending/);
   assert.equal(await f.wait(), undefined);
   assert.equal(f.calls.status, 0);
+});
+
+test("2A-2 rounds in a row count from the person's last one, a wait they ended themselves with “start now” included", { timeout: 60_000 }, async t => {
+  const files = ["one.txt", "two.txt", "three.txt"];
+  // Each round waits for the next file, then ends.
+  const f = await externalChecks(t, turn => turn === 1 ? openStep() : turn % 2 === 0 && files[turn / 2 - 1]
+    ? boardWait("molis.file-present", { path: files[turn / 2 - 1] }) : { text: "在等。" });
+  await f.start("等第一个文件");
+  await writeFile(join(f.root, files[0]!), "1");
+  await until("the first wait is over", async () => (await f.continuation())?.state === "eligible");
+  // Nothing served the starter: the person takes the step up themselves.
+  await f.start("现在开始");
+  assert.equal((await f.wait())?.state, "waiting", "it waits for the second file");
+  const alone: number[] = [];
+  t.after(f.adapter.collaboration!.serveStarts(async request => { alone.push(request.rounds_alone); return { run: (await f.start("继续")).ref }; }));
+  await writeFile(join(f.root, files[1]!), "2");
+  await until("the round the Host started waits again", async () => alone.length === 1 && (await f.wait())?.state === "waiting");
+  await writeFile(join(f.root, files[2]!), "3");
+  await until("the Host is asked again", () => alone.length === 2);
+  assert.deepEqual(alone, [0, 1]);
+});
+
+test("2A-2 a start that was refused leaves the wait ready for the person, with the reason", { timeout: 60_000 }, async t => {
+  const f = await externalChecks(t, turn => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.file-present", { path: "one.txt" }) : { text: "在等。" });
+  await f.start("等文件");
+  let asked = 0;
+  t.after(f.adapter.collaboration!.serveStarts(async () => { asked++; return { refused: { code: "coding.workspace_gone" } }; }));
+  await writeFile(join(f.root, "one.txt"), "1");
+  await until("the start is refused", async () => Boolean((await f.continuation())?.reason));
+  assert.deepEqual([(await f.continuation())?.state, (await f.continuation())?.reason], ["eligible", { code: "coding.workspace_gone" }]);
+  // The person starts it: the same wait is taken up.
+  await f.start("现在开始");
+  assert.equal(await f.continuation(), undefined);
+  assert.equal(asked, 1);
 });

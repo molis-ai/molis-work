@@ -20,6 +20,7 @@ import { connectorSlotOf, feedSourcePresentationId, type FeedHydrate } from "./h
 import { createFeedItemHandlers, promoteOffered } from "./item-actions.js";
 import { feedGoalsThroughDirectory, promoteFeedItemToGoal } from "./goal-promotion.js";
 import { feedManifest } from "./manifest.js";
+import { NewMail } from "./new-mail.js";
 import { FeedOutRuleStore } from "./out-rules.js";
 import { createFeedQueryHandlers, FEED_STAGE_INBOX_READ, readLinkedFeedContext } from "./query-actions.js";
 import { createFeedRuleHandlers } from "./rule-actions.js";
@@ -101,6 +102,7 @@ export function createFeedPlugin(): PluginDefinition {
     const writer = createFeedWriter(database, ports, services.ui, { feed: application, versions: fixedVersions });
     const syncDue = () => syncFeedDue(services?.due, feed, projectId);
     const commitSource = <T>(caller: ActionExecutionContext, operation: () => T) => writer.commit(caller, operation, syncDue);
+    const newMail = services.notifications && new NewMail({ projectId, sql: ports.sql, sources: () => feed.sources, notifications: services.notifications });
     const later = (what: string) => (): never => { throw new ActionError("actions.dependency_missing", `Feed lacks the ${what} service`, { text_key: "common.error.unavailable" }); };
     const sourcePull = services?.sourcePull;
     const vocabulary = sourcePull?.vocabulary, noVocabulary = later("source presentation");
@@ -149,7 +151,8 @@ export function createFeedPlugin(): PluginDefinition {
       return createRuntimeConnectorSync({ feed, caller, projectId, sql: ports.sql, signals: signals.commands, services: { connections, connector }, commit: operation => commitSource(caller, operation),
         acquireSync: lease, appendEvent });
     };
-    const sourceHandlers = createFeedSourceHandlers(projectId, { feed: () => feed, sources: sourcesFor, connectorSync, accountSources: connector, afterWake: syncDue });
+    const sourceHandlers = createFeedSourceHandlers(projectId, { feed: () => feed, sources: sourcesFor, connectorSync, accountSources: connector, afterWake: syncDue,
+      tellNewMail: async (sourceId, from, caller) => newMail?.tell(sourceId, from, body => writer.commit(caller, body)) });
     // The Goal is read as the caller before its linked material is, so the material of a Goal the caller cannot read is not given.
     const linkedContext = async (input: LinkedContextInput, caller: ActionExecutionContext) => {
       const actions = services?.actions;
@@ -228,13 +231,21 @@ export function createFeedPlugin(): PluginDefinition {
     ];
     const declared = new Set(FEED_PROJECT_ACTIONS.map(idOf)), own = new Set([...SELF_COMMITTING].map(idOf));
     const mine = bindings.filter(binding => declared.has(idOf(binding)));
+    const commands = new Set(FEED_PROJECT_ACTIONS.filter(definition => definition.operation === "command").map(idOf));
+    /** Any command may have read the last of a batch, or stopped its source. What was done stands, also when taking down does not work. */
+    const settling = (binding: ActionHandlerBinding): ActionHandlerBinding => !newMail || !commands.has(idOf(binding)) ? binding : { ...binding, handle: async (caller, input) => {
+      const result = await binding.handle(caller, input);
+      await newMail.settleFinished(body => writer.commit(caller, body)).catch(() => undefined);
+      return result;
+    } };
     syncDue();
     // What no call sets right: the evidence ledger names every body the library keeps, and an account source follows its account. An event
     // delivery has no action scope of its own, so it only wakes the kept job, which has.
     const watch = createConnectionWatch();
     keepFeedReconcile(services?.background, { feed, projectId, connections, commit: (control, body) => writer.commitAs(control, FEED_RECONCILE_ACTOR, body),
       hold: evidence ? holdBodies : undefined,
-      onSourceStateChanged: syncDue }, watch);
+      onSourceStateChanged: syncDue,
+      settleNewMail: async control => newMail?.settleFinished(body => writer.commitAs(control, FEED_RECONCILE_ACTOR, body)) }, watch);
     // The page's requests only adapt HTTP to Feed's own actions, called as the person who made the request (their authority, not Feed's).
     const person = services?.actions;
     const routes = (feedManifest.routes ?? []).map(({ route_id }) => ({ route_id, async handle(request: PluginRouteRequest) {
@@ -250,7 +261,7 @@ export function createFeedPlugin(): PluginDefinition {
           ? { holdSyncedBodies: (groups) => watch.enqueueHold(groups) }
           : {}),
         onBodiesApplied: () => watch.bodiesChanged(),
-        onSourcesApplied: syncDue,
+        onSourcesApplied: () => { syncDue(); watch.changed(); },
       }),
       views: [feedUiContribution],
       routes,
@@ -264,9 +275,9 @@ export function createFeedPlugin(): PluginDefinition {
       onEvent: (_event, delivery) => { delivery.beforeEffect(); watch.changed(); }, actions: [
       ...feedPublicationHandlers(projectId, feed, writer, fixedVersions),
       ...writer.writing(FEED_PROJECT_ACTIONS.filter(definition => !own.has(idOf(definition))), mine.filter(binding => !own.has(idOf(binding))),
-        capabilityId => { if (WAKE_SENSITIVE.has(capabilityId)) syncDue(); }),
+        capabilityId => { if (WAKE_SENSITIVE.has(capabilityId)) syncDue(); }).map(settling),
       // These handlers use the same writer at each of their own commit points.
-      ...mine.filter(binding => own.has(idOf(binding))),
+      ...mine.filter(binding => own.has(idOf(binding))).map(settling),
     ] };
   } };
 }

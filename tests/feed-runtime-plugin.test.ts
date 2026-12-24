@@ -44,6 +44,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, endedFeedRuns, feedDatabaseOf, storedFeedRuns } from "./fixtures/feed-library.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 
 /** A station's answer (`{ subject, title }`) as the Feed item it made. */
 const itemOf = (made: unknown) => { const { subject, title } = made as WorkflowItemRef; return { item_id: subject.id, title }; };
@@ -686,6 +687,8 @@ test("F-pm3-07 writing() rejects AsyncFunction command handlers and rolls back s
 /** Makes a source's next pull due: its plan is moved back. */
 const dueNow = (feedDb: SqliteDatabase, sourceId: string) =>
   feedDb.prepare("UPDATE feed_sources SET schedule_json = json_set(schedule_json, '$.next_pull_at', ?) WHERE source_id = ?").run(new Date(Date.now() - 60_000).toISOString(), sourceId);
+/** A scheduled pull may also tell the person what it brought in. */
+const WAKE = [...SYNC, "notifications:write"];
 /** The same call as Feed makes when the platform wakes it: only Feed itself pulls a source on its plan. */
 const asFeed = (context: ActionCallContext): ActionCallContext => ({ ...context, audience: "plugin", principal: { kind: "plugin", plugin_uuid: FEED_PLUGIN_ID } });
 
@@ -762,6 +765,127 @@ test("RAC-518 the platform's clock wakes Feed at each source's own time, stays i
   assert.ok(Date.parse(nextSchedule.next_pull_at) > Date.parse(firstDue), "the source's next pull advanced");
   assert.equal(wakeEntries().length, 1, "one next wake entry is armed immediately after the pull");
   assert.equal(f.due!.next(), nextSchedule.next_pull_at);
+});
+
+/** What the person has been told by Feed: what counts now, and everything they can still find. */
+const told = (home: string) => withPersonNotices(home, true, notices => ({
+  now: notices.all.current().map(({ channel_id, level, content }) => {
+    const args = (content.text as { args?: Array<{ name: string; text?: string; number?: number }> }).args, arg = (name: string) => args?.find(one => one.name === name);
+    return { channel_id, level, open: content.open?.id, source: arg("source")?.text, count: arg("count")?.number, body: (content.detail as { literal?: string } | undefined)?.literal };
+  }),
+  listed: notices.all.current().length + notices.all.earlier(null, 50).items.length,
+}))!;
+/** A followed source with an account of what each scheduled pull finds; `wake` is the platform's clock coming for it. */
+async function followed(t: TestContext) {
+  const f = await syncing(t);
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: f.sourceId, mode: "interval", enabled: true, interval_minutes: 30 });
+  const entries = [{ id: "one", title: "First" }, { id: "two", title: "Second" }];
+  return { ...f, name: (f.feedDb.prepare("SELECT name FROM feed_sources WHERE source_id = ?").get(f.sourceId) as { name: string }).name,
+    publish(...titles: string[]) { for (const title of titles) entries.unshift({ id: title.toLowerCase().replaceAll(" ", "-"), title }); f.feeds.set(f.entry.feed_url, feedXml(entries)); },
+    async wake() { dueNow(f.feedDb, f.sourceId); return await f.client.invoke(asFeed(caller(WAKE).context), feedSourceActions.wake, { source_id: f.sourceId, due_at: new Date().toISOString() }); },
+    sync: () => f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId }),
+    async read(title: string) {
+      const { item_id } = f.feedDb.prepare("SELECT item_id FROM feed_items WHERE source_id = ? AND title = ?").get(f.sourceId, title) as { item_id: string };
+      await f.client.invoke(caller(WRITE).context, feedItemActions.read, { item_id });
+    } };
+}
+
+test("new mail: a source's first pull says nothing, and what later pulls bring is one notification that counts what is unread", async t => {
+  const f = await followed(t);
+  assert.deepEqual(await f.wake(), { outcome: "completed" });
+  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), 2);
+  assert.deepEqual(told(f.home), { now: [], listed: 0 }, "what was there before the person followed it is not new mail");
+  await f.wake();
+  assert.equal(told(f.home).listed, 0, "a pull that brings nothing says nothing");
+  f.publish("Third");
+  await f.wake();
+  const one = { channel_id: "new-mail", level: "gentle", open: f.sourceId, source: f.name };
+  assert.deepEqual(told(f.home), { now: [{ ...one, count: 1, body: "Third" }], listed: 1 });
+  f.publish("Fourth", "Fifth");
+  await f.wake();
+  const { now: [grown], listed } = told(f.home);
+  assert.deepEqual([listed, grown!.count, grown!.open], [1, 3, f.sourceId], "the same batch stays one notification, with the new number");
+});
+
+test("new mail: it goes once the batch is read, and the next one is told again even in the same words", async t => {
+  const f = await followed(t);
+  await f.wake();
+  f.publish("Build failed");
+  await f.wake();
+  await f.read("Build failed");
+  assert.deepEqual(told(f.home), { now: [], listed: 0 }, "the older messages stay unread and do not keep it");
+  assert.equal(f.count("SELECT count(*) AS n FROM feed_new_mail"), 0);
+  f.publish("Second build failed", "Third build failed");
+  await f.wake();
+  assert.equal(told(f.home).now[0]?.count, 2);
+  // One of the two is opened: the person has seen that notification, so what comes next is counted by itself.
+  await f.read("Second build failed");
+  assert.deepEqual([told(f.home).listed, told(f.home).now[0]?.count], [1, 2], "one is still unread");
+  f.publish("Fourth build failed", "Fifth build failed");
+  await f.wake();
+  assert.deepEqual([told(f.home).listed, told(f.home).now.map(notice => notice.count)], [1, [2]], "the same number again is still news, and one source never has two");
+  await f.client.invoke(caller([...WRITE, "attention:write"]).context, feedItemActions.disposition, { item_id: (f.feedDb.prepare("SELECT item_id FROM feed_items WHERE title = 'Fourth build failed'").get() as { item_id: string }).item_id, disposition: "archived" });
+  await f.read("Fifth build failed");
+  assert.equal(told(f.home).listed, 0, "filing a message away finishes it too");
+});
+
+test("new mail: pausing or deleting the source takes it down, and a pull the person asks for tells nobody", async t => {
+  const f = await followed(t);
+  await f.sync();
+  f.publish("Third");
+  await f.sync();
+  assert.equal(told(f.home).listed, 0, "the person is looking at what they pulled");
+  const enabled = (on: boolean) => f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: f.sourceId, enabled: on });
+  f.publish("Fourth");
+  await f.wake();
+  assert.deepEqual(told(f.home).now.map(notice => notice.count), [1], "and is not told of it later either");
+  await enabled(false);
+  assert.equal(told(f.home).listed, 0, "paused");
+  await enabled(true);
+  f.publish("Fifth");
+  await f.wake();
+  assert.deepEqual(told(f.home).now.map(notice => notice.count), [1]);
+  await f.client.invoke(caller(DELETE).context, feedSourceActions.delete, { source_id: f.sourceId, history_decision: "retain_history" });
+  assert.equal(told(f.home).listed, 0, "deleted, with its messages kept");
+});
+
+test("new mail: what another device read, or paused, is taken down without a call here", async t => {
+  const f = await followed(t);
+  await f.wake();
+  f.publish("Third");
+  await f.wake();
+  assert.equal(told(f.home).listed, 1);
+  f.feedDb.prepare("UPDATE feed_items SET read_at = ? WHERE title = 'Third'").run(new Date().toISOString());
+  await connectionChanged(f);
+  await until(() => told(f.home).listed === 0, "the kept job took it down");
+});
+
+test("new mail: a source pointed at another address, or connected again after a disconnect, starts over", async t => {
+  const f = await syncing(t, { custom: true });
+  const lastPull = () => (f.feedDb.prepare("SELECT last_sync_at FROM feed_sources WHERE source_id = ?").get(f.sourceId) as { last_sync_at: string | null }).last_sync_at;
+  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
+  assert.ok(lastPull());
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: f.sourceId, enabled: false });
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: f.sourceId, enabled: true });
+  assert.ok(lastPull(), "a pause keeps its place");
+  // The settings form sends the address along with a new name.
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.update, { source_id: f.sourceId, name: "Renamed", description: "", values: { feed_url: f.entry.feed_url } });
+  assert.ok(lastPull(), "so does a new name");
+  // One synced from another device comes without its address, and takes the one the person gives it here.
+  const { config_json } = f.feedDb.prepare("SELECT config_json FROM feed_sources WHERE source_id = ?").get(f.sourceId) as { config_json: string };
+  f.feedDb.prepare("UPDATE feed_sources SET config_json = '{}' WHERE source_id = ?").run(f.sourceId);
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.update, { source_id: f.sourceId, values: { feed_url: f.entry.feed_url } });
+  assert.deepEqual(JSON.parse((f.feedDb.prepare("SELECT config_json FROM feed_sources WHERE source_id = ?").get(f.sourceId) as { config_json: string }).config_json), JSON.parse(config_json));
+  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
+  const elsewhere = "https://example.com/elsewhere.xml";
+  f.feeds.set(elsewhere, feedXml([{ id: "old-a", title: "Old A" }, { id: "old-b", title: "Old B" }]));
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.update, { source_id: f.sourceId, values: { feed_url: elsewhere } });
+  assert.equal(lastPull(), null, "this address was never pulled");
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: f.sourceId, mode: "interval", enabled: true, interval_minutes: 30 });
+  dueNow(f.feedDb, f.sourceId);
+  assert.deepEqual(await f.client.invoke(asFeed(caller(WAKE).context), feedSourceActions.wake, { source_id: f.sourceId, due_at: new Date().toISOString() }), { outcome: "completed" });
+  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), 4);
+  assert.equal(told(f.home).listed, 0);
 });
 
 test("RAC-518 only the platform's clock or Feed itself wakes Feed's sources: another plugin, or the person, asking to wake it is refused and nothing is pulled", async t => {
@@ -1134,10 +1258,23 @@ test("RAC-2668 changing a source's account is disconnecting and binding again: t
   const second = f.connect("Second");
   f.bind(second.connection_id);
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: f.sourceId, enabled: true });
+  assert.equal(f.count("SELECT last_sync_at IS NULL AS n FROM feed_sources WHERE source_id = ?", f.sourceId), 1, "the other account was never pulled, so its older messages are not new mail");
   const pulled = await f.sync();
   assert.deepEqual([pulled.run.outcome, f.calls.at(-1)?.connection_id, f.calls.at(-1)?.source_id], ["completed", null, f.sourceId]);
   assert.equal(f.bound()?.connection_id, second.connection_id);
   assert.equal(f.count("SELECT count(*) AS n FROM feed_sources"), 1, "no second source was made for the other account");
+});
+
+test("an account source deleted with its messages kept and added again starts over, as its account was let go of", async t => {
+  const f = await connecting(t), account = f.connect();
+  const add = () => f.client.invoke(caller([...WRITE, "sources:pull_connector"]).context, feedSourceActions.add_account, { service: "github", name: "Work GitHub" }) as Promise<{ source: { source_id: string; last_sync_at: string | null } }>;
+  const { source: { source_id } } = await add();
+  withConnectorConnections(f.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: f.installId(), project_id: DEMO_PROJECT_ID, record_key: source_id }), pluginId: feedManifest.plugin_uuid, slotId: "github", serviceId: "github", connectionId: account.connection_id }));
+  const { source: pulled } = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id }) as { source: { last_sync_at: string | null } };
+  assert.ok(pulled.last_sync_at);
+  await f.client.invoke(caller(DELETE).context, feedSourceActions.delete, { source_id, history_decision: "retain_history" });
+  const { source: again } = await add();
+  assert.deepEqual([again.source_id, again.last_sync_at], [source_id, null]);
 });
 
 test("RAC-1026 an account the person changes while a pull is running ends the pull refused: nothing is written, not even the bookkeeping", async t => {
@@ -1727,8 +1864,8 @@ async function sweepSourceChanges(store: LocalProjectDatabase, feedDb: SqliteDat
   const feedTables = (feedDb.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE 'feed%' OR name LIKE '%listener%' OR name LIKE '%signal%' OR name IN ('${ATTENTION_ENTRIES_TABLE}', 'events')) ORDER BY name`)
     .all() as Array<{ name: string }>).map(row => row.name);
   assert.ok(["feed_items", "feed_source_runs", ATTENTION_ENTRIES_TABLE, "listener_deliveries"].every(name => feedTables.includes(name)), feedTables.join());
-  // What still waits to be judged is settled after the pull: taking a question off is not the pull writing.
-  const tables = feedTables.filter(name => name !== "feed_judgments_waiting");
+  // What still waits to be judged, and what the person is told, is settled after the pull: that is not the pull writing.
+  const tables = feedTables.filter(name => name !== "feed_judgments_waiting" && name !== "feed_new_mail");
   const snapshot = () => JSON.stringify(tables.map(table => feedDb.prepare(`SELECT * FROM "${table}"`).all()));
   /** The rows that differ between two snapshots, by table: `+table row` written, `-table row` removed. */
   const differences = (before: string, after: string) => tables.flatMap((table, index) => {
@@ -1740,7 +1877,7 @@ async function sweepSourceChanges(store: LocalProjectDatabase, feedDb: SqliteDat
   for (let k = 1; k <= checks + 2; k += 1) {
     const change = SOURCE_CHANGES[k % 3]!, { sourceId, call } = attempt(k), before = runs(sourceId), runsBefore = before.length, what = `${change} at check ${k}`;
     let atChange: { tables: string; runs: Array<{ run_id: string; operation_id: string }> } | undefined, seen = 0;
-    const who: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SYNC], assert_authority_current: () => {
+    const who: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...WAKE], assert_authority_current: () => {
       if (++seen !== k) return;
       if (store.db.inTransaction || feedDb.inTransaction) { tally.inTransaction += 1; return; }
       feedDb.exec("PRAGMA busy_timeout = 0");
@@ -1817,7 +1954,7 @@ test("FI-C-05 a source paused, edited or deleted while a timed pull or its sched
   const f = await syncing(t);
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: f.sourceId, mode: "interval", enabled: true, interval_minutes: 30 });
   dueNow(f.feedDb, f.sourceId);
-  const probe = caller(SYNC);
+  const probe = caller(WAKE);
   const wake = (who: ActionCallContext) => f.client.invoke(asFeed(who), feedSourceActions.wake, { source_id: f.sourceId, due_at: new Date().toISOString() });
   assert.deepEqual(await wake(probe.context), { outcome: "completed" });
   await sweepSourceChanges(f.store, f.feedDb, probe.checks(), k => {

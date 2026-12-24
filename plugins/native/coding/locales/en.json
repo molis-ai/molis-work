@@ -637,6 +637,8 @@
     "coding.failure.suggestion.hint": "It came in the wrong shape twice, so the round stopped here. What's done is kept; say how to adjust, then continue.",
     "coding.failure.supplement": "An instruction or method the note used is no longer available",
     "coding.failure.supplement.hint": "Choose again, then send.",
+    "coding.failure.no-progress": "Stopped after several tries without progress",
+    "coding.failure.no-progress.hint": "Some steps are still open. What’s done is kept. Add detail or suggest another way, then continue.",
     "coding.failure.interrupted": "This round was interrupted",
     "coding.failure.interrupted.hint": "Every verified step is kept. Send a new request to carry on.",
     "coding.feedback.added": "The line comments are in the original task’s draft; confirm the way of running, then send.",

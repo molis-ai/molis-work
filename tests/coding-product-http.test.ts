@@ -167,7 +167,8 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     const skills=(await request(a+'/state')).body.skills;
     const owned = skills.filter((item: {ref: {install_id: string}}) => item.ref.install_id === ownSkill.install_id);
     assert.deepEqual(owned.map((item:{ref:{skill_id:string}})=>item.ref.skill_id),
-      ['coding-review-change','coding-diagnose-fix','coding-implement-change','coding-git-delivery']);
+      ['coding-review-change','coding-diagnose-fix','coding-implement-change','coding-git-delivery','background-commands','commit-messages'],
+      "Coding's own methods, then what it offers in the shared catalog, in use once installed");
     for (const { ref, excerpt } of owned) {
       const method = await readFile(new URL(`../plugins/native/coding/methods/${ref.skill_id}.md`, import.meta.url), "utf8");
       assert.equal(excerpt, [...method.trim()].slice(0, SKILL_EXCERPT_CHARS).join(""), ref.skill_id);

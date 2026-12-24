@@ -4,7 +4,7 @@ import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refres
 import { codeOf, createImeGuard, isAbort, pluginRequest, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import type { DraftEntry, DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { changeId, changeTitle, type readChangeId } from "../changes.js";
+import { changeId, changeTitle, folderId, type readChangeId } from "../changes.js";
 import type { ConflictDraft, GitFactoryHost, GitHost, GitLifetime, HistoryPage, ListItem, OperationRecord, Selected, SourceSummary, View, WorkspaceForm } from "./types.js";
 import { required } from "./workbench.js";
 
@@ -111,6 +111,9 @@ export interface GitPage {
   working: number;
   whenIdle: () => void;
   opener: HTMLElement | null;
+  /** The folder that was asked for by name, and whether it is another than the project's default one. */
+  folder: string | undefined;
+  elsewhere: boolean;
   workspace: string;
   workspaceName: string;
   generation: number;
@@ -151,7 +154,7 @@ export function createPage(host: GitHost, lifetime: GitLifetime): GitPage {
     refreshButton: q("[data-git-refresh]"), action: q("[data-git-index-action]"), reviews: q("[data-git-reviews]"), notice: q("[data-git-notice]"),
     message: q("[data-git-commit-message]"), scStatus: q("[data-git-sc-status]"), heard: q("[data-git-heard]"), operations: q("[data-git-operations]"), conflictText: q("[data-git-conflict-text]"),
     drafts: null, formDraft: null, conflictDraft: null, viewSignal: undefined, initialRead: true, working: 0, whenIdle: () => {}, opener: null,
-    workspace: "", workspaceName: "", generation: 0, resultSelection: { kind: "list" }, reopen: null, view: null,
+    folder: undefined, elsewhere: false, workspace: "", workspaceName: "", generation: 0, resultSelection: { kind: "list" }, reopen: null, view: null,
     changeRows: [], changesCursor: null, picks: { staged: new Set(), changes: new Set() }, landed: new Set(), unshown: new Set(), nextStep: null,
     records: [], operationsCursor: null, operationsTicket: 0, summary: null, draft: "", busy: false, lastPrepared: null, asked: null, waiting: null, inPlace: null, indexAttempt: null,
     comparison: null, layout: "unified", conflictSides: { ours: ":ours", theirs: ":theirs" },
@@ -353,6 +356,9 @@ export function bindPopover(page: GitPage, box: HTMLElement, button: HTMLElement
 
 // --- Result selection ---
 
+/** The folder to name with what is opened here; none for the project's default one. */
+export const elsewhere = (page: GitPage): string | undefined => page.elsewhere ? page.workspace : undefined;
+
 /** The list's name for the file that is open. */
 export function openKey(page: GitPage): string | null {
   const selection = page.resultSelection;
@@ -382,8 +388,9 @@ export function selectResult<T extends ResultContent>(page: GitPage, content: T,
   page.comparison = null;
   page.action.hidden = true;
   page.host.root.querySelectorAll<HTMLElement>("[data-git-for]").forEach(part => { part.hidden = !part.dataset.gitFor!.split(" ").includes(selected.kind); });
-  const key = openKey(page);
-  if (key) {
+  const open = openKey(page);
+  if (open) {
+    const key = folderId(open, elsewhere(page));
     const { path } = selected as { path: string | readonly string[] }, parts = typeof path === "string" ? path.split("/") : path;
     page.host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: page.host.pluginId, surface_title: "Git", object: { kind: "git", id: key, title: parts.join("/") } }));
     page.host.recordSelected?.(key, changeTitle(parts));

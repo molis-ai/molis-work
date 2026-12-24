@@ -121,7 +121,7 @@ test("SKC-05: settings.set changes one Skill to one of three states from the rev
   }
 });
 
-test("XD-02 SKC-05: installing and importing enable nothing: import.confirm takes no state, and a state is set only by settings.set", async () => {
+test("XD-02 SKC-05: installing and importing write no choice of the person's: import.confirm takes no state, and a state is set only by settings.set", async () => {
   const received: unknown[] = [];
   const { service, calls } = serving((_, input) => { received.push(input); return { plugin_id: "a5f19049-0356-4e8b-ba25-d621ef86903c", version: "1.0.0" }; });
   const confirm = { preview_id: "pv-1", skill_ids: ["meeting-notes"], scope: "project" };
@@ -131,7 +131,7 @@ test("XD-02 SKC-05: installing and importing enable nothing: import.confirm take
   assert.deepEqual(calls, []);
   await service.invoke(person, reference(skillImportActions.confirm), confirm);
   assert.deepEqual(calls, ["skills.import.confirm"]);
-  // A state, a switch or states written beside the confirmation are dropped (W1-b): the import still enables nothing.
+  // A state, a switch or states written beside the confirmation are dropped (W1-b): the import still writes none.
   for (const extra of [{ state: "auto" }, { enable: true }, { states: { "meeting-notes": "auto" } }]) {
     await service.invoke(person, reference(skillImportActions.confirm), { ...confirm, ...extra });
     assert.deepEqual(received.at(-1), confirm, JSON.stringify(extra));
@@ -176,7 +176,7 @@ test("SKC-06: what was named in this round is not an input: a body read carries 
 });
 
 // Leaving `off` Skills out for an Agent or a plugin is the Host's (08-7): the input shape lets anyone ask for a state, and grants nothing by it.
-test("SKC-07: one catalog for the Assistant and Coding, filtered by who it applies to and by state, and naming no scope of its own", async () => {
+test("SKC-07: one catalog for the Assistant and Coding, ordered by who a Skill was written for and filtered by state, and naming no scope of its own", async () => {
   const { service, calls } = serving(() => ({ skills: [entry] }));
   for (const input of [{}, { applies_to: "assistant" }, { applies_to: "coding" }, { states: ["auto", "manual"] }, { applies_to: "coding", states: ["manual"] }]) {
     const answer = await service.invoke(agent, reference(skillCatalogActions.list), input) as { skills: SkillCatalogEntry[] };
@@ -227,7 +227,7 @@ test("SKC-08: body.read takes the selected exact references at once and nothing 
 });
 
 test("SKC-08: a reference not read is answered with its reason, item by item, never with another version's body", async () => {
-  for (const reason of ["not_current", "plugin_disabled", "off", "not_named", "not_applicable"]) {
+  for (const reason of ["not_current", "plugin_disabled", "off", "not_named"]) {
     assert.ok((SKILL_READ_REFUSALS as readonly string[]).includes(reason), reason);
     const { service } = serving(() => ({ results: [{ ref, ok: false, reason }] }));
     await service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: [ref] });

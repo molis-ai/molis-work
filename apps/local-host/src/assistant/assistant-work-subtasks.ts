@@ -176,7 +176,7 @@ export class AssistantWorkSubtasks {
     const frozen = structuredClone(input);
     if (frozen.subtask?.work_id !== workId) throw assistantErrors.invalid("Incomplete subtask review binding", { key: "common.error.invalid" });
     const scope = await this.scope(frozen.subtask, caller);
-    try { return await this.link.outcomes.decide(workId, frozen, { beforeEffect: scope.beforeEffect, assertCurrent: request => { scope.current(); caller.assertReview?.(request); } }, frozen.subtask.run, scope.current); }
+    try { return await this.link.outcomes.decide(workId, frozen, { beforeEffect: scope.beforeEffect, assertCurrent: request => { scope.current(); caller.assertReview?.(request); } }, frozen.subtask.run); }
     finally { scope.dispose(); }
   }
 
@@ -553,7 +553,7 @@ export class AssistantSdkSubtasks {
     const parent = await (await this.ports.host()).adapter("prologue").read({ session_id: work.session_id, run_id: latest.run_id });
     const checkParent = () => {
       const current = this.store.get(this.actorId, workId);
-      if (current.step_gate || current.continuation_hold || this.store.rounds(workId, 1).at(-1)?.run_id !== latest.run_id
+      if (current.continuation_hold || this.store.rounds(workId, 1).at(-1)?.run_id !== latest.run_id
         || parent.phase !== "completed" || !handedTo(rounds).has(questionReceipt(item.pending))) throw stale();
     };
     const check = () => { checkParent(); item.check(); };

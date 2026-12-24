@@ -39,7 +39,9 @@ type RoundInputOutcome = "steered" | "queued";
 /** Host-authored events carry their own data. The displayed message is not parsed or sent as the person's task. */
 export type DelegationEvent =
   | { source: "delegation"; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegation.js").ListedRequirement[] }
-  | { source: "handback"; results: string[]; pending: number };
+  | HandBackEvent;
+/** What a work's parts brought back while it waited for them: the parts by name, and how many are still under way. */
+export interface HandBackEvent { source: "handback"; results: string[]; pending: number }
 
 export function inputEvent(intent: SendIntent | undefined, text: string) {
   const event = intent?.event ?? (intent?.resume_wait ? { source: "wait" as const, reason: text } : undefined);

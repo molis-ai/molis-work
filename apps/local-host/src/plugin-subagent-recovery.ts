@@ -37,7 +37,7 @@ export function recoverPluginSubagents(caller: HostPluginCaller, host: AgentHost
           || session.checkpoint_busy || session.recovery || !session.runs.some(run => run.run_id === parent_run.run_id))
           throw new Error("Original session cannot resume");
         const parent = await adapter.read(parent_run), authority = await authorize();
-        const execution = sessionSubagentExecution(host, authority, session, parent.frozen);
+        const execution = sessionSubagentExecution(host, authority, session, parent);
         const slot = await execution.childSlot?.(child_run.session_id);
         if (!slot || slot.reservation !== reservation || await port.admission?.(parent_run, child_run) !== reservation)
           throw new Error("Original child permission changed");

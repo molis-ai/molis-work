@@ -1,6 +1,6 @@
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { answeredWords } from "./prologue-questions.js";
-import { roundMaterialReads, applyMemoryContext, applyMemoryRecalled, askedOf, closeAwaitingApproval, closeInterruptedPrologueStream, closeReasoning, closeSleep, closeStreaming, closeStreamingText, failureOf, noteSkill, rememberOffer, replaceActivity, runtimeStopCategory, updateUsage, USAGE_HANDLERS, type ApprovalCallReader } from "./prologue-stream-helpers.js";
+import { roundMaterialReads, applyMemoryContext, applyMemoryRecalled, askedOf, closeAwaitingApproval, closeInterruptedPrologueStream, closeReasoning, closeSleep, closeStreaming, closeStreamingText, failureOf, noteSkill, rememberOffer, replaceActivity, runtimeStopCategory, updateUsage, USAGE_HANDLERS, waitForApproval, type ApprovalCallReader } from "./prologue-stream-helpers.js";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -554,8 +554,7 @@ function applyCommandReceipt(state: PrologueStreamState, event: PrologueEvent): 
 
 function applyAwaitingApproval(state: PrologueStreamState, event: PrologueEvent): boolean {
   const waiting = event as Extract<PrologueEvent, { type: "awaiting-approval" }>;
-  closeStreaming(state);
-  state.awaiting_approval.push({
+  return waitForApproval(state, {
     pending_id: waiting.pendingRef.id,
     effect_id: waiting.effectRef.id,
     ...(waiting.pendingRef.revision === undefined ? {} : { pending_revision: waiting.pendingRef.revision }),
@@ -563,8 +562,6 @@ function applyAwaitingApproval(state: PrologueStreamState, event: PrologueEvent)
     why: waiting.why,
     ...(waiting.character === undefined ? {} : { character: waiting.character }),
   });
-  state.phase = "awaiting-review";
-  return true;
 }
 
 function applyAwaitingInput(state: PrologueStreamState, event: PrologueEvent): boolean {

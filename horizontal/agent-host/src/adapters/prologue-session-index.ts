@@ -127,6 +127,12 @@ export interface SessionIndexStore {
 export const claimsRun = (index: Pick<SessionIndex, "attempts" | "forked_from">, runId: string) =>
   index.attempts.some(attempt => attempt.run_id === runId) || Boolean(index.forked_from?.inherited.includes(runId));
 
+/** What the cells of a conversation's confirmed plan are named under on its board: `plan-<revision>.<step>`. */
+export const planPrefix = (revision: number) => `plan-${revision}`;
+
+/** The plan a cell of the board belongs to, by that name; `undefined` for a step no confirmed plan put there. */
+export const planOfCell = (id: string) => /^(plan-\d+)\./u.exec(id)?.[1];
+
 export const latestPlan = (index: Pick<SessionIndex, "attempts" | "earlier_plan">) =>
   index.attempts.reduce((top, attempt) => Math.max(top, attempt.plan_revision ?? 0), index.earlier_plan ?? 0);
 

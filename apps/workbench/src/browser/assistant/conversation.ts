@@ -172,6 +172,8 @@ interface Options {
   poll: () => void;
   render: () => void;
   reload: () => Promise<void>;
+  /** Reads the conversation again even while it is followed: for a change no event of its own tells of. */
+  refresh: () => Promise<void>;
   input: HTMLTextAreaElement;
   showWorkError: (id: string, error: unknown) => void;
   connection: ReturnType<typeof createConnection>;
@@ -438,7 +440,7 @@ function createReplyBindings(options: Pick<Options, "terminal" | "session" | "ho
 }
 
 export function createConversation(options: Options) {
-  const { paintJump, reaskQuestion, showError, reviews, adoptView, poll, reload, input, showWorkError, connection, api, readText, host, receipts, thread, kit, session } = options;
+  const { paintJump, reaskQuestion, showError, reviews, adoptView, poll, refresh, input, showWorkError, connection, api, readText, host, receipts, thread, kit, session } = options;
   const folds = historyFolds(), pending = pendingMessages(thread, session, readText, kit.spinner);
   const sidePanelHere = () => document.body.hasAttribute("data-side-open");
   const sidePreview = (target: object) => !document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "files", target, focus: false }, cancelable: true }));
@@ -467,7 +469,7 @@ export function createConversation(options: Options) {
     node.ix = host.interaction(node, handlers); node.ixBase = JSON.stringify(node.ix.read());
     return node.ix!;
   };
-  const { flushQuestions, saveRound, releaseQuestions, renderQuestion, forgetQuestions } = questionEditors({ session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll, reload });
+  const { flushQuestions, saveRound, releaseQuestions, renderQuestion, forgetQuestions } = questionEditors({ session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll, refresh });
   const removeReview = (card: Element) => {
     if (card.contains(document.activeElement) && input.getClientRects().length && !input.closest<HTMLElement>("[inert]")) input.focus({ preventScroll: true });
     card.remove();

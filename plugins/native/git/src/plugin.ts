@@ -1,16 +1,20 @@
 import {
   HOST_REVIEW_SETTLED_EVENT,
+  HOST_WORKSPACE_CHANGED_EVENT,
   type HostReviewSettledPayload,
   type PluginContribution,
   type PluginDefinition,
+  type PluginEventDeliveryContext,
   type PluginRouteBinding,
   type PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { chunkedJsonRoute, createPluginRouteBinder, routePageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import { gitActions } from "./action-definitions.js";
 import { GIT_OPERATION_UPDATED_EVENT, type GitOperationUpdate, gitEventTypes } from "./events.js";
-import { gitManifest, gitUiContribution } from "./manifest.js";
+import { GIT_PUSHES_JOB, gitManifest, gitUiContribution } from "./manifest.js";
 import { gitActionHandlers } from "./actions.js";
+import { gitPushNotices } from "./push-notices.js";
+import { gitPlatform } from "./vcs.js";
 
 /** The folder a page read names (page state), or none for the project's output. */
 const named = (request: { query?: Record<string, string | undefined> }) =>
@@ -84,10 +88,17 @@ export function createGitPlugin(ports: GitPluginPorts = {}): PluginDefinition {
       // Git's own pages read the working tree again (PG-061). Only from a delivery: Git keeps no timer or listener that could
       // call it once this activation has stopped (BL-411).
       const readAgain = () => context.services?.ui.invalidate();
+      const platform = gitPlatform(context), pushes = gitPushNotices(platform);
+      // A delivery is no call of Git's own, and only a call can tell the person something or run git.
+      const followPushes = async (delivery: PluginEventDeliveryContext, operation?: { kind: string; operation_id: string }) => {
+        if (pushes.waiting(operation)) await context.services!.actions!.invoke(gitActions.pushesFollow, operation ? { operation } : {},
+          { signal: delivery.signal, beforeEffect: async () => { delivery.beforeEffect(); }, assert_authority_current: delivery.beforeEffect });
+      };
+      if (pushes.waiting()) context.services!.background?.keep(GIT_PUSHES_JOB, async control => { await context.services!.actions!.invoke(gitActions.pushesFollow, {}, control); });
       return {
         views: [gitUiContribution],
         routes: gitRoutes(context),
-        actions: gitActionHandlers(context),
+        actions: gitActionHandlers(context, platform, pushes),
         onUpstreamReady: (_inputs, delivery) => {
           delivery.beforeEffect();
           readAgain();
@@ -95,18 +106,21 @@ export function createGitPlugin(ports: GitPluginPorts = {}): PluginDefinition {
         onUpstreamUnavailable: () => {
           readAgain();
         },
-        onEvent: (event, delivery) => {
+        onEvent: async (event, delivery) => {
           // A Run wrote, or invalidated what it had prepared; a person-approved operation ran in the workspace, whoever asked
           // (`host.workspace.changed@1`, BL-379); or one Git asked for has run (`host.review.settled@1`, sent only to this
           // installation, S-54). Either way the working tree on screen may no longer be the one on disk.
           delivery.beforeEffect();
           if (event.event_type_id === HOST_REVIEW_SETTLED_EVENT) {
-            const { workspace_id, operation_id, outcome } = event.payload as HostReviewSettledPayload;
+            const { workspace_id, operation_id, outcome, kind } = event.payload as HostReviewSettledPayload;
             // Files reads again on Git's own event, as before; publication checks this activation first.
             const update: GitOperationUpdate = { workspace_id, operation_id, outcome };
             context.services?.events?.publish({ event_type_id: GIT_OPERATION_UPDATED_EVENT, type_version: 1, payload: update });
+            readAgain();
+            return followPushes(delivery, { kind, operation_id });
           }
           readAgain();
+          if (event.event_type_id === HOST_WORKSPACE_CHANGED_EVENT) await followPushes(delivery);
         },
       };
     },

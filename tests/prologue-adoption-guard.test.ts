@@ -1,6 +1,7 @@
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,7 +21,7 @@ function reply(tool?: { name: string; input: object }, text = "done"): string {
   const events: string[] = [];
   const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
   emit("message_start", { message: { id: "fixture", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: tool ? { type: "tool_use", id: `${tool.name}-call`, name: tool.name, input: {} } : { type: "text", text: "" } });
+  emit("content_block_start", { index: 0, content_block: tool ? { type: "tool_use", id: `${tool.name}-${randomUUID()}`, name: tool.name, input: {} } : { type: "text", text: "" } });
   emit("content_block_delta", { index: 0, delta: tool ? { type: "input_json_delta", partial_json: JSON.stringify(tool.input) } : { type: "text_delta", text } });
   emit("content_block_stop", { index: 0 });
   emit("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn" }, usage: { output_tokens: 10 } });
@@ -69,6 +70,13 @@ async function fixture(yieldIt: boolean, onFirst?: () => void, opens = false) {
         idempotencyKey: "read-readme", background: true, ...(yieldIt ? { yield: true } : {}), maxTurns: 1 } }));
       return;
     }
+    if (opens && parentCalls <= 5) {
+      // The child's step came back unfinished: the round reads where the board stands, finishes that step and then its own.
+      const [board, version] = [/Conversation board: ([\w-]+)/.exec(raw)![1], Number([...raw.matchAll(/board at version (\d+)/g)].at(-1)?.[1])];
+      const done = (node: string) => reply({ name: "board-report", input: { board, version, node, state: "succeeded", note: "一共三节" } });
+      response.end(parentCalls === 3 ? reply({ name: "board-read", input: { board } }) : done(parentCalls === 4 ? "read-readme.read-readme" : "read-readme"));
+      return;
+    }
     response.end(reply(undefined, "接着做完了。"));
   };
   const server = createServer((request, response) => { void respond(request, response).catch(error => { errors.push(error); response.destroy(); }); });
@@ -87,6 +95,8 @@ async function fixture(yieldIt: boolean, onFirst?: () => void, opens = false) {
 for (const graph of ["project", "work"] as const) test(`PA-23: after a yield on a ${graph} graph, the Host takes up a continuation once; revoked starts leave it eligible and reopening asks no model`, { timeout: 40_000 }, async () => {
   // A conversation's round stands on its board holding no step; a work's round holds the work's root step.
   const opened = graph === "project" ? ["parent"] as const : [] as const;
+  // The round that goes on reads the board and finishes its two steps before its last words; the work's own step ends with the work.
+  const finishing = opened.flatMap(who => [who, who, who]);
   const world = await fixture(true, undefined, opened.length > 0);
   let adapter = await world.make();
   try {
@@ -118,11 +128,12 @@ for (const graph of ["project", "work"] as const) test(`PA-23: after a yield on 
     assert.equal((await adapter.collaboration!.read("project", session.session_id))[0]?.continuation?.state, "eligible", "the continuation stays where it was");
     // The Host's next round takes the continuation up: one run, under its request key, given the child's report.
     const second = await host.start("prologue", { ...owner, directory, session, role_id: "coordinator", task: "Go on with what the child found." }, authority);
-    await terminal(adapter, second.ref, world.queue);
+    const gone = await terminal(adapter, second.ref, world.queue);
+    assert.equal(gone.phase, "completed", gone.stop_reason ?? "");
     // Taken up, it is no longer one to go on (the view keeps only open waits and continuations not yet taken up).
     assert.deepEqual(await adapter.collaboration!.read("project", session.session_id), [{ session_id: session.session_id }]);
     assert.deepEqual(await readyWithin(adapter.collaboration!, "project", 0), []);
-    assert.deepEqual(world.requests.map(one => one.who), [...opened, "parent", "child", "parent"]);
+    assert.deepEqual(world.requests.map(one => one.who), [...opened, "parent", "child", ...finishing, "parent"]);
     assert.match(world.requests[opened.length + 2]!.body, /README 一共三节/, "the child's report reaches the round that goes on");
     assert.deepEqual((await adapter.readSession(session)).runs, [first.ref, second.ref]);
     await adapter.close(); adapter = await world.make();
@@ -130,7 +141,7 @@ for (const graph of ["project", "work"] as const) test(`PA-23: after a yield on 
     assert.deepEqual(reopened.runs, [first.ref, second.ref], "recovery creates no parent run");
     assert.deepEqual(await readyWithin(adapter.collaboration!, "project", 0), [], "reopening makes nothing eligible again");
     await new Promise(resolve => setTimeout(resolve, 300));
-    assert.equal(world.requests.length, opened.length + 3, "reopening asks no model");
+    assert.equal(world.requests.length, opened.length + finishing.length + 3, "reopening asks no model");
   } finally { await adapter.close(); await world.close(); }
 });
 

@@ -210,6 +210,7 @@ test("P2-12: deterministic sorting, injected clocks, Japanese kana quotes, surro
     } as never,
     {} as never,
     { owner: () => ({ kind: "conversation", session: "s" }) } as never,
+    () => {},
     () => 123_456,
   );
   await graphs.port.end({ taskboard_id: "b1", node_id: "child", note: "done" });

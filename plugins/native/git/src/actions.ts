@@ -13,11 +13,12 @@ import { gitErrors, gitFailureText, gitRefusal, gitSays, indexResultKey, ownFail
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
 import { indexDocument, inspectGitIndex, prepareGitIndex, prepareGitOperation, readConflictFile, readGitSummary } from "./operations.js";
 import { gitPulls } from "./pulls.js";
+import type { GitPushNotices } from "./push-notices.js";
 import { gitPullFixes } from "./pull-fixes.js";
 import { gitPullSends } from "./pull-sends.js";
 import { gitSigning } from "./signing.js";
 import { gitDirectorySections, pageByKey, pageGitChanges, parsePorcelainStatus, projectGit } from "./porcelain.js";
-import { GIT_OPERATION_META_KEY, gitPlatform, notRepository, operationMetaKey, proposalFingerprint, readStatusOrDiff, type GitPlatform, type OperationMeta } from "./vcs.js";
+import { GIT_OPERATION_META_KEY, notRepository, operationMetaKey, proposalFingerprint, readStatusOrDiff, type GitPlatform, type OperationMeta } from "./vcs.js";
 import { listWriters, prepareIntegration, prepareWriter, prepareWriterRemoval, readIntegration, readIntegrationResults, removedWriters } from "./writers.js";
 
 /** A folder that is not made yet, or where the executor does not run: a calm answer, never an error. */
@@ -75,14 +76,16 @@ async function prepareIndexReview(platform: GitPlatform, input: GitIndexInput, b
 }
 
 /** Commit, branch, push, merge, pull, resolve and abort: prepared against the reviewed repository state, run only after approval. */
-async function prepareOperationReview(platform: GitPlatform, input: GitOperationInput, beforeWrite: () => Promise<void>) {
+async function prepareOperationReview(platform: GitPlatform, pushes: GitPushNotices, input: GitOperationInput, beforeWrite: () => Promise<void>) {
   const { client } = await platform.writableFolder(input.workspace_id);
   const authorship = await gitSigning(platform).authorship(client, input.workspace_id, input.operation.action);
   const prepared = await prepareGitOperation(platform.readContext(client), input.workspace_id, input.revision, input.operation, authorship);
   await beforeWrite();
   const kind = prepared.kind ?? (prepared.document ? "git-index" : "git-operation");
   const metaKey = operationMetaKey(kind, input.operation_id);
+  const ended = (error?: unknown) => { if (prepared.push) pushes.ended(kind, input.operation_id, input.workspace_id, prepared.push, error); };
   const kept = (error: unknown): never => {
+    ended(error);
     const reason = ownFailure(error);
     try { if (reason) platform.remember(REASONS, metaKey, reason); } catch { /* the refusal itself is what counts */ }
     throw error;
@@ -95,14 +98,15 @@ async function prepareOperationReview(platform: GitPlatform, input: GitOperation
     kind, operation_id: input.operation_id, workspace_id: input.workspace_id, document, ...(authorship.commit_as ? { commit_as: authorship.commit_as } : {}),
     proposal_fingerprint: proposalFingerprint([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields]),
   }, {
-    async check({ vcs }) {
-      const { client } = await platform.writableFolder(input.workspace_id, vcs);
-      await prepared.check(client).catch(kept);
-    },
+    check: ({ vcs }) => platform.writableFolder(input.workspace_id, vcs).then(({ client }) => prepared.check(client)).catch(kept),
     async execute({ vcs }) {
-      if (!vcs) throw vcsUnavailable();
-      await platform.writableFolder(input.workspace_id);
-      const detail = await prepared.execute(vcs).catch(kept);
+      const run = async () => {
+        if (!vcs) throw vcsUnavailable();
+        await platform.writableFolder(input.workspace_id);
+        return prepared.execute(vcs);
+      };
+      const detail = await run().catch(kept);
+      ended();
       try { platform.remember(DETAILS, metaKey, detail); } catch { /* the operation happened; only its description is missing */ }
     },
   });
@@ -261,8 +265,8 @@ function createActionScope(platform: GitPlatform) {
   return { findWorkspace, workspace, read, readStatus, savedKey, savedResults, results, readSaved };
 }
 
-export function gitActionHandlers(context: PluginStartContext): ActionHandlerBinding[] {
-  const services = context.services!, platform = gitPlatform(context);
+export function gitActionHandlers(context: PluginStartContext, platform: GitPlatform, pushes: GitPushNotices): ActionHandlerBinding[] {
+  const services = context.services!;
   const scope = createActionScope(platform), pulls = gitPulls(platform), signing = gitSigning(platform), sends = gitPullSends(platform, pulls), fixes = gitPullFixes(platform, pulls);
   const browsing = [projectDirectoryActions.get], reading = [...browsing, workspaceReadActions.file];
   let selectionSequence = 0;
@@ -359,8 +363,9 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     }, browsing),
     bindOwnerPluginAction(context, gitActions.prepareOperation, async (input, beforeWrite) => {
       const current = await scope.workspace(input.workspace_id);
-      return prepareOperationReview(platform, { workspace_id: current.workspace_id, operation_id: input.operation_id, revision: input.revision, operation: gitOperation(input.operation) }, beforeWrite);
+      return prepareOperationReview(platform, pushes, { workspace_id: current.workspace_id, operation_id: input.operation_id, revision: input.revision, operation: gitOperation(input.operation) }, beforeWrite);
     }, reading),
+    bindOwnerPluginAction(context, gitActions.pushesFollow, async (input, beforeWrite) => { await pushes.follow(input.operation, beforeWrite); return { followed: true as const }; }),
     bindOwnerPluginAction(context, gitActions.directoryList, async ({ limit }) => {
       const current = await scope.findWorkspace();
       if (!current) return directoryList([], limit);
@@ -370,9 +375,10 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     }, browsing),
     bindOwnerPluginAction(context, gitActions.state, async input => {
       const current = await scope.workspace(input.workspace_id, true), view = await scope.readStatus(current.workspace_id);
+      const elsewhere = input.workspace_id !== undefined && (await scope.findWorkspace())?.workspace_id !== current.workspace_id;
       const saved = services.storage?.get("git-selection");
       const selected = typeof saved === "string" ? JSON.parse(saved) as GitSelected : null;
-      return { workspace: current, ...pageGitChanges(view, input), selected: view.phase === "ready" && selected?.workspace_id === current.workspace_id ? selected : null };
+      return { workspace: current, ...(elsewhere ? { elsewhere: true as const } : {}), ...pageGitChanges(view, input), selected: view.phase === "ready" && selected?.workspace_id === current.workspace_id ? selected : null };
     }, reading),
     bindOwnerPluginAction(context, gitActions.selectDiff, async (input, beforeWrite) => {
       const sequence = ++selectionSequence, path = parseFilePath(input.path);

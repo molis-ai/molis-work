@@ -150,6 +150,7 @@ test("RCPT-303 the step board carries the inputs a report refers to", { timeout:
     // The round takes the step up (board-open) before it reports on it: a round reports only on the cell it holds.
     if (round === 2) return sse({ tool: { name: "board-open", input: { node: `${place.prefix}.step-1` } } }, round);
     if (round === 3) return sse({ tool: { name: "board-report", input: { board: place.board, node: `${place.prefix}.step-1`, state: "running", note: "按补充先写文档", version, inputs: [input] } } }, round);
+    if (round === 4) return sse({ tool: { name: "board-report", input: { board: place.board, node: `${place.prefix}.step-1`, state: "succeeded", note: "文档和改动都好了", version } } }, round);
     return sse({ text: "记下了。" }, round);
   });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "molis.input-origins.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),

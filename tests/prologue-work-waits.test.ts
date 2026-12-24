@@ -47,6 +47,9 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const session = await adapter.createSession({ ...owner, title: "Work" });
   const newPart = (title: string) => adapter.createSession({ ...owner, title });
   const part = await newPart("Part");
+  // Every continuation that may go on is asked for through the one starter; here the test starts each round itself.
+  const asked: string[] = [];
+  t.after(adapter.collaboration!.serveStarts(async request => { if (!asked.includes(request.request_key)) asked.push(request.request_key); return { later: { code: "test.starts_itself" } }; }));
   const works = adapter.collaboration!.boards!;
   const { taskboard_id } = await works.open({ session_id: session.session_id, title: "Work" });
   const read = () => works.read(taskboard_id);
@@ -61,7 +64,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
     return adapter.read(ref);
   };
   const handOut = (node_id: string) => works.add({ taskboard_id, node_id, session_id: part.session_id, title: node_id, wait_reason: "等交出去的子任务都结束" });
-  return { works, taskboard_id, part, newPart, prompts, bodies, read, rootStep, start, ended, handOut };
+  return { works, asked, taskboard_id, part, newPart, prompts, bodies, read, rootStep, start, ended, handOut };
 }
 
 const boardWait = (graph: string, node: string) => reply({ name: "board-wait", input: { on: [{ kind: "node", board: graph, node }], until: "settled", onFailure: "continue", reason: `等 ${node}` } }, "");
@@ -85,8 +88,6 @@ for (const purpose of ["compare", "cancelled", "independent", "disproved"] as co
     ]);
     board = w.taskboard_id;
     const other = await w.newPart("Analysis");
-    const handbacks: string[] = [];
-    t.after(w.works.onReady(ready => { handbacks.push(ready.request_key); }));
     await w.works.add({ taskboard_id: board, node_id: "source", session_id: w.part.session_id, title: "Find source" });
     await w.works.add({ taskboard_id: board, node_id: "analysis", session_id: other.session_id, title: "Analyze" });
     const state = async (id: string) => (await w.read()).find(cell => cell.node_id === id)?.state;
@@ -130,7 +131,6 @@ for (const purpose of ["compare", "cancelled", "independent", "disproved"] as co
       await analyze();
     }
     assert.equal(w.bodies.length, disproved || cancelled ? 4 : 5);
-    assert.deepEqual(handbacks, [], "an Agent wait never starts a second Host hand-back");
     const guidance = w.prompts.inForce("system:agent-host", "taskboard").body;
     for (const body of w.bodies) {
       const system = systemTextOf(JSON.parse(body));
@@ -148,9 +148,6 @@ test("W2-18-HANDBACK-ONE-CONTINUATION-01: while the root waits on a wait its rou
       async () => { holding.resolve(); await second.promise; return reply(undefined, "接着做完了。"); }];
   });
   graph = w.taskboard_id;
-  // ASC-19 ASC-34: only Host-owned waits reach the hand-back listener; Agent waits have their own continuation owner.
-  const handbacks: string[] = [];
-  t.after(w.works.onReady(ready => { handbacks.push(ready.request_key); }));
   const refused = { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.work-waiting" };
   await w.works.add({ taskboard_id: w.taskboard_id, node_id: "p-1", session_id: w.part.session_id, title: "p-1" });
   const first = await w.start("等 p-1 做完再接着做。");
@@ -173,7 +170,6 @@ test("W2-18-HANDBACK-ONE-CONTINUATION-01: while the root waits on a wait its rou
   await until("the round's wait is over", async () => (await w.rootStep()).continuation?.state === "eligible");
   await w.works.hold({ taskboard_id: w.taskboard_id, note: "用户停止了这项工作" });
   assert.equal((await w.rootStep()).continuation?.state, "eligible", "nor its continuation the Host's to hold");
-  assert.deepEqual(handbacks, [], "an Agent wait must not trigger the Host's child hand-back round");
   const next = await w.start("接着做。");
   await holding.promise;
   await w.handOut("p-2");
@@ -273,7 +269,7 @@ test("W2-18-HANDBACK-ARM-FAILED-01: a hand-out whose wait cannot be armed takes 
       },
     },
   };
-  const works = createWorkWaits(runtime as never, "work", async () => true);
+  const works = createWorkWaits(runtime as never, "work", async () => true, () => {});
   const part = (id: string) => ({ node: id, add: async () => { nodes.push({ id, state: "ready", assignee: { kind: "session", id: `s-${id}` } }); },
     remove: async () => { nodes.splice(nodes.findIndex(node => node.id === id), 1); } });
   await works.handOut("g", part("p-1"), "等交出去的子任务都结束");
@@ -295,8 +291,7 @@ test("WLN-RETURN-01: the work may go on as soon as one part ends while another i
     };
     return Array.from({ length: 8 }, () => answer);
   });
-  const ready: string[] = [];
-  t.after(w.works.onReady(one => { if (!ready.includes(one.request_key)) ready.push(one.request_key); }));
+  const ready = w.asked;
   const round = await w.start("交出两个子任务。");
   await firstHolding.promise;
   await w.handOut("p-1");
@@ -308,7 +303,7 @@ test("WLN-RETURN-01: the work may go on as soon as one part ends while another i
   // One part ends, the other is still under way: the work may go on now.
   await w.works.end({ taskboard_id: w.taskboard_id, node_id: "p-1", note: "做完了" });
   await until("the work may go on after one part", async () => (await w.rootStep()).continuation?.state === "eligible");
-  assert.equal(ready.length, 1, "the Host's hand-back listener hears it once");
+  await until("the one starter is asked", () => ready.length === 1);
   assert.equal((await w.read()).find(node => node.node_id === "p-2")?.state, "ready", "the other part is untouched");
   // The next round takes that continuation up; while it runs, the root waits again, for the part still under way only.
   const next = await w.start("（子任务交回）接着做。");
@@ -320,7 +315,7 @@ test("WLN-RETURN-01: the work may go on as soon as one part ends while another i
   // The last part ends: the wait is over by itself, and the work may go on once more.
   await w.works.end({ taskboard_id: w.taskboard_id, node_id: "p-2", note: "做完了" });
   await until("the work may go on after the last part", async () => (await w.rootStep()).continuation?.state === "eligible");
-  await until("the listener hears the second", () => ready.length === 2);
+  await until("the starter is asked for the second", () => ready.length === 2);
 });
 
 test("RT-2 restart reconciles the last settled round of a part for every terminal event and preserves the open work root", async () => {
@@ -339,7 +334,7 @@ test("RT-2 restart reconciles the last settled round of a part for every termina
           assert.equal(input.nodeId, part.id); assert.equal(input.scope.generation, 2); reports.push(input.to); part.state = input.to;
         } },
     };
-    const graphs = createWorkGraphs(runtime as never, {} as never, { owner: () => ({ kind: "conversation", session: "s" }) } as never);
+    const graphs = createWorkGraphs(runtime as never, {} as never, { owner: () => ({ kind: "conversation", session: "s" }) } as never, () => {});
     await graphs.reconcile(); await graphs.reconcile();
     assert.deepEqual([part.state, root.state, reports, graphs.failures()], [state, "running", type === "text-delta" ? [] : [state], []], type);
   }

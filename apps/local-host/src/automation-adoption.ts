@@ -268,7 +268,8 @@ function skillCandidate(skill: SkillCatalogEntry, loc: string): AutomationCandid
   const { ref, pack } = skill;
   return { category: "skills", key: JSON.stringify([ref.source.plugin_id, ref.skill_id]), title: skill.name, names: [ref.skill_id],
     purpose: { description: skill.description, ...skill.when_to_use ? { when_to_use: skill.when_to_use } : {} },
-    existing: skill.state !== "off", reason: skill.when_to_use || skill.description,
+    // Installed is in use, and one that is off was turned off by the person: a card never asks them to turn it back on.
+    existing: true, reason: skill.when_to_use || skill.description,
     effect: readWorkbenchText("workbench.automation-candidates.skill-effect", loc),
     requirements: [pack.title, pack.publisher_label, ...skill.tools],
     risk: skill.runs_scripts

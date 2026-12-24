@@ -109,24 +109,53 @@ export function spaceText(space: SpacePlugins | undefined, offered: readonly Act
 }
 
 /** How a listed Skill is read. What to pass stands beside the handles: with the shape told elsewhere, models put a reference together themselves and were refused. */
-export const SKILL_READING = { provider_id: SKILLS_PROVIDER_ID, read: skillCatalogActions.readBodies.capability_id, read_input: { refs: ["<handle>"] },
+const SKILL_READING = { provider_id: SKILLS_PROVIDER_ID, read: skillCatalogActions.readBodies.capability_id, read_input: { refs: ["<handle>"] },
   resource: skillCatalogActions.readResource.capability_id, resource_input: { ref: "<handle>", path: "<path>" } } as const;
 
-/** One Skill the round may choose, by a handle of this round only (`withRoundSkillHandles` turns it back into the exact reference). */
-export function skillRow(entry: SkillCatalogEntry, handle: string) {
-  const { ref: _ref, ...choice } = skillChoiceRow(entry);
-  return { kind: "skill" as const, handle, ...choice };
+export interface RoundMethods {
+  readonly directory?: AgentTextMaterial;
+  /** Which Skill each handle of this round stands for (`withRoundSkillHandles` turns it back into the exact reference). */
+  readonly handles: ReadonlyMap<string, SkillSelection>;
+  /** A Skill it may choose needs an account or a file, so the round is told how those are used. */
+  readonly bindings: boolean;
+}
+
+/**
+ * The Skills a round may choose, each by a handle of this round only. `listed` says what else a row tells, or false to leave the Skill out;
+ * `also`: what else the round may follow and how that is read.
+ */
+export function roundMethods(skills: readonly SkillCatalogEntry[], listed: (entry: SkillCatalogEntry) => object | false,
+  also: { readonly reading: object; readonly rows: readonly { readonly name: string }[] } = { reading: {}, rows: [] }): RoundMethods {
+  const handles = new Map<string, SkillSelection>(), rows: object[] = [], names: Record<string, string> = {};
+  let bindings = false;
+  // Numbered before any is left out: a list from an earlier round is still in the conversation, and picking one must not move the others' numbers.
+  skills.forEach((entry, at) => {
+    const more = listed(entry), handle = `s${at + 1}`;
+    if (!more) return;
+    handles.set(handle, structuredClone(entry.ref));
+    bindings ||= entry.resources.length > 0 || entry.connector_categories.length > 0;
+    const { ref: _ref, ...choice } = skillChoiceRow(entry);
+    names[handle] = choice.name;
+    rows.push({ kind: "skill", handle, ...choice, ...more });
+  });
+  rows.push(...also.rows);
+  // Every name stands at the start: a model often reads only the first few thousand characters, and a method past them was never used.
+  // The header holds the only provider id. A row's package id stood beside it under the same name, and models called the read with that.
+  return { handles, bindings, ...(rows.length ? { directory: roundDirectory("methods", `${JSON.stringify({ source: "methods", skill: SKILL_READING, ...also.reading, names: { skills: names, roles: also.rows.map(row => row.name) } })}\n${JSON.stringify(rows)}`) } : {}) };
 }
 
 export const ROUND_CATALOGUE = internalPrompt("system:agent-host", "round-catalogue",
   readFileSync(new URL("../../prompts/round-catalogue.md", import.meta.url), "utf8").trimEnd());
 
-export interface RoundCatalogue {
+export interface RoundCatalogue extends Pick<RoundMethods, "handles" | "bindings"> {
   /** What the round opens with, after the person's words: read again from the cache by every later call of this round, never by the next one. */
   readonly materials: readonly AgentTextMaterial[];
-  readonly handles: ReadonlyMap<string, SkillSelection>;
-  /** A Skill it may choose needs an account or a file, so the round is told how those are used. */
-  readonly bindings: boolean;
+}
+
+/** The capability directory, and which action reads which kind of object. */
+export function roundCapabilities(offered: readonly ActionView[], unavailable: readonly ActionView[], direct: (view: ActionView) => boolean): AgentTextMaterial[] {
+  const readers = subjectReaderDirectory(offered);
+  return [roundDirectory("capabilities", capabilityDirectory(offered, unavailable, direct)), ...(readers ? [roundDirectory("readers", readers)] : [])];
 }
 
 /**
@@ -143,18 +172,13 @@ export async function roundCatalogue(client: AgentActionClient, options: { reado
   readonly tag: (materialId: string, start: number, end: number, use: PromptUse) => void }): Promise<RoundCatalogue> {
   const views = await client.discover();
   const { offered, unavailable } = agentActions(options.operate ? views : views.filter(view => view.action.effect === "read"));
-  const directories = [roundDirectory("capabilities", capabilityDirectory(offered, unavailable, view => client.direct?.(view) === true))];
-  const readers = subjectReaderDirectory(offered);
-  if (readers) directories.push(roundDirectory("readers", readers));
-  const handles = new Map<string, SkillSelection>(), known = new Set(options.known.map(skillSelectionKey));
-  // Numbered before any is left out: a list from an earlier round is still in the conversation, and picking one must not move the others' numbers.
-  const skills = (options.autoSkills ? await autoSkills(client) : []).map((entry, at) => ({ entry, handle: `s${at + 1}` })).filter(({ entry }) => !known.has(skillSelectionKey(entry.ref)));
-  const rows = skills.map(({ entry, handle }) => { handles.set(handle, structuredClone(entry.ref)); return skillRow(entry, handle); });
-  if (rows.length) directories.push(roundDirectory("methods", `${JSON.stringify({ source: "methods", skill: SKILL_READING, names: { skills: Object.fromEntries(rows.map(row => [row.handle, row.name])) } })}\n${JSON.stringify(rows)}`));
+  const known = new Set(options.known.map(skillSelectionKey));
+  const { directory, handles, bindings } = roundMethods(options.autoSkills ? await autoSkills(client) : [], entry => !known.has(skillSelectionKey(entry.ref)) && {});
+  const directories = [...roundCapabilities(offered, unavailable, view => client.direct?.(view) === true), ...(directory ? [directory] : [])];
   const space = spaceText(options.space(), offered, options.connectedServices);
   const { body, use } = options.instruction, material_id = "round-catalogue";
   options.tag(material_id, 0, body.length, use);
-  return { handles, bindings: skills.some(({ entry }) => entry.resources.length > 0 || entry.connector_categories.length > 0),
+  return { handles, bindings,
     materials: [planTextMaterial({ material_id, title: "What this space has", text: `${body}\n\n${JSON.stringify({ ...(options.operate ? {} : { only_reads: true }),
       ...(space ? { space: JSON.parse(space) } : {}), directories: directories.map(({ material_id: id }) => id) })}` }), ...directories] };
 }

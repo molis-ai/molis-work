@@ -65,6 +65,8 @@ export type GitOperation = InferActionInput<typeof operationSchema>;
 const operationInput = objectSchema({ workspace_id: sId, revision: sId, operation_id: sOperationId, operation: operationSchema });
 export type GitOperationInput = InferActionInput<typeof operationInput>;
 
+const pushesFollowInput = objectSchema({ operation: objectSchema({ kind: sId, operation_id: sId }) }, []);
+
 const sObj = { type: "object" } as const;
 /**
  * A repository read, scoped by a folder of the project the call names, never by a path. `summary` is branch, upstream, remotes and what is
@@ -312,6 +314,7 @@ const ACTION_TEXT = {
   "git.withdraw-operation": ["git.cap.withdraw-operation.title", "git.cap.withdraw-operation.description"],
   "git.operations": ["git.cap.operations.title", "git.cap.operations.description"],
   "git.prepare-operation": ["git.cap.prepare-operation.title", "git.cap.prepare-operation.description"],
+  "git.pushes.follow": ["git.cap.pushes-follow.title", "git.cap.pushes-follow.description"],
   "git.save-result": ["git.cap.save-result.title", "git.cap.save-result.description"],
   "git.inspect": ["git.cap.inspect.title", "git.cap.inspect.description"],
   "git.reconcile-index": ["git.cap.reconcile-index.title", "git.cap.reconcile-index.description"],
@@ -402,7 +405,7 @@ const pullsSendOffer = aboutSend(forPerson(define<TrustedReviewOffer>()("git.pul
 const gitActionDefinitions = {
   directoryList: readingRepository(defineDirectoryListAction("git.directory.list", read)),
   // Version 2: the view gives the upstream as fields (name, ahead, behind) instead of one sentence (user 2026-10-23 ⑧).
-  state: readingRepository(define<Page<GitListItem> & { workspace: Workspace; view: GitStateView; selected: GitSelected | null }>()("git.state", "读取 Git 状态", "Read repository status and the pinned diff selection. Use the default working folder if the named project folder is missing or no longer linked. Leave the index and worktree untouched.", "query", read, stateInput, object({ workspace, view, selected: nullable(selected), items: { type: "array", items: listItem }, next_cursor: nullable(text) }))),
+  state: readingRepository(define<Page<GitListItem> & { workspace: Workspace; elsewhere?: true; view: GitStateView; selected: GitSelected | null }>()("git.state", "读取 Git 状态", "Read repository status and the pinned diff selection. Use the default working folder if the named project folder is missing or no longer linked. Say `elsewhere` when that is not the default one. Leave the index and worktree untouched.", "query", read, stateInput, object({ workspace, elsewhere: { const: true }, view, selected: nullable(selected), items: { type: "array", items: listItem }, next_cursor: nullable(text) }, ["workspace", "view", "selected", "items", "next_cursor"]))),
   selectDiff: readingRepository(define<{ result: WorkspaceGitResult; selected?: GitSelected }>()("git.select-diff", "固定 Git 差异", "Save and select a fixed copy of the specified index or worktree diff without changing the repository.", "operation", write, selectDiffInput, { oneOf: [object({ result: diffResult, selected }), object({ result: failureResult })] })),
   prepareIndex: define<{ review_id: string; paths: string[] }>()("git.prepare-index", "准备暂存审阅", "Request one review to stage or unstage the named files, or every change on that side when files is omitted, and return the review ID and the files it covers. Include a file's revision from its inspected diff to refuse it if it has changed. Files that cannot be reviewed as text are left out and named on the card. The index changes only after the person approves.", "operation", write, indexInput, indexReviewIdentity),
   results: define<Page<ResultRow> & { workspace: Workspace }>()("git.results", "读取 Git 暂存和取消暂存结果", "Read settled staging and unstaging review results and their saved archives for the selected or default project folder. Reviews with pending, running or unknown outcomes are excluded.", "query", read, resultsInput, historyPage(object({ result, saved: nullable(saved), unavailable: text }, ["result", "saved"]))),
@@ -434,6 +437,8 @@ const gitActionDefinitions = {
   pullsCheck: readingGithub(define<PullCheck>()("git.pulls.check", "读取一项检查的结果", "Read why one check of a pull request ended as it did.", "query", [], pullCheckInput, pullOutputs.check)),
   operations: withResultItems(define<Page<GitOperationRecord> & { workspace: Workspace }>()("git.operations", "读取 Git 操作记录", "Read staging, commit, branch and push review results and outputs for the selected or default project folder. Do not count pending or unknown outcomes as successful.", "query", read, operationsInput, historyPage(operationRecord)), { list: "items", id: "review_id" }),
   prepareOperation: define<{ review_id: string }>()("git.prepare-operation", "准备提交、分支或推送的审阅", "Prepare a review against the inspected repository state. The operation can run only after the person approves and is refused if the repository changes during review. A pull request is not opened here: use github.pull.create once the branch is pushed.", "operation", read, operationInput, reviewIdentity),
+  // The Host's word that an operation ended reaches Git outside any call: what it means for the person is told from this one, Git's own.
+  pushesFollow: concurrent(readingRepository(define<{ followed: true }>()("git.pushes.follow", "跟进推送结果", "Tell the person that a push they approved did not go through, and take that down once the branch was pushed or is gone. What happened is what Git itself recorded; the caller only names the operation that ended.", "operation", ["storage:private", "notifications:write"], pushesFollowInput, object({ followed: { const: true } }), pluginOnly))),
   saveResult: define<GitSaved>()("git.save-result", "归档 Git 暂存或取消暂存结果", "Archive a settled staging or unstaging review result as a fixed version. Saving it again reuses that version without repeating the Git operation.", "operation", write, saveResultInput, saved),
   // The repository read every caller shares: the person, the built-in Agent, workflows, MCP clients and plugins (was projects.workspace.git.inspect).
   inspect: define<WorkspaceGitResult>()("git.inspect", "读取项目仓库状态", "Use the required workspace_id of a linked project folder to read Git status, summary, a diff or a conflict file. Report a non-repository without changing the folder.", "query", ["workspace:read"], gitQueryInput, { type: "object" }),

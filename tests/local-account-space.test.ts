@@ -219,6 +219,7 @@ test('Native login retries and the WebView attachment retain the explicitly sele
   const {f, status, projects, create, select} = await setup(t);
   const local = await create();
   const native = {[NATIVE_SESSION_HEADER]:readFileSync(join(f.home, NATIVE_SESSION_FILE), 'utf8').trim()};
+  assert.equal((await f.request('/api/settings/projects', 'GET', {...native, Cookie:''})).status, 401, 'the desktop shell acts for nobody before the first sign-in');
   const first = await f.request('/api/personal/login?entry=1&space=local', 'POST', native);
   assert.equal(first.status, 200);
   const nonce = f.loginState;
@@ -234,6 +235,9 @@ test('Native login retries and the WebView attachment retain the explicitly sele
   assert.equal(state.loginCompleted, true);
   assert.equal(state.space, 'local');
   assert.equal((await f.request('/api/settings/projects', 'GET', {Cookie:''})).ok, false);
+  // S-14: signed in, the desktop shell reaches the space the person chose, the device's own too.
+  const shell = () => f.request('/api/settings/projects', 'GET', {...native, Cookie:''});
+  assert.deepEqual((await (await shell()).json()).projects.map((project: {project_id: string}) => project.project_id), [local]);
   assert.equal((await f.request('/api/personal/native-attach?ticket=' + state.browserSessionTicket, 'POST')).status, 200);
   assert.equal((await status()).space, 'local');
   assert.deepEqual(await projects(), [local]);

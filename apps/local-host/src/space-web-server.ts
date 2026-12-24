@@ -13,6 +13,7 @@ import { actionGatewayOperation, readActionGatewayBody } from "./action-gateway-
 import { serveHomeSnapshot } from "./home-backup.js";
 import { retainInitializationCleanup } from "./home-storage-lifetime.js";
 import { attachHostPresence } from "./host-endpoint.js";
+import { NATIVE_SESSION_HEADER } from "./personal-auth.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { serveAccountFrameFile } from "./project-plugin-http.js";
 import { serveSpaceSync } from "./space-sync-http.js";
@@ -78,6 +79,9 @@ function bindSpaceSockets(server: http.Server, sessions: WebSessions, { surface,
   });
 }
 
+const refuseSignedOut = (response: ServerResponse): void =>
+  writeLocalJson(response, 401, localizeActionErrorResponse(new ActionError("actions.forbidden", "Account session expired", { text_key: "common.error.account-session-expired" })).body);
+
 function respondAccountPreparation(response: ServerResponse, render?: () => string): void {
   if (!render) { sendLocalWebRefusal(response, new ActionError("actions.conflict", "Account switch in progress", { text_key: "common.error.account-switching" })); return; }
   response.writeHead(409, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": ACCOUNT_PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", Refresh: "1" });
@@ -112,7 +116,7 @@ async function handleSpaceGateway(ctx: SpaceContext, options: WebServerOptions, 
     if (request.method !== "POST") { sendLocalWebJson(response, 405, { error: "Method not allowed" }); return; }
     if (ctx.account.preparing()) { sendLocalWebRefusal(response, new ActionError("actions.conflict", "Account busy", { text_key: "common.error.account-busy" })); return; }
     try { await ctx.account.restore(); await ctx.settleAccount(true); } catch (error) { sendLocalWebRefusal(response, error); return; }
-    if (!ctx.account.current()) { writeLocalJson(response, 401, localizeActionErrorResponse(new ActionError("actions.forbidden", "Account session expired", { text_key: "common.error.account-session-expired" })).body); return; }
+    if (!ctx.account.current()) { refuseSignedOut(response); return; }
     const selected = ctx.selection(request), entry = ctx.surfaces.get(selected.space.spaceId);
     if (!entry || !ctx.isAccountReady(entry.space.spaceId)) { sendLocalWebRefusal(response, new ActionError("actions.unavailable", "Account unavailable", { text_key: "common.error.account-not-ready" })); return; }
     sendLocalWebJson(response, 200, { homeDirectory: entry.home, controlToken: entry.token });
@@ -256,7 +260,12 @@ async function handleSpaceWebRequest(
   const ownerRequired = !selected.session && Boolean(ctx.account.current() || ctx.account.hasStoredOwner());
   const protocolToken = installationProtocol && request.headers["x-molis-work-page-session"] !== undefined ? ctx.rootToken : token;
   const accountPath = installationProtocol || url.pathname.startsWith("/api/personal/") || url.pathname === "/account" || (callback && !unifiedCallback);
-  if (!accountPath) admitDesktopShell(ctx, selected, token, request);
+  if (!accountPath) {
+    // The shell acts for the person signed in (S-14). With nobody signed in, the space selected here is the device's own, which every
+    // account on this computer shares: what the shell carries is refused, as `account.connect` refuses the same pair, and never put there.
+    if (!selected.session && request.headers[NATIVE_SESSION_HEADER] !== undefined) { refuseSignedOut(response); return; }
+    admitDesktopShell(ctx, selected, token, request);
+  }
   const proofScope = installationEntry || entryRequest ? ctx.rootToken : protocolToken;
   if ((entryRequest || installationProtocol) && request.headers["x-molis-work-page-session"] !== undefined) {
     (ownerRequired ? entrySessions : sessions).bind(request, ctx.rootToken);
@@ -296,12 +305,12 @@ async function handleSpaceWebRequest(
         url.searchParams.delete("accountLogin");
         response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": ACCOUNT_PAGE_CSP, "x-content-type-options": "nosniff" });
         response.end(accountEntry.render(webPageToken(request), request, url, undefined, ctx.account.cachedCapabilities()?.methods));
-      } else writeLocalJson(response, 401, localizeActionErrorResponse(new ActionError("actions.forbidden", "Account session expired", { text_key: "common.error.account-session-expired" })).body);
+      } else refuseSignedOut(response);
       return;
     }
     if (url.pathname.startsWith("/api/account/") || (url.pathname.startsWith("/api/") &&
         !webRequestAuthenticated(request, ctx.rootToken) && !webBrowserReadAuthenticated(request, ctx.rootToken))) {
-      writeLocalJson(response, 401, localizeActionErrorResponse(new ActionError("actions.forbidden", "Account session expired", { text_key: "common.error.account-session-expired" })).body);
+      refuseSignedOut(response);
       return;
     }
   }

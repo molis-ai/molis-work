@@ -1,6 +1,6 @@
 {
-  "revision": "b7e8b1d97282ac125af085810fb77045da563220",
-  "generatedAt": "2026-12-24T17:45:02Z",
+  "revision": "9ac310639c752ff46fa4f65bfab0d3e4f0378c58",
+  "generatedAt": "2026-12-24T17:50:38Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -8991,7 +8991,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/b7e8b1d97282ac125af085810fb77045da563220/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/9ac310639c752ff46fa4f65bfab0d3e4f0378c58/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10142,10 +10142,6 @@
     {
       "number": 3995,
       "title": "装回来的插件，收回过的权限看得到、能在原处打开"
-    },
-    {
-      "number": 3996,
-      "title": "Git 页点刷新不再等上好几秒：读取时不再每一步都回头问 Git"
     },
     {
       "number": 3998,

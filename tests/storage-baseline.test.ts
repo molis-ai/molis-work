@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import os, { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { canonicalHomePath, createEvidenceContentStore, createFileSecretStore, derivedIndex, describeSqliteSchema, ensureStorageSpace, evidenceContentRef, homeSqlitePath, isPathInsideRoot, LocalSqliteStorage, LOCAL_JOURNAL_SCHEMA_SQL, onEventAppended, openBaselineHomeSqlite, openExistingBaselineHomeSqlite, openExistingHomeBlockDatabase, openHomeBlockDatabase, openHomeSqliteDatabase, openReadOnlyHomeSqlite, openSearchStoreDatabase, readHomeSqliteSnapshot, releaseHeldHomeSqlite, runLibraryTransaction, runWithMolisWorkHome, heldHomeSqlite, onHeldHomeSqliteReleased, TEXT_SEARCH_STORE, withHeldHomeSqlite, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { canonicalHomePath, createEvidenceContentStore, createFileSecretStore, derivedIndex, describeSqliteSchema, ensureStorageSpace, evidenceContentRef, homeSqlitePath, isPathInsideRoot, LocalSqliteStorage, LOCAL_JOURNAL_SCHEMA_SQL, onEventAppended, openBaselineHomeSqlite, openExistingBaselineHomeSqlite, openExistingHomeBlockDatabase, openHomeBlockDatabase, openHomeSqliteDatabase, openReadOnlyHomeSqlite, openSearchStoreDatabase, readHomeSqliteSnapshot, releaseHeldHomeSqlite, resolveMolisWorkHome, runLibraryTransaction, runWithMolisWorkHome, heldHomeSqlite, onHeldHomeSqliteReleased, TEXT_SEARCH_STORE, withHeldHomeSqlite, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { openOverviewIndex, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
@@ -340,6 +340,31 @@ test("RAC-427 platform env prefix, project database filename and security direct
   assert.equal(resolveProjectDatabaseFile(dir), join(dir, PROJECT_DATABASE_FILENAME));
   assert.equal(existsSync(leftover), true);
   assert.equal(existsSync(join(dir, PROJECT_DATABASE_FILENAME)), false);
+});
+
+test("a test that names no Home is stopped before the person's real one, and only there", t => {
+  // The account's home folder is a stand-in here, so not even a broken guard reaches the real one.
+  const account = realpathSync(mkdtempSync(join(tmpdir(), "molis-account-home-"))), own = join(account, "own-home");
+  t.after(() => rmSync(account, { recursive: true, force: true }));
+  mkdirSync(own);
+  const before = { home: process.env.MOLIS_WORK_HOME, context: process.env.NODE_TEST_CONTEXT };
+  t.after(() => {
+    if (before.home === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = before.home;
+    if (before.context === undefined) delete process.env.NODE_TEST_CONTEXT; else process.env.NODE_TEST_CONTEXT = before.context;
+  });
+  t.mock.method(os, "userInfo", () => ({ homedir: account }));
+  const userHome = t.mock.method(os, "homedir", () => account);
+  delete process.env.MOLIS_WORK_HOME;
+  process.env.NODE_TEST_CONTEXT = "child-v8";
+
+  assert.throws(() => resolveMolisWorkHome(), /names none.*set MOLIS_WORK_HOME/u);
+  assert.equal(runWithMolisWorkHome(own, () => resolveMolisWorkHome()), own, "a Host's own scope still decides");
+  userHome.mock.mockImplementation(() => own);
+  assert.equal(resolveMolisWorkHome(), join(own, ".molis-work"), "a process a test gives its own HOME keeps the default inside it");
+  userHome.mock.mockImplementation(() => account);
+  delete process.env.NODE_TEST_CONTEXT;
+  assert.equal(resolveMolisWorkHome(), join(account, ".molis-work"), "outside a test the default is the person's Home");
+  assert.equal(existsSync(join(account, ".molis-work")), false);
 });
 
 test("R-03 openHomeSqliteDatabase enforces baseline pragmas and supports explicit journalMode overrides", t => {

@@ -393,3 +393,20 @@ export function modelEndpointUrl(
   }
   return hasCompletionEndpoint(base) ? base : `${base}/chat/completions`;
 }
+
+/**
+ * One provider choice the Host offers, as the page draws it. The models own the catalog (names, addresses, model names);
+ * the page is told the name to show and what the template fills in, so it can say what is still missing, and never sees
+ * an address.
+ */
+export interface ModelTemplateChoice {
+  readonly template_id: string;
+  /** The Chinese wording is the key the page translates; a brand name with no Chinese is the same in every language. */
+  readonly display_name: string;
+  /** Whether choosing it fills the Base URL; the blank forms for a request shape do not. */
+  readonly fills_base_url: boolean;
+  /** Whether choosing it fills a model ID the provider keeps stable. */
+  readonly fills_model: boolean;
+  /** A model served on this machine, reached without a key (D-30): the form asks for none. */
+  readonly no_key?: true;
+}

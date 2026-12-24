@@ -10,7 +10,7 @@ import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-wo
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createFileSecretStore, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { configuredRunModel } from "../apps/local-host/dist/configured-models.js";
+import { configuredRunModel } from "@molis-ai/molis-work-service-models";
 import { benchModel } from "../apps/local-host/dist/evaluation/host.js";
 import { toolField } from "./fixtures/connector-assistant-model.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";

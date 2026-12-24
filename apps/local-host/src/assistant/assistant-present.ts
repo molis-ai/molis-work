@@ -9,7 +9,7 @@ import { directoryKey, roundMaterialId } from "./assistant-external-sessions.js"
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { AGENT_TOOLS, ROUND_TEXT_READER, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import { isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStopCategory, type AgentToolActivity, type AgentTurnView, readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/services/models";
 import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics, type AssistantActivityFailure, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import { drawReviewWords } from "../ui-text-provider.js";
 import type { StoredRound, StoredWork } from "./assistant-store.js";

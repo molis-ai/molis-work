@@ -10,6 +10,7 @@ import type { GitFileMode } from "@molis-ai/molis-work-contracts/modules/workspa
 import { object, id, text, integer, path, workspace, reference, nullable, boolean, fileMode } from "@molis-ai/molis-work-contracts/modules/workspace-action-schemas";
 import type { GitListItem, GitStateView } from "./porcelain.js";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
+import { type PullFix, type PullFixes, pullFixesInput, pullFixesOutput, pullFixInput, pullFixOutput, pullFixStopInput, pullFixStopOutput } from "./pull-fix-schemas.js";
 import { type PullSend, sendAskInput, sendCheckInput, sendInput, sendOutput, sendsInput, sendsOutput } from "./pull-send-schemas.js";
 import { type KeyKnown, keyKnownInput, keyKnownOutput, signingOutput, signingReadInput, signingSetInput, type SigningView, withdrawInput } from "./signing-schemas.js";
 import { type PullCheck, pullCheckInput, type PullDetail, type PullFile, pullFileInput, pullHandleInput, pullHandleOutput, pullInput, pullOutputs, type PullsAnswer, pullsInput, type PullTalk } from "./pull-schemas.js";
@@ -57,6 +58,8 @@ const operationSchema = { oneOf: [
   // Write one conflicted file as resolved (no markers left) and stage it.
   objectSchema({ action: { const: "resolve" }, path: limited(1000), content: sText }),
   objectSchema({ action: { const: "merge-abort" } }),
+  // Commit these files as they are now, whatever else is staged, and push the branch to `remote`: one review for both.
+  objectSchema({ action: { const: "commit-push" }, paths: { type: "array", minItems: 1, maxItems: 200, items: { ...limited(1000), minLength: 1 } }, message: sText, remote: limited(200) }),
 ] } as const;
 export type GitOperation = InferActionInput<typeof operationSchema>;
 const operationInput = objectSchema({ workspace_id: sId, revision: sId, operation_id: sOperationId, operation: operationSchema });
@@ -294,6 +297,9 @@ const ACTION_TEXT = {
   "git.pulls.handle": ["git.cap.pulls-handle.title", "git.cap.pulls-handle.description"],
   "git.pulls.file": ["git.cap.pulls-file.title", "git.cap.pulls-file.description"],
   "git.pulls.check": ["git.cap.pulls-check.title", "git.cap.pulls-check.description"],
+  "git.pulls.fix": ["git.cap.pulls-fix.title", "git.cap.pulls-fix.description"],
+  "git.pulls.fixes": ["git.cap.pulls-fixes.title", "git.cap.pulls-fixes.description"],
+  "git.pulls.fix-stop": ["git.cap.pulls-fix-stop.title", "git.cap.pulls-fix-stop.description"],
   "git.pulls.ask": ["git.cap.pulls-ask.title", "git.cap.pulls-ask.description"],
   "git.pulls.sends": ["git.cap.pulls-sends.title", "git.cap.pulls-sends.description"],
   "git.pulls.send-offer": ["git.cap.pulls-send-offer.title", "git.cap.pulls-send-offer.description"],
@@ -409,6 +415,10 @@ const gitActionDefinitions = {
     { requires_trusted_decision: true, trusted_decision_request: { capability_id: pullsSendOffer.capability_id }, trusted_send: { action: "action", input: "input" }, scheduling: "concurrent" }),
   // Both wait on GitHub, for as long as it takes; the folder's own commands go on meanwhile.
   pullsCheckSend: concurrent(readingGithub(define<{ send: PullSend }>()("git.pulls.check-send", "核对发出去没有", "Look on GitHub for something whose sending was cut off, and say whether it arrived.", "operation", ["storage:private"], sendCheckInput, sendOutput))),
+  // Having it fixed: handed to a plugin that changes the project's files, on the person's press, and told only how it goes (S-executor-handed).
+  pullsFix: concurrent(forPerson(readingPulls(define<{ fix: PullFix }>()("git.pulls.fix", "去修复", "Hand one failed check, open thread or comment on the person's own pull request to a plugin that works in the project's folder.", "operation", ["storage:private"], pullFixInput, pullFixOutput)))),
+  pullsFixes: concurrent(forPerson(readingPulls(define<PullFixes>()("git.pulls.fixes", "读取正在修的", "Read how the fixes started from a pull request go, and whether another can start from this folder.", "query", ["storage:private"], pullFixesInput, pullFixesOutput)))),
+  pullsFixStop: forPerson(define<{ stopped: true }>()("git.pulls.fix-stop", "停下修复", "Stop a fix the person started here. What it changed stays.", "operation", ["storage:private"], pullFixStopInput, pullFixStopOutput)),
   signingRead: forPerson(readingRepository(define<SigningView>()("git.signing.read", "读取提交签名设置", "Read how this project's commits are signed and who they are by, what Git itself is configured to do, and the keys ssh-agent holds.", "query", ["storage:private"], signingReadInput, signingOutput))),
   signingSet: forPerson(readingRepository(define<SigningView>()("git.signing.set", "更改提交签名设置", "Choose how this project's commits are signed and who they are by.", "operation", ["storage:private"], signingSetInput, signingOutput))),
   signingKnown: readingGithub(define<KeyKnown>()("git.signing.known", "核对 GitHub 上的签名公钥", "Check whether the connected GitHub account lists this public key as a signing key.", "query", [], keyKnownInput, keyKnownOutput)),

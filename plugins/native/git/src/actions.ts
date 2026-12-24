@@ -9,10 +9,11 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { bindOwnerPluginAction, directoryList } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { gitActions, type GitIndexInput, type GitOperation, type GitOperationInput, type GitOperationRecord, type GitOperationsInput, type GitResultsInput, type GitReviewedResult, type GitSelected, type WorkspaceGitQuery, type WorkspaceGitResult, type WorkspaceGitSummary } from "./action-definitions.js";
-import { gitErrors, gitFailureText, gitRefusal, gitSays, indexResultKey, vcsUnavailable } from "./errors.js";
+import { gitErrors, gitFailureText, gitRefusal, gitSays, indexResultKey, ownFailure, vcsUnavailable } from "./errors.js";
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
 import { indexDocument, inspectGitIndex, prepareGitIndex, prepareGitOperation, readConflictFile, readGitSummary } from "./operations.js";
 import { gitPulls } from "./pulls.js";
+import { gitPullFixes } from "./pull-fixes.js";
 import { gitPullSends } from "./pull-sends.js";
 import { gitSigning } from "./signing.js";
 import { gitDirectorySections, pageByKey, pageGitChanges, parsePorcelainStatus, projectGit } from "./porcelain.js";
@@ -23,6 +24,8 @@ import { listWriters, prepareIntegration, prepareWriter, prepareWriterRemoval, r
 const notMade = () => ({ outcome: "not-a-repository", message: gitSays("git.error.not-made") } as const);
 const answerNotRepository = () => ({ outcome: "not-a-repository", message: gitSays("git.error.not-repository") } as const);
 const DETAILS = "git-operation-details";
+/** Why an operation that was approved did not go through, or is not known to have. The platform's own record cannot read a plugin's words, so it says only that much. */
+const REASONS = "git-operation-reasons";
 const RESULTS_KEY = "git-results";
 const RESOLVE_KEY = "git.review.resolve.action";
 const isResolve = (record: PluginReviewRecord) => record.document.action_text && "key" in record.document.action_text && record.document.action_text.key === RESOLVE_KEY;
@@ -77,8 +80,13 @@ async function prepareOperationReview(platform: GitPlatform, input: GitOperation
   const authorship = await gitSigning(platform).authorship(client, input.workspace_id, input.operation.action);
   const prepared = await prepareGitOperation(platform.readContext(client), input.workspace_id, input.revision, input.operation, authorship);
   await beforeWrite();
-  const kind = prepared.document ? "git-index" : "git-operation";
+  const kind = prepared.kind ?? (prepared.document ? "git-index" : "git-operation");
   const metaKey = operationMetaKey(kind, input.operation_id);
+  const kept = (error: unknown): never => {
+    const reason = ownFailure(error);
+    try { if (reason) platform.remember(REASONS, metaKey, reason); } catch { /* the refusal itself is what counts */ }
+    throw error;
+  };
   const document = prepared.document ?? {
     shape: "operation" as const, action_text: prepared.action_text,
     ...(prepared.boundary_text ? { boundary_text: prepared.boundary_text } : {}), fields: prepared.fields,
@@ -89,12 +97,12 @@ async function prepareOperationReview(platform: GitPlatform, input: GitOperation
   }, {
     async check({ vcs }) {
       const { client } = await platform.writableFolder(input.workspace_id, vcs);
-      await prepared.check(client);
+      await prepared.check(client).catch(kept);
     },
     async execute({ vcs }) {
       if (!vcs) throw vcsUnavailable();
       await platform.writableFolder(input.workspace_id);
-      const detail = await prepared.execute(vcs);
+      const detail = await prepared.execute(vcs).catch(kept);
       try { platform.remember(DETAILS, metaKey, detail); } catch { /* the operation happened; only its description is missing */ }
     },
   });
@@ -104,22 +112,22 @@ async function prepareOperationReview(platform: GitPlatform, input: GitOperation
 }
 
 /** What became of each Git operation in a folder, staging included, from the platform's review queue and Git's own words for each. */
-async function readOperations(platform: GitPlatform, workspaceId: string, request: GitOperationsInput): Promise<Page<GitOperationRecord>> {
-  const meta = platform.readJson<OperationMeta>(GIT_OPERATION_META_KEY), details = platform.readJson<OwnedTextRef>(DETAILS);
+async function readOperations(platform: GitPlatform, workspaceId: string, request: GitOperationsInput, forPerson: boolean): Promise<Page<GitOperationRecord>> {
+  const meta = platform.readJson<OperationMeta>(GIT_OPERATION_META_KEY), details = platform.readJson<OwnedTextRef>(DETAILS), reasons = platform.readJson<OwnedTextRef>(REASONS);
   const records = await platform.reviews().list({ workspace_id: workspaceId });
-  const page = pageByKey(records.filter(record => (record.kind === "git-operation" || record.kind === "git-index")
+  const page = pageByKey(records.filter(record => (["git-operation", "git-index", "git-commit-push"].includes(record.kind))
     && (request.operation_id === undefined || record.operation_id === request.operation_id)), request, reviewKey, "descending");
   return {
     ...page,
     items: page.items.map(record => {
       const key = operationMetaKey(record.kind, record.operation_id);
-      const own = meta[key], detail = details[key], staging = record.kind === "git-index" && !isResolve(record);
+      const own = meta[key], detail = record.outcome === "succeeded" ? details[key] : forPerson && (record.outcome === "failed" || record.outcome === "unknown") ? reasons[key] : undefined, staging = record.kind === "git-index" && !isResolve(record);
       return {
         operation_id: record.operation_id, review_id: record.review_id,
-        tool: own?.tool ?? (staging ? `git-${indexAction(record)}` : record.kind === "git-index" ? "git-resolve" : "git-operation"),
+        tool: own?.tool ?? (staging ? `git-${indexAction(record)}` : record.kind === "git-index" ? "git-resolve" : record.kind),
         ...(staging && record.document.shape === "file-changes" ? { paths: record.document.files.map(file => file.path) } : {}),
         summary_text: own?.action_text ?? record.document.action_text, outcome: record.outcome,
-        ...(record.outcome === "succeeded" && detail ? { detail_text: detail } : {}), ...(record.failure ? { failure: record.failure } : {}),
+        ...(detail ? { detail_text: detail } : {}), ...(record.failure ? { failure: record.failure } : {}),
         requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at,
       };
     }),
@@ -196,6 +204,7 @@ function gitOperation(input: GitOperation): GitOperation {
     case "pull": return { action: "pull" };
     case "resolve": return { action: "resolve", path: limited(input.path, 1000), content: input.content };
     case "merge-abort": return { action: "merge-abort" };
+    case "commit-push": return { action: "commit-push", paths: input.paths.map(path => limited(path, 1000)), message: input.message, remote: limited(input.remote, 200) };
   }
 }
 
@@ -254,7 +263,7 @@ function createActionScope(platform: GitPlatform) {
 
 export function gitActionHandlers(context: PluginStartContext): ActionHandlerBinding[] {
   const services = context.services!, platform = gitPlatform(context);
-  const scope = createActionScope(platform), pulls = gitPulls(platform), signing = gitSigning(platform), sends = gitPullSends(platform, pulls);
+  const scope = createActionScope(platform), pulls = gitPulls(platform), signing = gitSigning(platform), sends = gitPullSends(platform, pulls), fixes = gitPullFixes(platform, pulls);
   const browsing = [projectDirectoryActions.get], reading = [...browsing, workspaceReadActions.file];
   let selectionSequence = 0;
   return [
@@ -316,6 +325,9 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     bindOwnerPluginAction(context, gitActions.pullsFile, async input => pulls.file((await scope.workspace(input.workspace_id)).workspace_id, input.number, input.path, input.position)),
     bindOwnerPluginAction(context, gitActions.pullsCheck, input => pulls.check(input.id)),
     bindOwnerPluginAction(context, gitActions.pullsHandle, async (input, beforeWrite) => { await beforeWrite(); await pulls.handle(input.comment_id, input.handled); return { handled: input.handled }; }),
+    bindOwnerPluginAction(context, gitActions.pullsFix, async (input, beforeWrite) => ({ fix: await fixes.start((await scope.workspace(input.workspace_id)).workspace_id, input.number, { kind: input.kind, target: input.target }, beforeWrite) }), browsing),
+    bindOwnerPluginAction(context, gitActions.pullsFixes, async input => fixes.list((await scope.workspace(input.workspace_id)).workspace_id, input.number), browsing),
+    bindOwnerPluginAction(context, gitActions.pullsFixStop, async (input, beforeWrite) => { await beforeWrite(); return fixes.stop(input.id); }),
     bindOwnerPluginAction(context, gitActions.pullsAsk, async (input, beforeWrite) => {
       const { workspace_id } = await scope.workspace(input.workspace_id);
       await beforeWrite();
@@ -325,9 +337,10 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     bindOwnerPluginAction(context, gitActions.pullsSendOffer, input => sends.offer(input.request_id, input.draft)),
     bindOwnerPluginAction(context, gitActions.pullsSend, async (input, beforeWrite) => ({ send: await sends.send(input, beforeWrite) })),
     bindOwnerPluginAction(context, gitActions.pullsCheckSend, async input => ({ send: await sends.check(input.id, input.absent === true) })),
-    bindOwnerPluginAction(context, gitActions.operations, async input => {
+    bindOwnerPluginAction(context, gitActions.operations, async (input, _beforeWrite, caller) => {
       const current = await scope.workspace(input.workspace_id);
-      const page = await readOperations(platform, current.workspace_id, input);
+      // Why one did not go through can quote what a program of the repository printed: that is told to the person alone.
+      const page = await readOperations(platform, current.workspace_id, input, caller.audience === "user" && caller.delegated_audience === undefined);
       if ((await scope.workspace(current.workspace_id)).workspace_id !== current.workspace_id) throw gitRefusal("Workspace changed during the read", { key: "git.error.workspace-revoked" });
       const references = scope.savedResults();
       return {

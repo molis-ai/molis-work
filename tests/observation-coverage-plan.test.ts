@@ -46,7 +46,7 @@ const pluginDirs = new Map<string, string>(PREINSTALLED_LIST.map(({ manifest }) 
 function ownerWriteFiles(owner: string): ReadonlyArray<{ rel: string; text: string }> {
   if (owner === "shell") return writeSourceFiles.filter(file => file.rel.startsWith("apps/workbench/src/"));
   if (owner === "service:gateway") return writeSourceFiles.filter(file => file.rel.startsWith("horizontal/observation/src/"));
-  if (owner === "service:agent") return writeSourceFiles.filter(file => file.rel.startsWith("horizontal/agent-host/src/") || file.rel.startsWith("apps/local-host/src/"));
+  if (owner === "service:agent") return writeSourceFiles.filter(file => file.rel.startsWith("horizontal/agent-host/src/") || file.rel.startsWith("horizontal/models/src/") || file.rel.startsWith("apps/local-host/src/"));
   if (owner.startsWith("plugin:")) {
     const dir = pluginDirs.get(owner);
     return dir ? writeSourceFiles.filter(file => file.rel.startsWith(dir)) : [];

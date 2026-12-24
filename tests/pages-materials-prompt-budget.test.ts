@@ -1,10 +1,11 @@
+import "./fixtures/own-home.js";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { hostTextGeneration } from "@molis-ai/molis-work-app-local-host";
+import { hostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { promptCallData, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";

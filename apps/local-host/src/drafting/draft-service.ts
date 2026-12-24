@@ -11,8 +11,7 @@ import { cutCharacters, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-un
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { CONTEXTUAL_DRAFT } from "../agent-definitions/system-prompts.js";
-import { hostTextGeneration, type HostTextRequestOptions } from "../host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
+import { hostTextGeneration, type HostTextRequestOptions, hostTextOrigin, observeHostTextUsage } from "@molis-ai/molis-work-service-models";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /**

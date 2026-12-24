@@ -67,6 +67,12 @@ export function gitFailureText(error: unknown, fallback: string): GitReadText {
     ? { text_key: error.text_key, text_args: error.text_args } : { text_key: fallback };
 }
 
+/** Git's own words in a refusal, to keep beside a record that is read later; `null` when they are somebody else's. */
+export function ownFailure(error: unknown): OwnedTextRef | null {
+  if (!(error instanceof ActionError) || !error.text_key || !pluginMayNameTextKey(error.text_key, "git") || !error.text_key.startsWith("git.")) return null;
+  return { owner: GIT_TEXT_OWNER, key: error.text_key, ...(error.text_args ? { args: textArgs(error.text_args) } : {}) };
+}
+
 /** A writer's worktree (moved from the Host's `workspace_git.worktree.*`, batch 109-2). */
 export const gitWorktreeErrors = defineErrorCodes("git.worktree", {
   failed: "invalid",

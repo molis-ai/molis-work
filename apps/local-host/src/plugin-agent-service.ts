@@ -1,4 +1,4 @@
-import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/services/models";
 import { ActionError, type ActionLocale, defineErrorCodes, EFFECT_CLASSES, type RetainedActionAuthority, validActionResultSummaryRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult, PluginDefinition, PluginInstanceRecord, PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";

@@ -9,7 +9,7 @@ import { createSyncConflictState } from "@molis-ai/molis-work-plugin-sdk";
 import { ensureStorageSpace, inspectCatalogFile, LocalCatalogMetadata, LocalSqliteStorage, readDatabaseSpace, sqliteVersionRefusal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createSqliteReplica, hasReplicaBodies, initializeReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaInputValue, type SqliteReplica } from "@molis-ai/molis-work-sync-journal";
 import { CATALOG_OWNER, CATALOG_SCHEMA_VERSION, catalogErrors, isOwnedCatalogOwner } from "./catalog-lookup.js";
-import { createModelProviderTables } from "./model-provider-store.js";
+import { createModelProviderTables } from "@molis-ai/molis-work-service-models";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { createTerminalPanelTables } from "./terminal-launch.js";
 import { syncOwnerConnection } from "./sync-owner-connections.js";

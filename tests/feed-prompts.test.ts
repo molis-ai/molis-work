@@ -1,5 +1,5 @@
+import { judgmentModelStatus } from "@molis-ai/molis-work-service-models";
 import assert from "node:assert/strict";
-import { judgmentModelStatus } from "../apps/local-host/dist/judgment-model.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

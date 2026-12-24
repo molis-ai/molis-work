@@ -101,7 +101,7 @@ function renderWorkItemPageHtml(
   const titleArea = renaming
     ? `<form class="ml-item-rename-form" data-item-page-rename-form="${e(item.item_id)}">`
       + `<input class="mw-input" type="text" data-item-page-rename-input value="${e(item.name)}" required>`
-      + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.save-name"), attrs: { type: "submit", "data-item-page-rename-save": "" } })
+      + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.save-name"), type: "submit", attrs: { "data-item-page-rename-save": "" } })
       + renderButton({ variant: "ghost", size: "sm", label: uiText.text("common.control.cancel"), attrs: { "data-item-page-rename-cancel": "" } })
       + `</form>`
     : `<h1>${e(item.name)}</h1>`
@@ -339,7 +339,7 @@ async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHo
       + `<p>${e(uiText.text("workbench.mainline.hold-dialog-desc"))}</p>`
       + `<div class="ml-hold-list" data-hold-list>${rows || `<p class="side-ic-empty">${e(uiText.text("workbench.mainline.empty-title"))}</p>`}</div>`
       + `<form class="ml-hold-create" data-hold-create><input class="mw-input ml-create-input" type="text" data-hold-new-name placeholder="${e(uiText.text("workbench.mainline.hold-new-placeholder"))}">`
-      + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.hold-new-button"), attrs: { type: "submit", "data-hold-create-submit": "" } })
+      + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.hold-new-button"), type: "submit", attrs: { "data-hold-create-submit": "" } })
       + `</form><div class="ml-hold-foot">${renderButton({ variant: "secondary", size: "sm", label: uiText.text("common.control.close"), attrs: { "data-hold-close": "" } })}</div></div>`;
     document.body.append(dlg);
     // What was put into matters flies there once the person closes the dialog (spatial transfer, T-16): under it, it would not show.

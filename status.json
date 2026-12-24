@@ -1,11 +1,11 @@
 {
   "revision": "c975e8d9d8adaa6730e1accd2d4194a84185102f",
-  "generatedAt": "2026-12-24T17:10:51Z",
+  "generatedAt": "2026-12-24T17:13:22Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
-    "next": 3,
-    "ready": 6,
+    "active": 7,
+    "next": 5,
+    "ready": 5,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,6 +14,7 @@
     "active": [
       "115-2A",
       "118-4",
+      "122-2",
       "123-6",
       "124-6",
       "125-3",
@@ -21,14 +22,15 @@
     ],
     "next": [
       "115-3",
+      "121-2",
       "124-7",
-      "125-5"
+      "125-5",
+      "132-6"
     ],
     "ready": [
       "114-1",
       "116-3",
       "120-3",
-      "122-2",
       "124-8",
       "134-5"
     ],
@@ -7026,15 +7028,19 @@
       "batch": "122",
       "title": "整理主线，把事项转成业务对象",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3997"
+      ],
+      "openPrs": [
+        "3997"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3997 lane/122-2-matters",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8293,7 +8299,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 122-2",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8356,7 +8362,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 122-2",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

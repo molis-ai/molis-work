@@ -115,7 +115,7 @@ export const SKILL_READING = { provider_id: SKILLS_PROVIDER_ID, read: skillCatal
 /** One Skill the round may choose, by a handle of this round only (`withRoundSkillHandles` turns it back into the exact reference). */
 export function skillRow(entry: SkillCatalogEntry, handle: string) {
   const { ref: _ref, ...choice } = skillChoiceRow(entry);
-  return { kind: "skill" as const, handle, ...choice, provider_id: entry.pack.plugin_id };
+  return { kind: "skill" as const, handle, ...choice };
 }
 
 export const ROUND_CATALOGUE = internalPrompt("system:agent-host", "round-catalogue",
@@ -150,7 +150,7 @@ export async function roundCatalogue(client: AgentActionClient, options: { reado
   // Numbered before any is left out: a list from an earlier round is still in the conversation, and picking one must not move the others' numbers.
   const skills = (options.autoSkills ? await autoSkills(client) : []).map((entry, at) => ({ entry, handle: `s${at + 1}` })).filter(({ entry }) => !known.has(skillSelectionKey(entry.ref)));
   const rows = skills.map(({ entry, handle }) => { handles.set(handle, structuredClone(entry.ref)); return skillRow(entry, handle); });
-  if (rows.length) directories.push(roundDirectory("methods", `${JSON.stringify({ source: "methods", skill: SKILL_READING })}\n${JSON.stringify(rows)}`));
+  if (rows.length) directories.push(roundDirectory("methods", `${JSON.stringify({ source: "methods", skill: SKILL_READING, names: { skills: Object.fromEntries(rows.map(row => [row.handle, row.name])) } })}\n${JSON.stringify(rows)}`));
   const space = spaceText(options.space(), offered, options.connectedServices);
   const { body, use } = options.instruction, material_id = "round-catalogue";
   options.tag(material_id, 0, body.length, use);

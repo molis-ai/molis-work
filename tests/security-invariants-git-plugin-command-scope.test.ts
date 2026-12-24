@@ -448,6 +448,46 @@ test("S-git-plugin-command-scope ⑨ S-11 writeReviewedFiles and publishIndex re
   await w.close();
 });
 
+// 115-9, decision 116: one press commits what was fixed and nothing the person has staged beside it. The index of such a commit is a scratch one, so it is
+// held to the review file by file: the last commit, and over it every reviewed file as the card shows it.
+test("S-git-plugin-command-scope ⑨ a commit from a scratch index holds the reviewed files as reviewed and nothing else, and leaves what is staged alone", async () => {
+  const f = await fixture(), dir = { workspace_id: "out" }, base = (await git(f.out, "rev-parse", "HEAD")).trim(), liveIndex = path.join(f.out, ".git", "index");
+  const document = review([{ path: "a.txt", before_text: "one\n", after_text: "uno\n", before_mode: "100644", after_mode: "100644" }, { path: "new.txt", before_text: null, after_text: "new\n", before_mode: null, after_mode: "100755" }]).document;
+  await writeFile(path.join(f.out, "b.txt"), "the person's own\n"); await git(f.out, "add", "b.txt");
+  const staged = await readFile(liveIndex), w = f.writer({ document, paths: [] }), scratch = await w.scratch();
+  const index = async (from: "live" | "head" | "empty", name: string, files: readonly (readonly [file: string, mode: string, text: string])[]) => {
+    const scratch_index = await scratch.index({ directory: dir, from, name });
+    for (const [file, mode, text] of files) {
+      const oid = (await w.run({ program: "git", args: ["hash-object", "-w", "--stdin"], directory: dir, stdin: text, scratch_index })).stdout.trim();
+      await w.run({ program: "git", args: ["update-index", "-z", "--index-info"], directory: dir, stdin: `${mode} ${oid}\t${file}\0`, scratch_index });
+    }
+    return scratch_index;
+  };
+  const commit = (writer: PluginVcsWriteClient, scratch_index: Awaited<ReturnType<typeof index>>) => writer.run({ program: "git", args: ["commit", "--cleanup=verbatim", "-F", "-"], directory: dir, stdin: "only the fix", scratch_index });
+  const both = [["a.txt", "100644", "uno\n"], ["new.txt", "100755", "new\n"]] as const, whole = await index("head", "whole", both);
+  for (const [label, scratch_index] of [
+    ["what the person staged", await index("live", "live", both)], ["everything else of the last commit gone", await index("empty", "empty", both)], ["a reviewed file left out", await index("head", "part", [both[0]])],
+    ["not the reviewed text", await index("head", "other", [both[1], ["a.txt", "100644", "dos\n"]])], ["not the reviewed mode", await index("head", "mode", [both[0], ["new.txt", "100644", "new\n"]])],
+  ] as const) await refused(f, () => commit(w, scratch_index), "vcs.outside_review", label);
+  for (const name of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"]) {
+    await writeFile(path.join(f.out, ".git", name), base + "\n");
+    await refused(f, () => commit(w, whole), "vcs.outside_review", name);
+    await rm(path.join(f.out, ".git", name));
+  }
+  const words = f.writer({ document: { shape: "operation", action_text: document.action_text, fields: [] }, paths: ["a.txt", "new.txt"] }), own = await (await words.scratch()).index({ directory: dir, from: "head", name: "index" });
+  await refused(f, () => commit(words, own), "vcs.outside_review", "a review that shows no files");
+  await words.close();
+  assert.equal((await git(f.out, "rev-parse", "HEAD")).trim(), base, "nothing was committed");
+  assert.deepEqual(await readFile(liveIndex), staged);
+  // The control: what was reviewed is what is committed.
+  assert.equal((await commit(w, whole)).exit_code, 0);
+  assert.equal(await git(f.out, "show", "--format=%s", "--raw", "--abbrev=1", "HEAD").then(text => text.replaceAll(/[0-9a-f]+ [0-9a-f]+ (?=[AM]\t)/gu, "")), "only the fix\n\n:100644 100644 M\ta.txt\n:000000 100755 A\tnew.txt\n");
+  assert.equal((await git(f.out, "rev-parse", "HEAD^")).trim(), base);
+  assert.deepEqual(await readFile(liveIndex), staged, "what the person staged is as it was");
+  await w.close();
+  await git(f.out, "reset", "-q", "--hard", base);
+});
+
 test("A reviewed write interrupted after the first file asks the person to check what changed", async t => {
   const f = await fixture();
   const files = ["first.txt", "second.txt"].map(name => ({ path: name, before_text: null, after_text: name, before_mode: null, after_mode: "100644" as const }));

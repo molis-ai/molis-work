@@ -132,6 +132,9 @@ function withoutShapeless(text: string, hidden: HiddenText[]): string {
   return left;
 }
 
+/** For what is drawn as it is written and is no Markdown, as code and names are: the same without the characters nobody sees. */
+export const visibleCharacters = (source: string): string => withoutShapeless(source, []);
+
 const labelled = (label: string): string => label.replace(/\s+/gu, " ").trim().toLowerCase().toUpperCase();
 
 /** `source` as a reader sees it once drawn as GitHub-flavoured Markdown, still in Markdown. */

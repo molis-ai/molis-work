@@ -1,3 +1,4 @@
+import "./fixtures/own-home.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";

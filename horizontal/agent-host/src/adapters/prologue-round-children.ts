@@ -17,7 +17,7 @@ import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prolo
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { AGENT_TOOLS, assertChildRoleTools } from "../tool-catalog.js";
+import { AGENT_TOOLS, assertChildRoleTools, worksInFolder } from "../tool-catalog.js";
 import { childGatewayTools } from "./prologue-action-gateway.js";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { roundTextReader } from "./prologue-common.js";
@@ -354,7 +354,7 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
   }
   let childInstructions = "";
   if (childRoles.size) {
-    const scope = childRoots.length ? CHILD_ISOLATED : input.root_path !== undefined ? CHILD_SHARED : CHILD_NO_FOLDER;
+    const scope = childRoots.length ? CHILD_ISOLATED : input.root_path !== undefined && [...childRoles.values()].some(role => role.host_tools.some(worksInFolder)) ? CHILD_SHARED : CHILD_NO_FOLDER;
     input.selectPrompt?.(CHILD_LEAD);
     input.selectPrompt?.(scope);
     input.selectPrompt?.(CHILD_ROLES);

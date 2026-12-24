@@ -47,6 +47,7 @@ export interface MemoryData extends MemoryPageResponse {
   scenes?: { scene: string; name: string }[];
   session_owner?: { kind: string; plugin_id: string | null; provider_id: string | null; title: string | null };
   plugin_titles?: Record<string, string>;
+  /** `null`: they could not be read, which is not the same as none. */
   candidates?: MemoryCandidate[] | null;
   changes?: MemoryChange[];
   pairs?: MemoryPair[] | null;

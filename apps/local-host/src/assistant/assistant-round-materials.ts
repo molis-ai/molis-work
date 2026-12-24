@@ -8,7 +8,7 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import { agentTextMaterialContent, planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations, ToldDelegations } from "./assistant-delegation.js";
-import type { AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantFolder, AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_METHOD_ACTIONS } from "./assistant-line-actions.js";
 import { MAINLINE_PROVIDER_ID, mainlineItemActions, type MainlineContentsResult, type MainlineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { identity } from "./assistant-relations.js";
@@ -138,12 +138,12 @@ async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole"
 function buildMethodsDirectory(methods: readonly AssistantMethod[], materials: readonly AssistantMaterial[], autoSkills: boolean, hasBindings: boolean) {
   const chosen = new Map(materials.flatMap(item => item.kind === "method" && item.method
     ? [[methodKey(item.method), roundMaterialId("material", item.material_id)] as const] : []));
-  const methodsHeader = JSON.stringify({
+  const methodsHeader = {
     source: "methods",
     skill: SKILL_READING,
     role: { provider_id: ASSISTANT_METHOD_ACTIONS.read.provider_id, read: ASSISTANT_METHOD_ACTIONS.read.capability_id, read_input: { plugin_id: "<plugin_id>", role_id: "<role_id>" } },
-  });
-  const methodRows: object[] = [];
+  };
+  const methodRows: object[] = [], names: { skills: Record<string, string>; roles: string[] } = { skills: {}, roles: [] };
   const skillHandles = new Map<string, SkillSelection>();
   let needsBindings = hasBindings, counted = 0;
   for (const method of methods) {
@@ -156,12 +156,16 @@ function buildMethodsDirectory(methods: readonly AssistantMethod[], materials: r
       skillHandles.set(handle, structuredClone(method.skill.ref));
       const row = skillRow(method.skill, handle);
       needsBindings ||= Boolean(row.resources || method.skill.connector_categories.length);
+      names.skills[handle] = row.name;
       methodRows.push({ ...row, ...(named ? { selected: true, material_id: named } : {}) });
     } else {
+      names.roles.push(method.name);
       methodRows.push({ kind: method.kind, plugin_id: method.plugin_id, role_id: method.role_id, name: method.name, purpose: method.summary });
     }
   }
-  const methodsEntry = methodRows.length ? roundDirectory("methods", `${methodsHeader}\n${JSON.stringify(methodRows)}`) : undefined;
+  // Every name stands at the start: a model often reads only the first few thousand characters, and a method past them was never used.
+  // The header holds the only provider id. A row's package id stood beside it under the same name, and models called the read with that.
+  const methodsEntry = methodRows.length ? roundDirectory("methods", `${JSON.stringify({ ...methodsHeader, names })}\n${JSON.stringify(methodRows)}`) : undefined;
   return { skillHandles, needsBindings, methodsEntry };
 }
 
@@ -190,7 +194,7 @@ export class AssistantRoundMaterials {
   /** The round's situation and the person's materials, as marked data. Changing facts travel here, not in the role. */
   async roundMaterials(work: StoredWork, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, offered: readonly ActionView[], unavailable: readonly ActionView[], previousWaitWithdrawn: boolean,
     /** False for 「这次不用技能」: the automatic Skills are not listed, as the catalog would refuse them. */
-    autoSkills = true, bindings?: string): Promise<RoundMaterials> {
+    autoSkills = true, bindings?: string, folder?: AssistantFolder | { unavailable: string }): Promise<RoundMaterials> {
     const budgets = this.store.preferences.budgets(this.actorId);
     const zone = this.ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     const now = this.now();
@@ -208,6 +212,8 @@ export class AssistantRoundMaterials {
     const pictured = [...new Set(history.flatMap(round => round.materials.filter(item => item.kind === "image").map(item => item.title)))];
     // The day and where the week starts are said, not worked out: a model that counts them wrong reports on the wrong week.
     const situation = { timestamp, zone, ...dayOfWeek(now, zone, this.ports.lastLocale?.()), work: title, scope: where, page: work.delegated_by ? undefined : work.origin?.title ?? work.origin?.surface,
+      ...(folder && { folder: "unavailable" in folder ? folder : { name: folder.name, access: folder.access, chosen_by: folder.default ? "nobody: the default folder" : "the person",
+        ...(folder.before && { before: folder.before }) } }),
       previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered) };
     const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];

@@ -26,7 +26,7 @@ export class AssistantHandedWorks {
     const surface = handingPlugin(caller), held = holdFolder(project.project_id), title = input.title.trim();
     return openHostedWork(this.ports, { kind: "handed", surface, request_id: input.request_id, title, text: input.text, project, mark: { handed_by: surface }, context: null,
       materials: (input.materials ?? []).map((item, index) => ({ material_id: `handed-${index}`, kind: "text" as const, title: item.title, text: item.text, explicit: false })),
-      intent: { byHost: true, ...(held ? { folder: held } : {}) },
+      intent: { byHost: true, ...(held ? { folder: held } : { no_folder: { default: true } }) },
       prepare: work => this.ports.asRole(work, input.character, () => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); }) }, caller);
   }
 
@@ -52,13 +52,13 @@ export class AssistantHandedWorks {
  * The plugin that hands the work over, on behalf of the person. The Assistant's call, an external tool's, or one the Host makes for a time or a
  * scene, would reach through it everything the person's Assistant may do (C-11), so it is refused.
  */
-function handingPlugin(caller: ActionExecutionContext): string {
+export function handingPlugin(caller: ActionExecutionContext): string {
   const { availability } = handing;
   const answer = availability(caller);
   if (!answer.available) throw actionErrorFromAvailability(answer);
   return caller.delegated_by!;
 }
-const handing = { availability: (caller: ActionCallContext): ActionAvailability => caller.delegated_by && caller.principal.kind === "human" && !caller.judgment_use ? { available: true }
+export const handing = { availability: (caller: ActionCallContext): ActionAvailability => caller.delegated_by && caller.principal.kind === "human" && !caller.judgment_use ? { available: true }
   : { available: false, code: "actions.forbidden", reason: "Only what the person started hands work over, through a plugin", text_key: "common.error.forbidden" } };
 
 /** Whose handed work a stop is about: the plugin that calls for someone, or the plugin itself. */

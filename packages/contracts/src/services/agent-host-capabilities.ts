@@ -205,7 +205,8 @@ const subagentOutput = { type: "object", required: ["subagent_id", "parent_run",
   child_run: runRefOutput, queued: { const: true }, activity: list(activityOutput), usage: usageOutput, host_tools: strings, error: { type: "string" }, error_code: string, stop_category: { enum: AGENT_STOP_CATEGORIES }, model_failure: { enum: Object.keys(MODEL_PROVIDER_REASONS) }, subagent_id: { type: "string" }, parent_run: runRefOutput,
   role_id: { type: "string" }, execution: { enum: ["read-only", "text-edit", "operate"] }, role_name: { type: "string" }, task: { type: "string" }, continuation_task: { anyOf: [
     shape(["status", "text"], { status: { const: "available" }, text: string }), shape(["status"], { status: { const: "unavailable" } })] }, state: { type: "string" }, result: { type: ["string", "null"] }, workspace_path: { type: ["string", "null"] },
-  node_id: { type: "string" }, budget: subagentBudgetOutput } } as const;
+  node_id: { type: "string" }, budget: subagentBudgetOutput,
+  works_in: shape(["title", "session"], { title: string, session: shape(["kind", "id"], { kind: string, id: string }) }) } } as const;
 /** A directory the Host granted, a fixed Artifact version: what a start names, never a raw path or a live object. */
 const runtimeOutput = { type: "object", required: ["runtime_id", "display_name", "provider_version", "capabilities"], properties: {
   runtime_id: { type: "string" }, display_name: { type: "string" }, provider_version: { type: "string" }, capabilities: object,

@@ -18,9 +18,9 @@ export function withParts(native: AgentSubagentsCapability | undefined, adapter:
   const one = async (run: AgentRunRef, id: string) => (await handed(run)).find(({ part }) => part.id === id);
   const runs = async (part: DispatchConversation) => Promise.all((await adapter.readSession({ runtime_id: "prologue", session_id: part.id })).runs.map(run => adapter.read(run)));
 
-  const view = (parent_run: AgentRunRef, { part, handout, state, title }: Awaited<ReturnType<typeof handed>>[number], rounds: readonly AgentRunView[]): AgentSubagentView => {
+  const view = (parent_run: AgentRunRef, { part, handout, state, title, works_in }: Awaited<ReturnType<typeof handed>>[number], rounds: readonly AgentRunView[]): AgentSubagentView => {
     const latest = rounds.at(-1), said = latest?.turns.filter(turn => turn.kind === "assistant" && turn.text.trim()).at(-1), task = rounds[0]?.original_input?.text ?? handout.pending?.brief ?? handout.title;
-    return { subagent_id: part.id, parent_run: { ...parent_run }, node_id: handout.node_id, role_id: handout.role ?? latest?.frozen.role_id ?? "", ...(title ? { role_name: title } : {}), execution: latest?.frozen.execution ?? "read-only",
+    return { subagent_id: part.id, parent_run: { ...parent_run }, node_id: handout.node_id, role_id: handout.role ?? latest?.frozen.role_id ?? "", ...(title ? { role_name: title } : {}), ...(works_in ? { works_in } : {}), execution: latest?.frozen.execution ?? "read-only",
       task, continuation_task: { status: "available", text: task }, state: STATE[state] ?? "running", ...(state === "queued" ? { queued: true as const } : {}), result: said?.text ?? null, workspace_path: null,
       // One whose turn has not come is named by the step it waits on, so it can be stopped like any other.
       child_run: latest?.ref ?? { session_id: part.id, run_id: handout.node_id },

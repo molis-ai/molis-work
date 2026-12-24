@@ -154,7 +154,9 @@ export class PluginDispatches {
     if (!parent) return [];
     return Promise.all(this.dispatches.returns.parts(this.#boards, parent).map(async ({ part, handout }) => {
       await this.#boards.handouts.load(part.id);
-      return { part, handout, title: this.#boards.handouts.session(part.id)?.handed_from?.as?.title, state: await this.dispatches.scene.state(part) };
+      const { taken } = part, there = taken && await this.ports.takers?.standing(parent.space, taken.plugin_id).catch(() => undefined);
+      return { part, handout, title: this.#boards.handouts.session(part.id)?.handed_from?.as?.title, state: await this.dispatches.scene.state(part),
+        ...(taken && there ? { works_in: { title: there.title, session: { kind: there.session_kind, id: taken.session_id } } } : {}) };
     }));
   }
 

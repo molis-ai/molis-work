@@ -1709,6 +1709,7 @@
     },
     "coding.sub.accept": "Accept this result",
     "coding.sub.assignment": "See the task and its access",
+    "coding.sub.open-there": "Open in {plugin}",
     "coding.sub.compare": "Side by side",
     "coding.sub.compare-add": "Compare",
     "coding.sub.compare-clear": "Clear the comparison",

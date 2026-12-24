@@ -1583,6 +1583,7 @@
     "coding.steps.unowned": "没人认领 {count} 步",
     "coding.sub.accept": "接受此结果",
     "coding.sub.assignment": "查看任务与权限",
+    "coding.sub.open-there": "在{plugin}里打开",
     "coding.sub.compare": "并排对比",
     "coding.sub.compare-add": "加入对比",
     "coding.sub.compare-clear": "清空对比",

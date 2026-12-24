@@ -1668,6 +1668,7 @@
     },
     "coding.sub.accept": "この結果を採用",
     "coding.sub.assignment": "タスクと権限を表示",
+    "coding.sub.open-there": "{plugin}で開く",
     "coding.sub.compare": "並べて比較",
     "coding.sub.compare-add": "比較に追加",
     "coding.sub.compare-clear": "比較をクリア",

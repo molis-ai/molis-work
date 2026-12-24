@@ -369,8 +369,10 @@ const wholeDocument = (document: Document) => ({ label: say.text(reviewText("wor
 export function describeReview(document: Document): RawReview {
   if (unreadable(document)) return { summary: say.text(UNREADABLE), fields: document.kind === "tool-operation" ? [] : [wholeDocument(document)] };
   switch (document.kind) {
+    // Where the folder cannot be picked (a chat line), the card says which one a yes means.
     case "tool-operation": return drawReviewDocument(document, () => ({ summary: reviewWordsText(document.summary_text),
-      fields: document.fields.map(field => ({ label: reviewWordsText(field.label_text), value: field.value ?? reviewWordsText(field.value_text) })) }));
+      fields: [...document.fields.map(field => ({ label: reviewWordsText(field.label_text), value: field.value ?? reviewWordsText(field.value_text) })),
+        ...(document.folders ? [{ label: say.text(reviewText("workbench.assistant-review.field.hand-folder")), value: document.folders.items.find(item => item.workspace_id === document.folders!.chosen)?.name ?? "" }] : [])] }));
     case "text-edit": {
       const change = reviewTextChange(document);
       return { summary: `${say.text(reviewText(document.exists ? "workbench.assistant-review.edit-file" : "workbench.assistant-review.create-file"))} ${document.target_path}`,
@@ -449,7 +451,7 @@ export function projectAssistantReview(request: AgentReviewRequest, titleOf: (va
   const { document } = request;
   const raw = describeReview(document), display = displayReview(document, raw, titleOf);
   const pending: AssistantPendingReview = { review_id: request.review_id, version: request.reference.version, reference: request.reference, decisions, kind: document.kind, run_id: request.run?.run_id ?? null, ...raw,
-    requested_at: request.requested_at };
+    requested_at: request.requested_at, ...(document.kind === "tool-operation" && document.tool === "delegate-work" ? { hand_over: document.folders ? { folders: document.folders } : {} } : {}) };
   displays.set(pending, display);
   return pending;
 }

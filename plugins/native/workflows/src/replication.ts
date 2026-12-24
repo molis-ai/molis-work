@@ -4,6 +4,7 @@ import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from 
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueClient, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { WORKFLOWS_PLUGIN_ID } from "./errors.js";
 import { goesByItself, ITEM_ID_CHARACTERS, RUN_STATES, type RunState } from "./run.js";
+import { isInternalHref, record } from "./shape.js";
 import { WorkflowsStore } from "./store.js";
 import { laneSteps, parseStart, parseSteps, type WorkflowStep } from "./steps.js";
 
@@ -209,11 +210,20 @@ function validate(kind: Kind, raw: Record<string, unknown>): void {
 }
 
 type StepStates = readonly { readonly step_id: string }[];
+/** Presentation kept on a synced step may link only to an internal path (C-05, matching `action-types-meta.ts`). */
+function validStepPresentation(presentation: unknown): boolean {
+  if (presentation === undefined) return true;
+  if (!record(presentation)) return false;
+  if (presentation.link === undefined) return true;
+  return record(presentation.link) && typeof presentation.link.label === "string" && !!presentation.link.label.trim() && isInternalHref(presentation.link.href);
+}
 /** The steps of a run or of one thing as they are kept, or nothing when they are not what this version writes. */
 function stepStates(json: unknown): StepStates | undefined {
+  if (typeof json !== "string") return undefined;
   let steps: unknown;
-  try { steps = JSON.parse(json as string); } catch { return undefined; }
-  return Array.isArray(steps) && steps.every(step => step && typeof step === "object" && typeof step.step_id === "string" && STEP_STATES.includes(step.state)) ? steps as StepStates : undefined;
+  try { steps = JSON.parse(json); } catch { return undefined; }
+  return Array.isArray(steps) && steps.every(step => record(step) && typeof step.step_id === "string" && STEP_STATES.includes(step.state as string) && validStepPresentation(step.presentation))
+    ? steps as StepStates : undefined;
 }
 const standFor = (states: StepStates | undefined, definition: readonly WorkflowStep[]) => states?.length === definition.length && states.every((state, index) => state.step_id === definition[index]!.step_id);
 /** Whether a thing belongs to a step of this run that is done for each. */

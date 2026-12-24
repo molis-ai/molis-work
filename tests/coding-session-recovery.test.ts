@@ -498,3 +498,129 @@ test("P1-51: roundReport coalescing isolates caller abort and revocation", async
   assert.equal(saved.reference!.version_uuid, "00000000-0000-4000-8000-000000000001");
   assert.equal(fixCalls, 2, "healthy caller retries under its own scope after leader abort");
 });
+
+test("P1-10: Coding archive refuses with coding.server.stop-before-archive when any run has a running, queued, reconcile-required, or queue_unconfirmed subagent", async t => {
+  const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
+  t.after(() => db.close());
+  const sessions = new CodingSessionStore(db);
+  const at = "2026-10-20T00:00:00Z";
+  await sessions.create(noEffect, { project_id: "board", session_id: "sub", title: "有子任务", runtime_id: "prologue", at });
+  await sessions.setRuntimeSession(noEffect, "board", "sub", "sdk-sub", at);
+  await sessions.setState(noEffect, "board", "sub", "done", at);
+  let subagents: Array<Record<string, unknown>> = [];
+  const lifecycleCalls: string[] = [];
+  const run = { session_id: "sdk-sub", run_id: "r1" };
+  const context = codingContext({
+    storage: { get: () => null, set: () => {}, delete: () => {} },
+    agent: {
+      invoke: async (definition: { capability_id: string }) => {
+        if (definition.capability_id === agent.readSession.capability_id) {
+          return { session: { runtime_id: "prologue", session_id: "sdk-sub" }, runs: [run], latest_run: { ref: run, phase: "completed" }, checkpoint_busy: false, recovery: null };
+        }
+        if (definition.capability_id === agent.listSubagents.capability_id) return subagents;
+        if (definition.capability_id === agent.readSessionLifecycle.capability_id) return { session: { runtime_id: "prologue", session_id: "sdk-sub" }, state: "active" };
+        if (definition.capability_id === agent.endSessionWork.capability_id || definition.capability_id === agent.archiveSession.capability_id) {
+          lifecycleCalls.push(definition.capability_id);
+          return { session: { runtime_id: "prologue", session_id: "sdk-sub" }, state: "archived" };
+        }
+        throw new Error(`unexpected capability ${definition.capability_id}`);
+      },
+    },
+  });
+  const route = codingRoutes(context, sessions).find(item => item.route_id === "coding.update-session")!;
+  const archive = () => route.handle({ params: { sessionId: "sub" }, body: { archive: true } } as unknown as PluginRouteRequest);
+
+  for (const active of [
+    { subagent_id: "c1", state: "running" },
+    { subagent_id: "c2", state: "failed", queued: true },
+    { subagent_id: "c3", state: "reconcile-required" },
+    { subagent_id: "c4", state: "failed", queue_unconfirmed: true },
+  ]) {
+    subagents = [active];
+    const res = await archive();
+    assert.equal(res.status, 409, JSON.stringify({ active, res }));
+    assert.equal((res.body as { code?: string }).code, "coding.lifecycle_conflict");
+    assert.equal((res.body as { text_key?: string }).text_key, "coding.server.stop-before-archive");
+    assert.deepEqual(lifecycleCalls, [], "blocked archive never calls endSessionWork or archiveSession");
+    assert.equal(sessions.get("board", "sub").archived, false);
+  }
+
+  // Once all subagents are terminal and not queued/unconfirmed, archiving succeeds.
+  subagents = [{ subagent_id: "c1", state: "completed" }, { subagent_id: "c2", state: "cancelled" }];
+  const ok = await archive();
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(sessions.get("board", "sub").archived, true);
+  assert.deepEqual(lifecycleCalls, [agent.endSessionWork.capability_id, agent.archiveSession.capability_id]);
+});
+
+test("P2-2a: stop-subtasks cancels all open background_subtasks waits even beneath a newer non-subtask wait and keeps session state queued", async t => {
+  const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
+  t.after(() => db.close());
+  const sessions = new CodingSessionStore(db);
+  const at = "2026-10-20T00:00:00Z";
+  await sessions.create(noEffect, { project_id: "board", session_id: "s-wait", title: "双等待", runtime_id: "prologue", at });
+  await sessions.setRuntimeSession(noEffect, "board", "s-wait", "sdk-wait", at);
+  await sessions.setState(noEffect, "board", "s-wait", "queued", at);
+
+  const run = { session_id: "sdk-wait", run_id: "r1" };
+  const makeWait = (wait_id: string, bg: boolean) => ({
+    wait: {
+      wait_id, session_id: "sdk-wait", run_id: "r1", taskboard_id: "tb", node_id: wait_id, by: "agent" as const,
+      reason: bg ? "waiting for subtasks" : "waiting for command",
+      ...(bg ? { background_subtasks: [{ parent_run: run, subagent_id: "sub-" + wait_id, child_run: { session_id: "cs-" + wait_id, run_id: "cr-" + wait_id } }] } : {}),
+      mode: "all" as const, until: "settled" as const, on_failure: "continue" as const,
+      conditions: [{ kind: bg ? "node" as const : "command" as const, ref: wait_id, label: wait_id, last: { status: "pending" as const, at } }],
+      state: "waiting" as const, created_at: at,
+    },
+    continuation: { taskboard_id: "tb", node_id: wait_id, session_id: "sdk-wait", request_key: `tb.${wait_id}`, state: "armed" as const, auto: true },
+  });
+  const open = [makeWait("w-cmd", false), makeWait("w-bg-2", true), makeWait("w-bg-1", true)];
+  const cancelledWaits: string[] = [];
+  const stoppedChildren: string[] = [];
+  const context = codingContext({
+    storage: { get: () => null, set: () => {}, delete: () => {} },
+    agent: {
+      invoke: async (definition: { capability_id: string }, args: unknown) => {
+        if (definition.capability_id === agentCollaborationActions.read.capability_id) {
+          const active = open.filter(one => one.wait.state === "waiting");
+          if (!active.length) return { sessions: [{ session_id: "sdk-wait" }] };
+          return { sessions: [{ session_id: "sdk-wait", wait: active[0]!.wait, continuation: active[0]!.continuation, ...(active.length > 1 ? { waits: active } : {}) }] };
+        }
+        if (definition.capability_id === agentCollaborationActions.control.capability_id) {
+          const { wait_id } = args as { wait_id: string };
+          cancelledWaits.push(wait_id);
+          const found = open.find(one => one.wait.wait_id === wait_id)!;
+          found.wait.state = "cancelled" as never;
+          found.continuation.state = "cancelled" as never;
+          return { session: { session_id: "sdk-wait" } };
+        }
+        if (definition.capability_id === agent.readSession.capability_id) {
+          return { session: { runtime_id: "prologue", session_id: "sdk-wait" }, runs: [run], latest_run: { ref: run, phase: "completed" } };
+        }
+        if (definition.capability_id === agent.listSubagents.capability_id) {
+          return [
+            { subagent_id: "sub-1", state: "running", child_run: { session_id: "cs-1", run_id: "cr-1" } },
+            { subagent_id: "sub-2", state: "failed", queued: true, child_run: { session_id: "cs-2", run_id: "cr-2" } },
+          ];
+        }
+        if (definition.capability_id === agent.commandSubagent.capability_id) {
+          const [, , id] = args as [unknown, unknown, string];
+          stoppedChildren.push(id);
+          return { state: "applied" };
+        }
+        if (definition.capability_id === agent.readSessionStatuses.capability_id) {
+          return [{ session_id: "sdk-wait", latest_phase: "completed", recovery: false, checkpoint_busy: false }];
+        }
+        throw new Error(`unexpected capability ${definition.capability_id}`);
+      },
+    },
+  });
+  const route = codingRoutes(context, sessions).find(item => item.route_id === "coding.queued-round")!;
+  const res = await route.handle({ params: { sessionId: "s-wait" }, body: { action: "stop-subtasks" } } as unknown as PluginRouteRequest);
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.body, { stopped: 2 });
+  assert.deepEqual(cancelledWaits, ["w-bg-2", "w-bg-1"], "both hidden background_subtasks waits were cancelled, leaving the newer non-subtask wait untouched");
+  assert.deepEqual(stoppedChildren, ["sub-1", "sub-2"]);
+  assert.equal(open[0]!.wait.state, "waiting", "newer non-subtask wait remains open");
+  assert.equal(sessions.get("board", "s-wait").state, "queued", "session stays queued while the newer non-subtask wait remains open");
+});

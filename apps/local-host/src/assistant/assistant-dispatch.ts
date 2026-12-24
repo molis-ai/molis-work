@@ -637,6 +637,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
           : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait === "subtask-update" ? { queued: "leave" as const } : {}),
         ...(intent?.report_only ? { report_only: true as const } : {}) }),
         { ...authority, ...intent?.folder?.authority, ...(delegation ? { delegation } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: () => true } : {}),
+          ...(ready.delegations?.questions.length ? { delivered_questions: ready.delegations.questions } : {}),
           round_instructions: directives, prompt_materials: work.thread_round ? undefined : intent?.roles,
           handing: () => intent?.handed?.() });
       handoff.accepted(started.ref.run_id); return started;

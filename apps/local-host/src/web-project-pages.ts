@@ -6,7 +6,7 @@ import { arrangedSpace } from "./arrangement-host.js";
 import { homeAssistant } from "./assistant/assistant-http.js";
 import { currentLocale } from "./web-locale.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionClientControl, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -402,15 +402,16 @@ function arrangingPorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, 
 }
 
 /** Who takes a code folder is what Manifests declare; each is called with its own declared action's permissions only (batch12-design §7.7 C1). */
-function takePorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, home: string) {
+function takePorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, home: string, accountCurrent: (() => void) | undefined) {
+  const entry = accountCurrent ? { assertCurrent: accountCurrent } : {};
   return {
     takers: <K extends OnboardingMaterialKind>(kind: K) => onboardingTakers(kind, { home }),
     take: async (homeDir: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal) => {
       const project = await ports.withCatalog({ homeDirectory: homeDir }, catalog => catalog.getProject(projectId));
-      return bindLocalWebAction(localHost, molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), definition, signal ? { signal } : {});
+      return bindLocalWebAction(localHost, molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), definition, { ...entry, ...(signal ? { signal } : {}) });
     },
-    move: async (_home: string, object: PlacedObject, to: string) => {
-      await bindLocalWebAction(localHost, undefined, placementActions.move).invoke(placementActions.move, { object, to_project_id: to });
+    move: async (_home: string, object: PlacedObject, to: string, control?: ActionClientControl) => {
+      await bindLocalWebAction(localHost, undefined, placementActions.move, entry).invoke(placementActions.move, { object, to_project_id: to }, control);
     },
   };
 }
@@ -453,7 +454,7 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
     }, sessions: async (home, projectId, signal) => {
       const project = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
       return bindLocalWebProjectAiActions(localHost, molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), [SESSIONS_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION], { signal, ...(accountCurrent ? { assertCurrent: accountCurrent } : {}) });
-    }, consent: (_home, projectId, enabled) => localHost.recordPersonEnabledConsent(projectId, enabled), ...takePorts(ports, localHost, homeDirectory ?? resolveConfiguredHome()), ...arrangingPorts(ports, localHost, accountCurrent), pickFolder: async signal => pickedDirectory(await chooseDirectory(readWorkbenchText("workbench.arrange.plan.folder-window"), signal)) }, localHost, accountCurrent)(request, response, url, homeDirectory ?? resolveConfiguredHome())) return true;
+    }, consent: (_home, projectId, enabled) => localHost.recordPersonEnabledConsent(projectId, enabled), ...takePorts(ports, localHost, homeDirectory ?? resolveConfiguredHome(), accountCurrent), ...arrangingPorts(ports, localHost, accountCurrent), pickFolder: async signal => pickedDirectory(await chooseDirectory(readWorkbenchText("workbench.arrange.plan.folder-window"), signal)) }, localHost, accountCurrent)(request, response, url, homeDirectory ?? resolveConfiguredHome())) return true;
     if (request.method === "GET" && url.pathname === "/api/onboarding/status") {
       sendJson(response, 200, molisWorkOnboardingStatus(homeDirectory, projectCount));
       return true;

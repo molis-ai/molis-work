@@ -192,6 +192,12 @@ export class PagesStore extends PagesGenerationStore {
     return found;
   }
 
+  /** As an action answers it. */
+  pictureContent(ref: string): { readonly media_type: string; readonly base64: string } {
+    const { media_type, bytes } = this.picture(ref);
+    return { media_type, base64: Buffer.from(bytes).toString("base64") };
+  }
+
   missingPictures(refs: readonly string[]): string[] { return missingPictures(this.db, refs); }
 
   sweepPictures(): void { this.atomically(() => sweepPictures(this.db)); }

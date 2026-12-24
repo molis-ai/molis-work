@@ -308,7 +308,17 @@ function resetStateForProject(state: DiscussionState): void {
   state.retryRefresh = null;
 }
 
-function openRoomEventStream(state: DiscussionState, roomId: string, scheduleRefresh: () => void): { close(): void } {
+interface RoomEventStream {
+  close(): void;
+  direct?: boolean;
+}
+
+function openRoomEventStream(
+  state: DiscussionState,
+  roomId: string,
+  scheduleRefresh: () => void,
+  onRevoked: () => void,
+): RoomEventStream {
   state.lost = false;
   if (typeof globalThis.molisWorkSubscribeShellEvents === "function") {
     return globalThis.molisWorkSubscribeShellEvents({
@@ -332,10 +342,20 @@ function openRoomEventStream(state: DiscussionState, roomId: string, scheduleRef
     });
   }
   const src = new EventSource("/im/api/rooms/" + encodeURIComponent(roomId) + "/events");
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    src.close();
+  };
   const onChange = () => scheduleRefresh();
   for (const type of ["ready", "reset", "change"]) src.addEventListener(type, onChange);
+  src.addEventListener("revoked", () => {
+    close();
+    onRevoked();
+  });
   src.onmessage = onChange;
-  return src;
+  return { close, direct: true };
 }
 
 export const accessEnded = (error: unknown) =>
@@ -522,7 +542,7 @@ export function createRoom(
   reading: Reading,
 ) {
   const { setError, paintAll } = view;
-  let events: { close(): void } | null = null,
+  let events: RoomEventStream | null = null,
     eventsRoomId = "";
   let refreshTimer: ReturnType<typeof setTimeout> | undefined,
     refreshInFlight = false,
@@ -631,7 +651,9 @@ export function createRoom(
   };
   const readFailed = (error: unknown) => {
     // Access ended: what it let the person see goes with it, and the next try connects again.
+    // A direct fallback EventSource has no shared shell stream to hear recovery on, so close it to avoid 401/403 reconnect loops.
     if (accessEnded(error)) {
+      if (events?.direct) closeEvents();
       forgetRoom(state);
       reading.reset();
     }
@@ -706,8 +728,27 @@ export function createRoom(
       if (eventsRoomId === state.room.id) return;
       closeEvents();
     }
-    events = openRoomEventStream(state, state.room.id, scheduleRefresh);
-    eventsRoomId = state.room.id;
+    const roomId = state.room.id;
+    const stream = openRoomEventStream(state, roomId, scheduleRefresh, () => {
+      if (events !== stream) return;
+      closeEvents();
+      void (async () => {
+        try {
+          await refreshRoom();
+          if (state.booted && state.room?.id === roomId && !events) subscribe();
+        } catch (error) {
+          if (roomId === state.room?.id) {
+            if (!accessEnded(error)) {
+              forgetRoom(state);
+              reading.reset();
+            }
+            readFailed(error);
+          }
+        }
+      })();
+    });
+    events = stream;
+    eventsRoomId = roomId;
   };
   const retryRead = async () => {
     if (!state.room || !state.booted) await ensureReady();

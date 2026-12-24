@@ -91,6 +91,16 @@ async function openPage(t: TestContext, options: { mode?: true | "empty"; round?
 type JourneyPage = NonNullable<Awaited<ReturnType<typeof openPage>>>;
 const on = (view: string) => `!!document.querySelector('[data-ob-view=${JSON.stringify(view)}]') && document.querySelector('#cx-app').getAttribute('aria-busy') !== 'true'`;
 const text = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.textContent.trim()`;
+const waitSaved = async (page: JourneyPage, wish: string, timeoutMs = 10_000) => {
+  const journeyId = await page.id();
+  assert.ok(journeyId, "expected active onboarding journey id");
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (page.round(journeyId).wish === wish) return;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.equal(page.round(journeyId).wish, wish, "timed out waiting for onboarding wish to persist");
+};
 const NEW = "/onboarding?mode=new-project";
 const toPlan = async ({ waitFor, press, write }: JourneyPage) => {
   await waitFor(on("ask")); await write("#ob-wish", WISH); await press("Enter");
@@ -205,7 +215,7 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await setFiles("#ob-pick-directory", [folder]);
   await waitFor("document.querySelectorAll('.ob-chip').length === 2");
   await write("#ob-wish", WISH);
-  await waitFor("true"); await new Promise(resolve => setTimeout(resolve, 600));
+  await waitSaved(page, WISH);
   await navigate(() => command("Page.reload", {}, sessionId));
   await waitFor(`${on("ask")} && document.querySelectorAll('.ob-chip').length === 2 && document.querySelector('#ob-wish').value === ${JSON.stringify(WISH)}`);
   await press("Enter");
@@ -446,7 +456,7 @@ test("118-2 every step can be passed over: a new project starts empty, one the p
   await evaluate("localStorage.setItem('molis-work:onboarding-intro', 'done')");
   await go("/onboarding"); await waitFor(on("ask"));
   if (await evaluate("document.body.dataset.onboardingMode") !== "first_run") return;
-  await write("#ob-wish", WISH); await new Promise(resolve => setTimeout(resolve, 600));
+  await write("#ob-wish", WISH); await waitSaved(page, WISH);
   await navigate(() => click("#cx-skip"));
   assert.equal(await evaluate("location.pathname"), `/projects/${PERSONAL_SPACE_PROJECT_ID}/`);
 });

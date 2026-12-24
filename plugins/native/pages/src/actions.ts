@@ -424,10 +424,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.docx, input => exportDocx(ports, input)),
     bind(pagesActions.get, (input) => ports.read(store => ({ document: store.get(input.id) }))),
     bind(pagesActions.addPicture, ({ src }) => ports.write(store => ({ src: store.keepPicture(src) }))),
-    bind(pagesActions.picture, ({ src }) => ports.read(store => {
-      const { media_type, bytes } = store.picture(src);
-      return { media_type, base64: Buffer.from(bytes).toString("base64") };
-    })),
+    bind(pagesActions.picture, ({ src }) => ports.read(store => store.pictureContent(src))),
     bind(pagesActions.missingPictures, ({ srcs }) => ports.read(store => ({ missing: store.missingPictures(srcs) }))),
     bind(pagesActions.create, async ({ request_id, ...rest }, caller) => {
       const asked = written(rest, caller, true), fields = await withPublishedTemplate(ports, asked);

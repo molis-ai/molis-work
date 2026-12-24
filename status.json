@@ -1,6 +1,6 @@
 {
-  "revision": "40563a709af7f36b0fe04280f3d66b6977b4ea8c",
-  "generatedAt": "2026-12-24T06:42:36Z",
+  "revision": "4e8d1577717fb45e7831927110536ed597816dfa",
+  "generatedAt": "2026-12-24T06:45:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -7346,8 +7346,8 @@
       "batch": "125",
       "title": "应用内提醒、角标与系统通知",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
       "condition": "",
       "group": "active",
       "prs": [
@@ -7361,14 +7361,13 @@
         "3934"
       ],
       "openPrs": [
-        "3921",
         "3934"
       ],
       "parts": [
         "125-3a"
       ],
       "who": "yijunw0212",
-      "note": "开放 PR：#3921 claude/determined-swanson-00e7e4、#3934 lane/125-3a-tab-title。此前125-3a ① 通知合同与 Manifest 校验；剩余底座和搬迁、界面、插件入口，角标做不做待本人定，以及 125-3b；125-3a ② 通知底座与现有来源搬迁；剩余界面、插件入口，以及 125-3b；125-3a ③ 通知的界面与待批准来源；剩余插件入口，以及 125-3b；125-3a 全部四张完成（插件登记种类、直接说通知）；剩余 125-3b；#3917 125-3a 整批审查后的修正：停用后不显示、撞名、重启重复、插件句子读得到；#3922 Feed 登记「新来信」通知：同一来源一条，读完就撤，首次拉取不说",
+      "note": "开放 PR：#3934 lane/125-3a-tab-title。此前125-3a ① 通知合同与 Manifest 校验；剩余底座和搬迁、界面、插件入口，角标做不做待本人定，以及 125-3b；125-3a ② 通知底座与现有来源搬迁；剩余界面、插件入口，以及 125-3b；125-3a ③ 通知的界面与待批准来源；剩余插件入口，以及 125-3b；125-3a 全部四张完成（插件登记种类、直接说通知）；剩余 125-3b；#3917 125-3a 整批审查后的修正：停用后不显示、撞名、重启重复、插件句子读得到；#3922 Feed 登记「新来信」通知：同一来源一条，读完就撤，首次拉取不说；Coding 登记两种通知；剩余 125-3b、Feed 和 Git 的种类",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8952,7 +8951,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/40563a709af7f36b0fe04280f3d66b6977b4ea8c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/4e8d1577717fb45e7831927110536ed597816dfa/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10092,10 +10091,6 @@
       "title": "打开平台积分后，点名的模型不再被换掉；分包收尾"
     },
     {
-      "number": 3924,
-      "title": "132 审查补修 · 选词回车不断行，点正文后 Esc 有用，横屏能写结论"
-    },
-    {
       "number": 3925,
       "title": "115-9 ⑤ · 在 GitHub 上留话就去修"
     },
@@ -10122,10 +10117,6 @@
     {
       "number": 3931,
       "title": "助理新对话草稿：等回应时不清掉、不带走别的窗口的字，切到讨论马上换框"
-    },
-    {
-      "number": 3932,
-      "title": "test: 回收项目的安全用例照产品的方式再试，不再赌项目刚好空闲"
     },
     {
       "number": 3933,

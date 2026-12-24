@@ -1,3 +1,4 @@
+import "./own-home.js";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ProjectApprovalRulePage, ProjectTrustedDecision, TrustedReviewCommand } from "@molis-ai/molis-work-contracts/services/project-approvals";

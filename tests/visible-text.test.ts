@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
-import { visibleText } from "@molis-ai/molis-work-plugin-sdk/visible-text";
+import { visibleCharacters, visibleText } from "@molis-ai/molis-work-plugin-sdk/visible-text";
 import { parseEvents, type MarkdownEvents } from "../packages/plugin-sdk/dist/rich-text/parse.js";
 
 const kinds = (source: string) => visibleText(source).hidden.map(({ kind, text }) => [kind, text]);
@@ -112,4 +112,9 @@ test("holding the parser to a time changes nothing of what is read", () => {
     const source = Array.from({ length: 1 + next(60) }, () => pieces[next(pieces.length)]).join("");
     assert.deepEqual(flat(parseEvents(source, [gfm()])), flat(postprocess(parse({ extensions: [gfm()] }).document().write(preprocess()(source, undefined, true)))), JSON.stringify(source));
   }
+});
+
+test("code and names keep every character that is seen, tags included, and lose the ones that are not", () => {
+  assert.equal(visibleCharacters("-  <button onClick={send}>Order</button>\n+  items.map<Row>(one)\u202e\u200b"), "-  <button onClick={send}>Order</button>\n+  items.map<Row>(one)");
+  assert.equal(visibleCharacters("build <linux> 👩‍💻"), "build <linux> 👩‍💻");
 });

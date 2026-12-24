@@ -3,7 +3,7 @@ import { markNoFiles, refuseFiles } from "../../no-files.js";
 import { createReading, type Reading } from "./reading.js";
 import type { DiscussionIntake } from "./given.js";
 import { createObjectPicker, type ObjectPicker } from "./objects.js";
-import { createDrafts, type Drafts } from "./drafts.js";
+import { createDrafts, sweepDrafts, type Drafts } from "./drafts.js";
 import { createConclusionList } from "./conclusions.js";
 import { createNotes } from "./notes.js";
 import { createOutgoing, createSender, type Sender } from "./outgoing.js";
@@ -350,5 +350,6 @@ export function mountDiscussion(discussionObjects?: DiscussionObjects) {
     if (projectId()) {
       bindDom();
     }
+    void sweepDrafts();
   }
 }

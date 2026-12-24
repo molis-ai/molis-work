@@ -30,6 +30,8 @@ export type { MolisWorkWebView };
 export interface WebServerOptions {
   onTeamRevoked?: () => void;
   cloudImLease?: PersonalAccountLease;
+  /** What the account signed in to this surface goes by now. Absent when nobody is signed in. */
+  accountName?: () => string | undefined;
   /** Current entitlement for a team replica, bound by the installation surface. */
   teamReadOnly?: () => boolean;
   /** Realtime rooms for this exact live tenant surface. */

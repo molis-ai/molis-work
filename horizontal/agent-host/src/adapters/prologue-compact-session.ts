@@ -1,6 +1,6 @@
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import type { AgentCompactionChoice, AgentCompactionExecution, AgentConversationCompactResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import type { AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type ContextCompactor, DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";

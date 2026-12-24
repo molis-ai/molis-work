@@ -1,9 +1,9 @@
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { resolveModelPrice } from "../apps/local-host/dist/model-provider-setup.js";
+import { resolveModelPrice, ModelProviderStore, createModelProviderTables, type ModelSecretPort } from "@molis-ai/molis-work-service-models";
 import { UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -15,7 +15,6 @@ import { KeychainUnavailableError } from "@molis-ai/molis-work-storage";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ISSUES_PLUGIN_ID, type Issue, type IssueListResult, type IssueNamed } from "@molis-ai/molis-work-plugin-issues";
 
-import { ModelProviderStore, createModelProviderTables, type ModelSecretPort } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { issueModel } from "./fixtures/issue-model.js";
 

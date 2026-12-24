@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/services/models";
 import { assistantGateway, until } from "./fixtures/assistant-gateway.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { userBlocks } from "./fixtures/compaction.js";

@@ -191,8 +191,10 @@ function checkNoRootSource(repositoryRoot) {
 
 /** The Host and the packages split out of it (62-4B-2): what holds for its files holds for theirs (user decision 2026-12-22). */
 const HOST_SOURCE_DIRECTORIES = [
+  // Not split out of the Host, but the drivers of the external tools moved here from it (user decision 2026-12-23).
+  "horizontal/sessions/src",
   "apps/local-host/src", "packages/host-base/src", "horizontal/browser/src", "horizontal/computer/src", "horizontal/materials/src",
-  "horizontal/installer/src", "horizontal/connectors/src", "horizontal/voice/src",
+  "horizontal/installer/src", "horizontal/connectors/src", "horizontal/models/src", "horizontal/voice/src",
 ];
 const HOST_INTEGRATION_FREE_DIRECTORIES = [...HOST_SOURCE_DIRECTORIES, "apps/workbench/src"];
 const INTEGRATION_PACKAGE_PREFIX = "@molis-ai/molis-work-integration-";
@@ -423,7 +425,7 @@ export function checkPackageBoundaries(repositoryRoot) {
     ...checkPluginBuiltinImports(repositoryRoot).map((message) => `[plugin-builtin-import] ${message}`),
     ...dependencyGraph.errors,
     ...actionContractCycleProblems(repositoryRoot),
-    // The package whose parts are still to become packages of their own (62-4B-2).
+    // No circle of files in any of these directories (62-4B-2b).
     ...HOST_SOURCE_DIRECTORIES.flatMap(directory => sourceImportCycleProblems(repositoryRoot, directory)),
     ...checkLayerExceptionsInUse(sourceImports.edges, dependencyGraph.edges),
     ...rootSource.map((message) => `[root-source] ${message}`),

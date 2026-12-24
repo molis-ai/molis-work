@@ -12,7 +12,7 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelFailure, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { hostTextGeneration, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import { hostTextGeneration, type HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { planPromptMaterials, promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";

@@ -46,6 +46,19 @@ test("a drag over a plugin frame asks in the frame's own coordinates, and the sh
   assert.equal(heard.length, 1, "a page answers once");
 });
 
+test("a place inside a view that this page embeds is that view's to name: this page is not asked, and is told as well that it is over", async t => {
+  const { sent, root } = openFrame(t);
+  const ask = (point: SurfaceLandingAt["point"], taken: boolean) => {
+    const event = new CustomEvent(SURFACE_LANDING_AT_EVENT, { cancelable: true, detail: { point, answer: () => assert.fail("nobody here answers") } });
+    if (taken) event.preventDefault();
+    root.dispatchEvent(event);
+  };
+  ask({ x: 180, y: 90 }, true);
+  assert.deepEqual(sent, []);
+  ask(null, false);
+  assert.deepEqual(sent, [{ type: "context-landing-at", id: 1, point: null }]);
+});
+
 test("only the last question gets an answer, a refusal keeps its reason, and moving on asks for nothing", async t => {
   const { sent, receive, ask } = openFrame(t);
   const first = ask({ x: 180, y: 90 }), second = ask({ x: 190, y: 90 });
@@ -105,7 +118,8 @@ test("a frame names a link by its address and its words, and asks where one goes
   await receive({ type: "context-put", x: 1, y: 2, link });
   await receive({ type: "context-put", credential: "forged", x: 1, y: 2, link });
   press();
-  await receive({ type: "context-put", credential: "pressed", x: 1, y: 2, link });
+  // Where a link goes is asked: a page cannot name a receiver for one.
+  await receive({ type: "context-put", credential: "pressed", x: 1, y: 2, link, to: "assistant" } as ContextUp);
   assert.deepEqual(steps, [{ phase: "start", x: 101, y: 52, link }, { phase: "cancel" }, ...Array.from({ length: 6 }, () => ({ phase: "start", x: 101, y: 52 })), { phase: "cancel" }, { phase: "put", at: { x: 101, y: 52 }, link }]);
 });
 

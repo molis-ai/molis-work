@@ -5,7 +5,7 @@ import { agentErrors } from "../errors.js";
 import type { StorageGuard, StorageWriteContext, ModelEvent, PrologueErrorCode, ModelRequestObserved } from "@prologue/sdk";
 import type { NodeHost, PrologueModelConfiguration } from "./prologue-node-kit.js";
 import type { AgentSessionWriteObservation, AgentMemoryCapability, AgentMemoryExecutionControl, AgentStartExecution, AgentRoundSkill, AgentRunRef, AgentRunView, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MODEL_PROVIDER_REASONS } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_PROVIDER_REASONS } from "@molis-ai/molis-work-contracts/services/models";
 import type { ObservationDetail, ObservationFailureClass, ObservationEvidenceInput, ObservationSubject, ObservationFactInput, ObservationOutcome, ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
 import { modelFailureReason, type ModelFailureFacts, type PrologueUsageReceipt, promptIncludesCache } from "../inference.js";
 import { skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";

@@ -6,7 +6,7 @@
 
 **Does not own:** Goal, Session, workspace, conversation lineage or Artifact.
 
-**Adapter:** the Terminal/PTY implementation lives in `horizontal/runtime-host/src/adapters/`, and no top-level adapters package is created. The old Codex app-server session adapter and `RuntimeHostRouter` were deleted when the old Sessions plugin went offline. Discovery and read-only history of external sessions landed in the first phase in [`horizontal/sessions`](sessions.md). Later session control and handoff are still tracked in [BL-177](../../specs/backlog/BL-177.md) of `specs/BACKLOG.md`.
+**Adapter:** the Terminal/PTY implementation lives in `horizontal/runtime-host/src/adapters/`, and no top-level adapters package is created. The old Codex app-server session adapter and `RuntimeHostRouter` were deleted when the old Sessions plugin went offline. Discovery, history, control and handoff of external sessions are in [`horizontal/sessions`](sessions.md).
 
 ## Current implementation
 

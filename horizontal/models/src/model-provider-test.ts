@@ -1,4 +1,4 @@
-import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/services/models";
 import { PrologueInferenceError, prologueProtocolFor, type ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";

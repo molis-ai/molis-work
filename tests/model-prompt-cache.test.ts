@@ -9,8 +9,8 @@ import {
   inspectPromptCacheChoice,
   promptCacheIsClientControlled,
   type ModelProviderRecord,
-} from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { ModelProviderStore, createModelProviderTables } from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-contracts/services/models";
+import { ModelProviderStore, createModelProviderTables } from "@molis-ai/molis-work-service-models";
 import { prologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
 import {
   formatContext,

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/services/models";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type PluginDefinition, pluginErrors, type PluginImageGenerationClient, type PluginImageGenerationDeclaration, type PluginImageGenerationRequest, type PluginImageTarget, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -11,9 +11,8 @@ import {
   connectorBindingUseId, forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, withConnectorConnections, withConnectorRequest,
 } from "@molis-ai/molis-work-service-connectors";
 import type { PluginPlatformHome } from "./home-side.js";
-import { imageModelTemplates } from "./model-provider-store.js";
+import { imageModelTemplates, resolvePrologueInference } from "@molis-ai/molis-work-service-models";
 import { onPluginAuthorityChanged } from "./permission-host.js";
-import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 export const imagePortErrors = defineErrorCodes("host", {

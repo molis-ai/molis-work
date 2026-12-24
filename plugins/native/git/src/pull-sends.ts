@@ -48,7 +48,7 @@ interface PushedHead { readonly head: string; readonly head_repo?: string }
 function made(what: SendAsk, where: Where, from: PushedHead | null): { readonly action: string; readonly target: string; readonly input: Fields } {
   switch (what.kind) {
     case "comment": return { action: "github.issue.comment", target: "", input: { ...where, number: what.number, body: "" } };
-    case "reply": return { action: "github.pull.reply", target: what.thread_id, input: { ...where, number: what.number, comment_id: what.comment_id, body: "" } };
+    case "reply": return { action: "github.pull.reply", target: what.thread_id, input: { ...where, number: what.number, comment_id: what.comment_id, body: what.text ?? "" } };
     case "line": return { action: "github.pull.comment", target: `${what.path}:${what.side}:${what.line}`, input: { ...where, number: what.number, commit_id: what.head_sha, path: what.path, line: what.line, side: SIDES[what.side], body: "" } };
     case "review": return { action: "github.pull.review", target: "", input: { ...where, number: what.number, commit_id: what.head_sha, event: VERDICTS[what.verdict], ...(what.summary.trim() ? { body: what.summary.trim() } : {}),
       ...(what.notes.length ? { comments: what.notes.map(note => ({ path: note.path, line: note.line, side: SIDES[note.side], body: note.text })) } : {}) } };
@@ -153,20 +153,22 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
 
   return {
     async ask(workspaceId: string, what: SendAsk): Promise<PullSend> {
-      const { branch: _branch, ...where } = await pulls.repository(workspaceId), repository = `${where.owner}/${where.repository}`.toLowerCase(), number = "number" in what ? what.number : null;
+      const { where } = await pulls.repository(workspaceId), repository = `${where.owner}/${where.repository}`.toLowerCase(), number = "number" in what ? what.number : null;
       const head = what.kind === "create" ? await pushedHead(workspaceId, where, what.base) : null;
       const { action, target, input: asked } = made(what, where, head), id = createHash("sha256").update(JSON.stringify([repository, number, what.kind, target])).digest("hex").slice(0, 40);
       return shown(await stores().write(store => {
         const now = store.find(id);
         if (now?.state === "sending" || now?.state === "unknown") throw gitRefusal("The last one sent here is not settled", { key: "git.error.sends.unsettled" }, gitErrors.changed);
         // Asked again for what has not gone out: the card goes on from what the person had written on it.
-        const input = now?.state === "waiting" && now.action === action ? withKeptEdits({ from: now.asked, input: now.input }, asked) : asked;
-        if (now?.state === "waiting" && now.action === action && same(now.input, input)) return store.save({ ...now, asked, problem: null });
-        return store.save({ id, version: (now?.version ?? 0) + 1, repository, number, kind: what.kind, target, action, asked, input, state: "waiting", problem: null, result: null, attempted_at: null, lost_at: null });
+        const waits = now?.state === "waiting" && now.action === action ? now : null;
+        // Words offered for a reply are for a card with none on it: what the person wrote there before stays.
+        const given = what.kind === "reply" && waits?.input.body ? { ...asked, body: waits.asked.body } : asked, input = waits ? withKeptEdits({ from: waits.asked, input: waits.input }, given) : given;
+        if (waits && same(waits.input, input)) return store.save({ ...waits, asked: given, problem: null });
+        return store.save({ id, version: (now?.version ?? 0) + 1, repository, number, kind: what.kind, target, action, asked: given, input, state: "waiting", problem: null, result: null, attempted_at: null, lost_at: null });
       }));
     },
     async list(workspaceId: string, number: number | null): Promise<PullSend[]> {
-      const where = await pulls.remote(workspaceId);
+      const where = (await pulls.remote(workspaceId))?.where;
       return where ? stores().read(store => store.open(`${where.owner}/${where.repository}`.toLowerCase(), number)).map(shown) : [];
     },
     /** What the platform's card shows and the person decides on: this one send, with their own changes to it. */

@@ -22,7 +22,7 @@ export type HoldFolder = (project: string) => SendIntent["folder"];
 
 export type HostedState = "running" | "waiting" | "succeeded" | "failed";
 /** What a conversation's state says of its first round. One the Host cannot read now is not called over. */
-const STATE: Readonly<Record<AssistantWorkState, HostedState>> = {
+export const HOSTED_STATE: Readonly<Record<AssistantWorkState, HostedState>> = {
   idle: "failed", queued: "running", running: "running", "waiting-input": "waiting", "waiting-review": "waiting", paused: "waiting", completed: "succeeded",
   failed: "failed", stopped: "failed", "needs-check": "failed", unreadable: "running",
 };
@@ -75,7 +75,7 @@ export async function openHostedWork(ports: HostedPorts, request: HostedRequest,
 export async function hostedOutcome(ports: HostedPorts, work: StoredWork, withReply: boolean): Promise<{ state: HostedState; reply: string | null }> {
   const [first, later] = ports.store.rounds(work.work_id);
   const read = first && (later || withReply) ? await ports.round(work, first.run_id).catch(() => null) : null;
-  const state = STATE[!later ? await ports.state(work) : read ? stateOf(read.phase, false) : "unreadable"];
+  const state = HOSTED_STATE[!later ? await ports.state(work) : read ? stateOf(read.phase, false) : "unreadable"];
   const said = state === "running" ? undefined : read?.turns.filter(turn => turn.kind === "assistant" && turn.text?.trim()).at(-1);
   return { state, reply: withReply ? said?.text ?? null : null };
 }

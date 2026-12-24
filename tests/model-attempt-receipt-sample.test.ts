@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import test, { type TestContext } from "node:test";
-import { MODEL_FALLBACK_SETTING } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_FALLBACK_SETTING } from "@molis-ai/molis-work-contracts/services/models";
 import { keepModelSetting } from "./fixtures/model-settings.js";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observationActions, type ObservationSummary } from "@molis-ai/molis-work-contracts/services/observation";

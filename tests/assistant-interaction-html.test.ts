@@ -42,6 +42,45 @@ test("BL-360: Assistant review cards show only decisions the original owner stil
   assert.match(closed, /assistant-card-actions/);
 });
 
+test("a review card that cannot be read follows its decisions in place: the reason line comes and goes, and rejecting stays", () => {
+  const closed = (key: string) => ({ available: false as const, code: "agent.review_not_permitted", reason: { owner: "workbench", key } });
+  const shown = (decisions: AssistantWorkView["reviews"][number]["decisions"]) => {
+    const review: AssistantWorkView["reviews"][number] = { review_id: "r", version: "v1", decisions, run_id: "run", kind: "operation", summary: "读不出来", fields: [], requested_at: "" };
+    return { ...review, html: withPageText("zh", [], () => assistantReviewHtml(review, say)) };
+  };
+  const unreadable = shown({ approve: closed("workbench.agent-review.unreadable"), reject: { available: true } });
+  const saving = shown({ approve: closed("workbench.agent-review.decision-saving"), reject: closed("workbench.agent-review.decision-saving") });
+  // Only what the card's in-place update touches: its action row and its reason line.
+  type Part = { innerHTML: string; replaceWith(next: Part): void };
+  // A part taken from the new card's markup belongs to the page's card once it is put there.
+  let place: (next: Part) => void = () => assert.fail("only the page's card is changed in place");
+  const root = () => {
+    let parts: Record<string, Part | undefined> = {};
+    return { dataset: {}, isConnected: true, querySelectorAll: () => [], querySelector: (selector: string) => parts[selector] ?? null,
+      putHint(next: Part) { parts[".assistant-card-hint"] = next; },
+      set innerHTML(html: string) {
+        const part = (name: string, tag: string): Part | undefined => {
+          const found = html.match(new RegExp(`<${tag} class="${name}"[^>]*>([\\s\\S]*?)</${tag}>`));
+          return found ? Object.assign({ innerHTML: found[1]!, replaceWith(next: Part) { assert.ok(next, "there is a line to put in its place"); place(next); } },
+            { contains: () => false, addEventListener() {}, querySelectorAll: () => [] }) : undefined;
+        };
+        parts = { ".assistant-card-actions": part("assistant-card-actions", "div"), ".assistant-card-hint": part("assistant-card-hint", "p") };
+      } };
+  };
+  const document = { activeElement: null, createElement: () => { const content = root(); return { content, set innerHTML(html: string) { content.innerHTML = html; } }; } };
+  const card = root(), text = (selector: string) => card.querySelector(selector)!.innerHTML;
+  place = next => card.putHint(next);
+  const { mountWorkReview } = assistantModule("review", { document }).createReview({ kit: {}, bindReviewCode() {} });
+  const mounted = mountWorkReview(card, unreadable, { current: () => true, decide: async () => undefined, refresh() {}, error: assert.fail });
+  assert.equal(text(".assistant-card-hint"), "");
+  mounted.update(saving);
+  assert.match(text(".assistant-card-hint"), /decision-saving/);
+  assert.doesNotMatch(text(".assistant-card-actions"), /data-assistant-decision/);
+  mounted.update(unreadable);
+  assert.equal(text(".assistant-card-hint"), "");
+  assert.match(text(".assistant-card-actions"), /data-assistant-decision="reject"/);
+});
+
 const questionnaire: AgentPendingQuestion = {
   pending_id: "pending-1", pending_revision: 2, kind: "questionnaire", prompt: "怎么安排<复盘>？", options: [], allows_free_text: false,
   questions: [

@@ -84,6 +84,17 @@ function nextStep(round: Round, item: AssistantActivity, context: ReadingContext
     + renderButton({ variant: "ghost", size: "sm", label: say("workbench.assistant-process.sessions-ai-read-skip"), attrs: { "data-ai-permit-skip": round.run_id } }) + "</span></div>";
 }
 
+/**
+ * What makes a later step the same thing done again. A call that names no object (it creates one) is told apart from the next one by nothing on
+ * record, so its failure stands, with one exception: a call refused because its input was not in the action's form. Nothing was sent then, and the
+ * AI writes that call again at once; when one of that action goes through afterwards, the slip was its own and not the person's to read about.
+ */
+function sameThing(item: AssistantActivity, outcome: ReadingOutcome): string | undefined {
+  if (!item.capability_id) return undefined;
+  if (item.subject) return JSON.stringify([item.capability_id, subjectKey(item.subject)]);
+  return outcome === "done" || outcome === "failed" && item.failure?.kind === "invalid" ? JSON.stringify([item.capability_id]) : undefined;
+}
+
 const SETTLED = { completed: "workbench.assistant-reading.checked-done", failed: "workbench.assistant-reading.checked-failed", "not-run": "workbench.assistant-reading.checked-not-run" };
 
 function stepOf(round: Round, item: AssistantActivity, waiting: boolean, shown: boolean, context: ReadingContext): ReadingStep {
@@ -91,10 +102,10 @@ function stepOf(round: Round, item: AssistantActivity, waiting: boolean, shown: 
   const reports = item.verb === "child" ? context.reports.get(item.call_id) ?? [] : [];
   const detail = reports.map(text => `<div class="assistant-msg assistant-msg--note">${escapeHtml(text)}</div>`).join("") + nextStep(round, item, context);
   const settled = item.settled && item.settled !== "pending" ? { happened: item.settled === "completed", text: say(SETTLED[item.settled], { what: words.short ?? words.name }) } : undefined;
-  const tally = tallyOf(item);
+  const tally = tallyOf(item), same = sameThing(item, outcome);
   return { id: `${item.sequence ?? ""}:${item.call_id}`, icon: stepIcon(item) as PluginIconName, outcome, words, ...(tally ? { tally } : {}),
     ...(MATTERS.has(item.verb) ? { matters: true } : {}), ...(shown ? { shown: true } : {}),
-    ...(item.subject && item.capability_id ? { same: JSON.stringify([item.capability_id, subjectKey(item.subject)]) } : {}),
+    ...(same ? { same } : {}),
     ...(item.child_run ? { outlives: true as const } : {}), ...(outcome === "failed" ? { reason: failureWords(item) } : {}), ...(detail ? { detail } : {}),
     ...(outcome === "unknown" ? settled ? { checked: settled } : context.asked.get(key) === "checking" ? { checked: "checking" as const } : { ...(context.asked.has(key) ? { checked: "no-word" as const } : {}), action: { label: say("workbench.assistant-reading.check"), attrs: { "data-check-step": item.call_id } } } : {}) };
 }

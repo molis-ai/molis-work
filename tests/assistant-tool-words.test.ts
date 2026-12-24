@@ -347,6 +347,15 @@ test("a web search refused because the free quota is used up says so in the step
   });
 });
 
+test("CUI-26: a call written in the wrong form and written again is no failure; one that was really refused still is", () => withPageText("zh", [], () => {
+  const create = (call_id: string, more: Partial<AssistantActivity>): AssistantActivity => ({ call_id, verb: "change", target: "", title: "新建文档", capability_id: "pages.create", state: "completed", sequence: Number(call_id.slice(1)), ...more });
+  const slip = create("c1", { state: "failed", error_code: "actions.input_invalid", failure: { kind: "invalid" } });
+  assert.equal(readRound([slip, create("c2", {})]).after, "", "nothing was sent, and the next one went through");
+  assert.match(readRound([slip]).after, /新建文档/, "with nothing after it, the document was not made and that is said");
+  const refused = create("c1", { state: "failed", error_code: "actions.forbidden", failure: { kind: "forbidden" } });
+  assert.match(readRound([refused, create("c2", {})]).after, /没有权限/, "another document made later does not cover the one that was refused");
+}));
+
 test("CUI-10: a directory and two same-name originals keep distinct, translated targets", () => {
   const materials = ["first", "second"].map(material_id => ({ material_id, title: "Summary", kind: "text" as const, explicit: true }));
   const catalog = (["capabilities", "readers", "methods", "roles"] as const).map(id => roundDirectory(id, "[]").material_id!);

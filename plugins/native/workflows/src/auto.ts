@@ -69,7 +69,7 @@ export function agreementOf(steps: readonly WorkflowStep[], start: WorkflowStart
     for (const step of list) {
       const one = (...what: unknown[]) => { lines.push({ line: JSON.stringify([gates, each, ...what]), step_id: step.step_id }); };
       if (step.type === "ability") one("ability", ...reference(step.action), inputsOf(step, ability(step.action)));
-      if (step.type === "ai") one(step.how === "work" ? "work" : "write", step.role?.ref ?? null);
+      if (step.type === "ai") one(step.how === "work" ? "work" : "write", step.role && (step.role.ref ?? { title: step.role.title }) || null);
       if (step.type === "each") { one("each", step.uses, step.all ? "all" : "new"); lines.push(...walk(step.steps, gates, step.step_id)); }
       if (step.type === "judge") {
         one("judge", step.uses, step.rule ? reference(step.rule) : step.test ?? null);
@@ -122,7 +122,7 @@ export function usesOf(steps: readonly WorkflowStep[], ability: AbilityNow, say:
       // Work it starts is followed to its end.
       if (now?.status) uses.push({ action: { capability_id: now.status.capability_id, provider_id: now.status.provider_id ?? step.action.provider_id } });
     }
-    if (step.type === "ai" && step.how === "write" && step.role && step.role.ref.kind !== "assistant" && say.role) uses.push({ action: { ...say.role }, role: step.role.ref, about: step.role.title });
+    if (step.type === "ai" && step.how === "write" && step.role?.ref && step.role.ref.kind !== "assistant" && say.role) uses.push({ action: { ...say.role }, role: step.role.ref, about: step.role.title });
     if (step.type === "ai") uses.push({ kind: step.how === "write" ? "model" : "person", about: say.writes(step.instructions.trim()) });
     if (step.type === "review") uses.push({ kind: "person", about: say.reads() });
     if (step.type === "judge" && step.rule) uses.push({ action: { capability_id: step.rule.capability_id, provider_id: step.rule.provider_id } });

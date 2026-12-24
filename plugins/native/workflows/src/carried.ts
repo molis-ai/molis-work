@@ -1,0 +1,143 @@
+import { createHash } from "node:crypto";
+import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import type {
+  ContentAdoptionCurrent, ContentAdoptionInput, ContentAdoptionQuery, ContentAdoptionReadInput, ContentAdoptionReadOutput, ContentAdoptionReadResult,
+  ContentAdoptionResult, ContentAdoptionRevertInput, ContentAdoptionRevertResult, ContentOfferOutput,
+} from "@molis-ai/molis-work-contracts/platform/blueprints";
+import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
+import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
+import { recurrenceTimingText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { workflowsErrors } from "./errors.js";
+import type { Workflow } from "./run.js";
+import { asText, flatSteps, isStepValue, namesOnly, numberOf, parseStart, parseSteps, withFreshIds, type AbilityStep, type AiStep, type ValueSource, type WorkflowStep } from "./steps.js";
+import type { WorkflowsStore, WorkflowsStores } from "./store.js";
+
+/**
+ * A workflow as another space takes it (118-4): its steps, its judgments and the words written in it. What the person picked for this space (an
+ * object, an account, what it watches) stays, and so does starting by itself. A role goes by its name: the other space has its own.
+ */
+export const CARRIED_TYPE = "workflows.workflow.v1";
+/** `time` is when it is written down to start; it never does by itself until the person turns that on there. */
+export interface CarriedWorkflow { readonly title: string; readonly steps: readonly WorkflowStep[]; readonly time?: RecurrenceTiming }
+/** A step can hold steps, which this kind of schema cannot say: `parseCarried` reads them by the rules of a saved workflow. */
+const parsedInside: JsonSchema = { type: "object", properties: {}, required: [] };
+export const CARRIED_SCHEMA: JsonSchema = { type: "object", properties: { title: { type: "string" }, steps: { type: "array", items: parsedInside }, time: parsedInside }, required: ["title", "steps"], additionalProperties: false };
+
+/** The blanks of a step that name an object, as its action declares them now. */
+export type NamedBlanks = (step: AbilityStep) => readonly string[];
+
+/** Ids that say only the order, so two copies of one workflow read the same. */
+const inOrder = (steps: readonly WorkflowStep[]): WorkflowStep[] => { let at = 0; return withFreshIds(steps, () => `step-${String(++at).padStart(4, "0")}`); };
+
+const everyStep = (steps: readonly WorkflowStep[], change: (step: WorkflowStep) => WorkflowStep): WorkflowStep[] => steps.map(step => {
+  const next = change(step);
+  if (next.type === "each") return { ...next, steps: everyStep(next.steps, change) };
+  return next.type === "judge" && next.paths ? { ...next, paths: next.paths.map(path => ({ ...path, steps: everyStep(path.steps, change) })) } : next;
+});
+
+/** What was picked by name (`label`), names one thing by its id, or fills the blank its action keeps for an object. */
+const picked = (step: AbilityStep, name: string, source: ValueSource, named: readonly string[]): boolean =>
+  // By how a blank is called only ever leaves more behind: an owner that declares nothing still names its blanks for an account or an id this way.
+  !isStepValue(source) && "value" in source && (source.label !== undefined || name === "account" || namesOnly(name) || named.includes(name) || step.subject !== undefined && source.value === step.subject.id);
+
+export function carriedOf({ title, steps, start }: Pick<Workflow, "title" | "steps" | "start">, named: NamedBlanks): CarriedWorkflow {
+  const kept = everyStep(steps, step => {
+    if (step.type === "ability") {
+      const { subject: _subject, ...rest } = step, blanks = named(step);
+      return { ...rest, input: Object.fromEntries(Object.entries(step.input).filter(([name, source]) => !picked(step, name, source, blanks))) };
+    }
+    // A plugin's own role is the same one everywhere; a role of this space, or the person's own, is looked up by name.
+    return step.type === "ai" && step.role?.ref && step.role.ref.kind !== "assistant" && step.role.ref.kind !== "plugin" ? { ...step, role: { title: step.role.title } } : step;
+  });
+  return { title, steps: inOrder(kept), ...(start?.time ? { time: start.time } : {}) };
+}
+
+/** A workflow from outside, read by the same rules as one that is saved. One that brings along what stays behind is refused. */
+function parseCarried(body: CarriedWorkflow): CarriedWorkflow {
+  const time = body.time && parseStart({ time: body.time }).time, read = { title: body.title.trim(), steps: parseSteps(body.steps), ...(time ? { time } : {}) };
+  const clean = carriedOf({ title: read.title, steps: read.steps, ...(time ? { start: { time } } : {}) }, () => []);
+  if (!same(clean, body)) throw workflowsErrors.invalid("Not a workflow another space could take", { key: "common.error.invalid" });
+  return clean;
+}
+
+const same = (left: unknown, right: unknown): boolean => canonicalJsonText(JSON.parse(JSON.stringify(left))) === canonicalJsonText(JSON.parse(JSON.stringify(right)));
+
+/** The roles of the space it comes to, by name. One that is not there keeps its name, and the step says so until the person picks one. */
+function withRoles(steps: readonly WorkflowStep[], catalog: CharacterRoleCatalog | null): WorkflowStep[] {
+  const here = !catalog ? [] : [
+    ...catalog.members.map(({ role, title }) => ({ title, ref: { kind: "project" as const, member_id: role.current.member_id }, live: role.state === "active" })),
+    // Outside a project there are no members, only the person's own roles.
+    ...catalog.in_project ? [] : catalog.originals.map(({ ref, title }) => ({ title, ref: { kind: "personal" as const, character_id: ref.character_id }, live: true })),
+  ];
+  return everyStep(steps, step => {
+    if (step.type !== "ai" || !step.role || step.role.ref) return step;
+    const { title } = step.role, found = here.find(one => one.live && one.title.trim() === title.trim());
+    return found ? { ...step, role: { title, ref: found.ref } } : step;
+  });
+}
+
+/** What the person wrote into a step, whole. */
+function writtenIn(step: WorkflowStep): string[] {
+  const said = (value: unknown) => { const text = asText(value).trim(); return text ? [text] : []; };
+  if (step.type === "ability") return Object.values(step.input).flatMap(source => isStepValue(source) ? [] : "text" in source ? said(source.text.map(part => typeof part === "string" ? part : "…").join("")) : said(source.value));
+  if (step.type === "ai") return [...said(step.role?.title), ...said(step.instructions), ...(step as AiStep).parts?.map(part => part.title) ?? []];
+  return step.type === "judge" ? [...said(step.rule?.title), ...said(step.test?.than), ...step.pass ?? []] : [];
+}
+
+export interface CarriedPorts extends WorkflowsStores { readonly projectId: string; readonly titleOf: (step: WorkflowStep) => string }
+
+export function createCarried({ projectId, titleOf, read, write }: CarriedPorts) {
+  /** The workflow one adoption makes, named by its request: asked again, even after a crash between two writes, it is the same one. */
+  const madeBy = (requestId: string): string => {
+    const hex = createHash("sha256").update(`workflows.carried\0${projectId}\0${requestId}`).digest("hex");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  };
+  const subject = (id: string) => ({ kind: "workflow", id });
+  const listed = (store: WorkflowsStore, id: string): Workflow | undefined => store.list().find(one => one.workflow_id === id);
+  const present = (workflow: Workflow, named: NamedBlanks): ContentAdoptionCurrent<CarriedWorkflow> => ({ state: "present", value: carriedOf(workflow, named), revision: workflow.revision, origin: null });
+
+  return {
+    offer: (named: NamedBlanks): ContentOfferOutput<CarriedWorkflow> => ({ items: read(store => store.list()).map(workflow => {
+      const body = carriedOf(workflow, named), written = (step: WorkflowStep) => writtenIn(step).join(" · "), number = (step: WorkflowStep) => numberOf(body.steps, step.step_id)!;
+      return { name: workflow.title || uiText.text("workflows.flow.untitled"), body, lines: [
+        ...(body.time ? [uiText.text("workflows.carried.time", { time: recurrenceTimingText(body.time) })] : []),
+        ...flatSteps(body.steps).map(step => uiText.text(written(step) ? "workflows.carried.step-says" : "workflows.carried.step", { number: number(step), step: titleOf(step), words: written(step) })),
+      ] };
+    }) }),
+
+    async adopt({ request_id, selection, body }: ContentAdoptionInput<CarriedWorkflow>, named: NamedBlanks, roles: () => Promise<CharacterRoleCatalog | null>): Promise<ContentAdoptionResult> {
+      const wanted = parseCarried(body);
+      if (selection.kind !== "create") return read(store => {
+        const found = listed(store, selection.subject.id);
+        // It is taken as it stands or made anew; one the person has is never written over.
+        if (!found || selection.kind !== "reuse" || found.revision !== selection.expected_revision || !same(carriedOf(found, named), wanted)) throw workflowsErrors.conflict("Workflow changed since it was read", { key: "workflows.error.changed-since" });
+        return { outcome: "reused", subject: subject(found.workflow_id), revision: found.revision };
+      });
+      const catalog = flatSteps(wanted.steps).some(step => step.type === "ai" && step.role && !step.role.ref) ? await roles() : null;
+      const made = await write(store => store.create({ title: wanted.title, steps: withFreshIds(withRoles(wanted.steps, catalog)), ...(wanted.time ? { start: { time: wanted.time } } : {}) }, madeBy(request_id)));
+      return { outcome: "created", subject: subject(made.workflow_id), revision: made.revision };
+    },
+
+    read: ({ queries }: ContentAdoptionReadInput<CarriedWorkflow>, named: NamedBlanks): ContentAdoptionReadOutput<CarriedWorkflow> => read(store => {
+      const all = store.list(), one = (id: string) => { const found = all.find(workflow => workflow.workflow_id === id); return found ? present(found, named) : { state: "missing" as const }; };
+      return { results: queries.map((query: ContentAdoptionQuery<CarriedWorkflow>): ContentAdoptionReadResult<CarriedWorkflow> => {
+        if (query.by === "subject") return { kind: "subject", current: one(query.subject.id) };
+        if (query.by === "proposal") return { kind: "proposal", candidates: all.filter(workflow => same(carriedOf(workflow, named), query.body)).map(workflow => ({ subject: subject(workflow.workflow_id), current: present(workflow, named) })) };
+        const id = madeBy(query.request_id), current = one(id);
+        return query.operation === "adopt" && current.state === "present"
+          ? { kind: "receipt", operation: "adopt", request_id: query.request_id, receipt: { outcome: "created", subject: subject(id), revision: current.revision }, current }
+          : { kind: "missing", operation: query.operation, request_id: query.request_id };
+      }) };
+    }),
+
+    /** Takes back one that is still as it came. Changed since, or turned on to start by itself, it is the person's. */
+    revert: ({ subject: { id }, expected_revision }: ContentAdoptionRevertInput): Promise<ContentAdoptionRevertResult> => write(store => {
+      const found = listed(store, id);
+      if (!found) return { outcome: "detached" as const, subject: subject(id), revision: expected_revision };
+      if (found.revision !== expected_revision || store.auto(id)?.on) throw workflowsErrors.conflict("Workflow changed since it was adopted", { key: "workflows.error.changed-since" });
+      store.delete(id);
+      return { outcome: "restored" as const, subject: subject(id), revision: found.revision };
+    }),
+  };
+}

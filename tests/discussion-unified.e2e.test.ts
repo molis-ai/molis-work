@@ -2175,9 +2175,9 @@ test("IM-06 what the person lets go of before it is settled leaves this device, 
   await page.click(undo);
   assert.ok(await told("undo-later"));
   await waits(next);
-  // On a phone what it asks for first is not under it, in either place.
+  // On a phone it is over neither the box on the right nor, at the bottom, what it asks for first.
   await page.viewport(390, 780);
-  await pointOf(page, `${rail}${noticeButton}`);
+  await page.wait("(form => form.top > 0 && document.querySelector('[data-toast]').getBoundingClientRect().bottom <= form.top)(document.querySelector('[data-discussion-dock-form]').getBoundingClientRect())");
   await page.evaluate("document.querySelector('[data-discussion-return-bottom]').click()");
   await pointOf(page, `[data-discussion-bottom]${noticeButton}`);
   await page.evaluate("molisWorkDiscussion.dockRight()");

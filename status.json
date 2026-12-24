@@ -1,6 +1,6 @@
 {
-  "revision": "1fc17ca2ffcc0feff107bbbc3373ad45ed1dda63",
-  "generatedAt": "2026-12-24T02:53:18Z",
+  "revision": "fd8f8281d8f948f9940979a73c4281beea12b692",
+  "generatedAt": "2026-12-24T03:02:31Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -7328,8 +7328,8 @@
       "batch": "125",
       "title": "应用内提醒、角标与系统通知",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -8973,7 +8973,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/1fc17ca2ffcc0feff107bbbc3373ad45ed1dda63/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/fd8f8281d8f948f9940979a73c4281beea12b692/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10120,10 +10120,6 @@
       "title": "工作台忙的时候，连接账号最多等 10 秒，不再 1 秒就说没登录"
     },
     {
-      "number": 3895,
-      "title": "测试没有自己的 Home 就停下，不再打开真实 Home"
-    },
-    {
       "number": 3898,
       "title": "项目讨论直接用登录的账号，不再另填名字"
     },
@@ -10166,6 +10162,10 @@
     {
       "number": 3911,
       "title": "换了搜索来源就不再写着自带搜索的额度用完；助理里的链接按钮不再被裁"
+    },
+    {
+      "number": 3912,
+      "title": "审批卡标题、选项值和建议卡的嵌套字段按界面语言显示"
     }
   ]
 }

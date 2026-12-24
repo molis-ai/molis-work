@@ -73,7 +73,7 @@ async function gateKept(memory: MemoryService, adapter: Awaited<ReturnType<typeo
   }
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant" as const, session_id: work!.session_id!,
     source_use: "learning" as const, spaces: (await adapter.readSession({ session_id: work!.session_id!, runtime_id: adapter.descriptor.runtime_id })).latest_run!.memory_spaces, work: { work_id: work!.work_id, title: work!.title } };
-  const input = { text, kind: "preference" as const, basis: "repeated" as const, why: "两份本人原件都这样要求", from: "extraction" as const };
+  const input = { text, kind: "convention" as const, basis: "repeated" as const, why: "两份本人原件都这样要求", from: "extraction" as const };
   const candidate = await memory.propose(caller, input, { sources });
   const kept = await memory.offer(caller, { ...input, candidate_id: candidate.candidate_id });
   assert.equal(kept.outcome, "written", kept.reason); assert.ok(kept.memory && kept.change_id);

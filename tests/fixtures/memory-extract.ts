@@ -24,7 +24,6 @@ export function isMemoryExtract(raw: string): boolean {
       && Array.isArray(data.sources) && data.sources.every((source: unknown) => !!source && typeof source === "object"
         && typeof (source as { id?: unknown }).id === "string" && typeof (source as { text?: unknown }).text === "string")
       && Array.isArray(data.destinations) && data.destinations.every((dest: unknown) => !!dest && typeof dest === "object"
-        && typeof (dest as { scope?: unknown }).scope === "string"
         && !!(dest as { slots?: unknown }).slots && typeof (dest as { slots?: unknown }).slots === "object");
   } catch { return false; }
 }

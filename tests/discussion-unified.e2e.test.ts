@@ -2904,7 +2904,7 @@ test("IM-08 a message that could not be read is still where the person is taken,
   await atEnd();
   await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.includes('/messages?')) throw Error('offline'); return imRequest(path, options); }, imRequest)");
   await wheel(page, side, -6000);
-  await page.wait(`document.querySelector('${retry}')?.checkVisibility()`);
+  await page.wait(`document.querySelector('${retry}')?.checkVisibility() && document.querySelector('${side}').scrollTop === 0`);
   await refresh();
   const { lastId } = await view(page, side), height = await heightOf(lastId);
   await heal();

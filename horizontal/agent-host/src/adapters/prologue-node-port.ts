@@ -605,7 +605,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       },
       prioritize: prioritize(deps),
     },
-    collaboration: { ...deps.waitsPort.collaboration, serveStarts: starter => deps.starts.serve(starter), revise: (run, amendment, actor, ledger) => stepBoards.amend(run, amendment, actor, ledger), boards: deps.workGraphs.port },
+    collaboration: { ...deps.waitsPort.collaboration, serveStarts: starter => deps.starts.serve(starter), ownerRuns: owner => deps.starts.ownerRuns(owner), revise: (run, amendment, actor, ledger) => stepBoards.amend(run, amendment, actor, ledger), boards: deps.workGraphs.port },
     // A supplement that is to wait for the next round, or whose round has ended: the session keeps it, under its key, and gives it back while it still waits.
     queue: {
       add: async (sessionId, input) => (await openSessionOf(deps, sessionId)).queueInput(input),

@@ -307,7 +307,7 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
   withLocale?<T>(run: (locale: ActionLocale) => T): T;
   /** Present when the Manifest declares jobs (`background.jobs`). */
   jobs?: Omit<ActivationJobGate, keyof PluginInstance | "assertActive" | "requireGrant">;
-}): { client: PluginBackgroundClient; starting<T>(run: () => T): T; stopProject(projectId: string): Promise<void> | undefined; stopProjectJobs(projectId: string): Promise<void> | undefined; hasProjectWork(projectId: string): boolean; activeWorkCount(): number; close(): void } {
+}): { client: PluginBackgroundClient; starting<T>(run: () => T): T; runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T>; stopProject(projectId: string): Promise<void> | undefined; stopProjectJobs(projectId: string): Promise<void> | undefined; hasProjectWork(projectId: string): boolean; activeWorkCount(): number; close(): void } {
   let closed = false;
   const active = new Map<AbortController, string | null>();
   const jobs = gate.jobs?.declarations.length
@@ -398,7 +398,17 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
       if (!jobs) throw backgroundErrors.background_undeclared("The plugin has no declared background jobs", { key: "common.error.forbidden" });
       return jobs.keep(job, work);
     },
-  }), starting: run => jobs ? jobs.starting(run) : run(), stopProject(projectId) {
+  }), starting: run => jobs ? jobs.starting(run) : run(),
+  /**
+   * Work the platform gives this activation (a session that may go on), as one of its declared jobs: kept from no call, the one it happens
+   * to be asked for in included, and stopped as any other.
+   */
+  async runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T> {
+    if (!jobs) throw backgroundErrors.background_undeclared("The plugin has no declared background jobs", { key: "common.error.forbidden" });
+    let result!: T;
+    await outsidePluginAction(() => jobs.starting(() => jobs.keep(job, async control => { result = await work(control); }))).done;
+    return result;
+  }, stopProject(projectId) {
     for (const [controller, project] of active) {
       if (project === projectId) controller.abort(platformRefusal(new ActionError("actions.cancelled", "Project deletion stopped background execution", { text_key: "workbench.plugin-runtime.error.project-deleted" })));
     }

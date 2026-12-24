@@ -316,7 +316,7 @@ test("FSS-71 a continuation reads the language last used, not the page whose rou
   const reading = t.mock.method(a.adapter.collaboration!, "read", async () => [{ session_id, wait: { state: "satisfied", by: "agent", reason: "条件满足", wait_id: "w" },
     continuation: { state: "eligible", auto: true, request_key: "k", taskboard_id: "g", node_id: "n", session_id } }]);
   const answer = await starter!({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id, owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
-    request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n" });
+    request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n", rounds_alone: 0 });
   assert.ok("run" in answer, JSON.stringify(answer));
   // The round started takes the continuation up: the record no longer shows the wait.
   reading.mock.restore();

@@ -331,7 +331,7 @@ const ROUTES: RouteMaker[] = [
       busy.add(record.session_id);
       try {
         const body = bodyOf(request);
-        // Only the activation's own wake loop can supply a stored origin or a wait outcome.
+        // Only a round that goes on by itself can supply a stored origin or a wait outcome (waits.ts).
         if (body.resumes !== undefined)
           throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
         if (body.rerun_check !== undefined && (typeof body.rerun_check !== "string" || !body.rerun_check || !body.continued_from
@@ -403,7 +403,6 @@ const ROUTES: RouteMaker[] = [
           const cleared_input_revision = !plan && savedInput.draft === body.task && await execution.sessions.inputs.clearIfUnchanged(beforeWrite, record.session_id, savedInput.revision) ? savedInput.revision + 1 : undefined;
           const latest = execution.sessions.get(projectId, record.session_id);
           await execution.sessions.setState(beforeWrite, projectId, record.session_id, "queued", nextUpdatedAt(latest.updated_at));
-          a.waits.wakeLoop(api!, execution, record.runtime_id);
           return { queued: { wait_id: item.wait_id, after: target }, ...(cleared_input_revision === undefined ? {} : { cleared_input_revision }) };
         }
         return await startRound(a, record, body, api!, execution, beforeWrite);
@@ -446,6 +445,10 @@ const ROUTES: RouteMaker[] = [
         await execution.sessions.setState(beforeWrite, projectId, record.session_id, nextState, nextUpdatedAt(latest.updated_at));
       };
       if (action === "cancel") {
+        // Its round is being started this moment, whoever asked for it: nothing is left to give up, only a round to stop. One the person
+        // queued is given up at the Host, which refuses that start.
+        if (wait!.wait.by !== "app" && (busy.has(record.session_id) || wait!.continuation?.state === "claimed"))
+          throw codingSessionErrors.not_waiting("The round is already starting", { key: "coding.server.not-waiting" });
         await giveUp(wait!);
         return { cancelled: true };
       }

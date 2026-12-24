@@ -7,8 +7,8 @@ import {
   type ActionSkillRound,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { HOST_AGENT_CONTINUATION_READY_EVENT, type HostAgentContinuationReadyPayload, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AgentCollaborationPort, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type AgentCollaborationPort, type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
@@ -18,19 +18,24 @@ import {
   type SkillBodyReadResult,
   type SkillCatalogEntry,
 } from "@molis-ai/molis-work-contracts/services/skills";
-import { currentPluginInvocation, type PluginHostEvents } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "@molis-ai/molis-work-service-agent-host";
 import { attentionChanged } from "./attention-reader.js";
 
-// ── Continuation start hub & plugin forwarder ────────────────────────────────────────────────────────────────────────
+// ── Who starts a continuation ────────────────────────────────────────────────────────────────────────────────────────
 
 const RUNTIME = "prologue";
 
+type Start = (request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>;
+
 export interface AgentContinuationStarts {
   /** An owner's own start for its sessions' continuations; one per owner. The returned function withdraws it. */
-  serve(owner: AgentContinuationStartRequest["owner"], start: (request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>): () => void;
-  /** A project's platform hears the continuations of its plugins' sessions. The returned function stops it. */
-  observeProject(projectId: string, listener: (request: AgentContinuationStartRequest) => void): () => void;
+  serve(owner: AgentContinuationStartRequest["owner"], start: Start): () => void;
+  /**
+   * How every other owner's are started: by the plugin that owns the session (`continuePluginRound`). `held`: one was refused and now waits
+   * for the person, so what shows that session reads it again.
+   */
+  servePlugins(start: Start, held: (request: AgentContinuationStartRequest) => void): void;
 }
 
 /** What the hub needs of the Agent Host: its registered runtimes, and the continuation port each may have. */
@@ -44,20 +49,16 @@ const HUBS = new WeakMap<ContinuationStartHost, { hub: AgentContinuationStarts; 
 export function agentContinuationStarts(host: ContinuationStartHost): AgentContinuationStarts {
   const known = HUBS.get(host);
   if (known) { known.serve(); return known.hub; }
-  const owners = new Map<string, (request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>>();
+  const owners = new Map<string, Start>();
   const ownerKey = (owner: AgentContinuationStartRequest["owner"]) => JSON.stringify([owner.plugin_id, owner.install_id]);
-  const projects = new Map<string, Set<(request: AgentContinuationStartRequest) => void>>();
+  let plugins: { start: Start; held(request: AgentContinuationStartRequest): void } | undefined;
   const hub: AgentContinuationStarts = {
     serve(owner, start) {
       const key = ownerKey(owner);
       owners.set(key, start);
       return () => { if (owners.get(key) === start) owners.delete(key); };
     },
-    observeProject(projectId, listener) {
-      const listeners = projects.get(projectId) ?? new Set();
-      listeners.add(listener); projects.set(projectId, listeners);
-      return () => { listeners.delete(listener); if (!listeners.size && projects.get(projectId) === listeners) projects.delete(projectId); };
-    },
+    servePlugins(start, held) { plugins = { start, held }; },
   };
   let served = false;
   const serve = () => {
@@ -66,34 +67,17 @@ export function agentContinuationStarts(host: ContinuationStartHost): AgentConti
     host.adapter(RUNTIME).collaboration?.serveStarts(async request => {
       const own = owners.get(ownerKey(request.owner));
       if (own) return own(request);
+      if (!plugins) return { later: { code: "agent.continuation_owner_not_running" } };
       attentionChanged(request.project_id);
-      const listeners = projects.get(request.project_id);
-      if (!listeners?.size) return { later: { code: "agent.continuation_owner_not_running" } };
-      for (const listener of [...listeners]) { try { listener(request); } catch { /* one project's fault stays its own */ } }
-      return { later: { code: "agent.continuation_app_starts" } };
+      const { start, held } = plugins, answer = await start(request);
+      // Once the refusal is kept, which happens as this answer is taken.
+      if ("refused" in answer) setImmediate(() => { attentionChanged(request.project_id); held(request); });
+      return answer;
     });
   };
   HUBS.set(host, { hub, serve });
   serve();
   return hub;
-}
-
-/** A project's continuations of its plugins' sessions, as the entry point that opened it hears them. */
-export type ObserveContinuations = (listener: (request: AgentContinuationStartRequest) => void) => () => void;
-
-export function continuationForwarder(hostEvents: Pick<PluginHostEvents, "notify">) {
-  let current: ObserveContinuations | undefined, unsubscribe: (() => void) | undefined;
-  return {
-    update(next: ObserveContinuations | undefined): void {
-      if (next === current) return;
-      unsubscribe?.(); current = next;
-      unsubscribe = next?.(request => {
-        const payload: HostAgentContinuationReadyPayload = { runtime_id: request.runtime_id, session_id: request.session_id, request_key: request.request_key, wait_id: request.wait_id };
-        hostEvents.notify(request.owner, { event_type_id: HOST_AGENT_CONTINUATION_READY_EVENT, type_version: 1, payload, correlation_id: request.request_key });
-      });
-    },
-    stop(): void { unsubscribe?.(); unsubscribe = undefined; current = undefined; },
-  };
 }
 
 // ── Background work authority lookup (S-27) ──────────────────────────────────────────────────────────────────────────

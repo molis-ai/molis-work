@@ -51,7 +51,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
     try { await followRound(control, round); } finally { await naming; }
   });
   async function followRound(control: PluginJobControl, round: NonNullable<Parameters<typeof begin>[0]>) {
-    const api = context.services!.actions!, { run } = round;
+    const { run } = round;
     let since: string | null = null, shape = "";
     for (;;) {
       // As the installation (R8): the job's signal ends the wait, and its check drops an answer that arrives after the job lost its authority.
@@ -82,9 +82,6 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       if (view.phase !== "reconcile-required" && await a.waits.openWaitOf(execution.sessions.get(projectId, sessionId)).catch(() => undefined)) {
         const latest = execution.sessions.get(projectId, sessionId);
         await execution.sessions.setState(control.beforeEffect, projectId, sessionId, "queued", nextUpdatedAt(latest.updated_at));
-        // A call refused after its Run was accepted has that Run's result recorded, and nothing set off in its name: the loop that
-        // would start the next round is not asked for here (§12.10).
-        if (round.receipted) a.waits.roundOver(api, execution, session.runtime_id);
       }
       if (round.receipted && view.phase === "completed") {
         const beforeWrite = codingJobWrite(control);
@@ -192,7 +189,7 @@ const PLAN_STARTING = "starting";
  * done. The same checks run either way; nothing about a queued round is decided at the moment it starts.
  */
 export const startRound = async (a: CodingActivation, record: CodingSessionRecord, body: Record<string, unknown>,
-  // A round woken by the activation's own loop (an answer arrived, a wait ended) answers to that loop's job (wake-loop.ts).
+  // A round that goes on by itself (an answer arrived, a wait ended) answers to the job the platform runs it as (`onContinue`, waits.ts).
   api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite) => {
   const { context, projectId } = a;
   checkRoundNotices(body);

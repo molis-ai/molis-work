@@ -22,10 +22,12 @@ type SlotEntry = { id: number; slot_id: string; subjects: unknown; box: FrameBox
   corrections: Map<string, SurfaceDisplayCorrection>; correcting?: SurfaceDisplayCorrection; correctionNote?: "saved" | "failed"; recovery?: SurfaceDisplayCorrection["subject"];
   peek?: SurfaceHomeRowDisplay; choices?: FramedSurfaceControl[]; description?: string; note?: SlotNote; commandSource?: string; focusAfter?: { original: HTMLElement; selector: string; fallback?: string } };
 
-const renderers = () => {
-  type WindowWithRenderer = Window & { molisWorkHomeView?: typeof SurfaceRenderer };
-  return (window as WindowWithRenderer).molisWorkHomeView ?? (window.parent as WindowWithRenderer).molisWorkHomeView;
+/** The page whose renderer draws the slots, and whose words they are drawn with. */
+const rendererPage = () => {
+  type PageWithRenderer = Window & { molisWorkHomeView?: typeof SurfaceRenderer; molisWorkSurfaceText?: typeof globalThis.molisWorkSurfaceText };
+  return (window as PageWithRenderer).molisWorkHomeView ? window as PageWithRenderer : window.parent as PageWithRenderer;
 };
+const renderers = () => rendererPage().molisWorkHomeView;
 const visibleArea = (entry: SlotEntry, doc: Document) => !doc.hidden && entry.box !== null && entry.area?.shown;
 const commandControl = (entry: SlotEntry, { owner, subject, command }: FramedSurfaceControl) =>
   command ? JSON.stringify([entry.slot_id, owner, subject.kind, subject.id, command]) : null;
@@ -209,8 +211,15 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
   const entries = new Map<number, SlotEntry>(), unsettled = unsettledSurfaceActions(route("/api/contextual/surface-slot") + ":" + positionScope);
   let last = 0, reservation = 0;
   const send = (message: SurfaceSlotDown) => port.postMessage(message);
-  const api = <Result>(body: Record<string, unknown>, signal?: AbortSignal) => molisWorkRequest<Result>(route("/api/contextual/surface-slot"),
-    { method: "POST", headers: { "x-molis-context-page": pageId }, body, signal });
+  const words = (text: NonNullable<SurfaceHomeDisplay["surface_text"]>, signal: AbortSignal) =>
+    rendererPage().molisWorkSurfaceText?.keep(route("/api/ui/locales"), text, signal) ?? Promise.resolve();
+  const api = async <Result>(body: Record<string, unknown>, signal?: AbortSignal) => {
+    const answer = await molisWorkRequest<Result>(route("/api/contextual/surface-slot"), { method: "POST", headers: { "x-molis-context-page": pageId }, body, signal });
+    type WithWords = { surface_text?: SurfaceHomeDisplay["surface_text"] };
+    const surface_text = (answer as WithWords & { display?: WithWords } | null)?.display?.surface_text ?? (answer as WithWords | null)?.surface_text;
+    if (surface_text?.length) await words(surface_text, signal ?? new AbortController().signal).catch(() => undefined);
+    return answer;
+  };
   const current = (entry: SlotEntry) => scope.alive && entries.get(entry.id) === entry;
   const shown = (entry: SlotEntry) => Boolean(current(entry) && scope.visible && visibleArea(entry, root.ownerDocument));
   const close = (entry: SlotEntry) => {

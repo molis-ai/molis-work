@@ -196,6 +196,7 @@ const RUN_FAILURE: Readonly<Record<FeedRunFailure, string>> = Object.freeze({
   not_feed: "feed.run.not-rss-atom",
   unusable: "feed.run.unusable-response",
   unavailable: "feed.run.source-unavailable",
+  search_quota: "feed.run.search-quota",
 });
 
 function renderSourceRuns(source: FeedUiSource, p: FeedUiModel["primitives"]): string {
@@ -220,7 +221,8 @@ function connectorSettingsHref(model: FeedUiModel, connectorId?: string): string
 function renderSourceSearch(model: FeedUiModel, source: FeedUiSource): string {
   if (source.kind !== "web_query") return "";
   const p = model.primitives;
-  const words = source.searched_with ? uiText.text("feed.ui.web-search-last-used", { source: source.searched_with }) : uiText.text("feed.ui.web-search-follows-settings");
+  const latest = source.runs.find(run => run.phase !== "running");
+  const words = latest && feedRunFailure(latest) === "search_quota" ? uiText.text("feed.run.search-quota") : source.searched_with ? uiText.text("feed.ui.web-search-last-used", { source: source.searched_with }) : uiText.text("feed.ui.web-search-follows-settings");
   return `<div class="feed-source-search" data-feed-source-search><span>${uiText("feed.add-source.web-search")}</span><p>${p.escape(words)}</p><a class="mw-btn mw-btn--link" href="${p.escape(connectorSettingsHref(model))}">${uiText("feed.ui.change-web-search")}</a></div>`;
 }
 

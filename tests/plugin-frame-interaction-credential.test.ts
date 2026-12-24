@@ -877,11 +877,11 @@ test("PR-25 / P0-24: every onboarding step escapes what others wrote: accounts, 
     const [{ askView }, { materialsView }, { modelView, talkView }, { planView }, { createSelection }, { Choices, Page, Progress, Selection }] = await Promise.all([
       import(page + "ask.js"), import(page + "materials.js"), import(page + "talk.js"), import(page + "plan.js"), import(page + "selection.js"), import(page + "state.js")]);
     const selection = new Selection(), literal = { literal: payload };
-    selection.config = { model: payload, ai_available: true, resume: { id: "other", title: payload }, document_takers: [{ plugin_id: "a", name: payload }, { plugin_id: "b", name: "b" }],
+    selection.config = { model: payload, ai_available: true, resume: { id: "other", title: payload }, document_takers: [{ plugin_id: "a", name: payload }, { plugin_id: "b", name: "b" }], folder_takers: [{ plugin_id: "one", name: payload }],
       mailboxes: [{ service_id: "mail", title: payload, account_title: payload, configured: true, connections: [{ connection_id: "c", state: "connected", account_label: payload }] }] };
     const files = [{ path: payload + ".md", size: 1, modified_ms: 1, identity: "1" }, { path: "b.csv", size: 1, modified_ms: 1, identity: "2" }];
     const candidate = { candidate_id: "d", title: payload, selected: true, label: { text: literal, state: "idle" }, meta: [], evidence: payload, decision: null };
-    selection.journey = { id: "j", phase: "selecting", model: null, error: payload, summary: null, project_id: "p", project_title: payload, wish: payload, takers: [{ plugin_id: "t", name: payload }],
+    selection.journey = { id: "j", phase: "selecting", model: null, error: payload, summary: null, project_id: "p", project_title: payload, wish: payload, code_folder: "/code/" + payload,
       sources: [{ kind: "mail", selected: true, days: 7, connection_id: "c" }, { kind: "files", selected: true, metadata: { files, skipped: 0, truncated: false }, issues: [{ path: payload, reason: payload }] }, { kind: "browser", selected: false, text: payload }],
       arrangement: { target: "new_project", proposal: { source: { kind: "draft", draft_id: "x", revision: 1 }, understanding: payload, title: payload, first_task: payload, plugins: [], put_away: [], unknown_plugins: [], gaps: [payload] } },
       drafts: { plugin_id: "t", surface: null, status: "ready", batches: [{ batch_id: "b", snapshot: { batch_id: "b", revision: 1, notes: [], reference_only: 0, candidates: [candidate] } }], total: 1, error: null, timing: { ms: 0, calls: 0 } } };
@@ -894,7 +894,7 @@ test("PR-25 / P0-24: every onboarding step escapes what others wrote: accounts, 
     const host = { selection, page: view, progress: new Progress(), sources: createSelection(selection, false), choices: new Choices(), packs: () => [{ source: { kind: "package", plugin_id: payload }, title: literal, work: literal, first_task: literal, part_ids: [] }],
       space: () => ({ title: payload, plugins: [{ plugin_uuid: "two", name: payload }], roles: [payload] }), words: (ref: { literal: string }) => ref.literal, talk: () => talk, replies: new Map([[1, { indexes: new Set<number>(), words: payload, own: true }]]), waiting: () => false,
       preview: () => ({ preview_id: "v", parts }), adopting: () => ({ state: "idle", steps: new Map() }), firstTask: () => payload, title: () => payload,
-      asking: () => ({ prompt: payload, questions: [question] }), noFolder: () => false, personal: () => false, planAhead: () => false } as never;
+      asking: () => ({ prompt: payload, questions: [question] }), usesFolder: () => true, personal: () => false, planAhead: () => false } as never;
     view.listing = true;
     const drawn: [string, { left: string; right?: string; actions?: string }][] = [["ask", askView(host, null)], ["materials", materialsView(host, "")]];
     view.adding = "browser"; drawn.push(["page text", askView(host, null)]);

@@ -51,7 +51,6 @@ interface JourneyStateView {
   take_result?: { open: { item_id: string; title: string } | null; materials: number; of: number };
   sources: JourneySourceView[];
   summary: { title: string; body: string; references: JourneyRefView[] } | null;
-  takers?: Array<{ plugin_id: string; name: string }>;
 }
 
 async function setupOnboardingHttp(
@@ -218,7 +217,8 @@ test("ONB-43, ONB-44, ONB-45, ONB-46, C10: end-to-end code folder adoption, Codi
 
   const review = await served.web.get<JourneyStateView>(`/api/onboarding/context/${id}`);
   assert.equal(review.phase, "arranging", review.error ?? "");
-  assert.ok(review.takers?.some(taker => taker.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8"), "code folder offers Coding taker (ONB-44)");
+  const { folder_takers } = await served.web.get<{ folder_takers: { plugin_id: string }[] }>("/api/onboarding/context");
+  assert.ok(folder_takers.some(taker => taker.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8"), "Coding is offered the code folder (ONB-44)");
 
   // ONB-43, ONB-44, ONB-46: adopt with Coding taker -> the scene made the project; its materials go to Pages and the code root to Coding.
   const { adoption_id, project_id } = await adoptNewProject(host, "产品仓库项目");

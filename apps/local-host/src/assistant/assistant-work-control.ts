@@ -5,10 +5,10 @@ import type { AssistantControl, AssistantSubtaskBinding } from "@molis-ai/molis-
 import type { ExecutorControl, WorkExecutor } from "../work-executor.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
-import { conversationOf, type AssistantDelegations } from "./assistant-delegation.js";
+import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assistantErrors, pendingSubtaskReceipt } from "./assistant-errors.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, beginAssistantWorkEnds, inAssistantWorkEffect, stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant-work-permissions.js";
-import { RUNTIME } from "./assistant-service-shared.js";
+import { conversationOf, RUNTIME } from "./assistant-service-shared.js";
 import type { AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 
 export type BoundExecutor = (work: StoredWork, control: ExecutorControl) => Promise<WorkExecutor>;

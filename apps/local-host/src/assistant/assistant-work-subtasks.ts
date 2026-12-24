@@ -9,12 +9,12 @@ import { type AssistantControl, type AssistantSendResult, type AssistantSubtaskA
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
-import { RUNTIME, sessionRef, type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts, ownerOf, workPartition } from "./assistant-service-shared.js";
+import { type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts, conversationOf, ownerOf, RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
 import { stateOf } from "./assistant-present.js";
 import { assistantFailureWords, assistantErrors, controlRefused, pendingSubtaskReceipt, delegationError } from "./assistant-errors.js";
 import { readWorkbenchText, hostLog } from "@molis-ai/molis-work-host-base";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
-import { conversationOf, type AssistantDelegations } from "./assistant-delegation.js";
+import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assertSubtaskGraph, assertSubtaskRun, assertSubtaskWork, watchSubtaskGraph } from "./assistant-work-control.js";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { deliverSubagentAnswer, factualQuestion, handedTo, questionInformation, questionReceipt, subagentExecution, unsupportedFact, verifiedAnswer } from "@molis-ai/molis-work-service-agent-host";

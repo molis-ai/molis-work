@@ -15,7 +15,7 @@ import type { DelegationEvent, HandBackEvent } from "./assistant-inputs.js";
 import { acceptanceSubjectOf, eventBehind } from "./assistant-line-actions.js";
 import { carriedIn } from "./assistant-executor.js";
 import { identity } from "./assistant-relations.js";
-import { RUNTIME, roleKey, workPartition, workReference } from "./assistant-service-shared.js";
+import { conversationOf, roleKey, RUNTIME, workReference } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { takeBackAssistantWork, type BoundExecutor } from "./assistant-work-control.js";
 import { assistantEndControl, assistantWorkPermission, holdAssistantWorkLifetime, stopOriginalRun } from "./assistant-work-permissions.js";
@@ -44,21 +44,6 @@ export function roundsOnItsOwn(rounds: readonly Pick<StoredRound, "written_by" |
 const failures = repeatingFailure("assistant", "delegation_failed");
 
 const TAKEN_BACK_NOTE = "The user withdrew this subtask back into this work: it has stopped, and outputs already produced are kept.";
-
-/**
- * A work as the platform's hand-outs see a conversation. A part handed to another plugin is that plugin's conversation, in the session its
- * rounds run in; one the person has given to anyone else since is no longer the part that was handed out.
- */
-export const conversationOf = (work: StoredWork): DispatchConversation => {
-  const { delegated_by: from, executor, character } = work, to = from?.taken;
-  const there = to && executor.kind === "plugin" && executor.plugin_id === to.plugin_id && executor.session_id && executor.runtime_session_id
-    ? { runtime_session_id: executor.runtime_session_id, taken: { plugin_id: to.plugin_id, session_id: executor.session_id } } : undefined;
-  return { id: work.work_id, title: work.title, session_id: to ? there?.runtime_session_id ?? null : work.session_id, space: workPartition(work),
-    ...(work.taskboard_id ? { board: work.taskboard_id } : {}), ...(from ? { handed_on: from.taskboard_id } : {}),
-    ...(work.archived ? { gone: "archived" as const } : (to ? there : executor.kind === "assistant") ? {} : { gone: "elsewhere" as const }),
-    ...(from?.taken_back_at ? { taken_back: true as const } : {}), ...(work.continuation_hold ? { held: work.continuation_hold } : {}),
-    role: to ? to.role : character ? { id: roleKey(character.ref)!, character_id: character.character_id } : null, ...(there ? { taken: there.taken } : {}) };
-};
 
 /** A work goes on by itself after a round that finished, or one whose reply the person stopped: its assignments and their way back stand. */
 const mayGoOn = (work: StoredWork, latest: AgentRunView | null) => latest !== null && (latest.phase === "completed"

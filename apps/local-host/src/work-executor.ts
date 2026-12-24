@@ -1,22 +1,17 @@
 import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
 import { assistantFailureWords, assistantErrors } from "./assistant/assistant-errors.js";
-import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
+import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { homeKey, onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
-import { bindActionClient, requireSynchronous, workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionCallContext, type ActionExecutionContext, type ActionView, type BoundActionClient, type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorSessionOpen, type WorkExecutorSessionOpened, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
+import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionView, type BoundActionClient, type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorSessionOpen, type WorkExecutorSessionOpened, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { consentRevision } from "./entry-user-action.js";
-import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { onModelProvidersChanged } from "@molis-ai/molis-work-service-models";
 import { onPlatformChange } from "./platform-sync-catalog.js";
 import { pluginManifestRevision } from "./partition-plugin-scope.js";
-import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
-import type { HostPersonEntry } from "./project-host-ports.js";
 
 /**
  * What says whether the call still counts (a follow-up not removed since it fired), joined to the person's own checks at each call's final
@@ -271,7 +266,7 @@ function observedExecutorOffers(scope: ExecutorOfferScope): ReadonlyMap<string, 
 
 /**
  * Each provider that carries work, with what its own `state` says now, or why it cannot be used: `blocked` before it was asked. What was
- * read is kept for reads that must not start a plugin (`artifactHandoffExecutors`) or need not ask again (`workTakers`).
+ * read is kept for reads that must not start a plugin (`artifactHandoffExecutors`) or need not ask again (`knownExecutors`).
  */
 async function readExecutors(actions: BoundActionClient, scope?: ExecutorOfferScope) {
   const pluginRevBefore = pluginManifestRevision;
@@ -318,53 +313,8 @@ export async function artifactHandoffExecutors(
     .map(provider => ({ plugin_id: provider.plugin_id, title: provider.title }));
 }
 
-/** The Host as the takers of its projects are reached: the person's own entry, and which project a space is. */
-export interface WorkTakerPorts {
-  readonly localHost: HostPersonEntry;
-  readonly homeDirectory: string;
-  project(space: string): Promise<LocalHostProjectReference>;
-}
-
-/**
- * Who an Agent's hand-outs can go to (agent-host `dispatch/hand-over.ts`), over the six actions of the work-executor protocol: the second way,
- * beside the scene's own conversations, for a part to be opened, started, read and stopped. Every call is the person's, by a client bound
- * anew for it (S-51), and only the platform makes them, after the person's yes or under what they let for good (S-agent-handover).
- */
-export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts): DispatchTakers {
-  const person = async (space: string) => {
-    const reference = await project(space), caller = await localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS);
-    return { caller, client: (as: ActionCallContext = caller) => bindActionClient(localHost.actionClient(reference), () => as) };
-  };
-  const executor = async (space: string, plugin_id: string, check: () => void) => WorkExecutor.bind((await person(space)).client(), plugin_id, { beforeEffect: async () => check(), assert_authority_current: check });
-  return {
-    async list(space) {
-      const actions = (await person(space)).client(), scope = { homeDirectory, projectId: space }, observed = observedExecutorOffers(scope), providers = executorProviders(await actions.discover());
-      // Each way in the plugin's own words for it, and what its role is for as the plugin's Manifest declares it.
-      const purposes = new Map(homeAgentDefinitions(homeDirectory).roles().map(({ owner_id, role_id, purpose }) => [`${owner_id}/${role_id}`, { purpose }]));
-      const known = providers.map(provider => ({ provider, state: blockedRole(provider) ? null : recordedState(observed, provider) }));
-      return (known.some(row => row.state === undefined) ? await readExecutors(actions, scope) : known).map(({ provider: { plugin_id, title }, state }) => {
-        const folders = state?.workspaces?.map(({ workspace_id, name }) => ({ workspace_id, name })) ?? [];
-        // One that works in folders and has none now takes no work.
-        return { plugin_id, title, roles: state && (folders.length || !state.workspaces) ? state.modes.map(({ role_id, title }) => ({ role_id, title, ...purposes.get(`${plugin_id}/${role_id}`) })) : [], folders, folder: state?.workspace_id ?? null };
-      });
-    },
-    async standing(space, plugin_id) {
-      const { caller, client } = await person(space), { provider: { roles, title, session_kind } } = await WorkExecutor.bind(client(), plugin_id), start = roles["run.start"];
-      const reference = { capability_id: start.capability_id, provider_id: start.provider.provider_id };
-      return { title, session_kind, version: JSON.stringify([plugin_id, start.provider.plugin_install_id ?? null]), stoppedByPerson: () => false,
-        assertCurrent: () => { requireSynchronous(caller.assert_authority_current?.(reference, start.action.permissions), "The taker's check must be synchronous"); } };
-    },
-    open: async (space, { plugin_id, role_id, workspace_id }, { title, done_when }, check) => (await executor(space, plugin_id, check)).open(title, { role_id, done_when, ...(workspace_id ? { workspace_id } : {}) }),
-    async start(space, { plugin_id, session_id }, { task, materials, resume_answer, original_input }, check) {
-      const { caller, client } = await person(space), { provider: taker } = await WorkExecutor.bind(client(), plugin_id), { capability_id, provider } = taker.roles["run.start"];
-      // Whose words the round opens with is the Host's to say, for this one call of this installation's.
-      const as = original_input && provider.plugin_install_id ? { ...caller, original_input: { input_id: original_input.input_id, text: original_input.text, written_by: original_input.written_by, occurred_at: original_input.occurred_at,
-        install_id: provider.plugin_install_id, action: { capability_id, provider_id: provider.provider_id } } } : caller;
-      const [only] = materials ?? [], brought = materials && materials.length > 1 ? materials : only;
-      return { run_id: await new WorkExecutor(client(as), taker, { beforeEffect: async () => check(), assert_authority_current: check }).start(session_id, { text: task }, [], resume_answer,
-        brought && { material_id: "handed-over", title: only!.title, ...fencedMaterialText(brought) }) };
-    },
-    read: async (space, { plugin_id, session_id }) => (await executor(space, plugin_id, () => {})).read(session_id, 1),
-    control: async (space, { plugin_id, session_id }, run_id, control, check) => { await (await executor(space, plugin_id, check)).control(session_id, run_id, control); },
-  };
+/** Every provider with its state: as recorded while nothing it says could have changed, and read anew when any is not. `null`: it cannot be used now. */
+export async function knownExecutors(actions: BoundActionClient, scope: ExecutorOfferScope): Promise<Array<{ provider: ExecutorProvider; state?: WorkExecutorState | null }>> {
+  const observed = observedExecutorOffers(scope), known = executorProviders(await actions.discover()).map(provider => ({ provider, state: blockedRole(provider) ? null : recordedState(observed, provider) }));
+  return known.some(row => row.state === undefined) ? readExecutors(actions, scope) : known;
 }

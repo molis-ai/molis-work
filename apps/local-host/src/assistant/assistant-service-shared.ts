@@ -1,6 +1,6 @@
 import type { CapabilityStepReader } from "../action-words.js";
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
-import { catalogueRoles, type AgentSubjectReader, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { catalogueRoles, type AgentSubjectReader, type AgentHost, type AgentStartAuthority, type DispatchConversation } from "@molis-ai/molis-work-service-agent-host";
 import { actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, findSubjectReaders, type SubjectReaderOwnerFilter, type HostOfferedOriginalInput, type ActionCallContext, type ActionSubjectContext, type ActionView, type BoundActionClient, ACTION_FIELD_CHOICE_KEYS, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, parseCharacterChoiceRef, type CharacterRoleCatalog, type CharacterRoleResolution, CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -440,3 +440,18 @@ export function catalogChoice(catalog: CharacterRoleCatalog, ref: AssistantChara
   const { role: character, ...availability } = found;
   return { character, ...availability };
 }
+
+/**
+ * A work as the platform's hand-outs see a conversation. A part handed to another plugin is that plugin's conversation, in the session its
+ * rounds run in; one the person has given to anyone else since is no longer the part that was handed out.
+ */
+export const conversationOf = (work: StoredWork): DispatchConversation => {
+  const { delegated_by: from, executor, character } = work, to = from?.taken;
+  const there = to && executor.kind === "plugin" && executor.plugin_id === to.plugin_id && executor.session_id && executor.runtime_session_id
+    ? { runtime_session_id: executor.runtime_session_id, taken: { plugin_id: to.plugin_id, session_id: executor.session_id } } : undefined;
+  return { id: work.work_id, title: work.title, session_id: to ? there?.runtime_session_id ?? null : work.session_id, space: workPartition(work),
+    ...(work.taskboard_id ? { board: work.taskboard_id } : {}), ...(from ? { handed_on: from.taskboard_id } : {}),
+    ...(work.archived ? { gone: "archived" as const } : (to ? there : executor.kind === "assistant") ? {} : { gone: "elsewhere" as const }),
+    ...(from?.taken_back_at ? { taken_back: true as const } : {}), ...(work.continuation_hold ? { held: work.continuation_hold } : {}),
+    role: to ? to.role : character ? { id: roleKey(character.ref)!, character_id: character.character_id } : null, ...(there ? { taken: there.taken } : {}) };
+};

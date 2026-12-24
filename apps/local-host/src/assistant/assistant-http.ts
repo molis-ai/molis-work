@@ -64,7 +64,7 @@ import type { PersonNotifications } from "@molis-ai/molis-work-contracts/service
 import { personNotifications } from "../notifications/list.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
 import type { AssistantPersonDecision } from "./assistant-executor.js";
-import { workTakers } from "../work-executor.js";
+import { workTakers } from "../work-takers.js";
 import type { AssistantStore } from "./assistant-store.js";
 import { pluginRolesOff } from "../character-runs.js";
 import { AssistantTerminals } from "./assistant-terminal.js";

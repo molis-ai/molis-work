@@ -118,7 +118,7 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     const opened = await sessions();
     for (const [input, code] of [[{ mode: "plan", role_id: "planner" }, "actions.input_invalid"], [{ role_id: "writers" }, "coding.executor_mode_unknown"], [{ role_id: "builder", workspace_id: "elsewhere" }, "coding.executor_unprepared"]] as const)
       await assert.rejects(invoke("session.open", { title: "开不了", ...input }), { code });
-    await assert.rejects(invoke("session.open", { title: "开不了", role_id: "builder", workspace_id: workspace.workspace_id, worktree_id: "gone" }));
+    await assert.rejects(invoke("session.open", { title: "开不了", role_id: "builder", workspace_id: workspace.workspace_id, worktree_id: "gone" }), { text_key: "coding.server.worktree-gone" });
     assert.equal(await sessions(), opened, "a place or role it has not is refused before anything exists, never replaced");
     const plain = await invoke<{ session_id: string }>("session.open", { title: "修复登录" });
     assert.equal((await own(plain.session_id)).session.title, "修复登录");

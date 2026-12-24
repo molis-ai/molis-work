@@ -749,7 +749,9 @@ function validSetup(value: unknown, origins: unknown, word: WordCheck): boolean 
   }
   if (target.transport !== "https") return false;
   if (typeof target.url_field === "string") {
-    if (!only(target, "transport", "url_field") || !fields.has(target.url_field)) return false;
+    if (!only(target, "transport", "url_field", "reads_feeds") || !fields.has(target.url_field)) return false;
+    // A feed's address is all its consumer knows: with another field to fill in, the source could not be added from it.
+    if (target.reads_feeds !== undefined && (target.reads_feeds !== true || fields.size !== 1)) return false;
   } else {
     if (!only(target, "transport", "url_template") || typeof target.url_template !== "string" || !declared(target.url_template)) return false;
     const template = target.url_template.replace(/([/=])\{([a-z0-9_]+)\}(?=[/?&]|$)/gu, (all, prefix, key) => fields.has(key) ? prefix + "x" : all);

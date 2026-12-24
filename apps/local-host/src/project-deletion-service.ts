@@ -6,6 +6,7 @@ import type { DeleteProjectInput, ProjectDeletionResult } from "@molis-ai/molis-
 import { ActionError, defineErrorCodes, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { partitionRoot, type ProjectRecycleInput } from "@molis-ai/molis-work-module-projects";
+import { forgetProjectDiscussion } from "@molis-ai/molis-work-module-local-collab";
 import type { SyncRegistration } from "@molis-ai/molis-work-module-sync-replication";
 import { hasMemoryLedger, memoryErrors, openMemoryLedger, purgeProjectMemories } from "@molis-ai/molis-work-service-memory";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -22,6 +23,7 @@ import { forgetAutomationOffers, forgetAutomationPreferences } from "./automatio
 import { catalogErrors } from "./catalog-lookup.js";
 import { forgetProjectConnectionBindings } from "@molis-ai/molis-work-service-connectors";
 import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
+import { DISCUSSION_HOME_STORE } from "./home-plugin-store.js";
 import { HOME_DATABASE_TABLES } from "./home-stores.js";
 import { requireDeletionConfirmed, requiredDeletionIdempotencyKey, requiredOutputFiles } from "./managed-project-deletion.js";
 import { forgetPartitionPlatformRecords } from "./partition-platform-services.js";
@@ -263,6 +265,11 @@ export function staticHomeProjectOwners(home: string): ProjectDeletedOwner[] {
     // What the owners of tables in home.db keep of the project (mainline, permissions, onboarding, knowledge, originals, attachments, rules, characters, blueprints, external sessions).
     // Memory's step is owned by `memoryOwnerWithoutService` below so it defers when the Agent runtime is present.
     ...homeBlockProjectOwners(home, "home", new Set([MEMORY_OWNER.id])),
+    // The project's discussion, in a database of its own (`server/`). What people said stays theirs when a demo is only reset.
+    {
+      id: "discussion", label: { key: "workbench.project-deletion.discussion" }, survivesRebuild: true,
+      clear: projectId => { forgetProjectDiscussion(join(home, DISCUSSION_HOME_STORE.path), projectId); },
+    },
     // Which account a plugin uses for each of its records in the project (`per_record` slots); installation slots and the accounts themselves stay.
     { id: "plugin-connections", label: null, clear: projectId => { forgetProjectConnectionBindings(home, projectId); } },
     { id: "automation-recommendations", label: null, clear: projectId => { forgetAutomationPreferences(home, projectId); forgetAutomationOffers(home, projectId); } },

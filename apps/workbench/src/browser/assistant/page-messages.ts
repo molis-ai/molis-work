@@ -137,7 +137,8 @@ export function createPageMessages(options: Options) {
     const files = Array.isArray(detail.files) ? detail.files : [], placed = typeof detail.placed === "function" ? detail.placed : null;
     const brought = placed && files.length ? composer.bringFiles(files) : null, attached = placed ? !!brought?.added : files.length > 0 && composer.addFiles(files);
     if (count || attached) event.preventDefault();
-    if (count || brought) placed?.(() => {
+    // Said also when nothing of it was new: what was let go is in the message already.
+    if (count || brought || detail.materials?.length) placed?.(() => {
       for (const one of put) { const at = tray.files.indexOf(one); if (at >= 0) tray.files.splice(at, 1); }
       brought?.undo();
       materials.paintMats();

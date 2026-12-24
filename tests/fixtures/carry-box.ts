@@ -18,7 +18,7 @@ export interface CarryBoxSetup { front?: false; receiver?: "page" | "discussion"
   /** A conclusion is being written, and whether it stands in the place of the box. */
   note?: "covers" | "aside";
   /** What lies on the Shelf, with what each file holds; whether the Assistant's box is there to take one. */
-  shelf?: readonly ShelfEntry[]; box?: false; /** Files that wait in the Assistant's message already, by name. */ holds?: readonly string[] }
+  shelf?: readonly ShelfEntry[]; box?: false; /** Files that wait in the Assistant's message already, by name, and objects, by id. */ holds?: readonly string[] }
 export interface ShelfEntry { item_id: string; name: string; kind: string; mime?: string; holds?: string | Uint8Array<ArrayBuffer>; sensitive?: true; reference_only?: true; status?: string }
 /** Rows of the Shelf, one or several picked together. */
 export const lying = (...items: readonly ShelfEntry[]): SurfaceFocus => {
@@ -44,8 +44,9 @@ export function carryBox(t: TestContext, options: CarryBoxSetup) {
     document: { querySelector: (selector: string) => selector.includes("mw-composer__to") ? now.named ? { textContent: now.named } : null : selector === "[data-assistant-island]" ? island : ["[data-assistant-composer]", "[data-discussion-dock-input]"].includes(selector) ? field : options.dock && selector === "[data-discussion-dock-form]" ? { checkVisibility: () => true, getAnimations: () => [] } : null, body: { dataset: { routePrefix: "/projects/p1" } }, dispatchEvent: (event: CustomEvent) => {
       const detail = event.detail as Record<string, unknown>;
       opened.push(detail);
-      const files = detail.files as File[] | undefined, fresh = files?.filter(file => !options.holds?.includes(file.name)) ?? [];
-      if (files && options.box !== false) (detail.placed as ((undo: () => void, added: number) => void) | undefined)?.(() => { opened.splice(opened.indexOf(detail), 1); }, fresh.length);
+      const files = detail.files as File[] | undefined, materials = detail.materials as { text?: string; subject?: { id: string } }[] | undefined;
+      const fresh = files?.filter(file => !options.holds?.includes(file.name)) ?? materials?.filter(one => one.subject ? !options.holds?.includes(one.subject.id) : one.text) ?? [];
+      if ((files || materials?.length) && options.box !== false) (detail.placed as ((undo: () => void, added: number) => void) | undefined)?.(() => { opened.splice(opened.indexOf(detail), 1); }, fresh.length);
       return true;
     } },
     t: { text: (key: string, args?: Record<string, string>) => key.replace("workbench.", "") + (args ? ":" + Object.values(args).join(",") : "") },

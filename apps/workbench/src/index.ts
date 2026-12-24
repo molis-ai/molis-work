@@ -31,7 +31,7 @@ export { hostSurfaceDirectory, pluginMarketCards, pluginTabTitles, islandEntries
 export { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 export { clientPluginDirectory, renderPluginDirectoryData, renderPluginTabTitlesData, sanitizePluginDirectory, scriptJson, type PluginDirectoryEntry, pluginFrameDeclarations } from "./plugin-directory.js";
 export { viewContributionId, stageContributionId, stageOpeningView, stageDataAction, stageObjectAction, stageSurfaceDescriptors, stageDataInput, renderStagePage, type RenderedStagePage, renderPluginFrameClientScript, renderSandboxPreviewClientScript, renderPlatformFrameSurface, renderPluginFrameSurface } from "./declared-stages.js";
-export { renderAgentReviewRecovery, reviewDiffFields } from "./agent-review-diff.js";
+export { refusedAsUnreadable, renderAgentReviewRecovery, reviewDiffFields } from "./agent-review-diff.js";
 export {
   isDecidable,
   leakedMarkup,

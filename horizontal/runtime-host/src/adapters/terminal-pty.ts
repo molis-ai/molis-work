@@ -1,8 +1,9 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { absoluteSearchPath, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
@@ -357,8 +358,6 @@ const FORCE_KILL_GRACE_MS = 2_000;
 // Keep the compile-time surface local so builds also work without the optional package.
 export interface PtyProcess {
   readonly pid: number;
-  /** The program in front in this terminal now, by name. */
-  readonly process?: string;
   onData(listener: (data: string) => void): void;
   onExit(listener: (event: { exitCode: number; signal?: number }) => void): void;
   resize(cols: number, rows: number): void;
@@ -478,9 +477,18 @@ export class MolisWorkPtyHost {
     return this.sessions.has(panelId);
   }
 
-  /** The program in front in a running terminal, by name: its shell while that waits for a command. */
-  foreground(panelId: string): string | null {
-    return this.sessions.get(panelId)?.process ?? null;
+  /**
+   * Whether something other than its own shell is in front in a running terminal. Told by process group first: a script the same shell runs has
+   * the shell's name, but a group of its own. In the shell's own group the name tells what took its place (`exec vim`). Not noticed: a program in
+   * the background, and what runs in the shell's own group while the shell keeps its name (a loop of builtins, `x=$(…)` in some shells, a script
+   * for the same shell started with `exec`). What cannot be read counts as running, so the person is asked.
+   */
+  async busy(panelId: string, shell: string): Promise<boolean> {
+    const session = this.sessions.get(panelId);
+    if (!session) return false;
+    const { stdout } = await promisify(execFile)("/bin/ps", ["-o", "pgid=,tpgid=,comm=", "-p", String(session.pid)], { env: { LC_ALL: "C" }, timeout: 5_000 }).catch(() => ({ stdout: "" }));
+    const [, own, front, program] = /^\s*(\d+)\s+(-?\d+)\s+(.+?)\s*$/u.exec(stdout) ?? [];
+    return !program || own !== front || path.basename(program).replace(/^-/u, "") !== path.basename(shell);
   }
 
   /**

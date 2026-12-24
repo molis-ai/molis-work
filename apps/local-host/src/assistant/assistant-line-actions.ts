@@ -3,6 +3,7 @@ import { withinWorkEventWindow, type WorkEventWindow, bindActionHandler, defineB
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ReviewRequest, StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview, type AssistantSendInput, type AssistantWorkState, assistantUnderWay, assistantWaitsOnPerson, type AssistantRelatedWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { refusedAsUnreadable } from "@molis-ai/molis-work-app-workbench";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, type BackgroundTasksReadResult, type MainlineReadResult, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { assistantErrors } from "./assistant-errors.js";
@@ -180,7 +181,8 @@ function decisionsOf(work: StoredWork, reviews: readonly AssistantPendingReview[
          ...(reject ? [{ role: "revise" as const, action, input: input("reject"), summary: uiText.text("workbench.assistant-line.revise-step", said) },
            { role: "reject" as const, action, input: input("reject"), summary: uiText.text("workbench.assistant-line.reject-step", said) }] : [])];
     if (!answers.length) return [];
-    return [{ id: review.review_id, ...(review.reference ? { reference: review.reference } : {}), ask: review.summary || uiText.text("workbench.assistant-line.step-to-approve"), why: review.decisions.approve.available ? uiText.text("workbench.assistant-line.why-ask") : say.text(review.decisions.approve.reason),
+    return [{ id: review.review_id, ...(review.reference ? { reference: review.reference } : {}), ask: review.summary || uiText.text("workbench.assistant-line.step-to-approve"),
+      ...(refusedAsUnreadable(review.decisions.approve) ? {} : { why: review.decisions.approve.available ? uiText.text("workbench.assistant-line.why-ask") : say.text(review.decisions.approve.reason) }),
       changes: review.fields.map(field => ({ label: field.label || uiText.text("workbench.assistant-line.content"), value: field.value, ...(field.format ? { format: field.format } : {}) })),
       answers }];
   });

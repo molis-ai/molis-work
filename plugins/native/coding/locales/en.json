@@ -1034,7 +1034,7 @@
     "coding.palette.usage-hint": "Window share, session usage, budget",
     "coding.palette.workspace-hint": "Which directory the next turn works in",
     "coding.phase.awaiting-input": "Waiting for an answer",
-    "coding.pull.open": "Open #{number} beside this: {title}",
+    "coding.pull.open": "Open #{number} beside this: {title} (as read at {time})",
     "coding.pull.moved": "New commits since; open to see",
     "coding.pull.failed": {
       "plural_arg": "count",
@@ -1044,7 +1044,14 @@
       }
     },
     "coding.pull.running": "Checks are running",
-    "coding.pull.passed": "Checks passed",
+    "coding.pull.changes": "Changes requested",
+    "coding.pull.conflict": "Conflicts with its base branch",
+    "coding.pull.behind": "Behind its base branch",
+    "coding.pull.review": "Asks for your review",
+    "coding.pull.ready": "Ready to merge",
+    "coding.pull.draft": "Draft",
+    "coding.pull.waiting": "Waiting on others",
+    "coding.pull.unreadable": "Checks can't be read",
     "coding.pull.threads": {
       "plural_arg": "count",
       "forms": {

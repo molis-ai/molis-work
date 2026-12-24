@@ -38,7 +38,7 @@ export function mountCoding(host: CodingHost): void {
   if (!page) return;
   page.refs.hooks = {
     mountComposer: mountCodingComposer, applyConfiguration, refreshState, retitle,
-    renderRuns: (...drawn) => { renderRuns(...drawn); followPull(page); }, drawRecords, openRecord, showRecord, followBoard, surfaceChanged, select,
+    renderRuns: (...drawn) => { renderRuns(...drawn); void followPull(page); }, drawRecords, openRecord, showRecord, followBoard, surfaceChanged, select,
     renderQuestions, stopRound, openMcp, promptCommands,
   };
   mountFoundations(page);

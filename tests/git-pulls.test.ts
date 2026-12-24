@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -8,6 +10,8 @@ import { remotePlace, standingOf } from "../plugins/native/git/dist/pulls.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
+import { pullShop } from "./fixtures/git-pull-shop.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
@@ -40,6 +44,33 @@ test("whose turn a pull request is follows what stands before its merge", () => 
     [{ mine: false, review_requested: true, checks: checks({ failed: 1 }) }, "you", "review"], [{ mine: false }, "wait", "waiting"],
     [{ state: "merged" }, "done", "merged"], [{ state: "closed", checks: checks({ failed: 1 }) }, "done", "closed"],
   ] as const) assert.deepEqual(standingOf(listed(more) as never), { turn, state }, JSON.stringify(more));
+});
+
+test("another page in the folder is told of its branch's pull request as Git's page has it, and only where pressing it leads there", { timeout: 180_000 }, async t => {
+  const s = await pullShop(t), { mine, run } = s, here = async (workspace_id: string) => { const { pull } = await s.actions.invoke(gitActions.pullsHere, { workspace_id }); return pull && [pull.state, pull.checks?.failed, pull.checks_unreadable, pull.open_threads, pull.moved]; };
+  await s.actions.invoke(gitActions.pullsList, {});
+  assert.deepEqual(await here(s.folder), ["failed", 1, false, 1, false]);
+  run("commit", "-q", "--allow-empty", "-m", "more");
+  assert.deepEqual(await here(s.folder), ["failed", 1, false, 1, false], "not pushed, it changes nothing about what GitHub has");
+  run("push", "-q", "origin", "feature/pickup");
+  assert.equal((await here(s.folder))?.at(-1), true, "what was read is of an older commit");
+
+  // What is done on Git's page is read there in the one that is open, and told from then on.
+  mine.headRefOid = run("rev-parse", "HEAD"); mine.checks = mine.checks.map(check => ({ ...check, conclusion: "SUCCESS" })); mine.threads = mine.threads.map(thread => ({ ...thread, isResolved: true })); mine.reviewDecision = "CHANGES_REQUESTED";
+  await s.actions.invoke(gitActions.pullsRead, { number: 18 });
+  assert.deepEqual(await here(s.folder), ["changes", 0, false, 0, false], "every check passed, and it is not done all the same");
+
+  // Git's page opens on the project's default folder: from any other one, the same number may be another repository's.
+  const id = s.project.project_id, other = join(s.s.home, "other");
+  await mkdir(other);
+  await setProjectDefaultFolder(s.s.web, id, other);
+  assert.equal(await here(s.folder), null);
+  await setProjectDefaultFolder(s.s.web, id, s.root);
+  assert.ok(await here(s.folder));
+
+  mine.state = "MERGED"; mine.mergedAt = "2026-12-23T02:00:00Z";
+  await s.actions.invoke(gitActions.pullsRead, { number: 18 });
+  assert.equal(await here(s.folder), null, "merged, there is nothing left to do in it");
 });
 
 const node = (more: object = {}) => ({ id: "PR_18", number: 18, title: "Pickup window", url: "https://github.com/corner/shop/pull/18", isDraft: false, state: "OPEN", updatedAt: "2026-12-23T01:00:00Z", mergedAt: null, viewerDidAuthor: true,
@@ -89,7 +120,7 @@ test("Git reads its folder's pull requests as itself, with the account the perso
   assert.deepEqual([sections[0], sent.length], [{ title_text: { key: "git.pulls.your-turn" }, rows: [{ id: "pull:18", title: "Pickup window" }] }, 0], "the directory shows what was read, and asks GitHub nothing");
   // Another plugin's page in the folder is told of the branch it is on, and only of that one.
   const here = async () => (await git.invoke(gitActions.pullsHere, {})).pull, { read_at, ...pull } = (await here())!;
-  assert.deepEqual(pull, { surface: builtinPluginUuid("git"), item_id: "pull:18", number: 18, title: "Pickup window", branch: "pickup", state: "failed", checks: { total: 11, passed: 6, failed: 1, running: 2, skipped: 2 }, open_threads: 1, moved: true }, "the folder's own commit is not the one that was read");
+  assert.deepEqual(pull, { surface: builtinPluginUuid("git"), item_id: "pull:18", number: 18, title: "Pickup window", branch: "pickup", state: "failed", checks: { total: 11, passed: 6, failed: 1, running: 2, skipped: 2 }, checks_unreadable: false, open_threads: 1, moved: false }, "a commit this folder does not have is newer than its own");
   assert.equal(read_at, read.read_at);
   f.git("checkout", "-q", "-");
   assert.deepEqual([await here(), sent.length], [null, 0]);

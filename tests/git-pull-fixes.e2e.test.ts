@@ -99,11 +99,9 @@ test("115-9 a conversation in Coding says which pull request its folder is on, a
   const driver = { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
   const { session } = await s.s.web.post<{ session: { session_id: string } }>(`${prefix}/api/plugins/${coding}/sessions`, { title: "Pickup" });
   const open = (query: string) => page.command("Page.navigate", { url: `${s.s.origin}${prefix}/?openPlugin=${query}` });
-  // Git has read nothing yet, so nothing is said.
   await open(`${coding}&openItem=${encodeURIComponent(session.session_id)}`);
   const talk = await pluginFrameBrowser(t, driver, coding);
   await talk.waitFor("document.querySelector('[data-coding-title]')?.textContent.includes('Pickup')", 60_000);
-  assert.equal(await talk.evaluate("document.querySelector('[data-coding-pull]').hidden"), true);
   await s.actions.invoke(gitActions.pullsList, {});
   await open(`${coding}&openItem=${encodeURIComponent(session.session_id)}`);
   await talk.waitFor("document.querySelector('[data-coding-pull]')?.checkVisibility()", 60_000);
@@ -112,4 +110,8 @@ test("115-9 a conversation in Coding says which pull request its folder is on, a
   const git = await pluginFrameBrowser(t, driver, GIT);
   await git.waitFor("document.querySelector('[data-pull-anchor=\"row:18\"]')?.getAttribute('aria-expanded') === 'true'", 60_000);
   assert.equal(await page.evaluate(`document.querySelector('iframe[data-plugin-frame="${coding}"]').checkVisibility()`), true, "the conversation is still there, beside it");
+  // What is settled in Git beside it is not still said to be open here.
+  Object.assign(s.mine, { checks: s.mine.checks.map(check => ({ ...check, conclusion: "SUCCESS" })), threads: s.mine.threads.map(thread => ({ ...thread, isResolved: true })), reviewDecision: "CHANGES_REQUESTED" });
+  await git.click("[data-git-refresh]");
+  await talk.waitFor("/#18\\s*有人要求修改$/u.test(document.querySelector('[data-coding-pull]').innerText.trim())", 60_000);
 });

@@ -28,9 +28,9 @@ const summary = {
 const pull = objectSchema(summary);
 /**
  * The open pull request of the branch a folder is on, for a page that works in that folder: where it stood when Git last read it from GitHub, and
- * whether the folder has moved on from the commit that was read. `surface` and `item_id`: what Git's page opens it by.
+ * whether more was pushed on top of the commit that was read. `surface` and `item_id`: what Git's page opens it by.
  */
-export const pullHereOutput = objectSchema({ pull: nullableSchema(objectSchema({ surface: text, item_id: text, number, title: text, branch: text, state: standing.properties.state, checks: nullableSchema(checks), open_threads: count, moved: flag, read_at: text })) });
+export const pullHereOutput = objectSchema({ pull: nullableSchema(objectSchema({ surface: text, item_id: text, number, title: text, branch: text, state: standing.properties.state, checks: nullableSchema(checks), checks_unreadable: flag, open_threads: count, moved: flag, read_at: text })) });
 export type PullHere = NonNullable<InferActionInput<typeof pullHereOutput>["pull"]>;
 const repository = objectSchema({ owner: text, name: text });
 

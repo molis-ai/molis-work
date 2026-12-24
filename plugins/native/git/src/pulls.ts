@@ -8,7 +8,7 @@ import { gitErrors, gitRefusal } from "./errors.js";
 import { GITHUB_SLOT } from "./github-slot.js";
 import { handledComments } from "./pull-handled.js";
 import type { PullCheck, PullDetail, PullFile, PullMessage, PullHere, PullsAnswer, PullStanding, PullSummary, PullTalk } from "./pull-schemas.js";
-import { currentBranch, folder, headCommit, notRepository, optionalGit, runGit, type GitPlatform } from "./vcs.js";
+import { currentBranch, folder, notRepository, optionalGit, runGit, type GitPlatform } from "./vcs.js";
 
 /** `alias`: the host is a name from the person's own SSH settings, which say where it leads and are not read here. */
 export type RemotePlace = { readonly kind: "github"; readonly owner: string; readonly name: string } | { readonly kind: "elsewhere"; readonly host: string; readonly alias: boolean } | { readonly kind: "local" };
@@ -162,13 +162,22 @@ export function gitPulls(platform: GitPlatform) {
     },
     /** The one the folder's branch belongs to, from what was read last. */
     async here(workspaceId: string): Promise<PullHere | null> {
-      const read = last.get(workspaceId), found = read && await place(workspaceId), vcs = platform.vcs();
-      if (!read || !vcs || found?.place?.kind !== "github" || found.place.owner !== read.repository.owner || found.place.name !== read.repository.name) return null;
-      const pull = read.open.find(one => !one.from_fork && one.head === found.branch);
-      return pull ? { surface: GIT_PLUGIN_ID, item_id: pullId(pull.number), number: pull.number, title: pull.title, branch: pull.head, state: pull.standing.state, checks: pull.checks, open_threads: pull.open_threads,
-        moved: await headCommit(vcs, workspaceId) !== pull.head_sha, read_at: read.read_at } : null;
+      const read = last.get(workspaceId), vcs = platform.vcs();
+      if (!read || !vcs) return null;
+      const { place: found, branch, name } = await place(workspaceId), pull = read.open.find(one => !one.from_fork && one.head === branch);
+      if (!pull || found?.kind !== "github" || found.owner !== read.repository.owner || found.name !== read.repository.name) return null;
+      const known = async (name: string) => (await optionalGit(vcs, folder(workspaceId), ["rev-parse", "-q", "--verify", "--end-of-options", name], 1))?.trim() ?? null;
+      // What was read is of an older commit once more was pushed on top of it. A commit this folder does not have is newer than all it has.
+      const pushed = await known(`refs/remotes/${name}/${branch}`), moved = pushed !== null && pushed !== pull.head_sha && await known(`${pull.head_sha}^{commit}`) !== null;
+      return { surface: GIT_PLUGIN_ID, item_id: pullId(pull.number), number: pull.number, title: pull.title, branch: pull.head, state: pull.standing.state, checks: pull.checks, checks_unreadable: pull.checks_unreadable,
+        open_threads: pull.open_threads, moved, read_at: read.read_at };
     },
-    async read(workspaceId: string, number: number): Promise<PullDetail> { const { branch, where } = await repository(workspaceId); return readAt(where, number, branch); },
+    async read(workspaceId: string, number: number): Promise<PullDetail> { 
+      const { branch, where } = await repository(workspaceId), pull = await readAt(where, number, branch), read = last.get(workspaceId);
+      // The open one is read more often than the list: what is told of it elsewhere is as new.
+      if (read && read.repository.owner === where.owner && read.repository.name === where.repository) last.set(workspaceId, { ...read, read_at: pull.read_at, open: read.open.flatMap(one => one.number !== number ? [one] : pull.state === "open" ? [pull] : []) });
+      return pull;
+    },
     async talk(workspaceId: string, number: number): Promise<PullTalk> { const { where } = await repository(workspaceId); return talkAt(where, number); },
     handle: handled.mark,
     async file(workspaceId: string, number: number, path: string, position: number): Promise<PullFile> {

@@ -113,7 +113,7 @@ export function codingExecutor(a: CodingActivation): void {
   });
   action(codingExecutorActions["session.read"], async (input, call) => {
     const read = await call.routed("coding.read-session", { method: "GET", params: { sessionId: input.session_id }, query: { window: String(input.window ?? READ_WINDOW) }, body: {} }) as SessionRead;
-    const latest = read.runs.at(-1), settled = !read.session.submitting && (!read.recovery_required || latest?.phase === "awaiting-input");
+    const latest = read.runs.at(-1), settled = latest?.phase === "awaiting-input" || !read.session.submitting && !read.recovery_required;
     // The page's read looked at what it waits for before the rounds; looked at once more here, it may have come to wait and ended in between. One it named that is gone by now is where the next round begins.
     const for_caller = latest && settled ? await newsForCaller(a.context, latest, () => a.waits.openWaitOf(a.execution.sessions.get(a.projectId, input.session_id)).catch(() => undefined)) : null;
     const begins = read.session.queued && (for_caller?.what === "done" || for_caller?.what === "unfinished");

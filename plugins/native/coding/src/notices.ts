@@ -35,7 +35,7 @@ function newsOf(run: Run): WorkExecutorNews | undefined {
  * Of a round another handed over through the executor protocol (the Assistant, or a plugin through it), and of what goes on from it, whoever handed it
  * over tells what it said it would (`caller_tells`). The rest is told here, as of a round the person starts in that session.
  */
-const elsewhere = (context: Host, run: Run, what: WorkExecutorTelling): boolean =>
+const elsewhere = (context: Host, run: Pick<Run, "ref">, what: WorkExecutorTelling): boolean =>
   (readStart(context.services?.storage, run.ref)?.caller_tells as readonly WorkExecutorTelling[] | undefined)?.includes(what) === true;
 
 /**
@@ -49,7 +49,9 @@ export async function newsForCaller(context: Host, run: Run, wait: () => Promise
   const open = await wait();
   if (!open) return elsewhere(context, run, "end") ? news : null;
   const held = open.wait.by === "agent" && holdReason(open) !== undefined && open.continuation?.reason?.code !== "agent.stopped_by_person";
-  return held && elsewhere(context, run, "asks") ? { what: "held", key: `held:${open.wait.wait_id}` } : null;
+  // The round that waits, which need not be the latest: the person may have started one beside its sub-tasks.
+  const waiting = { ref: { ...run.ref, run_id: open.wait.run_id ?? run.ref.run_id } };
+  return held && elsewhere(context, waiting, "asks") ? { what: "held", key: `held:${open.wait.wait_id}` } : null;
 }
 
 /** The question a round is stopped on, while the session itself is marked as waiting for an answer. */

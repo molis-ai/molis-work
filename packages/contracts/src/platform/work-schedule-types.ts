@@ -446,9 +446,10 @@ export interface WorkExecutorSessionUpdate { session_id: string; mode: string }
 export const WORK_EXECUTOR_TELLINGS = ["asks", "end"] as const;
 export type WorkExecutorTelling = (typeof WORK_EXECUTOR_TELLINGS)[number];
 /**
- * What a round came to: it asks the person something, it is `held` until they say whether it goes on (both told by whoever tells `asks`), or it ended,
+ * What a round came to: it asks the person something, it is `held` until they say whether it goes on, or it ended,
  * `unfinished` when it failed or was cut off. One that waits to go on by itself has not ended, one to be checked first neither, and one the person
- * stopped is no news to them. `key`: another for each.
+ * stopped is no news to them. `key`: another for each. A caller that tells `asks` is given `held` too; one that does not reads it where it reads how the
+ * work goes (`ExecutorHandedWork.held`) and tells it itself.
  */
 export interface WorkExecutorNews { key: string; what: "asks" | "held" | "done" | "unfinished" }
 /** A new round: the executor applies the session's own settings, else its defaults, and refuses in its own words when it cannot. */

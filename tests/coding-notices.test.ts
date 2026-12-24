@@ -204,7 +204,9 @@ test("a turn held until the person says that it goes on is its caller's to tell,
   assert.deepEqual(await news(both, wait({ state: "blocked", auto: true })), held);
   assert.deepEqual(await news(both, wait({ state: "eligible", auto: true, reason: { code: "agent.auto_round_cap" } })), held);
   for (const looked of [wait({ state: "armed", auto: true }), wait({ state: "eligible", auto: true }), wait({ state: "eligible", auto: true, reason: { code: "agent.stopped_by_person" } }), wait({ state: "blocked", auto: true }, "app")]) assert.equal(await news(both, looked), null);
-  assert.equal(await news(["end"], wait({ state: "blocked", auto: true })), null, "it is told like a question, by whoever tells those");
+  assert.equal(await news(["end"], wait({ state: "blocked", auto: true })), null, "one who leaves the questions to Coding reads it where it reads how the work goes");
+  const beside = async () => ({ session_id: "sdk", wait: { wait_id: "w1", run_id: "r0", by: "agent", state: "satisfied", mode: "all", conditions: [], reason: "" }, continuation: { state: "blocked", auto: true } }) as never;
+  assert.equal(await news(both, beside), null, "whose it is goes by the round that waits, not by one started beside it");
   assert.deepEqual(await news(["end"], async () => undefined), { what: "done", key: "round-done:r1" });
 });
 

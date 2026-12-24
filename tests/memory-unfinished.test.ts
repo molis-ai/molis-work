@@ -700,7 +700,7 @@ test("an AI of one project is told neither what a memory was used for in another
   const memory = (await service.write(person("write"), { spaces: ["*"], text: TEXT, kind: "preference" })).memory!;
   noteUse(f.ledger(), memory.memory_id, { work_id: "elsewhere", title: "Acquisition of Contoso" });
   assert.match((await service.list(person(), { spaces: ["*"] })).items[0]!.last_used!.title, /Contoso/);
-  for (const answer of [await service.list(agent, {}), await service.write(agent, { text: TEXT, kind: "preference", said: TEXT }, { originals: [TEXT] })]) {
+  for (const answer of [await service.list(agent, { card_id: "unfiled" }), await service.write(agent, { text: TEXT, kind: "preference", said: TEXT }, { originals: [TEXT] })]) {
     assert.ok(JSON.stringify(answer).includes(memory.memory_id)); assert.doesNotMatch(JSON.stringify(answer), /Contoso|elsewhere/);
   }
   f.ledger().saveChange({ ...f.ledger().changesOf(memory.memory_id)[0]!, change_id: "automatic", kind: "auto_kept" });

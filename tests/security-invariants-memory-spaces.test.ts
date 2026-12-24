@@ -23,7 +23,7 @@ async function home(t: Parameters<typeof memoryServiceHome>[0]) {
   return { ...f, service, linked, closed, keep,
     /** The ways an AI is handed memories: listing, recall, and the store's own read for a round. */
     async reads(caller: MemoryCaller, store = true) {
-      const listed = texts((await service.list(caller)).items), recalled = texts((await service.recall(caller)).items);
+      const listed = texts((await service.list(caller, { card_id: "unfiled" })).items), recalled = texts((await service.recall(caller)).items);
       const bound = (await service.forRun(caller, { query: "记忆" }))!.spaces;
       const stored = store ? await f.raw({ ...caller, spaces: bound, purpose: "task" }).list().then(rows => texts(rows), () => []) : listed;
       assert.deepEqual([recalled, stored], [listed, listed], "every way in gives the same memories");
@@ -133,7 +133,7 @@ test("a round's spaces are fixed when it starts: one closed since ends its reads
   assert.deepEqual(bound, ["*", "project-a"]);
   f.linked.add("project-a");
   assert.equal((await f.raw(round(bound)).list()).length, 2, "the personal space, linked since, waits for the next round");
-  assert.equal((await f.service.list(round(bound))).items.length, 2);
+  assert.equal((await f.service.list(round(bound), { card_id: "unfiled" })).items.length, 2);
   f.closed.push((space, who) => who.consumer === "assistant" && space === "project-a");
   await assert.rejects(f.raw(round(bound)).list(), { code: "MEMORY_SCOPE_DENIED" });
   await assert.rejects(f.service.recall(round(bound)), { code: "memory.forbidden" });

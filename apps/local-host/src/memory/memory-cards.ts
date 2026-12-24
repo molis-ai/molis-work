@@ -9,8 +9,10 @@ import { pluginTextOwner, resolveManifestText, t, type ManifestTextResolver } fr
 import { memoryErrors, type BroughtCategories, type BroughtGuide, type MemoryCardsPort } from "@molis-ai/molis-work-service-memory";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
+import { activeLocale, runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { installedPluginDeclarations } from "../effective-plugin-manifests.js";
 import { isAvailableInstallState } from "../installed-release.js";
+import { lastUsedLocale } from "../product-home.js";
 import { declarationText, directoryWordResolver } from "../ui-text-provider.js";
 
 /**
@@ -41,9 +43,11 @@ interface PluginMemory extends BroughtCategories { reads: ReadonlyArray<MemoryCa
 /** The categories and reads declared now. Read once for everything one synchronous step asks, and anew for the next. */
 function declaredMemory(home: string | undefined): () => { assistant: BroughtCategories; plugins: readonly PluginMemory[] } {
   let held: ReturnType<ReturnType<typeof declaredMemory>> | undefined;
+  // An AI at work and what a stop left unfinished ask too, with no page to take the language from: then it is the one the person last used.
+  const inWords = <T>(read: () => T): T => activeLocale() ? read() : runBackgroundWork(lastUsedLocale(home), read);
   return () => {
     if (held) return held;
-    held = {
+    held = inWords(() => ({
       assistant: { provider_id: ASSISTANT_PLUGIN_ID, name: t.text("workbench.memory.consumer.assistant"), categories: categoriesOf(ASSISTANT_MEMORY, (original, ref) => ref && "key" in ref ? t.text(ref.key as Parameters<typeof t.text>[0]) : original) },
       plugins: installedPluginDeclarations(home).flatMap((entry): PluginMemory[] => {
         const { manifest, record } = entry;
@@ -52,7 +56,7 @@ function declaredMemory(home: string | undefined): () => { assistant: BroughtCat
         return [{ provider_id: manifest.plugin_uuid, name: pluginNameWords(manifest, word).name, categories: categoriesOf(manifest.memory, say), agent: !!manifest.agent,
           reads: (manifest.memory?.reads ?? []).map(read => ({ ...read, shown: say(read.reason, read.reason_text) })) }];
       }),
-    };
+    }));
     queueMicrotask(() => { held = undefined; });
     return held;
   };

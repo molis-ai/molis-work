@@ -53,7 +53,7 @@ export interface MemoryWritesPorts {
   isForgotten(kind: "memory" | "memory-candidate", id: string): boolean;
   recordChange(caller: MemoryCaller, input: { kind: MemoryChangeKind; spaces: MemorySpaces; memory_id: string | null; text: string;
     by: MemoryChange["by"]; rule: string | null; policy?: MemoryChange["policy"]; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: MemoryUndoPlan | null; applied_version?: number;
-    content?: MemoryChangeRecord["content"] }): MemoryChangeRecord;
+    content?: MemoryChangeRecord["content"]; memory_kind?: MemoryChangeRecord["memory_kind"] }): MemoryChangeRecord;
 }
 
 /**
@@ -114,7 +114,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
   const erases = createMemoryErase({ backend: ports.backend, ledger: ports.ledger, operations: ports.operations, scopes: ports.scopes,
     preferences: ports.preferences, bindTarget: ports.bindChangeTarget,
     purge: (caller, target, version) => purge(caller, target, version),
-    record: (caller, target, original) => ports.recordChange(caller, { spaces: target?.meta.spaces ?? lastSpaces(original.entry.memory_id), by: memoryActor(caller), rule: null, undo: null,
+    record: (caller, target, original) => ports.recordChange(caller, { spaces: target?.meta.spaces ?? lastSpaces(original.entry.memory_id), ...(target ? { memory_kind: target.meta.kind } : {}), by: memoryActor(caller), rule: null, undo: null,
       ...(target ? { kind: "edited" as const, memory_id: target.entry.memory_id, text: target.entry.text, applied_version: target.entry.version,
         reason: tryUiText("workbench.memory.change.erased") ?? "Removed a sensitive part; the original memory and its history were cleared" }
         : { kind: "removed" as const, memory_id: original.entry.memory_id, text: "", reason: null }) }) });
@@ -186,7 +186,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
         ports.promotions.link(caller.actor_id, updated.memory_id, input.sources ?? []);
         ports.ledger.addRevision(updated.memory_id, { version: updated.version, change: "replaced", by, at });
         if (!automatic) disableEarlierContentUndo(ports.ledger, updated.memory_id, updated.version);
-        return ports.recordChange(caller, { kind: automatic ? "auto_replaced" : "replaced", spaces: meta.spaces, memory_id: updated.memory_id, text,
+        return ports.recordChange(caller, { kind: automatic ? "auto_replaced" : "replaced", spaces: meta.spaces, memory_kind: meta.kind, memory_id: updated.memory_id, text,
           applied_version: updated.version, by, rule: automatic ? rule : null,
           ...(automatic ? { policy: { policy: policy.policy, version: policy.version }, ...ownEvidence(meta) } : {}),
           reason: null, undo: automatic || personalWrite ? { action: "restore", version: before } : null });
@@ -232,7 +232,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
       ports.promotions.link(caller.actor_id, entry.memory_id, input.sources ?? []);
       if (entry.version === 1) ports.ledger.addRevision(entry.memory_id, { version: 1, change: "created", by, at });
       if (automatic && input.candidate_id) ports.candidates.markKept(caller.actor_id, input.candidate_id, entry.memory_id);
-      return ports.recordChange(caller, { kind, spaces: meta.spaces, memory_id: entry.memory_id, text,
+      return ports.recordChange(caller, { kind, spaces: meta.spaces, memory_kind: meta.kind, memory_id: entry.memory_id, text,
         applied_version: creation.result?.version ?? entry.version, by, rule: automatic ? rule : null,
         ...(automatic ? { policy: { policy: policy.policy, version: policy.version }, ...ownEvidence(meta) } : {}),
         ...(input.said ? { reason: saidReason(input.said), content: { reason: "said" as const } } : { reason: null }),

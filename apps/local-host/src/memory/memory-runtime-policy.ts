@@ -34,8 +34,8 @@ export interface MemoryRuntimePolicyOwner {
   bindableSpaces(caller: Reader, automatic?: boolean): readonly string[];
   /** 谁会翻: how far the cards of one memory let this reader at it, and whether any card is open to it in full (`MemoryCardAccess`). */
   cards(caller: Reader): { access(memoryId: string): MemoryCardAccess; inFull: boolean };
-  /** Where a memory is used, as the log last recorded it; none for one it does not know. The store's question names a memory and says nothing of it. */
-  lastSpaces(memoryId: string): readonly string[];
+  /** Where a memory is used and of what kind, as the log last recorded it; nothing for one it does not know. The store's question names a memory and says nothing of it. */
+  lastKnown(memoryId: string): { spaces: readonly string[]; kind?: string };
   /** Whether a started Session clear planned these exact entries; see `MemorySessionClear.authorizePurge`. */
   authorizeSessionPurge?(caller: AgentMemoryCaller, request: MemorySessionPurgeRequest): boolean;
   projectExists(projectId: string): Promise<boolean | null>;
@@ -153,11 +153,17 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
     // One on no card open to this reader is not handed over by name either.
     const cards = state.owner.cards(readerOf(caller)), named = request.refs ?? [];
     if (named.some(ref => cards.access(ref.id) === "none")) return deny;
+    if (!caller.plugin_id) return { allowed: true };
     // What a plugin's AI is never given is closed in the store itself, but for the cards it was let into: of every memory when it names none,
-    // where what depends on the memory's spaces is checked for each one (`readable`, the service's own reads); of the ones it names, by where
-    // each is used.
-    const places = named.length ? named.filter(ref => cards.access(ref.id) !== "full").map(ref => state.owner.lastSpaces(ref.id)) : cards.inFull ? [] : [[here]];
-    const closed = caller.plugin_id ? KINDS.filter(kind => !places.every(spaces => pluginReadsKind(kind, spaces, here))) : [];
+    // where what depends on the memory's spaces is checked for each one (`readable`, the service's own reads); of the ones it names, by the
+    // kind and the places of each.
+    const handed = KINDS.filter(kind => pluginReadsKind(kind, [here], here)), given = new Set<string>(named.length ? [] : cards.inFull ? KINDS : handed);
+    for (const ref of named) {
+      const { spaces, kind } = state.owner.lastKnown(ref.id), full = cards.access(ref.id) === "full";
+      // One the log knows nothing of is given only if it turns out to be of a kind that is given wherever it is used.
+      for (const one of kind ? [kind] : full ? KINDS : handed.filter(any => pluginReadsKind(any, [], here))) if (full || pluginReadsKind(one, spaces, here)) given.add(one); else return deny;
+    }
+    const closed = KINDS.filter(kind => !given.has(kind));
     return { allowed: true, ...(closed.length ? { restrictions: [{ kinds: closed, read: "none" as const }] } : {}) };
   }
   const mayUse = caller.spaces ? boundStill(caller, state) && caller.spaces.includes(here) : !caller.session_id && state.owner.bindableSpaces(readerOf(caller)).includes(here);

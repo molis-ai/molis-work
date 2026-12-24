@@ -376,7 +376,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
       authorizeSessionPurge: (caller, target) => service.sessionClear.authorizePurge(caller, target),
       forgettingPhase: () => service.forgettingPhase(),
       prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON, scope, project_id); },
-      bindableSpaces: (reader, automatic) => service.bindableSpaces(reader, automatic), lastSpaces: id => service.lastSpaces(id), cards: reader => service.cardsFor(reader),
+      bindableSpaces: (reader, automatic) => service.bindableSpaces(reader, automatic), lastKnown: id => service.lastKnown(id), cards: reader => service.cardsFor(reader),
       projectExists: projectId => ports.projectExists?.(projectId) ?? Promise.resolve(null),
       deletingProject: deletion.deletingProject,
     },

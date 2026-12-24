@@ -41,7 +41,7 @@ function listed(request: Request): Array<{ memory_id: string; used_in: string; t
     const content = (block as { content?: unknown }).content;
     return typeof content === "string" ? [content] : Array.isArray(content) ? content.map(part => String((part as { text?: unknown }).text ?? "")) : [];
   });
-  return texts.flatMap(text => [...text.matchAll(/\{"memory_id":"([^"]+)","used_in":"([^"]+)","text":"((?:[^"\\]|\\.)*)"\}/g)]
+  return texts.flatMap(text => [...text.matchAll(/\{"memory_id":"([^"]+)","used_in":"([^"]+)","text":"((?:[^"\\]|\\.)*)"(?:,"noted_at":"[^"]+")?\}/g)]
     .map(([, memory_id, used_in, body]) => ({ memory_id: memory_id!, used_in: used_in!, text: JSON.parse(`"${body}"`) as string })));
 }
 const recipe: AgentRecalledMemory = { pinned: [], consumer: "agent", current_scene: "coding", spaces: ["*"],
@@ -126,7 +126,7 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
     if (aside) return aside;
     seen.push(request);
     return seen.length === 1 ? cogniaScriptedResponse({ name: "read-capability", input: {
-      capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { spaces: [f.project.project_id] },
+      capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { spaces: [f.project.project_id], card_id: "unfiled" },
     } }) : cogniaScriptedResponse(undefined, "完成。");
   });
   const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id });

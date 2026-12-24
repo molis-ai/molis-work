@@ -63,7 +63,7 @@ export function createMemoryCandidates(ports: {
   isForgotten(kind: "memory" | "memory-candidate", id: string): boolean;
   recordChange(caller: MemoryCaller, input: { kind: MemoryChangeKind; spaces: MemorySpaces; memory_id: string | null; text: string;
     by: "person"; rule: string | null; policy?: undefined; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: null; applied_version?: number;
-    content?: MemoryChangeRecord["content"] }): MemoryChangeRecord;
+    content?: MemoryChangeRecord["content"]; memory_kind: MemoryChangeRecord["memory_kind"] }): MemoryChangeRecord;
 }): MemoryCandidatesApi {
   const records = async (caller: MemoryCaller, canonical?: Map<string, MemoryBackendCandidate>,
     listed?: readonly MemoryBackendCandidate[]): Promise<MemoryCandidateRecord[]> => {
@@ -328,7 +328,7 @@ export function createMemoryCandidates(ports: {
         ports.ledger.addRevision(located.entry.memory_id, revision);
         if (change === "replaced") disableEarlierContentUndo(ports.ledger, located.entry.memory_id, located.entry.version);
         for (const twin of duplicates) ports.operations.candidate(holder, twin, "discarded");
-        ports.recordChange(holder, { kind: change, spaces: located.meta.spaces, memory_id: located.entry.memory_id, text: located.entry.text,
+        ports.recordChange(holder, { kind: change, spaces: located.meta.spaces, memory_kind: located.meta.kind, memory_id: located.entry.memory_id, text: located.entry.text,
           applied_version: located.entry.version, by: "person", rule: null,
           reason: basisReason(record.why), content: { reason: "basis" }, undo: null });
         ports.ledger.saveCandidate(kept);

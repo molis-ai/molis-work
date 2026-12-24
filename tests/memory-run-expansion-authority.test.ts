@@ -56,7 +56,7 @@ for (const change of ["unchanged", "remove", "switched-off"] as const) test(`C1 
   const view: ActionView = { ...memoryActions.list, provider: { provider_id: MEMORY_PROVIDER_ID, title: "Memory", kind: "system" }, availability: { available: true } };
   const client: AgentActionClient = { discover: async () => [view], invoke: async (_ref, _input, signal, control) => {
     assert.ok(control); control.assert_current();
-    const result = await service.list({ ...caller, spaces: chosen.spaces, context_selection: true, purpose: "task", signal }, { spaces: ["c1-project"] });
+    const result = await service.list({ ...caller, spaces: chosen.spaces, context_selection: true, purpose: "task", signal }, { spaces: ["c1-project"], card_id: "unfiled" });
     expanding = true; return result;
   } };
   const owner = { ...caller, install_id: "c1-install" }, session = await adapter.createSession({ ...owner, role_id: "reader", title: "Omitted authority" });

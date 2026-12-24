@@ -25,7 +25,7 @@ async function fixture() {
   seedDemoBoard(databasePath);
   const store = new LocalProjectDatabase(databasePath);
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
-  // Git keeps a library in each partition, so the platform is the one of its partition: the Home's install table and Git's own scope there.
+  // Git keeps a library in each partition, so it starts only with the Home's install table and its own scope in this one.
   const git = createGitPlugin(), installs = openHomePluginStore(directory);
   const partitionScope = partitionPluginScope(directory, DEMO_PROJECT_ID, git.manifest.plugin_uuid, installIdentity(git.manifest));
   mkdirSync(partitionScope.root, { recursive: true });
@@ -36,8 +36,13 @@ async function fixture() {
     contexts.set(context.plugin_id, context);
     return definition.start(context);
   } });
+  const close = async () => {
+    for (const { install_id } of contexts.values()) await platform.runtime.stop(install_id);
+    store.close(); installs.db.close(); rmSync(directory, { recursive: true, force: true });
+  };
   const report = await platform.start([snapshotSourcePlugin(), git, createDiffPlugin(), snapshotReaderPlugin()]
     .map(definition => (preinstalledEntry(platform, capture(definition)))));
+  if (report.failed.length || report.blocked.length) await close();
   assert.deepEqual(report.failed, []); assert.deepEqual(report.blocked, []);
   const id = (name: string) => isPluginUuid(name) ? name : builtinPluginUuid(name);
   const bind = (target: string, targetPort: string, source: string, sourcePort: string) => platform.wiring.bind({
@@ -57,10 +62,7 @@ async function fixture() {
       return (response!.body as { view: Record<string, any> }).view;
     } finally { restore(); }
   };
-  return { artifacts, processItems, platform, outputs, state, async close() {
-    for (const { install_id } of contexts.values()) await platform.runtime.stop(install_id);
-    store.close(); installs.db.close(); rmSync(directory, { recursive: true, force: true });
-  } };
+  return { artifacts, processItems, platform, outputs, state, close };
 }
 
 test("Diff consumes its selected Git input group and preserves that group while input is missing", async () => {

@@ -198,7 +198,7 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   try {
-    const manifest = structuredClone(codingAgentManifest), role = manifest.roles.find(role => role.role_id === "coordinator")!;
+    const manifest = structuredClone(codingAgentManifest), role = manifest.roles.find(role => role.role_id === "builder")!;
     // The parent holds what it hands out; its own directory is read-only in the runtime (the production writers test asserts the refusals).
     role.subagent_workspaces = "required"; role.execution = "read-only"; role.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "write", ...(decision === "command" ? ["run-command"] : [])];
     const writer = codingPrompts.find(prompt => prompt.prompt_id === "coding-writer");
@@ -208,7 +208,7 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     const prompts = await registeredCodingPrompts(root, owner.plugin_id), host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);
     const session = await adapter.createSession({ ...owner, title: "Parent" });
-    const request = { ...owner, session, directory, role_id: "coordinator", task: "Delegate an isolated write.",
+    const request = { ...owner, session, directory, role_id: "builder", task: "Delegate an isolated write.",
       subagent_workspaces: [{ worktree_id: "writer-a", directory: { canonical_path: childPath, realpath_verified: true } }] };
     // A child works only in a worktree the Host made of the output (plan A): a directory that is not one, even a linked one, is refused.
     await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent] }), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" });

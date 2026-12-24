@@ -177,7 +177,7 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
   const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   const directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, title: "Parent" });
-  const handle = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Delegate one read." },
+  const handle = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Delegate one read." },
     { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
   const decided = new Set<string>();
   for (const deadline = Date.now() + 40_000; ;) {
@@ -207,7 +207,7 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
     assert.equal(ref?.kind === "snapshot" ? snapshotText(db, keys, ref.digest) : undefined, childBodies[index], "what was kept is what the model received");
   }
   const parentRequests = parent.filter(record => record.fact === "agent.model_request");
-  assert.ok(parentCalls >= 2, "the coordinator dispatched the child and resumed");
+  assert.ok(parentCalls >= 2, "the round dispatched the child and resumed");
   assert.equal(parentRequests.length, parentCalls, "one record per request the parent sent");
   for (const record of parentRequests) {
     assert.equal(record.work.run_id, handle.ref.run_id);

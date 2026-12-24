@@ -91,9 +91,9 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   assert.ok(coding.some(prompt => prompt.title === "上下文整理"));
   const roles = definitions.roles();
   const delegated = roles.filter(role => role.owner_id === ASSISTANT_PLUGIN_ID && role.role_id === ASSISTANT_DELEGATED_ROLE_ID);
-  assert.equal(delegated.length, 1, "SAI-01: Work and SDK share one delegated role in Settings");
+  assert.equal(delegated.length, 1, "SAI-01: what the Assistant hands to a conversation of its own has one role in Settings; the platform's helper is none of its roles");
   assert.equal(delegated[0]!.execution, "operate");
-  assert.equal(delegated[0]!.subagent, true);
+  assert.equal(delegated[0]!.subagent, false);
   assert.deepEqual(delegated[0]!.prompt_keys, [
     `${ASSISTANT_PLUGIN_ID}/assistant-base`, `${ASSISTANT_PLUGIN_ID}/assistant-delegated`,
   ]);

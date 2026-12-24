@@ -178,3 +178,7 @@ export interface AgentQuestionReask {
   run_id: string;
   pending_id: string;
 }
+
+/** Whether whoever handed the work out may answer this at all: a missing fact, given as one plain value for each field. The rest is the person's. */
+export const askedForFacts = ({ kind, questions }: Pick<AgentPendingQuestion, "kind" | "questions">) => kind === "text" || !!questions?.every(field =>
+  ["text", "number", "date", "datetime"].includes(field.type) || (field.type === "choice" && !field.multiple && field.options.length > 0));

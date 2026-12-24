@@ -333,8 +333,8 @@ export function subagentGroups(ports: SubagentPorts): SubagentGroups {
 /** What each role is called where the page names a round's or a subtask's role. */
 export function roleNames(): Record<string, string> {
   return {
-    planner: text("coding.role.planner"), reader: text("coding.role.reader"), reviewer: text("coding.role.reviewer"), coordinator: text("coding.role.coordinator"), writers: text("coding.role.writers"),
-    builder: text("coding.role.builder"), writer: text("coding.role.writer"), "coding-reader": text("coding.role.coding-reader"), "coding-reviewer": text("coding.role.coding-reviewer"),
+    planner: text("coding.role.planner"), reader: text("coding.role.reader"), reviewer: text("coding.role.reviewer"), writers: text("coding.role.writers"),
+    builder: text("coding.role.builder"), writer: text("coding.role.writer"), "coding-reviewer": text("coding.role.coding-reviewer"),
     "coding-builder": text("coding.role.coding-builder"),
   };
 }

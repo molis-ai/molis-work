@@ -6,7 +6,9 @@ import { executorHandedActions, type ExecutorHandedWork } from "@molis-ai/molis-
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { executorHandedRegistration, handedWorksOf } from "../apps/local-host/dist/assistant/executor-handed.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { finishSteps } from "./fixtures/board-report.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { parkedSession } from "./fixtures/parked-session.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
@@ -116,4 +118,50 @@ test("S-executor-handed a question it stopped on is still waited for after a res
     // Nothing else tells of it here, as when the person had a check fixed: its end is told too, in place of the question.
     await until("its end is not told", () => told().join() === "round-done");
   });
+});
+
+/** Coding, handed the work, has a role of the project do it; `part` answers what the role's round asks the model. */
+async function toARole(t: TestContext, part: (messages: string) => string | Promise<string>) {
+  let role = "";
+  const rounds: string[] = [], parked = await parkedSession(t, undefined, messages => {
+    if (!messages.includes("HANDED_OVER")) return part(messages);
+    rounds.push(messages);
+    if (rounds.length === 1) return codingToolResponse("board-open", { id: "label", title: "Change the label", onFailure: "block-for-human" }) as never;
+    if (rounds.length === 2) return codingToolResponse("delegate-work", { title: "Label", brief: "CHANGE_THE_LABEL in src/label.ts", acceptance: "It says so.", role }) as never;
+    if (!messages.includes("LABEL_CHANGED")) return "Somebody is at it.";
+    const next = finishSteps(JSON.parse(messages));
+    return next ? codingToolResponse(next.name, next.input) as never : "The label is changed.";
+  });
+  const s = await letRun(t, parked), people = openCharacters(parked.home, LOCAL_PERSON_ACTOR_ID), editor = people.service.create({ title: "Editor", instructions: "You edit.", host_tools: ["read-file", "write"] });
+  role = `project:${people.service.roles.addMember(s.project.project_id, editor.character_id).current.member_id}`;
+  people.close();
+  const { session_id } = await s.run("HANDED_OVER change the label"), at = `/projects/${s.project.project_id}/api/plugins/${CODING}/sessions/${session_id}`;
+  const phases = async () => (await s.f.web.get<{ runs: AgentRunView[] }>(at)).runs.map(run => run.phase);
+  const approve = async () => { for (const review of s.f.agentHost.reviews.list(s.project.project_id, "pending")) await s.f.agentHost.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: LOCAL_PERSON_ACTOR_ID, decision: "approve" }); };
+  return { ...s, rounds, phases, approve };
+}
+
+test("S-executor-handed what a round handed to a role is still the work: not done while the role is at it, and what the role wrote is told with it", { timeout: 180_000 }, async t => {
+  const goes = Promise.withResolvers<void>(); let turns = 0;
+  const s = await toARole(t, async () => { if (++turns > 1) return "LABEL_CHANGED"; await goes.promise; return codingToolResponse("write", { path: "src/label.ts", text: "export const label = 1;\n" }) as never; });
+  await until("the role did not begin", () => turns === 1);
+  await until("the round that handed it on did not end", async () => (await s.phases())[0] === "completed");
+  assert.deepEqual([(await s.read()).state, (await s.read()).files], ["running", []]);
+  goes.resolve();
+  await until("it was not done", async () => { await s.approve(); return (await s.read()).state === "succeeded"; });
+  assert.deepEqual([(await s.read()).files.map(file => file.path), await s.phases()], [["src/label.ts"], ["completed", "completed"]]);
+});
+
+test("C-09 S-executor-handed S-continuation-start what a round handed to a role ends when the work is taken back, and begins no round", { timeout: 180_000 }, async t => {
+  let working = false;
+  const s = await toARole(t, () => { working = true; return new Promise(() => {}); });
+  await until("the role did not begin", () => working);
+  await until("the round that handed it on did not end", async () => (await s.phases())[0] === "completed");
+  const { session_id } = (await s.waits())!, asked = s.rounds.length, { boards } = s.f.adapter.collaboration!;
+  await boards!.handouts.load(session_id);
+  const { part_id } = boards!.handouts.of(session_id)[0]!, role = async () => (await s.f.adapter.readSession({ runtime_id: "prologue", session_id: part_id })).latest_run?.phase;
+  assert.equal(await role(), "running");
+  await s.back();
+  await until("the role is still at it", async () => await role() === "stopped" && await s.waits() === undefined);
+  assert.deepEqual([(await s.read()).state, await s.phases(), s.rounds.length], ["failed", ["completed"], asked]);
 });

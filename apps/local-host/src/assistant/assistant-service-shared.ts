@@ -1,9 +1,9 @@
 import type { CapabilityStepReader } from "../action-words.js";
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
-import type { AgentSubjectReader, AgentHost, AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { catalogueRoles, type AgentSubjectReader, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, findSubjectReaders, type SubjectReaderOwnerFilter, type HostOfferedOriginalInput, type ActionCallContext, type ActionSubjectContext, type ActionView, type BoundActionClient, ACTION_FIELD_CHOICE_KEYS, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { characterIdOf, characterRefKey, stableRefOf, parseCharacterChoiceRef, type CharacterRoleCatalog, type CharacterRoleResolution, CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
+import { characterRefKey, parseCharacterChoiceRef, type CharacterRoleCatalog, type CharacterRoleResolution, CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, isTerminalAgentPhase, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { MemoryServicePorts, MemoryService } from "@molis-ai/molis-work-service-memory";
@@ -165,7 +165,8 @@ export function checkText(value: unknown, field: "message" | "title"): string {
 /** What a round is given as marked data, and what in it is told only once (marked told after the round has started). */
 export interface RoundMaterials {
   deliveredJobs?: string[];
-  delegations?: import("./assistant-delegation.js").ToldDelegations;
+  /** What its sub-tasks handed back, by receipt: kept once the round has started. */
+  handedBack?: import("@molis-ai/molis-work-service-agent-host").HandedBackNow;
   assertResults?: () => void;
   /** Reads what this round lists of the text attached earlier. */
   earlierText?: import("./assistant-earlier-attachments.js").EarlierTextReader;
@@ -287,7 +288,7 @@ export function holdRoundFolder(read: (project: string, selected: string) => (im
   const { canonical_path, directories, prepareFolder, workspace_id, name, access } = current();
   const folder: import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder = { workspace_id, name, access }, readOnly = access === "read";
   return { folder, directory: { canonical_path, realpath_verified: true, ...(readOnly ? { read_only: true as const } : {}) },
-    authority: { ...(prepareFolder ? { prepareFolder } : {}), ...(readOnly ? { readFolder: { canonical_path, workspace_id: id } } : { authorizedDirectories: [canonical_path], directories }) },
+    authority: { ...(prepareFolder ? { prepareFolder } : {}), ...(readOnly ? { readFolder: { canonical_path, workspace_id: id } } : { authorizedDirectories: [canonical_path], directories }), folder_for_round_only: true as const },
     assertCurrent() {
       const latest = current();
       if (latest.canonical_path !== canonical_path || latest.access !== folder.access) throw assistantErrors.stale("Project folder changed", { key: "workbench.composer.folder-unavailable" });
@@ -426,21 +427,14 @@ export function characterSelectionView(value: AssistantCharacter | undefined, ex
   return value !== undefined && executor.kind === "assistant" ? { character_selection_required: true } : {};
 }
 
-/** Every role a work's partition has, as a work keeps it, with whether it can be chosen now: its members (the originals in personal work) and the roles its plugins bring. */
-export function partitionRoles(catalog: CharacterRoleCatalog): Array<{ character: AssistantCharacter } & CharacterRoleAvailability> {
-  const own = catalog.in_project ? catalog.members.map(item => ({ ref: item.role.current, title: item.title, availability: item.availability })) : catalog.originals;
-  return [...own, ...catalog.plugin_roles].map(({ ref, title, availability }) => ({ character: { ref: stableRefOf(ref), title, character_id: characterIdOf(ref) }, ...availability }));
-}
-
 /** One role of the catalog the person may choose here, an original of theirs in a project too; its availability says whether it can be chosen now. */
 export function catalogChoice(catalog: CharacterRoleCatalog, ref: AssistantCharacterRef): ({ character: AssistantCharacter } & CharacterRoleAvailability) | null {
   if (ref.kind === "personal") {
     const entry = catalog.originals.find(item => item.ref.character_id === ref.character_id);
     return entry ? { character: { ref: entry.ref, title: entry.title, character_id: entry.ref.character_id }, ...entry.availability } : null;
   }
-  return partitionRoles(catalog).find(item => roleKey(item.character.ref) === roleKey(ref)) ?? null;
+  const found = catalogueRoles(catalog).find(item => roleKey(item.role.ref) === roleKey(ref));
+  if (!found) return null;
+  const { role: character, ...availability } = found;
+  return { character, ...availability };
 }
-
-/** The roles a round may hand a part to: those the person can choose here now. */
-export const choosableRoles = (catalog: CharacterRoleCatalog): AssistantCharacter[] =>
-  partitionRoles(catalog).flatMap(item => item.available ? [item.character] : []);

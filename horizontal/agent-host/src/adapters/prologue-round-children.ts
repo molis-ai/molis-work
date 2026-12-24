@@ -15,6 +15,7 @@ import { GATEWAY_TOOLS, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-model-switch.js";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { AGENT_TOOLS, assertChildRoleTools, worksInFolder } from "../tool-catalog.js";
@@ -333,7 +334,7 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
   }
   const childRoles = new Map<string, ChildRole>();
   const childMaterials = new Map<ChildRole, ReturnType<typeof childPromptDelivery>>();
-  let roleless: { tools: readonly string[]; instructions: string } | undefined;
+  let helper: { tools: readonly string[]; instructions: string } | undefined;
   const prepared = await Promise.all((input.subagents ?? []).map(async role => {
     if (work && work.permission.mode !== "original" && (role.execution !== "read-only" || role.host_tools.some(tool => AGENT_TOOLS.some(entry => entry.name === tool && entry.writes)))) return;
     assertChildRoleTools(role.execution, role.host_tools, childRoots.length > 0, { tools: input.character.tools, execution: input.provenance.frozen.execution, folder: input.root_path !== undefined });
@@ -349,7 +350,7 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
     if (!entry) continue;
     const { role, delivery, registered } = entry;
     if (delivery.materials.length) childMaterials.set(role, delivery);
-    if (role.allow_roleless) roleless = { tools: registered.input.tools!, instructions: delivery.instructions };
+    if (role.role_id === HELPER_ROLE_ID) helper = { tools: registered.input.tools!, instructions: delivery.instructions };
     childRoles.set(registered.ref.id, role);
   }
   let childInstructions = "";
@@ -361,17 +362,17 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
     const roles = [...childRoles].map(([character, role]) => {
       const duty = DUTIES[role.execution];
       input.selectPrompt?.(duty);
-      return { character, ...(role.allow_roleless ? { character_optional: true } : {}), duty: duty.body, tools: role.host_tools.map(prologueToolName) };
+      return { ...(role.role_id === HELPER_ROLE_ID ? { helper: true } : { character }), duty: duty.body, tools: role.host_tools.map(prologueToolName) };
     });
     childInstructions = composePrompt(CHILD_LEAD.body, scope.body, fillPrompt(CHILD_ROLES.body, {
       turns: (deps.options.budgets ?? DEFAULT_ASSISTANT_BUDGETS).childTurns,
     }), JSON.stringify({ workspaces: childRoots.map(root => root.id), roles }));
   }
-  return { childRoots, childRoles, childInstructions, childMaterials, roleless };
+  return { childRoots, childRoles, childInstructions, childMaterials, helper };
 }
 
-/** Before the SDK computes the envelope, narrow an omitted Character's default (all parent tools) to the child grant. */
-export function limitRolelessTools(runtime: Runtime, session: string, tools: readonly string[], done: AbortSignal) {
+/** Before the SDK computes the envelope, narrow an omitted Character's default (all parent tools) to the helper's. */
+export function limitHelperTools(runtime: Runtime, session: string, tools: readonly string[], done: AbortSignal) {
   const id = `molis-child-tools-${session}`;
   runtime.hooks.register({ id, event: "tool-before", blocking: true, forSession: session, handler: context => {
     const args = context.input as { character?: unknown; tools?: unknown };

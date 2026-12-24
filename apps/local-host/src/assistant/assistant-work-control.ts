@@ -1,5 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { partSteps, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantControl, AssistantSubtaskBinding } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ExecutorControl, WorkExecutor } from "./assistant-executor.js";
@@ -44,7 +44,7 @@ export async function takeBackAssistantWork(binding: AssistantSubtaskBinding, po
     }
     await control.beforeEffect(); control.assertCurrent();
     assertSubtaskWork(store, actorId, binding);
-    store.update(actorId, child.work_id, null, { pending_delegation: undefined, delegated_by: { ...child.delegated_by!, taken_back_at: new Date().toISOString() } }, false);
+    store.update(actorId, child.work_id, null, { delegated_by: { ...child.delegated_by!, taken_back_at: new Date().toISOString() } }, false);
     await takeBack?.finish();
   } finally { release(); }
 }
@@ -187,17 +187,17 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     // permission/deletion cleanup without contacting its former executor.
     const assigned = children.filter(child => !child.archived && !child.delegated_by?.taken_back_at);
     const rounds = await Promise.all(assigned.map(async child => child.executor.kind === "plugin"
-      ? { child, plugin: await activePluginRun(child, ports, caller) }
-      : { child, run: await ports.latest(host, child), wait: await ports.continuations.view(child) }));
+      ? { child, queued: false, plugin: await activePluginRun(child, ports, caller) }
+      : { child, queued: await ports.delegations.waitsForTurn(child), run: await ports.latest(host, child), wait: await ports.continuations.view(child) }));
     for (const member of [work, ...children]) assertAssistantSessionSettled(host, member);
-    const running = latest && !isTerminalAgentPhase(latest.phase);
-    const activeChildren = rounds.filter(item => item.child.pending_delegation || item.plugin || item.wait?.wait || item.run && !isTerminalAgentPhase(item.run.phase));
+    const running = latest && !isTerminalAgentPhase(latest.phase), queued = await ports.delegations.waitsForTurn(work);
+    const activeChildren = rounds.filter(item => item.queued || item.plugin || item.wait?.wait || item.run && !isTerminalAgentPhase(item.run.phase));
     const ending = control.kind === "stop" ? assistantWorkEnding(host, work) : undefined;
     const retry = (await ending?.read())?.lifecycle === "ending";
     if (control.kind !== "stop") await assistantWorkEnding(host, work)?.read().then(state => {
       if (state?.lifecycle === "ending" || state?.lifecycle === "ended") throw assistantErrors.state("Stopped work requires new authorization", { key: "workbench.assistant.error.reauthorize" });
     });
-    if (!closeForDeletion && !running && !wait?.wait && !activeChildren.length && !retry && !(control.kind === "stop" && (work.pending_delegation || goingOn))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
+    if (!closeForDeletion && !running && !wait?.wait && !activeChildren.length && !retry && !(control.kind === "stop" && (queued || goingOn))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
     const finish = control.kind === "stop" ? await beginAssistantWorkEnds(host, ports.store, [work, ...children], closeForDeletion ? "deleted" : "stopped", caller) : undefined;
     const effect = assistantEndControl(ports.store, work, caller);
     await effect.beforeEffect(); effect.assertCurrent();
@@ -250,14 +250,14 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       }
       if (control.kind === "stop") host.reviews.cancelPending(latest.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-stop.stopped" });
     }
-    for (const { child, plugin, run, wait: childWait } of activeChildren) {
+    for (const { child, queued, plugin, run, wait: childWait } of activeChildren) {
       if (plugin) {
         await plugin.executor.control(plugin.session, plugin.runId, { kind: "stop" });
         continue;
       }
       const childControl = assistantEndControl(ports.store, child, caller);
       await childControl.beforeEffect(); childControl.assertCurrent();
-      if (child.pending_delegation) await ports.delegations.hold(child, childControl);
+      if (queued) await ports.delegations.hold(child, childControl);
       ports.store.update(ports.actorId, child.work_id, null, { continuation_hold: "stopped" }, false);
       if (child.session_id && !(control.kind === "stop" && control.keep_connections)) ports.cancelSetups?.(child.session_id);
       if (childWait?.wait) await ports.continuations.withdraw(child, "The delegating work stopped", childControl);
@@ -314,9 +314,6 @@ export async function assertSubtaskGraph(adapter: AgentRuntimeAdapter, work: Sto
   if (!sameAssignment(await graphs.read(own.taskboard_id), work, parent)) throw reassigned();
 }
 
-/** A part's steps on its delegating work's graph: the one it was handed out as, and those named after it (follow-ups, the person's rounds). */
-export const partSteps = (nodes: readonly AgentBoardCell[], child: StoredWork) => nodes.filter(node => node.node_id === child.delegated_by!.node_id || node.node_id.startsWith(`${child.delegated_by!.node_id}.`));
-
 /** Keep the same assignment through an asynchronous action, even if it
  * changes twice between two reads. Other tasks and state changes are fine. */
 export function watchSubtaskGraph(adapter: AgentRuntimeAdapter, work: StoredWork, parent: StoredWork) {
@@ -340,7 +337,7 @@ function sameAssignment(nodes: readonly AgentBoardCell[], work: StoredWork, pare
   if (!own) return false;
   const root = nodes.find(node => node.node_id === "work");
   if (!root || root.parent || root.session_id !== parent.session_id) return false;
-  const steps = partSteps(nodes, work);
+  const steps = partSteps(nodes, own.node_id);
   return steps.some(step => step.node_id === own.node_id)
     && steps.every(step => step.parent === root.node_id && step.session_id === work.session_id);
 }

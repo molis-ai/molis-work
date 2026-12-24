@@ -28,12 +28,11 @@ export function tellReviews(home: string, reviews: AgentReviewQueue, parentOf: (
   });
 }
 
-/** `parentOf`: the session a sub-task works for. The person knows the conversation they started, and answers there. */
+/** `parentOf`: the session a sub-task or a part works for. The person knows the conversation they started, and answers there; a work of the Assistant's is one, whoever handed it out. */
 function reviewNotice(home: string, request: AgentReviewRequest, parentOf: (session: string) => string | undefined): NewNotice {
   const place = waitingPlace(request), { document, plugin_id, project_id } = request;
-  let session = request.run?.session_id;
-  for (let parent = session; parent !== undefined; parent = parentOf(parent)) session = parent;
-  const work = session === undefined ? undefined : workOf(home, session);
+  let work: ReturnType<typeof workOf>;
+  for (let session = request.run?.session_id; session !== undefined && !work; session = parentOf(session)) work = workOf(home, session);
   if (work) return { work_id: work.work_id, place, text: { owner: "workbench", key: "workbench.assistant-notice.waiting-review", args: [{ name: "title", kind: "text", text: work.title }] } };
   return { place, by: plugin_id, open: { surface: plugin_id, project_id },
     text: "title_text" in document ? document.title_text : { owner: "workbench", key: "workbench.notification.step-waits" } };

@@ -23,12 +23,12 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 // Offering the reviewer to the parent does not send the reviewer's own instructions.
 for (const studio of [false, true]) test(studio
   ? "packed SDK: Plugin Studio sends the edited reviewer's own instructions on reads without adding command or write access"
-  : "packed SDK: the collaborate reviewer runs a reviewed command and cannot write", { timeout: 60_000 }, async t => {
+  : "packed SDK: the independent reviewer runs a reviewed command and cannot write", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-review-register-"));
   t.after(async () => { releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
   const plugin_id = studio ? PLUGIN_STUDIO_AGENT_OWNER : codingManifest.plugin_uuid;
   const manifest = studio ? PLUGIN_STUDIO_AGENT : codingAgentManifest;
-  const role_id = studio ? PLUGIN_STUDIO_ROLE_ID : "coordinator";
+  const role_id = studio ? PLUGIN_STUDIO_ROLE_ID : "builder";
   const reviewer = studio ? PLUGIN_STUDIO_REVIEWER_ROLE_ID : "coding-reviewer";
   const language = replyLanguage(studio ? "ja" : "en"), tail = replyLanguageLine(language.name);
   const prompts = studio ? homePrompts(home) : await registeredCodingPrompts(home, plugin_id);

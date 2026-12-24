@@ -260,6 +260,9 @@ function childRoleTools(execution: AgentRoleExecution, ownFolder: boolean, paren
   ];
 }
 
+/** The platform's helper: everything a child in its parent's folder may hold of what the parent has. */
+export const helperTools = (parent: ChildParent): string[] => [...childRoleTools(parent.execution, false, parent)].filter(tool => parent.tools.includes(tool));
+
 /** Whether a child role stays within what its own folder and its parent allow. */
 export function childRoleToolsFit(execution: AgentRoleExecution, tools: readonly string[], ownFolder: boolean, parent: ChildParent): boolean {
   const allowed = childRoleTools(execution, ownFolder, parent);

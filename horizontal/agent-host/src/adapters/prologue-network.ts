@@ -8,12 +8,12 @@ import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/
 import { agentErrors } from "../errors.js";
 import { toolReply, GATEWAY_FEEDBACK } from "../gateway-prompts.js";
 import type { NodeHost, RoundState, RunToolAttempt } from "./prologue-node-kit.js";
-import type { SessionIndexStore } from "./prologue-session-index.js";
+import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
 
 /**
  * Whether a round's work may reach the network: the person's two switches, the project's (`setAgentNetwork`, kept by the permission service) and
- * the conversation's (`network_off` in its session record). Either one off is off, for the conversation, its sub-tasks and what they start, in
- * this round and every later one. Only on and off: which sites are allowed is the package sources' list for commands and each owner's own rule
+ * the conversation's (`network_off` in its session record). Either one off is off, for the conversation, its sub-tasks, the parts it handed to
+ * roles and what they start, in this round and every later one. Only on and off: which sites are allowed is the package sources' list for commands and each owner's own rule
  * elsewhere (SRV-9). The model's own calls are not the round's work and go on.
  *
  * Asked at each place that could reach out, before the person is asked to approve anything and again where it is sent: commands (the Host's
@@ -26,6 +26,8 @@ export interface RoundNetwork {
   assertOpen(sessionId: string): void;
   /** The conversation's own switch. Turning it off stops the commands that are using the network before it answers. */
   setConversation(sessionId: string, open: boolean): Promise<void>;
+  /** Whether that switch is off for this session: its own, or for a sub-task or a part that of the conversation it works for. */
+  switchedOff(sessionId: string): Promise<boolean>;
   /** The hosts a networked command started from this folder may reach now. */
   commandHosts(root: ExactRef<"authorized-root">): readonly string[];
   /**
@@ -121,7 +123,9 @@ const MCP_RESOURCE_TOOLS: ReadonlySet<string> = new Set(["list-mcp-resources", "
 
 export function createRoundNetwork(deps: {
   readonly permissions: UnifiedPermissionService;
-  readonly index: Pick<SessionIndexStore, "peek" | "update">;
+  readonly index: Pick<SessionIndexStore, "peek" | "read" | "update">;
+  /** The conversation a board is of. */
+  readonly conversationOf: (board: string) => string | undefined;
   readonly state: Pick<RoundState, "runRoots" | "runSessions" | "activeRuns">;
   readonly commands: Pick<NetworkCommands, "running" | "portsOpened">;
   readonly sandboxed: () => boolean;
@@ -129,11 +133,16 @@ export function createRoundNetwork(deps: {
 }): RoundNetwork {
   const { permissions, index, state } = deps;
   const askedBy = new AsyncLocalStorage<{ readonly session: string | undefined }>();
-  /** The session the person sees: a sub-task answers to the conversation that opened it. */
+  /** What a sub-task, or a part that was handed out, works for; `null` for a conversation of its own. */
+  const above = (at: Pick<SessionIndex, "parent_run" | "handed_from">) => at.parent_run?.session_id ?? (at.handed_from ? deps.conversationOf(at.handed_from.board) : null);
+  /** The session the person sees: a sub-task and a part answer to the conversation they work for. One that cannot be told is none. */
   const conversationOf = (sessionId: string) => {
-    let at = index.peek(sessionId);
-    while (at?.parent_run) at = index.peek(at.parent_run.session_id);
-    return at;
+    for (let at = index.peek(sessionId); at; ) {
+      const up = above(at);
+      if (up === null) return at;
+      at = up === undefined ? undefined : index.peek(up);
+    }
+    return undefined;
   };
   // A session the Host has no record of is no conversation a person could have opened the network for.
   const open = (sessionId: string) => {
@@ -169,6 +178,10 @@ export function createRoundNetwork(deps: {
     async setConversation(sessionId, isOpen) {
       await index.update(sessionId, saved => { if (isOpen) delete saved.network_off; else saved.network_off = true; });
       if (!isOpen) await stopClosed();
+    },
+    async switchedOff(sessionId) {
+      for (let at = await index.read(sessionId), up; at && (up = above(at)); ) at = await index.read(up);
+      return conversationOf(sessionId)?.network_off === true;
     },
     commandHosts: root => openAt(root.id) ? DEVELOPMENT_PACKAGE_HOSTS : [],
     localPorts: root => openAt(root.id),

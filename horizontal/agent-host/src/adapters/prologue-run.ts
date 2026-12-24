@@ -11,7 +11,7 @@ import { modelIdleMsOf } from "./prologue-common.js";
 import { goingOnFrom, heldByStop, stillThere } from "./prologue-collaboration.js";
 import { resultSubmissionTool } from "./prologue-round-lifecycle.js";
 import { roundTextReader } from "./prologue-common.js";
-import { bindChildGateway, attachChildTail, childSetup, keepWithinCall, limitRolelessTools } from "./prologue-round-children.js";
+import { bindChildGateway, attachChildTail, childSetup, keepWithinCall, limitHelperTools } from "./prologue-round-children.js";
 import { sessionOpeningReader } from "./prologue-session-index.js";
 import { recordOriginalInput } from "./prologue-model-switch.js";
 import { randomUUID } from "node:crypto";
@@ -421,8 +421,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       hostSystemTools(input).filter(tool => !excludedHostTools.has(tool) || toolOverrides.has(tool)), resolveHostTool, input.provenance.frozen.skills);
     // Admission binds the reader before the SDK starts the child. Its observer must use the same
     // selection, even if several children were given the same role and frozen documents.
-    const { childRoots, childRoles, childInstructions, childMaterials, roleless } = await childSetup(deps, input, actionTools?.names ?? [], work);
-    if (roleless) limitRolelessTools(runtime, input.session_id, roleless.tools, runDone.signal);
+    const { childRoots, childRoles, childInstructions, childMaterials, helper } = await childSetup(deps, input, actionTools?.names ?? [], work);
+    if (helper) limitHelperTools(runtime, input.session_id, helper.tools, runDone.signal);
     if (input.provenance.frozen.one_call) keepWithinCall(runtime, input.session_id, feedbackFor(input.selectPrompt)("oneCall"), runDone.signal);
     const plan = input.provenance.frozen.execution_plan;
     // A round works on the board when it carries a plan, may hand out sub-tasks, or holds any tool the catalog marks as
@@ -493,7 +493,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         throw agentErrors.collaboration_unknown("Background continuation changed", { key: "workbench.prologue.error.subtask-changed" });
     }
     // Read once and staged with the round's opening materials, so every model call of the round, a role retry included, reads the same bytes.
-    const focus = binding ? await roundFocus(deps, input, session, binding, systemTools(input, toolOverrides, excludedHostTools)) : undefined;
+    const focus = binding && onBoard ? await roundFocus(deps, input, session, binding, systemTools(input, toolOverrides, excludedHostTools)) : undefined;
     if (focus) {
       const bytes = materials.textResources.reduce(
         (total, item) => total + Math.max(runtime.resources.inspect(item.ref)?.byteLength ?? 0, RUN_MATERIAL_BYTES.minimumPerResource),
@@ -631,7 +631,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     if (childRoles.size) state.childAdmissions.set(started.run.ref.id, async request => {
       const role = childGrant(childRoles, request.character);
       if (!role) throw agentErrors.role_not_declared("No authorized subagent role", { key: "common.error.invalid" });
-      attachChildTail(runtime, request.childSessionId, role, runDone.signal, input.selectPrompt, request.character ? undefined : roleless?.instructions);
+      attachChildTail(runtime, request.childSessionId, role, runDone.signal, input.selectPrompt, request.character ? undefined : helper?.instructions);
       const originals = childMaterials.get(role)?.originals;
       const dispatch = state.childPromptDispatch?.(index.owner.plugin_id, role);
       if (dispatch) {

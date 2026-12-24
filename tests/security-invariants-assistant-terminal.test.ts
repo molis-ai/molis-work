@@ -158,11 +158,10 @@ test("S-assistant-terminal ⑤ · ending asks while something runs, and putting 
   const f = await open(t), { id } = await f.say("你好");
   const start = async () => { const { panel_id } = (await f.command(id, { kind: "open" })).terminal!; return { panel_id, type: await f.typing(panel_id) }; };
   // In front, each prints the note, then waits for more. Only once it has printed is it surely running: asked to end before that, an idle terminal rightly ends.
-  const front = (line: string) => [`echo still-r''unning > note; ${line}`, "still-running"] as const;
-  for (const [what, line] of [["another program", front("cat note -")], ["a script the same shell runs", front("sh -c 'cat note; read more'")],
-    ["what took the shell's place", front("exec cat note -")], ["a program in the background", ["{ sleep 60 & }"]]] as const) {
+  for (const [what, line, front] of [["another program", "cat note -", true], ["a script the same shell runs", "sh -c 'cat note; read more'", true],
+    ["what took the shell's place", "exec cat note -", true], ["a program in the background", "{ sleep 60 & }", false]] as const) {
     const { panel_id, type } = await start();
-    await type(...line);
+    await (front ? type(`echo still-r''unning > note; ${line}`, "still-running") : type(line));
     assert.equal((await f.command(id, { kind: "end" })).terminal?.panel_id, panel_id, `${what} is noticed`);
     assert.equal((await f.read(id)).terminal!.panel_id, panel_id, "left as it is until the person says so");
     assert.equal((await f.command(id, { kind: "end", stop: true })).terminal, undefined);

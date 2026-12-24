@@ -1,11 +1,11 @@
 {
   "revision": "f9e6536473ff8fe580b584262068a566b37087dd",
-  "generatedAt": "2026-12-24T16:17:09Z",
+  "generatedAt": "2026-12-24T16:22:19Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 5,
+    "active": 6,
     "next": 2,
-    "ready": 8,
+    "ready": 7,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -13,6 +13,7 @@
   "groups": {
     "active": [
       "115-2A",
+      "118-4",
       "123-6",
       "124-5",
       "124-6",
@@ -25,7 +26,6 @@
     "ready": [
       "114-1",
       "116-3",
-      "118-4",
       "120-3",
       "122-2",
       "124-8",
@@ -6817,15 +6817,19 @@
       "batch": "118",
       "title": "通用任务引导与场景复用",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3988"
+      ],
+      "openPrs": [
+        "3988"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3988 lane/118-4-task-prep-saved-setups",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -10129,6 +10133,10 @@
     {
       "number": 3986,
       "title": "任务板改步骤的输入框改用平台统一的长高方式，重画时不丢正在写的字"
+    },
+    {
+      "number": 3987,
+      "title": "退出登录后，桌面版的请求不再存进这台电脑共用的空间；补上两条没跟上的讨论用例"
     }
   ]
 }

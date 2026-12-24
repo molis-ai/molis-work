@@ -4,6 +4,7 @@ import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/pl
 import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
 import { SKILL_AUTHORED_PLUGIN_UUIDS } from "@molis-ai/molis-work-contracts/services/skills";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
 import { offeredCapabilities } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
@@ -147,8 +148,11 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     inheritPredecessorGrants: (manifest, _projectId, caller) => inheritPredecessorGrants(permissions, manifest, caller),
     installInProject: (projectId, release, check, complete, beforeInstall) => installPackageInProject(source, projectId, release, check, complete, beforeInstall),
     reloadInstalled: async (projectId, pluginId, everywhere) => {
-      const projects = everywhere ? source.host.projects().map(row => row.project_id) : [projectId];
-      for (const id of projects) await reloadInstalledPackageInProject(source, id, pluginId);
+      await reloadInstalledPackageInProject(source, projectId, pluginId);
+      // One project that cannot start it again does not keep the others on what they held before.
+      for (const { project_id } of everywhere ? source.host.projects() : []) if (project_id !== projectId) {
+        await reloadInstalledPackageInProject(source, project_id, pluginId).catch(error => hostLog.warn("plugins", "permission_reload_failed", error, { project_id, plugin_id: pluginId }));
+      }
     },
     presentationCatalog: projectId => installationPresentationCatalog(source, projectId),
     assertIntegrationsFree: async manifest => (await homeIntegrationRegistry(home)).assertFree(manifest),

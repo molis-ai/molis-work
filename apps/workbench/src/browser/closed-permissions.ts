@@ -2,7 +2,13 @@ import type { ClosedPluginPermission, PluginInstalledView, PluginUninstallTarget
 import { PERMISSION_WORDS, permissionWords } from "../permission-words.js";
 import { actionButton, element as el } from "./settings/elements.js";
 
-export type PluginWithClosed = Pick<PluginInstalledView, "plugin_id" | "name" | "uninstall_target" | "closed_permissions">;
+export type PluginWithClosed = Pick<PluginInstalledView, "plugin_id" | "name" | "uninstall_target" | "permissions" | "closed_permissions">;
+
+/** `key`'s sentence about a permission that is off, and that it is off (or comes on) in every project when that is so. */
+export function closedNote(key: string, item: ClosedPluginPermission): string {
+  const read = globalThis.t.text;
+  return [read(key), item.scopes.includes("home") ? read("workbench.closed-permissions.every-project") : ""].filter(Boolean).join(" · ");
+}
 
 interface ClosedPermissionsHost {
   /** The project the plugin is in, as its address: `/projects/<id>`. */
@@ -49,6 +55,8 @@ export function closedPermissions(plugin: PluginWithClosed, host: ClosedPermissi
         } catch (failure) { window.molisToast?.(molisWorkRequest.text(failure), { tone: "error" }); }
         await host.changed();
       } });
+      // Turned on elsewhere, or taken back once more, since this was drawn: what is drawn next is how it stands now.
+      if (permissions.length < items.length) window.molisToast?.(read("workbench.authorization.error.changed"));
       await host.changed();
     } catch (failure) {
       for (const one of buttons) one.disabled = false;
@@ -59,7 +67,9 @@ export function closedPermissions(plugin: PluginWithClosed, host: ClosedPermissi
   });
   for (const item of closed) {
     const row = el("li"), words = permissionWords(PERMISSION_WORDS, item.permission), copy = el("span", "closed-permissions__copy"), name = words.label(read);
-    const note = [words.describe(read, item.permission), item.scopes.includes("home") ? read("workbench.closed-permissions.every-project") : ""].filter(Boolean).join(" · ");
+    // Several can share one plain name (Feed's sources): what the plugin says it is for tells them apart, as on the install sheet.
+    const said = plugin.permissions.find((one) => one.permission === item.permission)?.reason;
+    const note = [said ? (words.own ? read("workbench.permission-words.it-says", { said }) : said) : words.describe(read, item.permission), item.scopes.includes("home") ? read("workbench.closed-permissions.every-project") : ""].filter(Boolean).join(" · ");
     copy.append(el("strong", "", name), ...(note ? [el("span", "settings-muted", note)] : []));
     const open = actionButton(read("workbench.closed-permissions.open"), "secondary", "sm");
     open.dataset.openPermission = item.permission;

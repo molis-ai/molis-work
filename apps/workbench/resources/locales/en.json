@@ -10133,6 +10133,7 @@
         "other": "Turned on {count} permissions for {plugin}"
       }
     },
+    "workbench.closed-permissions.not-now": "Not now",
     "workbench.closed-permissions.closed-again": "Turned off again",
     "workbench.closed-permissions.every-project": "Applies to every project",
     "workbench.closed-permissions.off": "You took this back. It’s off now.",

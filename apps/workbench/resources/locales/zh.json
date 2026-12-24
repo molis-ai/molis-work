@@ -9475,6 +9475,7 @@
     "workbench.closed-permissions.open-named": "打开「{permission}」",
     "workbench.closed-permissions.open-all": "全部打开",
     "workbench.closed-permissions.opened": "已为{plugin}打开 {count} 项权限",
+    "workbench.closed-permissions.not-now": "先不打开",
     "workbench.closed-permissions.closed-again": "已重新关掉",
     "workbench.closed-permissions.every-project": "对所有项目生效",
     "workbench.closed-permissions.off": "你收回过，现在关着",

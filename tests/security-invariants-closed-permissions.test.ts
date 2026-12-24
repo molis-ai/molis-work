@@ -71,6 +71,22 @@ test("C-09 C-11 what the person took back stays off through a restore, is named,
   assert.deepEqual(await f.off(GIT), ["connections:use", "vcs:run"]);
 });
 
+test("C-09 C-11 a permission comes on again only where it was off: this project never agrees for the whole Home, and taking the press back leaves what was there", { timeout: 90_000 }, async t => {
+  const coding = builtinPluginUuid("coding"), f = await person(t, [coding]), service = f.home.host.permissions!.service, subjectKey = `plugin:${coding}`;
+  const me = { principal: { kind: "human", entry: "workbench" }, project_id: f.project } as const;
+  const stored = (name: string) => service.listGrantsSync({ subjectKey, capabilityPrefix: `service:${name}` }).map(row => `${row.effect} ${row.scope.kind}`).sort();
+  // Reading this computer's command files is off for this project alone; the side panel is off for the whole Home, by its own switch in settings.
+  f.deny(coding, "commands:read");
+  service.patchToggleSync(me, { scope: { kind: "home" }, subjectKey, capability: "service:agent:side-panel", enabled: false });
+  const before = { commands: stored("commands:read"), panel: stored("agent:side-panel") }, row = (await f.row(coding))!;
+  assert.deepEqual(row.closed_permissions!.map(item => [item.permission, item.scopes]).sort(), [["agent:side-panel", ["home"]], ["commands:read", ["project"]]]);
+  const opened = await f.send(f.base + "/installed/permissions", { plugin_id: coding, target: row.uninstall_target, open: row.closed_permissions!.map(({ permission, expected }) => ({ permission, expected })) });
+  assert.equal(opened.status, 200, JSON.stringify(opened.body));
+  assert.deepEqual([stored("commands:read"), await f.off(coding)], [["allow partition"], []], "no agreement for the whole Home was written");
+  await f.send(f.base + "/installed/permissions", { plugin_id: coding, target: row.uninstall_target, close: opened.body.permissions!.map(({ permission, scopes }) => ({ permission, scopes })) });
+  assert.deepEqual({ commands: stored("commands:read"), panel: stored("agent:side-panel") }, before);
+});
+
 test("C-05 C-09 nothing but the person's press on what they were shown turns a permission on again", { timeout: 90_000 }, async t => {
   const f = await person(t, [GIT]);
   await f.uninstallAndRevoke(GIT);

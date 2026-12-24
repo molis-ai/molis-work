@@ -410,7 +410,7 @@ async function finalizeConfirmedInstall(
     }
     try { await ports.recordInstallConsent(held.pkg.manifest, runtimeScope === "home" ? null : held.project_id, caller); }
     catch (error) { hostLog.warn("plugins", "install_consent_unrecorded", error, { plugin_id: id }); }
-    if ((reopened.length || held.pkg.manifest.supersedes || held.pkg.manifest.local_access?.files || held.pkg.manifest.local_access?.network) && ports.reloadInstalled) {
+    if ((held.pkg.manifest.supersedes || held.pkg.manifest.local_access?.files || held.pkg.manifest.local_access?.network) && ports.reloadInstalled) {
       assertCurrent();
       try { await ports.reloadInstalled(held.project_id, id, reopened.some(row => row.scopes.includes("home"))); }
       catch (error) { hostLog.warn("plugins", "install_consent_reload_failed", error, { plugin_id: id }); }
@@ -557,7 +557,7 @@ export class PluginInstallService {
 
   /**
    * The person turns on again what they had turned off for an installed plugin, or takes that press back (C-09, C-11). Only what the row
-   * they acted on showed, for the installation it showed; the plugin starts again so it runs with what it now holds.
+   * they acted on showed, for the installation it showed.
    */
   async permissions(input: PluginPermissionsInput, projectId: string, caller: ActionExecutionContext): Promise<{ permissions: readonly ClosedPluginPermission[] }> {
     const { plugin_id, target } = input;
@@ -566,11 +566,11 @@ export class PluginInstallService {
       const selected = async () => {
         const entry = (await this.ports.installed(projectId)).find(({ record }) => record.plugin_id === plugin_id && record.state !== "uninstalled");
         if (!entry?.manifest || !sameInstalledRelease(target, entry.record)) throw changed();
-        return { manifest: entry.manifest, running: entry.record.state === "running" };
+        return { manifest: entry.manifest, crashed: entry.record.state === "crashed" };
       };
       await selected();
       await caller.beforeEffect();
-      const { manifest, running } = await selected();
+      const { manifest, crashed } = await selected();
       pluginPermissionSettingsDoor.entryOf(caller);
       assertInstallAuthority(caller);
       if ("close" in input && input.close) {
@@ -578,12 +578,13 @@ export class PluginInstallService {
         return { permissions: [] };
       }
       const permissions = this.ports.openPermissions?.(manifest, projectId, caller, input.open ?? []) ?? [];
-      if (running && permissions.length) {
+      // A platform service is asked for on every use, so what runs goes on. Only the computer's own files and network are fixed when it starts.
+      if (permissions.some(row => row.permission.startsWith("local:")) || crashed && permissions.length) {
         try { await this.ports.reloadInstalled?.(projectId, plugin_id, permissions.some(row => row.scopes.includes("home"))); }
         catch (error) { hostLog.warn("plugins", "permission_reload_failed", error, { plugin_id }); }
       }
       return { permissions };
-    }, { partitionId: projectId });
+    });
   }
 
   /** Switches a package installation of the project off or on, or takes it off (BL-623). */

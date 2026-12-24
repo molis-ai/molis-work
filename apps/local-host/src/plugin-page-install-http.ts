@@ -5,7 +5,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import type { PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { ClosedPluginPermission, PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { skillAuthoringActions, skillImportActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
@@ -155,8 +155,6 @@ export interface PageInstallPermission {
   permission: string;
   reason: string;
   fresh: boolean;
-  /** The person had turned it off for this plugin: the sheet says so, and agreeing turns it on again. */
-  closed?: true;
 }
 
 /** What only the trusted shell reads (never the frame): the package as the Host verified it, and how it stands against what is installed. */
@@ -179,9 +177,11 @@ export interface PageInstallView {
   artifact_reads?: readonly PluginArtifactReadView[];
   jobs: Array<{ reason: string }>;
   /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`). */
-  local_access?: { files: boolean; network: boolean; reason: string; closed?: readonly string[] };
+  local_access?: { files: boolean; network: boolean; reason: string };
   /** Present when the Manifest declares `supersedes` pointing at an existing installed predecessor (P1-08). */
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
+  /** What the person had turned off for this plugin: the sheet marks each, and agreeing turns it on again. */
+  closed_permissions?: readonly ClosedPluginPermission[];
   /** An integration package's services off the platform's request table, by name, with the exact addresses each reaches with the
    * person's connected account and in an upgrade the ones it adds (C7): the same the settings page's sheet lists. */
   origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
@@ -232,14 +232,14 @@ export async function pagePackageInstall(
         row.state !== "uninstalled",
     );
     // The sheet that only adds what is installed elsewhere lists no permission, so it can turn none on again.
-    const elsewhere = shown.already_installed && !installed, closed = new Set(elsewhere ? [] : shown.closed_permissions?.map(row => row.permission));
+    const elsewhere = shown.already_installed && !installed, closed_permissions = elsewhere ? [] : shown.closed_permissions ?? [];
     const { sheets } = sheetsForContext(context, true);
     if (sheets!.size >= MAX_SHEETS) sheets!.delete(sheets!.keys().next().value!);
     sheets!.set(shown.preview_id, {
       page_id: pageId,
       project_id: project.project_id,
       home,
-      marks_closed: closed.size > 0,
+      marks_closed: closed_permissions.length > 0,
     });
     return {
       preview_id: shown.preview_id,
@@ -256,10 +256,10 @@ export async function pagePackageInstall(
         permission: row.permission,
         reason: row.reason,
         fresh: Boolean(installed) && !installed?.permissions.some((item) => item.permission === row.permission),
-        ...(closed.has(row.permission) ? { closed: true as const } : {}),
       })),
       // The package's own use of this computer's files and network is agreed on the same sheet (spec §3.4), one row each.
-      ...(shown.local_access ? { local_access: { ...shown.local_access, ...(closed.size ? { closed: ["local:files", "local:network"].filter(name => closed.has(name)) } : {}) } } : {}),
+      ...(shown.local_access ? { local_access: shown.local_access } : {}),
+      ...(closed_permissions.length ? { closed_permissions } : {}),
       ...(shown.predecessor ? { predecessor: shown.predecessor } : {}),
       // The addresses an integration reaches with the person's account are on this sheet too, by service name (never its id).
       ...(shown.auth_pins?.length ? { auth_pins: shown.auth_pins } : {}),

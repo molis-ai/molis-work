@@ -3,46 +3,57 @@ import { closedPermissions, type PluginWithClosed } from "../closed-permissions.
 import { actionButton } from "../settings/elements.js";
 import { COVER_WORDS, watchCover } from "./card-cover.js";
 
-/** What draws the plugin's page again at a place, as the last mount there left it. */
-const redraw = new WeakMap<HTMLElement, () => unknown>();
+/** What draws the plugin's page again at a place, as the last mount there left it, and the notice shown there now. */
+const places = new WeakMap<HTMLElement, { again: () => unknown; away?: () => void }>();
 
-/** Whether a page's read or call was refused, told by its status alone: the words are the plugin's or the Host's, and are never read here. */
-const refused = (failure: unknown) => (failure as { status?: unknown } | null)?.status === 403;
+/** The platform's own refusals for a permission the plugin does not hold: a folder, a team rule or a record refused is something else. */
+const MISSING_PERMISSION: ReadonlySet<unknown> = new Set(["plugin.grant_denied", "actions.plugin_permission"]);
+
+/** What the person last left off here, by the refusals they were shown: the same ones are not brought up again. */
+const leftOff = (route: (path: string) => string, pluginId: string) => `molis-work:closed-permissions:${route("")}:${pluginId}`;
+const remembered = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 
 /**
- * A plugin's page met a refusal: when the person has turned off something this plugin needs, the shell says so over the page and lets them
- * turn it on right there. The page can neither ask for this nor press it: the shell reads what is off from the Host, draws it outside the
- * frame, and takes only a press on words that have stood uncovered (`watchCover`). Asked once for each mount, so a page that works
- * without what is off is left alone once the person closed it.
+ * A plugin's page was refused for want of a permission: when the person has turned something off for this plugin, the shell says so over the
+ * page and lets them turn it on right there. The page can neither ask for this nor press it: the shell reads what is off from the Host,
+ * draws it outside the frame, and takes only a press on words that have stood uncovered (`watchCover`). Once the person leaves it, the same
+ * refusals are not brought up again; the plugin's row in settings keeps them.
  */
 export function closedPermissionNotice(root: HTMLElement, pluginId: string, route: (path: string) => string, again: () => unknown): (failure: unknown) => void {
+  // A side view that cannot open hides its surface and stands its reason beside it.
+  const place = root.closest<HTMLElement>("[data-side-view-root]") ?? root;
+  places.get(place)?.away?.();
+  places.set(place, { again });
   let asked = false;
-  redraw.set(root, again);
   return failure => {
-    if (asked || !refused(failure)) return;
+    if (asked || !MISSING_PERMISSION.has((failure as { code?: unknown } | null)?.code)) return;
     asked = true;
     void molisWorkRequest<{ plugins: PluginWithClosed[] }>(route("/api/plugin-trust/overview")).then(({ plugins }) => {
-      const plugin = plugins.find(row => row.plugin_id === pluginId);
-      if (!plugin?.closed_permissions?.length || !root.isConnected) return;
-      root.querySelector(":scope > [data-closed-permission-notice]")?.remove();
+      const plugin = plugins.find(row => row.plugin_id === pluginId), key = leftOff(route, pluginId);
+      const shown = plugin?.closed_permissions?.map(row => row.expected).sort().join(" ");
+      if (!plugin || !shown || !place.isConnected || remembered(key) === shown) return;
+      places.get(place)?.away?.();
       const holder = document.createElement("div"), lifetime = new AbortController();
       const away = () => { lifetime.abort(); holder.remove(); };
-      const watched = watchCover(document, () => [holder], { fresh: true, signal: lifetime.signal });
+      // The tab was closed or the page redrawn: nothing is left to watch.
+      const watched = watchCover(document, () => { if (!holder.isConnected) queueMicrotask(away); return [holder]; }, { fresh: true, signal: lifetime.signal });
       const box = closedPermissions(plugin, { route, refused: () => { const why = watched(); return why && uiText.text(COVER_WORDS[why]); }, changed: () => {
         away();
-        // A page that could not be drawn at all waits behind the shell's own 「重新加载」.
-        const retry = root.querySelector<HTMLButtonElement>(":scope > div > [data-ui-client-retry]");
-        if (retry) retry.click(); else return redraw.get(root)?.();
+        // A page that could not be drawn at all waits behind the shell's own 「重新加载」, or a side view's 「重试」.
+        const retry = place.querySelector<HTMLButtonElement>(":scope > div > [data-ui-client-retry], :scope > [data-side-view-failure] > button");
+        if (retry) retry.click(); else return places.get(place)?.again();
       } });
       if (!box) { away(); return; }
       holder.dataset.closedPermissionNotice = "";
-      const close = actionButton(uiText.text("common.control.close"), "ghost", "sm");
-      close.addEventListener("click", away);
-      const actions = box.querySelector<HTMLElement>(".mw-alert__actions") ?? document.createElement("div");
-      if (!actions.isConnected && !actions.parentElement) { actions.className = "mw-alert__actions"; box.insertBefore(actions, box.lastElementChild); }
-      actions.append(close);
+      const later = actionButton(uiText.text("workbench.closed-permissions.not-now"), "ghost", "sm");
+      later.addEventListener("click", () => { try { localStorage.setItem(key, shown); } catch { /* It comes up once more next time. */ } away(); });
+      let actions = box.querySelector<HTMLElement>(".mw-alert__actions");
+      if (!actions) { actions = document.createElement("div"); actions.className = "mw-alert__actions"; box.insertBefore(actions, box.lastElementChild); }
+      actions.append(later);
       holder.append(box);
-      root.prepend(holder);
+      place.prepend(holder);
+      const here = places.get(place);
+      if (here) here.away = away;
     }).catch(() => { /* The page has said its own refusal; this only adds a way out when the Host can name one. */ });
   };
 }

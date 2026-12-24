@@ -8,6 +8,7 @@ import type {
 import type { SkillInstallPreview, SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PERMISSION_WORDS, permissionWords, seesWorkKey } from "../../../permission-words.js";
+import { closedNote } from "../../closed-permissions.js";
 import { actionButton, element as el } from "../elements.js";
 import { enable as enableSkills, preview as previewSkills } from "../skills.js";
 
@@ -49,6 +50,12 @@ export interface Preview {
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   closed_permissions?: readonly ClosedPluginPermission[];
 }
+
+/** What is said beside a permission the person has turned off; empty beside the others. */
+const closedMark = (closed: readonly ClosedPluginPermission[], permission: string, key: string) => {
+  const item = closed.find((one) => one.permission === permission);
+  return item ? closedNote(key, item) : "";
+};
 
 export function pluginPage(root: HTMLElement) {
   const readText = globalThis.t.text;
@@ -109,7 +116,7 @@ export function pluginPage(root: HTMLElement) {
       items.map((item) => {
         const words = permissionWords(PERMISSION_WORDS, item.permission);
         const said = words.own && item.reason ? readText("workbench.permission-words.it-says", { said: item.reason }) : item.reason;
-        return row(words.label(readText), closed.some((one) => one.permission === item.permission) ? readText(mark) : "", said, words.describe(readText, item.permission));
+        return row(words.label(readText), closedMark(closed, item.permission, mark), said, words.describe(readText, item.permission));
       }),
     );
   const jobs = (items: PluginInstallPreview["jobs"]) =>
@@ -287,8 +294,8 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
     const local = shown.local_access;
     panel.append(
       group(readText("workbench.settings-plugins.uses-this-computer"), "", [
-        ...(local.files ? [row(readText("workbench.settings-plugins.local-files"), closed.some((one) => one.permission === "local:files") ? readText(reopens) : "", local.reason)] : []),
-        ...(local.network ? [row(readText("workbench.settings-plugins.local-network"), closed.some((one) => one.permission === "local:network") ? readText(reopens) : "", local.reason)] : []),
+        ...(local.files ? [row(readText("workbench.settings-plugins.local-files"), closedMark(closed, "local:files", reopens), local.reason)] : []),
+        ...(local.network ? [row(readText("workbench.settings-plugins.local-network"), closedMark(closed, "local:network", reopens), local.reason)] : []),
       ]),
     );
   }

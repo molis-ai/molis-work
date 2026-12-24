@@ -308,6 +308,22 @@ export function slowSurface(root: HTMLElement, text: (key: string) => string, re
   return dismiss;
 }
 
+/** 「重新加载」 in the corner of a surface that could not be drawn. */
+export function offerReload(root: HTMLElement, reload: () => unknown): void {
+  const notice = root.ownerDocument.createElement("div"), retry = root.ownerDocument.createElement("button");
+  notice.style.cssText = "position:absolute;right:12px;top:12px;z-index:30";
+  retry.type = "button";
+  retry.className = "mw-btn mw-btn--ghost";
+  retry.textContent = globalThis.t.text("workbench.deferred-plugin-client.reload");
+  retry.dataset.uiClientRetry = "true";
+  retry.onclick = () => {
+    notice.remove();
+    void reload();
+  };
+  notice.append(retry);
+  root.prepend(notice);
+}
+
 function visibleElement(node: HTMLElement | null): node is HTMLElement {
   return !!node && !node.hidden && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden";
 }

@@ -9340,6 +9340,7 @@
     "workbench.closed-permissions.open-named": "「{permission}」をオンにする",
     "workbench.closed-permissions.open-all": "すべてオンにする",
     "workbench.closed-permissions.opened": "{plugin}の権限を {count} 件オンにしました",
+    "workbench.closed-permissions.not-now": "今はしない",
     "workbench.closed-permissions.closed-again": "もう一度オフにしました",
     "workbench.closed-permissions.every-project": "すべてのプロジェクトに適用されます",
     "workbench.closed-permissions.off": "取り消したため、今はオフです",

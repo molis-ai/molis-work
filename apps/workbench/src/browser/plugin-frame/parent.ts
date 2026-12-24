@@ -2,7 +2,7 @@ import { type UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { accountTransition } from "../account-transition.js";
 import { toastFailure } from "../browser-utils.js";
-import { setSurfaceState, slowSurface } from "../shell/pane-messages.js";
+import { offerReload, setSurfaceState, slowSurface } from "../shell/pane-messages.js";
 import { displayedLanguage, frameEnvironment, frameStageWords, openingFrameLanguage } from "./appearance.js";
 import { pageNetwork } from "./agent-network.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
@@ -476,8 +476,13 @@ export async function mountFrame(
     let readyResolve!: () => void, readyReject!: (error: Error) => void;
     const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
     // A plugin's own place in the workbench, not a preview, a setting or a view inside another page: there the person is told at the place it belongs to.
-    const refused = staticFrame || settingsSlot || slot || task ? undefined
-      : closedPermissionNotice(root, pack.plugin_id, route, () => { scope.dispose(); return mountFrame(root, host, pack, { own: true }).catch(toastFailure); });
+    const again = async (): Promise<void> => {
+      // What was typed on a page that is up is kept first, as when the account changes.
+      if (childReady) await flush().catch(() => false);
+      scope.dispose();
+      try { await mountFrame(root, host, pack, { own: true }); } catch (error) { toastFailure(error); if (root.isConnected) offerReload(root, again); }
+    };
+    const refused = staticFrame || settingsSlot || slot || task ? undefined : closedPermissionNotice(root, pack.plugin_id, route, again);
     const slow = () => { if (transition.preparing) { deadline = setTimeout(slow, 10000); return; } if (scope.alive && !childReady) dismissSlow = slowSurface(root, uiText.text, () => readyReject(reload)); };
     let deadline = setTimeout(slow, 10000);
     const settleSlow = () => { clearTimeout(deadline); dismissSlow?.(); };

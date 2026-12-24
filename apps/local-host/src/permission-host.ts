@@ -636,11 +636,12 @@ export function closedPluginPermissions(service: LocalPermissionService, manifes
 export function openPluginPermissions(service: LocalPermissionService, manifest: ConsentManifest, projectId: string | null, caller: PermissionCaller,
   shown: readonly Pick<ClosedPluginPermission, "permission" | "expected">[]): readonly ClosedPluginPermission[] {
   const opened = closedPluginPermissions(service, manifest, projectId).filter(row => shown.some(item => item.permission === row.permission && item.expected === row.expected));
-  const own: PermissionScope = manifest.runtime?.scope === "home" ? { kind: "home" } : consentScope(projectId);
-  service.applySync(caller, opened.flatMap(({ permission, expected }): PermissionSyncOp[] => [
+  const home: PermissionScope = { kind: "home" }, here = consentScope(projectId), own = manifest.runtime?.scope === "home" ? home : here;
+  // Held where it was off: a refusal of this project alone never becomes an agreement for the whole Home.
+  service.applySync(caller, opened.flatMap(({ permission, expected, scopes }): PermissionSyncOp[] => [
     ...expected.split(",").map(grantId => ({ kind: "revoke" as const, grantId })),
     ...confirmedConsent({ plugin_uuid: manifest.plugin_uuid, local_access: { files: permission === capability.localFiles, network: permission === capability.localNetwork } as PluginManifest["local_access"] },
-      [permission], own, { kind: "home" }).map(op => op.kind === "store" ? { ...op, input: { ...op.input, source: "ui_toggle" as const } } : op),
+      [permission], scopes.includes("home") ? own : here, scopes.includes("home") ? home : here).map(op => op.kind === "store" ? { ...op, input: { ...op.input, source: "ui_toggle" as const } } : op),
   ]));
   return opened;
 }

@@ -4,11 +4,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import {
-  ASSISTANT_AGENT, DEMO_PROJECT_ID, HOST_METHOD_OWNERS, LocalProjectDatabase, SkillCatalog, assistantServiceFor,
-  createPluginPlatform, homeAgentDefinitions, installHostUiText, preparePrompt, replyLanguage, seedDemoBoard,
-  type CatalogSkill, type HostCompleteText, type HostTextRequestOptions,
-} from "@molis-ai/molis-work-app-local-host";
+import type { HostCompleteText, HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
+import { ASSISTANT_AGENT, DEMO_PROJECT_ID, HOST_METHOD_OWNERS, LocalProjectDatabase, SkillCatalog, assistantServiceFor, createPluginPlatform, homeAgentDefinitions, installHostUiText, preparePrompt, replyLanguage, seedDemoBoard, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentManifest, PluginDefinition, PluginManifest, PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";

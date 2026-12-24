@@ -220,7 +220,8 @@ export interface MwButtonOptions {
   /** The key the button names beside its label (“↵” on a step's primary action); the shortcut itself is the caller's. */
   key?: string;
   className?: string;
-  attrs?: Record<string, AttrValue>;
+  /** Never the type: the button already writes one, and the browser keeps the first, so a submit button named here would do nothing when clicked. */
+  attrs?: Record<string, AttrValue> & { type?: never };
 }
 
 export function renderButton(options: MwButtonOptions): string {

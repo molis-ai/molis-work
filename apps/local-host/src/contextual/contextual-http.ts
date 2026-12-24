@@ -1,3 +1,4 @@
+import { judgmentAvailable } from "@molis-ai/molis-work-service-models";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
@@ -22,7 +23,7 @@ import { platformPrompt, promptRevision } from "../agent-definitions/instruction
 import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system-prompts.js";
 import { directEligible } from "../assistant/assistant-round-actions.js";
 import { draftIntake, draftPorts, draftSeveral, type DraftInput, type DraftMaterial, type DraftPorts, type DraftTarget } from "../drafting/draft-service.js";
-import { askJudgment, judgmentAvailable } from "../judgment-model.js";
+import { askJudgment } from "../judgment-model.js";
 import { modelRoundLocale } from "../product-home.js";
 import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
 import {

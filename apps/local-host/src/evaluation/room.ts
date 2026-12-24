@@ -8,7 +8,7 @@ import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedC
 import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
-import { ModelProviderStore, createModelProviderTables, type ModelProviderStore as Models } from "../model-provider-store.js";
+import { ModelProviderStore, createModelProviderTables, type ModelProviderStore as Models } from "@molis-ai/molis-work-service-models";
 import { molisWorkHostProjectReference } from "../host-project-reference.js";
 import { MolisWorkLocalHost } from "../project-host.js";
 import type { MolisWorkLocalHostOptions } from "../project-host-options.js";

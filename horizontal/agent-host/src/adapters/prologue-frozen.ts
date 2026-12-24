@@ -4,7 +4,7 @@ import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prolo
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
 import { defaultPagingOutputReserve, reservedOutputTokens } from "./prologue-common.js";
-import type { ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelThinking } from "@molis-ai/molis-work-contracts/services/models";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { randomUUID } from "node:crypto";
 import { RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, onDemandTextMaterial, planTextMaterial, type AgentRunBudget, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";

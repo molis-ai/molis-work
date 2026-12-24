@@ -6,7 +6,7 @@ import {
   type ActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import type { AgentRunHandle, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import {

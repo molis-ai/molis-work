@@ -17,7 +17,7 @@ import {
 import { assistantSettingOwner } from "./assistant/assistant-setting-records.js";
 import { computerRecordActions } from "./computer/computer-record-source.js";
 import { HOME_PROVIDER_DEFINITIONS, HOME_JUDGMENT_USES } from "./home-actions.js";
-import { modelSettingOwner } from "./model-settings.js";
+import { modelSettingOwner } from "@molis-ai/molis-work-service-models";
 import { PROJECT_GUIDANCE_DEFINITIONS } from "./project-guidance-actions.js";
 import { RUNTIME_SETTING_DEFINITIONS, projectRuntimeSettingOwner } from "./project-guidance-actions.js";
 import { PROJECT_WORKSPACE_DEFINITIONS } from "./project-workspace-actions.js";

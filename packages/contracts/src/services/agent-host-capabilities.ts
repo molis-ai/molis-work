@@ -2,7 +2,7 @@ import { skillSelectionSchema } from "../platform/shared-helpers.js";
 import { ACTION_ERROR_KIND_NAMES } from "../platform/action-errors-and-client.js";
 import { MATERIAL_NOTICE_OFFSETS_SCHEMA } from "../platform/model-prompts.js";
 import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifacts.js";
-import { MODEL_PROVIDER_REASONS } from "../modules/model-providers.js";
+import { MODEL_PROVIDER_REASONS } from "./models.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
 import { MCP_WAIT_PROPERTIES } from "../platform/mcp-connection.js";
 import { AGENT_ACTIVITY_KINDS, AGENT_USAGE_UNAVAILABLE_CODES, type AgentWriteCheckResult, type AgentCommandOutput, type AgentCommandOutputRef, type AgentEvidenceCheck, type AgentEvidenceCheckRequest, type AgentRunControl, type AgentRunHandle, type AgentRunView, type AgentSessionStatus, type AgentSessionView } from "./agent-host-run-view.js";

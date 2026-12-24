@@ -3643,6 +3643,11 @@ test("IM-01 at the bottom of a narrow window the name is asked for in view, over
   await page.evaluate("globalThis.molisWorkRequest = imRequest");
   await page.click("[data-discussion-status] button");
   await page.wait("document.querySelector('[data-discussion-status]').hidden");
+
+  await page.fill(name, "Lee");
+  await page.click("[data-discussion-name-form] button");
+  await page.wait("molisWorkDiscussion.memberCount() === 1");
+  assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "good morning");
 });
 
 test("IM-08 IM-11 answering or going to the newest where a source is looked at still leads back to the conclusion that waits", { timeout: 150_000 }, async t => {

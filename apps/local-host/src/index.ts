@@ -1,4 +1,5 @@
 import "./connector-host.js";
+import "./model-host.js";
 export { markTeamRevoked, resumeTeamEvictions } from "./team-spaces.js";
 export { accountSessionForHost } from "./account-host.js";
 export {syncDocumentFiles} from './sync-owner-connections.js';
@@ -41,13 +42,6 @@ export { pluginPredecessorFor, type PluginPredecessorHandle, type PluginPredeces
 export { hostBoardPermission } from "./board-permission.js";
 export { hostJudgmentRuleEditPermission } from "./judgment-rules-actions.js";
 export { BrowserSiteDecisions } from "./browser/browser-http.js";
-export { configuredModelChoices } from "./configured-models.js";
-export {
-  MANAGED_PROVIDER_ID, MANAGED_MODEL_IDS, MANAGED_CREDENTIAL_REF, MANAGED_MODEL_DEFINITIONS, DEFAULT_MANAGED_MODEL_ID,
-  bindManagedAccount, managedAccountLease, managedEndpoint, managedModelRecord, isTrustedManagedProvider,
-  managedPreferences, readManagedPreferences, saveManagedPreferences, managedSettingsView, managedChoiceList, clearManagedStatusCache,
-  type ManagedModelId, type ManagedTrack, type ManagedSettingsView, type ManagedAccountAuthority,
-} from "./managed-models.js";
 export { describePluginTablesRefusal, describeUnavailable, diagnosticId, storeRefusal, type UnavailableBlock, type UnavailableOwner, type UnavailableReason } from "./home-stores.js";
 export { projectDatabases } from "./project-database-schema.js";
 export { acquireHomeOwner } from "./home-storage-lifetime.js";
@@ -106,8 +100,6 @@ export { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 
 export { CATALOG_SCHEMA_VERSION, CATALOG_OWNER, isOwnedCatalogOwner } from "./catalog-lookup.js";
 export { initializeProjectDatabase, validateManagedProject } from "./managed-project-deletion.js";
-// A model choice a plugin declares (a sandbox package's, or a test probe's), and the Prologue inference binding behind it.
-export { bindPrologueInference } from "./prologue-inference-host.js";
 
 export { ManagedProjectFiles } from "./managed-project-deletion.js";
 export { ManagedProjectDeletion, type ProjectDeletionCleanupPorts } from "./managed-project-deletion.js";
@@ -157,7 +149,6 @@ export { seedUseRules, withFunctionsService } from "./judgment-rules-host.js";
 
 
 
-export { modelProviderSwitch } from "./model-provider-setup.js";
 export { PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider } from "./installed-plugin-consent-actions.js";
 export { PLUGIN_INSTALL_PERMISSIONS, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
 export { pluginPackageExport } from "./plugin-install-composition.js";
@@ -210,7 +201,6 @@ export { characterRuns, type CharacterTerminal } from "./character-runs.js";
 export { buildMolisWorkWebView, cachedMolisWorkWebView, type MolisWorkWebViewCache, type WebViewOptions } from "./web-routing.js";
 export { declaredStageRequests } from "./project-plugin-stages.js";
 export { developerMode } from "./navigation-pins-store.js";
-export { hostCompleteText, hostTextGeneration, textModelAvailability, type HostCompleteText, type HostTextGeneration, type HostTextOptions, type HostTextReceipt, type HostTextRequestOptions } from "./host-complete-text.js";
 export { hostJudgment } from "./model-draft.js";
 // Context-driven interaction: the judgment service and the readers of what a page claims, for the tests that drive them (new tests import the entry).
 export { createContextualJudgmentService, type ContextualJudgmentPorts, type ContextualJudgmentService } from "./contextual/judgment-service.js";
@@ -268,8 +258,6 @@ export { runLocalCli, runLocalHomeCli, runV1Cli, workAssetsForCli } from "./cli-
 export { startOfToday } from "./assistant/assistant-usage-ledger.js";
 export { PROJECT_REPLICATION_SCHEMA_SQL } from "./project-database-schema.js";
 export type { LocalCliOptions } from "./cli-host.js";
-export { ModelProviderStore, createModelProviderTables, type ModelProviderSqlite, type ModelProviderStoreOptions, type ModelSecretPort } from "./model-provider-store.js";
-export { MINIMAX_ANTHROPIC_BASE_URL, MODEL_PROVIDER_TEMPLATES, modelProviderTemplate } from "./model-provider-store.js";
 export {
   codeIntelligenceConfig,
   composeAgentHost,

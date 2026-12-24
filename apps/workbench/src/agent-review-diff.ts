@@ -1,6 +1,6 @@
 import type { DiffOp, TextDiff } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { AgentReviewRecoveryView, AgentTextReviewDocument, AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentReviewDecisionAvailability, AgentReviewRecoveryView, AgentTextReviewDocument, AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { dateArg as date, renderCheckLine, say as readRef, t, type MwCheckFact } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // R8: unified diff's conventional three lines of context, for the preview only.
@@ -9,6 +9,10 @@ const DIFF_CONTEXT = 3;
 const DIFF_PAGE_SIZE = 600;
 
 type Escape = (value: string) => string;
+
+/** The approval owner refuses because the card cannot be read. The card itself already says so, so no surface repeats the reason. */
+export const refusedAsUnreadable = (approve: AgentReviewDecisionAvailability): boolean =>
+  !approve.available && "key" in approve.reason && approve.reason.key === "workbench.agent-review.unreadable";
 
 function diffPage(rows: readonly DiffOp[], cursor: string | null, size: number): Page<DiffOp> {
   const start = cursor === null ? 0 : Number(cursor), end = start + size;

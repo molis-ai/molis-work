@@ -4,7 +4,7 @@ import {
   DEFAULT_MODEL_IDLE_MINUTES, JUDGMENT_MODEL_SCHEMA, JUDGMENT_MODEL_SETTING, MODEL_FALLBACK_SCHEMA, MODEL_FALLBACK_SETTING, MODEL_IDLE_MINUTES_SCHEMA,
   MODEL_IDLE_SETTING, isJudgmentModelSetting, isModelFallbackSetting, isModelIdleMinutes,
   type JudgmentModelSelection, type ModelFallbackSelection,
-} from "@molis-ai/molis-work-contracts/modules/model-providers";
+} from "@molis-ai/molis-work-contracts/services/models";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";

@@ -5,7 +5,7 @@ import { STOPPED_ROUND_MATERIAL_PREFIX, type AgentFrozenSkill, type AgentRunUsag
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { fencedMaterialText, type MaterialNotices, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 
 export const codingErrors = defineErrorCodes("coding", { invalid: "invalid", cooperation_ended: "invalid" });
 export const codingText = t.text;

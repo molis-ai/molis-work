@@ -6,6 +6,7 @@ import { MAINLINE_CONTROL_PERMISSION, MAINLINE_PROVIDER_ID, MAINLINE_READ_PERMIS
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { deferred } from "./fixtures/home-runtime.js";
+import { reviewDocuments } from "./fixtures/agent-review-row.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -186,6 +187,37 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   await assert.rejects(post(answer), { code: "agent.review_already_decided" });
   assert.deepEqual(delivered, ["owned"]);
   assert.equal(queue.receipt("owned")?.decided_by, LOCAL_PERSON_ACTOR_ID);
+});
+
+test("a task's card that cannot be read is refused approval by the queue's own reason and can be rejected", { timeout: 90_000 }, async t => {
+  let ids = Object.keys(reviewDocuments);
+  const plugin = backgroundPlugin(() => ({ source: SOURCE, tasks: [task("held", { waiting: true, state: "approval", held_reviews: { session_id: "s", ids } }, [])] }));
+  const home = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [plugin.definition] } } });
+  const project = await home.createProject("Unreadable reviews");
+  await startProjectPlugins(home.host, project.reference);
+  const view = (await home.host.actionClient(project.reference).discover(person(project.project_id))).find(row => row.capability_id === "homebg.tasks");
+  assert.ok(view?.provider.plugin_id && view.provider.plugin_install_id);
+  const agents = home.host.ensureAgentService(home.home, () => { throw new Error("The served Home owns the Agent service"); });
+  await agents.ready;
+  const queue: AgentReviewQueue = agents.agentHost.reviews;
+  const owner = { kind: "agent-review" as const, project_id: project.project_id, plugin_id: view.provider.plugin_id, install_id: view.provider.plugin_install_id };
+  for (const [id, { unreadable }] of Object.entries(reviewDocuments)) {
+    const document = unreadable[0]!;
+    queue.request({ review_id: id, reference: { owner, id, version: "proposal-1" }, project_id: owner.project_id, plugin_id: owner.plugin_id,
+      kind: document.kind, run: { session_id: "s", run_id: "run" }, requested_at: new Date().toISOString(), document });
+    queue.registerDecisionHandler(id, async (_input, commit) => { const receipt = await commit(); ids = ids.filter(item => item !== id); return receipt; });
+  }
+  const route = `/projects/${project.project_id}/api/mainline/tasks`;
+  const held = (await home.web.post<BackgroundTasksReadResult>(route, {})).tasks.find(row => row.subject.id === "held");
+  assert.ok(held);
+  assert.deepEqual(held.decisions.map(decision => [decision.id, decision.answers.map(answer => answer.role)]), ids.map(id => [id, ["reject"]]));
+  for (const id of [...ids]) {
+    const answer = (role: "approve" | "reject") => home.web.post(route + "/decide", { source: held.source, subject: held.subject, decision: id, role, review_version: "proposal-1" } satisfies BackgroundTaskDecideRequest);
+    await assert.rejects(answer("approve"), { code: "agent.review_not_permitted" }, id);
+    assert.equal(queue.receipt(id)?.status, "pending", id);
+    await answer("reject");
+    assert.equal(queue.receipt(id)?.status, "rejected", id);
+  }
 });
 
 test("WLN-39 background.tasks.read lists the project's task providers through the caller's own client: rows keep their provider, a provider off in the project says nothing, one that cannot answer is an issue by its code, and what the caller may not read is not asked", { timeout: 60_000 }, async t => {

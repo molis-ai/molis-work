@@ -1004,15 +1004,15 @@ for (const kept of ["on this machine", "in a team space"] as const) {
   /** One browser window: its own memory over the draft every window shares, and the conversation its first message founds. */
   const windows = () => {
     const stored = new Map<string, string>(), opened = new Set<string>();
-    const place = { offline: false, slow: undefined as Promise<void> | undefined, close(name: string) { opened.delete(name); }, open(name: string, listed = true) {
+    const place = { offline: false, slow: undefined as Promise<void> | undefined, reading: undefined as Promise<void> | undefined, close(name: string) { opened.delete(name); }, open(name: string, listed = true) {
       opened.add(name);
       const input = Object.assign(new EventTarget(), { value: "" }), works: AssistantWork[] = [], saved: string[] = [], held: Array<{ keep?: { id: string }; drop?: string }> = [];
       const work = { ...assistantWorkFixture, work_id: "work-" + name, draft: "" };
       let here: unknown;
       const drafts = assistantModule("drafts", { crypto }).createDrafts({
-        windows: { id: name, others: async () => new Set([...opened].filter(one => one !== name)) },
+        windows: { id: name, others: async () => { await place.reading; return new Set([...opened].filter(one => one !== name)); } },
         newDraftKey: () => "new-draft", session: { works, signal: new AbortController().signal }, input, getDraft: () => here, workAddress: String,
-        store: { get: (key: string) => stored.get(key) ?? null, set: (key: string, value: string | null) => { if (value === null) stored.delete(key); else stored.set(key, value); } },
+        store: { get: (key: string) => stored.get(key) ?? null, set: (key: string, value: string | null) => { if (place.offline) return; if (value === null) stored.delete(key); else stored.set(key, value); } },
         host: { translate: String, teamComposerDrafts: kept === "in a team space", route: String },
         api: async (_path: string, _method: string, body: { key?: string; value?: string | null; expected?: string | null; draft?: string; held?: typeof held[number] }) => {
           if (!body.key) {
@@ -1030,7 +1030,7 @@ for (const kept of ["on this machine", "in a team space"] as const) {
       });
       if (listed) drafts.worksArrived();
       const draft = here = drafts.draftFor(null);
-      return { drafts, draft, saved, held,
+      return { drafts, draft, input, saved, held,
         async type(text: string) { input.value = text; input.dispatchEvent(new Event("input")); await draft.write(text); },
         async submit(text: string) { await this.type(text); input.value = ""; return drafts.sending(draft) as () => void; },
         leave() { drafts.noteLeft(); here = drafts.draftFor("elsewhere"); input.value = ""; },
@@ -1105,6 +1105,51 @@ for (const kept of ["on this machine", "in a team space"] as const) {
     assert.deepEqual([structuredClone(held).map((one: { text: string }) => one.text), text], [["A words, more"], "C words"]);
   });
 
+  test(`what closed windows left ${kept} is in the box or offered, never both, and stays for the next new conversation`, async () => {
+    const place = windows();
+    for (const name of ["one", "two"]) { await place.open(name).type(name + " left this"); place.close(name); }
+    const a = place.open("a"), offered = structuredClone(await a.draft.held.read()) as Array<{ id: string; text: string }>;
+    assert.deepEqual([offered.map(one => one.text), await a.back()], [["one left this"], "two left this"]);
+    const b = place.open("b");
+    await b.type("one left this, and b went on");
+    // Emptied, the box does not fill up with what is offered beside it already.
+    await a.type(""); a.leave();
+    assert.equal(await a.back(), "");
+    await a.submit("first words"); await a.founded("send-a");
+    assert.deepEqual(a.held, [], "nor does it go along into a conversation it was not written for");
+    // Taken back there, it is no longer left here.
+    await a.draft.held.drop(offered[0]!.id);
+    assert.deepEqual(structuredClone(await place.open("c").draft.held.read()), []);
+    b.leave();
+    assert.equal(await b.back(), "one left this, and b went on");
+  });
+
+  test(`words written while the draft ${kept} is still being read take nothing out of it`, async () => {
+    const place = windows();
+    await place.open("closed").type("left behind"); place.close("closed");
+    const a = place.open("a"), arrives = Promise.withResolvers<void>(); place.reading = arrives.promise;
+    const reading = a.draft.read(), typed = a.type("new words");
+    arrives.resolve(); await reading; await typed;
+    assert.equal(await a.draft.read(), "new words");
+    place.close("a");
+    const next = place.open("next"), [held, text] = await Promise.all([next.draft.held.read(), next.draft.read()]);
+    assert.deepEqual([structuredClone(held).map((one: { text: string }) => one.text), text], [["left behind"], "new words"]);
+  });
+
+  test(`words that could not be saved ${kept} are said to be so, stay in the box and are saved by the next try`, async () => {
+    const place = windows(), a = place.open("a");
+    await a.type("first words"); a.input.value = ""; const answered = a.drafts.sending(a.draft);
+    place.offline = true;
+    await assert.rejects(a.type("later words"));
+    await assert.rejects(a.draft.write("later words"), undefined, "the same words are still not saved");
+    a.leave(); answered();
+    assert.equal(await a.back(), "later words");
+    place.offline = false;
+    await a.draft.write("later words");
+    place.close("a");
+    assert.equal(await place.open("again").draft.read(), "later words");
+  });
+
   test(`a new conversation opened right after a delivery does not show the words that just left ${kept}`, async () => {
     // The list of conversations has not come in: what just left does not wait for it.
     const place = windows(), a = place.open("a", false);
@@ -1135,3 +1180,30 @@ for (const kept of ["on this machine", "in a team space"] as const) {
     assert.deepEqual(structuredClone(await place.open("later").draft.held.read()), []);
   });
 }
+
+test("in a team space a draft keeps what the person typed over, also when a closed window left it and it is put back from beside the box", async () => {
+  let stored: string | null = null;
+  const open = (id: string, others: string[] = []) => {
+    const input = Object.assign(new EventTarget(), { value: "" });
+    return assistantModule("drafts", { crypto }).createDrafts({
+      windows: { id, others: async () => new Set(others) }, newDraftKey: () => "new-drafts", store: {}, session: { works: [], signal: new AbortController().signal }, input, getDraft: () => null,
+      host: { translate: String, teamComposerDrafts: true, route: String }, workAddress: String,
+      api: async (_path: string, _method: string, body: { value?: string | null; expected?: string | null }) => {
+        if (body.value === undefined) return { value: stored };
+        const swapped = body.expected === stored;
+        if (swapped) stored = body.value;
+        return { swapped };
+      },
+    }).draftFor(null);
+  };
+  const entries = () => (JSON.parse(stored ?? "[]") as Array<{ text: string; base?: string }>).map(({ text, base }) => [text, base]);
+  const one = open("one");
+  await one.write("Team text: "); assert.deepEqual(entries(), [["Team text: ", undefined]], "nobody typed this");
+  await one.capture("Team text: mine", "Team text: "); await one.capture("Team text: mine too", "Team text: mine");
+  const again = open("one again"); await again.read(); await again.capture("Team text: mine too!", "Team text: mine too");
+  assert.deepEqual(entries(), [["Team text: mine too!", "Team text: "]]);
+  await open("two", ["one again"]).capture("all mine", "");
+  const last = open("last"), [held] = await Promise.all([last.held.read(), last.read()]);
+  await last.write(held[0].text); await last.held.drop(held[0].id);
+  assert.deepEqual(entries(), [["Team text: mine too!", "Team text: "]]);
+});

@@ -260,7 +260,7 @@ export function recoverPageDrafts(db: PartitionLibrary["reader"]): TeamDraft[] {
     if (typeof row.typed_base === "string") { add(null, row.value, row.typed_base); continue; }
     // A new conversation's drafts and messages, of every window (the workbench's assistant/drafts.ts). A message is a whole text the
     // person wrote; a draft may have been filled from the team's pages, so only what was typed over its `base` is theirs.
-    if (row.plugin === "assistant") {
+    if (row.plugin === "assistant" && /-drafts(:|$)/u.test(String(row.key))) {
       const texts = heldDraftTexts(row.value), entries: { draft?: unknown; base?: unknown }[] = JSON.parse(row.value);
       texts.forEach((text, index) => {
         const { draft, base } = entries[index]!;

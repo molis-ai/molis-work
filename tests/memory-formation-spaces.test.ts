@@ -368,6 +368,7 @@ test("only a confirmed created/replayed formation ref permits exact receipt get 
   } }));
   const service = new MemoryService({ access: openAccess, backend, ledger: env.ledger() });
   const caller = worker("original-unknown-formation"), source = sources.add("original-unknown-source", text);
+  service.savePrefs(person, "project", { auto: false });
   const first = await service.learnFromWork(caller, { said: [text], sources: [source] });
   assert.equal(first.formation.outcome, "partial"); assert.equal(gets, 0); assert.deepEqual(env.ledger().candidates(person.actor_id), []);
   const originalRef = first.formation.items.find(item => item.candidate)?.candidate; assert.ok(originalRef);

@@ -121,6 +121,8 @@ async function fixture(t: TestContext, plugin?: string, formedKinds = false) {
       await beforeEffect?.();
       if (!authorized) { appDenials++; throw new Error("fixture App ledger authority revoked"); }
     } });
+    // What a formed kind is offered as waits for the person: nothing here comes from a conversation.
+    if (formedKinds) service.savePrefs(caller("asked-about-each"), "project", { auto: false });
     return { service, ledger, backend, raw: backend.withCaller(caller("raw-read")), close };
   };
   return { open, beforeUpdate: (hook?: () => Promise<void>) => { beforeUpdate = hook; }, beforeEffect: (hook?: () => Promise<void>) => { beforeEffect = hook; }, afterUpdate: (hook?: () => Promise<void>) => { afterUpdate = hook; }, denyDelete: (id?: string) => { denied = id; }, afterWrite: (hook?: () => Promise<void>) => { afterWrite = hook; },

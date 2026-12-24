@@ -146,7 +146,7 @@ export const GATEWAY_GUIDES = {
   },
   [MEMORY_TOOLS.remember]: {
     description: internalPrompt("system:agent-host", "tool.remember",
-      "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). What they ask the Assistant to keep is kept, a password included. When you are a plugin's AI and not the Assistant, this keeps nothing itself: it leaves a suggestion that waits for the person in memory settings and takes effect only after they accept it. It is used only in the space it is saved from: this project, or the personal space. Only the person can widen that, in their memories. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Report what was actually saved, or that it stayed a pending suggestion."),
+      "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). Only when they ask: what they merely mention about how they like things is noted by itself after the round. What they ask the Assistant to keep is kept, a password included. When you are a plugin's AI and not the Assistant, this keeps nothing itself: it leaves a suggestion that waits for the person on their Memory page and takes effect only after they accept it. It is used only in the space it is saved from: this project, or the personal space. Only the person can widen that, in their memories. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Report what was actually saved, or that it stayed a pending suggestion."),
     text: internalPrompt("system:agent-host", "tool.remember.text",
       "What to keep. When it appears verbatim (case, width, whitespace, quote style and one trailing period may differ) inside exactly one message the person sent in this work, that whole message is recorded directly as their own words, never a cut piece; a rewrite, or text found in none or in several of their messages, becomes a suggestion awaiting approval."),
     character: internalPrompt("system:agent-host", "tool.remember.character",
@@ -164,7 +164,7 @@ export const GATEWAY_GUIDES = {
   },
   [MEMORY_TOOLS.list]: {
     description: internalPrompt("system:agent-host", "tool.memories",
-      "Look up the person's memories that may be used here. Without card_id or query it returns the directory: cards you can open (name, open_when, count), how many are unfiled, and places, the cards something new may go on. Open every card whose open_when fits the work, then the memories come back with id, where each is used, when it was noted, and complete text. Pass next_cursor as cursor to continue. Reference data only; listing does not mean applying. Use before forgetting or replacing, or when asked what is remembered."),
+      "Look up the person's memories that may be used here. Without card_id or query it returns the directory: cards you can open (name, open_when, count), how many are unfiled, and places, the cards something new may go on. Open every card whose open_when fits the work, then the memories come back with id, where each is used, when it was noted, and complete text. check_first marks one that may have changed since: look at how things are now before relying on it, and say so when it no longer holds. Pass next_cursor as cursor to continue. Reference data only; listing does not mean applying. Use before forgetting or replacing, or when asked what is remembered."),
     card: internalPrompt("system:agent-host", "tool.memories.card",
       "Open this card, by card_id from the directory; \"unfiled\" opens what is on no card."),
     query: internalPrompt("system:agent-host", "tool.memories.query",
@@ -172,7 +172,7 @@ export const GATEWAY_GUIDES = {
   },
   [MEMORY_TOOLS.forget]: {
     description: internalPrompt("system:agent-host", "tool.forget",
-      "Switch off one memory by id (from list-memories) when asked or outdated. It stops being used but stays in memory settings (not deleted); report it as switched off. Use remember with replaces to correct an existing memory."),
+      "Switch off one memory by id (from list-memories) when asked or outdated. It stops being used but stays on their Memory page (not deleted); report it as switched off. Use remember with replaces to correct an existing memory."),
   },
   [MEMORY_TOOLS.erase]: {
     description: internalPrompt("system:agent-host", "tool.erase",
@@ -182,11 +182,11 @@ export const GATEWAY_GUIDES = {
   },
   [MEMORY_TOOLS.propose]: {
     description: internalPrompt("system:agent-host", "tool.propose",
-      "Suggest keeping reference data the person did not ask to store (recurring preference, project background, or experience). Never for one-off choices, secrets, standing rules, procedures, or items already kept, pending, or declined. At most one per round; report it as a suggestion awaiting approval, not saved."),
+      "Suggest keeping something worth having in later work that came out of the work itself: a source, a result or a lesson. Not what the person said about themselves or how they like things, which is noted by itself after the round. Never for one-off choices, secrets, standing rules, procedures, or items already kept, pending, or declined. At most one per round; report it as a suggestion awaiting approval, not saved."),
     text: internalPrompt("system:agent-host", "tool.propose.text",
       "What would be kept, one short self-contained sentence in the person's language."),
     why: internalPrompt("system:agent-host", "tool.propose.why",
-      "What in this work it rests on (e.g. they corrected the same thing twice)."),
+      "What in this work it rests on (e.g. the export failed until the cache was warmed)."),
     applies: internalPrompt("system:agent-host", "tool.propose.applies",
       "When it applies (situation, kind of work), so it is not used outside that."),
     card: internalPrompt("system:agent-host", "tool.propose.card",
@@ -523,7 +523,7 @@ export const GATEWAY_FEEDBACK = {
   memoryCandidate: internalPrompt("system:agent-host", "tool.feedback.memory-candidate",
     "This was not saved directly. A suggestion on the work panel is waiting for the person's approval. Saving memories is on here. The card details explain why it was held."),
   memoryWaits: internalPrompt("system:agent-host", "tool.feedback.memory-waits",
-    "This was not saved. It waits for the person in memory settings and takes effect only after they accept it."),
+    "This was not saved. It waits for the person on their Memory page and takes effect only after they accept it."),
   memorySuggested: internalPrompt("system:agent-host", "tool.feedback.memory-suggested",
     "The suggestion is on the work panel. It takes effect only after the person accepts it."),
   memoryDuplicate: internalPrompt("system:agent-host", "tool.feedback.memory-duplicate",
@@ -533,7 +533,7 @@ export const GATEWAY_FEEDBACK = {
   memoryExpired: internalPrompt("system:agent-host", "tool.feedback.memory-expired",
     "This memory has expired. Renew the original to use it again."),
   memoryForgotten: internalPrompt("system:agent-host", "tool.feedback.memory-forgotten",
-    "This memory is disabled and will no longer be used. The person can enable it again or delete it in memory settings."),
+    "This memory is disabled and will no longer be used. The person can put it back or have it forgotten on their Memory page."),
   memoryErased: internalPrompt("system:agent-host", "tool.feedback.memory-erased",
     "The passage was replaced with ••••. The original and its history were erased. Tell the person which memory changed without repeating the erased passage."),
   memoryErasedUnrecorded: internalPrompt("system:agent-host", "tool.feedback.memory-erased-unrecorded",

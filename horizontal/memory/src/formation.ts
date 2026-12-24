@@ -384,6 +384,7 @@ export function projectMemoryExtractionDrafts(
     }] : [];
   });
   const slotOf = (draft: AgentMemoryExtractionDraft) => input.slots.find(slot => slot.id === draft.slot_id)!;
-  return projected.filter(draft => input.context?.replaying || slotOf(draft).replacement || !input.context?.existing.some(entry => sameWords(entry.text, draft.text)))
+  // Said again in the same words it is nothing new, also when the model would put it in place of the one that says so.
+  return projected.filter(draft => input.context?.replaying || !input.context?.existing.some(entry => sameWords(entry.text, draft.text)))
     .sort((a, b) => Number(!!slotOf(a).replacement) - Number(!!slotOf(b).replacement));
 }

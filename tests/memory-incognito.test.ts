@@ -6,6 +6,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { AssistantHandoffPreview, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryBoard, MemoryConversation, MemoryRound, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
+import { isMemoryExtract } from "./fixtures/memory-extract.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { roundMaterial } from "./fixtures/round-parts.js";
@@ -67,7 +68,7 @@ test("nothing is learned from it, and what was said in it is not learned after i
   const during = new Date(Date.now() - 1000).toISOString();
   service.saveConversation(person, "quiet", { incognito: false, no_earlier: false });
   assert.deepEqual(await learn(talking("quiet", { said_at: during })), [], "a round that ends later was still said in it");
-  assert.deepEqual(await learn(talking("quiet", { said_at: new Date(Date.now() + 1000).toISOString() })), ["candidate"]);
+  assert.deepEqual(await learn(talking("quiet", { said_at: new Date(Date.now() + 1000).toISOString() })), ["written"]);
 });
 
 const toolsOf = (request: CodingProviderRequest) => (request.tools ?? []).map(tool => tool.name).filter(name => name === "remember" || name === "list-memories");
@@ -90,7 +91,7 @@ test("chosen before the first message, it holds from that message on; the AI is 
   assert.deepEqual([view.remembering, toolsOf(first)], [{ incognito: true, no_earlier: true }, []]);
   assert.deepEqual(roundMaterial(JSON.stringify(first), "memory-off"), { formation: false, suggestions: false, incognito: true, no_earlier: true });
   assert.ok(!JSON.stringify(first).includes("回答先给结论"));
-  assert.ok(!f.providerRequests.some(body => body.includes("memory.extract")), "nothing is learned from it");
+  assert.ok(!f.providerRequests.some(isMemoryExtract), "nothing is learned from it");
 
   const choose = (body: unknown) => f.call<AssistantWorkView>(project, `/api/assistant/works/${work_id}/remembering`, body);
   assert.equal((await choose({ incognito: "yes" })).status, 400);

@@ -48,7 +48,7 @@ async function memoryHome(t: TestContext) {
 // MEM-24: presets are real writes, with one persisted configuration and retained finer choices.
 test("four memory recipes preserve finer choices and persist the effective switches after restart", async t => {
   const env = await memoryHome(t), { actions, ledger } = env.current;
-  assert.equal((await actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, false);
+  assert.equal((await actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, true);
   const detailed = { learn_from_work: false, learn_from_ui: false };
   await actions.invoke(memoryActions.savePrefs, { scope: "personal", prefs: detailed });
   for (const [preset, expected] of [["manual", [true, false, false, false]], ["reviewed", [true, true, false, true]], ["assisted", [true, true, true, true]], ["off", [false, true, true, true]]] as const) {

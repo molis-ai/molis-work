@@ -9,7 +9,6 @@ import { withdrawnCard, type createHandoff } from "./handoff.js";
 import type { createHead } from "./head.js";
 import type { createInfo } from "./head.js";
 import type { createReceipts } from "./receipts.js";
-import { requestTransfer } from "../shell/spatial-transfer.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, workApiPath } from "./stage.js";
 import { openSide as openMemory } from "../memory/open.js";
@@ -195,8 +194,8 @@ export function createSidePath(options: SidePathOptions) {
       });
       if (suggestionsUnavailable) cards.push(kit.card({ icon: "alert", tone: "attention", title: readText("workbench.assistant-island.memory-candidates-unavailable"), actions: [kit.sideAct(readText("common.control.retry"), readText("workbench.assistant-island.memory-candidates-unavailable"), () => reload(), false, "secondary")] }));
       suggestions.forEach((candidate) => {
-        const settle = (path: string) => async () => { await api("/memory-candidates/" + encodeURIComponent(candidate.candidate_id) + path, "POST", { expected_version: candidate.version }); if (path === "/accept") requestTransfer({ to: { kind: "settings-entry", section: "memory" } }); await reload(); };
-        cards.push(kit.card({ icon: "sparkles", tone: "suggest", ask: true, title: readText(candidate.held ? "workbench.assistant-island.asked-me-remember-named" : "workbench.assistant-island.remember-named", { text: candidate.text }), detail: candidate.held, sub: (candidate.held ? "" : candidate.why + " · ") + memoryPlace(candidate.spaces), actions: [kit.sideAct(readText("workbench.assistant-island.keep"), candidate.text, settle("/accept"), false, "primary"), kit.sideAct(readText("workbench.assistant-island.no-thanks"), candidate.text, settle("/discard"), false, "secondary")] }));
+        const settle = (path: string) => async () => { await api("/memory-candidates/" + encodeURIComponent(candidate.candidate_id) + path, "POST", { expected_version: candidate.version }); await reload(); if (path === "/accept") host.showToast?.(readText("workbench.memory-page.kept-now")); };
+        cards.push(kit.card({ icon: "sparkles", tone: "suggest", ask: true, title: readText(candidate.held ? "workbench.assistant-island.not-kept-as-yours" : "workbench.assistant-island.remember-named", { text: candidate.text }), detail: candidate.held, sub: (candidate.held ? "" : candidate.why + " · ") + memoryPlace(candidate.spaces), actions: [kit.sideAct(readText("workbench.assistant-island.keep"), candidate.text, settle("/accept"), false, "primary"), kit.sideAct(readText("workbench.assistant-island.no-thanks"), candidate.text, settle("/discard"), false, "secondary")] }));
       });
       kit.paintBlock(node, readText("workbench.assistant-island.still-waiting"), "bell", cards.length ? kit.stack(cards) : null, suggestionsUnavailable ? "" : String(cards.length), true, true);
     });

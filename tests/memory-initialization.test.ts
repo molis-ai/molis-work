@@ -94,13 +94,13 @@ async function learnedAutomatic(home: string, env: Awaited<ReturnType<typeof ope
 }
 
 // MEM-24: the existing write gate, public actions and actual SDK persistence consume the initialized choice.
-test("a new Home is reviewed; manual saving and reading work, and a later saved choice survives restart", async t => {
+test("a new Home notes things by itself; saving and reading work, and a later saved choice survives restart", async t => {
   const home = scratch(t);
   await createProject(home);
   let env = await open(home);
   try {
     const prefs = await env.actions.invoke(memoryActions.prefs, { scope: "personal" });
-    assert.equal(prefs.prefs.auto, false);
+    assert.equal(prefs.prefs.auto, true);
     assert.equal(prefs.prefs.form, true);
     const foreignHome = join(home, "unrelated-home");
     assert.throws(() => ensureSystemAgentService(env.host, foreignHome), { code: "actions.home_mismatch" });
@@ -255,11 +255,11 @@ test("a refused Web startup leaves no polling task that writes to the Home later
   assert.deepEqual(after, before);
 });
 
-test("creating a new catalog first initializes reviewed settings before its first Home write", async t => {
+test("creating a new catalog first initializes the settings before its first Home write", async t => {
   const home = scratch(t);
   await withMolisWorkProjectCatalog({ homeDirectory: home }, () => undefined);
   const env = await open(home);
-  try { assert.equal((await env.actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, false); }
+  try { assert.equal((await env.actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, true); }
   finally { await env.close(); }
 });
 

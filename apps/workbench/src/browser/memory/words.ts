@@ -21,6 +21,7 @@ export const guessed = (row: Pick<MemoryBoardRow, "source" | "basis">) => row.so
 /** The one thing a row says beside its words, when there is something to say. */
 export function tagOf(row: MemoryBoardRow): string {
   if (row.expires_at) return untilText(row.expires_at);
+  if (row.check_first) return say("workbench.memory-page.check-first");
   if (row.character) return say("workbench.memory-page.only-for", { name: row.character.title });
   if (guessed(row)) return say("workbench.memory-page.guessed");
   return row.source === "auto" ? say("workbench.memory-page.noted") : "";

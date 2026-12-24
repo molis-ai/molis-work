@@ -37,7 +37,20 @@ export function roundOfferRecord(view: ActionView, words: ReturnType<typeof offe
   return record;
 }
 
-interface ReadableProperty extends ActionFieldWords { properties?: Record<string, ReadableProperty> }
+interface ReadableProperty extends ActionFieldWords {
+  properties?: Record<string, ReadableProperty>; anyOf?: readonly ReadableProperty[]; oneOf?: readonly ReadableProperty[];
+}
+
+/** What a field says of one of its own fields, also where the object is nullable or one of several forms. */
+function childProperty(declared: ReadableProperty | undefined, child: string): ReadableProperty | undefined {
+  if (!declared) return undefined;
+  if (declared.properties && Object.hasOwn(declared.properties, child)) return declared.properties[child];
+  for (const form of [...declared.anyOf ?? [], ...declared.oneOf ?? []]) {
+    const found = childProperty(form, child);
+    if (found) return found;
+  }
+  return undefined;
+}
 
 interface ValuePresentation {
   readonly words: AgentReviewWords;
@@ -106,7 +119,7 @@ export function inputFields(schema: Record<string, unknown>, input: unknown, own
     if (value && typeof value === "object" && !Array.isArray(value) && (value as { type?: unknown }).type !== "doc" && recurrenceValueText(properties[key], value) === null) {
       const children = Object.entries(value);
       if (children.length) return children.flatMap(([child, inner]) => inner === undefined || BOOKKEEPING_FIELDS.has(child)
-        ? [] : [inputField(child, inner, properties[key]?.properties?.[child], owner)]);
+        ? [] : [inputField(child, inner, childProperty(properties[key], child), owner)]);
     }
     return [inputField(key, value, properties[key], owner)];
   });

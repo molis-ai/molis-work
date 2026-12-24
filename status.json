@@ -1,18 +1,23 @@
 {
-  "revision": "328ec704775221dbb8b490906e0d6733deddab7a",
-  "generatedAt": "2026-12-24T01:06:02Z",
+  "revision": "80eb301fae35ec897bbcc6b624a39f03ff2f7b1d",
+  "generatedAt": "2026-12-24T01:08:20Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 0,
-    "next": 0,
-    "ready": 12,
+    "active": 1,
+    "next": 2,
+    "ready": 11,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
-    "active": [],
-    "next": [],
+    "active": [
+      "125-3"
+    ],
+    "next": [
+      "122-2",
+      "125-5"
+    ],
     "ready": [
       "114-1",
       "115-2A",
@@ -24,7 +29,6 @@
       "124-5",
       "124-6",
       "124-8",
-      "125-3",
       "134-3"
     ],
     "design": [],
@@ -7321,19 +7325,22 @@
       "batch": "125",
       "title": "应用内提醒、角标与系统通知",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
+      "condition": "",
+      "group": "active",
       "prs": [
         "3821",
         "3825",
-        "3871"
+        "3871",
+        "3890"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "3890"
+      ],
       "parts": [],
-      "who": "",
-      "note": "125-3a ① 通知合同与 Manifest 校验；剩余底座和搬迁、界面、插件入口，角标做不做待本人定，以及 125-3b；125-3a ② 通知底座与现有来源搬迁；剩余界面、插件入口，以及 125-3b；125-3a ③ 通知的界面与待批准来源；剩余插件入口，以及 125-3b",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3890 lane/125-3a-plugins。此前125-3a ① 通知合同与 Manifest 校验；剩余底座和搬迁、界面、插件入口，角标做不做待本人定，以及 125-3b；125-3a ② 通知底座与现有来源搬迁；剩余界面、插件入口，以及 125-3b；125-3a ③ 通知的界面与待批准来源；剩余插件入口，以及 125-3b",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8186,7 +8193,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 125-3a",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8229,7 +8236,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 125-3",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8963,7 +8970,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/328ec704775221dbb8b490906e0d6733deddab7a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/80eb301fae35ec897bbcc6b624a39f03ff2f7b1d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10088,10 +10095,6 @@
     {
       "number": 3860,
       "title": "本机 MCP 程序那条测试，在慢机器上不再抢跑"
-    },
-    {
-      "number": 3862,
-      "title": "内置搜索的免费额度用完时照实说，不再报上游错误"
     },
     {
       "number": 3874,

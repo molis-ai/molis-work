@@ -2,7 +2,8 @@
  * The tasks behind the events (specs/work-line §2「后台任务在哪看」, §6; WLN-34～WLN-36), from the task table the page's one
  * attention read brings. A part of the work bar's bundle (work-bar.ts).
  */
-import { WORK_LINE_ASKING as ASKS, WORK_LINE_FAILED as FAILED } from "@molis-ai/molis-work-contracts/services/work-line";
+import { keepNote } from "./decision-note.js";
+import { workLineWindow, WORK_LINE_ASKING as ASKS, WORK_LINE_FAILED as FAILED } from "@molis-ai/molis-work-contracts/services/work-line";
 import { BACKGROUND_TASK_DONE_STATES, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -28,21 +29,6 @@ export interface TaskPanelLine {
   acceptance(slot: HTMLElement, target: { provider_id: string; subject: ActionSubject }): { update(): void; destroy(): void };
   subtasks(): readonly SubtaskRef[];
   itemName?(subject: ActionSubject, serves: readonly ActionSubject[]): string | undefined;
-}
-
-/** Draw `root` again and keep the words being written into a decision's field, with the caret, when the field is still there. */
-export function keepNote(root: ParentNode, paint: () => void): void {
-  const field = root.querySelector<HTMLTextAreaElement>("[data-decision-note]");
-  const identity = (node: HTMLTextAreaElement) => {
-    const part = node.closest<HTMLElement>("[data-task-decision]");
-    return part && JSON.stringify([part.dataset.task, part.dataset.taskDecision, part.dataset.reviewReference, part.dataset.reviewVersion]);
-  };
-  const had = field ? { key: identity(field), value: field.value, focus: document.activeElement === field, at: field.selectionStart } : null;
-  paint();
-  const now = root.querySelector<HTMLTextAreaElement>("[data-decision-note]");
-  if (!had?.key || !now || identity(now) !== had.key) return;
-  now.value = had.value;
-  if (had.focus) { now.focus(); now.setSelectionRange(had.at, had.at); }
 }
 
 function installDecisionAnswers(host: WorkBarHost, request: TaskPanelLine["request"], accepted: AcceptedAnswers, ports: { task(id: string | undefined): BackgroundTaskRow | undefined; repaint(): void; again(): void; failed(error: unknown): void; go(task: BackgroundTaskRow): void }) {
@@ -200,10 +186,10 @@ function handleTasksClick(
   if (stop) stops.stop(task);
   else if (target.closest("[data-place-change]")) { state[2] = !state[2]; paintCard(); }
   else if (to) {
-    const subject = eventById(to.dataset.placeEvent ?? "")?.subject, now = Date.now(), DAY = 86_400_000;
+    const subject = eventById(to.dataset.placeEvent ?? "")?.subject;
     state[2] = false; paintCard();
     void line.request(host.route("/api/mainline/place"), { body: { task: task.subject, to: { kind: to.dataset.placeTo, ...(subject ? { subject } : {}) },
-      window: { from: new Date(now - 30 * DAY).toISOString(), to: new Date(now + 2 * DAY).toISOString(), now: new Date(now).toISOString() } } }).catch(failed).finally(line.again);
+      window: workLineWindow() } }).catch(failed).finally(line.again);
   } else if (target.closest("[data-task-event]")) { if (served) { shell.hide(); host.openEvent(line.press(served)); } }
   else if (target.closest("[data-task-go]")) go(task);
 }

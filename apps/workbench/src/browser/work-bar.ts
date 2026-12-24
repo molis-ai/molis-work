@@ -15,6 +15,7 @@ import {
 } from "../work-line-parts.js";
 import type { ConversationKey } from "./assistant/types.js";
 import { afterPress } from "./browser-utils.js";
+import { lineIsWhole } from "./attention-store.js";
 import type { MattersLine } from "./matters/ports.js";
 import { NOTIFICATION_LATER_CHANGED } from "@molis-ai/molis-work-contracts/services/notifications";
 import { createPutOffs, type Waiting, waitingOf } from "./notifications/put-offs.js";
@@ -291,7 +292,8 @@ function bindWorkBarDialog(keys: HTMLElement, dialog: HTMLElement, host: WorkBar
 
 function paintScopeToggle(scopeGroup: HTMLElement | null, activeItemId: string | null): void {
   if (!scopeGroup) return;
-  scopeGroup.hidden = !activeItemId;
+  // While the page of matters is in view the line is the whole project's whatever was chosen: there is nothing to switch.
+  scopeGroup.hidden = !activeItemId || document.body.dataset.workLineWhole !== undefined;
   const mode = document.body.dataset.workLineScope === "project" ? "project" : "item";
   for (const btn of scopeGroup.querySelectorAll<HTMLElement>("[data-work-scope]")) btn.setAttribute("aria-pressed", String(btn.dataset.workScope === mode));
 }
@@ -331,7 +333,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   let activeItemId: string | null = null, otherItemsWaiting = 0, knownAt: string | null = null, unread = false, tasksReady = false;
   let discussion: boolean | null = null;
   let taskItems: Readonly<Record<string, { readonly item_id: string; readonly name: string }>> = {};
-  const itemScope = () => Boolean(activeItemId && document.body.dataset.workLineScope !== "project");
+  const itemScope = () => Boolean(activeItemId && !lineIsWhole());
   const cacheKey = () => itemScope() ? projectCache + ":item:" + activeItemId : projectCache;
   const focusKey = () => projectCache + ":focus:" + (activeItemId ?? "");
   const again = () => document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
@@ -467,17 +469,17 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   });
   const [waiting, goWaiting] = createWaitingLog(tasks, () => activeItemId, () => tasksReady, id => events.get(id), openPressed);
   restoreScopeLine(); paintKey();
-  const scopeTo = (project: boolean) => {
-    if (project) document.body.dataset.workLineScope = "project"; else delete document.body.dataset.workLineScope;
-    restoreScopeLine(); paintScopeToggle(scopeGroup, activeItemId); again();
-  };
-  let wholeForMatters = false;
   const waitingStep = (step: Parameters<MattersLine["passOver"]>[0]) => waitingOf(step.subject, step.title, tasks.asking(step.subject), step.event && eventSaid(step.event));
   const matters: MattersLine = {
     read: () => ({ events: [...events.values(), ...passed], tasks: tasks.all(), putOffs: putOffs.all(), ready: tasksReady }),
     quiet: () => [...askingEvents().filter(event => putOffs.has(eventWaiting(event, tasks))).flatMap(event => tasks.asking(event.subject)), ...tasks.loose().filter(task => putOffs.has(taskWaiting(task, tasks)))],
-    // Matters are looked at as a whole: the line goes back to the one in hand when their page is closed.
-    whole(on) { if (on === wholeForMatters) return; if (on ? itemScope() : wholeForMatters && activeItemId) scopeTo(on); wholeForMatters = on; },
+    // Matters are looked at as a whole: the line goes back to what it was read for when their page is out of view.
+    whole(on) {
+      const before = itemScope();
+      if (on) document.body.dataset.workLineWhole = ""; else delete document.body.dataset.workLineWhole;
+      paintScopeToggle(scopeGroup, activeItemId);
+      if (before !== itemScope()) { restoreScopeLine(); again(); }
+    },
     changed(run) { mattersListeners.add(run); return () => { mattersListeners.delete(run); }; },
     questions: list => tasks.asked(list),
     putOff: (step, from, within) => { void putOffs.later(waitingStep(step))(from, within, () => {}); },

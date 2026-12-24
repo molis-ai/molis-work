@@ -24,6 +24,8 @@ interface WorkItem {
   /** 直接新建的轻量事项的名字；由插件对象变成的事项没有名字，名字、状态、完成向 source 的主人读。 */
   name?: string;
   source?: ActionSubject;
+  /** 从哪个对象变回来的；再变成同一种时接回它，日子也照它的，不再问。 */
+  was?: ActionSubject;
   created_at: string;
 }
 interface MainlineGroup {
@@ -76,7 +78,7 @@ interface Mainline {
 | `mainline.items.rename@1` | `{ item_id, name }` | 只对轻量事项 |
 | `mainline.first.set` | `{ subject: ActionSubject \| null }` → `{ mainline }` | 「换一件先做」；`null` 回到原来的先后 |
 | `mainline.objects.complete` | `{ subject, completed }` → `{ subject }` | 请对象的主人标完成或重开。主人没声明 `item.complete` 就拒。要 `mainline:control`：排事项的权限不含动别人的对象 |
-| `mainline.items.move@1` | `{ item_id, group_id, index, pinned? }` | 组内拖动、移到别的组、固定在前 |
+| `mainline.items.move@1` | `{ item_id, group_id, index, pinned? }` | 组内拖动、移到别的组、固定在前。`index` 是组里看到的位置，固定的始终在前 |
 | `mainline.items.complete@1` | `{ item_id, completed: boolean }` | 收进已完成、撤销、放回；事项不存在或已在所求状态就返回当前排列 |
 | `mainline.items.remove@1` | `{ item_id }` | 从主线移出：删容器和它的「装进」关联，不删装的对象、不删来源对象（MLN-10） |
 | `mainline.groups.edit@1` | `{ op: "add" \| "rename" \| "delete" \| "move", ... }` | 删组时组里的事项并到相邻的组（前一组，没有前一组就后一组），一件不丢（MLN-04） |
@@ -139,6 +141,7 @@ interface PresentationObject {
 - **一条线的先后（122-2）。** `workPathOf`（`packages/contracts/src/services/work-line.ts`）把读到的事件、任务和排列排成「办完的 → 现在能做的 → 以后会来找人的 → 还没开始的」。页面在已经读到的内容上跑，服务替助理跑，两边是同一个函数。
   - 先后只看事实：本人点了先做的 → 有人停下来等回答的（等得久的在前）→ 出错要看的 → 过期和今天到期的 → 新来的；一样时按本人排的事项顺序。
   - 只对声明了 `complete` 的种类，到日子才算「要做的事」。
+  - 页面上，已经站在本人眼前的那件一直在最前，直到它答完、放一放或本人换一件；这只是页面自己的规矩，服务给助理的先后不受影响。
   - 本人放一放的排到以后，菜单里的件数也不算它。
   - 提供方报的一行只要打开的地方不对，就只少那个链接，并报一条问题；行本身照样显示。
 - **路上发生的事。** 事件可带 `along_the_way`：它说的是「那段对话里定过什么」，不代表那个对象结束了，所以不影响对象自己在线上的位置，也不计入「等你」。

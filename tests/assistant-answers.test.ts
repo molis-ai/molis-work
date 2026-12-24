@@ -22,6 +22,7 @@ import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionDefinition, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homePrompts, assistantRoundActions, AssistantStore, installHostUiText, LocalHost, stopOriginalRun, stopOriginalRunWithSettlement } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, presentActivity } from "../apps/local-host/dist/assistant/assistant-service.js";
+import { reviewWordsText } from "../apps/local-host/dist/assistant/assistant-present.js";
 import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-store.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -128,7 +129,7 @@ for (const path of ["question card", "chat pending receipt", "chat disconnected"
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "completion");
     assert.deepEqual(written, [], "a rejection is not an approval: nothing was written");
     const settled = store.pathSince("web-user", "2000-01-01T00:00:00.000Z").map(({ note }) => note);
-    assert.deepEqual(settled.map(note => [note.by, note.text, note.said, note.decision]).sort((a, b) => Number(!!a[3]) - Number(!!b[3])),
+    assert.deepEqual(settled.map(note => [note.by, typeof note.text === "string" ? note.text : reviewWordsText(note.text), note.said, note.decision]).sort((a, b) => Number(!!a[3]) - Number(!!b[3])),
       [["person", question.prompt, [answer], undefined], ["person", review.summary, undefined, "reject"]], "the person's line keeps what they answered and turned down, once each");
     const reopened = await service.read(sent.work.work_id);
     assert.equal(reopened.rounds[0]!.activity.find(item => item.verb === "ask")?.answer, answer, "the saved receipt preserves the whole answer");

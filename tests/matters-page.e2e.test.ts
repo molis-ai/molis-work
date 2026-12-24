@@ -20,7 +20,8 @@ const asks = (job: string, title: string, ask: string, who: string, hours: numbe
     answers: [{ role: "approve", action: { capability_id: "homebg.answer" }, input: { job, verdict: "yes" }, summary: `Agree to ${title}` }, { role: "reject", action: { capability_id: "homebg.answer" }, input: { job, verdict: "no" }, summary: `Refuse ${title}` }] }] });
 
 test("the line of matters is worked one thing at a time, comes along to a plugin's page and back, and everything is arranged on its other face", { timeout: 240_000 }, async t => {
-  const plugin = backgroundPlugin(() => ({ source: { surface: BACKGROUND_PLUGIN_ID, title: "Editors", icon: "code" }, tasks: [asks("gate", "Saturday guide", "Open at the east gate?", "Editor", 5), asks("deps", "Sign-up page", "Download two packages?", "Developer", 1)]
+  const later: ReturnType<typeof asks>[] = [];
+  const plugin = backgroundPlugin(() => ({ source: { surface: BACKGROUND_PLUGIN_ID, title: "Editors", icon: "code" }, tasks: [asks("gate", "Saturday guide", "Open at the east gate?", "Editor", 5), asks("deps", "Sign-up page", "Download two packages?", "Developer", 1), ...later]
     .filter(task => !plugin.state.answers.some(answer => answer.job === task.subject.id)) }), { reader: true });
   const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["todo", "jelly", "pages"], requireChrome: true }, { project: [plugin.definition] });
   assert.ok(browser);
@@ -122,6 +123,44 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await waitFor(`${title("now")} === 'Finish the reminder'`);
   });
 
+  await t.test("what newly asks stands behind what is before the person; putting off a to-do of today and taking it back works like for a question", async () => {
+    const again = () => evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))"), next = `[...document.querySelectorAll('.mt-face [data-stop="next"] [data-mt-text]')].map(one => one.textContent).join()`;
+    later.push(asks("poster", "Poster", "Print forty posters?", "Editor", 9));
+    await again();
+    await waitFor(`${next} === 'Print forty posters?'`);
+    assert.equal(await evaluate(title("now")), "Finish the reminder", "it has waited longer, and still does not take the place under their hand");
+    await atRest();
+    await click(".mt-face [data-stop=now] [data-mt-off]");
+    await waitFor("!!document.querySelector('[data-choice]')");
+    await evaluate("document.querySelector('[data-choice]').click()");
+    await waitFor(`${title("now")} === 'Print forty posters?'`);
+    await atRest();
+    await evaluate("[...document.querySelectorAll('.mt-face [data-mt-ahead]')].find(one => one.textContent.includes('Finish the reminder')).click()");
+    await waitFor(`${title("now")} === 'Finish the reminder' && ${next} === 'Print forty posters?'`);
+    later.length = 0;
+    await again();
+    await waitFor(`${title("now")} === 'Finish the reminder' && ${next} === ''`);
+    await atRest();
+  });
+
+  await t.test("with a matter in hand the page still shows all of them, after a reload too; a matter that is a to-do opens that to-do", async () => {
+    const inHand = (on: boolean) => `document.querySelector('[data-bar-menu="projects"]')?.hasAttribute('data-matter') === ${on}`;
+    await web.post(api("switch"), { item_id: guide.item_id });
+    for (const from of ["another desk", "the page itself"]) {
+      await browser.reloadPage();
+      await waitFor(inHand(true));
+      if (from === "another desk") { await foldConversation(browser); await click("[data-bar-menu=projects]"); await click("[data-mainline-all]"); }
+      await waitFor(`${title("now")} === 'Finish the reminder'`);
+    }
+    await click('.mt-face [data-stop="ahead"] [data-mt-ahead]');
+    await browser.surfaceReady(builtinPluginUuid("todo"));
+    await web.post(api("switch"), { item_id: null });
+    await browser.reloadPage();
+    await waitFor(inHand(false));
+    await foldConversation(browser); await click("[data-bar-menu=projects]"); await click("[data-mainline-all]");
+    await waitFor(`${title("now")} === 'Finish the reminder'`);
+  });
+
   await t.test("a matter is noted with a name alone, begun later, and becomes a calendar entry only once a day is given", async () => {
     await click("[data-mt-jot]");
     await waitFor("!!document.querySelector('[data-mt-name=jot] input')");
@@ -145,7 +184,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await waitFor("document.querySelectorAll('.mt-group').length >= 3");
     await shot("6-all");
     const groups = () => said(".mt-group > h2 > span"), rows = (group: string) => evaluate<string[]>(`[...[...document.querySelectorAll('.mt-group')].find(one => one.querySelector('h2 > span')?.textContent === ${JSON.stringify(group)}).querySelectorAll('.mt-item-name > span:first-child')].map(one => one.textContent)`);
-    const choose = async (from: string, words: string) => { await click(from); await waitFor("!!document.querySelector('.mt-page [data-choice], [data-system-tab] [data-choice]')");
+    const choose = async (from: string, words: string) => { await click(from); await waitFor("!!document.querySelector('[data-choice]')");
       await evaluate(`[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith(${JSON.stringify(words)})).click()`); };
     const has = (group: string, names: string[]) => waitFor(`JSON.stringify([...[...document.querySelectorAll('.mt-group')].find(one => one.querySelector('h2 > span')?.textContent === ${JSON.stringify(group)})?.querySelectorAll('.mt-item-name > span:first-child') ?? []].map(one => one.textContent)) === ${JSON.stringify(JSON.stringify(names))}`);
     assert.deepEqual(await groups(), ["Now", "Next", "Waiting"]);
@@ -163,10 +202,15 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await choose(`[data-mt-group-menu="${outreach}"]`, "Delete");
     await waitFor("![...document.querySelectorAll('.mt-group > h2 > span')].some(one => one.textContent === 'People')");
     assert.deepEqual(await rows("Waiting"), ["Update the guide", "Book the dinner"], "its matters went to the group beside it");
+    // A pinned one stays ahead; the first of the rest leaves by the group's top edge.
+    await choose(`[data-mt-menu="${guide.item_id}"]`, "Pin");
+    await waitFor(`!!document.querySelector('[data-mt-item="${guide.item_id}"] .mt-item-name > svg')`);
+    await evaluate("[...document.querySelectorAll('.mt-item')].find(one => one.textContent.includes('Book the dinner')).querySelector('.mt-item-name').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }))");
+    await has("Next", ["Book the dinner"]); await has("Waiting", ["Update the guide"]);
     // Back to a lightweight one: the to-do stays, in it.
     await choose(`[data-mt-menu="${reminder.item_id}"]`, "Back to a light matter");
     await waitFor(`!!document.querySelector('[data-mt-item="${reminder.item_id}"]')`);
-    await click(`[data-mt-open="${reminder.item_id}"]`);
+    await choose(`[data-mt-menu="${reminder.item_id}"]`, "Show what is inside");
     await waitFor(`document.querySelector('[data-mt-item="${reminder.item_id}"] .mt-thing')?.textContent.includes('Finish the reminder')`);
     assert.equal((await web.post<{ mainline: { items: { item_id: string; source?: unknown }[] } }>(api("items/view"), {})).mainline.items.find(one => one.item_id === reminder.item_id)!.source, undefined);
     await shot("7-light");

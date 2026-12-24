@@ -17,7 +17,8 @@ import { OWN_PLACE_EVENT, type OwnPlace, type OwnPlaceAsked } from "./contextual
 import type { createPositionViews } from "./project-position.js";
 import { placeOfObject, requestTransfer } from "./shell/spatial-transfer.js";
 import type { LineEventPress, WorkBarHost } from "./work-bar.js";
-import { keepNote, type WorkTasks } from "./work-tasks.js";
+import { keepNote } from "./decision-note.js";
+import type { WorkTasks } from "./work-tasks.js";
 
 export interface AcceptanceTarget { provider_id: string; subject: ActionSubject }
 export interface AcceptanceOverview { update(): void; destroy(): void }

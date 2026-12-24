@@ -1,3 +1,4 @@
+import type { AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type SavedFailure, assistantErrors } from "./assistant-errors.js";
 import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
@@ -139,8 +140,8 @@ export interface StoredRound {
   path?: StoredPathNote[];
 }
 
-/** `person`: what they answered (`said`) or decided about what they were asked (`text`). `assistant`: one thing nothing else shows, in its words. */
-export interface StoredPathNote { note_id: string; at: string; by: "person" | "assistant"; text: string; said?: string[]; decision?: "approve" | "reject" }
+/** `person`: what they answered (`said`) or decided about what they were asked (`text`: for a decision the words of the request, read in the language of whoever looks). `assistant`: one thing nothing else shows, in its words. */
+export interface StoredPathNote { note_id: string; at: string; by: "person" | "assistant"; text: string | AgentReviewWords; said?: string[]; decision?: "approve" | "reject" }
 
 /**
  * A round's result as kept. `maybe_new`: the step that brought it in neither named it nor is a creation entry (`intake`), so it may have

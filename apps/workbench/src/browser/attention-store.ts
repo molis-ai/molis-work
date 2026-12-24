@@ -42,6 +42,12 @@ function createAttentionStore(): AttentionStore {
   };
 }
 
+/**
+ * Whether the line is read for the whole project and not only for the matter in hand. The person says so with the bar's own switch
+ * (`workLineScope`); the page of matters asks for it while it is in view (`workLineWhole`), which leaves their choice as it was.
+ */
+export const lineIsWhole = (): boolean => document.body.dataset.workLineScope === "project" || document.body.dataset.workLineWhole !== undefined;
+
 declare global { var molisWorkAttention: AttentionStore | undefined; }
 /** The page's programs are bundles of their own and share one store. */
 export const attentionStore = (): AttentionStore => globalThis.molisWorkAttention ??= createAttentionStore();

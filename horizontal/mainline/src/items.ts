@@ -138,7 +138,7 @@ class MainlineStore {
     const completed = arrangement.completed.map(entry => entry.item_id);
     const named = new Set([...arrangement.groups.flatMap(group => group.items.map(entry => entry.item_id)), ...completed]);
     const items = (this.db.prepare("SELECT item_id, name, source_kind, source_id, created_at FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? ORDER BY created_at, item_id")
-      .all(this.actorId, this.projectId) as ItemRow[]).filter(row => named.has(row.item_id)).map(itemOfRow);
+      .all(this.actorId, this.projectId) as ItemRow[]).filter(row => named.has(row.item_id)).map(row => ({ ...itemOfRow(row), ...(arrangement.detached?.[row.item_id] ? { was: arrangement.detached[row.item_id]! } : {}) }));
     return { revision, items, groups: arrangement.groups, completed, completed_total: arrangement.completed.length, current: arrangement.current, recent: arrangement.recent, first: arrangement.first ?? null };
   }
   held(itemId: string): ActionSubject[] {
@@ -252,7 +252,8 @@ class MainlineStore {
       if (!to) throw mainlineErrors.item_missing("Mainline group not found", { key: "workbench.mainline.error.group-missing" });
       const entry = from.items.splice(from.items.findIndex(candidate => candidate.item_id === itemId), 1)[0]!;
       const moved = { item_id: itemId, pinned: pinned ?? entry.pinned }, pins = to.items.filter(candidate => candidate.pinned).length;
-      to.items.splice(moved.pinned ? Math.min(index, pins) : pins + Math.min(index, to.items.length - pins), 0, moved);
+      // `index` is a place in the group as it is shown; pinned ones stay ahead of the rest.
+      to.items.splice(moved.pinned ? Math.min(index, pins) : Math.min(Math.max(index, pins), to.items.length), 0, moved);
     });
   }
   complete(itemId: string, completed: boolean): void {

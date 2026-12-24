@@ -1,12 +1,13 @@
 import { ActionError, defineItemBelongingAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, requireSynchronous, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AgentPendingQuestion, type AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineReadResult, type WorkItem, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
-import { eventSaid, waitingMark, workPathOf, type WorkPath, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
+import { eventSaid, waitingMark, workLineWindow, workPathOf, type WorkPath, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createActionDefinition, localDate } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import type { PersonActions } from "./assistant-executor.js";
+import { reviewWordsText } from "./assistant-present.js";
 import { workPartition } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredPathNote, StoredWork } from "./assistant-store.js";
 
@@ -56,7 +57,7 @@ export function answeredNotes(question: Pick<AgentPendingQuestion, "prompt" | "o
   });
 }
 
-const settledTitle = ({ text, said, decision }: StoredPathNote) => decision === "approve" ? uiText.text("workbench.assistant-line.you-approved", { what: text })
+const settledTitle = ({ text: asked, said, decision }: StoredPathNote, text = typeof asked === "string" ? asked : reviewWordsText(asked)) => decision === "approve" ? uiText.text("workbench.assistant-line.you-approved", { what: text })
   : decision === "reject" ? uiText.text("workbench.assistant-line.you-declined", { what: text }) : said ? uiText.text("workbench.assistant-line.you-said", { ask: text, said: listArg(said) }) : text;
 
 /** What was settled and noted along the way as events behind now. They are about the conversation and are not its end (`along_the_way`). */
@@ -81,9 +82,9 @@ export const lineOrder = (path: WorkPath): AssistantLineOrder => ({
 
 /** The person's line and its task table, read as them through the mainline service and put in order by the rule their page runs. */
 export async function readPersonPath(client: Client, putOffs: WorkPathInput["putOffs"], at = new Date()): Promise<{ path: WorkPath; table: WorkLineReadResult["table"] }> {
-  const day = 86_400_000, now = at.toISOString();
+  const now = at.toISOString();
   const [line, read] = await Promise.all([
-    client.invoke(mainline(mainlineActions.line.capability_id), { from: new Date(at.getTime() - 30 * day).toISOString(), to: new Date(at.getTime() + 14 * day).toISOString(), now }) as Promise<WorkLineReadResult>,
+    client.invoke(mainline(mainlineActions.line.capability_id), workLineWindow(at.getTime())) as Promise<WorkLineReadResult>,
     client.invoke(mainline(mainlineItemActions.read.capability_id), { counts: true }) as Promise<MainlineReadResult>]);
   const key = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
   const items = new Map([...read.counts?.task_items ?? [], ...read.counts?.subject_items ?? []].map(one => [key(one.subject), one.item_id]));

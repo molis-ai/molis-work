@@ -5,9 +5,10 @@ import { AssistantStore, installHostUiText } from "@molis-ai/molis-work-app-loca
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, answeredNotes, assistantWorkLineRegistration, keepMade, workItemOf, type AssistantWorkLineSource } from "../apps/local-host/dist/assistant/assistant-work-line.js";
+import { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, answeredNotes, assistantWorkLineRegistration, keepMade, readPersonPath, workItemOf, type AssistantWorkLineSource } from "../apps/local-host/dist/assistant/assistant-work-line.js";
 import { AssistantOutcomes } from "../apps/local-host/dist/assistant/assistant-outcomes.js";
 import { directEligible } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
+import { BACKGROUND_PLUGIN_ID, backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 
 /*
@@ -17,17 +18,17 @@ import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 installHostUiText();
 const PERSON = "local-person";
 
-async function rigged(t: import("node:test").TestContext) {
-  const notes = notesPlugin(), rig = await mainlineRig(t, { notes }, ["A", "B"]), project = rig.project("A").project_id;
+async function rigged(t: import("node:test").TestContext, background?: BackgroundPlugin) {
+  const notes = notesPlugin(), rig = await mainlineRig(t, { notes, ...(background ? { background } : {}) }, ["A", "B"]), project = rig.project("A").project_id;
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => new Date("2026-12-24T02:00:00.000Z"));
-  const putOff: unknown[] = [];
-  const source: AssistantWorkLineSource = { store, actorId: PERSON, now: () => new Date("2026-12-24T02:00:00.000Z"), person: async () => person as never, putOffs: () => [], putOff: (project_id, one) => { putOff.push({ project_id, ...one }); } };
+  const putOff: Array<{ project_id: string; object_id: string; mark: string; until: string }> = [];
+  const source: AssistantWorkLineSource = { store, actorId: PERSON, now: () => new Date("2026-12-24T02:00:00.000Z"), person: async () => person as never, putOffs: () => putOff, putOff: (project_id, one) => { putOff.push({ project_id, ...one }); } };
   // The Assistant's own provider beside the Host's mainline: the person's client reads a conversation through it, as in the App.
   const registration = assistantWorkLineRegistration(() => source), own = new ActionService();
   own.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "Assistant", kind: "system" }, definitions: registration.definitions, handlers: registration.handlers });
   rig.host.actionRegistry().registerProvider({ provider: { provider_id: "system.assistant.rules", title: "Assistant", kind: "system" }, definitions: registration.definitions, handlers: registration.handlers });
   const caller = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: PERSON, project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" },
-    permissions: ["mainline:read", "mainline:arrange", "mainline:place", "notes:read", "notes:write"], ...more });
+    permissions: ["mainline:read", "mainline:arrange", "mainline:place", "notes:read", "notes:write", "homebg:read"], ...more });
   const client = rig.host.actionClient(rig.project("A"));
   const person = { invoke: (action: ActionDefinition | { capability_id: string; provider_id: string }, input: unknown) => client.invoke(caller(), action as never, input as never) as Promise<unknown> };
   const base = { actor_id: PERSON, scope: project, project_ref: rig.project("A"), origin: null };
@@ -146,6 +147,19 @@ test("S-notification-source only what waits for the person now is put off, to a 
   await assert.rejects(off({ until: "2026-12-20T01:00:00.000Z" }), { code: "actions.input_invalid" });
   await assert.rejects(off({}), { code: "assistant.not_found" }, "nothing on the line asks about it");
   assert.deepEqual(f.putOff, []);
+});
+
+test("S-notification-source once confirmed it is off the person's line until its time, by the mark their own page gives it, and asking again asks for nothing that waits", { timeout: 90_000 }, async t => {
+  const asks = { subject: { kind: "homebg_task", id: "gate" }, title: "入场指引", state: "approval", waiting: true, details: [], updated_at: "2026-12-24T01:00:00.000Z", executor: { kind: "plugin", label: "编辑" }, serves: [], scope: "project", commands: [], open: null,
+    decisions: [{ id: "d-gate", ask: "入口改到东门？", changes: [], answers: [] }] };
+  const f = await rigged(t, backgroundPlugin(() => ({ source: { surface: BACKGROUND_PLUGIN_ID, title: "编辑", icon: "code" }, tasks: [asks] }))), work = f.work("甲"), me = f.round(work.session_id!), until = "2026-12-26T01:00:00.000Z";
+  const line = async () => (await readPersonPath(f.person as never, f.source.putOffs(f.project), new Date("2026-12-24T02:00:00.000Z"))).path, off = (title: string) => f.call<{ until: string }>("putOff", { kind: "homebg_task", id: "gate", title, until }, me);
+  assert.deepEqual((await line()).now.map(step => step.title), ["入场指引"]);
+  await assert.rejects(off("别的名字"), { code: "assistant.invalid" }, "the card the person confirmed named something else");
+  assert.deepEqual(await off("入场指引"), { until });
+  const after = await line();
+  assert.deepEqual([after.now, after.ahead.map(step => [step.title, step.way])], [[], [["入场指引", { code: "put_off", at: until }]]]);
+  await assert.rejects(off("入场指引"), { code: "assistant.not_found" });
 });
 
 test("what the person answered is kept in the words they were asked in and theirs, one note a question; an answer left empty settled nothing", () => {

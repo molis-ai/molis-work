@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { exactRevision } from "./assistant-inputs.js";
-import { describeReview, titleIn } from "./assistant-present.js";
+import { settledWords, titleIn } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
@@ -228,7 +228,7 @@ export class AssistantOutcomes {
       throw assistantErrors.state("Decision recorded but delivery unconfirmed", { key: "workbench.assistant.error.decision-undelivered" });
     }
     // Going on with the next step is part of how the round runs, not something settled about the work.
-    if (review.kind !== "step-continuation" && review.run) this.settled(work, review.run.run_id, [{ text: describeReview(review.document).summary, decision: input.decision }]);
+    if (review.kind !== "step-continuation" && review.run) this.settled(work, review.run.run_id, [{ text: settledWords(review.document), decision: input.decision }]);
     this.store.workChanged(workId);
     return this.link.read(workId);
   }
@@ -236,7 +236,7 @@ export class AssistantOutcomes {
   /** What the person just settled, for their line of matters. The owner has already taken it. */
   private settled(work: StoredWork, runId: string, notes: readonly Pick<StoredPathNote, "text" | "said" | "decision">[]): void {
     if (this.store.rounds(work.work_id).some(round => round.run_id === runId))
-      this.store.notePath(work.work_id, runId, notes.filter(note => note.text.trim()).map(note => ({ note_id: randomUUID(), at: this.now().toISOString(), by: "person", ...note })));
+      this.store.notePath(work.work_id, runId, notes.filter(note => typeof note.text === "string" ? note.text.trim() : note.text.length).map(note => ({ note_id: randomUUID(), at: this.now().toISOString(), by: "person", ...note })));
   }
 
   /** What it newly made goes into the work item the conversation is done for. The change itself stands whatever becomes of this. */

@@ -311,10 +311,10 @@ function bindSwitcherCreateForm(
 function bindSwitcherGlobalEvents(
   host: MainlineSwitcherHost, openAll: () => void,
   getView: () => MainlineViewResponse, isHydrated: () => boolean,
-  refresh: (emit?: boolean, follow?: boolean) => Promise<MainlineViewResponse | null>,
+  refresh: (emit?: boolean, adopt?: boolean) => Promise<MainlineViewResponse | null>,
   switchTo: (id: string | null) => Promise<void>,
 ): void {
-  host.menus.on("projects", { opened: () => void refresh(false) });
+  host.menus.on("projects", { opened: () => void refresh(false, true) });
   document.addEventListener("molis-work:work-item-switch", (event) => {
     const detail = (event as CustomEvent<{ item_id?: string | null; open_switcher?: boolean; previous?: boolean; open_all?: boolean }>).detail ?? {};
     if (detail.open_switcher) { setTimeout(() => host.menus.open("projects")); return; }
@@ -340,7 +340,7 @@ function bindSwitcherGlobalEvents(
   document.addEventListener("molis-work:attention", (event) => {
     const summary = (event as CustomEvent<{ mainline_summary?: { revision?: string; has_items?: boolean; current?: string | null } | null }>).detail?.mainline_summary;
     // Changed since this page read it: by the Assistant, another window or an outside tool.
-    if (isHydrated()) { if (summary?.revision && summary.revision !== getView().mainline.revision) void refresh(true, true); return; }
+    if (isHydrated()) { if (summary?.revision && summary.revision !== getView().mainline.revision) void refresh(true); return; }
     if (bootChecked) return;
     bootChecked = true;
     if (!summary || summary.has_items || summary.current) void refresh(true);
@@ -402,22 +402,22 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   // What was put off counts again on its day, and the other way round, with no new read of the matters.
   host.matters?.line.changed(() => {
     if (!hydrated) return;
-    if (unknown()) { void refresh(true, true); return; }
+    if (unknown()) { void refresh(true); return; }
     const before = view.counts, elsewhere = otherItemsWaitingCount(view, view.mainline.current); take(read);
     if (JSON.stringify(before) === JSON.stringify(view.counts)) return;
     paint();
     if (elsewhere !== otherItemsWaitingCount(view, view.mainline.current)) announceWorkItemChange(view, view.mainline.current, false);
   });
   let readGeneration = 0, switchGeneration = 0;
-  /** `follow`: something else changed the matters. This window stays with the matter in hand, so nothing moves away from under the person. */
-  const refresh = async (emit = true, follow = false): Promise<MainlineViewResponse | null> => {
+  /** This window stays with the matter in hand, so nothing moves away from under the person. `adopt`: it takes over a switch made elsewhere. */
+  const refresh = async (emit = true, adopt = false): Promise<MainlineViewResponse | null> => {
     const generation = ++readGeneration;
     if (!hydrated) { loadState = "loading"; loadError = null; paintLoad(); }
     unknown();
     try {
       let next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
       if (generation !== readGeneration) return view;
-      if (follow && lastCurrent !== undefined && (lastCurrent === null || next.mainline.groups.some(group => group.items.some(entry => entry.item_id === lastCurrent)))) next = { ...next, mainline: { ...next.mainline, current: lastCurrent } };
+      if (!adopt && lastCurrent !== undefined && (lastCurrent === null || next.mainline.groups.some(group => group.items.some(entry => entry.item_id === lastCurrent)))) next = { ...next, mainline: { ...next.mainline, current: lastCurrent } };
       const prev = lastCurrent === undefined ? null : lastCurrent, changed = prev !== next.mainline.current;
       if (needsGroupDefaults) { for (const group of next.mainline.groups) collapsedGroups.add(group.group_id); needsGroupDefaults = false; }
       take(next); hydrated = true; loadState = "ready"; loadError = null;

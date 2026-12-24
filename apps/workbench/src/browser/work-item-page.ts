@@ -258,7 +258,8 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
   document.addEventListener("molis-work:attention", (event) => {
     const detail = (event as CustomEvent<{ line?: WorkLineReadResult | null; lineRoute?: string; lineItem?: string | null }>).detail;
     if (!detail || detail.lineRoute !== host.route("/api/attention") || (detail.lineItem && detail.lineItem !== currentItemId)) return;
-    lineRoute = detail.lineRoute; lineEvents = detail.lineItem === currentItemId ? detail.line?.events ?? [] : []; repaintAll();
+    const mine = (event: WorkLineEvent) => detail.lineItem === currentItemId || globalThis.molisWorkMatters?.of(event.subject)?.id === currentItemId;
+    lineRoute = detail.lineRoute; lineEvents = currentItemId ? (detail.line?.events ?? []).filter(event => !event.along_the_way && mine(event)) : []; repaintAll();
   });
   document.addEventListener("molis:side-shown", (event) => {
     const detail = (event as CustomEvent<{ tab?: string | null; open?: boolean }>).detail;

@@ -33,12 +33,14 @@ export function createPutOffs(request: UiRequest, waiting: () => Waiting[], chan
   const here = () => document.body.dataset.projectId || PERSONAL_SPACE_PROJECT_ID;
   const send = (object_id: string, until: string | null, with_?: Pick<Waiting, "mark" | "asks" | "also">) => request("/api/notifications", { body: { until, object_id, partition_id: here(), ...with_ } })
     .then(() => { changedAt = performance.now(); again(); });
-  const set = (one: Waiting, until: string | null) => {
+  /** `put`: until when, and how it stood then; null takes it back. */
+  const keep = (id: string, put: { readonly until: string; readonly one: Waiting } | null) => {
     const before = off;
-    off = [...off.filter(other => other.object_id !== one.subject.id), ...(until === null ? [] : [{ partition_id: here(), object_id: one.subject.id, mark: one.mark, until }])];
+    off = [...off.filter(other => other.object_id !== id), ...(put ? [{ partition_id: here(), object_id: id, mark: put.one.mark, until: put.until }] : [])];
     changed();
-    void send(one.subject.id, until, until === null ? undefined : { mark: one.mark, asks: one.asks, also: one.also }).catch(failure => { off = before; changed(); request.toast?.(document.querySelector("[data-toast]") as never, failure); });
+    void send(id, put?.until ?? null, put ? { mark: put.one.mark, asks: put.one.asks, also: put.one.also } : undefined).catch(failure => { off = before; changed(); request.toast?.(document.querySelector("[data-toast]") as never, failure); });
   };
+  const set = (one: Waiting, until: string) => keep(one.subject.id, { until, one });
   let releasing = false;
   return {
     has: (one: Pick<Waiting, "subject" | "mark">) => heldBy(one) !== undefined,
@@ -63,11 +65,11 @@ export function createPutOffs(request: UiRequest, waiting: () => Waiting[], chan
       void send(held.object_id, null).catch(() => { /* It is asked again with the next read. */ }).finally(() => { releasing = false; });
     },
     all: () => off,
-    put: (one: Waiting, until: string | null) => set(one, until),
+    put: set,
     later: (one: Waiting) => (from: HTMLElement, within: HTMLElement, closed: () => void) => loadNotifications().then(
       program => from.isConnected ? program.openWaitingLater(from, within, until => set(one, until), closed) : undefined,
       failure => { request.toast?.(document.querySelector("[data-toast]") as never, failure); return undefined; }),
     rows: () => renderLaterGroup(waiting().flatMap(one => { const held = heldBy(one); return held ? [{ id: one.subject.id, title: one.title, when: held.until === NOTIFICATION_LATER_CHANGED ? t.text("workbench.notification.later-changed") : backAt(held.until) }] : []; })),
-    back(id: string) { const one = waiting().find(each => each.subject.id === id && heldBy(each)); if (one) set(one, null); },
+    back(id: string) { if (off.some(one => one.object_id === id)) keep(id, null); },
   };
 }

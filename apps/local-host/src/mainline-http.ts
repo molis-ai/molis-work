@@ -1,3 +1,4 @@
+import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import { randomUUID } from "node:crypto";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -287,10 +288,6 @@ const ROUTES = new Map<string, ActionDefinition>([
   ["holds/create", mainlineItemActions.holdsCreate as ActionDefinition],
 ]);
 
-const DAY = 86_400_000;
-const workbenchLineWindow = (now = Date.now()) => ({
-  from: new Date(now - 30 * DAY).toISOString(), to: new Date(now + 14 * DAY).toISOString(), now: new Date(now).toISOString(),
-});
 
 /** Enough for a page to know whether what it shows of the matters is still so. */
 export interface MainlineSummary { readonly revision: string; readonly has_items: boolean; readonly current: string | null; readonly source_kinds: readonly string[] }
@@ -308,7 +305,7 @@ export function mainlineAttention(
   if (pluginPageRequest(request)) return null;
   return {
     line: async (item, slice) => {
-      const window = { ...workbenchLineWindow(slice ? Date.parse(slice.now) : Date.now()), ...(item ? { item } : {}),
+      const window = { ...workLineWindow(slice ? Date.parse(slice.now) : Date.now()), ...(item ? { item } : {}),
         ...(slice ? { source_plugin_uuid: slice.plugin, source_partition_id: slice.partition } : {}) };
       const line = await (presentReviews && webManagementAuthenticated(request)
         ? invokePersonPageAction(host, project, mainlineActions.line, window)
@@ -316,7 +313,7 @@ export function mainlineAttention(
       return { ...line, read_at: window.now };
     },
     contains: (subject, signal) => bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal })
-      .invoke(mainlineActions.contains, { subject, window: workbenchLineWindow() }),
+      .invoke(mainlineActions.contains, { subject, window: workLineWindow() }),
     summary: async () => {
       const state = await bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS).invoke(mainlineItemActions.read, {});
       return { revision: state.mainline.revision, has_items: state.mainline.items.length > 0, current: state.mainline.current, source_kinds: state.sources.map(source => source.kind) };

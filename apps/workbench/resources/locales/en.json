@@ -16225,6 +16225,7 @@
     "workbench.matters.where": "Where to work on it",
     "workbench.matters.nothing-inside": "Nothing in it yet.",
     "workbench.matters.take-out": "Take it out of this matter",
+    "workbench.matters.look-inside": "Show what is inside",
     "workbench.matters.ask-assistant": "Ask the assistant",
     "workbench.matters.assistant-does": "Let the assistant handle it",
     "workbench.matters.make": "New {kind}",

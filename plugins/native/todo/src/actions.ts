@@ -348,7 +348,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     ...createTodoNudgeHandlers({ read, write, complete: ports.complete, modelAvailability, access: todoAccess, today }),
     ...createTodoPresentationHandlers(read, today, {
       create: async (input, caller) => (await write(store => store.create(input, todoAccess(caller)))).item.id,
-      complete: (target, completed, caller) => write(store => store.setStatus(target, completed ? "done" : "open", todoAccess(caller))),
+      complete: (target, completed, caller) => write(store => { if (completed) store.setStatus(target, "done", todoAccess(caller)); else store.reopen(target, todoAccess(caller)); }),
     }),
     bindSearchEntriesHandler(todoSearchActions.entries, caller => read(store => store.list(readerAccess(caller)).map((entry): SearchEntry => ({
       subject: { kind: TODO_SUBJECT_KIND, id: entry.id }, revision: String(entry.revision), title: entry.title, summary: searchText(entry.notes, 1000), updated_at: entry.updated_at, content: "context", open: openRef(entry.id),

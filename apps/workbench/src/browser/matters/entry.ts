@@ -1,3 +1,4 @@
+import { keepNote } from "../decision-note.js";
 import { addLocalDays, format, localDate, renderButton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { WorkPath, WorkPathNow } from "@molis-ai/molis-work-contracts/services/mainline";
 import {
@@ -11,7 +12,7 @@ import { addNotificationStyles } from "../notifications/entry.js";
 import { openChoices } from "../notifications/later.js";
 import { fly, type Marks, marksOf, still } from "./fly.js";
 import { arrangedWords, bindDragging, finishMatter, type ListPorts, type ListState, moveByKey, openArrange, openGroupMenu, openMatterMenu, tail } from "./list.js";
-import { aheadRow, clearWords, dayWords, itemName, leadOf, listGroups, placeOf, readPath, sourceOf, subjectId, titleOf, whyOf } from "./model.js";
+import { aheadRow, asksDay, clearWords, dayWords, itemName, leadOf, listGroups, placeOf, readPath, sourceOf, subjectId, titleOf, whyOf } from "./model.js";
 import type { MattersHost } from "./ports.js";
 
 /** How long what was just answered stands there with what it set going, and how long the next one takes no press: a second Enter was meant for the first. */
@@ -40,13 +41,26 @@ export function createMatters(host: MattersHost) {
   const settled: { key: string; title: string; undo?: () => void }[] = [];
   let face: "line" | "all" = "line", open = "", starting = "", askingDay: { id: string; kind: string } | undefined, earlierOpen = false;
   let page: HTMLElement | null = null, just: Just | undefined, calm = 0, beat = 0, stood: WorkPathNow | undefined, answered = "", drawn = "";
-  let beside = null as Beside | null, rail: HTMLElement | null = null, strip: HTMLElement | null = null;
+  let shown = false, beside = null as Beside | null, rail: HTMLElement | null = null, strip: HTMLElement | null = null;
 
-  const view = () => host.view.read(), path = () => readPath(view(), host.line.read());
+  const view = () => host.view.read(), asksOf = (step: WorkPathNow) => JSON.stringify(step.asks.map(task => task.decisions.map(one => one.id)));
+  /** The line as it is worked: what stands before the person stays there for as long as it waits, and whatever has come since is behind it. */
+  const path = () => {
+    const read = readPath(view(), host.line.read()), at = read.now.findIndex(step => step.key === stood?.key);
+    return at > 0 ? { ...read, now: [read.now[at]!, ...read.now.filter((_, other) => other !== at)] } : read;
+  };
   const matterOf = (step: WorkPathNow) => step.item_id && itemName(view(), step.item_id) || undefined;
   const completes = (step: WorkPathNow) => view().sources.some(source => source.complete && source.kind === step.subject.kind);
   const isHere = (step: WorkPathNow | undefined) => { const at = step && placeOf(step), front = host.front(); return Boolean(at && front && at.surface === front.surface && (!at.id || at.id === front.id)); };
-  const thingViews = (id: string): MatterThingView[] | undefined => things.get(id)?.map(entry => ({ key: subjectId(entry.subject), title: entry.state === "ok" ? entry.title : t.text(entry.state === "denied" ? "workbench.mainline.item-denied" : "workbench.mainline.item-missing"),
+  /** The object the matter is, when it is one of a plugin, then what is in it. */
+  const inIt = (id: string): readonly MainlineContentEntryView[] | undefined => {
+    const inside = things.get(id), item = view().resolved[id];
+    if (!inside || !item?.source) return inside;
+    const own = subjectId(item.source);
+    const open = item.open?.id ? { surface: item.open.surface, id: item.open.id, title: item.open.title } : null;
+    return [{ subject: item.source, origin: "association", removable: false, state: item.state, title: item.title, kind_label: "", plugin_title: item.plugin_title, open }, ...inside.filter(entry => subjectId(entry.subject) !== own)];
+  };
+  const thingViews = (id: string): MatterThingView[] | undefined => inIt(id)?.map(entry => ({ key: subjectId(entry.subject), title: entry.state === "ok" ? entry.title : t.text(entry.state === "denied" ? "workbench.mainline.item-denied" : "workbench.mainline.item-missing"),
     plugin: placeName(entry.open?.surface) || entry.plugin_title || "", gone: entry.state !== "ok", removable: entry.removable }));
   /** The two places that are the platform's own are named by it, a plugin's page by the plugin. */
   const placeName = (surface: string | undefined) => surface === undefined ? "" : surface === "assistant" ? t.text("workbench.assistant-line.assistant") : surface === "discussion" ? t.text("workbench.provider.discussion") : host.pluginTitle(surface);
@@ -110,7 +124,7 @@ export function createMatters(host: MattersHost) {
     // What is being typed is the person's: a read that lands meanwhile waits for them.
     if (!focus && holds()) return;
     const box = scroller(), top = box?.scrollTop ?? 0, at = document.activeElement instanceof HTMLElement && page.contains(document.activeElement) ? focusKey(document.activeElement) : "", from = marksOf(page), first = !drawn;
-    drawn = html; page.innerHTML = html;
+    drawn = html; keepNote(page, () => { page!.innerHTML = html; });
     window.molisEnhanceDateInputs?.(page);
     const now = scroller(); if (now) now.scrollTop = top;
     if (face === "line" && !first) { park(); fly(from, page, 380); }
@@ -130,60 +144,87 @@ export function createMatters(host: MattersHost) {
     } else {
       rail?.remove(); rail = null;
       if (!strip) { strip = document.createElement("div"); strip.dataset.mattersStrip = ""; strip.addEventListener("click", press); document.querySelector("[data-tab-panes]")?.before(strip); }
-      strip.innerHTML = renderPathStrip(said.now, here);
+      const html = renderPathStrip(said.now, here), at = document.activeElement instanceof HTMLElement && strip.contains(document.activeElement) ? focusKey(document.activeElement) : "";
+      if (strip.dataset.drawn !== html) { strip.innerHTML = html; strip.dataset.drawn = html; if (at) strip.querySelector<HTMLElement>(at)?.focus({ preventScroll: true }); }
     }
   };
   const draw = (focus?: string) => { drawPage(focus); drawBeside(); };
 
   /* ---- what was before the person is answered: it stands a moment with what it set going, then the next one comes up ---- */
+  const withLine = () => { const at = document.activeElement; return !at || at === document.body || Boolean(page?.contains(at) && !holds() || rail?.contains(at) || strip?.contains(at)); };
   const settle = () => {
     clearTimeout(beat);
     if (!just) return;
     settled.push({ key: just.step.key, title: just.title, ...(just.undo ? { undo: just.undo } : {}) });
     just = undefined; calm = Date.now() + CALM_MS; stood = path().now[0]; draw();
-    page?.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary, [data-stop="clear"] .mt-title')?.focus({ preventScroll: true });
-    if (beside && stood && !isHere(stood)) goTo(stood);
+    // The keyboard goes on with the line only when it was there: whoever has begun to write somewhere else is not taken away from it.
+    const here = withLine();
+    if (here) page?.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary, [data-stop="clear"] .mt-title')?.focus({ preventScroll: true });
+    if (beside && stood && !isHere(stood)) goTo(stood, here);
   };
   const showJust = (step: WorkPathNow, title: string, undo?: () => void) => { clearTimeout(beat); just = { step, title, ...(undo ? { undo } : {}) }; starting = ""; draw(); beat = window.setTimeout(settle, still() ? 900 : SETTLES_MS); };
   /** Something changed in what was read. When the step before the person went because they answered it, here or where it stands, it says so. */
   const changed = () => {
     const now = path().now, was = stood;
-    if (!just && was && answered === was.key && !now.some(step => step.key === was.key && JSON.stringify(step.asks.map(task => task.decisions.map(one => one.id))) === JSON.stringify(was.asks.map(task => task.decisions.map(one => one.id))))) {
+    if (!just && was && answered === was.key && !now.some(step => step.key === was.key && asksOf(step) === asksOf(was))) {
       answered = ""; showJust(was, titleOf(was)); return;
     }
-    if (!just) stood = now[0];
+    if (!just) {
+      // Something else came up in its place, or it asks something else now: a press on its way was not meant for that.
+      if (was && now[0] && (now[0].key !== was.key || asksOf(now[0]) !== asksOf(was))) calm = Date.now() + CALM_MS;
+      stood = now[0]; forgetFirst(now);
+    }
     if (starting && !view().mainline.items.some(item => item.item_id === starting)) starting = "";
     draw();
+  };
+  /** What the person chose to do first is through or put off: the line goes back to its own order. */
+  let forgetting = "";
+  const forgetFirst = (now: readonly WorkPathNow[]) => {
+    const { first, revision } = view().mainline;
+    if (!first || !shown || !host.line.read().ready || forgetting === revision || now.some(step => step.subject.kind === first.kind && step.subject.id === first.id)) return;
+    forgetting = revision;
+    void host.call("/api/mainline/first", { subject: null }).then(() => host.view.refresh(), () => { /* it is tried again after the next change */ });
   };
   const change = async (to: string, body: Record<string, unknown>, focus?: string): Promise<boolean> => {
     try { await host.call(to, body); await host.view.refresh(); draw(focus); return true; }
     catch (error) { host.toast(error, true); draw(focus); return false; }
   };
-  const ports = (): ListPorts => ({ host, state: list, root: page!, draw, change });
+  const ports = (): ListPorts => ({ host, state: list, draw, change, inside: id => { open = ""; void unfold(id, id); } });
 
   /* ---- going to the page a step stands on: the line comes along ---- */
   const keep = () => { try { if (beside) sessionStorage.setItem(RIDE, JSON.stringify(beside)); else sessionStorage.removeItem(RIDE); } catch { /* this window only */ } };
-  const goTo = (step: WorkPathNow) => {
+  const goTo = (step: WorkPathNow, move = true) => {
     const place = placeOf(step), from: Marks = marksOf(rail ?? page);
     // A conversation or a message opens beside the page and covers none of it: the line stays where it is.
     if (place && STANDS_BESIDE.has(place.surface)) { host.openPlace(place); return; }
-    if (!beside) { beside = { side: "line" }; keep(); host.column.lend(true); }
+    if (!beside) { beside = { side: "line" }; keep(); host.line.whole(true); host.column.lend(true); }
     if (place) host.openPlace(place); else void host.openObject(step.subject);
-    if (path().now[0]?.key !== step.key) void change("/api/mainline/first", { subject: step.subject });
-    requestAnimationFrame(() => { drawBeside(); (rail ?? strip)?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true }); if (rail) fly(from, rail, 720); });
+    if (path().now[0]?.key !== step.key) { stood = step; void change("/api/mainline/first", { subject: step.subject }); }
+    requestAnimationFrame(() => { drawBeside(); if (move) (rail ?? strip)?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true }); if (rail) fly(from, rail, 720); });
   };
-  const leave = () => { if (!beside) return; beside = null; keep(); drawBeside(); host.column.lend(false); };
+  const leave = () => { if (!beside) return; beside = null; keep(); drawBeside(); host.column.lend(false); host.line.whole(shown); };
   const wide = () => { const from = marksOf(rail); leave(); face = "line"; host.openPage(); requestAnimationFrame(() => { draw(); park(); if (page) fly(from, page, 720); }); };
 
   /* ---- a matter and what is in it ---- */
   const load = async (id: string) => { try { const read = await host.call<{ entries: MainlineContentEntryView[] }>("/api/mainline/items/contents/view", { item_id: id }); things.set(id, read.entries); } catch (error) { host.toast(error, true); things.set(id, things.get(id) ?? []); } draw(); };
-  const unfold = (key: string, id: string) => { open = open === key ? "" : key; draw(); if (open) void load(id); };
+  const openThing = (id: string, entry: MainlineContentEntryView) => {
+    const step = path().now.find(one => one.item_id === id && placeOf(one)?.id === entry.open?.id);
+    if (step) goTo(step); else if (entry.open) host.openPlace({ kind: "item", ...entry.open }); else void host.openObject(entry.subject);
+  };
+  /** `choose`: with one thing in it there is nothing to choose, so that one opens. */
+  const unfold = async (key: string, id: string, choose = false) => {
+    open = open === key ? "" : key; draw();
+    if (!open) return;
+    await load(id);
+    const only = choose && open === key ? inIt(id) : undefined;
+    if (only?.length === 1 && only[0]!.state === "ok") { open = ""; draw(); openThing(id, only[0]!); }
+  };
   const begin = async (id: string, way: string) => {
     const [how, what = ""] = [way.slice(0, way.indexOf(":") < 0 ? undefined : way.indexOf(":")), way.slice(way.indexOf(":") + 1)], name = itemName(view(), id);
     if (begun.has(id)) return;
     if (how === "assistant") { starting = ""; host.ask(name, id); draw(); return; }
     if (how === "convert") {
-      if (view().sources.find(source => source.kind === what)?.date) { askingDay = { id, kind: what }; draw(".mt-day button"); return; }
+      if (asksDay(view(), id, what)) { askingDay = { id, kind: what }; draw(".mt-day button"); return; }
       if (await change("/api/mainline/items/convert", { item_id: id, kind: what, request_id: crypto.randomUUID() })) { starting = ""; draw(); }
       return;
     }
@@ -197,28 +238,28 @@ export function createMatters(host: MattersHost) {
   const chooseDay = async (node: HTMLElement, date: string) => {
     const id = node.dataset.mtOf!, kind = node.dataset.mtKind!;
     askingDay = list.asking = undefined;
-    if (await change("/api/mainline/items/convert", { item_id: id, kind, request_id: crypto.randomUUID(), ...(date ? { date } : {}) }, face === "all" ? tail(id) : undefined) && starting === id) { starting = ""; draw(); }
+    if (await change("/api/mainline/items/convert", { item_id: id, kind, request_id: crypto.randomUUID(), ...(date ? { date } : {}) }, face === "all" ? tail(id) : '[data-stop="now"] .mt-title') && starting === id) { starting = ""; draw(); }
   };
   const finish = async (step: WorkPathNow, completed = true) => {
     try { await host.call("/api/mainline/objects/complete", { subject: step.subject, completed }); }
     catch (error) { host.toast(error, true); return; }
     if (completed) { stood = undefined; showJust(step, titleOf(step), () => { void finish(step, false); }); document.dispatchEvent(new CustomEvent("molis-work:attention-refresh")); }
-    else { just = undefined; clearTimeout(beat); const at = settled.findIndex(one => one.key === step.key); if (at >= 0) settled.splice(at, 1); await change("/api/mainline/first", { subject: step.subject }); document.dispatchEvent(new CustomEvent("molis-work:attention-refresh")); }
+    else { just = undefined; clearTimeout(beat); const at = settled.findIndex(one => one.key === step.key); if (at >= 0) settled.splice(at, 1); stood = step; document.dispatchEvent(new CustomEvent("molis-work:attention-refresh")); }
   };
 
   /* ---- a way to note a matter that asks only for its name ---- */
-  const note = async (name: string, focus?: string) => { if (await change("/api/mainline/items/create", { name }, focus)) host.toast(t.text("workbench.matters.noted", { name })); };
-  /** A name is all it takes. `within`: whose layer it stands in; `named`: what the name is for, a new matter by itself unless said. */
-  const openJot = (from: HTMLElement, within: HTMLElement = page!, named: (name: string) => void = name => void note(name, "[data-mt-jot]")) => {
+  const note = async (name: string, again: () => void) => { if (await change("/api/mainline/items/create", { name }, "[data-mt-jot]")) host.toast(t.text("workbench.matters.noted", { name })); else again(); };
+  /** A name is all it takes. `named`: what the name is for, a new matter by itself unless said; `written`: what could not be saved a moment ago. */
+  const openJot = (from: HTMLElement, named?: (name: string) => void, written = "") => {
     const holder = document.createElement("div"), { signal, abort } = (() => { const ended = new AbortController(); return { signal: ended.signal, abort: () => ended.abort() }; })();
     holder.className = "mw-menu"; holder.setAttribute("popover", "manual"); holder.setAttribute("role", "dialog"); holder.setAttribute("aria-label", t.text("workbench.matters.add")); holder.innerHTML = renderMatterJot();
     const close = (back = false) => { if (signal.aborted) return; abort(); holder.remove(); from.setAttribute("aria-expanded", "false"); if (back && from.isConnected) from.focus({ preventScroll: true }); };
-    holder.addEventListener("submit", event => { event.preventDefault(); const name = holder.querySelector("input")!.value.trim(); if (!name) return; close(); named(name); });
+    holder.addEventListener("submit", event => { event.preventDefault(); const name = holder.querySelector("input")!.value.trim(); if (!name) return; close(); if (named) named(name); else void note(name, () => { const button = page?.querySelector<HTMLElement>("[data-mt-jot]"); if (button) openJot(button, undefined, name); }); });
     holder.addEventListener("keydown", event => { event.stopPropagation(); if (event.key === "Escape" && !event.isComposing) { event.preventDefault(); close(true); } });
     document.addEventListener("pointerdown", event => { const trail = event.composedPath(); if (!trail.includes(holder) && !trail.includes(from)) close(); }, { capture: true, signal });
-    within.append(holder); holder.showPopover();
+    document.body.append(holder); holder.showPopover();
     const at = from.getBoundingClientRect(); holder.style.position = "fixed"; holder.style.inset = "auto"; holder.style.margin = "0"; holder.style.left = `${Math.max(10, Math.min(at.left, innerWidth - holder.offsetWidth - 10))}px`; holder.style.top = `${at.bottom + 4}px`;
-    from.setAttribute("aria-expanded", "true"); holder.querySelector("input")!.focus();
+    from.setAttribute("aria-expanded", "true"); const input = holder.querySelector("input")!; input.value = written; input.focus();
   };
 
   /** Something elsewhere in the workbench (one message of the discussion) goes into a matter the person picks, or into a new one. */
@@ -235,7 +276,7 @@ export function createMatters(host: MattersHost) {
     if (!from.isConnected) return;
     openChoices({ from, within: document.body, title: t.text("workbench.discussion.which-matter"), groups: [
       view().mainline.groups.flatMap(group => group.items).map(({ item_id }) => ({ label: itemName(view(), item_id), note: "", pick: () => void putInto(subject, { item_id }) })),
-      [{ label: t.text("workbench.discussion.new-matter"), note: "", pick: () => openJot(from, document.body, name => void putInto(subject, { name })) }]].filter(group => group.length) });
+      [{ label: t.text("workbench.discussion.new-matter"), note: "", pick: () => openJot(from, name => void putInto(subject, { name })) }]].filter(group => group.length) });
   };
 
   /* ---- presses ---- */
@@ -248,23 +289,23 @@ export function createMatters(host: MattersHost) {
     if (data.mtFace) { face = data.mtFace as typeof face; open = ""; starting = ""; draw(`[data-mt-face="${face}"]`); if (face === "line") park(); }
     else if ("mtJot" in data) openJot(target);
     else if ("mtArrange" in data) openArrange(ports(), target);
-    else if (data.mtOff) { const step = at(data.mtOff); if (step) host.line.putOff(step, target, page!); }
+    else if (data.mtOff) { const step = at(data.mtOff); if (step) host.line.putOff(step, target, document.body); }
     else if (data.mtGo) { const step = at(data.mtGo); if (step) goTo(step); }
     else if (data.mtFinish) { const step = at(data.mtFinish); if (step) void finish(step); }
     else if (data.mtPass) { const step = at(data.mtPass); if (step) { host.line.passOver(step); stood = undefined; } }
     else if (data.mtUndo) { const one = just?.step.key === data.mtUndo ? just : settled.find(row => row.key === data.mtUndo); one?.undo?.(); }
-    else if (data.mtFirst) { const step = at(data.mtFirst); starting = ""; if (step) void change("/api/mainline/first", { subject: step.subject }).then(done => { if (done) { stood = path().now[0]; calm = Date.now() + 250; page?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true }); if (beside && stood) goTo(stood); } }); }
-    else if (data.mtAhead) { const step = read.ahead.find(one => one.key === data.mtAhead); if (step?.way.code === "put_off") host.line.takeBack(step.subject.id); else if (step?.item_id) unfold("ahead:" + step.key, step.item_id); else if (step) { const place = placeOf(step); if (place) host.openPlace(place); } }
+    else if (data.mtFirst) { const step = at(data.mtFirst); starting = ""; if (step) void change("/api/mainline/first", { subject: step.subject }).then(done => { if (done) { stood = step; draw(); calm = Date.now() + 250; page?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true }); if (beside && stood) goTo(stood); } }); }
+    else if (data.mtAhead) { const step = read.ahead.find(one => one.key === data.mtAhead); if (step?.way.code === "put_off") { stood = { ...step, reason: { code: "chosen" } }; host.line.takeBack(step.subject.id); } else if (step?.item_id) void unfold("ahead:" + step.key, step.item_id, true); else if (step) { const place = placeOf(step); if (place) host.openPlace(place); } }
     else if (data.mtStart) { starting = data.mtStart; draw(); void load(starting); park(); page?.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary')?.focus({ preventScroll: true }); }
     else if (data.mtWay) void begin(data.mtOf!, data.mtWay);
     else if ("mtDay" in data) void chooseDay(target, data.mtDay!);
     else if ("mtEarlier" in data) { earlierOpen = true; draw(); }
-    else if (data.mtThing) { const entry = things.get(data.mtOf!)?.find(one => subjectId(one.subject) === data.mtThing), step = read.now.find(one => one.item_id === data.mtOf && entry && placeOf(one)?.id === entry.open?.id); if (step) goTo(step); else if (entry?.open) host.openPlace({ kind: "item", ...entry.open }); else if (entry) void host.openObject(entry.subject); }
+    else if (data.mtThing) { const entry = inIt(data.mtOf!)?.find(one => subjectId(one.subject) === data.mtThing); if (entry) openThing(data.mtOf!, entry); }
     else if (data.mtOut) { const id = data.mtOf!, entry = things.get(id)?.find(one => subjectId(one.subject) === data.mtOut), to = { subject: entry?.subject, target: { kind: "work_item", id } };
       if (entry) void change("/api/mainline/holds/release", to).then(done => { if (done) { void load(id); host.undoable(t.text("workbench.mainline.taken-out-toast"), () => void change("/api/mainline/holds/bind", to).then(() => load(id))); } }); }
     else if (data.mtPut) host.putIn(data.mtPut);
     else if (data.mtAsk) host.ask(itemName(view(), data.mtAsk), data.mtAsk);
-    else if (data.mtOpen) unfold(data.mtOpen, data.mtOpen);
+    else if (data.mtOpen) void unfold(data.mtOpen, data.mtOpen, true);
     else if (data.mtDone) finishMatter(ports(), data.mtDone);
     else if (data.mtMenu) openMatterMenu(ports(), target, data.mtMenu);
     else if (data.mtGroupMenu) openGroupMenu(ports(), target, data.mtGroupMenu);
@@ -285,10 +326,12 @@ export function createMatters(host: MattersHost) {
     if (!name) return;
     const [what, id] = form.dataset.mtName!.split(/:(.*)/su) as [string, string | undefined];
     (document.activeElement as HTMLElement | null)?.blur(); list.editing = list.renaming = ""; list.adding = false;
-    if (what === "item") void note(name);
-    else if (what === "group" && !id) void change("/api/mainline/groups/edit", { op: "add", name });
-    else if (what === "group") void change("/api/mainline/groups/edit", { op: "rename", group_id: id, name });
-    else void change("/api/mainline/items/rename", { item_id: id, name }, tail(id!));
+    // What could not be saved stands in its field again, as it was written.
+    const field = `[data-mt-name="${CSS.escape(form.dataset.mtName!)}"] input`, again = (reopen: () => void) => { reopen(); draw(field); const input = page?.querySelector<HTMLInputElement>(field); if (input) input.value = name; };
+    if (what === "item") void note(name, () => again(() => { /* the empty page has it already */ }));
+    else if (what === "group" && !id) void change("/api/mainline/groups/edit", { op: "add", name }).then(done => { if (!done) again(() => { list.adding = true; }); });
+    else if (what === "group") void change("/api/mainline/groups/edit", { op: "rename", group_id: id, name }).then(done => { if (!done) again(() => { list.editing = id!; }); });
+    else void change("/api/mainline/items/rename", { item_id: id, name }, tail(id!)).then(done => { if (!done) again(() => { list.renaming = id!; }); });
   };
   const keys = (event: KeyboardEvent) => {
     const row = (event.target as Element).closest<HTMLElement>("[data-mt-item]");
@@ -303,16 +346,21 @@ export function createMatters(host: MattersHost) {
   try { const kept = JSON.parse(sessionStorage.getItem(RIDE) ?? "null") as Beside | null; if (kept?.side) { beside = kept; host.line.whole(true); host.column.lend(true); } } catch { /* starts closed */ }
 
   return {
-    /** The page's own tab is open: `root` is where it is drawn, null once it is closed. */
-    show(root: HTMLElement | null): void {
-      if (root === page) { draw(); return; }
+    /** The page's own tab is open: `root` is where it is drawn, null once it is closed; `inView`: it is in one of the panes now. */
+    show(root: HTMLElement | null, inView = false): void {
+      const came = inView && !shown;
+      shown = inView; host.line.whole(shown || Boolean(beside));
+      // Coming back to it is a new look: what stands first now stands before the person.
+      if (came && !beside) stood = undefined;
+      if (root === page) { if (came) stood = path().now[0]; draw(); return; }
       page = root; drawn = "";
-      host.line.whole(Boolean(page || beside));
       if (!root) return;
       if (!root.dataset.mattersBound) {
         root.dataset.mattersBound = "";
         root.addEventListener("click", press, true); root.addEventListener("submit", submitName); root.addEventListener("keydown", keys); bindDragging(ports, root);
-        root.addEventListener("change", event => { const input = event.target as HTMLInputElement; if ("mtDayOther" in input.dataset && input.value) void chooseDay(input, input.value); });
+        root.addEventListener("change", event => { const input = event.target as HTMLInputElement;
+          // While a year is typed the field already gives whole dates, of the year 2, then 20.
+          if ("mtDayOther" in input.dataset && Number(input.value.slice(0, 4)) >= 1000) void chooseDay(input, input.value); });
       }
       void host.view.refresh(); stood = path().now[0]; draw(); park();
       if (document.activeElement === document.body) root.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary')?.focus({ preventScroll: true });

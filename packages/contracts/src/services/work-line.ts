@@ -1,7 +1,11 @@
 import { STATE_RING_FAMILIES, type StateRingState } from "../platform/ui-core-types.js";
-import type { ActionSubject } from "../platform/actions.js";
+import type { ActionSubject, WorkEventWindow } from "../platform/actions.js";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, Mainline, WorkLineEvent } from "./mainline.js";
 import type { NotificationPutOff } from "./notifications.js";
+
+const DAY_MS = 86_400_000;
+/** The stretch of time a project's line covers: every reader asks for the same one, so what one of them shows the others find. */
+export const workLineWindow = (now = Date.now()): WorkEventWindow => ({ from: new Date(now - 30 * DAY_MS).toISOString(), to: new Date(now + 14 * DAY_MS).toISOString(), now: new Date(now).toISOString() });
 
 // Shared by the service and partial refreshes in the browser without loading the service's action schemas.
 export const WORK_LINE_UNDER_WAY_STATES = STATE_RING_FAMILIES.filter(family => ["running", "waiting", "syncing", "retrying"].includes(family.key)).flatMap(family => [...family.states]);

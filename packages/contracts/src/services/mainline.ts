@@ -176,7 +176,8 @@ export const mainlineErrors = /* @__PURE__ */ defineErrorCodes("mainline", {
  * comment: done is where the person put it (`completed`), not a state. As a subject it is `{ kind: "work_item", id: item_id }`.
  */
 export const WORK_ITEM_KIND = "work_item";
-export interface WorkItem { item_id: string; name?: string; source?: ActionSubject; created_at: string }
+/** `was`: the object a lightweight item was turned back from. Making it one of that kind again binds that object, as it is now. */
+export interface WorkItem { item_id: string; name?: string; source?: ActionSubject; was?: ActionSubject; created_at: string }
 export type MainlineGroupDefault = "now" | "next" | "waiting";
 export interface MainlineGroup {
   group_id: string;
@@ -369,7 +370,7 @@ export const mainlineActions = {
 
 const itemName = { type: "string", minLength: 1 } as const;
 const revision = { type: "string", minLength: 1, maxLength: 200 } as const;
-const WORK_ITEM_SCHEMA = { type: "object", properties: { item_id: ITEM_ID_SCHEMA, name: itemName, source: ACTION_SUBJECT_SCHEMA, created_at: { type: "string", minLength: 1, maxLength: 64 } },
+const WORK_ITEM_SCHEMA = { type: "object", properties: { item_id: ITEM_ID_SCHEMA, name: itemName, source: ACTION_SUBJECT_SCHEMA, was: ACTION_SUBJECT_SCHEMA, created_at: { type: "string", minLength: 1, maxLength: 64 } },
   required: ["item_id", "created_at"] } as const;
 const GROUP_SCHEMA = { type: "object", properties: { group_id: ITEM_ID_SCHEMA, default: { enum: ["now", "next", "waiting"] }, name: itemName,
   items: { type: "array", items: { type: "object", properties: { item_id: ITEM_ID_SCHEMA, pinned: { type: "boolean" } }, required: ["item_id", "pinned"] } } },
@@ -430,7 +431,7 @@ export const mainlineItemActions = {
     title: "Rename a work item", description: "Rename a lightweight item on the mainline only. Reject missing items and items named by a linked source plugin.",
     input_schema: inputSchemaFor<MainlineItemRenameRequest>()(arranged({ name: itemName }, ["name"])), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRenameRequest, MainlineResult>,
   move: { capability_id: "mainline.items.move", operation: "command", action: { ...writes,
-    title: "Move a work item", description: "Move an unfinished item to index in group_id and optionally set pinned. Do not modify its source object. Missing items or groups are refused.",
+    title: "Move a work item", description: "Move an unfinished item to index in group_id (its place in the group as listed; pinned items stay ahead) and optionally set pinned. Do not modify its source object. Missing items or groups are refused.",
     input_schema: inputSchemaFor<MainlineItemMoveRequest>()(arranged({ group_id: ITEM_ID_SCHEMA, index: count, pinned: { type: "boolean" } }, ["group_id", "index"])),
     output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemMoveRequest, MainlineResult>,
   complete: { capability_id: "mainline.items.complete", operation: "command", action: { ...writes,

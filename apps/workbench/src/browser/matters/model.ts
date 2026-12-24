@@ -92,3 +92,7 @@ export function listGroups(view: MainlineViewResponse, path: WorkPath, by: Arran
   }
   return [...buckets].filter(([, rows]) => rows.length).map(([name, rows]) => ({ id: "by:" + name, name, own: false, rows }));
 }
+
+/** Whether making the matter one of that kind asks for a day first. One it was before is bound again as it is, with the day it has. */
+export const asksDay = (view: MainlineViewResponse, id: string, kind: string): boolean =>
+  Boolean(view.sources.find(source => source.kind === kind)?.date) && view.mainline.items.find(item => item.item_id === id)?.was?.kind !== kind;

@@ -445,6 +445,12 @@ function displayReview(document: Document, raw: RawReview, titleOf: (value: stri
   }
 }
 
+/** What was asked, as the person's line keeps it once it is settled. A command says which one, since they are all asked in the same words. */
+export function settledWords(document: Document): AgentReviewWords {
+  const raw = describeReview(document), { summary } = displayReview(document, raw, () => null);
+  return document.kind === "command" && raw.fields[0]?.value ? [...summary, " ", raw.fields[0].value] : summary;
+}
+
 const displays = new WeakMap<AssistantPendingReview, AssistantReviewDisplay>();
 
 export const assistantReviewDisplay = (review: AssistantPendingReview) => displays.get(review);

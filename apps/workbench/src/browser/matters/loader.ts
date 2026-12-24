@@ -35,7 +35,8 @@ export function installMatters(host: MattersHost): void {
     if (!tab) { void loading?.then(matters => matters.show(null)); return; }
     const root = document.querySelector<HTMLElement>(`[data-system-tab="${CSS.escape(tab.tab_id)}"]`);
     if (!root?.isConnected) return;
-    void program().then(matters => { matters.show(root); if (detail.active?.owner === MATTERS_OWNER) matters.front(); }).catch(failed);
+    // A tab behind another in its pane is open and not in view.
+    void program().then(matters => { matters.show(root, root.checkVisibility()); if (detail.active?.owner === MATTERS_OWNER) matters.front(); }).catch(failed);
   });
   let wanted: string | undefined;
   globalThis.molisWorkMatters = {

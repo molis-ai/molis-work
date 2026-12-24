@@ -11,7 +11,7 @@ import {
   WORK_LINE_UNDER_WAY_STATES,
   workLineTasksBySubject,
 } from "@molis-ai/molis-work-contracts/services/work-line";
-import { attentionStore } from "../attention-store.js";
+import { attentionStore, lineIsWhole } from "../attention-store.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 import type { OpenItem, Route } from "./ports.js";
 
@@ -427,7 +427,7 @@ const attentionAddress = (s: AttentionState) => {
     document.querySelector<HTMLElement>(".plugin-rail-items [aria-current][data-plugin-id]")?.dataset.workSurfaceOpen ??
     "";
   const scoped =
-    s.item && document.body.dataset.workLineScope !== "project" ? "&item=" + encodeURIComponent(s.item) : "";
+    s.item && !lineIsWhole() ? "&item=" + encodeURIComponent(s.item) : "";
   return s.route("/api/attention?surface=" + encodeURIComponent(surface) + scoped);
 };
 
@@ -559,7 +559,7 @@ async function runAttentionRead(s: AttentionState, immediate = false) {
           started,
           sequence,
           lineRoute: s.route("/api/attention"),
-          lineItem: document.body.dataset.workLineScope === "project" ? null : s.item,
+          lineItem: lineIsWhole() ? null : s.item,
         }),
       }),
     );

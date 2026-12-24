@@ -947,4 +947,10 @@ test("122-2 a to-do is made from a work item with a day only when one was given,
   const done = (completed: boolean) => f.me.invoke(action("todo.work-item.complete"), { subject: plain.subject, completed } as never);
   await done(true); assert.equal((await item(plain.subject.id)).status, "done");
   await done(false); assert.equal((await item(plain.subject.id)).status, "open");
+  // Taken back, it is as it was: under way, repeating, and the next one it made is gone.
+  const weekly = (await f.me.invoke(actions.create, { title: "周报", status: "doing", due_date: "2026-09-28", repeat: { every: 1, unit: "month", day: { on: "date", date: 28 } } })).item;
+  const mark = (completed: boolean) => f.me.invoke(action("todo.work-item.complete"), { subject: { kind: "todo_item", id: weekly.id }, completed } as never), named = async () => (await f.me.invoke(actions.list, { view: "all" })).items.filter(one => one.title === "周报");
+  await mark(true); assert.ok((await named()).every(one => one.id !== weekly.id) && (await named()).length === 1, "the next one was made");
+  await mark(false); assert.deepEqual((await named()).map(one => [one.id, one.status]), [[weekly.id, "doing"]]);
+  assert.deepEqual((await item(weekly.id)).repeat, weekly.repeat);
 });

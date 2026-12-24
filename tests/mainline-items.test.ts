@@ -126,6 +126,11 @@ test("MLC-02 MLC-03 moving, pinning and regrouping take effect at once and are k
   assert.deepEqual(order(mainline, "now"), [[ids[2], true], [ids[0], false], [ids[1], false]], "pinned first");
   mainline = (await me.invoke(mainlineItemActions.move, { item_id: ids[1]!, group_id: "now", index: 0 })).mainline;
   assert.deepEqual(order(mainline, "now"), [[ids[2], true], [ids[1], false], [ids[0], false]], "an unpinned item moves only among the unpinned");
+  // `index` is the place in the group as it is listed, pinned ones and all.
+  mainline = (await me.invoke(mainlineItemActions.move, { item_id: ids[1]!, group_id: "now", index: 2 })).mainline;
+  assert.deepEqual(order(mainline, "now"), [[ids[2], true], [ids[0], false], [ids[1], false]]);
+  mainline = (await me.invoke(mainlineItemActions.move, { item_id: ids[1]!, group_id: "now", index: 1 })).mainline;
+  assert.deepEqual(order(mainline, "now"), [[ids[2], true], [ids[1], false], [ids[0], false]]);
   mainline = (await me.invoke(mainlineItemActions.move, { item_id: ids[0]!, group_id: "next", index: 5 })).mainline;
   assert.equal(groupOf(mainline, ids[0]!), "next");
   // Read again from the store: the order holds.

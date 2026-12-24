@@ -44,6 +44,7 @@ test("a push that failed on Git's page is among the notifications, opens the bra
   await setProjectDefaultFolder(browser.web, browser.projectId!, other);
   await browser.evaluate("[...document.querySelectorAll('[data-notice-group=fresh] [data-notice-open]')].find(row => row.innerText.includes('main')).click()");
   await frame.waitFor("document.querySelector('[data-git-browser]')?.checkVisibility() && document.querySelector('[data-git-browser]').innerText.includes('main')", 30_000);
+  assert.equal(await browser.evaluate("document.querySelector('.tab-item.is-active .tab-item-name')?.textContent"), "main", "its tab carries the branch's name");
   await shot("3-opened");
   const file = "[data-git-group=changes] [data-git-path]";
   await frame.waitFor(`document.querySelector('${file}')?.checkVisibility() && document.querySelector('${file}').innerText.includes('two.txt') && !document.querySelector('[data-git-refresh]').disabled`, 30_000);

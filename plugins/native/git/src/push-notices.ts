@@ -120,7 +120,7 @@ export function gitPushNotices(platform: GitPlatform) {
     await services.notifications!.send({
       channel_id: PUSH_FAILED_CHANNEL, key: JSON.stringify([id, attempt.commit, operation_id]),
       title: words(sure ? "git.notification.push-failed" : "git.notification.push-unconfirmed", { branch }),
-      body: whyNot(attempt, error), open: { surface: GIT_PLUGIN_ID, id },
+      body: whyNot(attempt, error), open: { surface: GIT_PLUGIN_ID, id, title: branch },
     });
     return id;
   }

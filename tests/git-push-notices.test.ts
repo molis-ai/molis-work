@@ -84,7 +84,7 @@ test("a push the remote refuses is told once with the branch and why, a newer tr
   const [notice] = await s.listed(1);
   assert.deepEqual([notice!.channel_id, notice!.level, notice!.waits, notice!.unseen, notice!.text.literal], ["push-failed", "gentle", undefined, true, "「main」没有推上去"]);
   assert.equal(notice!.detail.literal, "origin 上的「main」有本机还没有的提交。先拉取，再推送。");
-  assert.deepEqual([notice!.open?.surface, readBranchId(notice!.open!.id!)], [GIT, { workspace_id: s.workspace_id, branch: "main" }]);
+  assert.deepEqual([notice!.open?.surface, notice!.open?.title, readBranchId(notice!.open!.id!)], [GIT, "main", { workspace_id: s.workspace_id, branch: "main" }]);
 
   // The same commit, refused the same way again: that is news again, and there is still one.
   assert.equal(await s.push(), "failed");

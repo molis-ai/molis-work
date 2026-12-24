@@ -139,7 +139,7 @@ export interface SessionIndexStore {
   /** The session was purged: its index goes too. One already gone is fine. */
   remove(id: string): Promise<void>;
   /** All of it but what only the boards know: which board is whose. */
-  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "parents"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
+  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "seenAs" | "parents"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
 }
 
 /** A round of this session the Host accounts for: one it started, or one carried over when the conversation branched off another. */

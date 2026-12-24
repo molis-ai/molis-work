@@ -4,11 +4,13 @@ import test, { type TestContext } from "node:test";
 import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantHandoffPreview, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryBoard, MemoryConversation, MemoryRound, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { isMemoryExtract } from "./fixtures/memory-extract.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { roundMaterial } from "./fixtures/round-parts.js";
 import { memoryServiceHome, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 
@@ -167,4 +169,30 @@ test("what it hands out, and the new chat it goes on in, are in it too", { timeo
   const next = await f.call<{ work_id: string }>(project, at, { revision: preview.body.revision, omit: [] });
   assert.equal(next.status, 200, JSON.stringify(next.body));
   assert.deepEqual((await f.call<AssistantWorkView>(project, `/api/assistant/works/${next.body.work_id}`)).body.remembering, choice);
+});
+
+test("a part Coding hands to a role is in it with the conversation: nothing kept from it, nothing from before given to it, also when chosen while the part works", { timeout: 180_000 }, async t => {
+  const told: string[] = [], turns: string[][] = []; let member = "", quiet = async () => {};
+  const f = await codingProductHost(t, async request => {
+    if (!request.tools?.length) return cogniaModelResponse("{}");
+    const messages = JSON.stringify(request.messages);
+    if (messages.includes("CHECK_THE_NOTICE") && !messages.includes("PREPARE_THE_EVENT")) {
+      turns.push(toolsOf(request));
+      if (turns.length === 1) { await quiet(); return cogniaScriptedResponse({ name: "remember", input: { text: "通知先写时间", said: "CHECK_THE_NOTICE" } }); }
+      told.push(messages); return cogniaModelResponse("看过了。");
+    }
+    const step = JSON.stringify(request.messages).split('"tool_use"').length;
+    if (step === 1) return cogniaScriptedResponse({ name: "board-open", input: { id: "notice", title: "看通知", onFailure: "block-for-human" } });
+    if (step === 2) return cogniaScriptedResponse({ name: "delegate-work", input: { title: "通知", brief: "CHECK_THE_NOTICE", acceptance: "看过", role: member } });
+    return cogniaModelResponse("在看了。");
+  }, { memoryExtractAside: true }), project = f.project.project_id, people = openCharacters(f.home, LOCAL_PERSON_ACTOR_ID);
+  member = `project:${people.service.roles.addMember(project, people.service.create({ title: "校对", instructions: "逐行看。", host_tools: ["read-file"] }).character_id).current.member_id}`; people.close();
+  await f.web.post("/api/memory/items", { text: "回答先给结论", kind: "convention", spaces: ["*"] });
+  const { session } = (await f.call<{ session: { session_id: string } }>(project, `/api/plugins/${CODING}/sessions`, {})).body, at = `/api/memory/sessions/coding/${CODING}/${session.session_id}`;
+  quiet = async () => { assert.equal((await f.call(project, at + "/conversation", { incognito: true, no_earlier: true })).status, 200); };
+  const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `/api/plugins/${CODING}/sessions/${session.session_id}/runs`, { task: "PREPARE_THE_EVENT", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+  assert.equal(started.status, 200, JSON.stringify(started.body)); assert.equal((await f.ended(started.body.run.ref)).phase, "completed");
+  for (const end = Date.now() + 60_000; !told.length && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.ok(turns[0]?.includes("remember"), JSON.stringify(turns)); assert.match(told[0]!, /made this conversation incognito/); assert.ok(!told[0]!.includes("回答先给结论"));
+  assert.deepEqual([(await f.web.get<MemoryBoard>("/api/memory/board")).rows.map(row => row.text), await memoryHostFor(f.host)!.service.candidates({ ...person, project_id: project })], [["回答先给结论"], []]);
 });

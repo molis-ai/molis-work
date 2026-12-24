@@ -121,6 +121,10 @@ export async function actionReaches(client: AgentActionClient, view: ActionView 
 const COMMAND_TOOLS: ReadonlySet<string> = new Set(["run-command", "start-command"]);
 const MCP_RESOURCE_TOOLS: ReadonlySet<string> = new Set(["list-mcp-resources", "read-mcp-resource"]);
 
+/** What a sub-task, or a part that was handed out, works for; `null` for a conversation of its own. */
+export const worksFor = (at: Pick<SessionIndex, "parent_run" | "handed_from">, conversationOf: (board: string) => string | undefined) =>
+  at.parent_run?.session_id ?? (at.handed_from ? conversationOf(at.handed_from.board) : null);
+
 export function createRoundNetwork(deps: {
   readonly permissions: UnifiedPermissionService;
   readonly index: Pick<SessionIndexStore, "peek" | "read" | "update">;
@@ -133,8 +137,7 @@ export function createRoundNetwork(deps: {
 }): RoundNetwork {
   const { permissions, index, state } = deps;
   const askedBy = new AsyncLocalStorage<{ readonly session: string | undefined }>();
-  /** What a sub-task, or a part that was handed out, works for; `null` for a conversation of its own. */
-  const above = (at: Pick<SessionIndex, "parent_run" | "handed_from">) => at.parent_run?.session_id ?? (at.handed_from ? deps.conversationOf(at.handed_from.board) : null);
+  const above = (at: Pick<SessionIndex, "parent_run" | "handed_from">) => worksFor(at, deps.conversationOf);
   /** The session the person sees: a sub-task and a part answer to the conversation they work for. One that cannot be told is none. */
   const conversationOf = (sessionId: string) => {
     for (let at = index.peek(sessionId); at; ) {

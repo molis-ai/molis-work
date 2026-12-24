@@ -96,7 +96,7 @@ export class MemoryService {
     };
 
     this.preferences = createMemoryPreferences(ports.ledger);
-    this.conversations = createMemoryConversations(ports.ledger, () => ports.now?.() ?? new Date());
+    this.conversations = createMemoryConversations(ports.ledger, () => ports.now?.() ?? new Date(), ports.conversationOf);
     this.filing = createMemoryCards({ ledger: ports.ledger, ...(ports.cards ? { cards: ports.cards } : {}), now, newId });
     const cards = this.filing;
     this.promotions = createMemoryPromotion({ ledger: ports.ledger, now, prefsIn: this.preferences.prefsIn,

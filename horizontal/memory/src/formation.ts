@@ -29,6 +29,15 @@ export interface FormationSnapshot {
 }
 export type FormationSlot = NonNullable<MemoryFormationInput["slots"]>[number];
 
+/** The destinations the runtime takes in one extraction (`maxSlots`, `memory-runtime-policy.ts`): with one more nothing is drawn out at all. */
+const MOST_DESTINATIONS = 144;
+/** How much of what is kept here one round is shown, the latest changed first, so that a person who has kept many still has new ones noted. */
+const MOST_SHOWN = 100, MOST_SHOWN_CHARS = 24_000;
+function shownTo(existing: readonly LocatedMemory[]): LocatedMemory[] {
+  let left = MOST_SHOWN_CHARS;
+  return [...existing].sort((a, b) => b.entry.updated_at_ms - a.entry.updated_at_ms).slice(0, MOST_SHOWN).filter(({ entry }) => (left -= entry.text.length) >= 0);
+}
+
 /** Product destinations and canonical context are frozen together before the one SDK extraction. */
 export function formationSlots(caller: MemoryCaller, snapshot: FormationSnapshot, at: string): FormationSlot[] {
   const slots: FormationSlot[] = [], place = snapshot.place;
@@ -37,11 +46,15 @@ export function formationSlots(caller: MemoryCaller, snapshot: FormationSnapshot
     slots.push({ id: `new:${kind}:${index}`, origin: "Suggestion · extraction",
       meta: { ...newMemoryClassification(caller, null), kind, source: "accepted", applies_when: { spaces: [place.space] }, expires_at_ms: Date.parse(at) + CANDIDATE_TTL_MS } });
   }
+  let room = MOST_DESTINATIONS - slots.length - snapshot.existing.length;
   for (const located of snapshot.existing) {
     // Unclassified memories remain readable, but are not silently assigned a new class by an automatic correction.
-    if (!located.entry.meta.classification) continue;
-    for (const kind of place.kinds) {
-      const meta = located.entry.meta;
+    const { meta } = located.entry;
+    if (!meta.classification) continue;
+    // Each may be corrected as the kind it is; into another kind, the latest ones, as far as there is room.
+    const others = place.kinds.filter(kind => kind !== meta.kind), turns = others.length <= room;
+    if (turns) room -= others.length;
+    for (const kind of place.kinds.filter(one => one === meta.kind || turns)) {
       slots.push({ id: `replace:${located.entry.memory_id}:${kind}`, origin: "Suggestion · extraction",
         meta: { kind, source: "accepted", classification: meta.classification,
           ...(meta.namespace ? { namespace: meta.namespace } : {}), ...(meta.session_ref ? { session_ref: meta.session_ref } : {}),
@@ -149,7 +162,7 @@ export function createMemoryLearning(ports: LearningPorts) {
 
   const snapshot = async (caller: MemoryCaller): Promise<FormationSnapshot> => {
     const place = placeFor(caller);
-    return !place ? { existing: [] } : { place, existing: [...await refusedAsNothing(ports.scopes.located(caller))].filter(row => !ports.isForgotten("memory", row.entry.memory_id)) };
+    return !place ? { existing: [] } : { place, existing: shownTo([...await refusedAsNothing(ports.scopes.located(caller))].filter(row => !ports.isForgotten("memory", row.entry.memory_id))) };
   };
 
   /** `changed.context`: something the round was shown has changed since; what it proposes is then checked by the person. */

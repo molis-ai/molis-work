@@ -429,7 +429,7 @@ function wireAssistantCollaborators(
     sdkSubtasks: { pending: () => service.sdkSubtasks.pending(), returnGuard: (...args) => service.sdkSubtasks.returnGuard(...args), command: (...args) => service.sdkSubtasks.command(...args),
       questions: work => service.sdkSubtasks.questions(work), inform: (...args) => service.sdkSubtasks.inform(...args) },
     prepare: (work, current) => service.dispatcher.prepareDelegation(work, current),
-    answer: (...args) => service.outcomes.answer(...args), remembering: work => service.memory.remembering(work),
+    answer: (...args) => service.outcomes.answer(...args),
     subtaskReports: { read: (...args) => service.subtaskReports.read(...args), kick: id => service.subtaskReports.kick(id), attach: () => service.subtaskReports.attach() }, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
     stateOf: (host, work, inspectActual) => service.reads.stateFor(host, work, inspectActual), latestRun: (host, work) => service.reads.latestRun(host, work), chooseCharacter: (work, choice, assertCurrent) => chooseCharacter(store, actorId, ports.characters, work, choice, assertCurrent),
     replyOf: async (work, attempt) => {

@@ -112,7 +112,8 @@ test("a plugin's AI is closed to experiences in the store itself, and stores onl
   assert.equal((await f.decide(caller, request("read", { id: null }))).restrictions, undefined);
   // Named, a memory is judged by where it is used: the person's own background stays closed though this project's facts are open.
   const closed = async (...ids: string[]) => { const one = request("read", { id: null }), said = await f.decide(agent, { ...one, refs: ids.map(id => ({ kind: "memory", id, revision: 1 })) } as Request);
-    return said.allowed ? said.restrictions?.[0]?.kinds : "refused"; };
+    // Closed whole, one a running round carries is taken out of it; every other read that names it is refused (`memory-running-round.test.ts`).
+    return said.allowed && !said.restrictions?.some(one => one.read === "none" && !one.kinds) ? said.restrictions?.[0]?.kinds : "refused"; };
   f.known.set("here", { spaces: ["project-a"], kind: "fact" }); f.known.set("own", { spaces: ["*"], kind: "fact" });
   f.known.set("rule", { spaces: ["*"], kind: "convention" }); f.known.set("lesson", { spaces: ["project-a"], kind: "experience" });
   assert.deepEqual([await closed("here"), await closed("rule"), await closed("unknown")], [["preference", "convention", "experience", "habit", "project-decision"],

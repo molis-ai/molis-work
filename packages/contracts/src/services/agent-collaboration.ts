@@ -289,6 +289,8 @@ export interface AgentHandoutsPort {
   /** A plugin's conversation itself, for one that was loaded, and the conversation a board is of. */
   session(session_id: string): AgentHandoutSession | undefined;
   conversationOf(taskboard_id: string): string | undefined;
+  /** The conversation the person sees for a session, as far up as is loaded: a sub-task and a part that was handed out answer to the one they work for. */
+  seenAs(session_id: string): string;
   /** Say whose part this conversation is, before anything of it runs. */
   adopt(session_id: string, from: AgentHandedFrom): Promise<void>;
   /** This installation's conversations that handed something out, themselves and their parts loaded: what a restart takes up again. */

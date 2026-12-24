@@ -108,7 +108,7 @@ function inStore(caller: AgentMemoryCaller, request: Request): boolean {
 
 /**
  * Whether this reader's spaces are all still allowed. A Run's were fixed when it started: one closed since (the switch between spaces, a
- * project's memory, this reader) ends the reads of the whole round, and the next round binds anew (C-09).
+ * project's memory, this reader) ends the reads of the whole round, which goes on without memories, and the next round binds anew (C-09).
  */
 function boundStill(caller: AgentMemoryCaller, state: State): boolean {
   if (!caller.spaces?.length) return false;
@@ -125,6 +125,9 @@ function narrowing(target: Target): boolean {
 /** One operation, judged synchronously on the current facts; `revoked` re-runs it before each return and commit. */
 function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state: State, home: string | undefined, session?: { owner: SessionOwner }, target?: Target): Omit<Decision, "current"> {
   const deny = { allowed: false };
+  // What a Run already carries is asked about by name before each of its model requests. Refused whole, the question would fail the Run; closed
+  // to it, those memories are taken out of what it goes on with, and it goes on (MR-20, MR-24). Any other read of a closed one is refused alike.
+  const withheld = { allowed: true, restrictions: [{ read: "none" as const }] };
   if (request.appId !== PROLOGUE_APP_ID) return deny;
   if (request.purgeSelection) return { allowed: inspection(caller, request, state, session, home) };
   if (!inStore(caller, request)) return deny;
@@ -141,7 +144,7 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
   // checked one by one (`MemorySelection.readable`, the memory service's own listing).
   if (operation !== "delete" && !(operation === "manage-read" && managing || erasingRead) && request.refs?.length) {
     const phase = state.owner.forgettingPhase();
-    if (request.refs.some(ref => reading ? phase.cleanupPending(ref.id) : (["memory", "memory-candidate"] as const).some(kind => phase.isForgotten(kind, ref.id)))) return deny;
+    if (request.refs.some(ref => reading ? phase.cleanupPending(ref.id) : (["memory", "memory-candidate"] as const).some(kind => phase.isForgotten(kind, ref.id)))) return operation === "read" ? withheld : deny;
   }
   // A deleted project takes what only it used, and stops being named by the rest.
   if (state.deletion) return { allowed: operation === "manage-read" || operation === "delete" || operation === "save" };
@@ -150,10 +153,10 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
   if (operation === "delete") return deny;
   const here = spaceOf(caller), prefs = state.owner.prefsIn(here), forms = formationAllowed(state.owner.prefsIn(MEMORY_EVERYWHERE), prefs);
   if (operation === "read") {
-    if (!boundStill(caller, state)) return deny;
-    // One on no card open to this reader is not handed over by name either.
     const cards = state.owner.cards(readerOf(caller)), named = request.refs ?? [];
-    if (named.some(ref => cards.access(ref.id) === "none")) return deny;
+    if (!boundStill(caller, state)) return named.length ? withheld : deny;
+    // One on no card open to this reader is not handed over by name either.
+    if (named.some(ref => cards.access(ref.id) === "none")) return withheld;
     if (!caller.plugin_id) return { allowed: true };
     // What a plugin's AI is never given is closed in the store itself, but for the cards it was let into: of every memory when it names none,
     // where what depends on the memory's spaces is checked for each one (`readable`, the service's own reads); of the ones it names, by the
@@ -162,7 +165,7 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
     for (const ref of named) {
       const { spaces, kind } = state.owner.lastKnown(ref.id), full = cards.access(ref.id) === "full";
       // One the log knows nothing of is given only if it turns out to be of a kind that is given wherever it is used.
-      for (const one of kind ? [kind] : full ? KINDS : handed.filter(any => pluginReadsKind(any, [], here))) if (full || pluginReadsKind(one, spaces, here)) given.add(one); else return deny;
+      for (const one of kind ? [kind] : full ? KINDS : handed.filter(any => pluginReadsKind(any, [], here))) if (full || pluginReadsKind(one, spaces, here)) given.add(one); else return withheld;
     }
     const closed = KINDS.filter(kind => !given.has(kind));
     return { allowed: true, ...(closed.length ? { restrictions: [{ kinds: closed, read: "none" as const }] } : {}) };

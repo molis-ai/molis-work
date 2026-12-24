@@ -265,7 +265,7 @@ test("MEM-FORM a later source failure preserves partial candidates and usage for
   assert.equal((await env.raw(person).candidates.list()).length, 2);
 });
 
-test("MEM-FORM all 144 fixed destinations fit a real invocation and same-kind drafts remain independent", { timeout: 30_000 }, async t => {
+test("MEM-FORM however many are kept, one round is shown the hundred last changed, each with one destination, and same-kind drafts remain independent", { timeout: 30_000 }, async t => {
   const originals = originalMemorySources(["project-a"]); let slots = 0, serialized = 0, offeredKinds: string[] = [];
   const env = await memoryServiceHome(t, { projects: ["project-a"], sources: originals.port, extractor: { async extract(_caller, input) {
     slots = input.slots.length; serialized = JSON.stringify(input.slots).length;
@@ -280,10 +280,9 @@ test("MEM-FORM all 144 fixed destinations fit a real invocation and same-kind dr
   const meta = { kind: "convention", source: "manual" as const, approved_by: { by: "person" as const },
     classification: { scenes: ["coding"], lifecycle: "long-term" }, namespace: plugin,
     applies_when: { spaces: ["project-a"], plugins: [plugin, ...Array.from({ length: 19 }, (_, i) => `${i}-${"p".repeat(180)}`)], task: "t".repeat(200) } };
-  // Each canonical memory adds one replacement destination per kind: with three new ones each, 45 of them fill the 144.
-  for (let i = 0; i < 45; i += 1) await env.raw(person).write({ operation_id: `large-meta-${i}`,
+  for (let i = 0; i < 110; i += 1) await env.raw(person).write({ operation_id: `large-meta-${i}`,
     text: `项目记录${i}使用独立规则${i * 17}`, origin: "本人已有的编程约定", meta });
-  assert.equal((await env.raw({ ...coding, purpose: "task", spaces: ["project-a"] }).list()).length, 45,
+  assert.equal((await env.raw({ ...coding, purpose: "task", spaces: ["project-a"] }).list()).length, 110,
     "large metadata must actually be readable under the current production task policy");
   let requestChars = 0, requestNodes = 0;
   const backend = observeMemoryBackend(env.raw(person), bound => ({ ...bound, candidates: { ...bound.candidates, async form(input) {
@@ -299,7 +298,7 @@ test("MEM-FORM all 144 fixed destinations fit a real invocation and same-kind dr
   const result = await memory.learnFromWork(coding, { said: [text], sources: [originals.add("max-slots-source", text)] });
   t.diagnostic(JSON.stringify({ boundary: "MemoryBackend form input including App context", requestChars, requestNodes, extractorSlotChars: serialized }));
   assert.equal(result.formation.outcome, "completed", JSON.stringify({ formation: result.formation, requestChars, requestNodes, serialized }));
-  assert.equal(slots, 144);
+  assert.equal(slots, 143, "three new ones of each kind a plugin forms, one for each memory shown, and two more kinds for the latest seventeen");
   assert.deepEqual(offeredKinds, ["convention", "fact", "preference"], "a plugin is never offered an experience");
   assert.equal(result.learned.length, 2);
   assert.equal(new Set(result.learned.map(item => item.candidate_id)).size, 2);

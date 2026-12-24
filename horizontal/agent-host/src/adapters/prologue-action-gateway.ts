@@ -361,7 +361,7 @@ export function changeTool(timeoutMs: number) {
     description: GATEWAY_GUIDES[name].description.body } };
 }
 
-function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<typeof declaredCapabilities>["concurrentRead"]) {
+function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<typeof declaredCapabilities>["concurrentRead"], itemized: boolean) {
   const tool = (name: keyof typeof GATEWAY_GUIDES, parameters: Record<string, unknown>, effectKind: "read" | "external_send"): RoundTool => ({
     executor: name,
     registration: { name, description: GATEWAY_GUIDES[name].description.body, parameters, timeoutMs,
@@ -380,7 +380,7 @@ function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<ty
         brief: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].brief.body },
         acceptance: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].acceptance.body },
         materials: { type: "array", items: { type: "object", properties: { title: { type: "string" }, text: { type: "string" } }, required: ["title", "text"] }, description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].materials.body },
-        character: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].character.body }, ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT,
+        role: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].role.body }, ...(itemized ? { ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT } : {}),
       } }, "external_send"),
     tool(DELEGATION_TOOLS.check,
       { type: "object", properties: { report: { type: "object", description: GATEWAY_GUIDES[DELEGATION_TOOLS.check].report.body,
@@ -520,7 +520,7 @@ export function prologueActionGateway(
       return JSON.stringify({ result: JSON.parse(output), note: feedback("undo") });
     }),
   };
-  const tools: RoundTool[] = [...gatewayToolDefinitions(timeoutMs, declared.concurrentRead)];
+  const tools: RoundTool[] = [...gatewayToolDefinitions(timeoutMs, declared.concurrentRead, gateway.client.delegate?.itemized === true)];
   const report = gateway.report;
   if (report) {
     const { input_schema, execution } = report.view.action;
@@ -660,7 +660,7 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
       // Passed whole: the delegation says when there are too many, and each text keeps the rule for brought text where it lands.
       const materials = Array.isArray(args.materials) ? args.materials.flatMap(item => item && typeof item === "object" && typeof (item as { title?: unknown }).title === "string" && typeof (item as { text?: unknown }).text === "string"
         ? [{ title: (item as { title: string }).title, text: (item as { text: string }).text }] : []) : [];
-      const character = typeof args.character === "string" && args.character.trim() ? args.character.trim() : undefined;
+      const role = typeof args.role === "string" && args.role.trim() ? args.role.trim() : undefined;
       const event = args.for_event as { kind?: unknown; id?: unknown } | undefined;
       const for_event = event && typeof event === "object" ? { kind: requireText(feedback, event.kind, "for_event.kind"), id: requireText(feedback, event.id, "for_event.id") } : undefined;
       if (for_event && args.track === true) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("event"), { text_key: "common.error.invalid" }));
@@ -669,7 +669,7 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
         const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
         return { statement: requireText(feedback, item.statement, `requirements[${index}].statement`), ...(item.expected === undefined ? {} : { expected: requireText(feedback, item.expected, `requirements[${index}].expected`) }), ...(item.requires_person === true ? { requires_person: true } : {}) };
       });
-      const started = await dispatchWrite(DELEGATION_TOOLS.start, () => delegate.start({ title: requireText(feedback, args.title, "title"), brief: requireText(feedback, args.brief, "brief"), acceptance: requireText(feedback, args.acceptance, "acceptance"), ...(materials.length ? { materials } : {}), ...(character ? { character } : {}),
+      const started = await dispatchWrite(DELEGATION_TOOLS.start, () => delegate.start({ title: requireText(feedback, args.title, "title"), brief: requireText(feedback, args.brief, "brief"), acceptance: requireText(feedback, args.acceptance, "acceptance"), ...(materials.length ? { materials } : {}), ...(role ? { role } : {}),
         ...(for_event ? { for_event } : {}), ...(args.track === true ? { track: true } : {}), ...(requirements.length ? { requirements } : {}) }, signal));
       return JSON.stringify({ delegated: receipt(started), ...(started.taken_back ? {} : { note: feedback("delegated") }) });
     }),

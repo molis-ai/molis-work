@@ -444,7 +444,7 @@ test("S-unattended-work a shipped plugin's reading actions give such work what t
   assert.deepEqual(less.filter(([name]) => found.has(name as string)), []);
   // The action that was refused on the way is not believed either, and waits for the person.
   assert.deepEqual([run.state, run.steps[0]!.problem], ["held", { owner: "workbench", key: "workbench.unattended.error.narrow" }]);
-  for (const name of ["todo.search.entries", "pages.search.entries", "pages.subject.read", "feed.content.list", "feed.subject.read"]) assert.equal(typeof found.get(name), "object", `${name}: ${String(found.get(name))}`);
+  for (const name of ["todo.search.entries", "pages.search.entries", "pages.subject.read", "pages.content.list", "pages.content.read", "lingguang.content.list", "lingguang.content.read", "feed.content.list", "feed.subject.read"]) assert.equal(typeof found.get(name), "object", `${name}: ${String(found.get(name))}`);
 });
 
 test("S-unattended-work what waits in Inbox is found by a search with nobody there and looked through; Inbox's own list waits for the person, and is not said to be empty", { timeout: 160_000 }, async t => {
@@ -511,8 +511,8 @@ test("S-unattended-work what a shipped plugin takes in or makes is there once: d
     await s.ok("POST", `/workflows/runs/${run.run_id}/answer`, { step: "step-take", answer: "again" });
     assert.deepEqual([(await s.settled(run.run_id)).run.state, await kept(flow)], ["done", 1], flow.name);
   }
-  // Inbox hands what it takes to Feed, and these two go through another action of their own: neither was on the card.
-  assert.deepEqual(waited.sort(), ["inbox.content.receive", "lingguang.content.create", "lingguang.content.receive", "pages.content.create", "pages.content.receive"]);
+  // Inbox hands what it takes to Feed, which was not on the card.
+  assert.deepEqual(waited, ["inbox.content.receive"]);
 });
 
 test("S-unattended-work an action to read that the grant does not name is not read, though it asks for nothing", async () => {

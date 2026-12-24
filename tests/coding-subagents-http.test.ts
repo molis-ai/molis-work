@@ -27,7 +27,7 @@ test('Coding child controls bind original run, keep acceptance separate, reject 
   const agentHost={async invoke<I,O>(definition:{capability_id:string},args:I):Promise<O>{
       const input=args as any[];
       if(input[0]?.session_id!=='sdk'||input[1]?.run_id!=='parent')throw new ActionError('agent.run_unknown','当前会话找不到这一轮执行', { text_key: "" }); // as the Host refuses a round the session does not have
-      if(definition.capability_id===agent.listSubagents.capability_id)return [{subagent_id:'child',parent_run:input[1],role_id:'coding-reader',task:'read',state,result:'candidate',workspace_path:home}] as O;
+      if(definition.capability_id===agent.listSubagents.capability_id)return [{subagent_id:'child',parent_run:input[1],role_id:'coding-reviewer',task:'read',state,result:'candidate',workspace_path:home}] as O;
       // Who stops it is the caller the host knows, never a field of the input (R8 rule 4).
       if(definition.capability_id===agent.commandSubagent.capability_id){
         assert.equal(input[2],'child');assert.equal(input.length,4);
@@ -97,7 +97,7 @@ test("QEA-48: exhausted subagents extend only their own budget without mutating 
       else result = Response.json({ type: "error", error: { type: "invalid_request_error", message: "Fixture child provider refused this attempt" } }, { status: 400 });
     } else if (dispatched < 2) {
       const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
-      assert.ok(character, "the coordinator lists a registered child character");
+      assert.ok(character, "the round lists a registered child character");
       dispatched++;
       result = cogniaScriptedResponse({ name: "delegate-work", input: { subagent: {
         instruction: `QEA_CHILD_${dispatched} inspect module boundaries`,
@@ -127,24 +127,24 @@ test("QEA-48: exhausted subagents extend only their own budget without mutating 
   const created = await f.web.post<{ session: { session_id: string } }>(`${codingBase}/sessions`, {});
   const sid = created.session.session_id;
   const started = await f.web.post<{ run: { ref: AgentRunRef } }>(`${codingBase}/sessions/${sid}/runs`, {
-    task: "派出两个只读子任务检查模块边界",
-    intent: "collaborate",
+    task: "派出两个子任务检查模块边界",
+    intent: "execute",
     workspace_id: folder.workspace_id,
     provider_id: "fixture",
     model_id: "fixture-model",
   });
   const ref = started.run.ref;
-  await untilSetup(async () => dispatched >= 2 ? true : undefined, "coordinator requests both child dispatches");
+  await untilSetup(async () => dispatched >= 2 ? true : undefined, "the round requests both child dispatches");
 
   const adapter = ensureSystemAgentService(f.host, home).agentHost.adapter("prologue"), port = adapter.subagents!;
   const failed = await untilSetup(async () => {
     const rows = await port.list(ref);
     return rows.length === 2 && rows.every(row => row.state === "failed") ? rows : undefined;
   }, "both real children fail");
-  // A child keeps the tools for reading and reporting its own board step across attempts, and finds and reads what the space has, and
-  // what is kept in memory, as its parent does; a reading one is given nothing to change it with.
-  const readerTools = ["list", "search", "read", "ask-user", "board-read", "board-report", "find-capabilities", "list-memories", "read-capability", "read-round-text"];
-  assert.deepEqual(childCalls[0]!.tools?.map(tool => tool.name), readerTools);
+  // A child keeps the tools of its role, those for reading and reporting its own board step across attempts, and finds and uses what the
+  // space has as its parent does; the reviewer is given nothing to write a file with.
+  const reviewerTools = ["list", "search", "read", "run-command", "ask-user", "board-read", "board-report", "command-output", "await-commands", "change-capability", "find-capabilities", "list-memories", "read-capability", "read-round-text"];
+  assert.deepEqual(childCalls[0]!.tools?.map(tool => tool.name), reviewerTools);
   await untilSetup(async () => (await adapter.read(ref)).phase === "completed" ? true : undefined, "parent ends before child retry");
 
   const ids = failed.map(row => row.subagent_id);
@@ -215,7 +215,7 @@ test("QEA-48: exhausted subagents extend only their own budget without mutating 
   assert.equal(running.budget?.prior_attempts?.length, 2);
   assert.equal(childCalls.at(-1)!.model, "fixture-model", "retry preserves original frozen model");
   assert.deepEqual(running.host_tools, failed[0]!.host_tools);
-  assert.deepEqual(childCalls.at(-1)!.tools?.map(tool => tool.name), readerTools, "retry preserves original reader tool ceiling");
+  assert.deepEqual(childCalls.at(-1)!.tools?.map(tool => tool.name), reviewerTools, "retry preserves original reader tool ceiling");
 
   release.resolve();
   await untilSetup(async () => (await readChild(ids[0]!)).state === "completed" ? true : undefined, "explicit retry completes");

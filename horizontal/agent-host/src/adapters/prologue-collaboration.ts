@@ -171,9 +171,9 @@ export function roundsAlone(attempts: readonly { readonly run_id?: string; reado
   return count;
 }
 
-/** The round somebody last started, and the latest: the rounds `roundsAlone` counts are those after the first of the two. */
-export function lastStarted(attempts: readonly { readonly run_id?: string; readonly by_itself?: true }[]): { started: string; latest: string } | undefined {
-  const rounds = attempts.filter((attempt): attempt is typeof attempt & { readonly run_id: string } => attempt.run_id !== undefined), started = rounds.filter(attempt => !attempt.by_itself).at(-1);
+/** The round somebody last started, and the latest (`upTo`: as of that one): the rounds `roundsAlone` counts are those after the first of the two. */
+export function lastStarted(attempts: readonly { readonly run_id?: string; readonly by_itself?: true }[], upTo?: string): { started: string; latest: string } | undefined {
+  const rounds = attempts.slice(0, upTo === undefined ? attempts.length : attempts.findIndex(attempt => attempt.run_id === upTo) + 1).filter((attempt): attempt is typeof attempt & { readonly run_id: string } => attempt.run_id !== undefined), started = rounds.filter(attempt => !attempt.by_itself).at(-1);
   return started && { started: started.run_id, latest: rounds.at(-1)!.run_id };
 }
 

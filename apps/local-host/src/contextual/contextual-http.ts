@@ -10,7 +10,7 @@ import {
   CONTEXTUAL_REQUEST_BYTES, type ContextualCandidate, type ContextualDraft, type ContextualJudgeRequest, type ContextualJudgeResponse, type SurfaceFocus, type SurfaceLanding,
 } from "@molis-ai/molis-work-contracts/services/contextual";
 import { searchActions, type SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
-import { activeLocale, homeSlot, homeTable, readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
+import { activeLocale, dropHomeTable, homeSlot, homeTable, homeTablesKey, readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { contextualCandidates, judgmentFraming, PLACE, UNSURE_KEY, UNSURE_OPTION, type JudgmentWording } from "./ranking.js";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
@@ -24,6 +24,8 @@ import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system
 import { directEligible } from "../assistant/assistant-round-actions.js";
 import { draftIntake, draftPorts, draftSeveral, type DraftInput, type DraftMaterial, type DraftPorts, type DraftTarget } from "../drafting/draft-service.js";
 import { askJudgment } from "../judgment-model.js";
+import { onHomePermissionRevoked } from "../permission-host.js";
+import { pluginPagesFor } from "../plugin-page-authority.js";
 import { modelRoundLocale } from "../product-home.js";
 import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
 import {
@@ -103,6 +105,7 @@ async function draftFor(view: ActionView & { action: { intake: PersonIntake } },
   views: readonly ActionView[], context: DraftRequestContext, key?: string): Promise<ContextualDraft & { items?: ContextualDraft[] }> {
   const { intake } = view.action, prepare = (at: SurfaceFocus) => preparedBy(view, views, context.actions, at, requestId);
   const named = { ...(key ? { key } : {}), intake_id: intake.intake_id, title: intake.verb, provider_title: view.provider.title,
+    ...(intake.multiple ? { multiple: true as const } : {}),
     action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } };
   // A sentence with no page around it is drafted by the model from the words alone; the provider's own reading serves when no model is asked.
   const prepared = material.source || ask.as_written ? await prepare(focus) : undefined;
@@ -374,13 +377,35 @@ const DIRECTORY_TTL_MS = 3_000;
 /** One service per Home: per-pane cancellation and the judgment cache outlive a single request, and go with the Home's Host. */
 const services = homeSlot("contextual-judgment", (home: string) => createJudgmentService(home));
 let homeless: ContextualJudgmentService<Caller> | undefined;
-const directories = new Map<string, { at: number; load: Promise<Directory> }>();
+type DirectoryCache = Map<string, { at: number; load: Promise<Directory> }>;
+type DirectoryCacheEntry = { readonly cache: DirectoryCache; stop(): void };
+/** Per-Home short-lived action directory cache: clears on permission revocation, plugin directory changes, and Home close. */
+const directoryCaches = homeSlot(
+  "contextual-directories",
+  (home: string): DirectoryCacheEntry => {
+    const cache: DirectoryCache = new Map();
+    let entry: DirectoryCacheEntry | undefined;
+    const stopRevocations = onHomePermissionRevoked(home, () => cache.clear());
+    const events = pluginPagesFor(home).events;
+    const stopDirectory = events.subscribe(events.cursor, frame => {
+      if (frame.kind === "directory") cache.clear();
+    }, undefined, () => {
+      cache.clear();
+      if (entry) dropHomeTable(home, directoryCaches, entry);
+    });
+    return entry = { cache, stop() { stopRevocations(); stopDirectory(); cache.clear(); } };
+  },
+  { release: entry => entry.stop() },
+);
+let homelessDirectories: DirectoryCache | undefined;
 const actionKey = (provider: string, capability: string) => JSON.stringify([provider, capability]);
 
 // The rule result and the later judgment share one discovery. A slow judgment keeps the exact display
 // words of the directory that supplied its choices even if another request refreshes the cache.
 function callerFor(ports: ContextualHttpPorts): Caller {
-  const directory = JSON.stringify([ports.homeDirectory ?? null, ports.scope, ports.actor_id, activeLocale()]);
+  const home = ports.homeDirectory ? homeTablesKey(ports.homeDirectory) : null;
+  const directories = home ? homeTable(home, directoryCaches).cache : (homelessDirectories ??= new Map());
+  const directory = JSON.stringify([home, ports.scope, ports.actor_id, activeLocale()]);
   const actions = wordedActions(ports);
   let held: Promise<Directory> | undefined;
   return { directory, actions, catalog() {

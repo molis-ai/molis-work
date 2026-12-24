@@ -1,5 +1,6 @@
 import type { PluginIntegrationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { PartitionPluginHost } from "./partition-plugin-host.js";
 import { homeBinding, homeTablesKey, hostLog } from "@molis-ai/molis-work-host-base";
@@ -59,6 +60,6 @@ export function keepPartitionPluginHost(host: PartitionPluginHost): void { hosts
 export function dropPartitionPluginHost(host: PartitionPluginHost): void { hosts.drop(host.home, host); }
 
 /** The start of a plugin's continuation in this Home (`agentContinuationStarts`): nothing runs its plugins, nothing starts now. */
-export function continuePluginRound(home: string, request: AgentContinuationStartRequest): Promise<AgentContinuationStartAnswer> {
-  return existingPartitionPluginHost(home)?.continueRound(request) ?? Promise.resolve({ later: { code: "agent.continuation_owner_not_running" } });
+export function continuePluginRound(home: string, request: AgentContinuationStartRequest, agents: Pick<AgentHost, "dispatches">): Promise<AgentContinuationStartAnswer> {
+  return existingPartitionPluginHost(home)?.continueRound(request, agents) ?? Promise.resolve({ later: { code: "agent.continuation_owner_not_running" } });
 }

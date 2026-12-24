@@ -254,7 +254,7 @@ const extension = (path: string): string => fileKindExtension(path);
 
 // Merged from browser/main/composer-state.ts
 /** The way of working a round's role came from; a parallel round's is left out, its assignments being chosen anew each time. */
-export const INTENT_BY_ROLE: Readonly<Record<string, string>> = { builder: "execute", writer: "edit", reader: "discuss", reviewer: "review", planner: "plan", coordinator: "collaborate" };
+export const INTENT_BY_ROLE: Readonly<Record<string, string>> = { builder: "execute", writer: "edit", reader: "discuss", reviewer: "review", planner: "plan" };
 
 /** The ways of working whose round changes nothing, with what the empty box then asks for; never inferred from the words sent. */
 const READ_ONLY_PROMPTS: Readonly<Record<string, string>> = {

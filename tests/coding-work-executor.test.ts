@@ -45,7 +45,7 @@ async function setDefault(client: ReturnType<MolisWorkLocalHost["actionClient"]>
   return await client.invoke(person, projectDirectoryActions.setDefault, { workspace_path: path, expected_revision: revision }) as ProjectDirectories;
 }
 type Session = { session_id: string; title: string; mode: string | null; runs: AgentRunView[]; runtime_session_id: string | null;
-  recovery: { message: string } | null; workspace_id?: string | null };
+  recovery: { message: string } | null; for_caller: object | null; workspace_id?: string | null };
 
 test("W5-01-CODING-70 Coding publishes the protocol's six roles once each, for the person only, and the SDK's checks pass", () => {
   assert.deepEqual(Object.keys(roles).sort(), [...WORK_EXECUTOR_ROLES].sort());
@@ -110,7 +110,7 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     assert.equal(page.session.untitled, true);
     assert.deepEqual(page.configuration, { intent: "plan", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });
     assert.deepEqual(await invoke<Session>("session.read", { session_id: planned.session_id }), { session_id: planned.session_id, title: "",
-      mode: "plan", runs: [], runtime_session_id: null, recovery: null, workspace_id: workspace.workspace_id });
+      mode: "plan", runs: [], runtime_session_id: null, recovery: null, for_caller: null, workspace_id: workspace.workspace_id });
     const plain = await invoke<{ session_id: string }>("session.open", { title: "修复登录" });
     assert.equal((await own(plain.session_id)).session.title, "修复登录");
     assert.equal((await own(plain.session_id)).configuration, null, "no mode, nothing chosen: the page asks as it always does");
@@ -127,7 +127,7 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     const count = await sessions();
     await assert.rejects(invoke("session.open", { title: "并行", mode: "parallel" }), (error: { code?: string }) => error.code === "coding.executor_mode_unknown");
     assert.equal(await sessions(), count);
-    await assert.rejects(invoke("session.update", { session_id: plain.session_id, mode: "collaborate" }), (error: { code?: string }) => error.code === "coding.executor_mode_unknown");
+    await assert.rejects(invoke("session.update", { session_id: plain.session_id, mode: "together" }), (error: { code?: string }) => error.code === "coding.executor_mode_unknown");
     assert.equal((await invoke<Session>("session.read", { session_id: plain.session_id })).mode, "review");
     await assert.rejects(invoke("session.read", { session_id: "missing" }), { code: "coding.session_unknown", text_key: "coding.error.session-missing" });
     await assert.rejects(invoke("run.control", { session_id: plain.session_id, run_id: "run-1", kind: "stop" }), { code: "coding.never_run", text_key: "coding.server.session-no-run" });

@@ -1,0 +1,26 @@
+import { characterIdOf, characterRefKey, stableRefOf, type CharacterChoiceRef, type CharacterRoleAvailability, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import { agentErrors } from "../errors.js";
+import { handoutChanged } from "./parts.js";
+
+export interface DispatchRole { readonly ref: CharacterChoiceRef; readonly title: string; readonly character_id: string }
+
+/** The roles of the space a catalog was read for, whether or not each can be chosen now: its members, or outside a project the person's own, and the ones its plugins bring, which say what they are for. */
+export function catalogueRoles(catalog: CharacterRoleCatalog): Array<{ role: DispatchRole; purpose?: string } & CharacterRoleAvailability> {
+  const own = catalog.in_project ? catalog.members.map(item => ({ ref: item.role.current, title: item.title, availability: item.availability })) : catalog.originals;
+  const row = ({ ref, title, availability }: { ref: Parameters<typeof characterIdOf>[0]; title: string; availability: CharacterRoleAvailability }) => ({ role: { ref: stableRefOf(ref), title, character_id: characterIdOf(ref) }, ...availability });
+  return [...own.map(row), ...catalog.plugin_roles.map(one => ({ ...row(one), ...(one.purpose ? { purpose: one.purpose } : {}) }))];
+}
+
+/** One exact id of the current catalogue. A title never stands in for it, and one that cannot be chosen is refused, never replaced. */
+export function dispatchRole(catalog: CharacterRoleCatalog | null, wanted: string): DispatchRole {
+  const matches = (catalog ? catalogueRoles(catalog) : []).filter(item => characterRefKey(item.role.ref) === wanted), [found] = matches;
+  if (!found || matches.length > 1) throw agentErrors[found ? "handout_invalid" : "handout_unknown"]("Invalid delegation role selection", { key: "workbench.agent-host.error.handout-choose-role" }, { reason: "delegateRoleMissing" });
+  if (!found.available) throw agentErrors.handout_invalid("Delegated role unavailable", { key: "workbench.agent-host.error.handout-role", args: { title: found.role.title } }, { reason: "delegateRoleUnavailable" });
+  return found.role;
+}
+
+/** A part goes on only while the role it works as is there, is still the same one, and can be chosen. */
+export function assertAssignedRole(catalog: CharacterRoleCatalog | null, assigned: { readonly id: string; readonly character_id: string }): void {
+  const matches = (catalog ? catalogueRoles(catalog) : []).filter(item => characterRefKey(item.role.ref) === assigned.id), [found] = matches;
+  if (matches.length !== 1 || !found!.available || found!.role.character_id !== assigned.character_id) throw handoutChanged("Assigned role changed");
+}

@@ -9,7 +9,7 @@ import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import { ActionError, bindActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, MolisWorkLocalHost, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers, type OnboardingTaker } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkOnboardingStatus, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers, type OnboardingTaker } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -793,10 +793,10 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
       files: [await staged(dir, id, 'package.json', '{"name":"my-app"}'), await staged(dir, id, 'README.md', '# My app\nShip the login page')] }] });
     startContextJourney(dir, id, ports); const ready = await waitContextJourney(dir, id); assert.equal(ready.phase, 'arranging', ready.error ?? '');
     return adoptContextJourney(dir, id, { adoption_id: await ports.land(pick ? 'Ticked' : 'Not ticked'),
-      ...pick ? { take: pick, code_root: '/tmp/not-the-folder', workspace_path: '/tmp/not-the-folder' } : {} }, ports);
+      ...pick ? { take: pick, first_task: ' Read it once ', code_root: '/tmp/not-the-folder', workspace_path: '/tmp/not-the-folder' } : {} }, ports);
   };
   const unticked = await journeyOf(undefined), ticked = await journeyOf(taker.plugin_id);
-  assert.equal(ticked.phase, 'complete', ticked.error ?? ''); assert.deepEqual(ticked.adoption?.take, { plugin_id: taker.plugin_id, surface: taker.surface, code_root: folder, default_set: true });
+  assert.equal(ticked.phase, 'complete', ticked.error ?? ''); assert.deepEqual(ticked.adoption?.take, { plugin_id: taker.plugin_id, surface: taker.surface, code_root: folder, first_task: 'Read it once', default_set: true });
   assert.deepEqual(ticked.take_result?.open, { item_id: 'session-1', title: 'From getting started' });
   await pagesPorts(dir).withCatalog({ homeDirectory: dir }, async catalog => {
     assert.ok(catalog.projectPluginMembership(ticked.project_id).plugins.includes(taker.plugin_id), 'the taker is in the project');
@@ -804,6 +804,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
     assert.equal(output.canonical_path, await realpath(folder), 'the folder is the default working directory, set by the Host');
     assert.equal(calls.length, 1); assert.equal(calls[0]!.project, ticked.project_id);
     assert.deepEqual(calls[0]!.input.code_root, { workspace_id: output.workspace_id });
+    assert.equal(calls[0]!.input.first_task, 'Read it once', 'and what the person agreed to do first');
     assert.equal(calls[0]!.input.request_id, `onboarding:${ticked.id}:take`);
     const materials = calls[0]!.input.materials as { ref: { pin: { mode: string } } }[];
     assert.ok(materials.length >= 1 && materials.every(item => item.ref.pin.mode === 'fixed'), 'the round\'s fixed versions go with the folder');
@@ -1046,4 +1047,264 @@ test("3C #46 gmail.mail.no-body reason passes through readOnboardingMail, prepar
     assert.match(presented.sources[0]!.files![0]!.reason ?? "", /No readable email body/u);
     assert.match(presented.sources[0]!.issues![0]!.reason ?? "", /No readable email body/u);
   });
+});
+
+for (const change of ["cancelled", "switched"] as const) {
+  test(`C-09 onboarding.context.adopt stops before writes when ${change} mid-flight at catalog, consent, or completion phases`, async t => {
+    const dir = await home(t), service = new ActionService();
+    service.registerProvider(contextOnboardingProvider());
+    const refused = change === "cancelled" ? { code: "actions.cancelled" } : { code: "account.switched" };
+
+    const makeCall = (ports: ContextOnboardingEntry["ports"]) => {
+      const controller = new AbortController();
+      let current = true;
+      const trigger = () => { if (change === "cancelled") controller.abort(); else current = false; };
+      const call = {
+        host: { homeActionClient: () => service, actionClient: () => service },
+        request: { headers: {} },
+        signal: controller.signal,
+        assertCurrent: () => { if (!current) throw new ActionError("account.switched", "账号已切换", { text_key: "", kind: "conflict" }); },
+        entry: { home: dir, ports },
+      };
+      return { call, trigger };
+    };
+
+    // 1. Mid-flight switch/cancel while acquiring catalog: zero catalog, folder, consent, document, or onboarding completion writes.
+    {
+      const id = randomUUID();
+      withContextJourneys(dir, store => store.create(id));
+      let writes = 0;
+      const { call, trigger } = makeCall({
+        withCatalog: async (_opts, op) => {
+          trigger();
+          return op({
+            createProject: async () => { writes++; return {} as never; },
+            addProjectPlugin: () => { writes++; },
+            commit: async () => { writes++; },
+          } as never);
+        },
+        folders: async () => { writes++; throw new Error("must not open folders"); },
+        consent: async () => { writes++; },
+        actions: async () => { writes++; throw new Error("must not bind actions"); },
+        take: async () => { writes++; throw new Error("must not invoke taker"); },
+      });
+      await assert.rejects(
+        contextOnboardingDoor.invoke(call, contextOnboardingActions.adopt.definition, { journey: id, body: { title: "Blocked before catalog", blank: true } }),
+        refused,
+      );
+      assert.equal(writes, 0, "no downstream write ran after mid-flight authority loss");
+      assert.equal(molisWorkOnboardingStatus(dir, 0).first_run_required, true, "onboarding state remained pending");
+      const kept = withContextJourneys(dir, store => store.get(id));
+      assert.equal(kept.phase, "selecting", "journey row was not overwritten with adopting/failed");
+      assert.equal(kept.adoption, undefined);
+    }
+
+    // 2. Mid-flight switch/cancel after catalog commit (during ports.actions, before consent / document import / completion): zero post-switch writes.
+    {
+      const id = randomUUID();
+      withContextJourneys(dir, store => store.create(id));
+      selectContextSources(dir, id, { sources: [{ kind: "browser", selected: true, text: "Fact before switch" }] });
+      const base = pagesPorts(dir);
+      startContextJourney(dir, id, base);
+      assert.equal((await waitContextJourney(dir, id)).phase, "arranging");
+      const adoption_id = await base.land("Before Consent");
+      let consentCalls = 0, takeCalls = 0;
+      let trigger!: () => void;
+      const built = makeCall({
+        ...base,
+        actions: async (...args) => {
+          const client = await base.actions(...args);
+          trigger();
+          return client;
+        },
+        consent: async () => { consentCalls++; },
+        take: async (homeDir, projectId, definition) => { takeCalls++; return base.take(homeDir, projectId, definition); },
+      });
+      trigger = built.trigger;
+      await assert.rejects(
+        contextOnboardingDoor.invoke(built.call, contextOnboardingActions.adopt.definition, { journey: id, body: { adoption_id } }),
+        refused,
+      );
+      assert.equal(consentCalls, 0, "consent was not recorded after authority loss");
+      assert.equal(takeCalls, 0, "document taker was not invoked after authority loss");
+      assert.equal(molisWorkOnboardingStatus(dir, 0).first_run_required, true, "onboarding was not completed after authority loss");
+      assert.notEqual(withContextJourneys(dir, store => store.get(id)).phase, "failed", "catch did not overwrite journey with failed after authority loss");
+    }
+
+    // 3. linkChosenFolders (onboarding.context.select) refuses folder writes when authority is lost during ports.folders.
+    {
+      const id = randomUUID(), folder = join(dir, `linked-${change}`);
+      await mkdir(folder, { recursive: true });
+      withContextJourneys(dir, store => store.create(id));
+      let folderWrites = 0;
+      let trigger!: () => void;
+      const built = makeCall({
+        withCatalog,
+        folders: async () => {
+          trigger();
+          return fakeBoundActionClient({
+            discover: async () => [],
+            invoke: async (definition) => {
+              if (definition.capability_id.endsWith(".get")) return { directories: [] } as never;
+              folderWrites++;
+              return {} as never;
+            },
+          });
+        },
+      });
+      trigger = built.trigger;
+      await assert.rejects(
+        contextOnboardingDoor.invoke(built.call, contextOnboardingActions.select.definition, {
+          journey: id,
+          body: { sources: [{ kind: "custom", selected: true, path: folder }] },
+        }),
+        refused,
+      );
+      assert.equal(folderWrites, 0, "folder link write stopped after authority loss");
+      assert.equal(withContextJourneys(dir, store => store.get(id)).folders, undefined);
+    }
+
+    // 4. start and reopen refuse a caller whose authority is already lost before mutating journey state.
+    {
+      const id = randomUUID();
+      withContextJourneys(dir, store => store.create(id));
+      selectContextSources(dir, id, { sources: [{ kind: "browser", selected: true, text: "Unstarted" }] });
+      const { call, trigger } = makeCall({ withCatalog });
+      trigger();
+      const preRefused = change === "cancelled" ? { name: "AbortError" } : { code: "account.switched" };
+      await assert.rejects(contextOnboardingDoor.invoke(call, contextOnboardingActions.start.definition, { journey: id }), preRefused);
+      assert.equal(withContextJourneys(dir, store => store.get(id)).phase, "selecting");
+      await assert.rejects(contextOnboardingDoor.invoke(call, contextOnboardingActions.reopen.definition, { journey: id }), preRefused);
+    }
+
+    // 5. Retrying a failed adoption transitions phase back to "adopting" & clears failure on first write gate,
+    //    and aborting adopt after a concurrent background reading job settled never leaves a stale job in homeSlot.
+    {
+      const id = randomUUID();
+      withContextJourneys(dir, store => {
+        const journey = store.create(id);
+        journey.phase = "failed";
+        journey.failure = { code: "actions.execution_failed", text_key: "common.error.internal" };
+        journey.adoption = { title: "Retry Blank", body: "", blank: true, keep: [] };
+        store.save(journey);
+      });
+      const base = pagesPorts(dir);
+      let seenPhase: string | undefined, seenFailure: unknown = "unset";
+      const { call } = makeCall({
+        ...base,
+        actions: async (...args) => {
+          const snap = withContextJourneys(dir, store => store.get(id));
+          seenPhase = snap.phase;
+          seenFailure = snap.failure;
+          return base.actions(...args);
+        },
+      });
+      const retried = await contextOnboardingDoor.invoke(call, contextOnboardingActions.adopt.definition, { journey: id, body: {} });
+      assert.equal(seenPhase, "adopting", "failed-adoption retry transitions phase to adopting before writes");
+      assert.equal(seenFailure, undefined, "failed-adoption retry clears previous failure");
+      assert.equal(retried.phase, "complete");
+
+      // Settled background reading job while adopt aborts before persistAdoption must not leak in jobs slot.
+      const id2 = randomUUID();
+      withContextJourneys(dir, store => store.create(id2));
+      await stageContextFile(dir, id2, "settled.md", Buffer.from("# Settled\n\nBody."));
+      selectContextSources(dir, id2, { sources: [{ kind: "browser", selected: true, text: "Background draft" }] });
+      const draftEntered = Promise.withResolvers<void>(), draftRelease = Promise.withResolvers<void>();
+      t.after(() => draftRelease.resolve());
+      const [draftTaker] = onboardingTakers("drafts");
+      assert.ok(draftTaker, "expected built-in drafts taker");
+      startContextJourney(dir, id2, {
+        ...base,
+        withCatalog: async (_opts, op) => op({ listProjectPlugins: () => [draftTaker.plugin_id] } as never),
+        take: async () => fakeBoundActionClient({
+          discover: async () => [],
+          invoke: async () => {
+            draftEntered.resolve();
+            await draftRelease.promise;
+            return { batch: { batch_id: "b1", candidates: [], notes: [] } } as never;
+          },
+        }),
+      });
+      await draftEntered.promise;
+      assert.equal(withContextJourneys(dir, store => store.get(id2)).phase, "arranging");
+      let trigger2!: () => void;
+      const built2 = makeCall({
+        ...base,
+        withCatalog: async (_opts, op) => {
+          // Release background drafting and wait until previousReading settles while adopt holds the jobs slot.
+          draftRelease.resolve();
+          const deadline = Date.now() + 5_000;
+          while (Date.now() < deadline && withContextJourneys(dir, store => store.get(id2)).drafts?.status !== "ready") {
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          assert.equal(withContextJourneys(dir, store => store.get(id2)).drafts?.status, "ready");
+          await new Promise(resolve => setImmediate(resolve));
+          trigger2();
+          return op({ createProject: async () => assert.fail("must not write") } as never);
+        },
+      });
+      trigger2 = built2.trigger;
+      await assert.rejects(
+        contextOnboardingDoor.invoke(built2.call, contextOnboardingActions.adopt.definition, { journey: id2, body: { title: "Aborted over settled read", blank: true } }),
+        refused,
+      );
+      // If previousReading leaked in jobs, removeIdleJourneyStaging would skip id2 even after 31 days.
+      await removeIdleJourneyStaging(dir, Date.now() + 31 * 24 * 60 * 60_000);
+      assert.equal(withContextJourneys(dir, store => store.get(id2)).staging_removed, true, "settled previousReading was not leaked in jobs slot");
+      await assert.rejects(stat(join(dir, "context-onboarding", "journeys", id2)), { code: "ENOENT" });
+    }
+  });
+}
+
+test("P2-8a context-onboarding jobs homeSlot shares running job identity across symlink and realpath Home spellings", async t => {
+  const realHome = await home(t);
+  const linkBase = await mkdtemp(join(tmpdir(), "molis-context-link-"));
+  t.after(() => rm(linkBase, { recursive: true, force: true }));
+  const linkHome = join(linkBase, "home-alias");
+  await symlink(realHome, linkHome);
+
+  const id = randomUUID();
+  withContextJourneys(realHome, store => store.create(id));
+  await stageContextFile(realHome, id, "note.md", Buffer.from("# Note\n\nBody."));
+  selectContextSources(realHome, id, { sources: [{ kind: "browser", selected: true, text: "Live reading" }] });
+
+  // 1. Start reading via symlink path; read, cleanup, and wait via realpath must see the same active job.
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  startContextJourney(linkHome, id, {
+    withCatalog,
+    readSource: async () => {
+      entered.resolve();
+      await release.promise;
+      return { name: "test", locator: "upload", files: [{ path: "note.md", bytes: Buffer.from("# Note\n\nBody.") }] };
+    },
+  });
+  await entered.promise;
+  assert.equal(readContextJourney(realHome, id).phase, "reading", "realpath read sees active job started via symlink and does not mark actions.stopped");
+  assert.equal(await removeIdleJourneyStaging(realHome, Date.now() + 31 * 24 * 60 * 60_000), 0, "cleanup via realpath skips staging of job started via symlink");
+  release.resolve();
+  const finished = await waitContextJourney(realHome, id);
+  assert.equal(finished.phase, "arranging", "waitContextJourney via realpath awaits job started via symlink");
+
+  // 2. Start reading via realpath; reopen via symlink must abort the running job's AbortSignal.
+  reopenContextJourney(realHome, id);
+  selectContextSources(realHome, id, { sources: [{ kind: "browser", selected: true, text: "Second reading" }] });
+  const entered2 = Promise.withResolvers<void>(), release2 = Promise.withResolvers<void>();
+  t.after(() => release2.resolve());
+  let readSignal: AbortSignal | undefined;
+  startContextJourney(realHome, id, {
+    withCatalog,
+    readSource: async (_home, _source, signal) => {
+      readSignal = signal;
+      entered2.resolve();
+      await release2.promise;
+      return { name: "test", locator: "upload", files: [] };
+    },
+  });
+  await entered2.promise;
+  const reopened = reopenContextJourney(linkHome, id);
+  assert.equal(reopened.phase, "selecting");
+  assert.equal(readSignal?.aborted, true, "reopen via symlink aborts job started via realpath");
+  release2.resolve();
+  await waitContextJourney(realHome, id);
 });

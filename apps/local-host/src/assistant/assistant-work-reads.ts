@@ -12,9 +12,9 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { type AgentRunView, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ActionError, type ActionSubjectContext, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionSubjectContext, type ActionView, type WorkExecutorNews, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import { describeReview, projectAssistantReview, stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity } from "./assistant-present.js";
-import type { AssistantDelegations } from "./assistant-delegation.js";
+import { conversationOf, type AssistantDelegations } from "./assistant-delegation.js";
 import { identity } from "./assistant-relations.js";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -267,12 +267,16 @@ export class AssistantWorkReads {
     return (await host.adapter(RUNTIME).readSession(sessionRef(work))).latest_run;
   }
 
+  /** What there is to tell the person of the latest round of a plugin-carried work and is the Assistant's to tell, as the plugin last answered with its state. */
+  readonly news = new Map<string, WorkExecutorNews | null>();
+
   async stateFor(host: AgentHost, work: StoredWork, inspectActual = false): Promise<AssistantWorkState> {
     if (work.executor.kind === "plugin") {
-      if (!work.executor.session_id) return "idle";
+      if (!work.executor.session_id) { this.news.delete(work.work_id); return "idle"; }
       try {
         const read = await (await this.link.executorOf(work)).read(work.executor.session_id, 1);
         this.stateReads.worked(work.work_id);
+        this.news.set(work.work_id, read.for_caller);
         const starting = this.link.startingAt(work.work_id, work.executor.session_id, read.runs) < read.runs.length;
         return stateOf(starting ? "starting" : read.runs.at(-1)?.phase, Boolean(read.recovery));
       } catch (error) { return this.unreadable(work, error); }
@@ -596,7 +600,7 @@ type WorkViewLinks = {
   reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "publicWork" | "workObjectPage">;
   dispatcher: Pick<AssistantDispatch, "carried" | "settleUnsent" | "asksEachStep">;
   continuations: Pick<AssistantContinuations, "state">;
-  delegations: Pick<AssistantDelegations, "parts" | "questions">;
+  delegations: Pick<AssistantDelegations, "parts" | "dispatches">;
   sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
   followUps: Pick<AssistantFollowUps<StoredWork>, "list">;
   jobs: Pick<AssistantJobs, "views">;
@@ -645,7 +649,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const mayAsk = sdk_subtasks && "children" in sdk_subtasks && sdk_subtasks.children.some(child =>
       !child.queued && (child.state === "running" || child.state === "reconcile-required"));
     if (latest?.phase === "completed" && (mayAsk || state === "waiting-input" || delegated.some(child => child.state === "waiting-input" || child.state === "needs-check"))) {
-      const questions = await link.delegations.questions(work);
+      const questions = await link.delegations.dispatches.returns.questions(conversationOf(work));
       if (questions.length) latest.awaiting_input = [...latest.awaiting_input, ...questions];
     }
     if (sdk_subtasks && "children" in sdk_subtasks) {

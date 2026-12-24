@@ -5,7 +5,6 @@ use crate::drop_wheel::Place;
 use crate::native_language::active_tag;
 use crate::shelf_http::{delete_json, get_json, post_json_within};
 use serde::Deserialize;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -85,10 +84,138 @@ fn parse_places(space: &str, payload: &str) -> Option<Vec<Known>> {
     )
 }
 
-static KNOWN: Mutex<Vec<Known>> = Mutex::new(Vec::new());
-static ASKING: AtomicBool = AtomicBool::new(false);
-// The space and language the list was last read for.
-static READ_FOR: Mutex<Option<(String, String)>> = Mutex::new(None);
+struct RefreshState {
+    asking: bool,
+    in_flight: Option<(String, String)>,
+    pending: Option<String>,
+}
+
+struct AskingGuard<'a> {
+    state: &'a Mutex<RefreshState>,
+    armed: bool,
+}
+
+impl<'a> AskingGuard<'a> {
+    fn new(state: &'a Mutex<RefreshState>) -> Self {
+        Self { state, armed: true }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for AskingGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.asking = false;
+            state.in_flight = None;
+            state.pending = None;
+        }
+    }
+}
+
+struct PlaceCache {
+    known: Mutex<Vec<Known>>,
+    // The space and language the list was last read for.
+    read_for: Mutex<Option<(String, String)>>,
+    refresh: Mutex<RefreshState>,
+}
+
+impl PlaceCache {
+    const fn new() -> Self {
+        Self {
+            known: Mutex::new(Vec::new()),
+            read_for: Mutex::new(None),
+            refresh: Mutex::new(RefreshState {
+                asking: false,
+                in_flight: None,
+                pending: None,
+            }),
+        }
+    }
+
+    fn places(&self, space: &str, carried: Carried) -> Vec<Arc<Place>> {
+        self.known
+            .lock()
+            .map(|known| taking(&known, space, carried))
+            .unwrap_or_default()
+    }
+
+    /// Starts a refresh when `space` + `language` is neither current nor already in flight; coalesces into `pending` if another refresh is active.
+    fn begin_prepare(&self, space: String, language: String) -> Option<(String, String)> {
+        let mut state = self.refresh.lock().unwrap_or_else(|e| e.into_inner());
+        if state.asking {
+            let already_queued = match &state.pending {
+                Some(pending) => pending == &space,
+                None => state
+                    .in_flight
+                    .as_ref()
+                    .is_some_and(|(s, l)| s == &space && l == &language),
+            };
+            if !already_queued {
+                state.pending = Some(space);
+            }
+            return None;
+        }
+        let read = self.read_for.lock().is_ok_and(|read| {
+            read.as_ref()
+                .is_some_and(|(s, l)| s == &space && l == &language)
+        });
+        if read {
+            return None;
+        }
+        state.asking = true;
+        state.in_flight = Some((space.clone(), language.clone()));
+        Some((space, language))
+    }
+
+    /// Claims the worker slot for `space`, or records `space` as the latest pending refresh while one is already in flight.
+    fn begin_refresh(&self, space: String, language: String) -> Option<(String, String)> {
+        let mut state = self.refresh.lock().unwrap_or_else(|e| e.into_inner());
+        if state.asking {
+            state.pending = Some(space);
+            return None;
+        }
+        state.asking = true;
+        state.in_flight = Some((space.clone(), language.clone()));
+        Some((space, language))
+    }
+
+    fn run_refresh(
+        &self,
+        initial: (String, String),
+        mut language_of: impl FnMut() -> String,
+        mut fetch: impl FnMut(&str) -> Result<String, String>,
+    ) {
+        let mut guard = AskingGuard::new(&self.refresh);
+        let mut next = Some(initial);
+        while let Some((space, language)) = next {
+            let answer = fetch(&space);
+            if let Some(places) = answer
+                .ok()
+                .and_then(|payload| parse_places(&space, &payload))
+            {
+                if let (Ok(mut known), Ok(mut read)) = (self.known.lock(), self.read_for.lock()) {
+                    *known = places;
+                    *read = Some((space, language));
+                }
+            }
+            let mut state = self.refresh.lock().unwrap_or_else(|e| e.into_inner());
+            next = state.pending.take().map(|space| (space, language_of()));
+            if let Some((ref space, ref lang)) = next {
+                state.in_flight = Some((space.clone(), lang.clone()));
+            } else {
+                state.asking = false;
+                state.in_flight = None;
+                guard.disarm();
+            }
+        }
+    }
+}
+
+static CACHE: PlaceCache = PlaceCache::new();
 
 /// What a drag carries: a place may take files and not words.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -110,42 +237,29 @@ fn taking(known: &[Known], space: &str, carried: Carried) -> Vec<Arc<Place>> {
 
 /// The places of `space` as last read. A drag cannot wait for the Host, so it uses these while a fresh list is on its way.
 pub fn places(space: &str, carried: Carried) -> Vec<Arc<Place>> {
-    KNOWN
-        .lock()
-        .map(|known| taking(&known, space, carried))
-        .unwrap_or_default()
+    CACHE.places(space, carried)
 }
 
 /// Reads the list ahead of the first drag, when the main window shows another space or language than it was read for.
 pub fn prepare(space: String) {
-    let wanted = (space, active_tag());
-    let read = READ_FOR
-        .lock()
-        .is_ok_and(|read| read.as_ref() == Some(&wanted));
-    if !read {
-        refresh(wanted.0);
+    if let Some(initial) = CACHE.begin_prepare(space, active_tag()) {
+        thread::spawn(move || {
+            CACHE.run_refresh(initial, active_tag, |target| {
+                get_json(&format!("{target}/api/contextual/places"))
+            });
+        });
     }
 }
 
-/// Reads the list again on a worker. An answer that does not come leaves what is known.
+/// Reads the list again on a worker. Concurrent calls while a fetch is in flight coalesce and re-fetch the latest space.
 pub fn refresh(space: String) {
-    if ASKING.swap(true, Ordering::AcqRel) {
-        return;
+    if let Some(initial) = CACHE.begin_refresh(space, active_tag()) {
+        thread::spawn(move || {
+            CACHE.run_refresh(initial, active_tag, |target| {
+                get_json(&format!("{target}/api/contextual/places"))
+            });
+        });
     }
-    thread::spawn(move || {
-        let language = active_tag();
-        let answer = get_json(&format!("{space}/api/contextual/places"));
-        if let Some(places) = answer
-            .ok()
-            .and_then(|payload| parse_places(&space, &payload))
-        {
-            if let (Ok(mut known), Ok(mut read)) = (KNOWN.lock(), READ_FOR.lock()) {
-                *known = places;
-                *read = Some((space, language));
-            }
-        }
-        ASKING.store(false, Ordering::Release);
-    });
 }
 
 /// What to hand over: the words themselves, or a file already on the Shelf.
@@ -441,5 +555,85 @@ mod tests {
         });
         assert_eq!((asked.len(), silent.len()), (1, 3));
         assert!(silent.iter().all(Result::is_err));
+    }
+
+    #[test]
+    fn concurrent_refresh_coalesces_and_fetches_latest_space_and_language() {
+        use std::sync::mpsc;
+
+        let cache = Arc::new(PlaceCache::new());
+        let lang = Arc::new(Mutex::new("en".to_string()));
+        let fetched = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let release_rx = Arc::new(Mutex::new(release_rx));
+
+        let payload_for = |space: &str, language: &str| {
+            format!(
+                r#"{{"places":[{{"action":{{"capability_id":"todo.items.create","provider_id":"p1"}},"intake_id":"todo","title":"{space}:{language}","hint":"hint"}}]}}"#
+            )
+        };
+
+        let initial = cache
+            .begin_refresh("/projects/prj_a".to_string(), "en".to_string())
+            .expect("first refresh acquires worker slot");
+        let worker = {
+            let cache = Arc::clone(&cache);
+            let lang = Arc::clone(&lang);
+            let fetched = Arc::clone(&fetched);
+            let release_rx = Arc::clone(&release_rx);
+            thread::spawn(move || {
+                cache.run_refresh(
+                    initial,
+                    || lang.lock().unwrap().clone(),
+                    |space| {
+                        let current_lang = lang.lock().unwrap().clone();
+                        fetched
+                            .lock()
+                            .unwrap()
+                            .push((space.to_string(), current_lang.clone()));
+                        if space == "/projects/prj_a" {
+                            entered_tx.send(()).unwrap();
+                            release_rx.lock().unwrap().recv().unwrap();
+                        }
+                        Ok(payload_for(space, &current_lang))
+                    },
+                );
+            })
+        };
+
+        entered_rx.recv().unwrap();
+        // Switch spaces twice and change language while prj_a is in flight: prj_b is coalesced into prj_c.
+        assert!(cache
+            .begin_refresh("/projects/prj_b".to_string(), "en".to_string())
+            .is_none());
+        *lang.lock().unwrap() = "zh".to_string();
+        assert!(cache
+            .begin_prepare("/projects/prj_c".to_string(), "zh".to_string())
+            .is_none());
+
+        release_tx.send(()).unwrap();
+        worker.join().unwrap();
+
+        assert_eq!(
+            *fetched.lock().unwrap(),
+            vec![
+                ("/projects/prj_a".to_string(), "en".to_string()),
+                ("/projects/prj_c".to_string(), "zh".to_string()),
+            ]
+        );
+        let prj_c = cache.places("/projects/prj_c", Carried::Files);
+        assert_eq!(prj_c.len(), 1);
+        assert_eq!(prj_c[0].title, "/projects/prj_c:zh");
+        assert!(cache.places("/projects/prj_a", Carried::Files).is_empty());
+        // Already current for (prj_c, zh), so prepare does nothing.
+        assert!(cache
+            .begin_prepare("/projects/prj_c".to_string(), "zh".to_string())
+            .is_none());
+        // Switching language for the same space triggers a fresh fetch.
+        assert_eq!(
+            cache.begin_prepare("/projects/prj_c".to_string(), "ja".to_string()),
+            Some(("/projects/prj_c".to_string(), "ja".to_string()))
+        );
     }
 }

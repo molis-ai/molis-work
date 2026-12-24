@@ -37,6 +37,7 @@ import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 // a real platform). RAC numbers are provisional until the coordinator assigns the range.
 
 const PLUGIN = "67e5e95a-ccce-4727-a7c8-5b31ad6d204e", INSTALL = "plugin-install-connector-source", CONNECTIONS = "connections:use";
+const FILES = "example:files:write";
 const CONNECTOR = "sources:pull_connector", SECRET_VALUE = "fixture-token-value-for-s99-connector";
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
@@ -53,7 +54,7 @@ const DRAFT: ConnectorSignalDraft = { kind: "notification", occurred_at: EVENT.o
 const RECEIPT: ConnectorPullReceipt = { receipt_id: "receipt-1", driver_id: "github", started_at: EVENT.observed_at, completed_at: EVENT.observed_at,
   result: { ok: true, mode: "live", events: [EVENT], cursor_after: "c1" } };
 
-interface Calls { open: number; pull: number; adapt: number; accounts: number }
+interface Calls { open: number; pull: number; adapt: number; accounts: number; saves?: unknown[] }
 /** A Host side that counts what reaches it; `extra` replaces a method. */
 function stub(calls: Calls, extra: Partial<PluginConnectorPort> = {}): PluginConnectorPort {
   return {
@@ -61,6 +62,10 @@ function stub(calls: Calls, extra: Partial<PluginConnectorPort> = {}): PluginCon
     async pullConfigured() { calls.pull += 1; return RECEIPT; },
     async open() { calls.open += 1; return { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", version: "1.3.0" }; },
     async pull() { calls.pull += 1; return RECEIPT; },
+    async saveAttachment(target, request, run, receive) {
+      (calls.saves ??= []).push({ record_key: target.record_key, ...request });
+      return receive((async function* () { yield Buffer.from("file"); })(), async () => { run.current(); });
+    },
     async adapt() { calls.adapt += 1; return DRAFT; },
     async catalog() { return []; },
     async accounts(ids) { calls.accounts += 1; return Object.fromEntries(ids.map(id => [id, { bound: false, pullable: true, title: id === "github" ? "GitHub" : id }])); },
@@ -78,10 +83,12 @@ function rig(port: PluginConnectorPort, instance: { project_id?: string; plugin_
   const state = { active: true, granted: true, allowed: true, abort: new AbortController(), beforeEffect: async (): Promise<void> => {
     if (!state.allowed) throw new ActionError("actions.forbidden", "调用已撤销", { text_key: "" });
   } };
-  const client = createPluginConnectorSourceClient({ ...manifest, connections, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
+  const granted: string[] = [], received: string[] = [];
+  const client = createPluginConnectorSourceClient({ ...manifest, permissions: [...manifest.permissions, { permission: FILES, reason: "存附件" }], connections, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, {
+    files: { write_permission: FILES, async receive(relative, body, commit) { let byte_length = 0; for await (const part of body) byte_length += part.length; await commit(); received.push(relative); return { byte_length }; } }, install_id, installation_generation: "g1",
     ...(instance.project_id ? { project_id: instance.project_id } : {}),
     assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止", { text_key: "" }); },
-    requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销", { text_key: "" }); },
+    requireGrant: permission => { granted.push(permission); if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销", { text_key: "" }); },
     // The Host asks a pure read as a read (总规范 §5.9 统筹口径二十四); here `granted` stands for the person's switch either way.
     requireRead: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销", { text_key: "" }); } });
   const inAction = <T>(run: () => T, shape: Shape = {}): T => {
@@ -93,9 +100,10 @@ function rig(port: PluginConnectorPort, instance: { project_id?: string; plugin_
     return runInPluginAction({ install_id, installation_generation: "g1", definition, caller: { permissions: held, project_id, signal: state.abort.signal,
       beforeEffect: () => state.beforeEffect(), query_only: kind === "query" ? true : undefined } as unknown as ActionExecutionContext }, run);
   };
-  return { client, inAction, state };
+  return { client, inAction, state, granted, received };
 }
 const pullRequest = { slot_id: "github", integration_id: "github", record_key: "src-1", cursor: null };
+const saveRequest = { slot_id: "github", integration_id: "github", record_key: "src-1", item_id: "m1", attachment_id: "2", file: "attachments/m1/a" };
 const adaptRequest = { slot_id: "github", integration_id: "github", record_key: "src-1", event: EVENT };
 
 test("S-97 RAC-1020: connector pulls exist only inside the plugin's own concurrent call that declares and holds both permissions", async () => {
@@ -131,6 +139,29 @@ test("S-97 RAC-1020: connector pulls exist only inside the plugin's own concurre
   const other = rig(stub(fresh()), { install_id: "plugin-install-other", project_id: "p-1" });
   await assert.rejects(other.inAction(() => client.pull(pullRequest)), code("plugin.source_pull_connector_call_required"));
   assert.deepEqual([calls.open, calls.pull, calls.adapt, calls.accounts], [0, 0, 1, reached], "none of the refused calls reached the Host");
+});
+
+test("S-57 S-64 a file is saved only inside the plugin's own concurrent command that also holds the right to write its files, and nothing is kept once that is gone", async () => {
+  const calls = fresh(), { client, inAction, state, granted, received } = rig(stub(calls), { project_id: "p-1" }), all = [CONNECTIONS, CONNECTOR, FILES];
+  const save = (shape: Shape = {}, more = {}) => inAction(() => client.saveAttachment!({ ...saveRequest, ...more }), { declared: all, ...shape });
+  await assert.rejects(client.saveAttachment!(saveRequest), code("plugin.source_pull_connector_call_required"));
+  for (const lacking of all) for (const shape of [{ held: all.filter(one => one !== lacking) }, { declared: all.filter(one => one !== lacking), held: all }]) {
+    await assert.rejects(save(shape), code("plugin.source_pull_connector_permission_undeclared"), lacking);
+  }
+  await assert.rejects(save({ concurrent: false }), code("plugin.source_pull_connector_action_not_concurrent"));
+  await assert.rejects(save({ kind: "query" }), code("plugin.source_pull_connector_read_only"));
+  for (const more of [{ connection_id: "c" }, { file: "" }, { item_id: 1 }, { slot_id: "account" }]) await assert.rejects(save({}, more), (error: unknown) => error instanceof ActionError && /^plugin\.source_pull_connector_(?:request_invalid|slot_undeclared)$/u.test(error.code));
+  state.granted = false;
+  await assert.rejects(save(), code("actions.forbidden"));
+  state.granted = true;
+  assert.equal(calls.saves, undefined, "none of these reached the Host");
+  assert.deepEqual(await save(), { byte_length: 4 });
+  assert.deepEqual(calls.saves, [{ record_key: "src-1", integration_id: "github", item_id: "m1", attachment_id: "2" }]);
+  assert.ok(granted.includes("storage:private"));
+  // Withdrawn while the file arrives: asked again after the last byte, before it is kept.
+  const late = rig(stub(fresh(), { async saveAttachment(_target, _request, _run, receive) { return receive((async function* () { yield Buffer.from("file"); late.state.allowed = false; })(), async () => {}); } }), { project_id: "p-1" });
+  await assert.rejects(late.inAction(() => late.client.saveAttachment!(saveRequest), { declared: all }), code("actions.forbidden"));
+  assert.deepEqual([received, late.received], [["attachments/m1/a"], []]);
 });
 
 test("S-97 RAC-1020: the slot is the Manifest's per_record slot and the record is the call's project's; a request is closed and carries no account", async () => {

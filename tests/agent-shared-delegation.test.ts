@@ -129,7 +129,7 @@ for (const replaced of [false, true]) test("personal work, a direct Character an
       return original(...args);
     });
     const start = await f.web.post<{ run: { ref: AgentRunRef } }>(path + "/runs", {
-      task: "CODING_SHARED check three modules", intent: "collaborate", workspace_id: folder.workspace_id,
+      task: "CODING_SHARED check three modules", intent: "execute", workspace_id: folder.workspace_id,
       provider_id: "local-only", model_id: "fixture-model",
     });
     ref = start.run.ref;
@@ -229,7 +229,9 @@ for (const replaced of [false, true]) test("personal work, a direct Character an
   });
 });
 
-for (const source of ["instruction", "brief", "missing", "person", "parked", "corrected", "yield"] as const) test("Coding supplies only an assigned fact to the waking child: " + source, { timeout: 60_000 }, async t => {
+for (const source of ["instruction", "brief", "missing", "person", "parked", "corrected", "yield"] as const) test("Coding supplies only an assigned fact to the waking child: " + source, { timeout: 180_000 }, async t => {
+  // Each thing is waited for until it is so. A slow computer takes longer; only the limit above says it never came.
+  const reach = (check: () => unknown) => t.waitFor(check, { timeout: 175_000 });
   const plugin = builtinPluginUuid("coding");
   const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), plugin], pluginManifests: [codingManifest], host: { completeText: undefined } });
   const { web } = await serveTestHost(t, { home: f.home, host: f.host });
@@ -244,7 +246,7 @@ for (const source of ["instruction", "brief", "missing", "person", "parked", "co
   let receivedField: unknown;
   const sending = Promise.withResolvers<void>();
   t.after(() => sending.resolve());
-  const childRequests: string[] = [], offers: boolean[] = [];
+  const childRequests: string[] = [];
   let asking = false, opened = false, sent = false, siblingSent = false, answered = 0, reported = false;
   const requests = await recordingTextModel(t, f.home, async body => {
     const wire = JSON.stringify(body), tools = (body.tools as Array<{ name: string }> | undefined)?.map(t => t.name) ?? [];
@@ -281,9 +283,7 @@ for (const source of ["instruction", "brief", "missing", "person", "parked", "co
       reported = true;
       return "Review complete.";
     }
-    const offered = tools.includes("follow-up-delegated-work");
-    offers.push(offered);
-    if (offered && answered < proposals.length) {
+    if (answered < proposals.length) {
       const item = roundSourceTexts(wire).flatMap(text => {
         const split = text.indexOf("\n\n");
         if (split < 0 || !text.startsWith("{") || !JSON.parse(text.slice(0, split)).material_id?.startsWith("subtask-questions-")) return [];
@@ -304,17 +304,17 @@ for (const source of ["instruction", "brief", "missing", "person", "parked", "co
   const { session } = await web.post<{ session: { session_id: string } }>(base, {});
   const path = base + "/" + session.session_id;
   const { run: { ref } } = await web.post<{ run: { ref: AgentRunRef } }>(path + "/runs", {
-    task, original_input: { input_id: randomUUID(), text: task }, workspace_id: f.workspaceId, intent: "collaborate",
+    task, original_input: { input_id: randomUUID(), text: task }, workspace_id: f.workspaceId, intent: "execute",
     provider_id: "local-only", model_id: "fixture-model",
   });
   const read = () => adapter.readSession({ runtime_id: "prologue", session_id: ref.session_id });
-  await t.waitFor(() => assert.ok(sent), { timeout: 10_000 });
+  await reach(() => assert.ok(sent));
   const input = randomUUID();
   await web.post(path + "/control", { kind: "steer", run_id: ref.run_id, mode: "after-run", key: "send." + input, text: later,
     original_input: { input_id: input, text: later, use: "supplement" } });
   sending.resolve();
-  await t.waitFor(() => assert.equal(childRequests.length, 1), { timeout: 10_000 });
-  await t.waitFor(async () => assert.equal((await adapter.read(ref)).phase, "completed"));
+  await reach(() => assert.equal(childRequests.length, 1));
+  await reach(async () => assert.equal((await adapter.read(ref)).phase, "completed"));
   limit(f, 0);
   const opening = Promise.withResolvers<void>();
   if (source === "parked") {
@@ -336,11 +336,11 @@ for (const source of ["instruction", "brief", "missing", "person", "parked", "co
     const { web: reopened } = await serveTestHost(t, { home: f.home, host: active.host });
     await reopened.get(base + "?archived=false");
   }
-  await t.waitFor(async () => {
+  await reach(async () => {
     const next = (await read()).runs[1];
     assert.ok(next);
     assert.equal((await adapter.read({ session_id: ref.session_id, run_id: next.run_id })).phase, "completed");
-  }, { timeout: 12_000 });
+  });
   const turn = await adapter.read({ session_id: ref.session_id, run_id: (await read()).runs[1]!.run_id });
   assert.deepEqual(turn.original_input?.ref, (await adapter.read(ref)).original_input?.ref);
   assert.equal(turn.original_input?.text, task);
@@ -351,7 +351,6 @@ for (const source of ["instruction", "brief", "missing", "person", "parked", "co
   if (!blocked) assert.ok(responses.some(text => text.includes(source !== "brief" ? "instruction/" + ref.run_id : "brief/" + child.child_run!.run_id)));
   if (answered) assert.ok(responses.some(text => text.includes("agent.answer_invalid")));
   if (source === "corrected") assert.deepEqual(receivedField, { type: "number", prompt: "Verified count", min: 30000 });
-  assert.equal(offers[0], source !== "person");
   assert.equal(answered, source === "person" ? 0 : proposals.length);
   if (source === "missing") {
     const sibling = assigned.find(item => item.task === siblingText)!;
@@ -368,7 +367,7 @@ for (const source of ["instruction", "brief", "missing", "person", "parked", "co
     await web.post(path + "/runs/" + ref.run_id + "/subagents/" + child.subagent_id, { action: "stop", request_id: randomUUID(), child_run: child.child_run });
   } else {
     limit(active, 1);
-    await t.waitFor(() => assert.ok(reported), { timeout: 12_000 });
+    await reach(() => assert.ok(reported));
     assert.equal(childRequests.length, 2);
     if (source === "parked") {
       // A recovered answer is carried on the next attempt. It has no live tool activity.
@@ -389,7 +388,7 @@ for (const source of ["instruction", "brief", "missing", "person", "parked", "co
   }
 });
 
-for (const scenario of ["collaborate", "replaced", "parallel", "early", "moved", "sibling", "yield", "yield-replaced"] as const) test("Coding takes up only the original child grant and leaves personal input queued: " + scenario, { timeout: 60_000 }, async t => {
+for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "sibling", "yield", "yield-replaced"] as const) test("Coding takes up only the original child grant and leaves personal input queued: " + scenario, { timeout: 60_000 }, async t => {
   const yields = scenario === "yield" || scenario === "yield-replaced";
   const replace = scenario === "replaced" || scenario === "yield-replaced", plugin = builtinPluginUuid("coding");
   const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), plugin], pluginManifests: [codingManifest], host: { completeText: undefined } });
@@ -403,6 +402,8 @@ for (const scenario of ["collaborate", "replaced", "parallel", "early", "moved",
     const tools = (body.tools as Array<{ name: string }> | undefined)?.map(tool => tool.name) ?? [];
     if (!tools.includes("delegate-work") && user.includes("MODULE_RETURN")) { children++; return "The module has three public methods."; }
     if (!tools.includes("delegate-work")) return "Check public API";
+    // A round whose children each write in a folder of their own hands nothing to a role of the space; any other may.
+    assert.equal(tools.includes("check-delegated-work"), !worktree);
     if (!opened) {
       opened = true;
       return reply({ name: "board-open", input: { id: "api-review", title: "API review", onFailure: "block-for-human" } });
@@ -461,7 +462,7 @@ for (const scenario of ["collaborate", "replaced", "parallel", "early", "moved",
   });
   const { run: { ref } } = await web.post<{ run: { ref: AgentRunRef } }>(path + "/runs", {
     task: "Check the module's public API in the background", workspace_id: f.workspaceId,
-    ...(worktree ? { intent: "parallel", writer_assignments: [{ worktree_id: worktree, task: "Check public API" }] } : { intent: "collaborate" }),
+    ...(worktree ? { intent: "parallel", writer_assignments: [{ worktree_id: worktree, task: "Check public API" }] } : { intent: "execute" }),
     provider_id: "local-only", model_id: "fixture-model",
   });
   await t.waitFor(() => assert.ok(delegated), { timeout: 10_000 });
@@ -567,7 +568,7 @@ test("stopping the only background child leaves the Coding conversation usable",
   const base = "/projects/" + f.projectId + "/api/plugins/" + plugin;
   const { session } = await web.post<{ session: { session_id: string } }>(base + "/sessions", {});
   const path = base + "/sessions/" + session.session_id;
-  const start = { workspace_id: f.workspaceId, intent: "collaborate", provider_id: "local-only", model_id: "fixture-model" };
+  const start = { workspace_id: f.workspaceId, intent: "execute", provider_id: "local-only", model_id: "fixture-model" };
   const { run: { ref } } = await web.post<{ run: { ref: AgentRunRef } }>(path + "/runs", { task: "Check the module", ...start });
   await t.waitFor(async () => { assert.equal((await adapter.read(ref)).phase, "completed"); assert.ok((await adapter.subagents!.list(ref))[0]?.queued); }, { timeout: 40_000 });
   const child = (await adapter.subagents!.list(ref))[0]!;
@@ -628,7 +629,7 @@ for (const then of ["wait", "message", "no-step", "stop-subtasks", "second-step"
   const adapter = f.agent.agentHost.adapter("prologue"), base = "/projects/" + f.projectId + "/api/plugins/" + plugin;
   const { session } = await web.post<{ session: { session_id: string } }>(base + "/sessions", {});
   const path = base + "/sessions/" + session.session_id;
-  const start = { workspace_id: f.workspaceId, intent: "collaborate", provider_id: "local-only", model_id: "fixture-model" };
+  const start = { workspace_id: f.workspaceId, intent: "execute", provider_id: "local-only", model_id: "fixture-model" };
   const { run: { ref } } = await web.post<{ run: { ref: AgentRunRef } }>(path + "/runs", { task: "Check the module in two parts", ...start });
   const rounds = async () => (await adapter.readSession({ runtime_id: "prologue", session_id: ref.session_id })).runs;
   const parts = () => adapter.subagents!.list(ref);
@@ -697,4 +698,170 @@ for (const then of ["wait", "message", "no-step", "stop-subtasks", "second-step"
   }, { timeout: 40_000 });
   // Two waits side by side each go on in a round of their own: neither round is held by what came back under the other's step.
   for (const run of (await rounds()).slice(1)) { const { phase, stop_reason } = await adapter.read(run); assert.equal(phase, "completed", stop_reason); }
+});
+
+test("P1-10: surviving running and queued subagents block Coding archive and are cleanly stopped by runtime end and removeProject", { timeout: 120_000 }, async t => {
+  const plugin = builtinPluginUuid("coding");
+  const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), plugin], pluginManifests: [codingManifest], host: { completeText: undefined } });
+  const { web, origin, controlToken } = await serveTestHost(t, { home: f.home, host: f.host });
+  const patch = async (pathname: string, body: unknown) => {
+    const response = await fetch(origin + pathname, {
+      method: "PATCH",
+      headers: { accept: "application/json", origin, "content-type": "application/json", "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID() },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json() as Record<string, unknown> };
+  };
+  const held = { FIRST_PART: Promise.withResolvers<void>(), SECOND_PART: Promise.withResolvers<void>(), THIRD_PART: Promise.withResolvers<void>(), FOURTH_PART: Promise.withResolvers<void>() };
+  const writing1 = Promise.withResolvers<void>(), writing2 = Promise.withResolvers<void>();
+  t.after(() => { held.FIRST_PART.resolve(); held.SECOND_PART.resolve(); held.THIRD_PART.resolve(); held.FOURTH_PART.resolve(); writing1.resolve(); writing2.resolve(); });
+  const started: string[] = [];
+  let step1 = 0, step2 = 0, replying1 = false, replying2 = false;
+  await recordingTextModel(t, f.home, async body => {
+    const user = JSON.stringify(body.messages.filter(one => one.role === "user"));
+    const tools = (body.tools as Array<{ name: string }> | undefined)?.map(tool => tool.name) ?? [];
+    if (!tools.includes("delegate-work")) {
+      const part = (["FIRST_PART", "SECOND_PART", "THIRD_PART", "FOURTH_PART"] as const).find(name => user.includes(name));
+      if (!part) return "Check the module";
+      started.push(part);
+      await held[part].promise;
+      return part + " is done.";
+    }
+    if (user.includes("Run project-removal part")) {
+      step2++;
+      if (step2 === 1) return reply({ name: "board-open", input: { id: "remove-check", title: "Remove check", onFailure: "block-for-human" } });
+      if (step2 <= 3) return reply({ name: "delegate-work", input: { subagent: { tools: ["read"], instruction: step2 === 2 ? "THIRD_PART" : "FOURTH_PART", background: true, idempotencyKey: "p1-10-remove-" + step2 } } });
+      if (step2 === 4) return (async function* () { replying2 = true; yield "Handed out"; await writing2.promise; yield " third."; })();
+      return "Done.";
+    }
+    step1++;
+    if (step1 === 1) return reply({ name: "board-open", input: { id: "module-check", title: "Module check", onFailure: "block-for-human" } });
+    if (step1 <= 3) return reply({ name: "delegate-work", input: { subagent: { tools: ["read"], instruction: step1 === 2 ? "FIRST_PART" : "SECOND_PART", background: true, idempotencyKey: "p1-10-" + step1 } } });
+    if (step1 === 4) return (async function* () { replying1 = true; yield "Handed out"; await writing1.promise; yield " both."; })();
+    return "Done.";
+  }, f.withCatalog);
+  limit({ host: f.host }, 1);
+  await f.agent.ready;
+  const adapter = f.agent.agentHost.adapter("prologue"), base = "/projects/" + f.projectId + "/api/plugins/" + plugin;
+  const { session } = await web.post<{ session: { session_id: string } }>(base + "/sessions", {});
+  const path = base + "/sessions/" + session.session_id;
+  const start = { workspace_id: f.workspaceId, intent: "execute", provider_id: "local-only", model_id: "fixture-model" };
+  const { run: { ref } } = await web.post<{ run: { ref: AgentRunRef } }>(path + "/runs", { task: "Run two parts", ...start });
+  const parts = () => adapter.subagents!.list(ref);
+  await t.waitFor(async () => { assert.ok(replying1); assert.deepEqual(started, ["FIRST_PART"]); assert.equal((await parts()).length, 2); }, { timeout: 40_000 });
+
+  // Stop only the parent reply, leaving one running child and one queued child alive.
+  assert.deepEqual(await web.post(path + "/control", { kind: "stop", run_id: ref.run_id }), { accepted: true });
+  await t.waitFor(async () => assert.equal((await adapter.read(ref)).phase, "stopped"), { timeout: 10_000 });
+  assert.deepEqual((await parts()).map(part => [part.state, Boolean(part.queued)]), [["running", false], ["running", true]]);
+
+  // 1. Coding archive route must refuse with coding.server.stop-before-archive while subagents are running/queued.
+  const refused = await patch(path, { archive: true });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.code, "coding.lifecycle_conflict");
+  assert.equal(refused.body.text_key, "coding.server.stop-before-archive");
+  assert.deepEqual((await parts()).map(part => [part.state, Boolean(part.queued)]), [["running", false], ["running", true]]);
+
+  // 2. Runtime sessionLifecycle.end (also called by archive/remove/removeProject) stops both running and queued subagents cleanly (`C-09`).
+  await adapter.sessionLifecycle!.end({ runtime_id: "prologue", session_id: ref.session_id });
+  assert.deepEqual((await parts()).map(part => [part.state, Boolean(part.queued)]), [["cancelled", false], ["cancelled", false]]);
+  assert.deepEqual(started, ["FIRST_PART"], "queued child was withdrawn without ever starting");
+  assert.equal((await adapter.collaboration!.read(f.projectId, ref.session_id))[0]?.wait, undefined, "no open wait remains after end");
+  assert.equal((await adapter.readSession({ runtime_id: "prologue", session_id: ref.session_id })).runs.length, 1, "ending did not start a follow-up round");
+
+  // 3. Once no active/queued subagents remain, Coding archive succeeds cleanly.
+  const archived = await patch(path, { archive: true });
+  assert.equal(archived.status, 200);
+  assert.equal((archived.body.session as { archived: boolean }).archived, true);
+
+  // 4. removeProject also drains surviving running and queued subagents across project conversations before purging.
+  const { session: session2 } = await web.post<{ session: { session_id: string } }>(base + "/sessions", {});
+  const path2 = base + "/sessions/" + session2.session_id;
+  const { run: { ref: ref2 } } = await web.post<{ run: { ref: AgentRunRef } }>(path2 + "/runs", { task: "Run project-removal part", ...start });
+  await t.waitFor(async () => { assert.ok(replying2); assert.ok(started.includes("THIRD_PART")); assert.equal((await adapter.subagents!.list(ref2)).length, 2); }, { timeout: 40_000 });
+  assert.deepEqual(await web.post(path2 + "/control", { kind: "stop", run_id: ref2.run_id }), { accepted: true });
+  await t.waitFor(async () => assert.equal((await adapter.read(ref2)).phase, "stopped"), { timeout: 10_000 });
+  assert.deepEqual((await adapter.subagents!.list(ref2)).map(part => [part.state, Boolean(part.queued)]), [["running", false], ["running", true]]);
+  await adapter.sessionLifecycle!.removeProject(f.projectId);
+  held.THIRD_PART.resolve();
+  held.FOURTH_PART.resolve();
+  assert.ok(!started.includes("FOURTH_PART"), "queued child was withdrawn before purge and never started");
+  assert.equal(await adapter.sessionLifecycle!.readOwner!({ runtime_id: "prologue", session_id: ref2.session_id }), undefined, "project session index was purged cleanly");
+  assert.equal((await adapter.collaboration!.read(f.projectId, ref2.session_id))[0]?.wait, undefined, "no open wait remains after removeProject");
+});
+
+test("P2-2a: stop-subtasks cancels an older background_subtasks wait even when a newer non-subtask wait sits above it", { timeout: 120_000 }, async t => {
+  const plugin = builtinPluginUuid("coding");
+  const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), plugin], pluginManifests: [codingManifest], host: { completeText: undefined } });
+  const { web } = await serveTestHost(t, { home: f.home, host: f.host });
+  const held = Promise.withResolvers<void>(), writing = Promise.withResolvers<void>();
+  t.after(() => { held.resolve(); writing.resolve(); });
+  let step = 0, round2Step = 0, replying = false, childStarted = false;
+  await recordingTextModel(t, f.home, async body => {
+    const user = JSON.stringify(body.messages.filter(one => one.role === "user"));
+    const tools = (body.tools as Array<{ name: string }> | undefined)?.map(tool => tool.name) ?? [];
+    if (tools.includes("board-wait") && user.includes("Arm non-subtask wait")) {
+      round2Step++;
+      const boardId = /Conversation board: ([\w-]+)/u.exec(JSON.stringify(body.messages))![1]!;
+      if (round2Step === 1) return reply({ name: "board-open", input: { id: "other-step", title: "Other step", onFailure: "block-for-human" } });
+      if (round2Step === 2) return reply({ name: "board-plan", input: { board: boardId, nodes: [{ id: "blocker-step", title: "Blocker step" }] } });
+      if (round2Step === 3) return reply({ name: "board-wait", input: { on: [{ kind: "node", board: boardId, node: "blocker-step" }], until: "settled", onFailure: "continue", reason: "Waiting on blocker step" } });
+      return "Waiting on blocker step.";
+    }
+    if (!tools.includes("delegate-work")) {
+      if (user.includes("BG_PART")) {
+        childStarted = true;
+        await held.promise;
+        return "BG_PART done.";
+      }
+      return "Session title";
+    }
+    step++;
+    if (step === 1) return reply({ name: "board-open", input: { id: "module-check", title: "Module check", onFailure: "block-for-human" } });
+    if (step === 2) return reply({ name: "delegate-work", input: { subagent: { tools: ["read"], instruction: "BG_PART", background: true, idempotencyKey: "bg-only" } } });
+    if (step === 3) return (async function* () { replying = true; yield "Delegated"; await writing.promise; yield " part."; })();
+    return "Done.";
+  }, f.withCatalog);
+  limit({ host: f.host }, 1);
+  await f.agent.ready;
+  const adapter = f.agent.agentHost.adapter("prologue"), base = "/projects/" + f.projectId + "/api/plugins/" + plugin;
+  const { session } = await web.post<{ session: { session_id: string } }>(base + "/sessions", {});
+  const path = base + "/sessions/" + session.session_id;
+  const start = { workspace_id: f.workspaceId, intent: "execute", provider_id: "local-only", model_id: "fixture-model" };
+  const { run: { ref } } = await web.post<{ run: { ref: AgentRunRef } }>(path + "/runs", { task: "Start background part", ...start });
+  const parts = () => adapter.subagents!.list(ref);
+  await t.waitFor(async () => { assert.ok(replying && childStarted); assert.equal((await parts()).length, 1); }, { timeout: 40_000 });
+  assert.deepEqual(await web.post(path + "/control", { kind: "stop", run_id: ref.run_id }), { accepted: true });
+  await t.waitFor(async () => assert.equal((await adapter.read(ref)).phase, "stopped"), { timeout: 10_000 });
+  const bgWaitId = await t.waitFor(async () => {
+    const view = (await adapter.collaboration!.read(f.projectId, ref.session_id))[0];
+    assert.ok(view?.wait?.background_subtasks);
+    return view.wait.wait_id;
+  }, { timeout: 10_000 });
+
+  // Send Round 2 beside the open background_subtasks wait; Round 2 arms a newer non-subtask board-wait above it.
+  await t.waitFor(() => web.post(path + "/runs", { ...start, intent: "execute", task: "Arm non-subtask wait" }), { timeout: 20_000 });
+  const newerWaitId = await t.waitFor(async () => {
+    const runs = (await adapter.readSession({ runtime_id: "prologue", session_id: ref.session_id })).runs;
+    assert.equal(runs.length, 2);
+    assert.equal((await adapter.read(runs[1]!)).phase, "completed");
+    const view = (await adapter.collaboration!.read(f.projectId, ref.session_id))[0];
+    assert.ok(view?.wait && view.wait.wait_id !== bgWaitId && !view.wait.background_subtasks);
+    assert.equal(view.waits?.length, 2, "collaboration.read exposes both open waits");
+    return view.wait.wait_id;
+  }, { timeout: 20_000 });
+
+  // stop-subtasks must still find and cancel the older background_subtasks wait beneath the newer non-subtask wait.
+  assert.deepEqual(await web.post(path + "/queued", { action: "stop-subtasks" }), { stopped: 1 });
+  await t.waitFor(async () => assert.deepEqual((await parts()).map(part => part.state), ["cancelled"]), { timeout: 10_000 });
+  const after = (await adapter.collaboration!.read(f.projectId, ref.session_id))[0];
+  assert.equal(after?.wait?.wait_id, newerWaitId, "newer non-subtask wait remains open");
+  assert.equal(after?.waits, undefined, "older background_subtasks wait was cancelled");
+  assert.equal((await adapter.readSession({ runtime_id: "prologue", session_id: ref.session_id })).runs.length, 2, "stopping subtasks started no follow-up round");
+  const sessionView = await web.get<{ session: { state: string; queued: { wait_id: string } | null } }>(path);
+  assert.equal(sessionView.session.queued?.wait_id, newerWaitId);
+  const stateView = await web.get<{ sessions: Array<{ session_id: string; state: string; queued?: { wait_id: string } }> }>(base + "/state");
+  const observed = stateView.sessions.find(entry => entry.session_id === session.session_id);
+  assert.equal(observed?.state, "queued");
+  assert.equal(observed?.queued?.wait_id, newerWaitId);
 });

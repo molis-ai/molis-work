@@ -91,6 +91,16 @@ async function openPage(t: TestContext, options: { mode?: true | "empty"; round?
 type JourneyPage = NonNullable<Awaited<ReturnType<typeof openPage>>>;
 const on = (view: string) => `!!document.querySelector('[data-ob-view=${JSON.stringify(view)}]') && document.querySelector('#cx-app').getAttribute('aria-busy') !== 'true'`;
 const text = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.textContent.trim()`;
+const waitSaved = async (page: JourneyPage, wish: string, timeoutMs = 10_000) => {
+  const journeyId = await page.id();
+  assert.ok(journeyId, "expected active onboarding journey id");
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (page.round(journeyId).wish === wish) return;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.equal(page.round(journeyId).wish, wish, "timed out waiting for onboarding wish to persist");
+};
 const NEW = "/onboarding?mode=new-project";
 const toPlan = async ({ waitFor, press, write }: JourneyPage) => {
   await waitFor(on("ask")); await write("#ob-wish", WISH); await press("Enter");
@@ -205,7 +215,7 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await setFiles("#ob-pick-directory", [folder]);
   await waitFor("document.querySelectorAll('.ob-chip').length === 2");
   await write("#ob-wish", WISH);
-  await waitFor("true"); await new Promise(resolve => setTimeout(resolve, 600));
+  await waitSaved(page, WISH);
   await navigate(() => command("Page.reload", {}, sessionId));
   await waitFor(`${on("ask")} && document.querySelectorAll('.ob-chip').length === 2 && document.querySelector('#ob-wish').value === ${JSON.stringify(WISH)}`);
   await press("Enter");
@@ -335,6 +345,9 @@ const defaultFolder = async ({ evaluate, web }: JourneyPage) => {
   return (await web.get<{ directories: { default: boolean; canonical_path: string }[] }>(`/projects/${at}/api/project-settings/directories`)).directories.find(one => one.default)!.canonical_path;
 };
 
+/** The box is the one of the page the person lands on: the Assistant's, there until that page is up, does not count, and has no copy. */
+const inTakersBox = (words: string) => `!sessionStorage.getItem('molis-work:first-task') && !Object.entries(localStorage).some(([key, value]) => key.includes('new-drafts') && value.includes(${JSON.stringify(words)})) && document.querySelector('[data-assistant-island]')?.dataset.receiver === 'page' && document.querySelector('[data-assistant-island] textarea').value === ${JSON.stringify(words)}`;
+
 test("118-3 the code of a scene goes in the default folder, or in the person's own once they choose it in the plan: any folder, read by nobody, and the work starts in it", { timeout: 180_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
@@ -360,13 +373,13 @@ test("118-3 the code of a scene goes in the default folder, or in the person's o
   await press("Escape"); await waitFor("!document.querySelector('#ob-what').matches(':popover-open')");
   await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
   assert.equal(await defaultFolder(page), await realpath(folder));
-  await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value === '读一遍代码')", 20_000);
+  await waitFor(inTakersBox("读一遍代码"), 20_000);
 });
 
 test("118-3 in the personal space the person's own folder takes the place of its default one, and the plan says so before the yes", { timeout: 120_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
-  const { go, waitFor, evaluate, click, chooses } = page, uuid = "6e1d3f4b-7a2c-4b66-8b1f-3a9a6b5c8d21";
+  const { go, waitFor, evaluate, click, chooses, navigate, command, sessionId } = page, uuid = "6e1d3f4b-7a2c-4b66-8b1f-3a9a6b5c8d21";
   await installScene(page, { uuid, name: "写程序", plugins: [builtinPluginUuid("coding")], first: "读一遍代码" });
   const dir = await mkdtemp(join(tmpdir(), "molis-own-space-")); t.after(() => rm(dir, { recursive: true, force: true }));
   chooses(dir);
@@ -375,7 +388,10 @@ test("118-3 in the personal space the person's own folder takes the place of its
   const said = `${PLAN_WORDS}.includes('它也会成为个人空间的默认文件夹')`;
   assert.equal(await evaluate(said), false);
   await click("[data-where]"); await waitFor(`${on("plan")} && ${said}`);
-  await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
+  await evaluate("document.querySelector('[data-action=adopt]').click()"); await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=land]')`, 20_000);
+  // Loaded again instead of going on with the button: it goes to the same place, and the first task is there once.
+  await navigate(() => command("Page.reload", {}, sessionId));
+  await waitFor(inTakersBox("读一遍代码"), 20_000);
   assert.equal(await defaultFolder(page), await realpath(dir));
 });
 
@@ -395,7 +411,7 @@ test("118-3 a plan of the Assistant's own choice takes a code folder too, stays 
   await everyWidth("own-plan-folder");
   await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
   assert.equal(await defaultFolder(page), await realpath(folder));
-  await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value === '先读一遍，再搭好目录')", 20_000);
+  await waitFor(inTakersBox("先读一遍，再搭好目录"), 20_000);
 });
 
 test("118-3 a question of the Assistant's left open is not asked any more once the person went on with a ready-made scene", { timeout: 120_000 }, async t => {
@@ -446,7 +462,7 @@ test("118-2 every step can be passed over: a new project starts empty, one the p
   await evaluate("localStorage.setItem('molis-work:onboarding-intro', 'done')");
   await go("/onboarding"); await waitFor(on("ask"));
   if (await evaluate("document.body.dataset.onboardingMode") !== "first_run") return;
-  await write("#ob-wish", WISH); await new Promise(resolve => setTimeout(resolve, 600));
+  await write("#ob-wish", WISH); await waitSaved(page, WISH);
   await navigate(() => click("#cx-skip"));
   assert.equal(await evaluate("location.pathname"), `/projects/${PERSONAL_SPACE_PROJECT_ID}/`);
 });

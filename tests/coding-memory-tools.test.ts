@@ -74,7 +74,7 @@ test("115-2A: a subagent of a Coding round looks up what is kept and keeps nothi
   const KEPT = "回答先给结论", { memory, round, child } = await coding(t);
   await memory.invoke(memoryActions.write, { spaces: ["*"], text: KEPT, said: KEPT });
   let answer = "";
-  await round("collaborate", [request => ({ name: "delegate-work", input: { subagent: { instruction: "SUBAGENT_LOOKS: 看看记着什么", idempotencyKey: "looks",
+  await round("execute", [request => ({ name: "delegate-work", input: { subagent: { instruction: "SUBAGENT_LOOKS: 看看记着什么", idempotencyKey: "looks",
     character: /molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u.exec(JSON.stringify(request.system))![0] } } }), request => { answer = said(request); return undefined; }]);
   assert.ok(child[0], answer);
   assert.deepEqual(offered(child[0]), ["list-memories"]);
@@ -83,10 +83,10 @@ test("115-2A: a subagent of a Coding round looks up what is kept and keeps nothi
 
 test("115-2A: a helper of the Assistant looks up with the Assistant's own look-up and is given nothing else of its memory tools; gone, the look-up refuses", async () => {
   const execution = (memory: object | undefined) => subagentExecution({
-    manifest: { roles: [{ role_id: "assistant", execution: "operate" }], subagents: { parent_role_ids: ["assistant"], roles: [{ role_id: "helper", execution: "read-only" }] } },
+    manifest: { roles: [{ role_id: "assistant", execution: "operate", host_tools: ["dispatch-subagent"] }] },
     actions: async () => ({ discover: async () => [], invoke: async () => assert.fail("not through its actions"), ...(memory ? { memory } : {}) }),
-  } as never, "prologue", { role_id: "assistant", execution: "operate", host_tools: [] } as never, { actor_id: "person", project_id: "p1" });
-  const given = async (memory: object | undefined) => (await execution(memory).subagentGateway!({ role_id: "helper", execution: "read-only", host_tools: [] } as never, { session_id: "child", runtime_id: "prologue" })).client.memory!;
+  } as never, "prologue", { role_id: "assistant", execution: "operate", host_tools: ["dispatch-subagent"] } as never, { actor_id: "person", project_id: "p1" });
+  const given = async (memory: object | undefined) => (await execution(memory).subagentGateway!({ role_id: "helper", execution: "operate", host_tools: [] } as never, { session_id: "child", runtime_id: "prologue" })).client.memory!;
   const kept = [{ memory_id: "m1", spaces: ["*"], text: "回答先给结论" }], call = { signal: new AbortController().signal, operation_id: "op" };
   const own = await given({ list: async () => kept, remember: async () => assert.fail("a helper keeps nothing"), forget: async () => assert.fail("nor forgets") });
   assert.deepEqual(Object.keys(own), ["list"]);

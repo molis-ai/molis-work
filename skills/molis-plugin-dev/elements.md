@@ -102,7 +102,7 @@ Declare the artifact type in `artifacts.produces`. In `push.kinds`, list each ob
 
 | Field | Action | Purpose |
 | --- | --- | --- |
-| `pin_action` | `defineArtifactPinAction` | Fix the current version. Include the object `kind` in `subject_kinds`. |
+| `pin_action` | `defineArtifactPinAction` | Fix the current version (the sole command for saving a fixed version; sets `input_subject: { id: "subject_id" }` and returns `{ artifact: { version_uuid }, ordinal, recovered }`, where `ordinal` is the display number). Include the object `kind` in `subject_kinds`; never add a parallel `promote` action alongside it. |
 | `preview_action` | `defineArtifactPreviewAction` | Open that version read-only. |
 | `continue_action` | `defineArtifactContinueAction` | Start a new object from that version. |
 

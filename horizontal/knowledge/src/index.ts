@@ -264,7 +264,7 @@ export class KnowledgeService {
     this.receipt(access, [{ context, via: "read", chars: text.length }]);
     this.budget.spend(round, text.length);
     const startLine = lineAt(lines, start);
-    return { subject: context.subject, ref: knowledgeRef(context.subject, "allow"), revision: context.revision, title: context.title, layer: "original", text, start, end,
+    return { subject: context.subject, ref: cataloguedRef(this.options, projectOf(access), context.subject), revision: context.revision, title: context.title, layer: "original", text, start, end,
       start_line: startLine, end_line: end > start ? lineAt(lines, end - 1) : startLine, total_lines: lines.length,
       remaining: until - end, owner_truncated: context.truncated, round_chars_left: left === null ? null : left - text.length };
   }
@@ -320,7 +320,7 @@ export class KnowledgeService {
       if ("error" in outcome) { result.unread.push({ subject: subjects[index]!, reason: reasonOf(outcome.error) }); return; }
       result.searched += 1;
       const { hits, more, count } = grepLines(outcome.context.content, patterns, input.context_lines ?? 1, lines ? Math.max(0, left) : 0, input.from_line);
-      if (count) result.found.push({ subject: outcome.context.subject, ref: knowledgeRef(outcome.context.subject, "allow"), revision: outcome.context.revision, title: outcome.context.title, lines: count });
+      if (count) result.found.push({ subject: outcome.context.subject, ref: cataloguedRef(this.options, project, outcome.context.subject), revision: outcome.context.revision, title: outcome.context.title, lines: count });
       if (!lines) return;
       result.more ||= more;
       let taken = 0;
@@ -328,7 +328,7 @@ export class KnowledgeService {
         const size = [hit.text, ...hit.before, ...hit.after].join("\n").length;
         if (fill !== null && chars + size > fill) { result.more = true; result.next_line = single ? hit.line : null; break; }
         chars += size; taken += size; left -= 1;
-        result.matches.push({ subject: outcome.context.subject, ref: knowledgeRef(outcome.context.subject, "allow"), revision: outcome.context.revision, ...hit });
+        result.matches.push({ subject: outcome.context.subject, ref: cataloguedRef(this.options, project, outcome.context.subject), revision: outcome.context.revision, ...hit });
       }
       if (single && more && result.next_line === null) result.next_line = (hits.at(-1)?.line ?? (input.from_line ?? 1) - 1) + 1;
       given.push({ context: outcome.context, via: "grep", chars: taken });
@@ -404,6 +404,9 @@ const storedCard = (deps: Pick<SourceReaderDeps, "cards">, project: string, subj
   const card = deps.cards.get(project, subject);
   return card && (pluginId === undefined || card.plugin_id === pluginId) ? card : null;
 };
+/** A ref is looked up among the project's cards, so a piece with no card (a mail's attachment, say) is named by its subject alone. */
+const cataloguedRef = (deps: Pick<SourceReaderDeps, "cards">, project: string, subject: ActionSubject): string | null =>
+  subject.kind !== WORKSPACE_FILE_SUBJECT_KIND && storedCard(deps, project, subject) ? knowledgeRef(subject) : null;
 const discoverViewsFor = async (deps: Pick<SourceReaderDeps, "discoverViews">, access: KnowledgeAccess): Promise<readonly ActionView[]> =>
   deps.discoverViews ? await deps.discoverViews(access) : await access.client.discover(knowledgeReader(access));
 

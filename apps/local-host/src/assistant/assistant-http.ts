@@ -1,3 +1,4 @@
+import { newsWaits } from "./assistant-notices.js";
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { capabilityStepReader } from "../action-words.js";
@@ -328,7 +329,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     awake: (project, pluginId) => outsidePluginAction(() => startPartitionPeer(ports.homeDirectory, project.project_id, pluginId)),
     takenBack: (project, id, ended) => unattendedTakenBack(homePermissionServiceFor(ports.homeDirectory), project.project_id, id, ended),
     standing: (project, pluginId, id) => unattendedGrant(homePermissionServiceFor(ports.homeDirectory), project.project_id, pluginId, id)?.createdAt ?? null,
-    conversation: async (project, pluginId, sessionId) => { await ports.agentReady(); return handedConversation(ports.agentHost.adapter(RUNTIME), project.project_id, pluginId, sessionId, WEB_ACTOR); } });
+    conversation: async (project, pluginId, sessionId, runId) => { await ports.agentReady(); return handedConversation(ports.agentHost.adapter(RUNTIME), project.project_id, pluginId, sessionId, runId, WEB_ACTOR, owner => ports.agentHost.dispatches(owner)); } });
   const executorActions = executorHandedRegistration(handedWorks);
   letGoHanded = handedWorksOf.bind(ports.homeDirectory, handedWorks);
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), lineActions = assistantLineRegistration(() => assistantLineSource(store, taskTable, service, WEB_ACTOR,
@@ -398,7 +399,9 @@ export async function assistantNotifications(ports: AssistantHttpPorts, surface:
   return personNotifications(ports.homeDirectory, surface, ({ content: { place }, work_id }) => {
     if (place !== undefined) { const asks = ports.agentHost.reviews.awaitedAt(place); return asks.length ? { asks } : undefined; }
     const work = work_id === undefined ? null : whenThere(() => store.get(WEB_ACTOR, work_id));
-    return work !== null && !work.archived && assistantAsksPerson(store.observed.of(WEB_ACTOR, work.work_id) ?? "idle") ? {} : undefined;
+    // Of a plugin-carried work the plugin says whether it still waits, as also while its session is to be checked after a restart.
+    const news = work?.executor.kind === "plugin" ? service.reads.news.get(work.work_id) : undefined;
+    return work !== null && !work.archived && (news === undefined ? assistantAsksPerson(store.observed.of(WEB_ACTOR, work.work_id) ?? "idle") : newsWaits(news)) ? {} : undefined;
   });
 }
 

@@ -66,8 +66,13 @@ async function setup(t: TestContext, options: { codex?: boolean; prepare?: Sessi
     for (;;) { const now = await latest(); if (now?.stage === stage) return now; await new Promise(resolve => setTimeout(resolve, 25)); }
   };
   const say = (text: string) => s.service.control.send({ session_key: s.key, message_id: randomUUID(), text }, PERSON);
+  /** The original at work on what it will not stop by itself. Stopped before its tool has started, it would simply never start, and there would be nothing to wait for. */
+  const busy = async () => {
+    await say("deaf");
+    while ((await s.service.control.read({ session_key: s.key }, PERSON)).working_on === null) await new Promise(resolve => setTimeout(resolve, 25));
+  };
   const starts = async () => (await lines("starts")).map(line => JSON.parse(line) as { argv: string[]; cwd: string }).filter(run => run.argv.includes("app-server") && run.cwd === folder).length;
-  return { s, id, allow, begin, latest, until, say, starts, user, controlCalls, reopen: async () => { await s.service.close(); s.service = open(); } };
+  return { s, id, allow, begin, latest, until, say, busy, starts, user, controlCalls, reopen: async () => { await s.service.close(); s.service = open(); } };
 }
 
 test("another tool goes on in a session of its own, told the person's words, what they kept and where the conversation is", async t => {
@@ -89,8 +94,8 @@ test("another tool goes on in a session of its own, told the person's words, wha
 });
 
 test("nothing is handed over before the original has stopped, and a repeat starts nothing twice", async t => {
-  const { s, begin, until, say, starts } = await setup(t);
-  await say("deaf");
+  const { s, begin, until, busy, starts } = await setup(t);
+  await busy();
   await assert.rejects(begin(), { code: "sessions.control_changed" }, "it is not stopped");
   const handoff_id = randomUUID();
   assert.equal((await begin({ handoff_id, original: "stop" })).stage, "stopping");
@@ -155,8 +160,8 @@ test("the Assistant or a plugin is started by the page under one request id, and
 });
 
 test("a stop the Host did not see through is the person's to go on from, and withdrawing the read scope hands nothing on", async t => {
-  const { s, allow, begin, say, latest, reopen, starts, user, id } = await setup(t);
-  await say("deaf");
+  const { s, allow, begin, busy, latest, reopen, starts, user, id } = await setup(t);
+  await busy();
   await begin({ original: "stop" });
   await allow(false);
   await new Promise(resolve => setTimeout(resolve, 1_500));
@@ -164,7 +169,7 @@ test("a stop the Host did not see through is the person's to go on from, and wit
   await allow(true);
   assert.equal((await latest())!.stage, "failed");
   await s.service.waitForDiscoveryIdle();
-  await say("deaf");
+  await busy();
   await begin({ original: "stop" });
   await reopen();
   const left = (await latest())!;
@@ -225,11 +230,11 @@ test("S-sessions-control-person: only the person, directly, can hand a session o
 });
 
 test("S-sessions-control-person: narrowing the source read scope before make never spawns a receiver tool", async t => {
-  const { s, allow, begin, latest, say, starts, controlCalls } = await setup(t);
-  await say("deaf");
+  const { s, allow, begin, latest, busy, starts, controlCalls } = await setup(t);
+  await busy();
   const stopping = await begin({ original: "stop" });
   assert.equal(stopping.stage, "stopping");
-  // Ignore the original tool's own `ready` check from `say("deaf")` above; assert zero calls after narrowing.
+  // Ignore the original tool's own `ready` check from `busy()` above; assert zero calls after narrowing.
   controlCalls.ready = 0;
   controlCalls.create = 0;
   // Narrow source scope to linked_projects (source remains allowed=true, target codex stays mode=all, session folder is unlinked).

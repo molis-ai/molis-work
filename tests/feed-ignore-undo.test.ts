@@ -196,9 +196,9 @@ test("a copy of Feed's items says where an ignored item was only on an ignored i
   const at = "2026-12-18T00:00:00.000Z";
   const row = (extra: ProjectReplicaRow): ProjectReplicaRow => ({ item_id: "i1", source_id: null, signal_id: null, signal_revision: null, kind: "update", title: "t", summary: "",
     body: null, source_kind: "workflow", source_label: "S", provider: "other", external_id: null, url: null, origin_status: "inbox", priority: "medium",
-    tags_json: "[]", author: null, disposition: "archived", ignored_from: "saved", ignored_attention_json: "[]", read_at: null, revision: 1,
+    tags_json: "[]", author: null, disposition: "archived", ignored_from: "saved", ignored_attention_json: "[]", body_omitted: 0, read_at: null, revision: 1,
     source_created_at: null, source_updated_at: null, imported_at: at, updated_at: at, ...extra });
-  const rows = (item: ProjectReplicaRow) => ({ feed_items: [item], feed_materials: [], feed_item_events: [] });
+  const rows = (item: ProjectReplicaRow) => ({ feed_items: [item], feed_materials: [], feed_attachments: [], feed_item_events: [] });
   const kept = JSON.stringify([{ entry_id: "e1", reason: "manual", status: "in_progress", detail: {} }]);
   definition.validate(rows(row({ ignored_attention_json: kept })), "p");
   // A copy from a device that sent no such column: ignored with nowhere recorded, which comes back to Feed.

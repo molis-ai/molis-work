@@ -453,9 +453,9 @@ test("workbench settings directory and standalone settings list the same grouped
   const withGoals = renderSettingsDirectorySection(directoryPrimitives, [builtinPluginUuid("goals")]);
   const sectionOrder = [...withGoals.matchAll(/data-settings-section="([^"]+)"/g)].map((match) => match[1]);
   // One list for the cover and the independent page (specs/archive/page-interaction-flow), in the six groups of the batch 113 settings
-  // directory: 本机 (运行与更新 holds the desktop's 运行 switches; 诊断 links 调用记录, 存储占用), 个人, AI (能力包 opens 提示词, 全部能力 and the
+  // directory: 本机 (运行与更新 holds the desktop's 运行 switches; 诊断 links 调用记录, 存储占用), 个人 (通知 first), AI (能力包 opens 提示词, 全部能力 and the
   // judgment rules), 工具与接入 (服务连接 holds 网页搜索; 外部 AI 工具 holds what clients may use), 权限 (权限与放行 holds 本机目录), plugin pages last.
-  assert.deepEqual(sectionOrder, ["appearance", "update", "diagnostics", "storage", "sync", "memory", "work-records", "usage", "models", "assistant", "characters", "kit", "evaluation", "connections", "runtimes", "authorizations", SHELF_PLUGIN_ID]);
+  assert.deepEqual(sectionOrder, ["appearance", "update", "diagnostics", "storage", "notifications", "sync", "memory", "work-records", "usage", "models", "assistant", "characters", "kit", "evaluation", "connections", "runtimes", "authorizations", SHELF_PLUGIN_ID]);
   assert.doesNotMatch(withGoals, /data-settings-cover/);
   assert.deepEqual([...withGoals.matchAll(/class="settings-directory-group"[^>]*>([^<]+)</g)].map((match) => match[1]), ["本机", "个人", "AI", "工具与接入", "权限", "插件"]);
   assert.doesNotMatch(directory, /Gmail|Inbox/);
@@ -488,7 +488,7 @@ test("workbench settings directory and standalone settings list the same grouped
   assert.match(appearance, new RegExp(String.raw`href="\/settings\/${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.doesNotMatch(appearance, /href="\/capabilities/, "every platform page lives under /settings");
   const standaloneOrder = [...appearance.matchAll(/href="\/settings\/([a-z0-9.~-]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(standaloneOrder, ["appearance", "update", "diagnostics", "storage", "sync", "memory", "work-records", "usage", "models", "assistant", "characters", "kit", "evaluation", "connections", "runtimes", "authorizations", SHELF_PLUGIN_ID]);
+  assert.deepEqual(standaloneOrder, ["appearance", "update", "diagnostics", "storage", "notifications", "sync", "memory", "work-records", "usage", "models", "assistant", "characters", "kit", "evaluation", "connections", "runtimes", "authorizations", SHELF_PLUGIN_ID]);
   assert.doesNotMatch(appearance, /href="\/settings\/connectors"/);
   assert.match(appearance, /class="settings-document appearance-document"/);
   assert.doesNotMatch(appearance, new RegExp(String.raw`data-settings-panel="${SHELF_PLUGIN_ID.replace(".", "\\.")}"|name="drop_wheel_enabled"|class="shelf-settings-document"`));

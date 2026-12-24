@@ -6,8 +6,7 @@ import type { Readable } from "node:stream";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { dropHomeTable, existingHomeTable, homeSlot, homeTable, hostLog } from "@molis-ai/molis-work-host-base";
 import { ARTIFACTS_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { SESSIONS_ORGANIZE } from "./agent-definitions/system-prompts.js";
@@ -24,8 +23,8 @@ import {
   mergeSourceIncrementally, prepareHeldSecretDecision, stageHeldSecretDecision,
 } from "./context-onboarding-documents.js";
 import {
-  adoptedReferences, bindSessionSelection, verifyAdoptedSessions, draftFromMaterials, draftPartition, handToTaker, importAdoptedMaterialsAndSummary, keepDrafts, readContextMaterials, verifySessionReview,
-  type SessionReadGuard,
+  adoptedReferences, bindSessionSelection, verifyAdoptedSessions, draftFromMaterials, draftPartition, handToTaker, importAdoptedMaterialsAndSummary, keepDrafts, linkChosenFolders, openCodeFolder, passFolders, readContextMaterials, verifySessionReview,
+  type OnboardingCallerGuard, type SessionReadGuard,
 } from "./context-onboarding-adopt.js";
 import { editSessionReview, hasSessionSelection, selectSessionKeys, SESSION_PROPOSAL_SCHEMA, sessionReview } from "./context-onboarding-session-review.js";
 import { assertOnboardingWritable, completeMolisWorkOnboarding, type OnboardingMaterialKind, type OnboardingTaker } from "./onboarding.js";
@@ -83,14 +82,20 @@ export interface ContextOnboardingPorts {
  * survives a restart; what was running does not, so a round left `reading` is read again from where it stopped. Only reading can be
  * stopped (`stop`), and a stopped reading writes nothing more: every write of it asks its own signal first.
  */
-interface RoundJob { readonly done: Promise<void>; readonly stop?: AbortController }
-const jobs = new Map<string, RoundJob>();
-const key = (home: string, id: string) => home + ":" + id;
+interface RoundJob { readonly done: Promise<void>; readonly stop?: AbortController; finished?: boolean }
+const jobs = homeSlot("context-onboarding-jobs", () => new Map<string, RoundJob>(), { lifetime: "process" });
+const runningJob = (home: string, id: string) => existingHomeTable(home, jobs)?.get(id);
+const clearJob = (home: string, id: string, only?: RoundJob) => {
+  const map = existingHomeTable(home, jobs);
+  if (!map || (only && map.get(id) !== only)) return;
+  map.delete(id);
+  if (map.size === 0) dropHomeTable(home, jobs, map);
+};
 function stopReading(home: string, id: string): boolean {
-  const k = key(home, id), job = jobs.get(k);
+  const job = runningJob(home, id);
   if (!job) return false;
   job.stop?.abort();
-  jobs.delete(k);
+  clearJob(home, id, job);
   return true;
 }
 /** Two reads of one session review are the same review: nobody chose again, reopened it or finished it in between. */
@@ -117,7 +122,7 @@ function loadContextJourney(home: string, id: string, expectedProject?: string |
     journey.failure = { code: "actions.reauthorize", text_key: "common.error.connection-required" };
     withContextJourneys(home, store => store.save(journey));
   }
-  if (!jobs.has(key(home, id))) {
+  if (!runningJob(home, id)) {
     const stopped = { code: "actions.stopped", text_key: "common.error.unavailable" }, reading = ["reading", "adopting"].includes(journey.phase), drafting = journey.drafts?.status === "pending";
     if (reading) { journey.phase = "failed"; journey.failure = stopped; }
     if (drafting) { journey.drafts!.status = "failed"; journey.drafts!.failure = stopped; }
@@ -135,7 +140,7 @@ const IDLE_STAGING_MS = 30 * 24 * 60 * 60_000;
 export async function removeIdleJourneyStaging(home: string, now = Date.now()): Promise<number> {
   let removed = 0;
   for (const { id, modified_ms } of await stagedJourneyIds(home)) {
-    if (jobs.has(key(home, id))) continue;
+    if (runningJob(home, id)) continue;
     const journey = withContextJourneys(home, store => { try { return store.find(id); } catch { return undefined; } });
     if (journey === undefined) continue; // not a round's id: not this store's directory to remove
     const idle = now - (journey ? Date.parse(journey.updated_at) : modified_ms) >= IDLE_STAGING_MS;
@@ -162,70 +167,24 @@ function selectingJourney(home: string, id: string): ContextJourney {
 
 /** A selection made in the workbench is accepted only with a grant for the exact rows the person saw. */
 export async function selectAuthorizedContextSources(home: string, id: string, input: Record<string, unknown>, ports: Pick<ContextOnboardingPorts, "sessions" | "folders">,
-  signal: AbortSignal = new AbortController().signal, assertCurrent?: () => void): Promise<ContextJourney> {
+  signal: AbortSignal = new AbortController().signal, assertCurrent?: () => void, beforeEffect?: () => Promise<void>): Promise<ContextJourney> {
+  const current = () => { assertCurrent?.(); signal.throwIfAborted(); };
   if (!hasSessionSelection(input)) {
+    current();
     selectContextSources(home, id, input);
-    await linkChosenFolders(home, id, ports);
+    await linkChosenFolders(home, loadContextJourney(home, id), ports, { signal, assertCurrent: current, beforeEffect: beforeEffect ?? (async () => {}) });
     return readContextJourney(home, id);
   }
   const journey = selectingJourney(home, id), before = structuredClone(journey);
   const selected = selectSessionKeys(journey, input);
-  const current = () => { signal.throwIfAborted(); assertCurrent?.(); };
   journey.session_revision = await bindSessionSelection(home, journey, ports, selected, signal, current);
+  await beforeEffect?.();
   current();
   const latest = selectingJourney(home, id);
   if (!sameSessionReview(latest, before) || (!latest.session_keys && latest.sources.length)) {
     throw new ActionError("actions.conflict", "Session selection superseded", { text_key: "workbench.sessions.organize-changed" });
   }
   return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
-}
-
-/**
- * A folder brought to a round whose project is not made yet counts as the person letting their personal space read it (user 2026-12-21):
- * it stays until they take it back, and goes with the round into the project it makes (`passFolders`). `folders` are the ones this round
- * linked, so a folder that was already there is neither taken away nor passed on. A folder that cannot be linked still says why as a source.
- */
-async function linkChosenFolders(home: string, id: string, ports: Pick<ContextOnboardingPorts, "folders">): Promise<void> {
-  const journey = loadContextJourney(home, id);
-  const wanted = new Set(await Promise.all(journey.sources.flatMap(source => source.selected && source.path ? [realpath(source.path).catch(() => source.path!)] : [])));
-  if (journey.existing || !ports.folders || (!wanted.size && !journey.folders?.length)) return;
-  const client = await ports.folders(home, PERSONAL_SPACE_PROJECT_ID), mine = new Set(journey.folders);
-  const present = new Map((await client.invoke(projectDirectoryActions.get, {})).directories.map(folder => [folder.canonical_path, folder.workspace_id]));
-  for (const path of mine) if (!wanted.has(path)) {
-    const workspace_id = present.get(path);
-    if (workspace_id) await client.invoke(projectDirectoryActions.remove, { workspace_id });
-    mine.delete(path);
-  }
-  for (const path of wanted) if (!present.has(path)) {
-    try { await client.invoke(projectDirectoryActions.add, { workspace_path: path, access: "read" }); mine.add(path); }
-    catch (error) { hostLog.warn("onboarding", "folder_not_linked", error); }
-  }
-  withContextJourneys(home, store => { const now = store.get(id); now.folders = mine.size ? [...mine] : undefined; store.save(now); });
-}
-
-/** The folders this round linked to the personal space go to the project it made, still read-only unless the project already has them. */
-async function passFolders(home: string, journey: ContextJourney, ports: ContextOnboardingPorts): Promise<void> {
-  if (!journey.folders?.length || !ports.folders || journey.project_id === PERSONAL_SPACE_PROJECT_ID) return;
-  const from = await ports.folders(home, PERSONAL_SPACE_PROJECT_ID), to = await ports.folders(home, journey.project_id);
-  const listed = async (client: BoundActionClient) => new Map((await client.invoke(projectDirectoryActions.get, {})).directories.map(folder => [folder.canonical_path, folder.workspace_id]));
-  const [here, there] = [await listed(from), await listed(to)];
-  for (const path of journey.folders) {
-    // One that is gone from the disk has nothing to pass on: what was read of it is kept with the round already.
-    if (!there.has(path)) await to.invoke(projectDirectoryActions.add, { workspace_path: path, access: "read" })
-      .catch(error => { if (!(error instanceof ActionError && error.code === "projects.directory_missing")) throw error; });
-    const workspace_id = here.get(path);
-    if (workspace_id) await from.invoke(projectDirectoryActions.remove, { workspace_id });
-  }
-  journey.folders = undefined;
-  withContextJourneys(home, store => store.save(journey));
-}
-
-/** The code folder, where this round itself had only opened it to be read, is worked in from here: the plan said it becomes the space's default one. */
-async function openCodeFolder(home: string, journey: ContextJourney, root: string, ports: ContextOnboardingPorts): Promise<void> {
-  const path = await realpath(root).catch(() => null);
-  if (!path || !journey.folders?.includes(path) || !ports.folders || journey.project_id !== PERSONAL_SPACE_PROJECT_ID) return;
-  const client = await ports.folders(home, journey.project_id), read = (await client.invoke(projectDirectoryActions.get, {})).directories.find(folder => folder.canonical_path === path && folder.access === "read");
-  if (read) await client.invoke(projectDirectoryActions.setAccess, { workspace_id: read.workspace_id, access: "read_write" });
 }
 
 /** The scene the page says was picked, with the answer as the person gave it: which option, or their own words. */
@@ -408,8 +367,7 @@ export function reopenContextJourney(home: string, id: string): ContextJourney {
 
 /** Reads what the person chose, in the background. An external-session round then prepares its review; any other goes on in its conversation. */
 export function startContextJourney(home: string, id: string, ports: ContextOnboardingPorts): ContextJourney {
-  const k = key(home, id);
-  if (jobs.has(k)) return readContextJourney(home, id);
+  if (runningJob(home, id)) return readContextJourney(home, id);
   const journey = loadContextJourney(home, id);
   if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
   if (journey.phase === "complete" || (journey.phase === "review" && journey.summary)) return presentContextJourney(journey);
@@ -423,13 +381,13 @@ export function startContextJourney(home: string, id: string, ports: ContextOnbo
   journey.needs_model = false;
   withContextJourneys(home, store => store.save(journey));
   const working = structuredClone(journey), stop = new AbortController();
-  const job: RoundJob = { stop, done: Promise.resolve().then(() => readRound(home, working, stop.signal, ports)).finally(() => { if (jobs.get(k) === job) jobs.delete(k); }) };
-  jobs.set(k, job);
+  const job: RoundJob = { stop, done: Promise.resolve().then(() => readRound(home, working, stop.signal, ports)).finally(() => { job.finished = true; clearJob(home, id, job); }) };
+  homeTable(home, jobs).set(id, job);
   return presentContextJourney(journey);
 }
 
 export async function waitContextJourney(home: string, id: string): Promise<ContextJourney> {
-  await jobs.get(key(home, id))?.done; return readContextJourney(home, id);
+  await runningJob(home, id)?.done; return readContextJourney(home, id);
 }
 
 async function readRound(home: string, journey: ContextJourney, signal: AbortSignal, ports: ContextOnboardingPorts): Promise<void> {
@@ -524,9 +482,21 @@ export function chosenTaker<K extends OnboardingMaterialKind>(ports: Pick<Contex
 /** The refusals of Projects that say a folder cannot be a space's default one. */
 const NOT_DEFAULT: ReadonlySet<string> = new Set(["projects.directory_missing", "projects.directory_read_only", "projects.directory_duplicate"]);
 
-export async function adoptContextJourney(home: string, id: string, input: Record<string, unknown>, ports: ContextOnboardingPorts): Promise<ContextJourney> {
-  const under = jobs.get(key(home, id));
-  if (under && !under.stop) { await under.done; return readContextJourney(home, id); }
+export async function adoptContextJourney(home: string, id: string, input: Record<string, unknown>, ports: ContextOnboardingPorts, caller?: OnboardingCallerGuard): Promise<ContextJourney> {
+  let authorityLost: unknown;
+  const assertCaller = () => {
+    try { caller?.assertCurrent(); }
+    catch (error) { authorityLost = error; throw error; }
+  };
+  const checkCaller = async () => {
+    assertCaller();
+    try { await caller?.beforeEffect(); }
+    catch (error) { authorityLost = error; throw error; }
+    assertCaller();
+  };
+  assertCaller();
+  const under = runningJob(home, id);
+  if (under && !under.stop) { await under.done; assertCaller(); return readContextJourney(home, id); }
   const journey = loadContextJourney(home, id);
   if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
   if (journey.phase === "complete") return presentContextJourney(journey);
@@ -541,6 +511,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   }
   // The scene the person adopted already made or changed the space (`blueprints.adoption.apply`); the round brings its materials there.
   const landed = arranged ? await ports.adopted?.(home, arranged, typeof input.space === "string" ? input.space : journey.existing ? journey.project_id : null) : undefined;
+  assertCaller();
   if (arranged && (!landed || (journey.existing && landed.project_id !== journey.project_id))) throw contextOnboardingErrors.invalid("The adopted scene is not this round's", { key: "common.error.invalid" });
   const title = journey.adoption?.title ?? landed?.title ?? (typeof input.title === "string" ? input.title.trim() : "");
   const body = journey.adoption?.body ?? (input.blank === true || landed ? proposalOf(journey)?.understanding ?? "" : typeof input.body === "string" ? input.body.trim() : journey.summary?.body ?? "");
@@ -560,7 +531,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
     throw contextOnboardingErrors.invalid("Document plugin selection changed", { key: "common.error.invalid" });
   }
   // Whether the sessions may still be used decides what there is to bring; the person's review of chosen sessions is checked as it is written.
-  if (!journey.session_keys && input.blank !== true) await verifyAdoptedSessions(home, journey, ports);
+  if (!journey.session_keys && input.blank !== true) await verifyAdoptedSessions(home, journey, ports, caller?.signal, assertCaller);
   // A round that read nothing keeps no documents, so it needs no plugin for them.
   const keepsDocuments = !!journey.summary || (input.blank !== true && adoptedReferences(journey).length > 0);
   if (!documents && keepsDocuments) throw contextOnboardingErrors.invalid((ports.takers?.("documents").length ?? 0) > 1 ? "Document plugin selection required" : "No document plugin available", { key: "common.error.invalid" });
@@ -573,72 +544,113 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   const wanted = typeof input.take === "string" && input.blank !== true ? input.take : null;
   const taker = wanted ? ports.takers?.("code_root").find(one => one.plugin_id === wanted) : undefined, root = wanted ? codeRoot(journey) : null;
   if (wanted && !journey.adoption && !(taker && root)) throw contextOnboardingErrors.invalid("Folder does not qualify for handoff", { key: "common.error.invalid" });
-  stopReading(home, id);
-  if (landed) journey.project_id = landed.project_id;
-  journey.adoption ??= { title, body, blank: input.blank === true, keep, ...(arranged ? { scene: arranged } : {}), ...(taker && root ? { take: { plugin_id: taker.plugin_id, surface: taker.surface, code_root: root } } : {}) };
-  if (documents && keepsDocuments) journey.adoption.documents ??= documents;
-  journey.phase = "adopting"; journey.failure = undefined;
-  withContextJourneys(home, store => store.save(journey));
+  await checkCaller();
+  const concurrent = runningJob(home, id);
+  if (concurrent && !concurrent.stop) { await concurrent.done; assertCaller(); return readContextJourney(home, id); }
+  const previousReading = concurrent?.stop ? concurrent : undefined;
+  const pendingAdoption: NonNullable<ContextJourney["adoption"]> = journey.adoption
+    ?? { title, body, blank: input.blank === true, keep, ...(arranged ? { scene: arranged } : {}), ...(taker && root ? { take: { plugin_id: taker.plugin_id, surface: taker.surface, code_root: root, first_task: typeof input.first_task === "string" ? input.first_task.trim() : "" } } : {}) };
+  if (documents && keepsDocuments) pendingAdoption.documents ??= documents;
+  const targetProjectId = landed?.project_id ?? journey.project_id;
+  let persistedAdoption = false;
+  const persistAdoption = () => {
+    if (persistedAdoption) return;
+    assertCaller();
+    previousReading?.stop?.abort();
+    journey.project_id = targetProjectId;
+    journey.adoption = pendingAdoption;
+    journey.phase = "adopting"; journey.failure = undefined;
+    withContextJourneys(home, store => store.save(journey));
+    persistedAdoption = true;
+  };
   // The person brings their own materials in (design §3「用户导入」): everything this adoption records, the actions it calls included, is an
   // import, kept apart from work done in the project later. The scope ends with the adoption.
-  const job = withObservationSource("imported", () => Promise.resolve().then(async () => {
+  let entry!: RoundJob;
+  const done = withObservationSource("imported", () => Promise.resolve().then(async () => {
     try {
-      const guard = await verifyAdoptedSessions(home, journey, ports);
+      const guard = await verifyAdoptedSessions(home, journey, ports, caller?.signal, assertCaller);
+      const beforeWrite = async () => { await checkCaller(); await guard?.check(); assertCaller(); };
+      const writeGuard: OnboardingCallerGuard | undefined = caller || guard
+        ? { ...(caller?.signal ? { signal: caller.signal } : {}), beforeEffect: beforeWrite, assertCurrent: assertCaller }
+        : undefined;
       // A round for an existing project makes no project and leaves its folders and description as they are; the summary still goes to
       // the documents taker this round uses, as a new project's does, so it is added when the project does not have it (adding it twice
       // changes nothing).
-      const adoption = journey.adoption!, made = !journey.existing;
+      const adoption = pendingAdoption, made = !journey.existing;
       const plugins = [...new Set([adoption.documents?.plugin_id, ...(made && adoption.keep?.length ? [journey.drafts?.plugin_id] : [])])].filter((id): id is string => !!id);
-      if (made && adoption.take && !adoption.take.default_set && !journey.take_result) await openCodeFolder(home, journey, adoption.take.code_root, ports);
+      if (made && adoption.take && !adoption.take.default_set && !journey.take_result) {
+        await openCodeFolder(home, journey, targetProjectId, adoption.take.code_root, ports, writeGuard, persistAdoption);
+      }
+      await beforeWrite();
       await ports.withCatalog({ homeDirectory: home }, async catalog => {
+        await beforeWrite();
+        persistAdoption();
         // A scene made its own project; only an empty start makes one here.
         if (made && !adoption.scene) await catalog.createProject({ display_name: adoption.title, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: journey.project_id });
+        assertCaller();
         for (const plugin_id of plugins) catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
         if (!made) return;
         // Artifact imports use the platform service in every project.
         const take = adoption.take;
         if (take) {
+          await beforeWrite();
           catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id: take.plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
           // The person's code folder becomes the project's default directory: their choice, kept by Projects and written here, not by the
           // plugin (and, with it, the project is trusted: batch12-design §3, user 2026-11-13). Once: a retry does not undo a default the person changed since.
           if (!take.default_set && !journey.take_result) {
             try {
-              await catalog.commit(() => catalog.changeDirectories({ project_id: journey.project_id, actor_id: LOCAL_PERSON_ACTOR_ID,
-                change: { kind: "set_default", target: { workspace_path: take.code_root } }, expected_revision: catalog.projectDirectories(journey.project_id).revision }));
+              await beforeWrite();
+              await catalog.commit(() => {
+                assertCaller();
+                return catalog.changeDirectories({ project_id: journey.project_id, actor_id: LOCAL_PERSON_ACTOR_ID,
+                  change: { kind: "set_default", target: { workspace_path: take.code_root } }, expected_revision: catalog.projectDirectories(journey.project_id).revision });
+              });
               take.default_set = true;
             } catch (error) {
+              if (authorityLost !== undefined) throw authorityLost;
+              assertCaller();
               // Gone by now, or kept read-only in this space: the space and what was brought are set up all the same, and the person is told.
               if (!(error instanceof ActionError && NOT_DEFAULT.has(error.code))) throw error;
               journey.take_result = { open: null, materials: 0, of: 0, not_taken: "not_default" };
             }
+            assertCaller();
             withContextJourneys(home, store => store.save(journey));
           }
         }
       });
       // An empty start takes nothing the person brought: a folder they had opened to the personal space stays there.
-      if (!adoption.blank) await passFolders(home, journey, ports);
+      if (!adoption.blank) { await beforeWrite(); await passFolders(home, journey, ports, writeGuard); }
       // The chooser introduces the new project in the words the person accepted (a blank start has none). Safe to repeat.
-      if (adoption.body && made && journey.project_id !== PERSONAL_SPACE_PROJECT_ID) setProjectDescription(home, journey.project_id, descriptionFromSummary(adoption.body));
+      if (adoption.body && made && journey.project_id !== PERSONAL_SPACE_PROJECT_ID) {
+        await beforeWrite();
+        setProjectDescription(home, journey.project_id, descriptionFromSummary(adoption.body));
+      }
       if (!ports.actions) throw new ActionError("actions.service_unavailable", "Adoption requires the action service", { text_key: "common.error.unavailable" });
       const client = await ports.actions(home, journey.project_id);
+      assertCaller();
       const actions = Object.assign(client, { forOriginal: (path: string) => ports.actions!(home, journey.project_id, { path, install_id: ARTIFACTS_PLUGIN_ID }) });
       const documentsTaker = adoption.documents && ports.takers?.("documents").find(one => one.plugin_id === adoption.documents!.plugin_id);
       if (adoption.documents && (!documentsTaker || !ports.take)) throw new ActionError("actions.plugin_unavailable", "Document plugin unavailable during adoption", { text_key: "common.error.unavailable", recovery: "retry_save" });
       // The person's press is recorded as their agreement only once every check above passed, so a round that stops here leaves no allow.
-      await guard?.check();
+      await beforeWrite();
       const agreed = [...plugins, ...(adoption.take && made ? [adoption.take.plugin_id] : [])];
       if (agreed.length) await ports.consent?.(home, journey.project_id, agreed);
-      const handed = documentsTaker ? await importAdoptedMaterialsAndSummary({ home, id, journey, actions,
-        documents: { client: await ports.take!(home, journey.project_id, documentsTaker.take), action: documentsTaker.take }, beforeEffect: guard?.check }) : [];
+      const handed = documentsTaker ? await (async () => {
+        await beforeWrite();
+        return importAdoptedMaterialsAndSummary({ home, id, journey, actions,
+          documents: { client: await ports.take!(home, journey.project_id, documentsTaker.take, caller?.signal), action: documentsTaker.take },
+          beforeEffect: beforeWrite, assertCurrent: assertCaller, ...(caller?.signal ? { signal: caller.signal } : {}) });
+      })() : [];
       if (journey.session_keys) {
         const refs = journey.summary!.references;
         journey.session_keys = refs.map(ref => ref.session_key!);
         journey.sources = [{ kind: "sessions", selected: true, references: refs }];
         journey.session_revision = undefined;
       } else {
-        await keepDrafts(home, journey, ports);
-        await handToTaker(home, journey, handed, ports);
+        await keepDrafts(home, journey, ports, writeGuard);
+        await handToTaker(home, journey, handed, ports, writeGuard);
       }
+      await beforeWrite();
       if (!journey.existing) completeMolisWorkOnboarding(home, journey.project_id);
       journey.phase = "complete"; journey.failure = undefined;
       withContextJourneys(home, store => store.save(journey));
@@ -648,13 +660,22 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
       // removed now is only space, and must not turn a finished project back into a failure.
       await removeJourneyStaging(home, id).catch(error => hostLog.warn("onboarding", "staging_not_removed", error));
     } catch (error) {
+      if (authorityLost !== undefined) throw authorityLost;
+      assertCaller();
       journey.phase = "failed";
       journey.failure = diskFull(error) ? { code: "onboarding.context.disk_full", text_key: "common.error.unavailable" }
         : (journey.session_keys ? sessionReadRefusal(error, true) : undefined) ?? contextFailure(error);
       withContextJourneys(home, store => store.save(journey));
     }
-  })).finally(() => jobs.delete(key(home, id)));
-  jobs.set(key(home, id), { done: job }); await job;
+  })).finally(() => {
+    const map = existingHomeTable(home, jobs);
+    if (map?.get(id) === entry) {
+      if (!persistedAdoption && previousReading?.stop && !previousReading.stop.signal.aborted && !previousReading.finished) map.set(id, previousReading);
+      else clearJob(home, id, entry);
+    }
+  });
+  entry = { done };
+  homeTable(home, jobs).set(id, entry); await done;
   return readContextJourney(home, id);
 }
 
@@ -686,6 +707,16 @@ const assertCallerCurrent = (caller: ActionExecutionContext) => {
   if (caller.signal?.aborted) throw new ActionError("actions.cancelled", "Onboarding request cancelled", { text_key: "common.error.cancelled" });
   requireSynchronous(caller.assert_authority_current?.());
 };
+const checkCallerEffect = async (caller: ActionExecutionContext) => {
+  assertCallerCurrent(caller);
+  await caller.beforeEffect();
+  assertCallerCurrent(caller);
+};
+const callerGuard = (caller: ActionExecutionContext): OnboardingCallerGuard => ({
+  ...(caller.signal ? { signal: caller.signal } : {}),
+  beforeEffect: () => checkCallerEffect(caller),
+  assertCurrent: () => assertCallerCurrent(caller),
+});
 
 export const contextOnboardingActions = {
   create: contextOnboardingDoor.define({ capability_id: "onboarding.context.create", scope: actionScope, effect: "local_write",
@@ -693,8 +724,10 @@ export const contextOnboardingActions = {
     input_schema: { type: "object", properties: { id: { type: "string", maxLength: 200 }, project_id: { type: "string", minLength: 1, maxLength: 200 } } } },
   async (entry, input, caller) => {
     // The project is one the person has: read from the catalog, never made here (batch 35 item 1).
-    if (input.project_id) await entry.ports.withCatalog({ homeDirectory: entry.home }, catalog => catalog.getProject(input.project_id!));
-    assertCallerCurrent(caller);
+    if (input.project_id) {
+      await entry.ports.withCatalog({ homeDirectory: entry.home }, catalog => catalog.getProject(input.project_id!));
+      await checkCallerEffect(caller);
+    } else assertCallerCurrent(caller);
     return presentContextJourney(withContextJourneys(entry.home, store => store.create(input.id ?? "", input.project_id)));
   }),
   stageFile: contextOnboardingDoor.define({ capability_id: "onboarding.context.stage_file", scope: actionScope, effect: "local_write",
@@ -707,25 +740,25 @@ export const contextOnboardingActions = {
   select: contextOnboardingDoor.define({ capability_id: "onboarding.context.select", scope: actionScope, effect: "local_write",
     title: "保存整理来源", description: "首次引导：保存这一轮的来源范围与预览。",
     input_schema: { type: "object", properties: { journey: journeySchema, body: bodySchema }, required: ["journey", "body"] } },
-  (entry, input, caller) => selectAuthorizedContextSources(entry.home, input.journey, { ...input.body }, entry.ports, caller.signal, () => assertCallerCurrent(caller))),
+  (entry, input, caller) => selectAuthorizedContextSources(entry.home, input.journey, { ...input.body }, entry.ports, caller.signal, () => assertCallerCurrent(caller), () => checkCallerEffect(caller))),
   start: contextOnboardingDoor.define({ capability_id: "onboarding.context.start", scope: actionScope, effect: "local_write", metered: true,
     title: "开始整理", description: "首次引导：进入读取阶段并在后台整理这一轮的来源。",
     input_schema: { type: "object", properties: { journey: journeySchema }, required: ["journey"] } },
   // The round the start wrote, as it was then: the background job goes on with the same object (and may fail it at once), while the
   // answer is read only after the action returns.
-  (entry, input) => structuredClone(startContextJourney(entry.home, input.journey, entry.ports))),
+  (entry, input, caller) => { assertCallerCurrent(caller); return structuredClone(startContextJourney(entry.home, input.journey, entry.ports)); }),
   say: contextOnboardingDoor.define({ capability_id: "onboarding.context.say", scope: actionScope, effect: "local_write", metered: true,
     title: "跟助理说想怎么摆", description: "整理会话：把本人说的话原样发给这一轮的助理；第一句话开出这一轮的对话。",
     input_schema: { type: "object", properties: { journey: journeySchema, body: { type: "object", properties: { text: { type: "string", minLength: 1 }, request_id: { type: "string", minLength: 1 } }, required: ["text", "request_id"] } }, required: ["journey", "body"] } },
-  async (entry, input, caller) => sayToArrangement(entry.home, input.journey, input.body, entry.ports, { beforeEffect: () => caller.beforeEffect(), assertCurrent: () => assertCallerCurrent(caller) })),
+  async (entry, input, caller) => sayToArrangement(entry.home, input.journey, input.body, entry.ports, callerGuard(caller))),
   codeFolder: contextOnboardingDoor.define({ capability_id: "onboarding.context.code_folder", scope: actionScope, effect: "local_write",
     title: "选放代码的文件夹", description: "首次引导：打开系统的文件夹窗口，把本人选的文件夹定为放代码的地方。",
     input_schema: { type: "object", properties: { journey: journeySchema }, required: ["journey"] } },
-  (entry, input, caller) => chooseCodeFolder(entry.home, input.journey, entry.ports, { signal: caller.signal, beforeEffect: () => caller.beforeEffect(), assertCurrent: () => assertCallerCurrent(caller) })),
+  (entry, input, caller) => chooseCodeFolder(entry.home, input.journey, entry.ports, callerGuard(caller))),
   reopen: contextOnboardingDoor.define({ capability_id: "onboarding.context.reopen", scope: actionScope, effect: "local_write",
     title: "回到选择来源", description: "首次引导：这一轮回到选择阶段。",
     input_schema: { type: "object", properties: { journey: journeySchema }, required: ["journey"] } },
-  (entry, input) => reopenContextJourney(entry.home, input.journey)),
+  (entry, input, caller) => { assertCallerCurrent(caller); return reopenContextJourney(entry.home, input.journey); }),
   draft: contextOnboardingDoor.define({ capability_id: "onboarding.context.draft", scope: actionScope, effect: "local_write",
     title: "保存整理草稿", description: "首次引导：保存本人改过的摘要标题与正文。", draft: true,
     input_schema: { type: "object", properties: { journey: journeySchema, body: bodySchema }, required: ["journey", "body"] } },
@@ -733,25 +766,21 @@ export const contextOnboardingActions = {
     const round = withContextJourneys(entry.home, store => store.get(input.journey));
     if (round.session_keys) {
       await verifySessionReview(entry.home, round, entry.ports, caller.signal, () => assertCallerCurrent(caller));
-      assertCallerCurrent(caller);
+      await checkCallerEffect(caller);
       if (!sameSessionReview(withContextJourneys(entry.home, store => store.get(input.journey)), round)) {
         throw new ActionError("actions.conflict", "Session review superseded", { text_key: "workbench.sessions.organize-changed" });
       }
-    }
+    } else assertCallerCurrent(caller);
     return updateContextDraft(entry.home, input.journey, { ...input.body });
   }),
   adopt: contextOnboardingDoor.define({ capability_id: "onboarding.context.adopt", scope: actionScope, effect: "local_write",
     title: "采用整理结果", description: "首次引导：固定确认的内容，建项目，把材料和摘要交给保存文档的插件、选中的草稿交给起草它们的插件，并存进成果库。",
     input_schema: { type: "object", properties: { journey: journeySchema, body: bodySchema }, required: ["journey", "body"] } },
-  (entry, input) => adoptContextJourney(entry.home, input.journey, { ...input.body }, entry.ports)),
+  (entry, input, caller) => adoptContextJourney(entry.home, input.journey, { ...input.body }, entry.ports, callerGuard(caller))),
   secret: contextOnboardingDoor.define({ capability_id: "onboarding.context.secret", scope: actionScope, effect: "local_write",
     title: "决定疑似密钥材料的发送方式", description: "首次引导：对默认拦截的疑似密钥材料选择只发变量名、原样发送或不发。",
     input_schema: { type: "object", properties: { journey: journeySchema, body: secretDecision }, required: ["journey", "body"] } },
-  async (entry, input, caller) => structuredClone(await decideContextSecret(entry.home, input.journey, input.body, entry.ports, {
-    signal: caller.signal,
-    beforeEffect: () => caller.beforeEffect(),
-    assertCurrent: () => assertCallerCurrent(caller),
-  }))),
+  async (entry, input, caller) => structuredClone(await decideContextSecret(entry.home, input.journey, input.body, entry.ports, callerGuard(caller)))),
 };
 
 export const contextOnboardingProvider = () => webEntryProvider("system.onboarding", "首次引导", Object.values(contextOnboardingActions), { owner: "workbench", key: "workbench.provider.onboarding" });

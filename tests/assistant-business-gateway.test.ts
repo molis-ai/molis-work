@@ -3428,7 +3428,7 @@ test("the memory gateway selects only the receipt for this outcome and never for
     assert.deepEqual(selected, [GATEWAY_FEEDBACK[note].prompt_id]);
   }
   memory.remember = async () => { throw new ActionError("memory.forbidden", original, { text_key: "", kind: "forbidden" }); };
-  await assert.rejects(run("remember", { scope: "personal", text: original, said: original }), (error: Error) => {
+  await assert.rejects(run("remember", { text: original, said: original }), (error: Error) => {
     assert.match(error.message, /memory\.forbidden.*refused/i);
     assert.ok(!error.message.includes(original));
     return true;
@@ -3437,7 +3437,7 @@ test("the memory gateway selects only the receipt for this outcome and never for
 });
 
 test("SLIM-20-L1g BL-1076 memory lookup returns complete bodies and can resume at any requested page size", async () => {
-  const memories = Array.from({ length: 120 }, (_, index) => ({ memory_id: "m" + String(index).padStart(3, "0"), scope: "personal" as const,
+  const memories = Array.from({ length: 120 }, (_, index) => ({ memory_id: "m" + String(index).padStart(3, "0"), used_in: "everywhere" as const,
     text: index === 0 ? "长".repeat(6_001) : "第 " + index + " 条" }));
   const { executors } = prologueActionGateway({ client: { discover: async () => [], memory: { list: async () => memories } }, operate: true } as never);
   const read = async (args: Record<string, unknown>) => JSON.parse(String(await executors["list-memories"]!({ args } as never))) as { items: typeof memories; next_cursor: string | null };

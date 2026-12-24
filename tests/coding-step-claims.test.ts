@@ -66,7 +66,7 @@ async function bench(t: { mock: { method: Function }; after(fn: () => unknown): 
       await new Promise(resolve => setTimeout(resolve, 10));
     }
   };
-  const startPlain = (task: string) => host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task } as never,
+  const startPlain = (task: string) => host.start("prologue", { ...owner, session, directory, role_id: "builder", task } as never,
     { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [main, writer] });
   return { adapter, start, startPlain, settle, turns, prompts, close: async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); } };
 }

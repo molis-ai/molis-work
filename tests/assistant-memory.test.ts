@@ -707,7 +707,7 @@ test("remember cannot turn a memory the gate kept itself into the person's words
   } finally { service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("91-2: only an Assistant dispatch without a character reads the parent's memories, within its child tool grant", { timeout: 60_000 }, async t => {
+test("91-2: the helper of a round reads the parent's memories, within its child tool grant; a child role named for the work does not", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-clone-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "project-a", storage_key: "memory:a" };
@@ -738,8 +738,12 @@ test("91-2: only an Assistant dispatch without a character reads the parent's me
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
-      memory: (task: string) => service.memory.memoryForRound(work, task) }),
+    authority: async work => {
+      const own = await assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work));
+      // The Assistant declares no child role of its own; an Agent that does names it.
+      return { ...own, manifest: { ...own.manifest, subagents: { parent_role_ids: ["assistant"], roles: [{ role_id: "assistant-delegated", name: "Checker", execution: "operate" as const, host_tools: ["ask-user", "board-read", "board-open", "board-plan", "board-revise", "board-report"] }] } },
+        memory: (task: string) => service.memory.memoryForRound(work, task) };
+    },
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   try {
     const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui" as const, person: true };

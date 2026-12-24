@@ -1,13 +1,13 @@
 import { PROJECT_GUIDANCE, projectGuidancePrompt, promptHash, replyLanguageLine, type ProjectGuidancePromptEntry } from "@molis-ai/molis-work-service-prompts";
 import { agentErrors } from "./errors.js";
 import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { assertChildRoleTools, childRoleToolsFit, type ChildParent, agentTool, isAgentTool, runtimeCapabilitiesFor, worksInFolder } from "./tool-catalog.js";
+import { assertChildRoleTools, childRoleToolsFit, helperTools, type ChildParent, agentTool, isAgentTool, runtimeCapabilitiesFor, worksInFolder } from "./tool-catalog.js";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, actionErrorFromAvailability, actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { COMPACTION, currentCharacterMatches } from "./run-prompts.js";
 import { characterMatchesSelection, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/characters";
-import { type AgentPromptText, type AgentRoleDeclaration, type AgentRoleExecution, SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { type AgentPromptText, type AgentRoleDeclaration, type AgentRoleExecution, HELPER_ROLE_ID, SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { AgentActionClient, AgentActionOffer, AgentFrozenCharacter, AgentFrozenRole, AgentFrozenSubagentRole, AgentMcpLibrary, AgentRunHandle, AgentRunView, AgentRuntimeAdapter, AgentRoundSkill, AgentSessionView, AgentSkillOwner, AgentStartRequest, AgentSubagentWorkspace, AgentWorkingDirectory, AgentStartExecution, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { declaredCompactionLine, effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
@@ -56,6 +56,8 @@ interface PromptAuthority extends Pick<StartAuthority, "manifest" | "reply_langu
   project_prompts?: readonly AgentPromptText[];
   prompts?: readonly AgentPromptText[];
   policies?: readonly AgentPromptText[];
+  /** What an assignment is, for whoever carries one out (`ASSIGNMENT`): said to the helper beside the round's own base. */
+  assignment?: AgentPromptText;
   follows?: ReadonlySet<string>;
 }
 
@@ -123,8 +125,7 @@ export function composeRolePrompts(
  * availability is, so an unknown name shows when the plugin is assembled, not when a round starts.
  */
 export function assertKnownRoleTools(role: AgentRole, manifest: AgentDeclaration): void {
-  const children = manifest.subagents?.parent_role_ids.includes(role.role_id)
-    ? manifest.subagents.roles.filter(child => !child.parent_role_ids || child.parent_role_ids.includes(role.role_id)) : [];
+  const children = declaredChildren(manifest, role.role_id);
   if (role.host_tools.includes(SUBMIT_RESULT_TOOL) !== (role.result_schema?.type === "object")
     || children.some(child => child.host_tools?.includes(SUBMIT_RESULT_TOOL))) {
     throw agentErrors.role_tool_unknown(`Role ${role.role_id} must declare its result tool and schema together`, { key: "common.error.invalid" });
@@ -253,10 +254,13 @@ export function checkStartSession(session: AgentSessionView, request: AgentStart
  */
 export function selectStartCharacter(role: AgentRole, request: AgentStartRequest, authority: StartAuthority) {
   let character: AgentFrozenCharacter | undefined;
-  let hostTools = [...role.host_tools];
+  // What another round handed to this conversation is done with no tool that round did not have.
+  const { within } = authority;
+  let hostTools = role.host_tools.filter(tool => !within || within.host_tools.includes(tool));
   const choice = request.character;
   if (choice !== undefined && choice !== null && choice.kind !== "assistant") {
-    if (authority.manifest.conversation.own_role_only.includes(role.role_id) || !authority.resolveCharacter || !authority.readCharacter) {
+    // The person may replace a role with one of theirs unless the plugin keeps it; a role an Agent named for a part of its work is the Host's to give.
+    if (!within && authority.manifest.conversation.own_role_only.includes(role.role_id) || !authority.resolveCharacter || !authority.readCharacter) {
       throw agentErrors.capability_unavailable("Caller or execution mode does not support character selection", { key: "workbench.agent-host.error.character-unsupported" });
     }
     if (!parseCharacterChoiceRef(choice)) throw agentErrors.capability_unavailable("Invalid character selection", { key: "common.error.invalid" });
@@ -266,8 +270,8 @@ export function selectStartCharacter(role: AgentRole, request: AgentStartRequest
       throw agentErrors.capability_unavailable("Character source does not match the project, owner or selection", { key: "common.error.invalid" });
     }
     if (character.host_tools !== null) {
-      if (character.host_tools.some(tool => !hostTools.includes(tool))) throw agentErrors.role_execution_exceeded("Character tools exceed this execution mode", { key: "workbench.agent-host.error.character-tools" });
-      hostTools = [...character.host_tools];
+      if (!within && character.host_tools.some(tool => !hostTools.includes(tool))) throw agentErrors.role_execution_exceeded("Character tools exceed this execution mode", { key: "workbench.agent-host.error.character-tools" });
+      hostTools = character.host_tools.filter(tool => hostTools.includes(tool));
     }
   }
   if (character && request.character_skill_ids !== undefined) {
@@ -444,39 +448,39 @@ function childWorkspacesOf(adapter: AgentRuntimeAdapter, role: AgentRoleDeclarat
 }
 
 /**
- * The child roles a parent role may dispatch, each frozen with no tool its parent does not hold (unless it writes in its own directory),
- * and the round's tools to match: a round that hands no child out (a Character left out what every child needs) is not offered the
- * tools that hand work out either. Both come from this one judgment; the adapters only repeat it as a check.
+ * What a round that hands work out may hand it to: the platform's helper, which does one part of the round's own work with what the round
+ * itself may use, and the child roles its Plugin declares beside it, each with no tool its parent does not hold (unless it writes in its
+ * own directory). A parent whose children each need a directory of their own names the child, so it gets no helper. The round's tools
+ * match: one that hands nothing out holds no tool to do it with. Both come from this one judgment; the adapters only repeat it as a check.
  */
 export function frozenSubagents(adapter: AgentRuntimeAdapter, role: AgentRole, execution: AgentRoleExecution, request: AgentStartRequest,
-  authority: PromptAuthority, hostTools: readonly string[], worktrees: readonly AgentHostWorktree[] = []) {
+  authority: PromptAuthority & Pick<AgentStartAuthority, "folder_for_round_only">, hostTools: readonly string[], worktrees: readonly AgentHostWorktree[] = []) {
   const childWorkspaces = childWorkspacesOf(adapter, role, execution, request, authority.manifest, worktrees);
-  let subagents: AgentFrozenSubagentRole[] | undefined;
-  const declaration = authority.manifest.subagents;
-  if (declaration?.parent_role_ids.includes(role.role_id)) {
-    if (!adapter.subagents || adapter.descriptor.capabilities.subagents === "unsupported") throw agentErrors.capability_unavailable("Runtime does not support subtasks", { key: "common.error.invalid" });
-    const declared = declaration.roles.filter(child => !child.parent_role_ids || child.parent_role_ids.includes(role.role_id));
-    subagents = declared.flatMap(child => {
-      const tools = child.host_tools ?? [];
-      const childExecution = child.execution ?? "read-only";
-      const ownFolder = Boolean(childWorkspaces), folder = request.directory !== undefined;
-      const parent = (held: readonly string[]): ChildParent => ({ tools: held, execution, folder });
-      // A Character only narrows what its round may do: a child that needs a tool the Character left out is not handed out this
-      // round, and the round still runs. A child the role's own declaration cannot hold is the Plugin's mistake, and refused.
-      if (!childRoleToolsFit(childExecution, tools, ownFolder, parent(hostTools)) && childRoleToolsFit(childExecution, tools, ownFolder, parent(role.host_tools))) return [];
-      assertChildRoleTools(childExecution, tools, ownFolder, parent(hostTools));
-      if (missingRuntimeCapabilities(adapter, tools).length) throw agentErrors.capability_unavailable("Runtime cannot run the declared child role", { key: "common.error.invalid" });
-      const prompt = authority.prompts?.find(prompt => prompt.prompt_id === child.role_id);
-      if (!prompt) throw agentErrors.role_not_declared("Child role prompt is missing", { key: "common.error.invalid" });
-      return [{ role_id: child.role_id, name: child.name, execution: childExecution, host_tools: [...tools],
-        prompts: composeRolePrompts({ ...child, prompts: [...(role.prompts ?? []).filter(id => authority.prompts?.some(p => p.prompt_id === id && p.layer === "base")), child.role_id] }, authority) }];
-    });
-    if (!declared.length) throw agentErrors.role_not_declared("No child role available for dispatch", { key: "common.error.invalid" });
-    // Every child left out by the Character: this round hands nothing out, so it holds no tool to hand work out with.
-    if (!subagents.length) return { subagents: undefined, childWorkspaces, hostTools: hostTools.filter(tool => !(SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool)) };
-  } else if (hostTools.some(tool => (SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool))) throw agentErrors.role_not_declared("Subtask tools require a declared child role", { key: "common.error.invalid" });
-  return { subagents, childWorkspaces, hostTools: [...hostTools] };
+  if (!hostTools.some(handsOut)) return { subagents: undefined, childWorkspaces, hostTools: [...hostTools] };
+  if (!adapter.subagents || adapter.descriptor.capabilities.subagents === "unsupported") throw agentErrors.capability_unavailable("Runtime does not support subtasks", { key: "common.error.invalid" });
+  const ownFolder = Boolean(childWorkspaces), folder = request.directory !== undefined;
+  const parent = (held: readonly string[]): ChildParent => ({ tools: held, execution, folder });
+  const base = (role.prompts ?? []).filter(id => authority.prompts?.some(p => p.prompt_id === id && p.layer === "base"));
+  const subagents: AgentFrozenSubagentRole[] = declaredChildren(authority.manifest, role.role_id).flatMap(child => {
+    const tools = child.host_tools ?? [], childExecution = child.execution ?? "read-only";
+    // A Character only narrows what its round may do: a child that needs a tool the Character left out is not handed out this
+    // round, and the round still runs. A child the role's own declaration cannot hold is the Plugin's mistake, and refused.
+    if (!childRoleToolsFit(childExecution, tools, ownFolder, parent(hostTools)) && childRoleToolsFit(childExecution, tools, ownFolder, parent(role.host_tools))) return [];
+    assertChildRoleTools(childExecution, tools, ownFolder, parent(hostTools));
+    if (missingRuntimeCapabilities(adapter, tools).length) throw agentErrors.capability_unavailable("Runtime cannot run the declared child role", { key: "common.error.invalid" });
+    if (!authority.prompts?.some(prompt => prompt.prompt_id === child.role_id)) throw agentErrors.role_not_declared("Child role prompt is missing", { key: "common.error.invalid" });
+    return [{ role_id: child.role_id, name: child.name, execution: childExecution, host_tools: [...tools], prompts: composeRolePrompts({ ...child, prompts: [...base, child.role_id] }, authority) }];
+  });
+  if (!ownFolder && authority.assignment) subagents.push({ role_id: HELPER_ROLE_ID, name: "Helper", execution, host_tools: helperTools({ ...parent(hostTools), folder: folder && !authority.folder_for_round_only }),
+    prompts: composeRolePrompts({ role_id: HELPER_ROLE_ID, name: "Helper", prompts: [...base, authority.assignment.prompt_id] }, { ...authority, prompts: [...authority.prompts ?? [], authority.assignment], follows: undefined }) });
+  return subagents.length ? { subagents, childWorkspaces, hostTools: [...hostTools] } : { subagents: undefined, childWorkspaces, hostTools: hostTools.filter(tool => !handsOut(tool)) };
 }
+
+export const handsOut = (tool: string) => (SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool);
+
+/** The child roles a Plugin declares for one of its roles. */
+const declaredChildren = ({ subagents }: AgentDeclaration, role_id: string) =>
+  subagents?.parent_role_ids.includes(role_id) ? subagents.roles.filter(child => !child.parent_role_ids || child.parent_role_ids.includes(role_id)) : [];
 
 /** What the Host froze for the round, which the runtime's frozen record must repeat exactly. */
 interface StartFrozen {
@@ -579,8 +583,9 @@ export async function backgroundReturnGuard(adapter: AgentRuntimeAdapter, sessio
 /** A child of an earlier round goes on under what that round was given, its memory recipe included. */
 export function sessionSubagentExecution(host: AgentHost, authority: AgentStartAuthority, session: AgentSessionView,
   { frozen, memory_scene, memory_spaces }: Pick<AgentRunView, "frozen" | "memory_scene" | "memory_spaces">): AgentStartExecution {
+  const handed = Boolean(host.adapter(session.session.runtime_id).collaboration?.boards?.handouts.session(session.session.session_id)?.handed_from);
   return {
-    ...subagentExecution(authority, session.session.runtime_id, frozen, session.owner, undefined,
+    ...subagentExecution(authority, session.session.runtime_id, { ...frozen, handed }, session.owner, undefined,
       memory_scene && memory_spaces ? { current_scene: memory_scene, spaces: [...memory_spaces] } : undefined),
     ...sessionBinding(host, authority, session, frozen.role_id),
     revocationSignal: authority.revocationSignal,
@@ -589,7 +594,7 @@ export function sessionSubagentExecution(host: AgentHost, authority: AgentStartA
 
 /** Current Host authority, never the parent's Work-specific tool closures. `context`: the parent turn's, which a child started in it works on too. */
 export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
-  parent: Pick<AgentFrozenStart, "role_id" | "execution" | "host_tools" | "character">, owner: { actor_id: string; project_id: string },
+  parent: Pick<AgentFrozenStart, "role_id" | "execution" | "host_tools" | "character"> & { readonly handed?: boolean }, owner: { actor_id: string; project_id: string },
   context?: PluginContextReader, memory?: AgentRoundCalls["memory"]): AgentStartExecution {
   const authority = completed(given);
   const assertParent = () => {
@@ -599,7 +604,8 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
     }
     const character = parent.character;
     if (character) {
-      if (authority.manifest.conversation.own_role_only.includes(parent.role_id) || !authority.readCharacter) {
+      // A role an Agent named for a part of its work is the Host's to give, whatever the plugin keeps for its own (`selectStartCharacter`).
+      if (!given.within && !parent.handed && authority.manifest.conversation.own_role_only.includes(parent.role_id) || !authority.readCharacter) {
         throw agentErrors.role_execution_exceeded("Original role is no longer available", { key: "workbench.agent-host.error.role-unavailable" });
       }
       const current = authority.readCharacter(character.ref, owner.actor_id);
@@ -610,9 +616,12 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
   };
   const assertSubagent = (role: Pick<AgentFrozenSubagentRole, "role_id" | "execution" | "host_tools">) => {
     assertParent();
-    const declaration = authority.manifest.subagents;
-    const current = declaration?.parent_role_ids.includes(parent.role_id)
-      ? declaration.roles.find(one => one.role_id === role.role_id && (!one.parent_role_ids || one.parent_role_ids.includes(parent.role_id))) : undefined;
+    // The helper holds nothing but what its parent held, and its parent still holds that and may hand out (`assertParent`).
+    if (role.role_id === HELPER_ROLE_ID) {
+      if (parent.host_tools.some(handsOut) && role.execution === parent.execution && role.host_tools.every(tool => tool === "context-remaining" || parent.host_tools.includes(tool))) return;
+      throw agentErrors.role_execution_exceeded("Helper exceeds its parent's tools", { key: "workbench.agent-host.error.child-unavailable" });
+    }
+    const current = declaredChildren(authority.manifest, parent.role_id).find(one => one.role_id === role.role_id);
     if (!current || (current.execution ?? "read-only") !== role.execution || role.host_tools.some(tool => !current.host_tools?.includes(tool))) {
       throw agentErrors.role_execution_exceeded("Child role or tool permission is no longer available", { key: "workbench.agent-host.error.child-unavailable" });
     }

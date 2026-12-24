@@ -105,13 +105,6 @@ export function roundGateway(
     const run_id = step && (parentRun ?? callOrigins.get(step.call_id)?.run);
     return client.invoke(reference, value, signal, memory, review, holdRead, step && run_id ? { ...step, run_id } : step);
   } });
-  /** The catalog action a tool call names: one tool per frozen action, or the gateway's tools with the identity in their input. */
-  const calledAction = async (toolName: string, args: unknown): Promise<ActionView | undefined> => {
-    const fixed = input.actions?.tools.find(view => agentActionToolName(actionRefOf(view)) === toolName);
-    if (fixed || !client || toolName !== GATEWAY_TOOLS.read && !isGatewayChange(toolName) || !isRecord(args)) return fixed;
-    const { capability_id, provider_id } = args;
-    return typeof capability_id === "string" && typeof provider_id === "string" ? exactBoundActionView(client, { capability_id, provider_id }) : undefined;
-  };
   const client = input.action_gateway && networked(input.action_gateway.client);
   const actions = input.actions && { ...input.actions, client: networked(input.actions.client) };
   const suggests = input.character.tools.includes(SUGGEST_HOST_TOOL);
@@ -141,6 +134,15 @@ export function roundGateway(
   const queries = input.actions?.tools.filter(accountPostQuery);
   const queryGateway = actions && queries?.length && execution === "operate"
     ? { operate: true, feedback, client: { ...actions.client, discover: async () => queries } } : undefined;
+  /** The catalog action a tool call names: one tool per frozen action, or the gateway's tools with the identity in their input. */
+  const calledAction = async (toolName: string, args: unknown): Promise<ActionView | undefined> => {
+    const fixed = input.actions?.tools.find(view => agentActionToolName(actionRefOf(view)) === toolName);
+    if (fixed) return fixed;
+    const lookup = client ?? (isGatewayChange(toolName) ? queryGateway?.client : undefined);
+    if (!lookup || toolName !== GATEWAY_TOOLS.read && !isGatewayChange(toolName) || !isRecord(args)) return undefined;
+    const { capability_id, provider_id } = args;
+    return typeof capability_id === "string" && typeof provider_id === "string" ? exactBoundActionView(lookup, { capability_id, provider_id }) : undefined;
+  };
   const actionTools = bare ? undefined : gatewayTools ? { ...gatewayTools, scope: "gateway" }
     : prologueActionTools(actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, suggests,
       // Extension tools are part of this pack's identity (the catalog allows one registration per name and `prepare` compares content).

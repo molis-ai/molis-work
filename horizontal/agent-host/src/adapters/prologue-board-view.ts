@@ -9,6 +9,7 @@ import { followedOf, followedState } from "./prologue-followed-cell.js";
 import { followedSessionsPort } from "./prologue-followed-sessions.js";
 import { addedByPerson, boardOrder, followedJobOf, handedOver, hasPartOut, isWorkPart, isWorkRoot, neverStood, openToPerson } from "./prologue-work-graphs.js";
 import { stepWorkReader } from "./prologue-step-work.js";
+import { isPartStep } from "../dispatch/parts.js";
 import { planOfCell, type SessionIndexStore } from "./prologue-session-index.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import type { AgentDoneCheck } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -43,7 +44,7 @@ function stateOf(node: Node): AgentBoardTaskState {
 export const subtaskTitle = (child: { readonly key: string }) => child.key.slice(child.key.indexOf(".") + 1);
 
 /** The board as a person reads it: only what the board says, with each holder placed relative to this conversation. */
-export function conversationBoardView(runtime: Runtime, board: Board, session: string, others: ReadonlyMap<string, { readonly plugin?: string; readonly own: boolean }>,
+export function conversationBoardView(runtime: Runtime, board: Board, session: string, others: ReadonlyMap<string, { readonly plugin?: string; readonly own: boolean; readonly part?: boolean }>,
   sessionOf: (board: string) => string | undefined, unconfirmed?: WeakSet<import("@prologue/sdk").SubagentHandle>): AgentConversationBoardView {
   const subtasks = runtime.subagents.list();
   const holderOf = (node: Node): AgentBoardHolder | undefined => {
@@ -57,6 +58,8 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     if (who.id === session || other?.own) return { kind: "session", relation: "self", session_id: who.id };
     const child = subtasks.find(one => one.session.id === who.id);
     if (child) return { kind: "session", relation: "subtask", session_id: who.id, subagent_id: child.ref.id, title: subtaskTitle(child) };
+    // What a plugin's Agent handed to a role is opened and answered from here like any sub-task (dispatch/part-view.ts).
+    if (other?.part) return { kind: "session", relation: "subtask", session_id: who.id, subagent_id: who.id, title: node.title };
     return { kind: "session", relation: "conversation", session_id: who.id, ...(other?.plugin ? { plugin_id: other.plugin } : {}) };
   };
   const root = board.nodes.find(node => isWorkRoot(node, session));
@@ -79,8 +82,10 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     const job = followedJobOf(runtime, board.ref.id, node);
     // A stopped sub-task gives its step back as "running" to the conversation; until that takes it up, nobody is doing it. Neither is
     // anybody doing a step of the work's own, planned or given back, that is still running once the work's round is over.
-    const stopped = node.state === "running" && !latest && (returned && returned.state === "cancelled"
-      || idle && node.parent === root!.id && holder?.kind === "session" && holder.relation === "self");
+    // A part whose round was cut off (the Host closed) is still open, and nobody is doing it until the person goes on with it.
+    const stopped = node.state === "running" && (!latest ? returned && returned.state === "cancelled"
+      || idle && node.parent === root!.id && holder?.kind === "session" && holder.relation === "self"
+      : isPartStep(node.id) && latest.state === "settled" && latest.reason?.code === "RUN_CANCELLED");
     return {
       id: node.id, generation: node.generation, title: node.title, title_from: node.addedIn?.modelCall ? "ai" : addedByPerson(node) ? "person" : "host",
       state: followedOf(node) ? followedState(node)! : queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : stopped ? "held" : stateOf(node),
@@ -105,20 +110,20 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
 export function conversationBoardPort(runtime: Runtime, boards: ConversationBoards, index: SessionIndexStore,
   state?: Pick<import("./prologue-node-kit.js").RoundState, "unconfirmedQueues" | "queueChanges">) {
   // Whose another session holding a task is: kept once read from the index, it never changes. A failed read is tried again.
-  const known = new Map<string, { plugin?: string; conversation: string }>();
+  const known = new Map<string, { plugin?: string; conversation: string; handed_on?: string }>();
   const read = async (session: string): Promise<AgentConversationBoardView> => {
     const board = await boards.read(session), conversation = (await index.read(session))?.conversation ?? session;
-    const others = new Map<string, { plugin?: string; own: boolean }>();
+    const others = new Map<string, { plugin?: string; own: boolean; part: boolean }>();
     for (const node of board.nodes) {
       const who = node.assignee;
       if (who?.kind !== "session" || who.id === session || others.has(who.id) || followedOf(node)) continue;
       if (!known.has(who.id)) {
         const entry = await index.read(who.id).catch(() => null);
         if (entry === null) continue;
-        known.set(who.id, { ...(entry ? { plugin: entry.owner.plugin_id } : {}), conversation: entry?.conversation ?? who.id });
+        known.set(who.id, { ...(entry ? { plugin: entry.owner.plugin_id } : {}), conversation: entry?.conversation ?? who.id, ...(entry?.handed_from ? { handed_on: entry.handed_from.board } : {}) });
       }
-      const { plugin, conversation: theirs } = known.get(who.id)!;
-      others.set(who.id, { ...(plugin ? { plugin } : {}), own: theirs === conversation });
+      const { plugin, conversation: theirs, handed_on } = known.get(who.id)!;
+      others.set(who.id, { ...(plugin ? { plugin } : {}), own: theirs === conversation, part: handed_on === board.ref.id });
     }
     return conversationBoardView(runtime, board, session, others, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; }, state?.unconfirmedQueues);
   };

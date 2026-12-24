@@ -131,7 +131,8 @@ test("what the person says while one part is back and another still out is read 
 });
 
 test("a result that could not be read when it came back reaches the next round, exactly once", { timeout: 90_000 }, async t => {
-  const { service, parentId, children, release, later, rounds } = await fixture(t, "unread", ["开头"]);
+  const { service, store, adapter, parentId, children, release, later, rounds } = await fixture(t, "unread", ["开头"]);
+  const told = () => adapter.collaboration!.boards!.handouts.told(store.get("web-user", parentId).session_id!);
   const readPart = service.reads.assistantPart;
   let unread = true;
   t.mock.method(service.reads, "assistantPart", async (...args: Parameters<typeof readPart>) => {
@@ -142,7 +143,7 @@ test("a result that could not be read when it came back reaches the next round, 
   await until(async () => rounds().length === 3 && (await service.read(parentId)).work.state === "completed", "the hand-back round and its one retry");
   for (const round of [0, 1]) {
     assert.equal(roundMaterial(later[round]!, "handed-back").results[0].state, "needs-check");
-    assert.equal(rounds()[round + 1]!.delivered_delegations, undefined, "a placeholder is not a receipt");
+    assert.deepEqual(told()[round]!.delivered, [], "a placeholder is not a receipt");
   }
   await attachedAgain(service, parentId);
   assert.equal(rounds().length, 3, "a result still unreadable does not wake the work over and over");
@@ -150,7 +151,7 @@ test("a result that could not be read when it came back reaches the next round, 
   await service.send({ work_id: parentId, text: "开头写好了吗", request_id: "req-unread-ask" }, {});
   await until(async () => rounds().length === 4 && (await service.read(parentId)).work.state === "completed", "the person's round");
   assert.match(later[2]!, /「开头」的草稿：三句话/, "the result is handed over once it can be read");
-  assert.equal(rounds()[3]!.delivered_delegations?.length, 1);
+  assert.equal(told()[2]!.delivered.length, 1);
   await service.send({ work_id: parentId, text: "谢谢", request_id: "req-unread-thanks" }, {});
   await until(async () => rounds().length === 5 && (await service.read(parentId)).work.state === "completed", "the last round");
   assert.doesNotMatch(roundParts(later[3]!).data, /handed-back/, "and never told again");
@@ -430,4 +431,58 @@ test("PWA-156: with 每步先问我 on, a part is handed out, or sent back for m
   const done = await until(async () => { const view = await service.read(parentId); return view.work.state === "completed" ? view : undefined; }, "the round's end");
   assert.deepEqual(parts(done).sort(), [["开头", 0], ["结尾", 0]], "a no sends nothing");
   assert.equal(rounds().length, 3);
+});
+
+test("P1-5: a delegated part that leaves an AI-planned child step failed without abandoning it still succeeds and hands back to the parent", { timeout: 90_000 }, async t => {
+  const at = (text: string) => {
+    const [, board, version] = [...text.matchAll(/board ([\w-]+) at version (\d+)/gu)].at(-1)!;
+    return { board, version: Number([...text.matchAll(/at version (\d+)/gu)].at(-1)?.[1] ?? version) };
+  };
+  let part = "";
+  const { service, parentId, release, nodes, later } = await fixture(t, "failed-child-step", ["开头"], { childCalls: [
+    text => ({ name: "board-plan", input: { board: /Conversation board: ([\w-]+)/u.exec(text)![1]!, nodes: [{ id: "probe", title: "探测步骤" }, { id: "draft", title: "起草正文" }] } }),
+    text => ({ name: "board-report", input: { ...at(text), node: "probe", state: "running", note: "开始探测" } }),
+    text => ({ name: "board-report", input: { ...at(text), node: "probe", state: "failed", note: "探测失败但未 abandon" } }),
+    text => ({ name: "board-report", input: { ...at(text), node: "draft", state: "running", note: "开始起草" } }),
+    text => ({ name: "board-report", input: { ...at(text), node: "draft", state: "succeeded", note: "起草完成" } }),
+  ] });
+  part = (await nodes()).find(node => node.parent === "work")!.node_id;
+  release("开头");
+  await until(async () => { const view = await service.read(parentId); return view.rounds.length === 2 && view.work.state === "completed" ? view : undefined; }, "the hand-back round");
+  assert.match(later[0]!, /「开头」的草稿：三句话/, "the result reached the parent without deadlocking");
+  const all = await nodes();
+  assert.deepEqual(all.filter(node => node.node_id !== "work").map(node => [node.node_id, node.state]), [[part, "succeeded"], ["probe", "failed"], ["draft", "succeeded"]]);
+  const failures = (await service.reads.diagnostics()).runtime?.ledger_failures ?? [];
+  assert.equal(failures.some(entry => entry.kind === "work-graph-step-end-failed"), false, "no work-graph-step-end-failed diagnostic recorded");
+});
+
+test("P1-7: a delegated part sees its parent work board as Conversation board across board-plan, board-read, board-report, and board-revise", { timeout: 90_000 }, async t => {
+  let announcedBoard = "", readResult = "", reviseResult = "";
+  const versionOf = (text: string) => Number([...text.matchAll(/at version (\d+)/gu)].at(-1)?.[1] ?? 0);
+  const { service, store, parentId, release, nodes, later } = await fixture(t, "part-board-prompt", ["开头"], { childCalls: [
+    text => {
+      announcedBoard = /Conversation board: ([\w-]+)/u.exec(text)![1]!;
+      return { name: "board-plan", input: { board: announcedBoard, nodes: [{ id: "check", title: "预检" }, { id: "write", title: "撰写" }] } };
+    },
+    () => ({ name: "board-read", input: { board: announcedBoard } }),
+    text => {
+      readResult = text;
+      return { name: "board-report", input: { board: announcedBoard, version: versionOf(text), node: "check", state: "running", note: "开始预检" } };
+    },
+    text => ({ name: "board-report", input: { board: announcedBoard, version: versionOf(text), node: "check", state: "failed", note: "无需预检" } }),
+    text => ({ name: "board-revise", input: { board: announcedBoard, version: versionOf(text), node: "check", change: "abandon", note: "放过失败子步" } }),
+    text => {
+      reviseResult = text;
+      return { name: "board-report", input: { board: announcedBoard, version: versionOf(text), node: "write", state: "running", note: "撰写中" } };
+    },
+    text => ({ name: "board-report", input: { board: announcedBoard, version: versionOf(text), node: "write", state: "succeeded", note: "写完了" } }),
+  ] });
+  const parentBoard = store.get("web-user", parentId).taskboard_id!;
+  release("开头");
+  await until(async () => { const view = await service.read(parentId); return view.rounds.length === 2 && view.work.state === "completed" ? view : undefined; }, "the hand-back round");
+  assert.equal(announcedBoard, parentBoard, "Conversation board in the delegated part prompt equals the parent work's taskboard_id");
+  assert.ok(readResult.includes("check") && readResult.includes("write"), "board-read saw the planned child steps on the parent board");
+  assert.ok(reviseResult.includes("board at version"), "board-revise succeeded on the parent board");
+  assert.match(later[0]!, /「开头」的草稿：三句话/);
+  assert.deepEqual((await nodes()).filter(node => node.node_id !== "work").map(node => [node.title, node.state]), [["开头", "succeeded"], ["预检", "failed"], ["撰写", "succeeded"]]);
 });

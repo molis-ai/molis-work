@@ -49,7 +49,7 @@ export class FeedConnectorSync {
         // Delivered inside the commit of its signal: the item lands only on the source this pull checked.
         beforeEffect.check();
         const latest = this.feed.sources.get(this.projectId, source.source_id);
-        this.feed.ingestItem({
+        const stored = this.feed.ingestItem({
           source: latest,
           externalId: `${latest.source_id}:${item.externalId}`,
           signal: {
@@ -70,7 +70,12 @@ export class FeedConnectorSync {
             sourceUpdatedAt: item.sourceUpdatedAt ?? null,
           } : {}),
           attention: item.attention,
+          attachments: item.attachments,
+          bodyOmitted: item.body_omitted === "too_large",
         });
+        // Mail that came after the source was added is kept with its files. What was in the mailbox before is only listed: a first pull
+        // reads all of it, and its files are fetched one by one when the person opens them.
+        if (stored.created && item.attachments?.length && occurredAt !== null && Date.parse(occurredAt) >= Date.parse(latest.imported_at)) this.ports.wantAttachments?.(stored.item.item_id);
       };
       // With a commit the listener runs this inside the commit of the signal, which has asked the caller's authority already.
       listener = await this.ports.createListener(source, this.ports.commit ? ingest : async (item, signal, occurredAt) => {

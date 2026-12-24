@@ -33,11 +33,10 @@ export function createPagesPlugin(): PluginDefinition {
     syncProjection: (_id, scope) => ({ records: pagesCollection(scope.projectId), content: createPagesSyncContent(scope) }),
     prompt_bodies: promptBodies, methods: pagesSkills, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
-    const database = context.services?.database, fixed = context.services?.fixedVersions, actions = context.services?.actions, partition = context.project_id;
+    const database = context.services?.database, fixed = context.services?.fixedVersions, partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "Pages requires a personal or project partition", { text_key: "common.error.invalid" });
     if (!database) throw new ActionError("actions.unredeemed", "Pages database is unavailable", { text_key: "common.error.unavailable" });
     if (!fixed) throw new ActionError("actions.unredeemed", "Fixed version service is unavailable", { text_key: "common.error.unavailable" });
-    if (!actions) throw new ActionError("actions.unredeemed", "Action service is unavailable", { text_key: "common.error.unavailable" });
     // The generation attempts this instance started (memory only); reads and writes of this instance share them.
     const attempts = new Map<string, boolean>();
     await database.transaction(transaction => { const store = new PagesStore(transaction, partition, attempts); store.recoverExpiredGenerations(); store.sweepPictures(); });
@@ -82,7 +81,7 @@ export function createPagesPlugin(): PluginDefinition {
     };
     saves.set(context, pendingSaves);
     return { views: [pagesUiContribution],
-      actions: [...createPagesActionHandlers(ports), ...createPagesContentHandlers(actions)],
+      actions: [...createPagesActionHandlers(ports), ...createPagesContentHandlers(ports)],
       routes: pagesRoutes(context) };
   }, async stop(context) {
     const pending = saves.get(context);

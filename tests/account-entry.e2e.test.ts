@@ -42,7 +42,7 @@ async function openEntry(t: TestContext, auth: Server, configure: (origin: strin
   const page = await context.page();
   await page.viewport(390, 620);
   await page.command("Page.enable");
-  return { browser, page, origin };
+  return { browser, context, page, origin };
 }
 
 /** Auth as the sign-in page first meets it: the public list of methods and nothing else. */
@@ -138,4 +138,38 @@ test("a confirmed standalone sign-in lands in the person's own space, and its fi
   assert.equal(await page.evaluate("location.pathname"), "/projects/personal/");
   await Promise.all([browser.event("Page.loadEventFired"), page.click("[data-first-run-start]")]);
   await page.wait("document.querySelector('.opening [data-wordmark]') && document.querySelector('[data-action=intro-next]')");
+});
+
+test("a sign-in that did not go through leaves the form usable after a reload, and a tab left on the form follows the sign-in", { timeout: 90_000 }, async t => {
+  const auth = accountPeer();
+  const entry = await openEntry(t, auth.server, auth.configure);
+  if (!entry) return;
+  const { context, page } = entry;
+  const ready = "document.querySelector('.account-form input[type=password]')?.checkVisibility() && document.querySelector('.account-form button[type=submit]')?.disabled === false";
+  const submit = async () => {
+    await page.fill(".account-form input[name=address]", "alice@example.test");
+    await page.fill(".account-form input[name=password]", "synthetic-disposable-password");
+    await page.click(".account-form button[type=submit]");
+  };
+  await arrive(entry);
+  await page.wait(ready);
+  const second = await context.page();
+  await second.command("Page.enable");
+  await arrive({ ...entry, page: second });
+  await second.wait(ready);
+
+  await page.command("Page.bringToFront");
+  await page.command("Network.enable");
+  await page.command("Network.setBlockedURLs", { urls: ["*/api/account/auth/login/password*"] });
+  await submit();
+  await page.wait("document.querySelector('.account-message')?.textContent");
+  await page.command("Network.setBlockedURLs", { urls: [] });
+  await Promise.all([entry.browser.event("Page.loadEventFired"), page.command("Page.reload")]);
+  await page.wait(ready);
+  assert.equal(await second.evaluate("document.body.hasAttribute('data-account-entry')"), true, "an attempt that failed moves nobody");
+  const followed = entry.browser.event("Page.frameNavigated", ({ frame }, session) =>
+    session === second.sessionId && !new URL((frame as { url: string }).url).searchParams.has("accountEntry"), 30_000);
+  await submit();
+  await followed;
+  for (const tab of [page, second]) await tab.wait("document.readyState === 'complete' && !document.body.hasAttribute('data-account-entry') && Boolean(document.querySelector('#mw-account-menu'))");
 });

@@ -237,7 +237,8 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     if (client.nonce && account.state === "AUTHENTICATED") {
       if (directEntry) {
         const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("molis-work-account") : null;
-        channel?.postMessage("changed");
+        // Workbench tabs read the account again on any message here; a sign-in page follows only this one.
+        channel?.postMessage("signed-in");
         channel?.close();
       }
       if (dialog instanceof HTMLDialogElement) dialog.close();
@@ -530,7 +531,8 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     }
     const available = await client.methods();
     // No way to sign in is offered: said as such, with 重试, instead of a page with nothing on it.
-    if (!available.length) throw new Error("No sign-in method is offered");
+    if (!available.length)
+      throw Object.assign(new Error("No sign-in method is offered"), { code: "account.invalid_configuration" });
     if (isOpen()) showMethods(available, true);
   }
   const initialize = () =>

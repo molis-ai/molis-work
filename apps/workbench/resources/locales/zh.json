@@ -3520,7 +3520,7 @@
     "workbench.account-verification.verification-incomplete-cancel-start-again": "验证未完成，请取消后重新开始。",
     "workbench.account-verification.verify-sign-method": "验证登录方式",
     "workbench.account.accept-ownership": "确认接收所有权",
-    "workbench.account.account-service-not-configured-local-features-remain-available": "账号服务还没配置，本地功能仍可正常使用。",
+    "workbench.account.account-service-not-configured": "账号服务还没配置，暂时不能登录。",
     "workbench.account.account-state-changed-go-back-reload-before-continuing": "账号状态已变化，请返回并重新读取后操作。",
     "workbench.account.admin": "管理员",
     "workbench.account.allow-sign-window-open-try-again": "请允许打开登录窗口后重试。",

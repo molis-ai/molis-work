@@ -244,7 +244,6 @@ async function handleSpaceWebRequest(
   }
   if (url.pathname === "/health") { handleSpaceHealth(ctx, request, response, url, rootMaintenance); return; }
   if (url.pathname === ACTION_GATEWAY_PATH) { await handleSpaceGateway(ctx, options, rootMaintenance, request, response, url); return; }
-  if (ctx.surfaces.get(ctx.local.spaceId)?.owner?.aborted && !ctx.account.current()) await ctx.settleAccount();
   const selected = ctx.selection(request);
   renewOnWebSessionUse(request, connection => ctx.account.renew(request, connection));
   let token = selected.space.kind === "local" ? ctx.rootToken : ctx.tokenFor(selected);

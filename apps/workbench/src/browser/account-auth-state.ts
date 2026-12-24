@@ -116,16 +116,15 @@ export function loginError(error: unknown) {
     TENANT_DISABLED: readText("workbench.account.tenant-disabled-contact-platform-administrator"),
     OWNER_TRANSFER_REQUIRED: readText("workbench.account.complete-ownership-transfer-before-leaving"),
     NOT_FOUND: readText("workbench.account.record-unavailable-refresh-try-again"),
-    "account.invalid_configuration": readText(
-      "workbench.account.account-service-not-configured-local-features-remain-available",
-    ),
+    "account.invalid_configuration": readText("workbench.account.account-service-not-configured"),
   };
   return {
     code,
     wait,
     text:
       texts[code || ""] ||
-      (code === "account.forbidden" && failure instanceof Error && failure.message) ||
+      // What only the Host can say: which part of the setup is missing, the port a sign-in needs, an operation still going on.
+      ((code === "account.forbidden" || code?.startsWith("actions.")) && failure instanceof Error && failure.message) ||
       readText("workbench.account.unable-complete-step-try-again-start-over"),
   };
 }

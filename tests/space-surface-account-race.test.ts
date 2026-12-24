@@ -546,27 +546,33 @@ test('C-01 S-account-refresh a wrong, missing or doubled control token is refuse
  }finally{await f.close();}
 });
 
-test('Idle forms have no login owner, and a late form cannot borrow another tab’s pending login',async t=>{
+test('WUA-29 idle forms have no login owner, a reloaded form gets its own attempt back, and nobody else does',async t=>{
  const f=await accountRefreshFixture(t,accountProbeCore);
  let now=Date.now();t.mock.method(Date,'now',()=>now);
  try{
   const page=await fetch(f.origin+'/?accountEntry=1');
   const proof=/<meta name="molis-work-page-session" content="([^"]+)"/.exec(await page.text())?.[1];assert.ok(proof);
   const cookies=page.headers.getSetCookie().map(value=>value.split(';')[0]);
-  const post=async(path:string,nonce?:string)=>{
-    const response=await fetch(f.origin+path,{method:'POST',body:'{}',headers:{
-      Origin:f.origin,Cookie:cookies.join('; '),'content-type':'application/json',
-      'x-molis-work-page-session':proof,'x-molis-work-idempotency-key':randomUUID(),
+  const post=async(path:string,nonce?:string,body:unknown={},held=cookies,token=proof)=>{
+    const response=await fetch(f.origin+path,{method:'POST',body:JSON.stringify(body),headers:{
+      Origin:f.origin,Cookie:held.join('; '),'content-type':'application/json',
+      'x-molis-work-page-session':token,'x-molis-work-idempotency-key':randomUUID(),
       ...(nonce?{'x-molis-account-login':nonce}:{})}});
-    for(const item of response.headers.getSetCookie())if(item.startsWith('molis-work-session='))cookies.push(item.split(';')[0]!);
+    for(const item of response.headers.getSetCookie())if(item.startsWith('molis-work-session='))held.push(item.split(';')[0]!);
     return response;
   };
   const start='/api/personal/login?entry=1';
   now+=22*60_000;
   const first=await post(start);assert.equal(first.status,200);
-  const nonce=new URL((await first.json()).loginUrl).searchParams.get('accountLogin')!;
-  assert.equal((await post(start)).status,409);
+  const begun=await first.json(),nonce=new URL(begun.loginUrl).searchParams.get('accountLogin')!;
+  // The page that began it was reloaded, or opened again in another tab: the same browser goes on with the same attempt.
+  const reloaded=await post(start);assert.equal(reloaded.status,200);assert.deepEqual(await reloaded.json(),begun);
   assert.equal((await post(start,'forged')).status,409);
+  const other=await fetch(f.origin+'/?accountEntry=1'),otherProof=/<meta name="molis-work-page-session" content="([^"]+)"/.exec(await other.text())![1]!;
+  const otherCookies=other.headers.getSetCookie().map(value=>value.split(';')[0]!);
+  const foreign=await post(start,undefined,{},otherCookies,otherProof);
+  assert.equal(foreign.status,409,'another browser neither takes nor ends it');
+  assert.equal(foreign.headers.getSetCookie().some(value=>value.startsWith('molis-work-session=')),false);
   const retry=await post(start,nonce);assert.equal(retry.status,200);
   const current=new URL((await retry.json()).loginUrl).searchParams.get('accountLogin')!;
   assert.notEqual(current,nonce);

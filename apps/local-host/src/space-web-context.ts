@@ -473,7 +473,6 @@ function sweepSpaceSurfaces(state: SpaceState): void {
   for (const entry of state.surfaces.values()) {
     for (const [response, active] of entry.responses) if (!active()) response.destroy();
     for (const [socket, active] of entry.connections) if (!active()) socket.destroy();
-    if (entry.space.kind === "local") continue;
     for (const [id, active] of entry.users) if (!active()) entry.users.delete(id);
     if (!entry.users.size) retireSurface(state, entry);
   }

@@ -41,14 +41,6 @@ document.addEventListener("click", (event) => {
 // Someone signed in from another tab: the form left open here has nothing more to ask for.
 if (directEntry && typeof BroadcastChannel === "function")
   new BroadcastChannel("molis-work-account").addEventListener("message", (event) => {
-    if (event.data !== "changed") return;
-    void molisWorkRequest<{ identity?: object | null }>("/api/personal/status").then(
-      (state) => {
-        if (state.identity) location.replace("/");
-      },
-      () => {
-        /* The form stays: signing in here still works. */
-      },
-    );
+    if (event.data === "signed-in") location.replace("/");
   });
 if (client.nonce || directEntry) document.querySelector<HTMLElement>("[data-unified-account-link]")?.click();

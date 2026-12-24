@@ -502,15 +502,17 @@ export function createPersonalAccountHttp(isNativeRequest: (request: IncomingMes
       if (request.method === "POST" && url.pathname === "/api/personal/space") return await handlePersonalSpaceSwitch(url, response, service, desktop, session, refreshPages, environment);
       if (startingLogin) {
         const fromForm = url.pathname === "/api/personal/login" && url.searchParams.get("entry") === "1";
-        let local = url.pathname === "/api/personal/switch" && !!environment?.status().localSpace;
+        const local = url.pathname === "/api/personal/switch" && !!environment?.status().localSpace;
         if (fromForm && state.pendingNavigation && !state.pendingNavigation.complete && state.pendingNavigation.expires > Date.now()) {
-          if (!state.loginNonce || request.headers["x-molis-account-login"] !== state.loginNonce ||
+          // The form's next try names its attempt and starts anew. A form that was reloaded or reopened no longer knows it: the browser
+          // (or desktop shell) that made the attempt gets the same one back below (WUA-29). Nobody else's attempt is touched.
+          const named = request.headers["x-molis-account-login"];
+          if (!state.loginNonce || named !== undefined && named !== state.loginNonce ||
               navigation !== state.pendingNavigation || state.pendingNative !== desktop || (!desktop && session !== state.pendingBrowser)) {
             sendLocalWebRefusal(response, new ActionError("actions.conflict", "Account operation already in progress", { text_key: "common.error.account-busy" }));
             return true;
           }
-          local = state.pendingLocal;
-          service.cancelLogin();
+          if (named !== undefined) service.cancelLogin();
         }
         // Reopening an anonymous entry resumes only its own installation attempt; it never replaces a different browser's login.
         if (url.pathname === "/api/personal/login" && service.loginPending() && navigation === state.pendingNavigation && navigation && !navigation.complete && navigation.expires > Date.now() && state.loginNonce && state.pendingNative === desktop && (desktop ? !service.identity() : session === state.pendingBrowser && !session?.authenticated)) {

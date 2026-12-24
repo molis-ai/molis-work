@@ -506,7 +506,7 @@ test("S-web-sessions P0-1a: signed out, with a stored owner or without one, the 
   assert.equal((await completeInstallationLogin(authRequest, (await begun.json() as { loginUrl: string }).loginUrl, "alice@example.test")).status, 200);
   await closeHttp(first);
 
-  // 2. Restart on the same Home: !ctx.account.current() && ctx.account.hasStoredOwner().
+  // 2. Restart on the same Home: an owner is stored, nobody is signed in to this process.
   let coreOpened = 0;
   let coreRequests = 0;
   const restarted = createSpaceWebServer({ homeDirectory: home, controlToken: rootToken }, options => {
@@ -570,6 +570,11 @@ test("S-web-sessions P0-1a: signed out, with a stored owner or without one, the 
   const status = await authRequest("/api/personal/status?page=owner-gate");
   assert.equal(status.status, 200);
   assert.equal((await status.json() as { identity: { userId: string } }).identity.userId, "alice");
+  const business = await fetch(reserved.origin + "/", { redirect: "manual", headers: { Cookie: accountCookie } });
+  const pool = (cookie: string) => cookie.split("=")[0]!.replace(/-[^-]*$/u, "");
+  const minted = business.headers.getSetCookie().find(value => value.startsWith("molis-work-web-"));
+  assert.ok(minted, "someone signed in gets a business page session");
+  assert.notEqual(pool(landing.cookie), pool(minted), "a sign-in page never mints into the business sessions' cookies");
   const startPrep = await authRequest("/api/personal/prepare?action=start&page=owner-gate&intent=logout", { method: "POST", body: "{}" });
   assert.equal(startPrep.status, 200, await startPrep.clone().text());
   const { id: prepId } = await startPrep.json() as { id: string };

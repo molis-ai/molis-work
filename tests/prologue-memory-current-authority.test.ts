@@ -13,7 +13,9 @@ const APP = { appId: "io.molis.memory-current-authority-test", appVersion: "1.0.
 const alice: AgentMemoryCaller = { actor_id: "alice", project_id: "project-a", consumer: "ui", current_scene: "coding", purpose: "management", person: true };
 const bob: AgentMemoryCaller = { actor_id: "bob", project_id: "project-b", consumer: "ui", current_scene: "coding", purpose: "management", person: true };
 const where = { scope: "project", owner: "project-a" } as const;
-const save = { ...where, text: "Publish release notes before the release.", origin: "person", operation_id: "manual-save" };
+// The adapter keeps nothing without the spaces it is used in (S-memory-spaces).
+const here = { applies_when: { spaces: ["project-a"] } };
+const save = { ...where, text: "Publish release notes before the release.", origin: "person", operation_id: "manual-save", meta: here };
 
 test("maintenance preview has no record writes and logical removal retains an exact current-authority receipt", async t => {
   const f = await fixture(t), memory = f.bound();
@@ -141,7 +143,7 @@ test("append retries retain their operation identity after restart and stale upd
   assert.equal((await f.bound().list(where.scope, where.owner)).length, 1);
   await assert.rejects(f.bound().write({ ...save, text: "Different input under the same append operation" }), { code: "MEMORY_NOT_ACCEPTED" });
   const update = { ...where, memory_id: original.memory_id, expected_version: original.version, operation_id: "manual-update",
-    change: { text: "Release notes must include rollback steps.", meta: { kind: "convention", classification: { scenes: ["coding"], lifecycle: "long-term" } } } };
+    change: { text: "Release notes must include rollback steps.", meta: { ...here, kind: "convention", classification: { scenes: ["coding"], lifecycle: "long-term" } } } };
   const next = await f.bound().update(update);
   assert.equal(next.version, original.version + 1); assert.deepEqual(next.meta, update.change.meta);
   assert.equal((await f.bound().update(update)).version, next.version);
@@ -155,7 +157,7 @@ test("classification, trusted session identity and disabled state survive the pu
   const session = await f.adapter.createSession({ project_id: "project-a", plugin_id: "3ac1f500-d636-4911-8038-b509e30ab5e8", install_id: "test-install", actor_id: "alice",
     title: "Session memory" });
   const caller = { ...alice, session_id: session.session_id };
-  const meta: AgentMemoryMeta = { kind: "preference", classification: { scenes: ["coding"], lifecycle: "session", extra: { topic: ["format"] } },
+  const meta: AgentMemoryMeta = { ...here, kind: "preference", classification: { scenes: ["coding"], lifecycle: "session", extra: { topic: ["format"] } },
     session_ref: { kind: "session", id: session.session_id, revision: 1 }, source: "manual", basis: "explicit",
     approved_by: { by: "person" }, evidence: [{ kind: "person", ref: "input-1", at_ms: 1 }] };
   const entry = await f.bound(caller).write({ ...save, meta });
@@ -177,7 +179,7 @@ test("settling a versioned candidate changes formal text and metadata with one C
   assert.ok(proposed.version > 0);
   const command = { ...where, candidate_id: proposed.candidate_id, candidate_expected_version: proposed.version, operation_id: "settle-checklist",
     target: { memory_id: formal.memory_id, expected_version: formal.version,
-      change: { text: "Publish a short release checklist before the release.", meta: { kind: "convention", classification: { scenes: ["coding"], lifecycle: "long-term" } } } },
+      change: { text: "Publish a short release checklist before the release.", meta: { ...here, kind: "convention", classification: { scenes: ["coding"], lifecycle: "long-term" } } } },
     by: { by: "person" as const } };
   const settled = await f.bound().candidates.settleInto(command);
   assert.equal(settled.memory_id, formal.memory_id); assert.equal(settled.version, formal.version + 1);
@@ -218,8 +220,8 @@ test("MEM-01 a secret anywhere in a write, or content too deep or too large, is 
   const places: Array<[string, (value: string, id: string) => Input]> = [
     ["body", (value, id) => ({ ...save, operation_id: id, text: `The deploy key is ${value}` })],
     ["origin", (value, id) => ({ ...save, operation_id: id, origin: `pasted ${value}` })],
-    ["evidence text", (value, id) => ({ ...save, operation_id: id, meta: { evidence: [{ kind: "note", text: `seen ${value}` }] } })],
-    ["applicability task", (value, id) => ({ ...save, operation_id: id, meta: { applies_when: { task: `when using ${value}` } } })],
+    ["evidence text", (value, id) => ({ ...save, operation_id: id, meta: { ...here, evidence: [{ kind: "note", text: `seen ${value}` }] } })],
+    ["applicability task", (value, id) => ({ ...save, operation_id: id, meta: { applies_when: { ...here.applies_when, task: `when using ${value}` } } })],
   ];
   // Classification values, extra ones included, come from the App's declared lists, so no free text (and no secret) can sit there.
   for (const [name, input] of [...places.map(([name, build]) => [name, build(secret, `secret-${name}`)] as const),
@@ -235,7 +237,7 @@ test("MEM-01 a secret anywhere in a write, or content too deep or too large, is 
   // Too deep: Molis's write contract has no field that nests, and the bridge copies only the declared fields, so depth smuggled
   // into a write never reaches the SDK (whose own gate refuses deep input).
   const note = { kind: "note" as const, text: "deep", nested: deep };
-  const smuggled = await f.bound().write({ ...save, operation_id: "too-deep", text: "Keep notes short.", meta: { evidence: [note] } });
+  const smuggled = await f.bound().write({ ...save, operation_id: "too-deep", text: "Keep notes short.", meta: { ...here, evidence: [note] } });
   assert.deepEqual(smuggled.meta.evidence, [{ kind: "note", text: "deep" }]);
   assert.equal(JSON.stringify(await f.bound().list(where.scope, where.owner)).includes("next"), false);
 });

@@ -199,6 +199,27 @@ test("CUI-28 while a turn goes on or waits, nothing under the answer moves yet a
   assert.equal(readTurn(turn([], { phase: "waiting" })).process?.state, "waiting");
 }));
 
+test("CUI-10 while a turn goes on, its line says what already did not come out; at the end only what no row says", () => zh(() => {
+  const running = step("跑检查", "running"), read = step("读资料", "failed"), sent = step("发出去", "failed", { matters: true }), ran = (more: object = {}) => step("跑命令", "done", { unpassed: "退出 1", ...more });
+  const line = (steps: ReadingStep[], more: object = {}) => { const { process } = readTurn(turn(steps, more)); return [process?.text ?? "", ...(process?.amiss ? [process.amiss] : [])].join(" · "); };
+  const live = { phase: "live" } as const, over = { phase: "ended" } as const;
+  assert.equal(line([sent, ran(), read, running], live), "正在跑检查 · 1 项没做成 · 1 条没通过 · 1 项没读到");
+  assert.equal(line([ran({ shown: true }), running], live), "正在跑检查 · 1 条没通过", "no row under the answer says it yet");
+  assert.doesNotMatch(line([ran({ shown: true })], over), /没通过/, "then the row does");
+  assert.match(line([ran()], over), /1 条没通过/);
+  // Housekeeping is nobody's to put right, and what was done again with success is good.
+  assert.equal(line([step("记任务板", "failed", { aside: true }), running], live), "正在跑检查");
+  const same = { same: "cmd" };
+  assert.doesNotMatch(line([ran(same), step("跑命令", "done", same)], over), /没通过/);
+  assert.match(line([step("跑命令", "done", same), ran(same)], over), /1 条没通过/, "a later run that did not pass is not covered by an earlier one");
+  assert.deepEqual(readTurn(turn([ran()], over)).results, [], "it is never called a failure");
+  assert.match(renderTurn(readTurn(turn([ran(), running], live))).process, /<span class="mw-process__text">正在跑检查<\/span><span class="mw-process__amiss">1 条没通过<\/span>/, "in a part of its own, never cut with the words");
+  // The time is the page's to move; the turn's end replaces it.
+  const since = "2026-12-24T08:00:00.000Z";
+  assert.match(renderTurn(readTurn(turn([running], { ...live, since }))).process, /<time data-reading-since="2026-12-24T08:00:00\.000Z">/);
+  assert.doesNotMatch(renderTurn(readTurn(turn([ran()], { ...over, since }))).process, /data-reading-since/);
+}));
+
 test("CUI-26 CUI-27 the same turns at both ends read by the same rules; a later turn that made nothing shows nothing of an earlier one", () => zh(() => {
   for (const end of ["assistant", "coding"] as const) {
     const scenes = readingTurns(say, end), parts = Object.fromEntries(READING_SCENES.map(scene => [scene, readTurn(scenes[scene])]));

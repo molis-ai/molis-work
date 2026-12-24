@@ -67,6 +67,25 @@ export function lastSuccessfulCheck(activity: readonly CheckActivity[]) {
 /** A run as the Agent Host returned it, with Coding's record of how its text was put together when Coding started it. */
 export type CodingRunView = AgentRunView & { readonly round?: CodingRound };
 
+/** The commits a round's folder gained while the round ran, whoever made them; the newest of them by name. */
+export interface RoundCommits { readonly from: string; readonly to: string; readonly count: number; readonly commits: readonly { readonly commit: string; readonly subject: string }[] }
+
+/** The commit a round's folder stood at when it started, and the branch it was on; none on a detached HEAD. */
+export interface RoundStand { readonly commit: string; readonly branch?: string }
+
+/** Where the round's folder stood when it started, and what that branch gained by its end: written by the round's start and by its follower, never worked out later. */
+const startedAt = (ref: AgentRunView["ref"]) => `code-revision:${ref.session_id}:${ref.run_id}`, gainedKey = (ref: AgentRunView["ref"]) => `round-commits:${ref.session_id}:${ref.run_id}`;
+export const saveRoundStand = (storage: Storage, ref: AgentRunView["ref"], stand: RoundStand): void => storage.set(startedAt(ref), JSON.stringify(stand));
+export function readRoundStand(storage: Storage | undefined, ref: AgentRunView["ref"]): RoundStand | undefined {
+  const saved = storage?.get(startedAt(ref));
+  return saved ? JSON.parse(saved) as RoundStand : undefined;
+}
+export const saveRoundCommits = (storage: Storage, ref: AgentRunView["ref"], gained: RoundCommits): void => storage.set(gainedKey(ref), JSON.stringify(gained));
+export function roundRevision(storage: Storage | undefined, ref: AgentRunView["ref"]): { code_revision?: string; commits?: RoundCommits } {
+  const stand = readRoundStand(storage, ref), commits = storage?.get(gainedKey(ref));
+  return { ...(stand ? { code_revision: stand.commit } : {}), ...(commits ? { commits: JSON.parse(commits) as RoundCommits } : {}) };
+}
+
 type Storage = NonNullable<NonNullable<PluginStartContext["services"]>["storage"]>;
 const key = (ref: AgentRunView["ref"]) => `round:${ref.session_id}:${ref.run_id}`;
 

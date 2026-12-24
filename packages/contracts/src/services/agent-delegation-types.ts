@@ -289,8 +289,17 @@ export interface AgentDelegationState {
 
 // ── agent-history.ts ──
 
-/** A passive, portable view of canonical saved SDK history. No execution handles or grants. */
-/** `reasoning` is what the model thought: apart from `assistant`, what it answered, and never to be read as its words to the person. */
-export interface AgentSavedHistoryMessage { role: 'user'|'reasoning'|'assistant'|'tool'; text: string }
-export interface AgentSavedHistoryRun { run_id: string; outcome: string; messages: AgentSavedHistoryMessage[] }
+/**
+ * One round of a saved conversation as another device reads it: read from the same events by the same projection as a round of its own,
+ * with nothing that could act on it. No execution handles, grants, folders or setup.
+ */
+export interface AgentSavedHistoryRun extends Pick<import("./agent-host-run-view.js").AgentRunView, "ref" | "phase" | "started_at" | "ended_at" | "turns" | "activity" | "error_code" | "stop_reason" | "stop_category" | "model_failure" | "turn_changes"> {
+  /** The opening turn holds the person's own words. False: the round was not opened by words of theirs, and that turn is empty. */
+  readonly requested: boolean;
+  /** What the person sent the round with, by name; what is in them is for the model and is not in a transcript, nor is what the platform or a plugin added. */
+  readonly materials: readonly { readonly material_id: string; readonly title?: string }[];
+  /** How the check after each write ended, by its own receipt; `unreadable`: there was one, and its receipt could not be read. */
+  readonly write_checks: readonly (Pick<import("./agent-host-run-view.js").AgentWriteCheckResult, "call_id" | "exit_code" | "timed_out" | "cancelled"> | { readonly call_id: string; readonly unreadable: true })[];
+}
+/** A passive, portable view of canonical saved SDK history. */
 export interface AgentSavedHistoryView { runs: AgentSavedHistoryRun[] }

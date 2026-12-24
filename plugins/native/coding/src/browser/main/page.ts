@@ -1,8 +1,6 @@
 import type { CodingImages } from "./goals.js";
 import type { ComposerHandle, ComposerMention, ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { codingComposerLabels } from "../../words.js";
-import { createCodingTimeline } from "../../page/timeline.js";
-import { createCodingTurnChanges } from "../../page/turn-changes-client.js";
 import type { createCodingCodePaint } from "./code-paint.js";
 import type { cardRenderer } from "../actions.js";
 import type { CharacterRef } from "../composer-model.js";
@@ -212,8 +210,8 @@ export interface Refs {
   subagents: SubagentGroups;
   /** The subtask whose conversation a record tab shows. */
   subtaskRecord: SubtaskRecord;
-  timeline: ReturnType<typeof createCodingTimeline>;
-  turnChanges: ReturnType<typeof createCodingTurnChanges>;
+  /** How each round reads: its one line, and under the answer what it changed, checked and could not settle. */
+  roundView: import("./round-view.js").RoundView;
   usageMeter: UsageMeter;
   writerDirectories: WriterDirectories;
   /** The markers in answers and the list of sources after them (CUI-11). */
@@ -230,6 +228,8 @@ export interface PageHooks {
   refreshState(page: Page): Promise<void>;
   retitle(page: Page, id: string, before: string | undefined, after: string): void;
   renderRuns(page: Page, runs: readonly RunView[], allRuns: readonly RunView[]): void;
+  /** Draws rounds on show again without the rest of the page. */
+  drawRounds(page: Page, runs: readonly RunView[]): void;
   drawRecords(page: Page): void;
   openRecord(page: Page, target: import("./records.js").RecordTarget, title: string, opts?: { readonly task?: string; readonly step?: string }): Promise<void>;
   showRecord(page: Page, key: string): void;

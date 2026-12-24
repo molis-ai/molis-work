@@ -4,7 +4,7 @@ Shows what is in the working tree and publishes each change as a comparable
 change set.
 
 Since batch 109-2 (D6=B) Git owns the workspace Git service the Host used to keep: the repository read every caller shares
-(`git.inspect`), staging and the other operations, and the parallel writers' worktrees and integration Coding asks for
+(`git.inspect`: status, summary, a diff, a conflict file, or the commits a branch gained since an earlier one), staging and the other operations, and the parallel writers' worktrees and integration Coding asks for
 (`git.writers.*`, plugin audience only). It never starts a process itself: every `git` run goes through the platform's
 restricted executor (`services.vcs`, Manifest `vcs` and `vcs:run`), and every write happens only inside the execution of a review a
 person approved (`services.reviews.prepare`, kinds `git-index`, `git-operation`, `git-commit-push`, `git-worktree`, `git-integration`). The parse of

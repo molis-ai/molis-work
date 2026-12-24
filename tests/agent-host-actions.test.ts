@@ -488,7 +488,7 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
  * plugin-only actions on the calling plugin's own session. Who stops a subtask is the caller, never an input.
  */
 const CHILD_STOP = { kind: "stop", request_id: "stop-child", child_run: { session_id: "child-session", run_id: "child-run" } } as const;
-const SESSION_CONTROLS_AND_RECEIPTS = [agent.controlRun, agent.readCommandOutput, agent.readWriteChecks, agent.inspectRecovery, agent.recoverRun, agent.listCheckpoints, agent.commandSubagent];
+const SESSION_CONTROLS_AND_RECEIPTS = [agent.controlRun, agent.readCommandOutput, agent.readWriteChecks, agent.inspectRecovery, agent.checkSteps, agent.recoverRun, agent.listCheckpoints, agent.commandSubagent];
 /** R8 batch 3, second part: reading a session, a round, its reviews and subtasks, and preparing a rewind. */
 const READS = [agent.readSession, agent.readRun, agent.readRunReviews, agent.listSubagents, agent.prepareRewind];
 const recovery = { session_id: "s1", blockers: [], runs: [{ run_id: "r1", version: 1, live: false, waiting: 0, can_close: true, blockers: [], operations: [] }] };
@@ -515,7 +515,7 @@ async function roundsSetup(t: TestContext, home = false, optionalPermissions: re
     control: answer("control", () => undefined),
     readWriteChecks: answer("checks", () => []),
     readCommandOutput: answer("command", args => ({ ref: args[1], command: "node --test", exit_code: 0, stdout: "ok", stderr: "", truncated: false })),
-    recovery: { inspect: answer("inspect", () => structuredClone(recovery)), close: answer("close", () => structuredClone(recovery)) },
+    recovery: { inspect: answer("inspect", () => structuredClone(recovery)), checkSteps: answer("check-steps", () => [{ call_id: "w1", outcome: "completed" }]), close: answer("close", () => structuredClone(recovery)) },
     checkpoints: { list: answer("checkpoints", () => []), prepareRewind: answer("rewind", () => { throw new Error("A read-only plugin prepares no rewind"); }) },
     subagents: { list: answer("subagents", () => []), command: answer("child-command", () => ({ state: "applied", run: { session_id: "child-session", run_id: "child-run" } })) },
   } as unknown as AgentRuntimeAdapter);
@@ -598,12 +598,14 @@ test("RAC-199 113 P 0b PW-6 a round's controls, receipts, recovery, checkpoints 
   assert.deepEqual(seen.at(-1), ["checks", [session, "r1", ["w1", "w2"]]]);
   assert.equal((await actions.invoke(agent.readCommandOutput, [session, { run_id: "r1", call_id: "c1" }])).stdout, "ok");
   assert.deepEqual((await actions.invoke(agent.inspectRecovery, [session])).runs.map(entry => entry.run_id), ["r1"]);
+  assert.deepEqual(await actions.invoke(agent.checkSteps, [session, "r1"]), [{ call_id: "w1", outcome: "completed" }]);
+  assert.deepEqual(seen.at(-1), ["check-steps", [run]], "asked about the one round, and nothing of it is closed");
   await actions.invoke(agent.recoverRun, [session, run, 1]);
   assert.deepEqual(seen.at(-1), ["close", [session, "r1", 1]]);
 
   const calls: Array<[ActionDefinition<never, unknown>, unknown[]]> = [
     [agent.commandSubagent, [session, run, "child", CHILD_STOP]], [agent.controlRun, [session, run, { kind: "stop" }]], [agent.readCommandOutput, [session, { run_id: "r1", call_id: "c1" }]],
-    [agent.readWriteChecks, [session, "r1", ["w1"]]], [agent.inspectRecovery, [session]], [agent.recoverRun, [session, run, 1]], [agent.listCheckpoints, [session]],
+    [agent.readWriteChecks, [session, "r1", ["w1"]]], [agent.inspectRecovery, [session]], [agent.checkSteps, [session, "r1"]], [agent.recoverRun, [session, run, 1]], [agent.listCheckpoints, [session]],
   ] as never;
   const before = seen.length;
   // Another plugin's session, another project's, another person's: refused as unknown, and the Runtime is asked nothing.
@@ -614,6 +616,7 @@ test("RAC-199 113 P 0b PW-6 a round's controls, receipts, recovery, checkpoints 
   owner.current = mine;
   // A run of no round of this session is not this session's.
   await assert.rejects(actions.invoke(agent.readWriteChecks, [session, "elsewhere", ["w1"]]), { code: "agent.run_unknown" });
+  await assert.rejects(actions.invoke(agent.checkSteps, [session, "elsewhere"]), { code: "agent.run_unknown" });
   await assert.rejects(actions.invoke(agent.commandSubagent, [session, { session_id: "s1", run_id: "elsewhere" }, "child", CHILD_STOP]), { code: "agent.run_unknown" });
   await assert.rejects(actions.invoke(agent.controlRun, [session, { session_id: "s2", run_id: "r1" }, { kind: "stop" }]), { code: "agent.run_unknown" });
   // Nothing but a consuming plugin calls them, and the schemas refuse arguments and controls the Runtime has none of.

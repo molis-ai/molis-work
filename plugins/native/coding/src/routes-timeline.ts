@@ -1,8 +1,9 @@
 import { sessionTitleFor, codingErrors, codingRefusalText, codingText } from "./words.js";
 import { withoutRemovedWriters } from "./removed-worktrees.js";
 import { sessionState } from "./projection.js";
-import { withRound, visibleRun } from "./rounds.js";
-import { codingSavedHistoryPage } from "./session-observation.js";
+import { roundRevision, withRound, visibleRun } from "./rounds.js";
+import type { RoundOutcomes } from "./recovery.js";
+import { codingSavedHistoryPage, withWriteChecks } from "./session-observation.js";
 import { type ActionLocale, defineErrorCodes, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { savedCharacter, savedCharacterSkills } from "./characters.js";
 import { codingContinuation } from "./interaction-data.js";
@@ -111,12 +112,7 @@ const ROUTES: RouteMaker[] = [
         if (size !== undefined && (!Number.isSafeInteger(size) || size < 1 || size > 50)) throw codingErrors.invalid("Invalid round page size", { key: "common.error.invalid" });
         const offset = size === undefined ? 0 : Math.max(0, snapshot.runs.length - size);
         const caller = codingInFlightCaller(beforeWrite);
-        const runs = await a.writeChecks.attach(
-          session.session_id,
-          await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset).map((run) => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, run]).then(view => withRound(a.context, view)))), beforeWrite),
-          (runId, ids, signal) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids], signal ? { signal, beforeEffect: beforeWrite, assert_authority_current: beforeWrite.assert_current } : undefined),
-          caller,
-        );
+        const runs = await withWriteChecks(a, session, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset).map((run) => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, run]).then(view => withRound(a.context, view)))), beforeWrite), beforeWrite);
         // A round the page already holds unchanged travels as its fingerprint alone.
         const known = new Set(String(request.query?.known ?? "").split(",").filter(Boolean));
         const shown = size === undefined ? runs : runs.map(run => { const display = codingRunForDisplay(run, execution.locale); return known.has(display.fingerprint) ? { ref: display.ref, fingerprint: display.fingerprint, unchanged: true } : display; });
@@ -174,12 +170,7 @@ const ROUTES: RouteMaker[] = [
       const before = Number(request.query?.before ?? snapshot.runs.length), limit = Number(request.query?.limit ?? SESSION_PAGE);
       if (!Number.isSafeInteger(before) || before < 0 || before > snapshot.runs.length || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw codingErrors.invalid("Invalid history range", { key: "common.error.invalid" });
       const offset = Math.max(0, before - limit);
-      const runs = await a.writeChecks.attach(
-        session.session_id,
-        await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset, before).map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view)))), beforeWrite),
-        (runId, ids, signal) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids], signal ? { signal, beforeEffect: beforeWrite, assert_authority_current: beforeWrite.assert_current } : undefined),
-        codingInFlightCaller(beforeWrite),
-      );
+      const runs = await withWriteChecks(a, session, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset, before).map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view)))), beforeWrite), beforeWrite);
       return { runs: runs.map(run => codingRunForDisplay(run, execution.locale)), runs_offset: offset, run_count: snapshot.runs.length, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), round_plans: codingRoundPlans(context, record.session_id, runs) };
     });
   },
@@ -190,6 +181,12 @@ const ROUTES: RouteMaker[] = [
       if (!record.runtime_session_id) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
       return codingActions(a.context, beforeWrite).invoke(agent.inspectRecovery, [{ runtime_id: record.runtime_id, session_id: record.runtime_session_id }]);
     });
+  },
+  // What became of a round's steps that nobody saw end, by their receipts. Reading only: the round is closed by its own command.
+  (a) => {
+    const { route } = a;
+    return route("coding.step-outcomes", async (request, _api, execution, beforeWrite): Promise<RoundOutcomes> =>
+      ({ steps: await codingActions(a.context, beforeWrite).invoke(agent.checkSteps, [boardOf(selected(a, request, execution)), text(request.params.runId, "coding.field.run")]) }));
   },
   // The person changes a step of the conversation's board. The Host checks and applies it, and tells a running round; the scale of points is Coding's own.
   (a) => {
@@ -437,8 +434,5 @@ export async function landRoundOffers(context: PluginStartContext, record: Codin
 export async function runsWithCards(context: PluginStartContext, record: CodingSessionRecord, runs: readonly AgentRunView[],
   beforeWrite: CodingBeforeWrite): Promise<Array<AgentRunView & { cards: CodingActionCard[] }>> {
   const cards = await landRoundOffers(context, record, runs, beforeWrite);
-  return runs.map(run => {
-    const revision = context.services?.storage?.get(`code-revision:${record.session_id}:${run.ref.run_id}`);
-    return Object.assign(visibleRun(run), { cards: cards.filter(card => card.run_id === run.ref.run_id) }, revision ? { code_revision: revision } : {});
-  });
+  return runs.map(run => Object.assign(visibleRun(run), { cards: cards.filter(card => card.run_id === run.ref.run_id) }, roundRevision(context.services?.storage, run.ref)));
 }

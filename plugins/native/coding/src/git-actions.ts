@@ -25,6 +25,7 @@ const consumed = <O>() => <const S extends ActionSchema>(capability_id: string, 
 const str = { type: "string" } as const;
 const workspaceInput = { type: "object", properties: { workspace_id: str }, required: ["workspace_id"] } as const;
 const summaryInput = { type: "object", properties: { workspace_id: str, kind: { const: "summary" } }, required: ["workspace_id", "kind"] } as const;
+const commitsInput = { type: "object", properties: { workspace_id: str, kind: { const: "commits" }, branch: str, since: str }, required: ["workspace_id", "kind"] } as const;
 const removeWriterInput = { type: "object", properties: { workspace_id: str, worktree_id: str, operation_id: str }, required: ["workspace_id", "worktree_id", "operation_id"] } as const;
 const writerInput = { type: "object", properties: { workspace_id: str, operation_id: str }, required: ["workspace_id", "operation_id"] } as const;
 const sourceProperties = { session_id: str, run_id: str, subagent_id: str } as const;
@@ -38,6 +39,7 @@ const resultsInput = { type: "object", properties: { workspace_id: str } } as co
 
 export const GIT_ACTIONS = {
   inspect: consumed<GitSummaryRead>()("git.inspect", "query", summaryInput),
+  commits: consumed<GitCommitsRead>()("git.inspect", "query", commitsInput),
   writersList: consumed<WriterDirectory[]>()("git.writers.list", "query", workspaceInput),
   writersRemoved: consumed<string[]>()("git.writers.removed", "query", workspaceInput),
   writersRemove: consumed<{ review_id: string }>()("git.writers.remove", "operation", removeWriterInput),
@@ -54,6 +56,11 @@ export function gitAnswers(actions: Pick<PluginActionClient, "availability"> | u
   if (!actions) return false;
   try { return actions.availability({ capability_id: action.capability_id }).available; } catch { return false; }
 }
+
+/** What the round's folder, or its worktree's branch, is at, and what it gained since an earlier commit; any other answer says nothing of either. */
+export type GitCommitsRead =
+  | { outcome: "commits"; branch: string | null; head_commit: string | null; gained?: { count: number; commits: readonly { commit: string; subject: string }[] } }
+  | { outcome: "not-a-repository" | "denied" | "error"; message: string };
 
 /** The repository summary as Coding reads it; any other answer (not a repository, no access) reads as no repository facts. */
 export type GitSummaryRead =

@@ -31,6 +31,10 @@ export const CONVERSATION_READING_STYLES = `
   /* What was refused is always read whole: it takes a line of its own as soon as the two do not fit beside each other. */
   .mw-process__words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; overflow-x: clip; }
   .mw-process__words:has(> .mw-process__declined) { column-gap: 11px; }
+  /* The words change from step to step and may be long: they give way, and what already did not come out is never cut with them. */
+  .mw-process[data-state="live"] .mw-process__words { flex-wrap: nowrap; }
+  .mw-process__amiss { flex: none; color: var(--ink); }
+  .mw-process__amiss::before { content: "· "; color: var(--faint); }
   .mw-process__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Words that change in place keep to one line; what a turn came to is read whole. */
   .mw-process[data-state="ended"] .mw-process__text { white-space: normal; overflow-wrap: anywhere; }
@@ -53,6 +57,7 @@ export const CONVERSATION_READING_STYLES = `
   .mw-process__detail > .mw-process__tail { margin: 0; }
   .mw-process:has(> details[open]) > .mw-process__tail { display: none; }
   @container (max-width: 520px) {
+    .mw-process[data-state="live"] .mw-process__words { flex-wrap: wrap; }
     .mw-process__text { white-space: normal; overflow-wrap: anywhere; }
   }
 

@@ -5,6 +5,26 @@ import { FIELD_FIT_STYLES, FOLLOW_STYLES, MEDIA_ZOOM_STYLES, naturalFold, OVERFL
  * the result fades in and back over the fast clock. The result is read out through an `.mw-sr-only` status region. */
 export const COPY_FEEDBACK_STYLES = `.mw-copy{display:inline-grid;place-items:center}.mw-copy>*{grid-area:1/1;display:inline-flex;align-items:center;gap:inherit;transition:opacity var(--dur-hover) var(--ease-quint),visibility var(--dur-hover)}.mw-copy:not([data-copy=done])>[data-copy-face=done],.mw-copy:not([data-copy=failed])>[data-copy-face=failed],.mw-copy[data-copy]>[data-copy-face=idle]{opacity:0;visibility:hidden}.mw-copy>[data-copy-face=failed]{color:var(--red)}@media (prefers-reduced-motion:reduce){.mw-copy>*{transition:none}}`;
 
+/** The page's one tooltip (`browser/tip.ts`), drawn once in the page so scrolling columns cannot clip it. Every page that runs its client is given these, a plugin's
+ * frame too: without them its words stand at the foot of the page and make it longer. */
+export const TIP_STYLES = `
+  .craft-tip {
+    position: fixed; z-index: 2147483000; left: 0; top: 0; pointer-events: none;
+    padding: 4px 8px; border-radius: 6px; background: var(--tip-bg); color: var(--tip-ink);
+    font-size: 11px; font-weight: 500; line-height: 16px; white-space: nowrap; letter-spacing: 0;
+    box-shadow: var(--lift-1);
+    opacity: 0; transform: translate(var(--tip-x, 0), var(--tip-y, 0)) translateY(4px); transform-origin: bottom center;
+    transition: opacity var(--dur-press) var(--ease-quint), transform var(--dur-press) var(--ease-quint);
+  }
+  .craft-tip[data-shown] { opacity: 1; transform: translate(var(--tip-x, 0), var(--tip-y, 0)); }
+  .craft-tip[data-cut] { width: max-content; max-width: min(420px, calc(100vw - 12px)); white-space: pre-wrap; overflow-wrap: anywhere;
+    /* A name is read whole here; a page of text is read where it is opened. Padding would show the tops of the line after the last. */
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; overflow: hidden;
+    padding-bottom: 0; border-bottom: 4px solid var(--tip-bg); }
+  .craft-tip kbd { margin-left: 8px; padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--tip-ink) 16%, transparent); color: inherit; font: inherit; font-size: 11px; opacity: .8; }
+  @media (prefers-reduced-motion: reduce) { .craft-tip { transition: none; } }
+`;
+
 /** The other folds with the shared chevron hold several children, so the one-row grid does not fit them. Where the engine
  * can animate to `auto` (`interpolate-size`), their content opens to its natural height on the same clock as the chevron
  * instead of snapping open under a turning chevron; elsewhere it opens at once, as before. */

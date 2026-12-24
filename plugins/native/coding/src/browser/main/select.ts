@@ -3,21 +3,19 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle, el, planKey } from "../dom.js";
 import { renderArtifacts, renderGoalFace } from "./goals.js";
 import { noteCreatedSession, refreshState, drawEnvironmentReadiness } from "./configuration.js";
-import { controls, resetWindow, showReviews, api, sessionPath, status, following, holdPlace, changesBlock, changesRow } from "./helpers.js";
+import { controls, resetWindow, showReviews, api, sessionPath, status, following, holdPlace } from "./helpers.js";
 import { renderDirectory, renderChanged, readChangeTally } from "./workspace.js";
 import { stopLive, readCurrent } from "./read.js";
 import { stopBoard } from "./board.js";
 import { talkPlace, forgetRecords } from "./records.js";
 import type { Page } from "./page.js";
 import { closeReport, showReport, renderCommandRows, renderNextSteps, renderOutcomes, renderPill, offerApproval } from "./report.js";
-import type { ArtifactRow, SessionData, SessionRecord, RunView, ActivityView } from "./shapes.js";
+import type { ArtifactRow, SessionData, SessionRecord, RunView } from "./shapes.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { subtaskDescription } from "../subagents.js";
-import { shownChildStep } from "../../shown-round.js";
 import { renderFacts } from "./run-facts.js";
 import { runPrep } from "./prep-fold.js";
-import { groupEntries, replyInHand, type Group } from "./run-entries.js";
-import { turnNode } from "./run-turn.js";
+import { openingOf, replyInHand, roundEntries } from "./run-entries.js";
+import { roundGiven, turnNode } from "./run-turn.js";
 import { planProposalCard } from "../plans.js";
 
 /** Forgets what the last session on show was holding, so the next one is read from nothing. */
@@ -266,75 +264,17 @@ function graphStand(page: Page, run: RunView, all: readonly RunView[]): GraphSta
   };
 }
 
-/** The round's one fold of a kind, made once. */
-function foldOf(block: HTMLElement, className: string, mark: "codingActivity" | "codingThinking", run: RunView): HTMLDetailsElement {
-  let fold = [...block.children].find((node): node is HTMLDetailsElement => node instanceof HTMLDetailsElement && node.dataset[mark] !== undefined);
-  if (!fold) {
-    fold = el("details", "", className);
-    fold.dataset[mark] = run.ref.run_id + ":" + mark;
-  }
-  return fold;
-}
-
-/** A subtask's step leads to its conversation: the way in, right under it. */
-function childLink(list: HTMLElement, child: string): HTMLElement {
-  const known = [...list.children].find((node): node is HTMLElement => node instanceof HTMLElement && node.dataset.codingHanded === child);
-  if (known) return known;
-  const line = el("p", "", "coding-round-line");
-  line.dataset.codingHanded = child;
-  line.append(lineLink(uiText.text("coding.subtask.open-result"), { codingChildConversation: child }));
-  return line;
-}
-
-/**
- * The round's steps under their one line. The way to each subtask's conversation and, once the session is
- * idle, what can be taken back of each turn's writes stand among them: until then the writes' own rows have said which files. A subtask's step is named by what it was asked, never by its internal id.
- */
-function stepsNode(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[], group: Extract<Group, { kind: "steps" }>): HTMLElement {
-  const { s } = page, { timeline, turnChanges } = page.refs, fold = foldOf(block, "coding-activity", "codingActivity", run), last = run === all.at(-1);
-  const list = fold.querySelector<HTMLElement>(":scope > .coding-tool-list") ?? fold, children = s.subagentGroups.find(found => found.run_id === run.ref.run_id)?.children ?? [];
-  const childOf = (item: ActivityView) => item.name === "subagent" ? children.find(child => item.call_id === "subagent-" + child.subagent_id) : undefined;
-  const steps = group.values.map(item => {
-    if (item.name !== "subagent") return item;
-    const child = childOf(item);
-    return { ...item, ...shownChildStep(item, child), target: subtaskDescription(child?.task).trim().split("\n")[0]! };
-  });
-  const rewindable = isTerminalOrReconcilingAgentPhase(run.phase) && last && !s.recovery && !s.checkpointBusy;
-  timeline.renderProcess(fold, steps, run, last, [
-    ...(rewindable ? group.changes : []).map(changes => ({ sequence: changes.sequence, node: changesRow(turnChanges.place(changesBlock(list), changes, run)) })),
-    ...group.values.flatMap((item, at) => { const child = childOf(item); return child ? [{ sequence: item.sequence ?? at, node: childLink(list, child.subagent_id) }] : []; }),
-  ]);
-  return fold;
-}
-
 /** The node of each entry of a round, in the order they are shown. */
-function entryNodes(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[], groups: readonly Group[]): HTMLElement[] {
-  const ordered: HTMLElement[] = [];
-  for (const entry of groups) {
+function entryNodes(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[]): HTMLElement[] {
+  return roundEntries(run).flatMap(entry => {
     if (entry.kind === "turn") {
-      ordered.push(turnNode(page, block, entry.value, run, all));
-      const more = [...block.children].find((node): node is HTMLElement => node instanceof HTMLElement && node.dataset.codingMsgMore === entry.value.turn_id);
-      if (more) ordered.push(more);
-    } else if (entry.kind === "steps") ordered.push(stepsNode(page, block, run, all, entry));
-    else if (entry.kind === "thinking") {
-      const fold = foldOf(block, "coding-activity coding-thinking", "codingThinking", run);
-      page.refs.timeline.renderThinking(fold, entry.values, run);
-      ordered.push(fold);
-    } else {
-      const key = JSON.stringify([run.ref.run_id, entry.value.pending_id, entry.value.pending_revision]);
-      const form = [...block.querySelectorAll<HTMLElement>("[data-coding-question]")].find(node => node.dataset.questionKey === key);
-      if (form) ordered.push(form);
+      const node = turnNode(page, block, entry.value, run, all), more = [...block.children].find((other): other is HTMLElement => other instanceof HTMLElement && other.dataset.codingMsgMore === entry.value.turn_id);
+      return more ? [node, more] : [node];
     }
-  }
-  return ordered;
-}
-
-/** What the round was prepared with sits right under the task, folded to one line once the answer starts (prep-fold.ts). */
-function placePrep(page: Page, block: HTMLElement, run: RunView, ordered: HTMLElement[], last: boolean) {
-  const fold = runPrep(page, block, run, last);
-  if (!fold) return;
-  const userIdx = ordered.findIndex(node => node.dataset.kind === "user");
-  ordered.splice(userIdx >= 0 ? userIdx + 1 : 0, 0, fold);
+    const key = JSON.stringify([run.ref.run_id, entry.value.pending_id, entry.value.pending_revision]);
+    const form = [...block.querySelectorAll<HTMLElement>("[data-coding-question]")].find(node => node.dataset.questionKey === key);
+    return form ? [form] : [];
+  });
 }
 
 /** One quiet line of the round that leads to a record of it; kept while it says the same. */
@@ -355,19 +295,18 @@ function lineLink(label: string, data: Record<string, string>) {
 }
 
 /**
- * The plan a round carries out is named under its task. How far it has got is on the task board alone; a plan's own version that cannot
- * be read says so here, and the draft never stands in for it. So do subtasks that cannot be read: those that can are on the board too.
+ * What stands between the person's words and the answer: what came with them, a preparation that waits on the person, the plan the round
+ * carries out, a goal that changed, then how the round goes in one line. How far a plan has got is on the task board alone; a plan's own
+ * version that cannot be read says so here, and the draft never stands in for it.
  */
-function placeCards(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[], ordered: HTMLElement[], stand: GraphStand) {
-  const { s } = page, entry = stand.laterOnSameGraph ? undefined : stand.entry;
-  placePrep(page, block, run, ordered, run === all.at(-1));
+function placeOpeningLines(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[], ordered: HTMLElement[], stand: GraphStand, process: HTMLElement) {
+  const entry = stand.laterOnSameGraph ? undefined : stand.entry, opening = openingOf(run)?.turn_id;
+  const under = opening === undefined ? 0 : ordered.filter(node => node.dataset.turn === opening || node.dataset.codingMsgMore === opening).length;
   const title = entry?.plan?.content.title ?? "", problem = entry?.error || entry?.board_error || "";
-  const under = Math.max(ordered.findIndex(node => node.dataset.kind === "user"), ordered.findIndex(node => node.hasAttribute("data-coding-prep"))) + 1;
-  placeLine(block, ordered, "data-coding-round-plan", under, !entry ? [] : problem ? [problem] : [uiText.text("coding.records.plan"), lineLink(title, { codingPlanRecord: run.ref.run_id, title })], problem || title);
+  ordered.splice(under, 0, ...[roundGiven(page, block, run), runPrep(page, block, run, run === all.at(-1))].filter(node => node !== null), process);
+  placeLine(block, ordered, "data-coding-round-plan", ordered.indexOf(process), !entry ? [] : problem ? [problem] : [uiText.text("coding.records.plan"), lineLink(title, { codingPlanRecord: run.ref.run_id, title })], problem || title);
   const goal = run.round?.goal_changed ? uiText.text("coding.turn.goal-changed") : "";
-  placeLine(block, ordered, "data-coding-goal-changed", under, goal ? [goal] : [], goal);
-  const unread = s.subagentGroups.find(found => found.run_id === run.ref.run_id)?.error || "";
-  placeLine(block, ordered, "data-coding-subtasks-unread", ordered.length, unread ? [unread] : [], unread);
+  placeLine(block, ordered, "data-coding-goal-changed", ordered.indexOf(process), goal ? [goal] : [], goal);
 }
 
 /** The supplement on its way shows after the round it goes to, until the round's own record has it; after that, the tray of what is still open. */
@@ -389,7 +328,7 @@ function settle(block: HTMLElement, ordered: readonly HTMLElement[]) {
 }
 
 /** The pending decision sits where the work stopped; the Host renders it and owns the decision. */
-function placeReview(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[]) {
+function placeReview(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[], end: HTMLElement) {
   const { s } = page;
   let inline = block.querySelector<HTMLElement>(":scope > [data-coding-inline-review]");
   if (run !== all.at(-1) || run.phase !== "awaiting-review") {
@@ -404,8 +343,7 @@ function placeReview(page: Page, block: HTMLElement, run: RunView, all: readonly
     inline = el("div", "", "coding-inline-review");
     inline.dataset.codingInlineReview = "";
   }
-  const footer = block.querySelector(":scope > .coding-run-footer");
-  if (inline.nextElementSibling !== footer || inline.parentElement !== block) block.insertBefore(inline, footer);
+  if (inline.nextElementSibling !== end) block.insertBefore(inline, end);
   if (known) return;
   const signal = s.viewSignal, target = inline;
   // What the round has settled is told by its steps. Under the card it would be the conversation's end, and push the card's head out of view.
@@ -428,36 +366,36 @@ function placeSources(page: Page, block: HTMLElement, run: RunView, ordered: HTM
   if (list) ordered.splice(ordered.indexOf(answers.at(-1)!) + 1, 0, list);
 }
 
-/** Draws one round in its block: the entries in their order, then what hangs off them. */
+/** Draws one round in its block: the entries in their order, what the round did in one line before the answer, and under it what it came to. */
 export function drawRun(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[]) {
-  const { s } = page, { renderCards, timeline } = page.refs;
-  block.toggleAttribute("data-live", !isTerminalOrReconcilingAgentPhase(run.phase));
+  const { s } = page, { renderCards, roundView } = page.refs, last = run === all.at(-1), over = isTerminalOrReconcilingAgentPhase(run.phase);
+  block.toggleAttribute("data-live", !over);
   page.refs.hooks.renderQuestions(page, block, run);
-  const groups = groupEntries(run), ordered = entryNodes(page, block, run, all, groups), stand = graphStand(page, run, all);
-  placeCards(page, block, run, all, ordered, stand);
-  const cards = renderCards(block, run);
-  if (cards) ordered.push(cards);
+  const ordered = entryNodes(page, block, run, all), stand = graphStand(page, run, all), settled = !s.recovery && !s.checkpointBusy;
+  const { process, after, now } = roundView.draw(block, run, { last, goesOn: last && (run.phase === "reconcile-required" || settled), planOpen: !last && stand.latest && settled });
+  placeOpeningLines(page, block, run, all, ordered, stand, process);
   markWriting(run, all, ordered);
   placeSources(page, block, run, ordered);
-  const proposal = planProposalCard(run, block.querySelector(":scope > .coding-plan-proposal"));
-  if (proposal) ordered.push(proposal);
-  for (const fold of block.querySelectorAll<HTMLElement>(":scope > :is([data-coding-activity],[data-coding-thinking])")) if (!ordered.includes(fold)) fold.remove();
+  const cards = renderCards(block, run), proposal = planProposalCard(run, block.querySelector(":scope > .coding-plan-proposal"));
+  ordered.push(...[cards, proposal].filter(node => node instanceof HTMLElement), after);
+  const unread = s.subagentGroups.find(found => found.run_id === run.ref.run_id)?.error || "";
+  placeLine(block, ordered, "data-coding-subtasks-unread", ordered.length, unread ? [unread] : [], unread);
   placeTray(page, block, run, all, ordered);
   settle(block, ordered);
-  placeReview(page, block, run, all);
-  const settled = !s.recovery && !s.checkpointBusy, last = run === all.at(-1);
-  // Only the revision recorded when the round started names what it tested; the current HEAD may have moved.
-  const drawFooter = (targetBlock: HTMLElement, targetRun: RunView, runs: readonly RunView[], isSettled: boolean) => {
-    const rev = targetRun.code_revision ?? null, isLast = targetRun === runs.at(-1);
-    timeline.renderFooter(targetBlock, rev ? { ...targetRun, code_revision: rev } : targetRun, runs.indexOf(targetRun), isLast && (targetRun.phase === "reconcile-required" || isSettled), !isLast && stand.latest && isSettled);
-  };
-  drawFooter(block, run, all, settled);
-  // The newest round's line also says how many lines it added and removed; the count is read once and the line drawn again.
-  if (last) readChangeTally(page, run, () => {
-    const runs = page.s.allRuns, live = runs.at(-1);
-    if (!live || live.ref.run_id !== run.ref.run_id) return;
-    const liveBlock = block.isConnected ? block : page.turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(live.ref.run_id)}"]`);
-    if (liveBlock) drawFooter(liveBlock, live, runs, !page.s.recovery && !page.s.checkpointBusy);
-    renderChanged(page);
+  // Its place is the block's end, whatever stands there: a review card with the focus in it is never moved for it.
+  if (block.lastElementChild !== now) block.append(now);
+  placeReview(page, block, run, all, now);
+  // Its files are known; how many lines they gained and lost is read once, and the round drawn again with it.
+  if (last) readChangeTally(page, run, () => { drawRounds(page, page.s.allRuns.filter(one => one.ref.run_id === run.ref.run_id)); renderChanged(page); });
+}
+
+/** Draws rounds already on show again, and nothing else of the page. */
+export function drawRounds(page: Page, runs: readonly RunView[]) {
+  const { s, turns } = page;
+  holdPlace(page, () => {
+    for (const run of runs) {
+      const block = turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(run.ref.run_id)}"]`);
+      if (block && !run.light) drawRun(page, block, run, s.allRuns);
+    }
   });
 }

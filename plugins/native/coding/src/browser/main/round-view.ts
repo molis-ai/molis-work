@@ -1,0 +1,174 @@
+import { isTerminalOrReconcilingAgentPhase, type AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { bindDiffFolds } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { bindReadingChanges, paintReading } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { renderStateRing, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { RoundOutcomes } from "../../recovery.js";
+import { createRoundReading, roundMenuHtml, spell, type ReadContext, type ReadRun, type StepAnswer } from "../../page/round-reading.js";
+import { codingTimelineWords } from "../../page/timeline-words.js";
+import { shownChildStep } from "../../shown-round.js";
+import { roundChangesHtml, type ChangeData } from "../change-view.js";
+import { el } from "../dom.js";
+import { subtaskDescription } from "../subagents.js";
+import { api, sessionPath, status } from "./helpers.js";
+import type { Page } from "./page.js";
+import { notePrep, prepOf, type RoundPrep } from "./prep-fold.js";
+import { paintDiffs } from "./results-index.js";
+import { replyInHand } from "./run-entries.js";
+import type { ActivityView, RunView } from "./shapes.js";
+import { changeTally } from "./workspace.js";
+
+/** Where a round stands in its session (`drawRun`): whether it is the newest, and what may be gone on from. */
+export interface RoundStand { readonly last: boolean; readonly goesOn: boolean; readonly planOpen: boolean }
+
+/** The parts of a round this draws, each kept from its first word to its last: before the answer, under it, and at the reading end while it goes on. */
+interface RoundParts { readonly process: HTMLElement; readonly after: HTMLElement; readonly now: HTMLElement }
+
+/** The model is quiet for this long before the round says so. */
+const QUIET_AFTER_SECONDS = 20;
+const PART = { process: "[data-coding-process]", after: "[data-coding-after]", now: "[data-coding-now]" } as const;
+
+/** What a page does with the reading of its rounds: draw them again without disturbing the person, and answer what is pressed in them. */
+export function createRoundView(page: Page) {
+  const { lifetime, turns } = page, reading = createRoundReading(codingTimelineWords(page.readText));
+  /** What became of the steps asked about, by round and call; the Host's own record keeps nothing of a command's. */
+  const answers = new Map<string, Map<string, StepAnswer>>();
+  // Only the person opens or closes a line (VUX-13). Their choice outlives the block it was made in: another session and back, a saved copy read again.
+  const opened = new Map<string, boolean>();
+  lifetime.listen(turns, "toggle", event => {
+    const line = event.target instanceof HTMLDetailsElement ? event.target.parentElement : null;
+    if (line?.matches(".mw-process[data-reading-key]")) opened.set(line.dataset.readingKey!, (event.target as HTMLDetailsElement).open);
+  }, true);
+
+  /** The line of a round that goes on may be far above what is being read: then the end of the answer says it too, out of a screen reader's way. */
+  const sight = new IntersectionObserver(entries => { for (const { target, isIntersecting } of entries) { (target as HTMLElement).toggleAttribute("data-out-of-sight", !isIntersecting); standIn((target as HTMLElement).parentElement); } }, { root: turns });
+  lifetime.own(() => sight.disconnect());
+  function standIn(block: HTMLElement | null) {
+    const line = block?.querySelector<HTMLElement>(`:scope > ${PART.now} > .coding-now-line`);
+    if (line) line.hidden = !line.querySelector("[data-coding-now-words]")!.textContent || !block!.querySelector(`:scope > ${PART.process}[data-out-of-sight]`);
+  }
+
+  function partsOf(block: HTMLElement): RoundParts {
+    const find = (selector: string, make: () => HTMLElement) => block.querySelector<HTMLElement>(`:scope > ${selector}`) ?? make();
+    return {
+      process: find(PART.process, () => { const node = el("div", "", "coding-reading"); node.dataset.codingProcess = ""; sight.observe(node); return node; }),
+      after: find(PART.after, () => { const node = el("div", "", "coding-reading coding-reading--after"); node.dataset.codingAfter = ""; return node; }),
+      now: find(PART.now, () => { const node = el("div", "", "coding-reading coding-now"); node.dataset.codingNow = ""; node.innerHTML = `<p class="coding-now-line" aria-hidden="true" hidden>${renderStateRing({ state: "running", size: 14 })}<span data-coding-now-words></span><span class="mw-process__amiss" data-coding-now-amiss></span></p><p class="coding-live-quiet" data-coding-quiet role="status" hidden></p>`; return node; }),
+    };
+  }
+
+  function paint(slot: HTMLElement, markup: string) {
+    paintReading(slot, markup);
+    slot.hidden = !markup;
+    for (const line of slot.querySelectorAll<HTMLDetailsElement>(".mw-process[data-reading-key] > details")) if (opened.get(line.parentElement!.dataset.readingKey!) && !line.open) line.open = true;
+  }
+
+  /** The round's steps as the page knows them: a subtask's by what it was asked and how it is getting on now, never by its internal id. */
+  function stepsOf(run: Pick<RunView, "ref" | "activity">): { activity: ActivityView[]; children: Map<string, string> } {
+    const known = page.s.subagentGroups.find(found => found.run_id === run.ref.run_id)?.children ?? [], children = new Map<string, string>();
+    return { children, activity: run.activity.map(item => {
+      if (item.name !== "subagent") return item;
+      const child = known.find(one => item.call_id === "subagent-" + one.subagent_id);
+      if (child) children.set(item.call_id, child.subagent_id);
+      return { ...item, ...shownChildStep(item, child), target: subtaskDescription(child?.task).trim().split("\n")[0]! };
+    }) };
+  }
+
+  /** Draws the round's own parts. */
+  function draw(block: HTMLElement, run: RunView, stand: RoundStand): RoundParts {
+    const prep = prepOf(page, run, stand.last);
+    notePrep(block, prep);
+    return drawParts(block, run, stand, prep);
+  }
+  /** Draws a saved copy of another device's round, with nothing in it to press. */
+  const drawSaved = (block: HTMLElement, run: AgentSavedHistoryRun): RoundParts => drawParts(block, run, { last: false, goesOn: false, planOpen: false }, undefined, true);
+
+  function drawParts(block: HTMLElement, run: Omit<ReadRun, "turns"> & Pick<RunView, "activity" | "turns">, stand: RoundStand, prep: RoundPrep | undefined, passive = false): RoundParts {
+    const parts = partsOf(block), { activity, children } = stepsOf(run), over = isTerminalOrReconcilingAgentPhase(run.phase);
+    const context: ReadContext = { goesOn: stand.goesOn, planOpen: stand.planOpen, writing: !over && replyInHand(run) !== undefined, children, answers: answers.get(run.ref.run_id) ?? new Map(), lines: changeTally(page, run.ref.run_id),
+      ...(prep && !prep.asks ? { prep } : {}), ...(passive ? { passive } : {}) };
+    const drawn = reading.draw({ ...run, activity }, context);
+    paint(parts.process, drawn.process);
+    paint(parts.after, drawn.after);
+    const live = !over && !passive;
+    for (const [part, words] of [["[data-coding-now-words]", drawn.now], ["[data-coding-now-amiss]", drawn.amiss]] as const) {
+      const node = parts.now.querySelector<HTMLElement>(part)!;
+      if (node.textContent !== words) node.textContent = words;
+      node.hidden = !words;
+    }
+    parts.now.hidden = !live;
+    if (live) {
+      // Anything new from the round (a tool, a state change, more text) counts as hearing from it.
+      const progress = [run.activity.length, ...run.activity.map(item => `${item.state}:${item.compaction?.outcome ?? ""}:${(item.output ?? "").length}`), ...run.turns.map(turn => turn.text.length)].join(",");
+      if (parts.now.dataset.progress !== progress) { parts.now.dataset.progress = progress; parts.now.dataset.heard = String(Date.now()); }
+      // Only a round waiting on the model can go quiet; a running command or test is allowed to take its time.
+      parts.now.toggleAttribute("data-quietable", run.phase === "running" && !run.retry_wait && !run.activity.some(item => item.state === "started" && item.name !== "reasoning"));
+    }
+    standIn(block);
+    tick(block);
+    return parts;
+  }
+
+  /** Keeps the times honest without drawing the conversation again. */
+  function tick(scope: ParentNode = turns) {
+    for (const time of scope.querySelectorAll<HTMLElement>("[data-reading-since]")) time.textContent = spell(Date.now() - Date.parse(time.dataset.readingSince!));
+    // Say so when the model has gone quiet, instead of a clock that keeps counting as if all were well.
+    for (const note of scope.querySelectorAll<HTMLElement>("[data-coding-quiet]")) {
+      const now = note.parentElement!, quiet = Math.floor((Date.now() - Number(now.dataset.heard ?? Date.now())) / 1000), words = !now.hidden && now.hasAttribute("data-quietable") && quiet >= QUIET_AFTER_SECONDS ? uiText.text("coding.live.quiet", { seconds: quiet }) : "";
+      if (note.textContent !== words) note.textContent = words;
+      note.hidden = !words;
+    }
+  }
+  lifetime.poll(() => tick(), 1000);
+
+  /** 「核对」: asks what became of one step by its receipt. Nothing is sent again, and closing a round that was cut off stays its own step. */
+  async function check(button: HTMLElement) {
+    const { s } = page, runId = button.closest<HTMLElement>("[data-run]")?.dataset.run, call = button.dataset.codingCheckStep!, id = s.current;
+    if (!runId || answers.get(runId)?.get(call) === "checking") return;
+    const mine = answers.get(runId) ?? new Map<string, StepAnswer>(), redraw = () => { if (lifetime.alive && s.current === id) page.refs.hooks.drawRounds(page, s.allRuns.filter(run => run.ref.run_id === runId)); };
+    answers.set(runId, mine);
+    mine.set(call, "checking"); redraw();
+    try {
+      const { steps } = await api<RoundOutcomes>(page, sessionPath(id, runId) + "/outcomes");
+      // An id the round used for two calls names neither of them.
+      const twice = (s.allRuns.find(run => run.ref.run_id === runId)?.activity.filter(item => item.call_id === call).length ?? 0) > 1, outcome = twice ? undefined : steps.find(step => step.call_id === call)?.outcome;
+      mine.set(call, outcome === undefined || outcome === "unknown" ? "no-word" : outcome);
+    } catch (error) { mine.delete(call); if (lifetime.alive && s.current === id) status(page, { error }); }
+    redraw();
+  }
+
+  /** The other things to do with what a round changed. One menu serves every round: it is filled, and tied to the button, as it opens. */
+  const menu = el("div", "", "mw-menu mw-anchored-menu coding-round-menu");
+  menu.id = "coding-round-menu"; menu.popover = "auto"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", uiText.text("coding.reading.more"));
+  page.root.append(menu);
+  function fillMenu(button: HTMLElement) {
+    const run = page.s.allRuns.find(one => one.ref.run_id === button.dataset.codingRoundMore);
+    if (!run) return;
+    menu.innerHTML = roundMenuHtml(run, typeof page.host.offerCommitDraft === "function");
+    for (const other of page.root.querySelectorAll(`[popovertarget="${menu.id}"]`)) if (other !== button) { other.removeAttribute("popovertarget"); other.removeAttribute("data-anchored-menu"); }
+    button.setAttribute("data-anchored-menu", ""); button.setAttribute("popovertarget", menu.id);
+  }
+
+  // On the way down: the browser opens the menu a button names once the press has been heard by everyone.
+  lifetime.listen(turns, "click", event => {
+    const button = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-coding-round-more],[data-coding-check-step]") : null;
+    if (button?.dataset.codingRoundMore !== undefined) fillMenu(button);
+    else if (button) void check(button);
+  }, true);
+
+  const changes = bindReadingChanges(turns, {
+    opening: () => page.s.follow.release(),
+    async read(id, signal) {
+      const run = id.slice(id.indexOf(":") + 1, id.lastIndexOf("@")), body = await api<ChangeData>(page, sessionPath(page.s.current, run) + "/changeset", "GET", undefined, signal), html = roundChangesHtml(body);
+      // Coloured once it stands in the page.
+      requestAnimationFrame(() => { const region = turns.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`); if (region && !signal.aborted) paintDiffs(page, region); });
+      return html;
+    },
+    words: { loading: uiText.text("coding.reading.reading-changes"),
+      failed: error => molisWorkRequest.text(error, uiText.text("coding.reading.changes-failed")), empty: uiText.text("coding.change.reader.no-text-review") },
+  });
+  bindDiffFolds(turns, { signal: lifetime.signal });
+  lifetime.own(() => { changes.dispose(); menu.remove(); });
+
+  return { draw, drawSaved, tick, explainFailure: reading.explainFailure };
+}
+export type RoundView = ReturnType<typeof createRoundView>;

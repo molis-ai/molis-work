@@ -370,6 +370,13 @@ export function registerRecoveryActions<C extends Call>(register: Register<C>, p
       if (!recovery) throw agentErrors.capability_unavailable("Runtime does not support recovery inspection", { key: "common.error.invalid" });
       return recovery.inspect(session);
     }),
+    register(agentHostCapabilities.checkSteps, async (context, [session, runId]) => {
+      const run = { session_id: session.session_id, run_id: runId };
+      await requireRun(context, session, run);
+      const recovery = ports.agentHost(context).adapter(session.runtime_id).recovery;
+      if (!recovery) throw agentErrors.capability_unavailable("Runtime does not support recovery inspection", { key: "common.error.invalid" });
+      return recovery.checkSteps(run);
+    }),
     register(agentHostCapabilities.recoverRun, async (context, [session, run, expectedVersion]) => {
       const view = await readScopedSession(context, session);
       const recovery = ports.agentHost(context).adapter(session.runtime_id).recovery;

@@ -1,6 +1,7 @@
 import type {
   AgentReviewRequest,
   AgentRunPhase,
+  AgentStepOutcome,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
@@ -14,6 +15,9 @@ import type {
  * - **What cannot be recovered is listed, with why.** Dropping it silently
  *   would leave the user believing everything came back.
  */
+
+/** What became of a round's steps that ended without a known result, each by its own receipt (`GET …/runs/<run>/outcomes`). */
+export interface RoundOutcomes { readonly steps: readonly AgentStepOutcome[] }
 
 export type RecoveryPhase = "unavailable" | "nothing-to-recover" | "ready";
 

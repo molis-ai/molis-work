@@ -334,7 +334,6 @@
   "tests/coding-subject-source.test.ts": 13,
   "tests/coding-surface.test.ts": 18,
   "tests/coding-timeline-symbol-words.test.ts": 1,
-  "tests/coding-turn-changes.test.ts": 10,
   "tests/coding-ui.test.ts": 3,
   "tests/coding-work-events.test.ts": 11,
   "tests/coding-work-executor.test.ts": 35,

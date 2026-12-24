@@ -120,8 +120,8 @@ function planOf(page: Page, id: string) {
 
 /** A round not loaded yet is brought in a page at a time, as scrolling back would, before its record takes the conversation's place. */
 async function loadRound(page: Page, run: string) {
-  const { lifetime, s } = page, id = s.current;
-  for (let held = -1; ;) {
+  const { lifetime, s, turns } = page, id = s.current;
+  for (let held = -1; !turns.querySelector(`:scope > [data-run="${CSS.escape(run)}"]`);) {
     // A page already on its way, as from scrolling, is waited for: until it is drawn, asking again brings nothing.
     while (s.current === id && s.pageLoading) await lifetime.nextFrame();
     if (s.current !== id || held === s.olderViews.size || !s.allRuns.find(item => item.ref.run_id === run)?.light) return;

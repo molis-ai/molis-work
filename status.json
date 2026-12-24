@@ -1,6 +1,6 @@
 {
-  "revision": "b418885e76fbefead587b08ad78b5086ba5d913c",
-  "generatedAt": "2026-12-24T04:50:20Z",
+  "revision": "25a1a6fd4b7f438bfdf73f185c7c6de3bbaebd8e",
+  "generatedAt": "2026-12-24T05:07:27Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8949,7 +8949,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/b418885e76fbefead587b08ad78b5086ba5d913c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/25a1a6fd4b7f438bfdf73f185c7c6de3bbaebd8e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10107,10 +10107,6 @@
     {
       "number": 3919,
       "title": "115-2A · 2A-2 ③：等到结果后接着做，由平台一处来叫"
-    },
-    {
-      "number": 3920,
-      "title": "132 审查补修 · 讨论没读完不说没有，已保存会说，刷新不把人拽走"
     },
     {
       "number": 3922,

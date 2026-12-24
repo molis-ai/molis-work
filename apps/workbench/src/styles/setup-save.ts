@@ -31,7 +31,9 @@ export const SETUP_SAVE_STYLES = `${SETUP_PART_STYLES}
   .su-save__held li { display: inline-flex; align-items: center; gap: 7px; transition: opacity 300ms var(--ease-quint); }
   .su-save__held li.is-out { opacity: .16; }
   .su-save__held svg { width: 14px; height: 14px; color: var(--muted); }
-  .su-save__form { position: absolute; right: 6%; top: 26%; width: min(340px, 36%); max-height: calc(74% - 20px); padding: 4px; overflow: auto; pointer-events: auto; }
+  .su-save__form { position: absolute; right: 6%; top: 26%; width: min(340px, 36%); max-height: calc(74% - 20px); display: flex; flex-direction: column; padding: 4px; pointer-events: auto; }
+  /* What is read in full scrolls here; the name above it and the buttons below stay in sight. */
+  .su-save__form > [data-setup-body] { flex: 0 1 auto; min-height: 0; margin: 0 -4px; padding: 0 4px; overflow: hidden auto; }
   .su-save__form > label { color: var(--muted); font-size: 13px; }
   body .su-save__form > input { display: block; width: 100%; height: auto; margin: 0 0 16px; padding: 4px 0 6px; border: 0; border-radius: 0; background: none; color: var(--ink); font-family: inherit; font-size: 30px; font-weight: var(--weight-title, 650); letter-spacing: -.025em; box-shadow: inset 0 -1.5px 0 var(--line); outline: 0; }
   .su-save__form > p { margin: 16px 0 20px; color: var(--muted); font-size: 13px; line-height: 1.6; }

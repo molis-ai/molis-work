@@ -154,7 +154,7 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
     }),
     bindActionHandler(a.setup, (_input, caller) => {
       assertCurrent(caller);
-      if (!caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID) throw new ActionError("actions.project_required", "Only a project can be saved as a setup", { text_key: "common.error.project-required" });
+      if (!caller.project_id) throw new ActionError("actions.project_required", "Only a space can be saved as a setup", { text_key: "common.error.project-required" });
       return { opened: true as const };
     }),
     bindActionHandler(a.tidy, (_input, caller) => {

@@ -142,17 +142,19 @@ const chosenOwners = ({ parts }: BlueprintAdoptionPreviewResult): PartScope["cho
 class Run {
   private readonly owners = new Map<Kind, Promise<PartOwner>>();
   private readonly proposals: ReadonlyMap<string, BlueprintPreviewPart>;
+  /** Plugins opened in this very call. What this call may reach was settled when it began, so their own actions may not be in it yet. */
+  opened: ReadonlySet<string> = new Set();
   constructor(readonly record: RecordView, private access: AdoptionAccess, private readonly caller: Guard) {
     this.proposals = new Map(record.preview.parts.map(part => [part.part_id, part]));
   }
   part = (step: StepRecord): BlueprintPreviewPart => this.proposals.get(step.part_id)!;
   steps = (kind: Kind): StepRecord[] => this.record.steps.filter(step => this.part(step).proposal.kind === kind);
   owner(kind: Kind): Promise<PartOwner> {
-    if (!this.owners.has(kind)) this.owners.set(kind, ownerOf(kind, scopeOf(this.access, this.record.preview, { choices: chosenOwners(this.record.preview) }), this.caller));
+    if (!this.owners.has(kind)) this.owners.set(kind, ownerOf(kind, scopeOf(this.access, this.record.preview, { choices: chosenOwners(this.record.preview), opening: this.opened }), this.caller));
     return this.owners.get(kind)!;
   }
   /** What a plugin just opened brings is only in a directory read after it opened. */
-  reread(access: AdoptionAccess): void { this.access = access; this.owners.clear(); }
+  reread(access: AdoptionAccess, opened: ReadonlySet<string>): void { this.access = access; this.opened = opened; this.owners.clear(); }
   async status(step: StepRecord): Promise<PendingOwnerStatus> {
     return step.plan ? (await this.owner(step.plan.kind)).problem?.(step.plan) : undefined;
   }
@@ -199,7 +201,7 @@ export class AdoptionExecution {
       const steps = run.steps(kind);
       if (!steps.some(step => !settled(step))) continue;
       const wrote = await this.applyKind(caller, run, await run.owner(kind), steps, selected);
-      if (kind === "plugin" && wrote) run.reread(await accessFor(project));
+      if (kind === "plugin" && wrote) run.reread(await accessFor(project), new Set(steps.flatMap(({ plan }) => plan?.kind === "plugin" && !plan.put_away ? [plan.plugin_uuid] : [])));
     }
     const finished = this.store.load(caller, "adoption_id", adoptionId);
     const steps = await Promise.all(finished.steps.map(async step => withOwnerStatus(step.apply, await run.status(step))));
@@ -227,6 +229,8 @@ export class AdoptionExecution {
       if (now.decision === "skip") { await save(step, { part_id, state: "skipped", reason: now.reason }); continue; }
       if (planned.has(part_id)) step.plan = planned.get(part_id)!.plan ?? null;
       const { plan } = step;
+      // The plugin opened just now, and this call was given nothing of it: the same request, made again, finds it there.
+      if (!plan && run.opened.size && (now.decision === "create" || now.decision === "update")) continue;
       if (!plan) {
         // Nothing to write: an account is there or it is not, or several owners would take the content and the person has not picked one.
         await save(step, now.decision === "reuse" ? { part_id, state: "applied", outcome: "reused" }

@@ -32,8 +32,7 @@ export interface SkillPlan {
   /** The Skill's settings as this plan found them: a scene that found it on writes nothing, so its receipt cannot say which setting it uses. */
   found_revision: number;
 }
-/** `original`: the person has this very role already, in another project or put aside, so it joins this one instead of a second copy being made. */
-export interface RolePlan { kind: "role"; layer: BlueprintPart["layer"]; origin: BlueprintPartOrigin; template: ProposalOf<"role">["template"]; role?: PersonalCharacterRef | ProjectCharacterMemberRef; original?: string }
+export interface RolePlan { kind: "role"; layer: BlueprintPart["layer"]; origin: BlueprintPartOrigin; template: ProposalOf<"role">["template"]; role?: PersonalCharacterRef | ProjectCharacterMemberRef }
 export interface ContentPlan { kind: "content"; type: string; body: JsonValue; origin: BlueprintPartOrigin; owner: ContentBinding; selection: ContentAdoptionSelection; subject?: ActionSubject }
 export type StepPlan = SettingPlan | PluginPlan | SkillPlan | RolePlan | ContentPlan;
 
@@ -237,7 +236,7 @@ export function skillOwner({ access, unmade, opening }: PartScope): PartOwner<Sk
     plan: parts => planEach(parts, "skill", async ({ layer }, { skill, state, name }) => {
       const row = (await catalog(layer)).find(entry => entry.pack.plugin_id === skill.pack && entry.ref.skill_id === skill.skill_id);
       const title = { literal: row?.name ?? (name ? wordsOf(name) : skill.skill_id) };
-      if (opening.has(skill.pack)) return { decision: "update", title };
+      if (opening.has(skill.pack) && (!row || !row.availability.available && row.availability.reason === "plugin_disabled")) return { decision: "update", title };
       if (!row) return { decision: "skip", title, reason: access.installedPlugins().has(skill.pack) ? "owner_disabled" : "not_installed" };
       if (!row.availability.available && row.availability.reason === "plugin_disabled") return { decision: "skip", title, reason: "owner_disabled" };
       return { decision: row.state === state ? "reuse" : "update", title, summary: { literal: row.description }, candidates: [candidate(action, present(row.state), receiptOf(row).subject)],
@@ -265,7 +264,6 @@ export function skillOwner({ access, unmade, opening }: PartScope): PartOwner<Sk
 const roles = {
   list: from(characterRoleActions.list, CHARACTER_PLUGIN_ID), content: from(characterRoleActions.content, CHARACTER_PLUGIN_ID),
   adopt: from(characterRoleActions.fromTemplate, CHARACTER_PLUGIN_ID), revert: from(characterRoleActions.revertTemplate, CHARACTER_PLUGIN_ID),
-  add: from(characterRoleActions.memberAdd, CHARACTER_PLUGIN_ID), state: from(characterRoleActions.memberState, CHARACTER_PLUGIN_ID),
 };
 const roleId = (role: PersonalCharacterRef | ProjectCharacterMemberRef) => role.kind === "personal" ? role.character_id : role.member_id;
 const roleRef = (role: PersonalCharacterRef | ProjectCharacterMemberRef): NonNullable<RolePlan["role"]> =>
@@ -283,8 +281,6 @@ export function roleOwner({ access, personal, unmade, origin }: PartScope): Part
   const revisionOf = (content: CharacterRoleContent) => createHash("sha256").update(content.title + "\n" + roleText(content)).digest("hex");
   const subject = (role: NonNullable<RolePlan["role"]>): ActionSubject => ({ kind: "character", id: roleId(role) });
   const saysThis = async (role: NonNullable<RolePlan["role"]>, template: RolePlan["template"]) => { const content = await read(role); return content && roleText(content) === roleText(template); };
-  /** The member this original stands as here, if it does. */
-  const memberOf = async (character_id: string) => (await access.invoke(roles.list, {})).members.find(({ role }) => role.current.original.character_id === character_id)?.role;
   return {
     async offer() {
       const { members } = await access.invoke(roles.list, {}), here = members.filter(({ role }) => role.state === "active");
@@ -304,23 +300,10 @@ export function roleOwner({ access, personal, unmade, origin }: PartScope): Part
         for (const { ref } of known.filter(entry => entry.title === name)) {
           if (await saysThis(ref, template)) return { decision: "reuse", title, candidates: [candidate(action, present(name), subject(ref))], plan: { ...plan, role: ref } };
         }
-        // Using the same scene twice must not leave the person with two copies of one role.
-        if (layer === "project") for (const { ref, title: known } of catalog?.originals.filter(entry => entry.state === "active") ?? []) {
-          if (known === name && !catalog!.members.some(({ role }) => role.current.original.character_id === ref.character_id) && await saysThis(ref, template)) {
-            return { decision: "create", title, candidates: [candidate(exact(roles.add), MISSING, subject(ref))], plan: { ...plan, original: ref.character_id } };
-          }
-        }
         return { decision: "create", title, candidates: [candidate(action, MISSING)], ...(!unmade && { plan }) };
       });
     },
     async write(plan, request_id) {
-      if (plan.original !== undefined) {
-        // It was in no project role when this was planned, so one that is here now came from this same request.
-        const role = await memberOf(plan.original) ?? (await access.invoke(roles.add, { character_id: plan.original })).role;
-        plan.role = roleRef(role.current);
-        const content = await read(plan.role);
-        return content && { receipt: { action: exact(roles.add), subject: subject(plan.role), revision: revisionOf(content) }, outcome: "created" };
-      }
       const adopted = await access.invoke(roles.adopt, { request_id, origin: plan.origin, layer: plan.layer, selection: { kind: "create" }, template: plan.template });
       plan.role = roleRef(adopted.role.current);
       const content = await read(plan.role);
@@ -332,19 +315,8 @@ export function roleOwner({ access, personal, unmade, origin }: PartScope): Part
     },
     lost: (plan, content) => content && roleText(content) === roleText(plan.template) ? undefined : "revision_changed",
     since: (plan, content, receipt) => content && (receipt ? revisionOf(content) === receipt.revision : roleText(content) === roleText(plan.template)) ? undefined : "changed",
-    async undo({ plan, step, adoption_id, receipt, shared, checkpoint }) {
+    async undo({ plan, step, adoption_id, shared, checkpoint }) {
       if (plan.role && shared()) return skipped(step.part_id, "shared");
-      if (plan.original !== undefined) {
-        const { defaults } = await access.invoke(roles.list, {}), member = await memberOf(plan.original);
-        if (!member) return { part_id: step.part_id, state: "detached" };
-        const now = roleRef(member.current), content = await read(now);
-        // The person changed it here, or made it the one this project works with: it is theirs by now.
-        if (member.state !== "active" || defaults.project?.kind === "project" && defaults.project.member_id === member.current.member_id
-          || receipt && (!content || revisionOf(content) !== receipt.revision)) return skipped(step.part_id, "revision_changed");
-        await checkpoint();
-        await access.invoke(roles.state, { member_id: member.current.member_id, state: "removed" });
-        return { part_id: step.part_id, state: "restored", receipt: { action: exact(roles.state), subject: subject(now), revision: "removed" } };
-      }
       await checkpoint();
       // The owner alone knows whether the person changed the role or uses it elsewhere, and removes it in the same transaction.
       const { outcome, role } = await access.invoke(roles.revert, { adopt_request_id: `${adoption_id}:${step.part_id}`, layer: plan.layer });

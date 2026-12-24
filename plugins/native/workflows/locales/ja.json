@@ -107,7 +107,7 @@
     "workflows.auto.start-watch": "「{title}」が変わったら開始",
     "workflows.carried.step": "{number}. {step}",
     "workflows.carried.step-says": "{number}. {step}：{words}",
-    "workflows.carried.time": "{time} に開始（オンにすると自動で動きます）",
+    "workflows.carried.time": "{time}（オンにするまで自動では始まりません）",
     "workflows.check.done-hint": "途中で途切れました。自動ではやり直しません。まず元の場所を確認してください。",
     "workflows.check.done-title": "実行できたか不明です",
     "workflows.check.not-done": "未実行。もう一度行う",

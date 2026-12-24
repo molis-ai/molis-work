@@ -559,16 +559,22 @@ A scene can put starting content in your plugin when the person adopts it. Decla
 adopts: [{
   type: "notes.outline.v1", title: { key: "notes.adopts.outline" }, schema: OUTLINE_SCHEMA,
   adopt: { capability_id: "notes.outline.adopt" }, read: { capability_id: "notes.outline.read" }, revert: { capability_id: "notes.outline.revert" },
+  offer: { capability_id: "notes.outline.offer" },
 }]
 ```
 
-Build the three actions' schemas with `contentAdoptionInputSchema(schema)`, `contentAdoptionReadInputSchema(schema)`, `contentAdoptionReadOutputSchema()` and the `CONTENT_ADOPTION_*` schemas from `@molis-ai/molis-work-contracts/platform/blueprints`; `parsePluginManifest` refuses anything else. They share one scope, and `user` is in their audiences because the person starts every adoption.
+Build the actions' schemas with `contentAdoptionInputSchema(schema)`, `contentAdoptionReadInputSchema(schema)`, `contentAdoptionReadOutputSchema()`, `contentOfferOutputSchema(schema)`, `CONTENT_OFFER_INPUT_SCHEMA` and the `CONTENT_ADOPTION_*` schemas from `@molis-ai/molis-work-contracts/platform/blueprints`; `parsePluginManifest` refuses anything else. They share one scope, and `user` is in their audiences because the person starts every adoption.
 
 - `adopt` writes and stores its receipt in one transaction. The same `request_id` returns the first receipt.
 - `read` answers every query in the order asked. Tell "not there" (`missing`) apart from "could not be read" (`unavailable`).
 - `revert` is optional. Compare `expected_revision` in the same transaction and refuse with a `conflict` when the content has changed since. Without `revert`, undoing the scene leaves the content and says so.
+- `offer` is optional, and is how your content goes along when the person saves a project as a setup of their own. It is a read-only query that lists what this space has as the same `body` your `adopt` takes, so the setup can be used in another space.
+  - Leave behind whatever belongs to this space alone: an object the person picked, an account, a key, and anything that starts by itself. Name a role by its title and look for that title in the space the content comes to; when it is not there, say so where the person works with it, and never put something else in its place.
+  - `lines` holds everything in it a person wrote, whole and in the reader's language. The person reads it before they save, and can leave one item out.
+  - Two copies of the same content must give the same `body` (no ids or times of their own), so using a setup twice finds what is already there.
+  - Without `offer`, your content stays where it is and the save page does not mention it. When `offer` fails, the page says your content could not be read and saves the rest.
 
-The platform writes no adoption code for any plugin. When a scene also opens your plugin, it opens it first and then calls `adopt`.
+The platform writes no adoption code for any plugin. When a scene also opens your plugin, it opens it first and then calls `adopt`. A call reaches only what was open when it began, so parts for a plugin opened in that call stay `not_started`, and the same request made once more does them; the pages' own route does that by itself.
 
 ### Stage data
 

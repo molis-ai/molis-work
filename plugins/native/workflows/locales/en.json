@@ -107,7 +107,7 @@
     "workflows.auto.start-watch": "Starts when {title} changes",
     "workflows.carried.step": "{number}. {step}",
     "workflows.carried.step-says": "{number}. {step}: {words}",
-    "workflows.carried.time": "Starts {time}, once you turn that on",
+    "workflows.carried.time": "{time} (starts by itself only once you turn it on)",
     "workflows.check.done-hint": "It was cut off partway. It won’t be done again on its own. Check at the source first.",
     "workflows.check.done-title": "Not sure whether it was done",
     "workflows.check.not-done": "It wasn’t. Do it again",

@@ -10,7 +10,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { AdoptsDeclaration } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { SettingsDeclaration, SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { blueprintActions as a, blueprintsErrors, type BlueprintAdoptionTarget } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { blueprintActions as a, blueprintsErrors, type BlueprintAdoptionApplyResult, type BlueprintAdoptionTarget } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { blueprintInWords, resolveEffectiveSetting } from "@molis-ai/molis-work-plugin-sdk";
 import { blueprintProvider, type AdoptionAccess, type AdoptionProgress, type ContentOwner, type DiscoveredSetting, type SceneSnapshot, type SettingBinding } from "@molis-ai/molis-work-service-blueprints";
@@ -26,7 +26,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import { appearanceLocale, captureWebSessionAuthority, hostLog, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { projectRuntimeSettingOwner, runtimeSettingSnapshot } from "./project-guidance-actions.js";
 import { systemSettingOwners } from "./platform-identities.js";
-import { manifestWordResolver, pluginDisplayName, pluginPackageText, projectTextPacks } from "./ui-text-provider.js";
+import { manifestWordResolver, pluginDisplayName, pluginIdText, pluginPackageText, projectTextPacks } from "./ui-text-provider.js";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import type { LocalWebComposition } from "./web-composition.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
@@ -61,7 +61,9 @@ function validateCaller(caller: ActionExecutionContext) {
 function contentOwner(declared: AdoptsDeclaration, provider_id: string, project_scoped: boolean, plugin_id: string | undefined,
   install: { install_id: string; installation_generation: string } | null | undefined, unavailable: ContentOwner["unavailable"]): ContentOwner {
   const owner = plugin_id ?? "workbench", exact = ({ capability_id }: { capability_id: string }) => ({ capability_id, provider_id });
-  return { type: declared.type, ...(declared.offer && { offer: exact(declared.offer) }), title: "literal" in declared.title ? declared.title : { ...declared.title, owner }, schema: declared.schema, ...(unavailable && { unavailable }),
+  // The plugin may not be open in this space, or on the page this is read on: its name for the content is read from its own package here.
+  const said = "literal" in declared.title || !plugin_id ? undefined : manifestWordResolver(pluginIdText(plugin_id))?.({ ...declared.title, owner }, declared.title.fallback ?? "");
+  return { type: declared.type, ...(declared.offer && { offer: exact(declared.offer) }), title: "literal" in declared.title ? declared.title : said ? { literal: said } : { ...declared.title, owner }, schema: declared.schema, ...(unavailable && { unavailable }),
     binding: { provider_id, project_scoped, text_owner: owner, adopt: exact(declared.adopt), read: exact(declared.read), ...(declared.revert && { revert: exact(declared.revert) }),
       ...(install && { install_id: install.install_id, generation: install.installation_generation }) } };
 }
@@ -290,6 +292,9 @@ async function progress(host: HostPersonEntry, client: BoundActionClient, respon
   }
 }
 
+const leftInSpace = ({ target, steps }: BlueprintAdoptionApplyResult, space: string): boolean =>
+  target.kind === "project" && target.project_id === space && steps.some(step => step.state === "not_started");
+
 /** Home and project pages use the same actions, with authority derived from the actual request route. */
 export async function handleBlueprintHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry,
   pageProof: string, composition: LocalWebComposition, reference?: LocalHostProjectReference, assertAccount?: () => void, homeDirectory?: string): Promise<boolean> {
@@ -327,7 +332,9 @@ export async function handleBlueprintHttp(request: IncomingMessage, response: Se
       const action = actions.find(({ capability_id }) => capability_id === "blueprints.adoption." + path || capability_id === "blueprints.setups." + path);
       if (!action) sendLocalWebJson(response, 404, {});
       else {
-        const result = await client.invoke(action, input);
+        let result = await client.invoke(action, input);
+        // A plugin opened by this adoption is reached by a call made after it opened: the same press, asked once more, does what is left.
+        if (action === a.apply && reference && leftInSpace(result as BlueprintAdoptionApplyResult, reference.project_id)) result = await client.invoke(action, input);
         if (!response.destroyed) sendLocalWebJson(response, 200, result);
         else if (!response.writableEnded) {
           response.statusCode = 200;

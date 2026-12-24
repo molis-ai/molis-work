@@ -275,6 +275,8 @@ export class AdoptionStore {
   }
   /** The last save wins and hands back what stood before. One that was deleted meanwhile is there again. */
   saveSetup({ actor_id }: Pick<Scope, "actor_id">, { setup_id = newSetupId(), blueprint }: BlueprintSetupSaveInput, locale: string): BlueprintSetupSaveResult {
+    // One no other computer would take must not be kept here either.
+    if (!validId(setup_id)) throw invalidSynced();
     return this.transaction(db => {
       const before = db.prepare("SELECT setup_id, locale, blueprint_json FROM blueprint_setups WHERE setup_id=? AND actor_id=?").get(setup_id, actor_id);
       if (!putSetup(db, actor_id, setup_id, locale, JSON.stringify(blueprint))) throw missing();

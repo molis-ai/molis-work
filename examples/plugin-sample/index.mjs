@@ -193,7 +193,7 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, notification
     // The note first, then what the person is told, under a kind the Manifest declares. The key is this one occurrence, so a repeat says nothing twice.
     "helper.write": async (context, input) => {
       const { note } = await add(context, () => input.title);
-      await notifications.send({ channel_id: "helper-done", key: "written:" + note.id, title: t.text("notes.notification.helper-wrote"), body: note.title, open: { surface: pluginId, id: note.id } });
+      await notifications.send({ channel_id: "helper-done", key: "written:" + note.id, title: { key: "notes.notification.helper-wrote" }, body: note.title, open: { surface: pluginId, id: note.id } });
       return { note };
     },
     // The plugin's own say on the helper's goal (`agent.conversation_board`), from what it keeps, never from what the model said.

@@ -365,7 +365,7 @@ Say it from one of your own `concurrent` actions or kept jobs that lists `notifi
 ```js
 await services.notifications.send({
   channel_id: "report-ready", key: `ready:${report.id}:${report.version}`,
-  title: t.text("reports.notification.is-ready"), body: report.title,
+  title: { key: "reports.notification.is-ready" }, body: report.title,
   open: { surface: manifest.plugin_uuid, id: report.id },
 });
 ```

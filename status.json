@@ -1,6 +1,6 @@
 {
-  "revision": "31adacf0bd87f8ff24c696e7b2b5db8a44cb9528",
-  "generatedAt": "2026-12-24T00:58:10Z",
+  "revision": "2b50a57b698767b1cdbe7ef924f145dd6617c804",
+  "generatedAt": "2026-12-24T01:02:56Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -6785,14 +6785,13 @@
         "3883"
       ],
       "openPrs": [
-        "3851",
         "3857",
         "3863",
         "3883"
       ],
       "parts": [],
       "who": "",
-      "note": "118-3 后续：没选文件夹就用默认文件夹，全平台查过一遍；助理平常的对话也带上默认文件夹（用户同意改 S-assistant-round-folder）。 另有对应的开放 PR。",
+      "note": "118-3 整批评审后的修补：引导里选自己的代码文件夹真的生效，方案只说本人选的那一套。 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8965,7 +8964,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/31adacf0bd87f8ff24c696e7b2b5db8a44cb9528/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2b50a57b698767b1cdbe7ef924f145dd6617c804/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

@@ -37,6 +37,20 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
   const known = new Map<string, ImMessage | null>(),
     asking = new Set<string>();
   const place = () => document.querySelector<HTMLElement>(PLACES[state.dockedRight ? 0 : 1]);
+  /** In a low window the form scrolls with what is said around it: no further than brings all of it into view, or `part` where not all fits. */
+  const show = (part: Element | null | undefined) => {
+    const container = place(),
+      form = container?.querySelector<HTMLElement>("[data-discussion-note]");
+    if (!container || !form) return;
+    container.scrollTop = 0;
+    form.scrollIntoView({ block: "nearest" });
+    part?.scrollIntoView({ block: "nearest" });
+  };
+  // It has more room a moment after it opened, where the box below was, and less with the phone turned or its keyboard up.
+  const room = new ResizeObserver(() => {
+    const active = document.activeElement;
+    if (here(open) && attended()) show(active?.closest("[data-discussion-note]") && active);
+  });
   const here = (mine: Open | null) => mine !== null && open === mine && state.booted && mine.conversation === conversationKey(state);
 
   const read = (id: string): ImMessage | null | undefined =>
@@ -199,7 +213,9 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
       if (out.feedback !== "page") mine.error = out.message;
     }
     mine.paint();
-    if (here(mine)) ticks(mine);
+    if (!here(mine)) return;
+    ticks(mine);
+    if (mine.error && attended()) show(place()?.querySelector("[data-discussion-note] .mw-disc-step-status"));
   };
   const discard = (mine: Open) => {
     const { kept, name, note } = mine,
@@ -362,7 +378,10 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
         host.replaceChildren();
         for (const tick of container.querySelectorAll("[data-discussion-tick]")) tick.remove();
       } else if (host.firstElementChild) mine.paint();
-      else draw(mine, host, container.clientHeight >= ROOMY_PX);
+      else {
+        draw(mine, host, container.clientHeight >= ROOMY_PX);
+        room.observe(container);
+      }
     }
     if (shown) ticks(mine);
   };
@@ -405,8 +424,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     actions.yieldPrimary();
     const field = place()?.querySelector<HTMLElement>("[data-discussion-note-text]");
     field?.focus({ preventScroll: true });
-    // In a low window the form scrolls: where they write is what is seen of it.
-    field?.scrollIntoView({ block: "nearest" });
+    show(field);
     if (message) holdInView(message);
     // Begun while live updates are down: whether it can be saved is found out now.
     if (state.lost) actions.recheck();

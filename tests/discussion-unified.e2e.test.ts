@@ -3531,8 +3531,8 @@ test("IM-13 with a phone turned sideways a conclusion is written and saved witho
   await onPhone(page);
   await page.command("Emulation.setDeviceMetricsOverride", { width: 852, height: 393, mobile: true, deviceScaleFactor: 2 });
   const whole = (place: string, inner: string) => page.wait(`(() => {
-    const room = document.querySelector('${place}').getBoundingClientRect(), box = document.querySelector('${place} ${inner}').getBoundingClientRect();
-    return box.height > 0 && box.top >= room.top - 1 && box.bottom <= Math.min(room.bottom, innerHeight) + 1;
+    const [box, ...around] = ['${place} ${inner}', '${place} [data-discussion-note]', '${place}'].map(part => document.querySelector(part).getBoundingClientRect());
+    return box.height > 0 && around.every(edge => box.top >= edge.top - 1 && box.bottom <= Math.min(edge.bottom, innerHeight) + 1);
   })()`);
   await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))");
   await page.wait(`${said(bottom, asked)}?.checkVisibility()`);
@@ -3544,18 +3544,35 @@ test("IM-13 with a phone turned sideways a conclusion is written and saved witho
   assert.ok(await page.evaluate<number>(`document.querySelector('${bottom}').clientHeight`) >= 32, "a line of what it is about stays");
   // Why it was not saved is said under that, and leaves the way to try again where it is.
   await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.endsWith('/conclusions') && options?.body) throw Object.assign(Error('not taken'), { status: 422, code: 'im.invalid' }); return imRequest(path, options); }, imRequest)");
-  await tap(page, `${below} ${noteSave}`);
-  await page.wait(`document.querySelector('${below} ${noteForm} .mw-disc-step-status.is-error')?.textContent`);
-  await whole(below, noteSave);
-  await page.evaluate("globalThis.molisWorkRequest = imRequest");
-  // In a topic what it was started from can be ticked too. There, and on the right, the words are in view and what finishes it is under them.
+  const refused = async () => {
+    await tap(page, `${below} ${noteSave}`);
+    await page.wait(`document.querySelector('${below} ${noteForm} .mw-disc-step-status.is-error')?.textContent`);
+    await whole(below, `${noteForm} .mw-disc-step-status`);
+    await whole(below, noteSave);
+  };
+  await refused();
+  // In a topic what it was started from can be ticked too, and the one left behind is told of. With all that the words are in view, what
+  // finishes it is under them, and so is why it was not saved.
   await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '${topic}' } }))`);
   await page.wait(`${said(bottom, agreed)}?.checkVisibility()`);
   await act(page, agreed, "note", bottom);
-  await pointOf(page, `${below} [data-discussion-source] [data-discussion-tick]`);
   await pointOf(page, `${below} ${noteText}`);
+  assert.ok(await page.evaluate(`document.querySelector('${below} [data-discussion-notices] button')?.checkVisibility()`));
   await whole(below, noteText);
+  await whole(below, noteSave);
+  await page.wait(`(() => { const messages = document.querySelector('${bottom}').getBoundingClientRect(); return messages.bottom - document.querySelector('${below}').getBoundingClientRect().top >= 24; })()`);
+  await page.evaluate(`document.querySelector('${below} [data-discussion-source] [data-discussion-tick]').scrollIntoView({ block: 'nearest' })`);
+  await pointOf(page, `${below} [data-discussion-source] [data-discussion-tick]`);
   await page.command("Input.insertText", { text: "Desktop ships Friday." });
+  // Turned upright and back while they write, it is still the words that are in view.
+  for (const [width, height] of [[390, 844], [852, 393]]) {
+    await page.command("Emulation.setDeviceMetricsOverride", { width, height, mobile: true, deviceScaleFactor: 2 });
+    await page.wait(`innerWidth === ${width}`);
+    await whole(below, noteText);
+  }
+  await page.evaluate(`document.querySelector('${below} ${noteSave}').scrollIntoView({ block: 'nearest' })`);
+  await refused();
+  await page.evaluate("globalThis.molisWorkRequest = imRequest");
   await page.evaluate("molisWorkDiscussion.dockRight()");
   await pointOf(page, `${rail} ${noteText}`);
   await whole(rail, noteText);

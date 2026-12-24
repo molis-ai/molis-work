@@ -330,7 +330,7 @@ body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-reco
   /* A conclusion takes what it needs of that room, and leaves a line of the messages it is about. With more said around it than fits, all of
      it scrolls, to where the words are written. */
   [data-recording]{overflow:auto}
-  [data-recording]>.mw-disc-scroll{flex-shrink:999;min-height:32px}
+  [data-recording]>.mw-disc-scroll{min-height:32px}
   [data-recording]>.mw-disc-latest{display:none}
   .mw-disc-note-host{max-height:none;padding-block:6px}
 }

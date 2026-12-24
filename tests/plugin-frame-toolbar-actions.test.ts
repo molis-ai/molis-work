@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import type { ToolbarActionEvent } from "@molis-ai/molis-work-contracts/platform/ui";
 import { svgIconToDataUri } from "@molis-ai/molis-work-plugin-sdk";
 import { childToolbarActions, pageToolbarActions } from "../apps/workbench/src/browser/plugin-frame/parent-shell.js";
@@ -242,10 +242,8 @@ test("S11 plugin-frame bridge: pageToolbarActions renders header buttons with <i
   }
 });
 
-// BL-1016: two shows of the same slot in a row are answered one by one. The Host's answer to the first (its `review-shown` names the
-// first show's nonce) settles only the first; the second waits until the Host has shown the second query.
-test("BL-1016 an earlier review-shown does not settle a later show of the same slot", async t => {
-  // Leave layout idle while the two acknowledgements arrive on the same slot.
+/** The page's side of the review cards, with the Host answering by hand and the layout idle. */
+function reviewPort(t: TestContext) {
   const globals = globalThis as Record<string, unknown>;
   const stubs = { ResizeObserver: class {}, MutationObserver: class {}, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {} };
   for (const [key, stub] of Object.entries(stubs)) {
@@ -257,13 +255,18 @@ test("BL-1016 an earlier review-shown does not settle a later show of the same s
     });
   }
   const sent: FrameUp[] = [];
-  let deliver: (message: FrameDown) => void = () => {};
-  const port = { postMessage: (message: FrameUp) => { sent.push(message); },
-    addEventListener: (_type: string, listener: (event: { data: FrameDown }) => void) => { deliver = data => listener({ data }); } };
+  let listen: (event: { data: FrameDown }) => void = () => {};
+  const port = { postMessage: (message: FrameUp) => { sent.push(message); }, addEventListener: (_type: string, listener: typeof listen) => { listen = listener; } };
   const scope = makeFakeScope();
   t.after(() => scope.dispose());
+  return { reviews: childReviews(port as unknown as MessagePort, scope), sent, deliver: (data: FrameDown) => listen({ data }) };
+}
+
+// BL-1016: two shows of the same slot in a row are answered one by one. The Host's answer to the first (its `review-shown` names the
+// first show's nonce) settles only the first; the second waits until the Host has shown the second query.
+test("BL-1016 an earlier review-shown does not settle a later show of the same slot", async t => {
+  const { reviews, sent, deliver } = reviewPort(t);
   const element = { hidden: true, style: { height: "", removeProperty: () => "" } } as unknown as HTMLElement;
-  const reviews = childReviews(port as unknown as MessagePort, scope);
   const settled: string[] = [];
   const first = reviews.show(element, { runIds: ["run-a"] }).then(() => settled.push("first"));
   const second = reviews.show(element, { runIds: ["run-b"] }).then(() => settled.push("second"));
@@ -277,4 +280,24 @@ test("BL-1016 an earlier review-shown does not settle a later show of the same s
   deliver({ type: "review-shown", id: shows[1]!.id, nonce: shows[1]!.nonce });
   await second;
   assert.deepEqual(settled, ["first", "second"]);
+});
+
+test("a review card given its room takes the conversation it stands in along while that follows, and only then", t => {
+  const { reviews, sent, deliver } = reviewPort(t);
+  const globals = globalThis as Record<string, unknown>, saved = Object.getOwnPropertyDescriptor(globals, "window");
+  let following = true;
+  const conversation = {}, pinned: unknown[] = [];
+  globals.window = { molisFollow: (scroller: unknown) => ({ pin: () => pinned.push(scroller) }) };
+  t.after(() => { if (saved) Object.defineProperty(globals, "window", saved); else delete globals.window; });
+  const element = { hidden: true, style: { height: "", removeProperty: () => "" },
+    closest: (selector: string) => selector === "[data-follow=following]" && following ? conversation : null } as unknown as HTMLElement;
+  void reviews.show(element, { runIds: ["run-a"] });
+  const { id } = sent.find(message => message.type === "review-show") as Extract<FrameUp, { type: "review-show" }>;
+  deliver({ type: "review-size", id, height: 440 });
+  assert.equal(element.style.height, "440px");
+  assert.deepEqual(pinned, [conversation]);
+  following = false;
+  deliver({ type: "review-size", id, height: 520 });
+  assert.equal(element.style.height, "520px");
+  assert.equal(pinned.length, 1, "someone reading further up is left there");
 });

@@ -193,6 +193,8 @@ for (const lookup of ["saved", "offline", "empty", "not-saved"]) test(`105-1b: p
   }
   assert.deepEqual(await page.evaluate("decisions"), [...(lookup === "saved" ? [] : [failure]),
     ...(lookup === "empty" ? ["common.error.outcome-unknown"] : []), "test","edit"]);
+  // The list names no result for what was answered: the keyboard goes to the card that still waits, not to the head of the page.
+  await page.wait("active() !== null && document.activeElement === active()");
   const writes = lookup === "not-saved" ? 2 : 1;
   assert.equal(await page.evaluate("new Set(keys).size"), writes);
   assert.deepEqual(await page.evaluate("posts"),Array.from({ length: writes }, () => ({items:[

@@ -34,6 +34,8 @@ export interface Outgoing {
   watched?(): boolean;
   /** Where the topic, the shared reply or the conclusion it made can be seen. */
   made?: { threadId: string; messageId: string };
+  /** The person is being taken there, which says enough. `missed`: it could not be read, so it is said after all. */
+  led?: "going" | "missed";
 }
 /** The service's answer: the message it wrote, or the topic. */
 type Answer = { message?: ImMessage; thread?: ImThread };
@@ -165,7 +167,7 @@ export function createOutgoing(state: DiscussionState, changed: () => void) {
 }
 type OutgoingStore = ReturnType<typeof createOutgoing>;
 
-/** What the one who asked does with the answer. True means nothing more needs saying about it. */
+/** What the one who asked does with the answer. True means the person sees it themselves, or is being taken to it. */
 interface Asker {
   watched?(): boolean;
   refused?(error: unknown): boolean;
@@ -267,10 +269,15 @@ export function createSender(
     if (kind === "topic" && thread) entry.made = { threadId: thread.id, messageId: "" };
     if (kind === "share" && message) entry.made = { threadId: "", messageId: message.id };
     if (kind === "conclusion" && message) entry.made = { threadId: message.thread_id ?? "", messageId: message.id };
+    // Said where it can be seen, should that not be read: a shared reply is in the main discussion.
+    const there = kind === "share" ? outgoing.keyOf(drafts.draftKey(""), kind) : key;
     if (!asker.landed?.(answer, entry.made)) {
       say(key, entry);
       view.paintNotices();
       if (shown() && kind !== "message") void room.reread();
+    } else if (entry.made) {
+      entry.led = "going";
+      say(there, entry);
     }
     return { state: "sent" };
   };
@@ -413,13 +420,26 @@ export function createSender(
       },
     });
 
-  const kinds = (): Kind[] => (state.target.threadId ? ["message", "topic", "share", "conclusion"] : ["message", "topic", "conclusion"]);
+  const kinds = (): Kind[] => ["message", "topic", "share", "conclusion"];
+  /** One that is in, while there is something to say about it: not of one they are on their way to, nor once they see that one. */
+  const landed = (key: string): Outgoing | undefined => {
+    const entry = settled.get(key),
+      { made } = entry ?? {};
+    if (!entry?.led || !made) return entry;
+    const here = made.threadId === state.target.threadId;
+    if (here && (made.messageId ? state.messages.some(({ id }) => id === made.messageId) : state.loaded)) {
+      settled.delete(key);
+      return undefined;
+    }
+    if (state.error || !here) entry.led = "missed";
+    return entry.led === "missed" ? entry : undefined;
+  };
   /** What the page offers for what is not settled in the open conversation. */
   const settle = {
     entries: (): Outgoing[] =>
       kinds().flatMap((kind) => {
         const key = keyOf(kind);
-        return outgoing.get(key) ?? (state.member && settled.get(key)) ?? [];
+        return outgoing.get(key) ?? (state.member && landed(key)) ?? [];
       }),
     /** Other conversations with something that did not go out, or may not have: nothing else says so to someone who is here. */
     elsewhere: (): { threadId: string; refused: boolean }[] =>

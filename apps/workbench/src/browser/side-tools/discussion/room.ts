@@ -380,6 +380,8 @@ async function fetchRoomMessages(
       away = Boolean(locate) && (replace || !state.messages.some((message) => message.id === locate));
     const visit = away ? await readPageOf(locate, { page: initial, back }, read, current) : null;
     if (!current()) return;
+    // They read on meanwhile, past a message that could not be read before (`reading.ts`): this is a refresh now, and moves nobody.
+    if (locate && !state.locate) return fetchRoomMessages(state, roomPath, view, reading);
     // A later page joined meanwhile: this answer ends where the stretch ended before, and would cut that page off again.
     if (back !== state.back) return fetchRoomMessages(state, roomPath, view, reading);
     // Join what is already here, or go back to where the person stopped, so nothing in between is missing. A message found on
@@ -595,7 +597,14 @@ export function createRoom(
       forgetRoom(state);
       reading.reset();
     }
-    setError({ cause: error }, retryRead);
+    // The message they asked for is still where the next read takes them, until they read on by themselves (`reading.ts`). After that
+    // only asking again does.
+    const { locate } = state,
+      key = conversationKey(state);
+    setError({ cause: error }, () => {
+      if (locate && key === conversationKey(state)) state.locate = locate;
+      return retryRead();
+    });
     paintAll();
   };
   const refreshRoom = async () => {

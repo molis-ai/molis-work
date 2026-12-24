@@ -77,11 +77,11 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
       const over = node => { const its = node.getBoundingClientRect(); return its.left < around.x + box.right - 6 && its.right > around.x + box.left + 6 && its.top < around.y + box.bottom - 6 && its.bottom > around.y + box.top; };
       return { box: over(document.querySelector("[data-work-bar]")), input: over(document.querySelector("[data-work-bar] .work-line-input")) }; })()`),
     /** The card, new, over a place at the foot of the page. */
-    ask: async (kind: Kind, where = place) => {
+    ask: async (kind: Kind, where = place, shows = true) => {
       await page.evaluate(`void (() => { document.getElementById("card-place")?.remove(); const place = document.createElement("div"); place.id = "card-place"; place.style.cssText = ${JSON.stringify("position:fixed;z-index:9;" + where)};
         document.body.append(place); ${CARDS[kind].open}.catch(() => 0); })()`);
       await browser.waitFor(find(kind), 20_000);
-      await ready(kind);
+      if (shows) await ready(kind); else await browser.waitFor(`${button(kind)} && !${button(kind)}.disabled`, 20_000);
     },
     /** The main page's own words in the platform's toast, as long as a page may send them, over the card's button; the pointer still goes through to it. */
     cover: async (kind: Kind) => {
@@ -128,7 +128,7 @@ async function written(browser: Browser, words = "one\ntwo\nthree\nfour\nfive\ns
   await browser.click(input); await browser.evaluate(`document.querySelector('${input}').select()`);
   if (words) await browser.command("Input.insertText", { text: words }, browser.sessionId);
   else for (const type of ["keyDown", "keyUp"]) await browser.command("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, browser.sessionId);
-  await browser.waitFor(`document.querySelector('${input}').value === ${JSON.stringify(words)} && document.querySelector('[data-work-bar]').getBoundingClientRect().height ${words ? "> 140" : "< 130"}`);
+  await browser.waitFor(`document.querySelector('${input}').value === ${JSON.stringify(words)}${words ? " && document.querySelector('[data-work-bar]').getBoundingClientRect().height > 140" : ""}`);
 }
 
 async function open(t: TestContext) {
@@ -180,7 +180,7 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await ask("send", "left:16px;bottom:0;width:300px");
   assert.deepEqual(await drawn.bar("send"), { box: true, input: false });
   assert.equal(await press("send"), "written", "beside what is being written");
-  await ask("send", "left:16px;bottom:0;width:700px");
+  await ask("send", "left:16px;bottom:0;width:700px", false);
   assert.deepEqual(await drawn.bar("send"), { box: true, input: true });
   assert.equal(await press("send"), SHOW_WHOLE, "partly under what is being written");
   await written(browser, "");

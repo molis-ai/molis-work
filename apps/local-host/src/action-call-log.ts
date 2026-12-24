@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, openSync, readSync } from "node:fs";
 import path from "node:path";
 import { currentCallId, markCallRecorded, refusalExpected, type CallContext, type CallDescription, type CallOutcome, type CallWords } from "@molis-ai/molis-work-kernel";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { resolveHomeDirectory, withFileLock } from "@molis-ai/molis-work-storage";
 
 /** A Home reached through a link still has the same transport identity. */
 export const actionGatewayHomeId = (home: string) => createHash("sha256").update(resolveHomeDirectory(home)).digest("hex");
@@ -171,14 +171,16 @@ export class ActionCallLog {
       ...(caller.delegated_by ? { delegated_by: caller.delegated_by } : {}),
       ...(outcome.undeclared_fields?.length ? { undeclared_fields: [...outcome.undeclared_fields] } : {}),
       ...(outcome.output_mismatch?.length ? { output_mismatch: [...outcome.output_mismatch] } : {}) };
-    mkdirSync(path.dirname(this.file), { recursive: true });
-    const fd = openSync(this.file, "a+");
-    try {
-      const end = fstatSync(fd).size, last = Buffer.alloc(1);
-      // A crash can leave an unterminated line. Keep the next complete append on its own JSONL line.
-      const separator = end && readSync(fd, last, 0, 1, end - 1) && last[0] !== 0x0a ? "\n" : "";
-      appendFileSync(fd, separator + JSON.stringify(row) + "\n", "utf8");
-    } finally { closeSync(fd); }
+    // Looking at the end and appending are one step across processes: while another writer's row is only partly visible, its end looks like a crash's.
+    withFileLock(`${this.file}.lock.sqlite`, () => {
+      const fd = openSync(this.file, "a+");
+      try {
+        const end = fstatSync(fd).size, last = Buffer.alloc(1);
+        // A crash can leave an unterminated line. Keep the next complete append on its own JSONL line.
+        const separator = end && readSync(fd, last, 0, 1, end - 1) && last[0] !== 0x0a ? "\n" : "";
+        appendFileSync(fd, separator + JSON.stringify(row) + "\n", "utf8");
+      } finally { closeSync(fd); }
+    });
     // Only now that the row is in the file may the operation that is waiting for its answer show its number to a person.
     if (currentCallId() === caller.call_id) markCallRecorded();
   }

@@ -345,6 +345,9 @@ const defaultFolder = async ({ evaluate, web }: JourneyPage) => {
   return (await web.get<{ directories: { default: boolean; canonical_path: string }[] }>(`/projects/${at}/api/project-settings/directories`)).directories.find(one => one.default)!.canonical_path;
 };
 
+/** The box is the one of the page the person lands on: the Assistant's, there until that page is up, does not count. */
+const inTakersBox = (words: string) => `document.querySelector('[data-assistant-island]')?.dataset.receiver === 'page' && document.querySelector('[data-assistant-island] textarea').value === ${JSON.stringify(words)}`;
+
 test("118-3 the code of a scene goes in the default folder, or in the person's own once they choose it in the plan: any folder, read by nobody, and the work starts in it", { timeout: 180_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
@@ -370,7 +373,7 @@ test("118-3 the code of a scene goes in the default folder, or in the person's o
   await press("Escape"); await waitFor("!document.querySelector('#ob-what').matches(':popover-open')");
   await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
   assert.equal(await defaultFolder(page), await realpath(folder));
-  await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value === '读一遍代码')", 20_000);
+  await waitFor(inTakersBox("读一遍代码"), 20_000);
 });
 
 test("118-3 in the personal space the person's own folder takes the place of its default one, and the plan says so before the yes", { timeout: 120_000 }, async t => {
@@ -387,6 +390,7 @@ test("118-3 in the personal space the person's own folder takes the place of its
   await click("[data-where]"); await waitFor(`${on("plan")} && ${said}`);
   await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
   assert.equal(await defaultFolder(page), await realpath(dir));
+  await waitFor(inTakersBox("读一遍代码"), 20_000);
 });
 
 test("118-3 a plan of the Assistant's own choice takes a code folder too, stays as it is, and has its first task with one or without", { timeout: 180_000 }, async t => {
@@ -405,7 +409,7 @@ test("118-3 a plan of the Assistant's own choice takes a code folder too, stays 
   await everyWidth("own-plan-folder");
   await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
   assert.equal(await defaultFolder(page), await realpath(folder));
-  await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value === '先读一遍，再搭好目录')", 20_000);
+  await waitFor(inTakersBox("先读一遍，再搭好目录"), 20_000);
 });
 
 test("118-3 a question of the Assistant's left open is not asked any more once the person went on with a ready-made scene", { timeout: 120_000 }, async t => {

@@ -40,7 +40,7 @@ test("BCD-18 Coding's onboarding take is the person's alone, takes only the proj
   const take = codingManifest.actions!.find(row => row.capability_id === "coding.onboarding.take")!;
   assert.deepEqual(take.action.audiences, ["user"]);
   const material = { ref: { subject: { kind: "artifact", id: artifactSubjectId({ version_uuid: "e17db8ec-3437-54e9-b1e3-a6cf27dfcca6" }) }, pin: { mode: "fixed" as const, version: { version_uuid: "e17db8ec-3437-54e9-b1e3-a6cf27dfcca6" } } }, title: "Material" };
-  const input = { request_id: "onboarding:j1:take", code_root: { workspace_id: output.workspace_id }, materials: [material] };
+  const input = { request_id: "onboarding:j1:take", code_root: { workspace_id: output.workspace_id }, materials: [material], first_task: "先读一遍，\n再说能做什么" };
 
   // Not the person: an Agent or an MCP client cannot hand Coding a folder.
   for (const audience of ["agent", "mcp"] as const)
@@ -55,6 +55,13 @@ test("BCD-18 Coding's onboarding take is the person's alone, takes only the proj
   assert.ok(first.open.item_id && first.open.title);
   const again = await client.invoke(owner, take, input) as { open: { item_id: string } };
   assert.equal(again.open.item_id, first.open.item_id, "the same take opens the same session");
+  // The first thing to do waits in that session's box, as the person agreed to it; what they did there since is not written over by a retry.
+  const call = async <T>(capability_id: string, payload: unknown) => await client.invoke(owner, codingManifest.actions!.find(row => row.capability_id === capability_id)!, payload) as T;
+  const draft = async () => (await call<{ draft: string }>("coding.sessions.read", { session_id: first.open.item_id })).draft;
+  assert.equal(await draft(), input.first_task);
+  await call("coding.sessions.update", { session_id: first.open.item_id, draft: "" });
+  await client.invoke(owner, take, input);
+  assert.equal(await draft(), "", "taken out by the person, it stays out");
   // SLIM-05: the materials are stored in Coding's partition library KV, never in the shared project database.
   const sharedDb = new DatabaseSync(project.database_path, { readOnly: true });
   try {

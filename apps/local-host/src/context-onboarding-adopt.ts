@@ -610,7 +610,7 @@ export async function handToTaker(
     await guard?.beforeEffect();
     guard?.assertCurrent();
     answered = await client.invoke(taker.take,
-      { request_id: `onboarding:${journey.id}:take`, code_root: { workspace_id: output.workspace_id }, materials }, control);
+      { request_id: `onboarding:${journey.id}:take`, code_root: { workspace_id: output.workspace_id }, materials, first_task: take.first_task }, control);
   } catch (error) {
     guard?.assertCurrent();
     // A plugin's own refusal is final; a temporary failure or cancellation can be retried and is not called a refusal.

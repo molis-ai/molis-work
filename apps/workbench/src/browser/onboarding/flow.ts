@@ -3,7 +3,7 @@ import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/ag
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintAdoptionTarget, BlueprintAdoptionUndoResult, BlueprintApplyStep, BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { readEventStream } from "../browser-utils.js";
-import { ONBOARDING_ADOPTING_PREFIX, keepFirstTask } from "../first-task.js";
+import { ONBOARDING_ADOPTING_PREFIX, forgetFirstTask, keepFirstTask } from "../first-task.js";
 import type { AskHost, Pack } from "./ask.js";
 import { heldOf } from "./materials.js";
 import { say, type Render } from "./parts.js";
@@ -320,7 +320,7 @@ export function createFlow(host: FlowHost) {
     const planHost = { ...host, choices, preview: () => preview, packs: () => packs, space: () => space, words: wordsOf, adopting: () => adopting, firstTask, title, usesFolder, planAhead, personal } satisfies PlanHost, take = preview ? folderTaker(planHost) : "", keeper = documentsKeeper(planHost);
     if (leaving) void goOnceTaken();
     const done = await api<Journey>(requests.endpoint("adopt"), { adoption_id: adopted.adoption_id, keep: keptDrafts(planHost), ...(personal() ? { space: PERSONAL_SPACE_PROJECT_ID } : {}),
-      ...(keeper ? { documents_taker: keeper.plugin_id } : {}), ...(take ? { take } : {}) }).catch(error => { page.error = keepFailure(error); return null; });
+      ...(keeper ? { documents_taker: keeper.plugin_id } : {}), ...(take ? { take, first_task: firstTask().trim() } : {}) }).catch(error => { page.error = keepFailure(error); return null; });
     if (done) selection.journey = { ...done, project_title: journeyOf().project_title };
     setting(done?.phase === "complete" ? "done" : "failed");
     if (done?.phase !== "complete") return;
@@ -346,7 +346,12 @@ export function createFlow(host: FlowHost) {
   }
   /** The space this round set up: what the adoption answered, or the round's own once the Host has filed it there. */
   const landing = () => { const target = adopted?.target ?? made?.target; return !target ? journeyOf().project_id : target.kind === "project" ? target.project_id : PERSONAL_SPACE_PROJECT_ID; };
-  function putFirstTask() { const task = page.tidy ? "" : firstTask().trim(); if (task) keepFirstTask(landing(), task); }
+  /** Once a plugin has the code folder, it has the first task too, in its own box: that is the page the person lands on. */
+  function putFirstTask() {
+    const { adoption, take_result: result } = journeyOf(), task = page.tidy ? "" : firstTask().trim();
+    if (adoption?.take && result && !result.not_taken) forgetFirstTask();
+    else if (task) keepFirstTask(landing(), task);
+  }
   function land() {
     const journey = journeyOf(), home = inProject(landing()) + "/";
     if (adopting.state !== "undone") putFirstTask();

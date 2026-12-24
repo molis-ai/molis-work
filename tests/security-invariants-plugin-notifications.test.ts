@@ -149,6 +149,43 @@ test("SYS-15-N1: rollback, async writes and cancellation leave neither notificat
   assert.equal(a.count(), 0); assert.deepEqual(f.told(), []);
 });
 
+test("SYS-15-N1: what is taken down is what was asked to be told before it, whichever call is let through first; nothing when it is refused", async t => {
+  const f = fixture(t), a = await f.start("notifier"), about = (id: string, key = id) => ({ ...notice, key, open: { surface: a.id, id, title: "周报" } });
+  /** A call whose own check, from inside its work on, is done only when `go` says so. */
+  const slow = async (work: () => Promise<unknown>) => {
+    const asked = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
+    let inside = false;
+    const done = a.invoke(async () => { inside = true; await work(); }, { validate_authority: async () => { if (inside) { asked.resolve(); await go.promise; } } });
+    done.catch(() => undefined);
+    // Refused before it came to its check, it fails here instead of being waited for.
+    await Promise.race([asked.promise, done]);
+    return { done, go };
+  };
+  const send = (id: string, key?: string) => () => a.notifications!.send(about(id, key)), settle = (id: string) => () => a.notifications!.settle({ id }), now = async (work: () => Promise<unknown>) => { await a.invoke(async () => { await work(); }); };
+  const told = () => f.told().map(row => row.key).sort();
+
+  const over = await slow(send("1")), other = await slow(send("2"));
+  await now(settle("1"));
+  over.go.resolve(); other.go.resolve(); await over.done; await other.done;
+  assert.deepEqual(told(), ["own:2"], "told too late: only what is about the other object stands");
+
+  const taking = await slow(settle("2"));
+  await now(send("2", "2-next"));
+  taking.go.resolve(); await taking.done;
+  assert.deepEqual(told(), ["own:2-next"], "what was told after it was asked stands");
+
+  const telling = await slow(send("3")), refused = await slow(settle("3"));
+  refused.go.reject(new ActionError("actions.forbidden", "revoked", { text_key: "common.error.forbidden" }));
+  await assert.rejects(refused.done, { code: "actions.forbidden" });
+  telling.go.resolve(); await telling.done;
+  assert.deepEqual(told(), ["own:2-next", "own:3"], "refused, it takes nothing down");
+
+  const again = await slow(settle("3"));
+  await now(send("3"));
+  again.go.resolve(); await again.done;
+  assert.deepEqual(told(), ["own:2-next"], "the same said once more is not news: it goes too");
+});
+
 test("SYS-15-N2: notification clients reject foreign targets, borrowed clients and stopped installations", async t => {
   const f = fixture(t), a = await f.start("notifier"), b = await f.start("another");
   const other = fixture(t, "another-project"), elsewhere = await other.start("notifier");

@@ -605,7 +605,10 @@ async function startAuthority(
       try { return spacePlugins(runtime.project_id, homeDirectory ?? resolveConfiguredHome()); }
       catch (error) { hostLog.warn("agent-host", "space_plugins_unreadable", error, { project_id: runtime.project_id }); return undefined; }
     },
-    connectedServices: () => connectedAccountServices(homeDirectory ?? resolveConfiguredHome()),
+    connectedServices: () => {
+      try { return connectedAccountServices(homeDirectory ?? resolveConfiguredHome()); }
+      catch (error) { hostLog.warn("agent-host", "connected_services_unreadable", error, { project_id: runtime.project_id }); return new Set<string>(); }
+    },
     actions: async (runtimeId, { validate, session, skillRound, memory, context } = {}) => {
       const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, class_restrictions: structuredClone(memory.class_restrictions) } : undefined;
       // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision

@@ -1,4 +1,4 @@
-import { t as uiText, renderButton, renderComposer, renderDirectoryPanel, renderMenu, renderMenuItem, renderSettingsSection, renderSidebar } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, renderButton, renderComposer, renderDirectoryPanel, renderMenu, renderMenuItem, renderSettingRow, renderSettingsSection, renderSidebar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CODING_PLUGIN_ID } from "../contract.js";
 import { codingComposerLabels, codingIntentOptions } from "../words.js";
 import { filterSessions, groupByGoal, type CodingDirectoryFilter, type CodingSessionEntry, type CodingToolAvailability } from "../projection.js";
@@ -70,15 +70,17 @@ function renderEmpty(p: CodingUiPrimitives): string {
 }
 
 /**
- * 「本轮设置」 (screen-polish §6.7): the model's rows, then 「规则 N」 (batch12-design §3.7), whose way out when the default directory is the default location is the project's 文件夹 settings.
+ * 「本轮设置」 (screen-polish §6.7): the model's rows, where to turn on or off what the turn may use, then 「规则 N」 (batch12-design §3.7), whose way out when the default directory is the default location is the project's 文件夹 settings.
  * The model's rows are the SDK's settings section (composer-model.ts fills its rows). The outer `coding-rules__body` is one item
  * of the form body's grid that keeps its own height: the rows clip what overflows them, so as a grid item of a body that is short
  * of room they would be squeezed to nothing instead of the body scrolling.
  */
-function renderRulesDialog(p: CodingUiPrimitives, projectSettingsHref: string): string {
+function renderRulesDialog(p: CodingUiPrimitives, projectSettingsHref: string, accessHref: string): string {
   return `<dialog class="mw-dialog mw-dialog--form coding-rules" data-coding-rules-dialog data-coding-rules-settings="${p.escape(projectSettingsHref)}" aria-labelledby="coding-rules-title"><div class="mw-form mw-dialog__shell">
       <header class="mw-form__header"><h2 id="coding-rules-title">${uiText("coding.round-settings.title")}</h2>${renderButton({label:uiText.text("coding.common.close"),variant:"ghost",attrs:{"data-coding-rules-close":""}})}</header>
       <section class="mw-form__body"><div class="coding-rules__body">${renderSettingsSection({ body: "", attrs: { "data-coding-round-model": "" } })}
+        ${renderSettingsSection({ body: renderSettingRow({ name: uiText.text("coding.facts.actions"), hint: uiText.text("coding.round-settings.actions-hint"),
+          control: renderButton({ label: uiText.text("coding.round-settings.actions-open"), variant: "secondary", size: "sm", href: accessHref }) }) })}
         <h3 class="mw-settings-subhead" data-coding-rules-label>${uiText("coding.rules.label")}</h3><div class="coding-rules__body" data-coding-rules-body></div></div></section>
       <footer class="mw-form__footer coding-rules__foot"><p>${p.escape(uiText.text("coding.rules.foot"))}</p></footer>
     </div></dialog>`;
@@ -143,7 +145,7 @@ export function renderCodingContent(model: CodingUiModel): string {
       <label class="mw-field"><span><input type="checkbox" data-coding-workspace-confirm> ${p.escape(uiText.text("coding.workspace.confirm"))}</span></label>
       <p>${p.escape(uiText.text("coding.workspace.note"))}</p><p data-coding-workspace-error role="alert"></p></section>
       <footer class="mw-form__footer"><button class="mw-btn mw-btn--primary" type="submit">${p.escape(uiText.text("coding.workspace.use"))}</button></footer>
-    </form></dialog>${renderRulesDialog(p, model.workspace_settings_href)}
+    </form></dialog>${renderRulesDialog(p, model.workspace_settings_href, "/settings/runtimes?client=agent%3Aprologue&project=" + project)}
     <dialog class="mw-dialog mw-dialog--form" data-coding-mcp-dialog aria-label="${p.escape(uiText.text("coding.mcp.title"))}"><form class="mw-form mw-dialog__shell" data-coding-mcp-form>
       <header class="mw-dialog__header"><h2>${p.escape(uiText.text("coding.mcp.title"))}</h2>${renderButton({label:uiText.text("coding.common.cancel"),variant:"ghost",attrs:{"data-coding-mcp-close":""}})}</header>
       <p>${p.escape(uiText.text("coding.mcp.note"))}</p>

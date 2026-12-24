@@ -1848,6 +1848,8 @@
     "coding.rules.count": "ルール {count}",
     "coding.rules.title": "このターンのルール",
     "coding.next-round.label": "次のターンに引き継ぐ内容",
+    "coding.round-settings.actions-hint": "このスペースで有効なものは、必要なときに Coding が使います。使える機能を指定したロールでは、それだけを使います。",
+    "coding.round-settings.actions-open": "設定でオン・オフ",
     "coding.round-settings.title": "このターンの設定",
     "coding.rules.project": "プロジェクト指示",
     "coding.rules.project-prompt": "スペース設定で確定されたプロジェクト指示",

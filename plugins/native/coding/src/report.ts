@@ -164,6 +164,7 @@ export function createCodingExecutionReport(input: {
   ].join(" ");
   const usage = codingUsageSummary(run.usage, codingText);
   const { directory: _directory, ...frozen } = run.frozen;
+  const materials = frozen.text_materials.filter(item => !isRoundDirectory(item));
   const fixedTitle = (reference: ArtifactReference) => frozen.text_materials.find(item => item.source_version_uuid === reference.version_uuid)?.title
     || codingText("coding.turn.material");
   const none = codingText("coding.report.doc.none-chosen");
@@ -200,7 +201,7 @@ export function createCodingExecutionReport(input: {
         codingText("coding.report.doc.config-prompts", { prompts: listArg(frozen.prompts.map(p => `${p.layer}: ${p.prompt_id}${p.user_revision === undefined ? "" : ` r${p.user_revision}`}`)) }),
         codingText("coding.report.doc.config-skills", { skills: listed(frozen.skills.map(methodLabel)) }),
         codingText("coding.report.doc.config-mcp-sources", { sources: listed((frozen.mcp_sources ?? []).map(s => `${s.server} ${codingText("coding.report.doc.config-version", { version: String(s.configuration_version) })}`)) }),
-        codingText("coding.report.doc.config-materials", { materials: listed(frozen.text_materials.filter(item => !isRoundDirectory(item)).map(item => materialLabels([item])[0] || (item.source_version_uuid ? codingText("coding.turn.material") : item.material_id))) }),
+        codingText("coding.report.doc.config-materials", { materials: listed(materialLabels(materials).map((label, at) => label || (materials[at]!.source_version_uuid ? codingText("coding.turn.material") : materials[at]!.material_id))) }),
       ].join("\n"))),
       section(codingText("coding.report.doc.usage-heading"), `${usage}${!run.usage.compaction && run.activity.some(item => item.name === "compaction") ? `\n${codingText("coding.report.doc.usage-main-only")}` : ""}`),
       section(codingText("coding.report.doc.boundary-heading"), codingText("coding.report.doc.boundary")),

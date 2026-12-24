@@ -1884,6 +1884,8 @@
     "coding.rules.count": "Rules {count}",
     "coding.rules.title": "Rules for this turn",
     "coding.next-round.label": "Going with the next turn",
+    "coding.round-settings.actions-hint": "Coding uses what is on in this space when it needs it; a character that names its abilities uses only those.",
+    "coding.round-settings.actions-open": "Turn on or off in Settings",
     "coding.round-settings.title": "Turn settings",
     "coding.rules.project": "Project instructions",
     "coding.rules.project-prompt": "Project instructions confirmed in space settings",

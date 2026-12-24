@@ -4,7 +4,7 @@
 
 大白话说，它保存的是“这个外部 Runtime 的工作入口（或工作目录）属于哪个 Project”：谁在什么时候绑定、解绑，用户拒绝过哪些建议，幂等请求做到了哪一步。这些事实默认只在本机。
 
-旧 Sessions 插件已下线（SC-4，`specs/archive/repository-anti-corruption/slices/sc-4-sessions-offline.md`）：原 Session 身份、事件与加密内容引用、Handoff、会话目录和关联规则的实现均已删除。外部会话发现与只读历史首期已在独立横向服务 [`horizontal/sessions`](../horizontal/sessions.md)（表收口于 `<Home>/home/home.db` 的 `EXTERNAL_SESSIONS_HOME_TABLES`）落地，后续会话控制与交接仍按 `specs/BACKLOG.md` 的 [BL-177](../../specs/backlog/BL-177.md) 跟进；本模块只负责 Runtime 工作入口与项目的绑定关系。
+旧 Sessions 插件已下线（SC-4，`specs/archive/repository-anti-corruption/slices/sc-4-sessions-offline.md`）：原 Session 身份、事件与加密内容引用、Handoff、会话目录和关联规则的实现均已删除。外部会话的发现、历史、控制与交接在独立横向服务 [`horizontal/sessions`](../horizontal/sessions.md)（表收口于 `<Home>/home/home.db` 的 `EXTERNAL_SESSIONS_HOME_TABLES`）；本模块只负责 Runtime 工作入口与项目的绑定关系。
 
 ## 本模块拥有
 

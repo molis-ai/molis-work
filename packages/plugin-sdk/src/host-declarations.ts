@@ -6,6 +6,7 @@ import { ATTENTION_SYNC_COLLECTION, ATTENTION_SYNC_COLLECTION_ID, PLUGIN_ATTENTI
 import { isPluginConnectionSlotId, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { NOTIFICATION_LEVELS, REMINDER_CHANNEL_ID } from "@molis-ai/molis-work-contracts/platform/notifications";
+import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { keyOwnerProblem, textPrefixProblem, textRefProblems, pluginTextOwner, type TextOwner } from "./ui/text-lookup.js";
 import { OBSERVATION_ENTRIES, OBSERVATION_FACT_PATTERN } from "@molis-ai/molis-work-contracts/services/observation";
 
@@ -666,6 +667,66 @@ export function notificationDeclarationProblems(value: unknown): string[] {
     if (!line(channel.name, 80)) problems.push(`Notification kind ${name} requires a name on one line (at most 80 chars)`);
     if (!line(channel.description, 200)) problems.push(`Notification kind ${name} requires a description on one line (at most 200 chars)`);
     if (!(NOTIFICATION_LEVELS as readonly unknown[]).includes(channel.recommended)) problems.push(`Notification kind ${name} recommended must be one of ${NOTIFICATION_LEVELS.join(", ")}`);
+  }
+  return problems;
+}
+
+// The shape of a Manifest's `memory` (116-3): the categories and cards a plugin brings for the person's memory, and the categories of
+// others its AI asks to read. Whether a category it names exists is not known here: its owner may not be installed yet.
+
+const GUIDE_FIELDS = ["name", "name_text", "keeps", "keeps_text", "open_when", "open_when_text", "suggested_scope"];
+const CATEGORY_FIELDS = ["category_id", "cards", ...GUIDE_FIELDS], CARD_FIELDS = ["card_id", ...GUIDE_FIELDS];
+const READ_FIELDS = ["provider_id", "category_id", "reason", "reason_text"];
+const ID_RULE = "must start with a lowercase letter and use only lowercase letters, digits, and '-' (at most 64 chars)";
+
+export function memoryDeclarationProblems(value: unknown, pluginId: string): string[] {
+  if (value === undefined) return [];
+  if (!isRecord(value)) return ["memory must be an object"];
+  const problems = unknownFields("memory", value, ["categories", "reads"]);
+  for (const field of ["categories", "reads"] as const) if (value[field] !== undefined && !Array.isArray(value[field])) problems.push(`memory.${field} must be a list`);
+  const categories = Array.isArray(value.categories) ? value.categories : [], reads = Array.isArray(value.reads) ? value.reads : [];
+  if (problems.length === 0 && categories.length + reads.length === 0) return ["memory must declare a category or a read; omit memory otherwise"];
+  problems.push(...guides(categories, "memory.categories", "category_id", CATEGORY_FIELDS, "Memory category ", (category, name) => {
+    if (category.cards === undefined) return [];
+    if (!Array.isArray(category.cards)) return [`Memory category ${name} cards must be a list`];
+    return guides(category.cards, `${name}.cards`, "card_id", CARD_FIELDS, `Memory card ${name}/`);
+  }));
+  const seen = new Set<string>();
+  for (const [index, read] of reads.entries()) {
+    if (!isRecord(read)) { problems.push("Each entry in memory.reads must be an object"); continue; }
+    problems.push(...unknownFields("memory.reads", read, READ_FIELDS));
+    const { provider_id: provider, category_id: category } = read;
+    const known = isPluginOrPlatformId(provider) && typeof category === "string" && DECLARED_ID.test(category), name = known ? `${provider}/${category}` : `#${index + 1}`;
+    if (!known) problems.push(`memory.reads ${name} must name a plugin UUID or system.<name> as provider_id, and one of its categories as category_id`);
+    else if (provider === pluginId) problems.push(`memory.reads ${name} is the plugin's own category, which it reads without asking`);
+    else if (seen.has(name)) problems.push(`Duplicate memory.reads entry: ${name}`);
+    seen.add(name);
+    if (!line(read.reason, 200)) problems.push(`memory.reads ${name} requires a reason on one line (at most 200 chars)`);
+  }
+  return problems;
+}
+
+const unknownFields = (place: string, value: Part, known: readonly string[]): string[] => {
+  const extra = Object.keys(value).filter(field => !known.includes(field));
+  return extra.length ? [`Unknown fields in ${place}: ${extra.join(", ")}`] : [];
+};
+
+/** Categories and cards are checked alike: an id of its own, a name, what belongs there, when to open it. */
+function guides(list: readonly unknown[], place: string, idField: "category_id" | "card_id", known: readonly string[], label: string,
+  inside: (entry: Part, name: string) => string[] = () => []): string[] {
+  const problems: string[] = [], ids = new Set<string>();
+  for (const [index, entry] of list.entries()) {
+    if (!isRecord(entry)) { problems.push(`Each entry in ${place} must be an object`); continue; }
+    problems.push(...unknownFields(place, entry, known));
+    const id = entry[idField], valid = typeof id === "string" && DECLARED_ID.test(id), name = valid ? id : `#${index + 1}`;
+    if (!valid) problems.push(`${place} ${idField} ${ID_RULE}`);
+    else if (ids.has(id)) problems.push(`Duplicate ${place} ${idField}: ${id}`);
+    ids.add(name);
+    if (!line(entry.name, 80)) problems.push(`${label}${name} requires a name on one line (at most 80 chars)`);
+    if (!line(entry.keeps, 200)) problems.push(`${label}${name} requires keeps, what belongs there, on one line (at most 200 chars)`);
+    if (!line(entry.open_when, 200)) problems.push(`${label}${name} requires open_when, when to open it, on one line (at most 200 chars)`);
+    if (entry.suggested_scope !== undefined && entry.suggested_scope !== "everywhere") problems.push(`${label}${name} suggested_scope may only be "everywhere"; leave it out otherwise`);
+    problems.push(...inside(entry, name));
   }
   return problems;
 }

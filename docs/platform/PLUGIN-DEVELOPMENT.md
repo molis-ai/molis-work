@@ -383,6 +383,37 @@ await services.notifications.send({
 
 For its own dynamic features, a plugin may set `local_id` in an action declaration so a scheduling consumer can resolve it under the same provider; the actual call still pins the full capability/version/provider. `dependencies.discover({ plugin_id })` answers that plugin's actions only and starts it first when it is asleep in this project, and `dependencies.invoke` keeps it running until the call ends, so something that falls due works whether or not anybody has the project open; a plugin that is not enabled here is refused, never started. Use `services.due` for a time of your own. Use Schedule's `schedules.add/cancel` actions when the person should see the timed action, be able to turn it off and be told when it fails; both take `at` or `repeat`. The existing generated API of the installed-version sandbox still consumes public actions through the capability bridge; this section does not add a synchronous transaction interface to the generated API.
 
+### Cards for the person's memory (`memory`)
+
+What the AI remembers about the person is filed on cards, and cards sit in categories. Bring a category when people working with your plugin develop habits worth remembering there; a plugin without one declares nothing, and what is noted there goes to “Unfiled”:
+
+```json
+"memory": {
+  "categories": [{
+    "category_id": "reports",
+    "name": "Reports", "name_text": { "key": "reports.memory.name" },
+    "keeps": "How this person wants reports written.", "keeps_text": { "key": "reports.memory.keeps" },
+    "open_when": "Before drafting or revising a report.", "open_when_text": { "key": "reports.memory.open-when" },
+    "cards": [{
+      "card_id": "tone",
+      "name": "Tone", "name_text": { "key": "reports.memory.tone.name" },
+      "keeps": "Wording, length and what to put first.", "keeps_text": { "key": "reports.memory.tone.keeps" },
+      "open_when": "When writing for readers outside the team.", "open_when_text": { "key": "reports.memory.tone.open-when" }
+    }]
+  }],
+  "reads": [{
+    "provider_id": "system.assistant", "category_id": "conversation",
+    "reason": "So a report reads the way you already asked the Assistant to write", "reason_text": { "key": "reports.memory.reads-conversation" }
+  }]
+}
+```
+
+- **`keeps` and `open_when` are read by the model**, in English, and by the person, in their language (`_text`). The AI files a new memory by `keeps`, and decides by `open_when` whether to open the card. Say the subject and the moment. Never write a memory's content there, and never name another plugin.
+- **It is only a starting point.** The person can rename, reword, extend or delete all of it. Keep `category_id` and `card_id` stable: what they filed is kept under them.
+- **`suggested_scope: "everywhere"`** suggests that what is filed there apply in every project. It is shown as your suggestion; until the person chooses it, a memory applies only where it was noted.
+- **`reads`** names a category of another plugin, or of a platform part (`system.assistant`), that your own AI wants to read, each with the reason. Your own categories need no entry. The person can close each one at any time, so your AI must work without it. A plugin without code has no AI of its own and may only bring categories.
+- The Manifest check covers the shape of this block. The platform does not file by it, show it or open anything for it yet; that comes with the memory cards ([116-3](../../specs/memory-redesign/spec.md#step-116-3)).
+
 ### Missed and upcoming runs (the menu bar's running panel)
 
 A plugin that runs things on a schedule itself (scheduled tasks, reminders, pulls, follow-ups) declares a pair of actions. The Host's running panel in the menu bar and the home page's missed-run notice find you by type; the Host keeps no list:

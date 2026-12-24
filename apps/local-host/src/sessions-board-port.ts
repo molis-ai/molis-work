@@ -4,11 +4,11 @@ import type { AgentHostComposition } from "./agent-host-composition.js";
 import { executorProviders } from "./assistant/assistant-executor.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { LOCAL_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 /** The task boards a followed session can go on: those of plugins that carry work, found by the protocol they publish. */
-export function createHostSessionBoardPort(localHost: MolisWorkLocalHost, homeDirectory: string, agents: () => AgentHostComposition | undefined, runner: () => LocalWebCatalogRunner | undefined): SessionBoardPort {
+export function createHostSessionBoardPort(localHost: HostPersonEntry, homeDirectory: string, agents: () => AgentHostComposition | undefined, runner: () => LocalWebCatalogRunner | undefined): SessionBoardPort {
   return {
     async ready() {
       const service = agents();

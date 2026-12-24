@@ -125,11 +125,18 @@ export class SessionControl {
 
   private async make({ from, entry_id, message_id, text, title, made }: Parameters<SessionControl["create"]>[0]): ReturnType<SessionControl["create"]> {
     const source = this.store.getSession(from), tool = externalTool(entry_id), port = this.ports.control;
-    // Withdrawn while the original was stopping: what the person no longer lets Molis read is not handed on (C-09).
+    // Withdrawn or narrowed while the original was stopping: what the person no longer lets Molis read is not handed on (C-09).
     if (!source || !tool || !port || this.closed || !this.store.decisions.getReadScope(source.entry_id, source.location_key)?.allowed
       || !(await this.otherTools(source)).some(one => one.entry_id === entry_id && one.starts)) return { failure: null };
+    const target = { ...source, entry_id, location_key: resolveLocalToolRoot(tool, this.ports).locationKey };
+    const stillCovered = async () => {
+      const covers = await coveredSessions(this.store, this.ports);
+      return !this.closed && covers(source) && covers(target);
+    };
+    if (!(await stillCovered())) return { failure: null };
     const failure = await port.ready(entry_id, source.directory_path, AbortSignal.any([]));
     if (failure) return { failure };
+    if (!(await stillCovered())) return { failure: null };
     const early: SessionControlEvent[] = [];
     let hear = (event: SessionControlEvent) => { early.push(event); };
     const started = await port.create({ entry: entry_id, directory: source.directory_path!, on: event => { hear(event); } });
@@ -137,8 +144,7 @@ export class SessionControl {
     const { native_id, run } = started;
     try {
       // Seconds have gone by: what the person withdrew meanwhile is not handed on, and a closing Host starts nothing (C-09).
-      const covers = await coveredSessions(this.store, this.ports);
-      if (this.closed || !covers(source) || !covers({ ...source, entry_id, location_key: resolveLocalToolRoot(tool, this.ports).locationKey })) {
+      if (!(await stillCovered())) {
         run.kill();
         await run.over;
         return { failure: null };

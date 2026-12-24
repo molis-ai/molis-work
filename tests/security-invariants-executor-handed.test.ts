@@ -17,7 +17,7 @@ const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69", OTHER = "c0e291ad-8f48-464e-
 async function bench(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "executor-handed-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const awake: string[] = [], watched: string[] = [], works = new Map<string, AbortController>(), called: { role: string; input: Record<string, any> }[] = [], world = { workspace_id: FOLDER as string | null, runs: [] as Record<string, unknown>[], refuse: null as Error | null, deleted: false, views: roleViews(CODER, "Coder", "coder_session"), gate: null as Promise<void> | null };
+  const awake: string[] = [], watched: string[] = [], works = new Map<string, AbortController>(), called: { role: string; input: Record<string, any> }[] = [], world = { workspace_id: FOLDER as string | null, runs: [] as Record<string, unknown>[], refuse: null as Error | null, deleted: false, /** What happens as a round is accepted, before its answer is given. */ accepts: null as (() => void) | null, views: roleViews(CODER, "Coder", "coder_session"), gate: null as Promise<void> | null };
   const client = { discover: async () => world.views, discoverOne: async () => undefined, invoke: async ({ capability_id }: { capability_id: string }, input: Record<string, unknown>) => {
     const role = roleOfCapability(CODER, capability_id);
     called.push({ role, input });
@@ -26,7 +26,7 @@ async function bench(t: TestContext) {
     if (role === "session.read" && world.deleted) throw new ActionError("coding.session_unknown", "Session not found", { kind: "not_found", text_key: "common.error.not-found" });
     if (role === "session.read") return { session_id: input.session_id, title: "", mode: null, runs: world.runs, runtime_session_id: null, recovery: null };
     if (role === "run.control") return { accepted: true };
-    if (role === "run.start") { if (world.refuse) throw world.refuse; return { run_id: "run-1" }; }
+    if (role === "run.start") { world.accepts?.(); if (world.refuse) throw world.refuse; return { run_id: "run-1" }; }
     throw new Error(role);
   } } as unknown as BoundActionClient;
   const started = () => executorHandedRegistration(new ExecutorHandedWorks({ homeDirectory: home, person: () => client, awake: async (_project, pluginId) => { awake.push(`+${pluginId}`); return { release: () => { awake.push(`-${pluginId}`); } }; }, takenBack: (_project, id, ended) => { watched.push(id); ended.addEventListener("abort", () => { watched.splice(watched.indexOf(id), 1); }); return works.get(id)!.signal; } }), async id => molisWorkHostProjectReference({ databasePath: `/tmp/${id}.db`, projectId: id })).handlers;
@@ -45,10 +45,10 @@ const GONE = { state: "gone", doing: null, files: [], session: null };
 
 test("C-11 only what the person started hands work on the project's files over, and only through a plugin", async t => {
   const b = await bench(t);
-  for (const caller of [{ principal: { kind: "external_mcp" } }, { principal: { kind: "assistant" } }, { principal: { kind: "plugin", plugin_uuid: GIT } }, { principal: { kind: "system" } }, { principal: { kind: "workflow" }, delegated_by: undefined }, { principal: { kind: "workflow" }, judgment_use: {} }, { delegated_by: undefined }, { judgment_use: { use_id: "use-1" } }] as unknown as Partial<ActionExecutionContext>[])
+  for (const caller of [{ principal: { kind: "external_mcp" } }, { principal: { kind: "assistant" } }, { principal: { kind: "plugin", plugin_uuid: GIT } }, { principal: { kind: "system" } }, { principal: { kind: "workflow", workflow_id: "w" }, delegated_by: undefined }, { principal: { kind: "workflow", workflow_id: "w" }, judgment_use: { use_id: "use-1" } }, { delegated_by: undefined }, { judgment_use: { use_id: "use-1" } }] as unknown as Partial<ActionExecutionContext>[])
     for (const ask of [() => b.run({}, caller), () => b.takers(caller), () => b.read(caller), () => b.stop(caller)]) await assert.rejects(ask(), refused("actions.forbidden"), JSON.stringify(caller));
   // Work the person let run with nobody there hands over and hears how it goes; whom to choose, and stopping, stay the person's.
-  for (const ask of [() => b.takers({ principal: { kind: "workflow" } } as never), () => b.stop({ principal: { kind: "workflow" } } as never)]) await assert.rejects(ask(), refused("actions.forbidden"));
+  for (const ask of [() => b.takers({ principal: { kind: "workflow", workflow_id: "w" } } as never), () => b.stop({ principal: { kind: "workflow", workflow_id: "w" } } as never)]) await assert.rejects(ask(), refused("actions.forbidden"));
   assert.deepEqual(b.called, [], "a refusal asks nobody");
 });
 
@@ -91,6 +91,21 @@ test("C-09 S-unattended-work a round begun with nobody there stops when what the
   again.taken.abort();
   await untied();
   assert.deepEqual([stops().length, b.watched], [2, []]);
+
+  // Taken back while the other plugin is just accepting the round, which refuses its answer: it had begun all the same, and is stopped.
+  const fifth = work("w5");
+  b.world.runs = [];
+  b.world.accepts = () => { b.world.runs = [round("run-9", "running")]; fifth.taken.abort(); };
+  b.world.refuse = new ActionError("actions.forbidden", "Taken back", { text_key: "common.error.forbidden" });
+  await b.run({ request_id: "check:9005" }, fifth.caller).catch(() => undefined);
+  await untied();
+  assert.deepEqual([stops().at(-1), stops().length, b.watched], [["stop", "run-9"], 3, []]);
+  // Refused before anything began, it is refused; and what the person wrote meanwhile in the conversation it left is not taken for it.
+  b.world.accepts = null; b.world.runs = [];
+  await assert.rejects(b.run({ request_id: "check:9006" }), refused("actions.forbidden"));
+  b.world.runs = [round("run-1", "running")];
+  await assert.rejects(b.run({ request_id: "check:9006" }), refused("actions.forbidden"));
+  b.world.refuse = null;
 
   // The person deleted the conversation: there is nothing left to tell of it, and that is an answer.
   b.world.deleted = true;

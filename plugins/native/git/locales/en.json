@@ -734,7 +734,7 @@
     "git.cap.notes-look.title": "Start on a new comment",
     "git.cap.notes-look.description": "Hands the next new comment to a plugin that can change project files.",
     "git.permission.actions-delegate.reason": "Send what you read and approved on the platform's card, and hand what you pressed Fix on to another plugin",
-    "git.permission.agent-run.reason": "When you press Fix, or listen to your PR comments, ask a plugin that can change project files to work on it in a new conversation",
+    "git.permission.agent-run.reason": "When you press Fix it, or have “Listen to my PR comments” on, ask a plugin that can change project files to work on it in a new conversation",
     "git.permission.notifications-write.reason": "Tell you when work from your PR comment is done, or could not be done",
     "git.project-deletion.data": "Pull request messages not sent yet",
     "git.sends.not-sent": "It didn't go out. What you wrote is still here, so you can send it again.",

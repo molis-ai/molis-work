@@ -102,24 +102,27 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     return going;
   };
 
-  /** Kept before it is begun: whatever happens to this computer meanwhile, no note is gone by twice. */
-  const take = async (watch: Watch, workspaceId: string, repository: string, number: number, { id }: Note, beforeWrite: () => Promise<void>): Promise<void> => {
+  /** Kept before it is begun: whatever happens to this computer meanwhile, no note is gone by twice. Whether it was begun. */
+  const take = async (watch: Watch, workspaceId: string, repository: string, number: number, { id }: Note, beforeWrite: () => Promise<void>): Promise<boolean> => {
     const row: Row = { comment_id: id, repository, number, refused: null, told: false };
     await beforeWrite();
     await stores().write(store => store.save(row));
-    try { await fixes.start(workspaceId, number, { kind: "note", target: id }, beforeWrite, { plugin_id: watch.executor, title: watch.executor_title }); }
+    try { await fixes.start(workspaceId, number, { kind: "note", target: id }, beforeWrite, { plugin_id: watch.executor, title: watch.executor_title }); return true; }
     catch (error) {
       // GitHub was not to be reached, or it was turned off just now: nothing began and nothing is decided.
       if (!stands(watched()) || error instanceof ActionError && error.code.startsWith("service.")) { await stores().write(store => store.forget(id)); throw error; }
       // It had begun, and only its answer was lost.
       const begun = await fixes.standing(repository, number, { kind: "note", target: id }).catch(() => null);
-      if (begun && begun.state !== "gone") return;
+      if (begun && begun.state !== "gone") return true;
       const refused = gitFailureText(error, "git.notes.refused");
       await stores().write(store => store.save({ ...row, refused: refused.text_args ? refused : { ...refused, text_args: { executor: watch.executor_title } } }));
       await tellEnds();
+      return false;
     }
   };
 
+  /** GitHub cannot be reached now, and the next look finds what this one missed; or it was turned off meanwhile. */
+  const offline = (error: unknown): null => { if (!(error instanceof ActionError && error.code.startsWith("service.")) && stands(watched())) throw error; return null; };
   /** When each pull request last changed with nothing new on it. The one the folder is on is read every time. */
   const quiet = new Map<string, string>();
   const placeOf = (repository: string, number: number) => `${repository}#${number}`;
@@ -131,7 +134,10 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     const since = Date.parse(watch.since), repository = `${list.repository.owner}/${list.repository.name}`.toLowerCase(), notes: NotesFound["notes"][number][] = [], long: number[] = [];
     if (list.viewer === watch.account) for (const { number, mine, here, updated_at } of list.open) {
       if (!mine || Date.parse(updated_at) < since || !here && quiet.get(placeOf(repository, number)) === updated_at) continue;
-      const talk = await pulls.talk(workspace_id, number), written = notesIn(talk).filter(note => Date.parse(note.at) >= since), fresh = stores().read(store => written.filter(note => !store.known(note.id)));
+      // One that cannot be read now is read next time, and keeps nobody from being heard on the others.
+      const talk = await pulls.talk(workspace_id, number).catch(offline);
+      if (!talk) continue;
+      const written = notesIn(talk).filter(note => Date.parse(note.at) >= since), fresh = stores().read(store => written.filter(note => !store.known(note.id)));
       if (talk.cut) long.push(number);
       notes.push(...fresh.map(({ id, at }) => ({ id, at, number })));
       if (!fresh.length && (!talk.cut || watch.long.includes(placeOf(repository, number)))) quiet.set(placeOf(repository, number), updated_at);
@@ -157,7 +163,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     if (going) return;
     for (const note of notes) {
       if (await fixes.busy(repository, note.number)) return;
-      await take(watch, workspace_id, repository, note.number, note, beforeWrite);
+      if (await take(watch, workspace_id, repository, note.number, note, beforeWrite)) return;
     }
   };
 
@@ -175,8 +181,6 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     if (principal.kind !== "workflow" || principal.workflow_id !== NOTES_WORK || delegated_by !== undefined || !watch || !stands(watch)) throw new ActionError("actions.forbidden", "Only the work the person let run looks by itself", { text_key: "common.error.forbidden" });
     return watch;
   };
-  /** GitHub cannot be reached now, and the next look finds what this one missed; or it was turned off meanwhile. */
-  const offline = (error: unknown): null => { if (!(error instanceof ActionError && error.code.startsWith("service.")) && stands(watched())) throw error; return null; };
   let looking: Promise<void> | undefined;
   return {
     async view(): Promise<NotesView> {

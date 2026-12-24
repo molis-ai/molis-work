@@ -12,10 +12,11 @@ const NOTE = /^\s*\/molis(?![\w/-])/iu;
  * and its author stays the same, so one that was changed is nobody's, whoever changed it; so is one that was folded away, or holds what a reader of the
  * page would not see.
  */
-export function noteOf({ body, mine, bot, edited_at, edited_by, folded, unseen }: { readonly body: string; readonly mine: boolean; readonly bot: boolean; readonly edited_at: string | null; readonly edited_by: string | null;
-  readonly folded: boolean; readonly unseen: boolean }): PullNote | null {
+export function noteOf({ body, mine, bot, edited_at, edited_by, folded, unseen, draft }: { readonly body: string; readonly mine: boolean; readonly bot: boolean; readonly edited_at: string | null; readonly edited_by: string | null;
+  readonly folded: boolean; readonly unseen: boolean; readonly draft: boolean }): PullNote | null {
   const begins = NOTE.exec(body);
-  if (!begins) return null;
+  // In a review the person has not sent yet, it is not said yet.
+  if (!begins || draft) return null;
   if (!mine || bot) return "stranger";
   if (edited_at !== null || edited_by !== null) return "edited";
   if (folded) return "folded";

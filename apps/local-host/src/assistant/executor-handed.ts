@@ -88,11 +88,13 @@ export class ExecutorHandedWorks {
       const executor = await WorkExecutor.bind(this.ports.person(project), input.plugin_id, controlOf(caller));
       if ((await executor.state()).workspace_id !== input.workspace_id) throw assistantErrors.stale("The executor works in another folder", { key: "workbench.assistant-executor.other-folder", args: { executor: executor.provider.title } });
       await caller.beforeEffect();
-      // A start that was refused leaves its empty conversation, which the next try goes on in.
-      const session_id = before?.executor === input.plugin_id ? before.session_id : await executor.createSession(input.title.trim());
+      // A start that was refused leaves its empty conversation, which the next try goes on in; the person may have written in it since, or deleted it.
+      const left = before?.executor === input.plugin_id ? await executor.read(before.session_id, READ_ROUNDS).catch(() => null) : null, theirs = new Set(left?.runs.map(run => run.ref.run_id));
+      const session_id = left?.session_id ?? await executor.createSession(input.title.trim());
       this.#keep(request, { executor: input.plugin_id, session_id, run_id: null }, work);
       const { material } = input;
-      const run_id = await executor.start(session_id, { text: input.text }, [], undefined, material && { material_id: "handed-over", title: material.title, ...fencedMaterialText([material]) });
+      const run_id = await executor.start(session_id, { text: input.text }, [], undefined, material && { material_id: "handed-over", title: material.title, ...fencedMaterialText([material]) })
+        .catch((refused: unknown) => this.#begun(project, input.plugin_id, session_id, theirs, refused));
       const handed = { executor: input.plugin_id, session_id, run_id };
       this.#keep(request, handed);
       if (ties) { this.#tie(key, project, handed, ties, up); tied = true; }
@@ -101,6 +103,16 @@ export class ExecutorHandedWorks {
       this.#starting.delete(key);
       if (!tied) { ties?.end(); up?.release(); }
     }
+  }
+
+  /**
+   * A start can be accepted and its answer lost, as when the permission is taken back at that very moment: the round goes on all the same, and is found in
+   * the conversation, where it is the one that was not there before. Asked as the person, for the call itself may not ask any more. Else it was refused.
+   */
+  async #begun(project: LocalHostProjectReference, pluginId: string, sessionId: string, theirs: ReadonlySet<string>, refused: unknown): Promise<string> {
+    const read = await WorkExecutor.bind(this.ports.person(project), pluginId).then(executor => executor.read(sessionId, READ_ROUNDS)).catch(() => null), round = read?.runs.filter(run => !theirs.has(run.ref.run_id)).at(-1);
+    if (!round) throw refused;
+    return round.ref.run_id;
   }
 
   /** The permission such work goes on under, watched from before anything is begun until `end`. */

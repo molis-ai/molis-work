@@ -119,6 +119,10 @@ test("S-git-pull-notes a stranger's words, changed or folded ones, hidden instru
   await s.look(); await s.look();
   assert.deepEqual(s.told().map(([, key]) => key).sort(), ["git.notes.notice.long", "git.notes.notice.refused"]);
   s.world.endless = false;
+  // Written in a review that is not sent yet, it is not said yet.
+  s.mine.threads[0]!.comments.nodes.push({ ...s.words("e0", "/molis 还在写"), state: "PENDING", databaseId: 1499, diffHunk: "" } as never); s.stir();
+  await s.look();
+  assert.equal(s.coding.given.length, 0);
   // A reply on a line is gone by with what it answers to.
   s.mine.threads[0]!.comments.nodes.push({ ...s.words("e1", "/molis 照他说的改"), databaseId: 1500, diffHunk: "" } as never); s.stir();
   await s.look();

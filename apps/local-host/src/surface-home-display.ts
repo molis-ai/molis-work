@@ -219,7 +219,12 @@ export async function projectPositionDisplay(sample: HomeReadSample, groups: rea
   const ids = new Set(shown.flatMap(group => group.items.filter(item => available.has(key(item.subject)))
     .flatMap(item => [item.owner_plugin_id, ...item.merged?.map(merge => merge.owner_plugin_id) ?? []])));
   const owners = Object.fromEntries(sample.catalog.entries.filter(entry => ids.has(entry.plugin.plugin_id)).map(entry => [entry.plugin.plugin_id, entry.display]));
-  return { ...sample.description, ...(sample.position ? { position: sample.position } : {}), groups: surfaceActionGroups(sample, shown).map(group => ({ ...group, items: group.items.filter(item => available.has(key(item.subject))) })), display: { owners, rows } };
+  const late = sample.deadline?.active === false;
+  return { ...sample.description, ...(sample.position ? { position: sample.position } : {}), groups: surfaceActionGroups(sample, shown).map(group => {
+    const items = group.items.filter(item => available.has(key(item.subject)));
+    // What time ran out on is not simply left out: its group says that not all of it was read.
+    return { ...group, ...(late && items.length < group.items.length ? { state: "unreadable" as const } : {}), items };
+  }), display: { owners, rows } };
 }
 
 export async function projectHomePeek(sample: HomeReadSample, item: SurfaceItem, signal: AbortSignal, invoke: ReadValues) {

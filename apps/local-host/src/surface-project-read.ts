@@ -158,7 +158,9 @@ function positionAccess(sample: HomeReadSample, context: SurfaceProjectContext, 
     },
     assertReadable(subjects: readonly ActionSubject[]) {
       current();
-      if (subjects.some(subject => !sample.currentSubjects?.has(subjectKey(subject)))) throw new ActionError("actions.subject_unavailable", "Selected subjects unavailable for reference", { text_key: "workbench.surfaces.error.references-unavailable" });
+      const missing = subjects.some(subject => !sample.currentSubjects?.has(subjectKey(subject)));
+      if (missing && sample.deadline && !sample.deadline.active) throw notInTime();
+      if (missing) throw new ActionError("actions.subject_unavailable", "Selected subjects unavailable for reference", { text_key: "workbench.surfaces.error.references-unavailable" });
       return current;
     },
     async open(owner: string, target: Record<string, unknown>, groupIndex = 0, offers?: PeekOffers) {
@@ -195,6 +197,8 @@ function positionAccess(sample: HomeReadSample, context: SurfaceProjectContext, 
 }
 
 const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
+/** Time ran out before these were read. That says nothing about them, so nobody is told to do without them: asking again may tell. */
+const notInTime = () => new ActionError("actions.timeout", "Selected subjects were not read in time", { text_key: "workbench.surfaces.error.references-unread" });
 export function discussionSurfaceRequest(views: DiscussionViews): SurfaceRequest {
   return { slot: { kind: "discussion" }, expanded: true,
     subjects: [...new Map(views.flatMap(view => view.subjects).map(subject => [subjectKey(subject), subject])).values()] };
@@ -215,16 +219,18 @@ export function projectSurfacePosition(context: ReturnType<typeof projectSurface
     }, retained);
 }
 
-/** What each of these is called now, for those a discussion can bring along: proved by the same retained compose and final owner values. */
+/** What each of these is called now, for those a discussion can bring along: proved by the same retained compose and final owner values. `late`: some were not read in time. */
 async function namedObjects(context: SurfaceProjectContext, groups: DiscussionViews, deadline: ReturnType<typeof startSurfaceRead>, signal: AbortSignal) {
   const { caller, client, transport } = context;
   const sample = await composeSurface(context, discussionSurfaceRequest(groups), deadline, groups);
   const display = await projectPositionDisplay(sample, sample.discussionGroups ?? [], signal, displayValues(sample, client, caller, transport));
   requireSynchronous(transport.assert_authority_current?.()); sample.assertCurrent();
-  return display.display.rows.flatMap(row => {
+  const items = display.display.rows.flatMap(row => {
     const title = "values" in row.read ? row.read.values?.[row.declaration.fields.find(field => field.role === "title")?.key ?? ""] : undefined;
     return row.read.state === "ok" && typeof title === "string" ? [{ ...row.subject, label: title, owner: display.display.owners[row.owner]?.name }] : [];
   });
+  const named = new Set(items.map(subjectKey));
+  return { items, late: !deadline.active && groups.some(({ subjects }) => subjects.some(subject => !named.has(subjectKey(subject)))) };
 }
 
 /** Objects the person already has in hand, or in a draft: each for itself, also when one was made from another. */
@@ -232,8 +238,11 @@ export function projectSurfaceNames(project: ReturnType<typeof projectSurfaceCon
   return (reference: LocalHostProjectReference, subjects: readonly ActionSubject[], signal: AbortSignal, assertSource: () => void) =>
     project(reference, signal, assertSource, async context => {
       const deadline = startSurfaceRead(signal);
-      try { return await namedObjects(context, subjects.map(subject => ({ subjects: [subject], expanded: true as const })), deadline, signal); }
-      finally { deadline.dispose(); }
+      try {
+        const { items, late } = await namedObjects(context, subjects.map(subject => ({ subjects: [subject], expanded: true as const })), deadline, signal);
+        if (late) throw notInTime();
+        return items;
+      } finally { deadline.dispose(); }
     });
 }
 
@@ -249,10 +258,12 @@ export function projectSurfaceSearch(project: ReturnType<typeof projectSurfaceCo
         const found = await deadline.wait(read.invoke({ ...searchActions.query, provider_id: SEARCH_PROVIDER_ID },
           { query, limit: 8, scope: "project" }, { ...transport, signal: deadline.signal }));
         current();
-        if (!found) throw new ActionError("actions.timeout", "Reference search timed out", { text_key: "workbench.surfaces.error.search-timeout" });
-        const items = await namedObjects(context, [{ subjects: found.hits.map(hit => hit.subject), expanded: true as const }], deadline, signal);
+        const timedOut = () => new ActionError("actions.timeout", "Reference search timed out", { text_key: "workbench.surfaces.error.search-timeout" });
+        if (!found) throw timedOut();
+        const { items, late } = await namedObjects(context, [{ subjects: found.hits.map(hit => hit.subject), expanded: true as const }], deadline, signal);
+        if (late && !items.length) throw timedOut();
         const changed = new Map(found.hits.map(hit => [subjectKey(hit.subject), hit.updated_at]));
-        return { items: items.map(item => ({ ...item, updated_at: changed.get(subjectKey(item)) ?? undefined })), more: found.next_cursor !== null };
+        return { items: items.map(item => ({ ...item, updated_at: changed.get(subjectKey(item)) ?? undefined })), more: late || found.next_cursor !== null };
       } finally { deadline.dispose(); }
     });
 }

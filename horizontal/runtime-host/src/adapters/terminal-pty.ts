@@ -478,14 +478,15 @@ export class MolisWorkPtyHost {
   }
 
   /**
-   * Whether something other than its own shell is in front in a running terminal. Told by process group, not by name: a script the same shell
-   * runs has the shell's name. Only what took the shell's place (`exec`) is in the shell's own group, and there the name tells. What cannot be
-   * read counts as running, so the person is asked.
+   * Whether something other than its own shell is in front in a running terminal. Told by process group first: a script the same shell runs has
+   * the shell's name, but a group of its own. In the shell's own group the name tells what took its place (`exec vim`). Not noticed: a program in
+   * the background, and what runs in the shell's own group while the shell keeps its name (a loop of builtins, `x=$(…)` in some shells, a script
+   * for the same shell started with `exec`). What cannot be read counts as running, so the person is asked.
    */
   async busy(panelId: string, shell: string): Promise<boolean> {
     const session = this.sessions.get(panelId);
     if (!session) return false;
-    const { stdout } = await promisify(execFile)("/bin/ps", ["-o", "pgid=,tpgid=,comm=", "-p", String(session.pid)], { env: { LC_ALL: "C" } }).catch(() => ({ stdout: "" }));
+    const { stdout } = await promisify(execFile)("/bin/ps", ["-o", "pgid=,tpgid=,comm=", "-p", String(session.pid)], { env: { LC_ALL: "C" }, timeout: 5_000 }).catch(() => ({ stdout: "" }));
     const [, own, front, program] = /^\s*(\d+)\s+(-?\d+)\s+(.+?)\s*$/u.exec(stdout) ?? [];
     return !program || own !== front || path.basename(program).replace(/^-/u, "") !== path.basename(shell);
   }

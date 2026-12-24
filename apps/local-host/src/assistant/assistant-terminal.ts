@@ -65,9 +65,12 @@ export class AssistantTerminals {
 
   /** Ends it, unless something still runs in it and the person has not said to stop that: then it is left as it is, and the page asks. */
   async end(workId: string, stop: boolean, control: AgentActionReviewControl): Promise<void> {
-    const work = this.store.get(this.actorId, workId);
+    const work = this.store.get(this.actorId, workId), asked = this.#running.get(workId);
     if (!stop && await this.#host()?.busy(this.#panel(work), resolveLoginShell())) return;
     await control.beforeEffect(); control.assertCurrent();
+    // Ended and opened again meanwhile: the new one is not the one this was asked about.
+    const now = this.#running.get(workId);
+    if (now && now !== asked) return;
     this.#let(workId);
     this.#host()?.kill(this.#panel(work));
     await this.#forget(workId, workPartition(work), () => { control.assertCurrent(); this.#notAgain(workId); });

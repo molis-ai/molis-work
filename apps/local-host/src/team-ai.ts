@@ -10,7 +10,7 @@ import { preparePrompt, promptRequest } from "./agent-definitions/instructions.j
 import { TEAM_AI_REPLY } from "./agent-definitions/system-prompts.js";
 import { cloudServiceEndpoint } from "./cloud-im-client.js";
 import {
-  configuredModelChoices, hostTextGeneration, isModelCallFailureCode, textModelRequired, type HostTextGeneration, type HostTextReceipt,
+  defaultTextModel, hostTextGeneration, isModelCallFailureCode, textModelRequired, type HostTextGeneration, type HostTextReceipt,
   hostTextOrigin, observeHostTextUsage, promptIdFromKey, resolvePrologueInference,
 } from "@molis-ai/molis-work-service-models";
 import { homeBinding, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
@@ -242,7 +242,7 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
   const identity = await check();
   const directory = memberModelHome(installation, authority);
   // An explicit stored selection prevents fallback to process-wide development credentials.
-  const choice = configuredModelChoices(directory)[0];
+  const choice = defaultTextModel(directory);
   if (!choice) throw textModelRequired();
   const generate = hostTextGeneration({ homeDirectory: directory, selection: choice, resolveInference: () => resolvePrologueInference(teamHome) });
   if (!generate) throw textModelRequired();

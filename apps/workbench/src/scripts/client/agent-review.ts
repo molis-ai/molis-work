@@ -73,7 +73,8 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     "workbench.agent-review.authority-ended":()=>deckT("workbench.agent-review.authority-ended"),"workbench.agent-review.cannot-decide":()=>deckT("workbench.agent-review.cannot-decide"),
     "workbench.agent-review.change-unavailable":()=>deckT("workbench.agent-review.change-unavailable"),"workbench.agent-review.decision-saving":()=>deckT("workbench.agent-review.decision-saving"),
     "workbench.agent-review.no-owner":()=>deckT("workbench.agent-review.no-owner"),"workbench.agent-review.no-waiter":()=>deckT("workbench.agent-review.no-waiter"),
-    "workbench.agent-review.owner-unreadable":()=>deckT("workbench.agent-review.owner-unreadable"),"workbench.agent-review.review-missing":()=>deckT("workbench.agent-review.review-missing")};
+    "workbench.agent-review.owner-unreadable":()=>deckT("workbench.agent-review.owner-unreadable"),"workbench.agent-review.review-missing":()=>deckT("workbench.agent-review.review-missing"),
+    "workbench.agent-review.unreadable":()=>deckT("workbench.agent-review.unreadable")};
   const reasonText=reason=>{
     if(typeof reason==='string' && reason)return reason;
     if(reason && typeof reason.literal==='string')return reason.literal;

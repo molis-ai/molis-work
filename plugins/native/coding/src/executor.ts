@@ -1,7 +1,7 @@
 import { noticeFields } from "./words.js";
 import { projectDirectories, codingActions, type CodingActionCall, mergedSkills, savedSkills, unlessMissing, type CodingBeforeWrite, codingActionControl } from "./route-entry.js";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ActionError, defineErrorCodes, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -61,12 +61,12 @@ const kept = (a: CodingActivation, sessionId: string): Settings | null => {
 };
 /**
  * Settings a round starts with: the session's own, in the mode given; with none, Coding's defaults (execute, the current directory). Nobody
- * chose a model then, so none is named and the person's own default holds.
+ * chose a model then, so none is named and the person's own default holds; without one the refusal says why.
  */
 async function settings(call: CodingActionCall, own: Settings | null, mode?: string): Promise<Settings> {
   if (own) return mode === undefined ? own : { ...own, intent: mode };
+  call.execution.models.requireDefault();
   const workspace = await currentWorkspace(call.api);
-  if (!call.execution.models.list().length) throw new ActionError("actions.model_required", "No model available to the executor", { text_key: "common.error.model-required" });
   if (!workspace) throw executorErrors.executor_unprepared("Executor requires a default project directory", { key: "coding.error.link-folder" });
   return { intent: mode ?? DEFAULT_MODE, provider_id: "", model_id: "", workspace_id: workspace.workspace_id };
 }

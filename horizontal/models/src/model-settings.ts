@@ -22,7 +22,7 @@ import { existsSync } from "node:fs";
  */
 export const MODEL_SETTINGS_HOME_TABLES: HomeTables = {
   block: "home",
-  owner: "apps/local-host",
+  owner: "horizontal/models",
   schema: `
 CREATE TABLE IF NOT EXISTS model_settings (
   actor_id TEXT NOT NULL, key TEXT NOT NULL, revision INTEGER NOT NULL, chosen INTEGER NOT NULL CHECK (chosen IN (0, 1)), value TEXT NOT NULL,

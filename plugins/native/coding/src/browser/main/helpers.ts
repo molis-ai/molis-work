@@ -146,7 +146,7 @@ function rulesWord(page: Page): { label: string; title: string } {
 /** What ＋ says beside 「本轮设置」: the model chosen and the rules, so both are read without opening it. */
 export function roundSettingsHint(page: Page): string {
   const model = page.refs.composerModels.summary();
-  return [model || page.readText("coding.model.none"), rulesWord(page).label].join(" · ");
+  return [model || page.readText(page.s.state.models.length ? "coding.model.choose-first" : "coding.model.none"), rulesWord(page).label].join(" · ");
 }
 
 /**

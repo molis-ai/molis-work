@@ -54,3 +54,43 @@ test("Git's actions keep fixed ownership and reject impersonation", { timeout: 3
   await host.closeProject(reference);
   assert.deepEqual((await bound.invoke(gitActions.state, {})).selected, diff.selected);
 });
+
+// Asked of Git again, everything else in the Host waits until Git's own process answers. The page waited longer for that than for git itself.
+test("what Git's page reads is answered without asking Git again and again what it depends on", { timeout: 60_000 }, async t => {
+  const f = await gitHomeHost(t), { host, reference, workspaceId: workspace_id } = f;
+  await writeFile(join(f.repo, "README.md"), "changed\n");
+  const asked: string[] = [], client = host.client.bind(host);
+  t.mock.method(host, "client", ((project: Parameters<typeof client>[0]) => {
+    const own = client(project);
+    return { ...own, availability: ((capability, options) => { if (options?.consumer === "plugin") asked.push(capability.capability_id); return own.availability(capability, options); }) as typeof own.availability };
+  }) as typeof host.client);
+  await startProjectPlugins(host, reference);
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: f.projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read", "vcs:run"] };
+  const page = bindActionClient(host.actionClient(reference), () => caller);
+  const during = async <T>(read: () => Promise<T>) => { asked.length = 0; const value = await read(); return { value, asked: [...asked] }; };
+
+  const state = await during(() => page.invoke(gitActions.state, {}));
+  assert.deepEqual(state.value.items.map(item => [item.kind, item.path]), [["changes", ["README.md"]]]);
+  const summary = await during(() => page.invoke(gitActions.summary, { workspace_id }));
+  assert.equal(summary.value.summary?.branch, "main");
+  const operations = await during(() => page.invoke(gitActions.operations, { workspace_id }));
+  assert.deepEqual(operations.value.items, []);
+  const results = await during(() => page.invoke(gitActions.results, { workspace_id }));
+  assert.deepEqual(results.value.items, []);
+  const diff = await during(() => page.invoke(gitActions.selectDiff, { workspace_id, path: ["README.md"], side: "worktree" }));
+  assert.equal(diff.value.result.outcome, "diff");
+  const conflict = await during(() => page.invoke(gitActions.conflict, { workspace_id, path: "README.md" }));
+  assert.equal(conflict.value.outcome, "error", "nothing is in conflict here");
+  const list = await during(() => page.invoke(gitActions.directoryList, { limit: 20 }));
+  assert.ok(JSON.stringify(list.value).includes("README.md"));
+  for (const [name, read] of Object.entries({ state, summary, operations, results, diff, conflict, list })) assert.deepEqual(read.asked, [], name);
+
+  // A staging still names what it needs, so the count above is one that sees it.
+  const staging = await during(() => page.invoke(gitActions.prepareIndex, { workspace_id, action: "stage", operation_id: "stage-1" }));
+  assert.ok(staging.value.review_id);
+  assert.ok(staging.asked.includes("projects.directories.get"), "a staging is held to its dependencies as it goes");
+
+  // And none of them reads a folder that has left the project.
+  for (const read of [() => page.invoke(gitActions.summary, { workspace_id: "gone" }), () => page.invoke(gitActions.operations, { workspace_id: "gone" }),
+    () => page.invoke(gitActions.selectDiff, { workspace_id: "gone", path: ["README.md"], side: "worktree" })]) await assert.rejects(read(), { code: "git.workspace_unavailable" });
+});

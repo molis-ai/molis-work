@@ -137,6 +137,8 @@ test("a round cut off as the app closed is told as not finished", { timeout: 90_
   await start(f, id, "把登录改了");
   await until(() => f.requests.length || undefined, "the model was asked");
   await f.restart();
+  // Told once the project is opened again, which starts Coding there.
+  await listed(f, id);
   assert.deepEqual((await toldAs(f, "round-done")).text, { owner: CODING, key: "coding.notice.unfinished", args: textArgs({ title: "改登录" }) });
 });
 

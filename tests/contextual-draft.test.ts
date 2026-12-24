@@ -3,8 +3,11 @@ import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type ActionReference, type ActionView, type FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualDraft, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
@@ -87,9 +90,11 @@ test("decision 91: the passage placed in a field is whole; one the field does no
   assert.deepEqual([listed.input.lines, listed.missing], [[HUGE], ["lines"]], "a list item is the whole passage too");
 });
 
-test("decision 91: drafting sends oversized input whole as readable materials on its first model call", async () => {
+test("decision 91: drafting sends oversized input whole as readable materials on its first model call", async t => {
+  const homeDirectory = mkdtempSync(join(tmpdir(), "contextual-draft-"));
+  t.after(() => rmSync(homeDirectory, { recursive: true, force: true }));
   const dispatched: PrologueTextInput[] = [];
-  const generate = hostTextGeneration({ env: { MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: "http://127.0.0.1:1", MOLIS_WORK_TEXT_MODEL: "fixture" },
+  const generate = hostTextGeneration({ homeDirectory, env: { MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: "http://127.0.0.1:1", MOLIS_WORK_TEXT_MODEL: "fixture" },
     resolveInference: async () => ({ async completeTextResult(input: PrologueTextInput) {
       dispatched.push(input);
       return { state: "completed", run_ref: { kind: "run", id: "draft", revision: 1 }, configuredModel: input.model, reportedModels: [], usage: [], structured: { title: "Draft" }, value: '{"title":"Draft"}' };

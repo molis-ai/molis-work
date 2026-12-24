@@ -1,3 +1,4 @@
+import "./fixtures/own-home.js";
 import { CONTEXT_ONBOARDING_CLIENT } from "../apps/workbench/dist/scripts/context-onboarding.js";
 import { writeWebTestInstallation } from "./fixtures/web-test-installation.js";
 import { buildMolisWorkWebView, cachedMolisWorkWebView } from "./fixtures/web-view.js";

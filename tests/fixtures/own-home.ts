@@ -1,0 +1,12 @@
+import { rmSync } from "node:fs";
+
+/**
+ * For a test file, or a fixture, that reaches the default Home: `import "./fixtures/own-home.js"`. A file run on its own with `node --test` then
+ * gets the Home, secret store and service address `scripts/run-tests.mjs` gives each file. Where a Home is already set nothing changes.
+ */
+if (!process.env.MOLIS_WORK_HOME) {
+  const { prepareIsolatedTestEnv } = await import("../../scripts/ci-linux-probe/run.mjs");
+  const { home, env } = await prepareIsolatedTestEnv();
+  process.once("exit", () => rmSync(home, { recursive: true, force: true }));
+  for (const name of ["NODE_ENV", "MOLIS_WORK_HOME", "MOLIS_WORK_WEB_URL", "MOLIS_WORK_SECRET_BACKEND", "MOLIS_WORK_ENCRYPTION_KEY"] as const) process.env[name] = env[name];
+}

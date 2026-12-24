@@ -28,6 +28,7 @@
 - **粒度**（[决定 86](../decisions.md#decision-86) 彻底替代旧「合为 1 个高内聚 PR」切法）：① **`SRV-6-A`**（Mode L，独立小 PR：团队邀请/ACL UI + 项目 IM，独占 `server/src/im/*`、`modules/local-collab/src/im/*`、`apps/local-host/src/cloud-im-*.ts`）；② **`SRV-6-B`**（Mode P，**按单个插件拆 19～20 张独立小 PR 并行经 Merge Queue 快合**——每 1 个插件 = 1 个独立小 PR，严格只改 `plugins/native/<p>/src/` 协同绑定，**严禁跨 20 个插件打大 PR**）；③ **`SRV-6-C`**（Mode C，撤权本地清理／Shelf 离线草稿转存与双真实成员验收 PR）。
 - **Decision 86 预评估摘要**（[决定 86](../decisions.md#decision-86)）：切片为 **`SRV-6-A`**（Mode L / T1+rust，独占 `server/src/im/*` + `cloud-im-*.ts`，与 `SRV-5-A` 并发且合入后立即解锁 `SRV-7`）→ **`SRV-6-B`** 拆为**按单插件独立的 ~20 张小 PR**（Mode P / T0→T1，目录 100% 隔离，Merge Queue 3–5 批合，与 `SRV-7-A/B` 并发）→ **`SRV-6-C`**（Mode C / T1+双真账号验收；**严禁触碰 `server/src/lib.rs` 且保持 `SRV-3-A` 撤权通道契约不可变**，以保障 `SRV-7-A` 在 `server/src/lib.rs` 挂载 `mod team_memory;` 零冲突并行）。**开工前仍须基于当时 `origin/main` 实查执行 Step-0 批前拆解与模式评估。**
 - <a id="package-notes-srv-6"></a>**代码放哪（2026-12-23 分包检查）**：云端讨论（`cloud-im-client.ts`、`cloud-im-http.ts`）还没有页面在用，先不动。`SRV-6-A` 开工前核查时看一次：要不要和本机讨论归到同一个主人；`cloud-im-http.ts` 里的未读和成员（`unread`、`members`）现在固定为空，接页面时要核对。
+- <a id="srv-6-browser-drafts"></a>**被移出团队时，浏览器里没发出的回复（2026-12-23 分包复查）**：宿主里待发的聊天、页面草稿和团队记忆会先存进「随手放」。写在输入框里、还没点发送的回复存在浏览器里，按「本人＋团队空间」分开放。没问过本人，所以不删；人已经进不去那个空间，所以也读不到，重新被邀请后才会再出现。`SRV-6-C` 做离线草稿转存时一起定。
 
 | 交付项 | 做什么、产出什么 | 该项前置 |
 | --- | --- | --- |

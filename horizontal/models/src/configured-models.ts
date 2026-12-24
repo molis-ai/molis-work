@@ -48,7 +48,7 @@ export function configuredModelChoices(home: string): { provider_id: string; mod
   try {
     const preferences = managedPreferences(opened.store);
     if (preferences.active_track === "managed") return managedChoiceList(home, preferences.model_id);
-    const candidates = opened.store.list().filter(provider => provider.provider_id !== MANAGED_PROVIDER_ID && provider.auth_mode !== "molis_account" && supportsTextModels(home, provider) && provider.models.some(model => model.enabled));
+    const candidates = ownTextProviders(home, opened.store).filter(provider => provider.models.some(model => model.enabled));
     if (!candidates.length) return [];
     const keyedAvailability = candidates.some(provider => provider.auth_mode !== "none")
       ? withConnectorConnections(home, store => {
@@ -132,6 +132,11 @@ function providerAvailability(
     : { available: false, connection_id: null };
 }
 
+/** The person's own services that are on and serve text, in the order they are tried. The list to choose from and the default both start here. */
+function ownTextProviders(home: string, store: ModelProviderStore): readonly ModelProviderRecord[] {
+  return store.list().filter(provider => provider.provider_id !== MANAGED_PROVIDER_ID && provider.auth_mode !== "molis_account" && supportsTextModels(home, provider));
+}
+
 /**
  * The models a call may use, in the one order every call follows: the platform's while the person has them in use, else their own services'
  * in turn; a named one is alone. No key is looked at yet.
@@ -145,9 +150,8 @@ function textModelCandidates(home: string, store: ModelProviderStore, selection?
     // Never silently fall back to a saved BYOK provider when the managed track cannot run.
     return managed ? [managed] : [];
   }
-  return store.list().flatMap(provider => {
-    if (provider.provider_id === MANAGED_PROVIDER_ID || provider.auth_mode === "molis_account") return [];
-    if ((selection && provider.provider_id !== selection.provider_id) || !supportsTextModels(home, provider)) return [];
+  return ownTextProviders(home, store).flatMap(provider => {
+    if (selection && provider.provider_id !== selection.provider_id) return [];
     const model = provider.models.find(row => row.enabled && (!selection || row.model_id === selection.model_id));
     return model ? [{ provider, model }] : [];
   });

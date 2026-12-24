@@ -571,7 +571,8 @@ test("S-web-sessions P0-1a: signed out, with a stored owner or without one, the 
   assert.equal(status.status, 200);
   assert.equal((await status.json() as { identity: { userId: string } }).identity.userId, "alice");
   const business = await fetch(reserved.origin + "/", { redirect: "manual", headers: { Cookie: accountCookie } });
-  const pool = (cookie: string) => cookie.split("=")[0]!.replace(/-[^-]*$/u, "");
+  // The fixed part of the name, which is the pool's; the random part after it may hold a dash of its own.
+  const pool = (cookie: string) => /^molis-work-web-[0-9a-f]{16}-[0-9a-f]{12}/u.exec(cookie)![0];
   const minted = business.headers.getSetCookie().find(value => value.startsWith("molis-work-web-"));
   assert.ok(minted, "someone signed in gets a business page session");
   assert.notEqual(pool(landing.cookie), pool(minted), "a sign-in page never mints into the business sessions' cookies");

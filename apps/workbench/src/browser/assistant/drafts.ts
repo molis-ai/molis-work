@@ -35,6 +35,8 @@ export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   asked?: "waiting" | "answered";
   /** The held messages this window kept or showed. Every window's are in the one list. */
   ownHeld?(): Promise<ComposerHeldMessage[]>;
+  /** The held messages a new conversation brought along have left the shared list. */
+  heldMoved?: Promise<unknown>;
   capture?(text: string, before?: string): Promise<unknown> | void;
   prepare?(text: string): Promise<number>;
   settle?(revision: number): Promise<void>;
@@ -255,11 +257,13 @@ function createWorkDraft(
   };
   // A new conversation's held messages move here with its draft, before anything else is said about them. The one that was
   // delivered, and so began this conversation, is no longer waiting for anything.
-  const inOrder = ordered(before?.read().then(async messages => {
+  const heldMoved = before?.read().then(async messages => {
     for (const keep of messages) { if (keep.id !== delivered) await changeHeld({ keep }); await before.drop(keep.id); }
-  }));
+  });
+  const inOrder = ordered(heldMoved);
   return {
     serializesWrites: true,
+    heldMoved,
     held: {
       read: () => inOrder(async () => { await worksIn; return session.works.find(row => row.work_id === id)?.held_drafts ?? []; }),
       keep: keep => inOrder(() => changeHeld({ keep })),
@@ -346,7 +350,7 @@ export function createDrafts(options: Options) {
     Object.assign(adapter, work, held && { held: Object.assign(held, work.held) });
     draftAdapters.set(id, adapter);
     const moved = (next ? adapter.write(next) : Promise.resolve()).then(() => saved?.()).catch(onFailure);
-    handedOver = Promise.all([moved, held?.read().catch(() => undefined)]);
+    handedOver = Promise.all([moved, work.heldMoved?.catch(() => undefined)]);
   };
   return { writing, draftFor, retainForRestore, restore, noteLeft, sending, newInBox, promote, going, later, draftAdapters, worksArrived };
 }

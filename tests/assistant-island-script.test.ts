@@ -1004,7 +1004,7 @@ for (const kept of ["on this machine", "in a team space"] as const) {
   /** One browser window: its own memory over the draft every window shares, and the conversation its first message founds. */
   const windows = () => {
     const stored = new Map<string, string>();
-    const place = { offline: false, slow: undefined as Promise<void> | undefined, open(name: string) {
+    const place = { offline: false, slow: undefined as Promise<void> | undefined, open(name: string, listed = true) {
       const input = Object.assign(new EventTarget(), { value: "" }), works: AssistantWork[] = [], saved: string[] = [], held: Array<{ keep?: { id: string }; drop?: string }> = [];
       const work = { ...assistantWorkFixture, work_id: "work-" + name, draft: "" };
       let here: unknown;
@@ -1026,7 +1026,7 @@ for (const kept of ["on this machine", "in a team space"] as const) {
           return { value: swapped ? body.value : now, swapped };
         },
       });
-      drafts.worksArrived();
+      if (listed) drafts.worksArrived();
       const draft = here = drafts.draftFor(null);
       return { drafts, draft, saved, held,
         async type(text: string) { input.value = text; input.dispatchEvent(new Event("input")); await draft.write(text); },
@@ -1044,8 +1044,9 @@ for (const kept of ["on this machine", "in a team space"] as const) {
     const a = place.open("a"), b = place.open("b");
     await a.submit("first words");
     assert.equal(await a.draft.read(), "", "what was sent is not waiting to be written");
-    await a.type("a word taken back"); await a.type("");
-    assert.equal(await a.draft.read(), "");
+    await a.type("a word taken back");
+    a.leave(); await a.back(); await a.type("");
+    assert.equal(await a.draft.read(), "", "nor is a word taken back");
     if (later) await a.type(later);
     await b.type("B words");
     a.leave();
@@ -1080,13 +1081,14 @@ for (const kept of ["on this machine", "in a team space"] as const) {
   });
 
   test(`a new conversation opened right after a delivery does not show the words that just left ${kept}`, async () => {
-    const place = windows(), a = place.open("a");
+    // The list of conversations has not come in: what just left does not wait for it.
+    const place = windows(), a = place.open("a", false);
     await a.submit("first words"); await a.type("later words");
     await a.draft.held.keep({ id: "send-0", text: "未送达的一条" });
     const saving = Promise.withResolvers<void>(); place.slow = saving.promise;
-    const founded = a.founded("send-a"), next = a.drafts.draftFor(null);
+    void a.founded("send-a"); const next = a.drafts.draftFor(null);
     const read = Promise.all([next.read(), next.held.read()]);
-    saving.resolve(); await founded;
+    saving.resolve();
     assert.deepEqual(structuredClone(await read), ["", []]);
     assert.deepEqual(a.saved, ["later words"]);
   });

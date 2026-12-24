@@ -23,10 +23,12 @@ const supportedContextFile = (path: string, allowSecretName = false) => {
   return skip === null || (allowSecretName && skip === "secret");
 };
 /**
- * The folder this round may hand to a plugin that takes a code folder: the person's own chosen folder (`custom`, never Downloads,
- * Documents or Desktop), still selected, read from its path, with a build or package file at its top (ONB-44). Null when there is none.
+ * The folder this round may hand to a plugin that takes a code folder: the one the person chose for the code, or, when they chose none,
+ * a folder they brought as material that is plainly code: their own (`custom`, never Downloads, Documents or Desktop), still selected,
+ * read from its path, with a build or package file at its top (ONB-44). Null when there is none.
  */
-export function codeRoot(journey: Pick<ContextJourney, "sources">): string | null {
+export function codeRoot(journey: Pick<ContextJourney, "sources" | "code_folder">): string | null {
+  if (journey.code_folder) return journey.code_folder;
   const source = journey.sources.find(s => s.kind === "custom" && s.selected && s.path);
   return source?.path && source.metadata?.files.some(file => codeRootFile(file.path)) ? source.path : null;
 }

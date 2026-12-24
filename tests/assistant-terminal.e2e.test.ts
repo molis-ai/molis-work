@@ -82,8 +82,9 @@ test("117-10 · a split is the same terminal, and ending asks while something ru
   await browser.waitFor(`${visible(".assistant-side .assistant-terminal .xterm")} && ${screen}.includes('split-line')`);
   await browser.click(".assistant-terminal-view");
   await browser.waitFor("document.activeElement?.closest('.assistant-terminal') !== null");
-  await type(browser, "sleep 60");
-  await browser.waitFor(`${screen}.includes('sleep 60')`);
+  // `cat` prints the note, then waits for more: the typed line alone does not say that the program has started.
+  await type(browser, "echo still-r''unning > note; cat note -");
+  await browser.waitFor(`${screen}.includes('still-running')`);
   await browser.click("[data-terminal-end]");
   await browser.waitFor(visible(".assistant-terminal-ask"));
   await browser.click(".assistant-terminal-ask button");

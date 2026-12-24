@@ -1,5 +1,5 @@
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantRoundOpen, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { arrangedSpace } from "./arrangement-host.js";
@@ -10,15 +10,16 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type Act
 import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
-import { captureWebSessionAuthority, hostLog } from "@molis-ai/molis-work-host-base";
+import { captureWebSessionAuthority, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { directoryEntryEnabled } from "@molis-ai/molis-work-ui-host";
 import { sessionReviewModel } from "./configured-text-port.js";
 import { connectorLoginReady, listConnectorConnectionViews } from "@molis-ai/molis-work-service-connectors";
 import { draftPartition, verifySessionReview } from "./context-onboarding-adopt.js";
 import { contextOnboardingActions, contextOnboardingDoor, contextReferenceText, readContextJourney, sameSessionReview, type ContextOnboardingEntry, type ContextOnboardingPorts } from "./context-onboarding-service.js";
-import { codeRoot, sessionReadRefusal } from "./context-onboarding-sources.js";
+import { sessionReadRefusal } from "./context-onboarding-sources.js";
 import { contextFailure, presentContextJourney, withContextJourneys, type ContextJourney } from "./context-onboarding-store.js";
+import { pickedDirectory, pickLocalDirectory } from "./directory-picker.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { sameInstalledRelease } from "./installed-stage-identity.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
@@ -29,6 +30,7 @@ import { dismissMolisWorkOnboarding, molisWorkOnboardingStatus } from "./onboard
 import { partitionUiDirectory, type ProjectPageRoute } from "./shelf-part-http.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
+import type { DirectorySelection } from "./plugin-directory-service.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
@@ -257,7 +259,7 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
           // The plugins that draft and that keep documents, by name, only when there are several to choose from (contract-design §2.5).
           draft_takers: choiceTakers(ports, "drafts"),
           document_takers: choiceTakers(ports, "documents"),
-          // Those that work in a code folder: a ready-made scene that opens one is asked for the folder before its plan.
+          // Those that work in a code folder: a plan that opens one says where the code goes, and the person can choose a folder there.
           folder_takers: namedTakers(ports, "code_root"),
         });
         return true;
@@ -267,7 +269,7 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
         sendJson(res, 201, await publish(await contextOnboardingDoor.invoke(as(), contextOnboardingActions.create.definition, { id: String(input.id ?? ""), ...(typeof input.project_id === "string" ? { project_id: input.project_id } : {}) })));
         return true;
       }
-      const match = url.pathname.match(/^\/api\/onboarding\/context\/([a-z0-9-]+)(?:\/(selection|start|say|adopt|draft|reopen|files|secret|words|space)|\/text\/([0-9a-f]{64}))?$/u);
+      const match = url.pathname.match(/^\/api\/onboarding\/context\/([a-z0-9-]+)(?:\/(selection|start|say|adopt|draft|reopen|files|folder|secret|words|space)|\/text\/([0-9a-f]{64}))?$/u);
       if (!match) { sendLocalWebRefusal(res, new ActionError("actions.missing", "Unknown onboarding endpoint", { text_key: "common.error.endpoint-not-found" })); return true; }
       const id = match[1]!;
       // One chosen file per request, as the raw body (no size limit, user 2026-10-22); the selection names it by the digest returned.
@@ -281,11 +283,10 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
         sendJson(res, 200, { text: text.slice(0, end), chars, shown });
       }
       else if (req.method === "GET" && !match[2]) {
-        // The plugins that declare they take a code folder, by name, only while this round has one to hand over (batch12-design §7.3).
         const journey = readScopedJourney(home, id, url.searchParams.get("project"));
         // A round for an existing project shows that project's name; the page cannot read the catalog itself.
         const project = journey.existing ? await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(journey.project_id).display_name).catch(() => null) : null;
-        sendJson(res, 200, { ...await publish(journey), ...(journey.existing ? { project_title: project } : {}), takers: codeRoot(journey) ? namedTakers(ports, "code_root") : [] });
+        sendJson(res, 200, { ...await publish(journey), ...(journey.existing ? { project_title: project } : {}) });
       }
       // The drafting plugin's words for the drafts this round shows (surface-composition §14.6): asked once the drafts are there, not on each poll.
       else if (req.method === "GET" && match[2] === "words") sendJson(res, 200, { surface_text: draftWords(home, readScopedJourney(home, id, url.searchParams.get("project")), host) });
@@ -295,6 +296,7 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
         if (!journey.existing || !ports.space) throw new ActionError("actions.missing", "The round arranges no existing project", { text_key: "common.error.not-found" });
         sendJson(res, 200, await ports.space(home, journey.project_id));
       }
+      else if (req.method === "POST" && match[2] === "folder") sendJson(res, 200, await contextOnboardingDoor.invoke(as(), contextOnboardingActions.codeFolder.definition, { journey: id }));
       else if (req.method === "POST" && match[2] === "reopen") sendJson(res, 200, await contextOnboardingDoor.invoke(as(), contextOnboardingActions.reopen.definition, { journey: id }));
       else if (req.method === "POST" && match[2] === "selection") sendJson(res, 200, await contextOnboardingDoor.invoke(as(), contextOnboardingActions.select.definition, { journey: id, body: await readNativePluginJsonBody(req, 72_000_000) }));
       else if (req.method === "POST" && match[2] === "start") sendJson(res, 202, await publish(await contextOnboardingDoor.invoke(as(), contextOnboardingActions.start.definition, { journey: id })));
@@ -377,6 +379,10 @@ function arrangingPorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, 
       });
       return { work_id: sent.work.work_id };
     },
+    endConversation: async (home, work_id) => {
+      const assistant = homeAssistant(home), { work } = await assistant.read(work_id);
+      if (assistantRoundOpen(work.state)) await assistant.control(work_id, { kind: "stop" });
+    },
     // A scene that made its own project was adopted from outside every project; one for a space the person has, inside it.
     adopted: async (home, adoption_id, project_id) => {
       const library = await bindLocalWebAction(localHost, project_id ? await reference(home, project_id) : undefined, blueprintActions.library, entry)
@@ -392,7 +398,7 @@ function arrangingPorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, 
       const at = await reference(home, project_id), { display_name } = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(project_id));
       return arrangedSpace(home, project_id, display_name, bindLocalWebAction(localHost, at, characterRoleActions.list, entry).invoke(characterRoleActions.list, {}), projectGuidanceEntries(localHost, at));
     },
-  } satisfies Pick<ContextOnboardingPorts, "converse" | "adopted" | "folders" | "space">;
+  } satisfies Pick<ContextOnboardingPorts, "converse" | "endConversation" | "adopted" | "folders" | "space">;
 }
 
 /** Who takes a code folder is what Manifests declare; each is called with its own declared action's permissions only (batch12-design §7.7 C1). */
@@ -437,7 +443,8 @@ async function withOnboardingGuard(
 }
 
 export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
-  return async function handleOnboarding(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, localHost: HostPersonEntry, controlToken: string, accountCurrent?: () => void): Promise<boolean> {
+  return async function handleOnboarding(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, localHost: HostPersonEntry, controlToken: string, accountCurrent?: () => void,
+    chooseDirectory: DirectorySelection = pickLocalDirectory): Promise<boolean> {
     if (await createContextOnboardingHttp({ ...ports, actions: async (home, projectId, original_file) => {
       const project = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
       const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
@@ -446,7 +453,7 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
     }, sessions: async (home, projectId, signal) => {
       const project = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
       return bindLocalWebProjectAiActions(localHost, molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), [SESSIONS_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION], { signal, ...(accountCurrent ? { assertCurrent: accountCurrent } : {}) });
-    }, consent: (_home, projectId, enabled) => localHost.recordPersonEnabledConsent(projectId, enabled), ...takePorts(ports, localHost, homeDirectory ?? resolveConfiguredHome()), ...arrangingPorts(ports, localHost, accountCurrent) }, localHost, accountCurrent)(request, response, url, homeDirectory ?? resolveConfiguredHome())) return true;
+    }, consent: (_home, projectId, enabled) => localHost.recordPersonEnabledConsent(projectId, enabled), ...takePorts(ports, localHost, homeDirectory ?? resolveConfiguredHome()), ...arrangingPorts(ports, localHost, accountCurrent), pickFolder: async signal => pickedDirectory(await chooseDirectory(readWorkbenchText("workbench.arrange.plan.folder-window"), signal)) }, localHost, accountCurrent)(request, response, url, homeDirectory ?? resolveConfiguredHome())) return true;
     if (request.method === "GET" && url.pathname === "/api/onboarding/status") {
       sendJson(response, 200, molisWorkOnboardingStatus(homeDirectory, projectCount));
       return true;

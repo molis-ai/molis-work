@@ -1,11 +1,12 @@
 import { ActionError, READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, isSubjectReader, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { PRESENTATION_FORM_KINDS, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceDescription, SurfaceGroup, SurfaceInstallationRef, SurfaceItem, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay, SurfaceHomeText } from "@molis-ai/molis-work-design-system";
 import { actionErrorKind, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader, isPresentationValuesReader, presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
+import { presentationFormWords } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readSurfaceSubject, readSurfaceValues, type SurfaceSubjectSummary } from "@molis-ai/molis-work-service-surfaces";
 import { sameReference } from "./contextual/contextual-service.js";
 import { assertStageInstallation, installedStagePath, sameInstalledRelease } from "./installed-stage-identity.js";
@@ -327,30 +328,62 @@ function ownedKeys(value: unknown, owner: string, into: Set<string>) {
   for (const child of Object.values(record)) ownedKeys(child, owner, into);
 }
 
-function shownSources(sample: HomeReadSample, display: SurfaceHomeDisplay): TextSource[] {
+/** What a row, card or quick look draws of its owner's words. A row carries the one form it is drawn in. */
+function rowWords({ declaration, read }: SurfaceHomeRowDisplay): Iterable<string> {
+  return PRESENTATION_FORM_KINDS.filter(form => declaration.forms[form]).flatMap(form => [...presentationFormWords(declaration, form, read)]);
+}
+
+function collectSources() {
   const sources = new Map<string, TextSource>();
-  const add = (owner: string, installation: SurfaceInstallationRef | undefined, position: string, shown: unknown) => {
+  const add = (owner: string, installation: SurfaceInstallationRef | undefined, position: string, keys: Iterable<string>) => {
     if (!installation) return;
     const id = JSON.stringify([owner, installation.scope, installation.install_id, installation.installation_generation, installation.manifest_digest]);
     const source = sources.get(id) ?? { owner, installation, positions: [], keys: new Set<string>() };
     sources.set(id, source);
     source.positions.push(position);
-    ownedKeys(shown, owner, source.keys);
+    for (const key of keys) source.keys.add(key);
   };
-  for (const group of display.groups) {
-    if ((group.kind === "plugin" || group.kind === "outline") && group.owner_plugin_id)
-      add(group.owner_plugin_id, homeCardSource(sample, group.owner_plugin_id), (group.kind === "outline" ? "outline:" : "group:") + group.owner_plugin_id, group);
-  }
-  for (const row of display.display.rows) add(row.owner, row.installation, "row:" + JSON.stringify([row.owner, row.subject.kind, row.subject.id]), row);
-  return [...sources.values()].filter(source => source.keys.size > 0 && source.keys.size <= KEYS_PER_SOURCE);
+  return { add, list: () => [...sources.values()].filter(source => source.keys.size > 0 && source.keys.size <= KEYS_PER_SOURCE) };
 }
 
-/** Word grants for what this home response shows (surface-composition §14.6), issued after its last check. */
-export function grantSurfaceHomeText(sample: HomeReadSample, display: SurfaceHomeDisplay, scope: {
+const boundKeys = (shown: unknown, owner: string) => { const keys = new Set<string>(); ownedKeys(shown, owner, keys); return keys; };
+const rowPosition = (row: SurfaceHomeRowDisplay) => "row:" + JSON.stringify([row.owner, row.subject.kind, row.subject.id]);
+
+function shownSources(sample: HomeReadSample, display: SurfaceHomeDisplay): TextSource[] {
+  const { add, list } = collectSources();
+  for (const group of display.groups) {
+    if ((group.kind === "plugin" || group.kind === "outline") && group.owner_plugin_id)
+      add(group.owner_plugin_id, homeCardSource(sample, group.owner_plugin_id), (group.kind === "outline" ? "outline:" : "group:") + group.owner_plugin_id, boundKeys(group, group.owner_plugin_id));
+  }
+  const items = display.groups.flatMap(group => group.items);
+  for (const row of display.display.rows) {
+    const notices = items.filter(item => item.owner_plugin_id === row.owner && key(item.subject) === key(row.subject)).flatMap(item => item.notices?.map(notice => notice.reason) ?? []);
+    add(row.owner, row.installation, rowPosition(row), [...rowWords(row), ...boundKeys(notices, row.owner)]);
+  }
+  return list();
+}
+
+export interface SurfaceTextScope {
   home: string; project_id: string; actor_id: string; record(installation: SurfaceInstallationRef): PluginInstanceRecord | null | undefined;
-}): { text: SurfaceHomeText[]; release(): void } {
+  /** The page takes the words with one read and keeps them, so the grant ends there. The home holds its own until it is replaced or left. */
+  once?: true;
+}
+export interface SurfaceTextGrants { text: SurfaceHomeText[]; release(): void }
+
+/** Word grants for what this response shows (surface-composition §14.6), issued after its last check. */
+export const grantSurfaceHomeText = (sample: HomeReadSample, display: SurfaceHomeDisplay, scope: SurfaceTextScope): SurfaceTextGrants =>
+  grantSources(shownSources(sample, display), scope);
+
+/** The same for one quick look, which is a row of its own and not part of the list behind it. */
+export function grantSurfaceRowText(row: SurfaceHomeRowDisplay, scope: SurfaceTextScope): SurfaceTextGrants {
+  const { add, list } = collectSources();
+  add(row.owner, row.installation, rowPosition(row), rowWords(row));
+  return grantSources(list(), scope);
+}
+
+function grantSources(sources: readonly TextSource[], scope: SurfaceTextScope): SurfaceTextGrants {
   const pages = pluginPagesFor(scope.home), text: SurfaceHomeText[] = [];
-  for (const { owner, installation, positions, keys } of shownSources(sample, display)) {
+  for (const { owner, installation, positions, keys } of sources) {
     const project_id = installation.scope === "home" ? null : scope.project_id;
     const ref = pages.grantText(scope.project_id, {
       plugin_id: owner, project_id, actor_id: scope.actor_id, install_id: installation.install_id, installation_generation: installation.installation_generation,
@@ -358,7 +391,7 @@ export function grantSurfaceHomeText(sample: HomeReadSample, display: SurfaceHom
       const now = scope.record(installation);
       if (now?.state !== "running" || now.plugin_id !== owner || !sameInstalledRelease(installation, now))
         throw new ActionError("actions.forbidden", "Home text provider changed", { text_key: "workbench.surfaces.error.home-changed" });
-    });
+    }, scope.once);
     if (ref) text.push({ ref, owner, positions, partition_id: project_id });
   }
   return { text, release: () => pages.releaseText(text.map(item => item.ref), scope.project_id) };

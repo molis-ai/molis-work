@@ -26,6 +26,7 @@ import { attentionChanged } from "../attention-reader.js";
 import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
 import { PersonNotices } from "../notifications/person-notices.js";
 import { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE } from "../home-plugin-store.js";
+import type { TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { isDeepStrictEqual } from "node:util";
 
@@ -157,6 +158,8 @@ export interface StoredCard {
   reference: { capability_id: string; provider_id: string };
   input: unknown;
   input_schema: Record<string, unknown>;
+  /** The plugin whose dictionary names the input's fields, as the card was drafted (`draftActionCard`). */
+  text_owner?: TextOwner;
   editable: string[];
   missing: Array<{ field: string; question: string }>;
   status: "ready" | "needs-input" | "running" | "done" | "failed" | "unknown" | "stale" | "dismissed";

@@ -6,7 +6,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceDisplayCorrection, SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import {
-  escapeHtml as e, icon, PLUGIN_ICON_NAMES, renderBadge, renderButton, renderFirstPageMargin, renderFirstPageNext,
+  activeUiLocale, escapeHtml as e, icon, PLUGIN_ICON_NAMES, renderBadge, renderButton, renderFirstPageMargin, renderFirstPageNext,
   renderFirstPageSection, renderFirstPageSource, renderMenu, renderMenuItem, renderPresentationForm,
   renderProgressSegments, say, stateRingFamily, type FirstPageTurn, type PresentationFormValues,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -357,7 +357,7 @@ function rowHtml(row: SurfaceHomeRowDisplay, item: SurfaceItem, group: SurfaceGr
   const progress = place.node?.progress ? renderProgressSegments({ ...place.node.progress, label: home("workbench.home.progress", undefined, place.node.progress) }) : "";
   return `<div class="home-row${place.page ? " mw-first-page__row" : ""}" data-home-row="${e(key)}" data-home-owner="${e(row.owner)}" data-home-subject-kind="${e(row.subject.kind)}" data-home-subject-id="${e(row.subject.id)}"${
     place.node ? ` data-first-page-depth="${place.node.depth}"` : ""}${peek ? ` data-home-row-peek="${e(peek)}"` : ""}${place.page && !peek && open ? ` data-home-row-open="${e(open)}"` : ""}>
-    ${renderPresentationForm(row.declaration, effectiveItem.form, { locale: null, ownerDisplay: ownerOf(data, row.owner), read,
+    ${renderPresentationForm(row.declaration, effectiveItem.form, { locale: activeUiLocale(), ownerDisplay: ownerOf(data, row.owner), read,
       actions: quiet ? [] : effectiveItem.form === "row" ? [...actions, ...corrections] : actions,
       notices: effectiveItem.notices?.map(({ reason }) => ({ reason })), compactTime: place.page })}
     ${effectiveItem.form === "row" && !place.page ? "" : correctionMenu([...moves, ...corrections], "surface-correction-menu")}${progress}
@@ -623,7 +623,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
 export function renderHomePeek(data: SurfaceHomeDisplay, row: SurfaceHomeRowDisplay, controls: Map<string, HomeControl>, framed?: readonly FramedSurfaceControl[]) {
   const id = controlKey(subjectKey(row.owner, row.subject), "peek-open");
   controls.set(id, objectControl(row, "open"));
-  return renderPresentationForm(row.declaration, "peek", { locale: null, ownerDisplay: ownerOf(data, row.owner), read: row.read,
+  return renderPresentationForm(row.declaration, "peek", { locale: activeUiLocale(), ownerDisplay: ownerOf(data, row.owner), read: row.read,
     actions: framed ?? [{ key: id, label: home("workbench.home.open"), primary: true }] });
 }
 

@@ -246,7 +246,7 @@ const MARKS = new RegExp([
   String.raw`&(?=#?[a-zA-Z0-9]{1,32};|$)`,
   String.raw`(?<!\s)[*~]|[*~](?!\s)`,
   String.raw`(?<!\s)_(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])_(?!\s)`,
-].join("|"), "gu");
+].join("|"), "giu");
 const literal = (text: string) => text.replace(MARKS, (mark, address?: string) => address ?? `\\${mark}`);
 /** What would begin a heading, a list, a quote, a rule or a table where a line begins. The words are `literal` already. */
 const literalStart = (text: string) => text.replace(/^(?=#{1,6}(?:\s|$)|[-+*](?:\s|$)|>|[-=:|][-=:| ]*$)/u, "\\").replace(/^(\d{1,9})(?=[.)](?:\s|$))/u, "$1\\");

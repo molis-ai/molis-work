@@ -15,6 +15,10 @@ import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, DEMO_
 import { openTestShelfStore, saveShelfSettings, shelfStoreProvider, testShelfRoot } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
+import { openTestHome } from "./fixtures/test-home.js";
+import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 
 test("a work card reaches the Shelf whole within the local JSON budget", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Card handoff");
@@ -30,6 +34,25 @@ test("a work card reaches the Shelf whole within the local JSON budget", { timeo
   const stored = await bindActionClient(f.host.homeActionClient(), () => caller).invoke(a.readText, { item_id: item.item_id });
   assert.equal(stored.text, text);
   assert.equal((await send("字".repeat(90_000))).status, 413);
+});
+
+test("a long article put on the Shelf from its card arrives whole, though the line carries only its summary", { timeout: 60_000 }, async t => {
+  const f = await openTestHome(t), project = await f.createProject("Card with an article", [FEED_PLUGIN_ID]), body = "段落".repeat(3_000);
+  const item = await f.host.withProject(project.reference, async ({ store }) => {
+    const source = (await createLocalFeedSourceService(store.db, project.project_id).register({ kind: "web_query", query: "Articles" })).source;
+    return createLocalFeedApplication(store.db).ingestItem({ source, externalId: "article", title: "长文章", summary: "一句话", body, occurredAt: new Date().toISOString(), attention: false }).item;
+  });
+  const now = Date.now(), owner = await f.host.localPersonContext(project.reference);
+  const line = await f.host.actionClient(project.reference).invoke(owner, mainlineActions.line, { from: new Date(now - 86_400_000).toISOString(), to: new Date(now + 86_400_000).toISOString(), now: new Date(now + 1_000).toISOString() });
+  const event = line.events.find(one => one.subject.id === item.item_id)!;
+  assert.equal(event.content, "一句话");
+  const put = async (about: object | undefined) => {
+    const { item: kept } = await f.web.post<{ item: { item_id: string } }>(`/projects/${project.project_id}/api/mainline/receive`, { title: "长文章", text: "长文章\n一句话\nhttps://here", ...(about ? { event: about } : {}) });
+    const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS };
+    return (await bindActionClient(f.host.homeActionClient(), () => caller).invoke(a.readText, { item_id: kept.item_id })).text;
+  };
+  assert.equal(await put({ source: event.source, event_id: event.event_id, address: "https://here" }), `长文章\n${body}\nhttps://here`);
+  for (const other of [{ source: event.source, event_id: "gone" }, { source: { ...event.source, capability_id: "feed.items.list" }, event_id: event.event_id }]) assert.equal(await put(other), "长文章\n一句话\nhttps://here");
 });
 
 test("C-03: Shelf checks the current caller on both item reads and search, including nested calls", async t => {

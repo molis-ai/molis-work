@@ -3,7 +3,7 @@ import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   ActionError,
-  type ActionDefinition, type ActionSubject, type BoundActionClient, type OpenTarget,
+  type ActionDefinition, type ActionReference, type ActionSubject, type BoundActionClient, type OpenTarget, type WorkEventCollection, type WorkEventWindow,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -15,6 +15,7 @@ import { placementActions, type PlacementDescription } from "@molis-ai/molis-wor
 import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
 import { readPages } from "@molis-ai/molis-work-plugin-sdk";
+import { isWorkEventSource } from "@molis-ai/molis-work-service-mainline";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
@@ -303,6 +304,21 @@ export function mainlineAttention(
 const SUBJECT_PART = /^[A-Za-z0-9._:-]{1,200}$/u;
 
 /**
+ * What an event on the line says, whole: the line carries a long text only as its summary, and what is put somewhere is not to lose the rest.
+ * Only a registrant of work events is asked, whatever the page names. Undefined when the event is no longer there: the page's own text stands.
+ */
+async function wholeEventText(host: HostPersonEntry, project: LocalHostProjectReference, title: string, event: unknown, signal: AbortSignal): Promise<string | undefined> {
+  const { source, event_id, address } = (event ?? {}) as { source?: Partial<ActionReference>; event_id?: unknown; address?: unknown };
+  if (!source || typeof event_id !== "string") return undefined;
+  const actions = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal });
+  const view = (await actions.discover()).find(one => isWorkEventSource(one) && one.availability.available && one.capability_id === source.capability_id && one.provider.provider_id === source.provider_id);
+  if (!view) return undefined;
+  const { events } = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id } as unknown as ActionDefinition<WorkEventWindow, WorkEventCollection>, workbenchLineWindow());
+  const found = events.find(one => one.event_id === event_id);
+  return found && [title, found.content, typeof address === "string" ? address : ""].filter(Boolean).join("\n");
+}
+
+/**
  * 「放到…」 on a card of something done (WLN-11, M4): where it can go (the platform's Shelf, then each receive station a plugin of the
  * project declares, as the person's directory shows them) and putting it there as the person. A plugin's station receives through the
  * placement service's convert, so the new object records the card's object it came from; the Shelf receives through its own action.
@@ -341,7 +357,8 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
           ...(shelfManifest?.name_text && { title_text: { owner: shelfManifest.plugin_uuid, ...shelfManifest.name_text } }), icon: "bookmark" }, ...stations.values()] } };
       }
       const input = body as Record<string, unknown>;
-      const title = typeof input.title === "string" ? input.title : "", text = typeof input.text === "string" ? input.text : "";
+      const title = typeof input.title === "string" ? input.title : "";
+      const text = await wholeEventText(host, project, title, input.event, controller.signal) ?? (typeof input.text === "string" ? input.text : "");
       if (!title || !text) throw new ActionError("actions.input_invalid", "Missing mainline title or body", { text_key: "workbench.mainline.error.title-body" });
       const station = typeof input.station === "string" && input.station ? input.station : PLATFORM_RECEIVE_STATION;
       if (station === PLATFORM_RECEIVE_STATION) return { status: 200, body: await invokePersonPageAction(host, project, { ...SHELF_ADMIT_ACTION, provider_id: PLATFORM_RECEIVE_STATION } as ActionDefinition, { title, text }, controller.signal) as object };

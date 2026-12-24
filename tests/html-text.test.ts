@@ -66,6 +66,7 @@ test("nothing a mail says is taken for Markdown: paths, stars, numbers with a ha
     assert.equal(flat(seen(mail(inHtml(text)))), flat(text), text);
   }
   assert.equal(plainMarkdown("An ordinary line, 50% off (today) - see you @ 5."), "An ordinary line, 50% off (today) - see you @ 5.", "and ordinary words are left as they are");
+  assert.match(renderRichText(plainMarkdown("HTTPS://A.EXAMPLE/RESET_?T=1 WWW.A.EXAMPLE/B_/c")), /href="HTTPS:\/\/A\.EXAMPLE\/RESET_\?T=1".*href="http:\/\/WWW\.A\.EXAMPLE\/B_\/c"/iu);
   assert.match(renderRichText(plainMarkdown("https://a.example/a_b_c*d")), /href="https:\/\/a\.example\/a_b_c\*d"/u);
   assert.equal(renderRichText(plainMarkdown("Sum:\n\n    5 apples\n    6 pears")).trim(), "<p>Sum:</p>\n<p>\u00a0\u00a0\u00a0\u00a05 apples<br />\n\u00a0\u00a0\u00a0\u00a06 pears</p>", "columns set in stay in, and are no block of code");
 });

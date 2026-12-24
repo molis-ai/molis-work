@@ -11,6 +11,7 @@ import type { SourceAttachment } from "@molis-ai/molis-work-contracts/services/c
 import { feedAttachmentActions, FeedAttachments, feedCaptureContent, feedItemContext, feedOutRuleMatches } from "@molis-ai/molis-work-plugin-feed";
 import { askForAttachments, fromProjectConnection, nextAskedAttachment } from "@molis-ai/molis-work-plugin-feed/store";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
+import { plainMarkdown } from "@molis-ai/molis-work-plugin-sdk/html-text";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
 
@@ -98,6 +99,8 @@ test("a message lists its files with what can be done with each: a program and a
   // An older Office file, or one of OpenDocument, carries macros under its ordinary name; Word runs those of a `.doc` renamed to `.rtf` too (C-06).
   for (const name of ["a.xls", "a.doc", "a.ppt", "a.rtf", "a.odt", "a.ods", "a.odp"]) assert.deepEqual([named(name).opens, named(name).asks, /\.[a-z]+$/u.test(named(name).file)], [null, true, false], name);
   assert.deepEqual(["a.docx", "a.epub", "a.log", "a.csv", "a.heic", "a.mp3"].map(name => named(name).opens), ["program", "program", "beside", "beside", "program", "program"]);
+  const large = f.view(f.message("large", ["a.csv", "a.txt", "a.json", "a.pdf", "a.png"].map((name, at) => ({ ...pdf, attachment_id: String(at), name, byte_length: 40_000_000 }))).item_id);
+  assert.deepEqual(large.map(file => file.opens), [null, null, null, "program", "program"], "a program reads an old workbook named .csv as the workbook it is");
   for (const { file, name } of f.view(item.item_id)) {
     assert.match(file, new RegExp(`^attachments/${item.item_id}/[0-9a-f]{32}(?:\\.[a-z0-9]+)?$`, "u"), "a sender's name is never a path");
     if (name.endsWith(".exe")) assert.doesNotMatch(file, /exe/u);
@@ -256,6 +259,28 @@ test("an error nobody foresaw neither ends the background nor holds up the files
   await until(() => f.view(later.item_id)[0]!.state === "here");
 });
 
+test("a database that cannot be read or written for a moment ends neither the background nor a question's wait", async t => {
+  const f = rig(t, [5]), item = f.message("m1", [pdf]), all = f.sql.all.bind(f.sql); let once = true;
+  t.mock.method(f.sql, "all", ((query: string, ...given: []) => { if (once && query.includes("state = 'failed'")) { once = false; throw new Error("database is locked"); } return all(query, ...given); }) as typeof f.sql.all);
+  f.ask(item.item_id); f.start();
+  await until(() => f.view(item.item_id)[0]!.state === "here");
+  assert.equal(once, false);
+
+  const g = rig(t, [60_000]), other = g.message("m1", [pdf]), subject_id = g.view(other.item_id)[0]!.subject_id, left = new AbortController();
+  g.start(); await new Promise(resolve => setTimeout(resolve, 20));
+  let first = true;
+  g.fetches(async () => {
+    // The failure cannot be written down either.
+    if (!first) { g.breaks.push(new Error("database is locked")); throw refused("connector.plugin_requests.timeout"); }
+    first = false; await new Promise((_, reject) => left.signal.addEventListener("abort", () => reject(left.signal.reason as Error)));
+  });
+  const pressed = g.run(feedAttachmentActions.save, { item_id: other.item_id, attachment_id: "1" }, left.signal).catch(() => {});
+  await until(() => g.asked.length === 1);
+  const question = g.run(feedAttachmentActions.read, { subject_id }).then(() => "answered", (error: ActionError) => error.code);
+  left.abort(); await pressed;
+  assert.equal(await Promise.race([question, new Promise(resolve => setTimeout(resolve, 2_000, "still waiting"))]), "feed.attachment_not_here");
+});
+
 test("when the background has ended nothing is said to be coming, and a question about a file somebody left ends", async t => {
   const f = rig(t), item = f.message("m1", [pdf]), other = f.message("m2", [pdf]), subject_id = f.view(item.item_id)[0]!.subject_id, left = new AbortController();
   const job = f.start(), stuck = Promise.withResolvers<void>();
@@ -304,6 +329,8 @@ test("rules see a file's name and never what is in it", t => {
   const rule = (contains: string) => ({ enabled: true, match: { contains } }) as unknown as Parameters<typeof feedOutRuleMatches>[0];
   assert.equal(feedOutRuleMatches(rule("报价.xls"), item), true);
   assert.equal(feedOutRuleMatches(rule("text of"), item), false);
+  const mail = { ...item, body: plainMarkdown("New ticket [OPS-12] on \\\\server\\share, *urgent*") };
+  for (const words of ["ticket [OPS-12", "\\\\server\\share", "*urgent*"]) assert.equal(feedOutRuleMatches(rule(words), mail), true, words);
 });
 
 test("the side panel lists and shows what is here, and a large or unknown kind is not sent to it", async t => {

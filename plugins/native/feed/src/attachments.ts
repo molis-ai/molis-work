@@ -84,7 +84,9 @@ const mediaTypeOf = (attachment: FeedAttachmentRecord): string => materialFormat
 function opensOf(attachment: FeedAttachmentRecord): FeedAttachmentView["opens"] {
   const type = openableType(attachment.name);
   if (!type) return null;
-  return SHOWN_BESIDE.has(type) && (attachment.byte_length ?? 0) <= BESIDE_BYTES ? "beside" : "program";
+  if (SHOWN_BESIDE.has(type) && (attachment.byte_length ?? 0) <= BESIDE_BYTES) return "beside";
+  // A program goes by what is in the file: an old workbook named `.csv` would be opened as the workbook it is, with its macros.
+  return type.startsWith("text/") || type === "application/json" ? null : "program";
 }
 const asksOf = (attachment: FeedAttachmentRecord): boolean => { const format = materialFormatOf(attachment.name); return Boolean(format?.extractor || format?.office); };
 
@@ -167,7 +169,7 @@ export class FeedAttachments {
 
   constructor(private readonly ports: FeedAttachmentPorts, private readonly retryAfterMs: readonly number[] = RETRY_AFTER_MS) {}
 
-  /** New mail may have files to fetch. */
+  /** New mail has files to fetch, or the person asks for one. It ends the background's rest, so nothing else calls it. */
   wake(): void { this.asked = true; this.wakeJob?.(); }
   /** Messages may be gone, and their files with them. */
   tidy(): void { this.untidy = true; this.wake(); }
@@ -270,12 +272,12 @@ export class FeedAttachments {
   private async work(control: PluginJobControl, commit: <T>(control: PluginJobControl, body: () => T) => Promise<T>): Promise<never> {
     const { sql } = this.ports, own: Commit = body => commit(control, body);
     await pause(0, undefined, { signal: control.signal });
-    // What failed before the app was last closed may work now.
-    for (const row of failedAttachments(sql)) this.again.add(subjectId(row.item_id, row.attachment_id));
-    for (let faults = 0; ;) {
+    for (let faults = 0, begun = false; ;) {
       control.assert_authority_current();
       let key: string | null = null;
       try {
+        // What failed before the app was last closed may work now.
+        if (!begun) { for (const row of failedAttachments(sql)) this.again.add(subjectId(row.item_id, row.attachment_id)); begun = true; }
         if (this.untidy) { this.untidy = false; await this.clear(own); }
         key = this.next();
         if (key !== null) { const { item_id, attachment_id } = parseSubject(key); await this.save(item_id, attachment_id, own, control.signal); }
@@ -323,7 +325,7 @@ export class FeedAttachments {
           // Whoever began it left the page; the background takes it up, and this question goes on waiting.
           try { await waitFor(running, signal); }
           catch (error) { if (signal?.aborted || isFetchFailure(error)) throw error; left = true; }
-        } else if (left && this.kept && fetch === "waiting") await pause(100, undefined, signal ? { signal } : {});
+        } else if (left && this.kept && fetch === "waiting" && !this.again.has(subject)) await pause(100, undefined, signal ? { signal } : {});
         else if (left && fetch && fetch !== "waiting" && fetch !== "here") throw FAILURE_ERRORS[fetch]();
         else throw feedErrors.attachment_not_here("Attachment is not on this computer", { key: "feed.error.attachment-not-here" });
       }

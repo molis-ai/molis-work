@@ -15787,7 +15787,7 @@
     "workbench.settings-models.managed-monthly-used": "Used this month",
     "workbench.settings-models.managed-billed-to": "Billed to",
     "workbench.settings-models.managed-enable": "Enable platform credit models",
-    "workbench.settings-models.managed-enable-hint": "Used wherever you have not picked a model. Where you have, your own choice stays.",
+    "workbench.settings-models.managed-enable-hint": "Used wherever you have not picked a model. Where you have, and in existing Coding sessions, the model stays the same.",
     "workbench.settings-models.managed-default-model": "Default managed model",
     "workbench.notification.owner-platform": "Platform",
     "workbench.notification.owner-assistant": "Assistant",

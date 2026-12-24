@@ -14799,7 +14799,7 @@
     "workbench.settings-models.managed-monthly-used": "本月已用",
     "workbench.settings-models.managed-billed-to": "扣费主体",
     "workbench.settings-models.managed-enable": "启用平台积分模型",
-    "workbench.settings-models.managed-enable-hint": "没有单独选过模型的地方都用平台的；你单独选过的，照旧用你选的。",
+    "workbench.settings-models.managed-enable-hint": "没有单独选过模型的地方都用平台的。你单独选过的，还有已有的 Coding 会话，照旧用原来的模型。",
     "workbench.settings-models.managed-default-model": "默认托管模型",
     "workbench.notification.owner-platform": "平台",
     "workbench.notification.owner-assistant": "助理",

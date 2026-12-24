@@ -30,7 +30,7 @@ export function applyConfiguration(page: Page) {
   const { q } = page, { composerModels } = page.refs, { s } = page;
   const config = s.configurations.get(s.current), unstarted = !s.runtimeSessionId && !s.allRuns.length;
   if (config) {
-    const model = unstarted && s.state.models[0];
+    const model = unstarted && s.state.starting_model;
     const defaultWorkspace = unstarted ? s.state.workspace?.workspace_id || (s.state.workspaces?.length === 1 ? s.state.workspaces[0]!.workspace_id : "") : "";
     s.intent = config.intent || "discuss";
     composerModels.choose(config.provider_id && config.model_id ? JSON.stringify([config.provider_id, config.model_id]) : model ? JSON.stringify([model.provider_id, model.model_id]) : "");
@@ -97,7 +97,7 @@ function drawWorkspaces(page: Page, result: StateRead) {
   const config = s.current ? s.configurations.get(s.current) : undefined;
   if (!config) s.workspaceId = selected?.workspace_id || "";
   else if (!s.runtimeSessionId && !s.allRuns.length) {
-    const model = result.models[0], workspace = !config.workspace_id && selected?.workspace_id, pickModel = !config.provider_id && !config.model_id && model;
+    const model = result.starting_model, workspace = !config.workspace_id && selected?.workspace_id, pickModel = !config.provider_id && !config.model_id && model;
     if (workspace || pickModel) {
       const id = s.current;
       s.configurations.set(id, { ...config, ...(workspace ? { workspace_id: workspace } : {}), ...(pickModel ? { provider_id: model.provider_id, model_id: model.model_id } : {}) });
@@ -157,8 +157,8 @@ async function readState(page: Page) {
   const afterRecord = s.current ? result.sessions.find(item => item.session_id === s.current) : undefined;
   retitle(page, s.current, before, afterRecord ? sessionTitle(afterRecord) : undefined);
   composerModels.fill(result.models);
-  if (s.current && !s.configurations.get(s.current) && !composerModels.value() && result.models[0]) {
-    composerModels.choose(JSON.stringify([result.models[0].provider_id, result.models[0].model_id]));
+  if (s.current && !s.configurations.get(s.current) && !composerModels.value() && result.starting_model) {
+    composerModels.choose(JSON.stringify([result.starting_model.provider_id, result.starting_model.model_id]));
   }
   drawWorkspaces(page, result);
   drawIntents(page, result);

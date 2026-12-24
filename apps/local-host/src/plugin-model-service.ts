@@ -14,7 +14,7 @@ import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { declaredMethods } from "./agent-definitions/agent-definitions.js";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import {
-  configuredModelChoices, openConfiguredModels, selectConfiguredTextModel, hostTextGeneration, type HostTextGenerationFailure, type HostTextReceipt,
+  configuredModelChoices, defaultTextModel, openConfiguredModels, selectConfiguredTextModel, hostTextGeneration, type HostTextGenerationFailure, type HostTextReceipt,
   type HostTextRequestOptions, isModelCallFailureCode, textModelAvailability, textModelRequired, textModelUnavailable, observeHostTextUsage,
   resolvePrologueInference, readManagedPreferences, MANAGED_PROVIDER_ID,
 } from "@molis-ai/molis-work-service-models";
@@ -78,7 +78,7 @@ function modelHome(home: PluginPlatformHome, selection: PluginModelSelection | u
 
 function configuredTextModel(home: PluginPlatformHome, selection: PluginModelSelection | undefined, team: ReturnType<typeof teamPluginModelHome>) {
   if (!team || modelHome(home, selection, team) === home.directory) return hostTextGeneration({ homeDirectory: home.directory, selection });
-  const selected = selection ?? configuredModelChoices(team.directory)[0];
+  const selected = selection ?? defaultTextModel(team.directory);
   if (!selected) return undefined;
   return hostTextGeneration({ homeDirectory: team.directory, selection: selected, resolveInference: () => resolvePrologueInference(home.directory) });
 }
@@ -232,7 +232,9 @@ export function createPluginModelPort(
     choices: () => {
       try {
         const team = teamPluginModelHome(home.directory);
-        return configuredModelChoices(modelHome(home, undefined, team), team?.directory);
+        const directory = modelHome(home, undefined, team), choices = configuredModelChoices(directory);
+        // In a team space with the platform's models in use, only those: an Agent's round there reads the team's Home, not the member's.
+        return team && directory === home.directory ? choices.filter(choice => choice.provider_id === MANAGED_PROVIDER_ID) : choices;
       }
       catch (error) { throw error instanceof ActionError && !isPluginRaised(error) ? platformRefusal(error) : error; }
     },

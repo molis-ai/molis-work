@@ -182,8 +182,9 @@ async function prepareSources(
 export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialPorts): ShelfAiPorts {
   const status = (selection?: ShelfModelSelection | null): ShelfAiStatus => {
     const choices = model.choices().map(({ provider_id, model_id, label, vision }) => ({ provider_id, model_id, label, vision }));
-    const selected = selection ? choices.find(choice => choice.provider_id === selection.provider_id && choice.model_id === selection.model_id) : choices[0];
     const state = model.availability(selection ?? undefined);
+    // One the person picked is asked for by itself, listed or not; with none picked, the first listed is it only when a call that names none has a model.
+    const selected = state.available ? selection ?? choices[0] : undefined;
     const availability = !state.available ? state : selected ? { available: true, reason: null } as const : noAi;
     return { ...availability, choices, selected: selected ? { provider_id: selected.provider_id, model_id: selected.model_id } : null };
   };

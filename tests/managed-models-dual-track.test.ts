@@ -7,7 +7,7 @@ import { LocalSqliteStorage, ensureStorageSpace, teamStorageSpace } from "@molis
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  ModelProviderStore, bindManagedAccount, clearManagedStatusCache, configuredModelChoices, configuredRunModel, hostCompleteText, judgmentModelOptions,
+  ModelProviderStore, bindManagedAccount, clearManagedStatusCache, configuredModelChoices, configuredRunModel, defaultTextModel, hostCompleteText, judgmentModelOptions,
   judgmentModelStatus, managedSettingsView, openConfiguredModels, saveManagedPreferences, type HostTextOptions,
 } from "@molis-ai/molis-work-service-models";
 import { JUDGMENT_MODEL_SETTING } from "@molis-ai/molis-work-contracts/services/models";
@@ -238,10 +238,13 @@ test("a model the person named stays theirs while platform credits are on; only 
   assert.deepEqual([...new Set(configuredModelChoices(home).map(choice => choice.provider_id))], ["molis-managed", "ollama"]);
   assert.ok(judgmentModelOptions(home).some(option => option.provider_id === "ollama"));
 
-  // Signed out: nothing is offered to start with and a call that names none has no model, but the named one goes on.
+  assert.deepEqual(defaultTextModel(home), { provider_id: "molis-managed", model_id: "molis/deepseek-flash" });
+
+  // Signed out: a call that names none has no model, but the named one goes on and can still be picked.
   controller.abort();
-  assert.deepEqual(configuredModelChoices(home), []);
-  assert.equal(hostCompleteText({ homeDirectory: home, resolveInference }), undefined);
+  assert.deepEqual(configuredModelChoices(home).map(choice => choice.provider_id), ["ollama"]);
+  assert.deepEqual([defaultTextModel(home), round(), hostCompleteText({ homeDirectory: home, resolveInference })], [undefined, null, undefined]);
+  assert.equal(judgmentModelStatus(home).current?.provider_id, "ollama");
   await named()!("named again");
   assert.equal(calls.at(-1)!.endpoint, "http://127.0.0.1:11434/v1/chat/completions");
 });

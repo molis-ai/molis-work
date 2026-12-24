@@ -288,6 +288,18 @@ test("json_invalid keeps the whole reply in the Shelf result, including prose su
   }
 }));
 
+test("a model picked for Shelf goes on while platform credits are on, also when they cannot be used; with none picked nothing is sent", async () => fixture(async f => {
+  const { item } = await f.actions.invoke(a.admit, { text: "A source document", title: "source" });
+  const own = f.catalog.models.get("fixture")!.models.find(model => model.enabled)!;
+  // Nobody is signed in here, so the platform's models cannot be used.
+  f.catalog.models.setPreference("model.active_track", "managed");
+  await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.model_required" });
+  assert.equal(f.requests.length, 0, "the person's own key is not taken by itself");
+  await f.setPreference("shelf.model", { provider_id: "fixture", model_id: own.model_id });
+  assert.equal((await f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id })).job.status, "succeeded");
+  assert.equal(f.requests.length, 1);
+}));
+
 test("original images require the selected vision model; folder and PDF contents keep their source identity", async () => fixture(async f => {
   const bytes = readFileSync(new URL("./fixtures/shelf-ocr-text.png", import.meta.url));
   const image = (await f.actions.invoke(a.admit, { filename: "original.png", mime: "image/png", bytes_base64: bytes.toString("base64") })).item;

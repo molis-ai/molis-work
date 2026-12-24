@@ -45,21 +45,25 @@ export function openConfiguredModels(home: string): { storage: LocalSqliteStorag
 interface ModelChoice { provider_id: string; model_id: string; label: string; vision?: boolean; reasoning_effort: boolean }
 
 /**
- * What a call may name. While the platform's models are in use they come first and the person's own services follow, read from `ownHome` when
- * those are kept in another Home (a team space). When the platform's cannot be used nothing is listed: a page starts with the
- * first, and that must not become the person's own key by itself.
+ * What a call may name. While the platform's models are in use they come first and the person's own services follow, also when the platform's
+ * cannot be used now: so the first one is not what a call that names none uses (`defaultTextModel`).
  */
-export function configuredModelChoices(home: string, ownHome = home): ModelChoice[] {
+export function configuredModelChoices(home: string): ModelChoice[] {
   const opened = openConfiguredModels(home);
   if (!opened) return [];
   try {
-    const preferences = managedPreferences(opened.store);
-    if (preferences.active_track !== "managed") return ownModelChoices(home, opened.store);
-    const managed = managedChoiceList(home, preferences.model_id);
-    if (!managed.length) return [];
-    if (ownHome === home) return [...managed, ...ownModelChoices(home, opened.store)];
-    const own = openConfiguredModels(ownHome);
-    try { return own ? [...managed, ...ownModelChoices(ownHome, own.store)] : managed; } finally { own?.storage.close(); }
+    const preferences = managedPreferences(opened.store), own = ownModelChoices(home, opened.store);
+    return preferences.active_track === "managed" ? [...managedChoiceList(home, preferences.model_id), ...own] : own;
+  } finally { opened.storage.close(); }
+}
+
+/** The model a call that names none uses now. */
+export function defaultTextModel(home: string): TextModelSelection | undefined {
+  const opened = openConfiguredModels(home);
+  if (!opened) return undefined;
+  try {
+    const selected = selectConfiguredTextModel(home, opened.store);
+    return selected && { provider_id: selected.provider.provider_id, model_id: selected.model.model_id };
   } finally { opened.storage.close(); }
 }
 

@@ -81,7 +81,7 @@ const readState = async (a: CodingActivation, api: Capabilities, execution: Codi
     }))),
   ]);
   const defaultWorkspace = folders?.directories.find(folder => folder.default) ?? null;
-  return { sessions: shown, skills, mcp, models: execution.models.list(),
+  return { sessions: shown, skills, mcp, models: execution.models.list(), starting_model: execution.models.starting(),
     // The Runtime a new session runs on; the page reads the role matrix of the open session's Runtime, or this one when none is open.
     project_runtime_id: library?.runtime_id ?? null,
     // Where the page's new rounds run unless the person picks another folder on the page: the project's default directory (SSC-17). Which folder

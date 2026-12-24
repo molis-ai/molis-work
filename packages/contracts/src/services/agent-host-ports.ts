@@ -183,6 +183,8 @@ export interface AgentSubagentView {
   workspace_path: string | null;
   node_id?: string;
   budget?: AgentSubagentBudgetView;
+  /** It is done in another plugin, as a conversation of that plugin's: what the person opens it by (`UiPluginClientHost.surfaceFor(kind)`), and that plugin's name. */
+  works_in?: { title: string; session: { kind: string; id: string } };
 }
 
 /** The original child's history, including prior attempts; never a second message store. */

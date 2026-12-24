@@ -585,7 +585,7 @@ export class AgentHost implements AgentHostApi {
     let gateway = request.action_gateway ? await frozenGateway(source, character) : undefined;
     if (gateway && handing?.delegate) gateway = { ...gateway, client: { ...gateway.client, delegate: handing.delegate } };
     // What a plugin's round may use, told by the platform: the caller declares nothing and lists nothing (decision 118).
-    const catalogue = gateway && authority.space && resolve ? await roundCatalogue(gateway.client, { space: authority.space, connectedServices: () => authority.connectedServices?.() ?? new Set(), autoSkills: request.auto_skills !== false, operate: gateway.operate, roles: () => handing?.delegate && authority.roles?.(),
+    const catalogue = gateway && authority.space && resolve ? await roundCatalogue(gateway.client, { space: authority.space, connectedServices: () => authority.connectedServices?.() ?? new Set(), autoSkills: request.auto_skills !== false, operate: gateway.operate, roles: async () => handing?.roles?.(),
       known: [...authority.skillCatalog?.named ?? [], ...request.skills ?? []], instruction: resolve.inForce(ROUND_CATALOGUE.owner_id, ROUND_CATALOGUE.prompt_id, ROUND_CATALOGUE), tag: dispatch.tagMaterial }) : undefined;
     if (gateway && catalogue) {
       const kept = memory ? await roundMemory(gateway.client) : undefined;
@@ -621,6 +621,8 @@ export class AgentHost implements AgentHostApi {
     }
     const tailAt = prompts.at(-1)?.position === "round_tail" ? prompts.length - 1 : prompts.length;
     const instructions = [...authority.round_instructions ?? []];
+    // Whoever carries out a part is told what an assignment is, whichever plugin's conversation it became.
+    if (adapter.collaboration?.boards?.handouts.session(session.session.session_id)?.handed_from) instructions.push(ASSIGNMENT);
     if (character?.import_snapshot && !instructions.includes(CHARACTER_IMPORT)) instructions.push(CHARACTER_IMPORT);
     if (request.reask) instructions.push(REASK_QUESTION);
     if (request.resume_answer && !instructions.includes(PARKED_ANSWER)) instructions.push(PARKED_ANSWER);

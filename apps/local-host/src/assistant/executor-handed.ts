@@ -3,12 +3,12 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { executorHandedActions, type ExecutorHandedRunInput, type ExecutorHandedWork, type ExecutorTaker } from "@molis-ai/molis-work-contracts/services/executor-handed";
+import { takenState } from "@molis-ai/molis-work-service-agent-host";
 import { withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
-import { executorProviders, WorkExecutor, type ExecutorControl } from "./assistant-executor.js";
+import { executorProviders, WorkExecutor, type ExecutorControl } from "../work-executor.js";
 import { handing, handingPlugin } from "./assistant-handed.js";
 import { HOSTED_STATE } from "./assistant-hosted.js";
-import { stateOf } from "./assistant-present.js";
 
 /** What each plugin handed over and where it went: only that plugin may ask how it goes. */
 export const EXECUTOR_HANDED_HOME_TABLES: HomeTables = {
@@ -65,7 +65,7 @@ export class ExecutorHandedWorks {
       if ((await executor.state()).workspace_id !== input.workspace_id) throw assistantErrors.stale("The executor works in another folder", { key: "workbench.assistant-executor.other-folder", args: { executor: executor.provider.title } });
       await caller.beforeEffect();
       // A start that was refused leaves its empty conversation, which the next try goes on in.
-      const session_id = before?.executor === input.plugin_id ? before.session_id : await executor.createSession(input.title.trim());
+      const session_id = before?.executor === input.plugin_id ? before.session_id : (await executor.open(input.title.trim())).session_id;
       this.#keep(request, { executor: input.plugin_id, session_id, run_id: null });
       const { material } = input;
       const run_id = await executor.start(session_id, { text: input.text }, [], undefined, material && { material_id: "handed-over", title: material.title, ...fencedMaterialText([material]) });
@@ -77,8 +77,8 @@ export class ExecutorHandedWorks {
   async read(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<ExecutorHandedWork> {
     const found = await this.#rounds(requestId, project, caller), latest = found?.rounds.at(-1);
     if (!found || !latest) return NOTHING;
-    const { executor, handed, rounds, recovery } = found;
-    return { state: HOSTED_STATE[stateOf(latest.phase, recovery !== null)], doing: doingOf(latest), files: filesOf(rounds), session: { kind: executor.provider.session_kind, id: handed.session_id } };
+    const { executor, handed, rounds, state } = found;
+    return { state: HOSTED_STATE[takenState({ state, runs: rounds })], doing: doingOf(latest), files: filesOf(rounds), session: { kind: executor.provider.session_kind, id: handed.session_id } };
   }
 
   async stop(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ stopped: true }> {
@@ -92,8 +92,8 @@ export class ExecutorHandedWorks {
     const handed = this.#find({ by: handingPlugin(caller), project_id: project.project_id, request_id: requestId });
     if (!handed?.run_id) return undefined;
     const executor = await WorkExecutor.bind(this.ports.person(project), handed.executor, controlOf(caller));
-    const { runs, recovery } = await executor.read(handed.session_id, READ_ROUNDS), from = runs.findIndex(run => run.ref.run_id === handed.run_id);
-    return { executor, handed, recovery, rounds: from < 0 ? [] : runs.slice(from) };
+    const { runs, state } = await executor.read(handed.session_id, READ_ROUNDS), from = runs.findIndex(run => run.ref.run_id === handed.run_id);
+    return { executor, handed, state, rounds: from < 0 ? [] : runs.slice(from) };
   }
 
   #find({ by, project_id, request_id }: Request): Handed | undefined {

@@ -20,7 +20,7 @@ import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modul
 import { artifactsActions, libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createLocalArtifactHttp, installHostUiText, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
-import { artifactHandoffExecutors, invalidateExecutorOffers, offerExecutors } from "../apps/local-host/dist/assistant/assistant-executor.js";
+import { artifactHandoffExecutors, invalidateExecutorOffers, offerExecutors } from "../apps/local-host/dist/work-executor.js";
 import { consentsChanged } from "../apps/local-host/dist/entry-user-action.js";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
 import { platformChanged } from "../apps/local-host/dist/platform-sync-catalog.js";

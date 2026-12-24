@@ -298,7 +298,8 @@ export function resolveKeptRule(input: AgentReviewDecisionInput, source: ReviewD
   } else if (request.kind === "command") {
     if (!keptRule?.lasting) throw agentErrors.capability_unavailable("Command outside the execution boundary cannot be remembered", { key: "workbench.agent-review.error.remember-command" });
   } else if (request.kind === "tool-operation") {
-    if (permission?.subject.kind !== "desktop_app" || permission.capability !== capability.operateSurface) throw agentErrors.review_not_permitted("This review does not offer standing application approval", { key: "workbench.agent-review.error.remember-app" });
+    // Kept by the card's own owner before it goes on: an ordinary app, or handing work to another plugin (`keepRule`).
+    if (!permission?.lasting && (permission?.subject.kind !== "desktop_app" || permission.capability !== capability.operateSurface)) throw agentErrors.review_not_permitted("This review does not offer standing application approval", { key: "workbench.agent-review.error.remember-app" });
   } else {
     throw agentErrors.capability_unavailable("Standing approval requires a bounded command, eligible application or eligible MCP tool", { key: "workbench.agent-review.error.remember-unsupported" });
   }

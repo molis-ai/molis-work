@@ -290,6 +290,8 @@ export interface AssistantMaterial {
 export type AssistantExecutor =
   | { kind: "assistant" }
   | { kind: "plugin"; plugin_id: string; title: string; session_id: string | null;
+      /** The Agent Host session its rounds run in, for a part the Assistant handed there itself: what its step on the board is held by. */
+      runtime_session_id?: string;
       /** The session's own next-round mode, shared with the plugin's page: one of the modes its `state` offers. */
       mode?: string };
 

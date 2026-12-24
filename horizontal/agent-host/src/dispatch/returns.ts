@@ -231,7 +231,7 @@ export class DispatchReturns {
   async supply(parent: DispatchConversation, part: DispatchConversation, pendingId: string, facts: readonly string[], guard: () => void) {
     const original = await this.question(parent, part), sender = await this.latest(parent), { boards } = await boardsOf(this.scene), handout = handoutOf(boards, parent, part);
     if (!original || original.pending.pending_id !== pendingId || !handout || sender?.phase !== "running") throw questionGone();
-    const { run, pending } = original, { basis, answer } = verifiedAnswer(pending, facts, this.scene.words(parent, handout), unsupportedFact);
+    const { run, pending } = original, { basis, answer } = verifiedAnswer(pending, facts, await this.scene.words(parent, handout), unsupportedFact);
     const assertCurrent = () => {
       guard();
       if (this.scene.latestRun(parent) !== sender.ref.run_id || this.scene.latestRun(part) !== run.ref.run_id) throw questionGone();

@@ -1,7 +1,8 @@
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { WorkExecutorRunControl, WorkExecutorRunStart, WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentHandout, AgentHandoutPending, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentDelegatedWork, AgentDelegation, AgentParentAnswer, AgentRunRef, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentDelegatedWork, AgentDelegation, AgentParentAnswer, AgentRunRef, AgentStartRequest, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "../index.js";
 import type { DispatchRole } from "./roles.js";
 import type { DispatchSlots } from "./slots.js";
@@ -9,7 +10,8 @@ import type { DispatchSlots } from "./slots.js";
 /**
  * A conversation hands a part of its work to another conversation of the same scene. The platform owns the hand-out: the step on the board,
  * the permissions it stands on, the queue, what comes back and what is asked. A scene (whoever has the conversations) only says what its
- * conversations are, and opens and runs them.
+ * conversations are, and opens and runs them. A part whose role works in another plugin is a conversation of that plugin's, reached only by
+ * what that plugin takes work with (`DispatchTakers`); everything else about it is the same.
  */
 
 /** A conversation as its scene has it now. Asked for again by id at every check; nothing here keeps one. */
@@ -32,7 +34,43 @@ export interface DispatchConversation {
   readonly held?: "input" | "paused" | "stopped";
   /** The role it works as, by its catalogue id, and whose content that is; null for the scene's own. */
   readonly role: { readonly id: string; readonly character_id: string } | null;
+  /** It works in another plugin, which took it: that plugin, and the id the conversation has there. */
+  readonly taken?: DispatchTaken;
 }
+
+export interface DispatchTaken { readonly plugin_id: string; readonly session_id: string }
+
+/** Another plugin that takes work, as it is now. */
+export interface DispatchTaker {
+  readonly plugin_id: string;
+  /** Its name, as the person knows it. */
+  readonly title: string;
+  /** The roles of its own that take work, by their id; none while it can take no work (no model, no folder, turned off). */
+  readonly roles: readonly string[];
+  /** The folders it can work in, and the one it works in when nobody says; none for one that works in no folder. */
+  readonly folders: readonly { readonly workspace_id: string; readonly name: string }[];
+  readonly folder: string | null;
+}
+
+/** Where a part is to be done in another plugin. */
+export interface DispatchPlace { readonly plugin_id: string; readonly title: string; readonly role_id: string; readonly workspace_id: string | null }
+
+/**
+ * Every plugin that takes work in a space, called through its own protocol as the person (the work-executor protocol; apps/local-host
+ * `work-executor.ts`). The one way work leaves for another plugin: nothing here names one, and no Agent is given any of it.
+ */
+export interface DispatchTakers {
+  /** Read anew each time: one that was turned off, or lost its model or folder, is given with no roles. */
+  list(space: string): Promise<readonly DispatchTaker[]>;
+  /** The installation that has a part, as long as it is there and takes work: its permission for the part, its name, and what its conversations are to whoever opens one. */
+  standing(space: string, plugin_id: string): Promise<DispatchPermission & { readonly title: string; readonly session_kind: string }>;
+  /** `assertCurrent` is asked at each of that plugin's own steps, here and in what follows. */
+  open(space: string, place: DispatchPlace, given: { readonly title: string; readonly done_when: string }, assertCurrent: () => void): Promise<{ readonly session_id: string; readonly runtime_session_id: string }>;
+  start(space: string, part: DispatchTaken, given: Pick<WorkExecutorRunStart, "task" | "resume_answer"> & { readonly materials?: DispatchInput["materials"]; /** Whose words the task is, for a round told in its own words. */ readonly original_input?: AgentStartRequest["original_input"] }, assertCurrent: () => void): Promise<{ readonly run_id: string }>;
+  read(space: string, part: DispatchTaken): Promise<WorkExecutorSession>;
+  control(space: string, part: DispatchTaken, run_id: string, control: DispatchTakenControl, assertCurrent: () => void): Promise<void>;
+}
+export type DispatchTakenControl = { readonly kind: "stop" } | Omit<Extract<WorkExecutorRunControl, { kind: "answer" }>, "session_id" | "run_id">;
 
 /** What a conversation may do now. A version that changed is another permission, and never carries on what the former one was given. */
 export interface DispatchPermission {
@@ -65,6 +103,9 @@ export interface DispatchHelperQuestion {
 }
 
 export interface DispatchScene {
+  /** Whose conversations these are: the plugin, or the Assistant, the person lets hand work to another. */
+  readonly plugin_id: string;
+  readonly takers?: DispatchTakers;
   readonly slots: DispatchSlots;
   readonly host: () => Promise<AgentHost>;
   readonly failures: { failed(key: string, error: unknown): void; worked(key: string): void };
@@ -79,8 +120,8 @@ export interface DispatchScene {
   roles?(parent: DispatchConversation): Promise<CharacterRoleCatalog | null>;
   limits(): { readonly materials: number; readonly followUps: number };
 
-  // Opening and running one.
-  open(parent: DispatchConversation, given: StartInput & { readonly node_id: string; readonly as: DispatchRole | undefined },
+  // Opening and running one. `there`: it is to be a conversation of that plugin's, opened by `takers`.
+  open(parent: DispatchConversation, given: StartInput & { readonly node_id: string; readonly as: DispatchRole | undefined; readonly there?: DispatchPlace },
     assertCurrent: () => void, signal?: AbortSignal): Promise<{ readonly part: DispatchConversation; readonly instruction_run?: string; readonly scene?: Record<string, unknown> }>;
   /** A part that never started leaves nothing behind. */
   discard(part: DispatchConversation): void | Promise<void>;
@@ -104,7 +145,7 @@ export interface DispatchScene {
   /** Hear that one of these changed; `undefined` when it is gone. */
   watch(parts: readonly string[], changed: (id: string) => void): () => void;
   /** The words a fact may be quoted from: the person's instruction it was handed out under, and what it was handed. */
-  words(parent: DispatchConversation, handout: AgentHandout): readonly { readonly key: string; readonly text: string }[];
+  words(parent: DispatchConversation, handout: AgentHandout): readonly { readonly key: string; readonly text: string }[] | Promise<readonly { readonly key: string; readonly text: string }[]>;
   answer(part: DispatchConversation, run: AgentRunRef, answer: Omit<AgentAnswerControl, "kind">, assertCurrent: () => void, from: AgentParentAnswer): Promise<void>;
   /** The latest round the scene knows it has, in the same tick. */
   latestRun(of: DispatchConversation): string | undefined;

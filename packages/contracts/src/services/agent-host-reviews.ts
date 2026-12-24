@@ -119,6 +119,8 @@ export interface AgentToolOperationReviewDocument {
   fields: AgentToolReviewField[];
   /** Reversible desktop action not yet permanently allowed; the card offers allowing that ordinary app permanently in UPS (Decision 70). */
   round_allow?: { app: string; label: string };
+  /** The work could be done in any of these folders and nobody said which: the person picks one with their yes (`AgentReviewDecisionInput.folder`). `chosen` stands until they do. */
+  folders?: { chosen: string; items: { workspace_id: string; name: string }[] };
 }
 
 export interface AgentMcpReviewDocument {
@@ -229,6 +231,8 @@ export interface AgentReviewDecisionInput {
   remember?: AgentReviewRemember;
   /** Explicit "once" records a single-use call-bound grant in UnifiedPermissionService (`lifespan: "once"`). */
   lifespan?: "permanent" | "once";
+  /** The folder the person picked on a card that offers some (`AgentToolOperationReviewDocument.folders`). */
+  folder?: string;
 }
 
 /** One submission of a person's choices on several reviews (105-1b). The person and the one-time key come from the protected entry. */

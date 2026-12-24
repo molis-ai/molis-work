@@ -1,6 +1,6 @@
-import { pickedTextMaterial, promptBody, roundCapabilities, roundMethods, roundRoles, spaceText, type PromptMaterial, SKILL_BINDINGS, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
+import { pickedTextMaterial, promptBody, roundCapabilities, roundMethods, rolesFor, roundRoles, spaceText, type PromptMaterial, SKILL_BINDINGS, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { readWorkSubject, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
+import { readWorkSubject, whereNow, workPartition, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
 import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
 import { methodKey, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject, type ReadMaterial, chunked } from "./assistant-external-sessions.js";
@@ -245,8 +245,8 @@ export class AssistantRoundMaterials {
     if (jobs) dynamic.push(...chunked({ title: "Background jobs" }, "jobs", jobs));
     dynamic.push(...handed);
     // Roles this work may hand a part to: semi-static per scope, so it sits before `situation`.
-    const catalog = !work.delegated_by && !work.arrangement && this.ports.characters && work.executor.kind !== "plugin"
-      ? (() => this.ports.characters!(workReference(work)).catch(() => null))() : Promise.resolve(null);
+    const roles = !work.delegated_by && !work.arrangement && work.executor.kind !== "plugin"
+      ? rolesFor(this.link.delegations.dispatches.scene, conversationOf(work)).catch(() => undefined) : undefined;
     // What the person selected on a page when it prepared a card here: kept for the rounds that follow.
     const selected = this.store.cards(work.work_id).filter(card => card.from && card.materials?.length);
     if (selected.length) dynamic.push(planTextMaterial({ material_id: "page-selection", title: "Selections for action cards",
@@ -285,8 +285,8 @@ export class AssistantRoundMaterials {
       const methods = work.executor.kind === "plugin" || work.arrangement ? [] : await this.link.methods(work.project_ref, "model").catch(() => [] as AssistantMethod[]);
       const { directory: methodsDirectory, handles: skillHandles, bindings: needsBindings } = assistantMethods(methods, materials, autoSkills);
       if (methodsDirectory) semiStatic.push(methodsDirectory);
-      const roles = roundRoles(await catalog);
-      if (roles) semiStatic.push(roles);
+      const delegates = roundRoles(await roles);
+      if (delegates) semiStatic.push(delegates);
       // The object the person is on, as its owner has it: where it stands and what it belongs to. The page's claim is
       // only a pointer; this is read again from the owner, so a work started in the plugin continues with its background.
       if (context?.object) {

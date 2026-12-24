@@ -64,6 +64,7 @@ import type { PersonNotifications } from "@molis-ai/molis-work-contracts/service
 import { personNotifications } from "../notifications/list.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
 import type { AssistantPersonDecision } from "./assistant-executor.js";
+import { workTakers } from "../work-executor.js";
 import type { AssistantStore } from "./assistant-store.js";
 import { pluginRolesOff } from "../character-runs.js";
 import { AssistantTerminals } from "./assistant-terminal.js";
@@ -265,6 +266,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     // The person's own actions in the work's project, as the page there would use them. A dispatch, a follow-up's round among them,
     // binds the person's client anew when it acts, never the snapshot the reads share: what was granted or withdrawn by then counts.
     homeDirectory: ports.homeDirectory,
+    takers: workTakers({ localHost: ports.localHost, homeDirectory: ports.homeDirectory, project: ports.projectReference }),
     personActions: async (work, use, handed, executorPluginId) => {
       if (handed) {
         if (!executorPluginId) throw assistantErrors.scope("Missing executor for handed-off content", { key: "common.error.forbidden" });

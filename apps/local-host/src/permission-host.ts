@@ -3,7 +3,7 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { ActionError, isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
-import { ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, isHostAgentClient, isSidePanelGrant, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, isHostAgentClient, isAskedEachUse, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
@@ -22,7 +22,7 @@ import { installedPluginDeclarations, type PluginDeclaration } from "./effective
 import { setOffByPluginPage } from "./plugin-callers.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-callers.js";
 import { registerActivePermissionServiceReader } from "./home-plugin-store.js";
-import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
+import { invalidateExecutorOffers } from "./work-executor.js";
 import { dropHomeTable, existingHomeTable, homeBinding, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 
@@ -341,8 +341,8 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
         // Every call the plugin has open ends with the grant (C-09); its grant to refresh its pages ends on the broadcast below (X1). Not for
         // what the person is working on: that read is checked again once read (`plugin-context-provider.ts`), and the rest goes on without it.
         // Nor for a lasting command allow: only an AI turn's commands rest on it, and the review queue stops the turns that used it (`holdForRun`).
-        // Nor for the side panel: a turn asks again before each look and act there, and goes on without it.
-        if (!event.capability.startsWith(capability.exec("")) && !isSidePanelGrant(event.capability)
+        // Nor for what is asked for again before each use (the side panel, handing work to another plugin): the next one is refused, and the turn goes on.
+        if (!event.capability.startsWith(capability.exec("")) && !isAskedEachUse(event.capability)
           && event.capability !== capability.pluginContext && !event.capability.startsWith(`${capability.pluginContext}:`)) abortPluginActivationCalls(plugin, pluginErrors.grant_denied("Plugin grant revoked", { key: "workbench.mcp-access.access-revoked" }), event);
         // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
         if (event.capability.startsWith("service:")) storedAllows.end(event);

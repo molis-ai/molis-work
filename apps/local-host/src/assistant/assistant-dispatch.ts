@@ -14,7 +14,8 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantContextSnapsho
 import { readWorkbenchText, runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { replyLanguage } from "../product-home.js";
 import type { AssistantRoundMaterials } from "./assistant-round-materials.js";
-import { ExecutorSessions, WorkExecutor, executorProviders, offerExecutors, type ExecutorControl } from "./assistant-executor.js";
+import { WorkExecutor, executorProviders, offerExecutors, type ExecutorControl } from "../work-executor.js";
+import { ExecutorSessions } from "./assistant-executor.js";
 import { identity } from "./assistant-relations.js";
 import { changeIdentity, type AssistantStore, type StoredRound, type StoredWork } from "./assistant-store.js";
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
@@ -163,7 +164,7 @@ export class AssistantDispatch {
     const change = await ending?.begin("executor-changed", control);
     let sessionId = this.store.relations.forWork(identity(work)).filter(row => row.relation === "session" && row.object.kind === provider.session_kind).at(-1)?.object.id ?? null;
     if (!sessionId) {
-      sessionId = await executor.createSession(work.title, mode);
+      ({ session_id: sessionId } = await executor.open(work.title, mode ? { mode } : {}));
       await control.beforeEffect(); control.assertCurrent();
       this.store.relations.link(identity(work), "session", { kind: provider.session_kind, id: sessionId, revision: null }, `助理把这项工作交给「${provider.title}」继续`);
     } else if (mode) await executor.setMode(sessionId, mode);
@@ -257,7 +258,10 @@ export class AssistantDispatch {
     const handoff: MethodHandoff = { assertCurrent: () => { if (!accepted) sourceHandoff?.assertCurrent(); }, accepted: runId => { if (!accepted) { accepted = true; sourceHandoff?.accepted(runId); } } };
     const replyLocale = intent?.reply_locale ?? this.ports.lastLocale?.();
     if (work.executor.kind === "plugin") {
-      const execute = () => this.executorDispatch(work, text, materials, context, mode, writtenBy, stillCurrent, intent, beforeStart, assertBeforeStart, handoff);
+      const send = () => this.executorDispatch(work, text, materials, context, mode, writtenBy, stillCurrent, intent, beforeStart, assertBeforeStart, handoff);
+      // A part another plugin took stands on its step whoever starts its round: what the person says to it themselves gets one of its own.
+      const part = conversationOf(work), current = () => { requireSynchronous(assertBeforeStart?.(), "Final authority check must be synchronous"); assertSendCurrent(stillCurrent); };
+      const execute = part.taken ? () => this.link.delegations.dispatches.placeRound(part, { beforeEffect: async () => { await beforeStart?.(); current(); }, assertCurrent: current }, send) : send;
       return replyLocale ? runBackgroundWork(replyLocale, execute) : execute();
     }
     assertStoredCharacter(work.character);
@@ -543,10 +547,13 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
   deps.startingRuns.add(call);
   let runId: string;
   try {
-    runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material);
+    runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material).catch(async error => {
+      if (intent?.unsent && await executor.read(sessionId, 1).then(now => now.runs.at(-1)?.ref.run_id === latest?.ref.run_id, () => false)) intent.unsent();
+      throw error;
+    });
     handoff?.accepted(runId);
     assertCurrent();
-    if (handover) work = deps.store.update(deps.actorId, work.work_id, null, { pending_handover: undefined }, false);
+    if (handover || work.continuation_hold) work = deps.store.update(deps.actorId, work.work_id, null, { pending_handover: undefined, continuation_hold: undefined }, false);
     // What came from an external session is that session's: the round keeps that it was there, not what it said.
     const kept = stripExternalSessionPersistence(materials, context);
     deps.store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: runId, executor: "plugin", text, materials: kept.materials, context: kept.context, started_at: deps.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title) });

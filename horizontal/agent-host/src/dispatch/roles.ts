@@ -1,19 +1,34 @@
 import { characterIdOf, characterRefKey, stableRefOf, type CharacterChoiceRef, type CharacterRoleAvailability, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { agentErrors } from "../errors.js";
 import { handoutChanged } from "./parts.js";
+import type { DispatchTaker } from "./port.js";
 
-export interface DispatchRole { readonly ref: CharacterChoiceRef; readonly title: string; readonly character_id: string }
+/** `works`: the plugin that brings it takes work, so a part given to it is done there. */
+export interface DispatchRole { readonly ref: CharacterChoiceRef; readonly title: string; readonly character_id: string; readonly works?: DispatchTaker }
 
-/** The roles of the space a catalog was read for, whether or not each can be chosen now: its members, or outside a project the person's own, and the ones its plugins bring, which say what they are for. */
-export function catalogueRoles(catalog: CharacterRoleCatalog): Array<{ role: DispatchRole; purpose?: string } & CharacterRoleAvailability> {
+/** Who takes work in the space, as a list of roles is read for the conversations of one plugin (its own roles work with it). */
+export interface RolePlaces { readonly plugin_id: string; readonly takers: readonly DispatchTaker[] }
+
+/**
+ * The roles of the space a catalog was read for, whether or not each can be chosen now: its members, or outside a project the person's own,
+ * and the ones its plugins bring, which say what they are for. A role of another plugin that takes work works there: one it does not take work
+ * as, or not now, cannot be chosen, and is never done here in its stead.
+ */
+export function catalogueRoles(catalog: CharacterRoleCatalog, places?: RolePlaces): Array<{ role: DispatchRole; purpose?: string } & CharacterRoleAvailability> {
   const own = catalog.in_project ? catalog.members.map(item => ({ ref: item.role.current, title: item.title, availability: item.availability })) : catalog.originals;
   const row = ({ ref, title, availability }: { ref: Parameters<typeof characterIdOf>[0]; title: string; availability: CharacterRoleAvailability }) => ({ role: { ref: stableRefOf(ref), title, character_id: characterIdOf(ref) }, ...availability });
-  return [...own.map(row), ...catalog.plugin_roles.map(one => ({ ...row(one), ...(one.purpose ? { purpose: one.purpose } : {}) }))];
+  return [...own.map(row), ...catalog.plugin_roles.map((one): ReturnType<typeof catalogueRoles>[number] => {
+    const entry = { ...row(one), ...(one.purpose ? { purpose: one.purpose } : {}) }, { plugin_id, role_id } = one.ref;
+    const works = plugin_id === places?.plugin_id ? undefined : places?.takers.find(taker => taker.plugin_id === plugin_id);
+    if (!works) return entry;
+    const role = { ...entry.role, works };
+    return works.roles.includes(role_id) ? { ...entry, role } : { ...entry, role, available: false, reason: "plugin_stopped" };
+  })];
 }
 
 /** One exact id of the current catalogue. A title never stands in for it, and one that cannot be chosen is refused, never replaced. */
-export function dispatchRole(catalog: CharacterRoleCatalog | null, wanted: string): DispatchRole {
-  const matches = (catalog ? catalogueRoles(catalog) : []).filter(item => characterRefKey(item.role.ref) === wanted), [found] = matches;
+export function dispatchRole(catalog: CharacterRoleCatalog | null, wanted: string, places?: RolePlaces): DispatchRole {
+  const matches = (catalog ? catalogueRoles(catalog, places) : []).filter(item => characterRefKey(item.role.ref) === wanted), [found] = matches;
   if (!found || matches.length > 1) throw agentErrors[found ? "handout_invalid" : "handout_unknown"]("Invalid delegation role selection", { key: "workbench.agent-host.error.handout-choose-role" }, { reason: "delegateRoleMissing" });
   if (!found.available) throw agentErrors.handout_invalid("Delegated role unavailable", { key: "workbench.agent-host.error.handout-role", args: { title: found.role.title } }, { reason: "delegateRoleUnavailable" });
   return found.role;

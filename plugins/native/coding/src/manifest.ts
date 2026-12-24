@@ -5,7 +5,7 @@ import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked
 import { ACCEPTANCE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
 import { AGENT_SIDE_PANEL_PERMISSION, CONTINUE_JOB, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { GIT_PLUGIN_ID } from "./executor.js";
+import { GIT_PLUGIN_ID } from "./git-actions.js";
 import { KNOWLEDGE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";

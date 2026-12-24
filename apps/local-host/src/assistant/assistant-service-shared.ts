@@ -78,6 +78,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** The Assistant's own entries in the platform's due registry; without it, timed rounds cannot be kept. */
   due?: AssistantFollowUpPorts<StoredWork>["due"];
   homeDirectory?: string;
+  /** The plugins of a space that take work an AI hands out, after the person's yes. */
+  takers?: import("@molis-ai/molis-work-service-agent-host").DispatchTakers;
   /** The person's own client in the work's partition, to drive the plugin that carries it as its page would; a dispatch's (a Send, a follow-up's round) is its own. */
   personActions?(work: Pick<StoredWork, "project_ref">, use?: "dispatch", handed?: ExecutorHanded, executorPluginId?: string): Promise<BoundActionClient>;
   /** A run's capability steps with their titles in the reader's language (`capabilityStepReader`). */

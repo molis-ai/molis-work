@@ -3,7 +3,7 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
-import type { DispatchConversation, DispatchScene } from "./port.js";
+import type { DispatchConversation, DispatchPermission, DispatchScene } from "./port.js";
 
 /** What a part's step is named: the name says the Host handed it out, whatever step it stands under. */
 export const newPartStep = () => `p-${randomUUID().slice(0, 12)}`;
@@ -55,6 +55,10 @@ export async function inHandoutEffect<T>(adapter: AgentRuntimeAdapter, control: 
   return adapter.withEffect ? adapter.withEffect({ beforeEffect: async () => { await control.beforeEffect(); }, assert_current: () => requireSynchronous(control.assertCurrent()) }, change) : change();
 }
 export const checked = (check: () => void) => ({ beforeEffect: async () => check(), assertCurrent: () => check() });
+
+/** What a conversation may do now: by its scene, or for a part in another plugin by the installation there that has it. */
+export const permissionOf = (scene: Pick<DispatchScene, "permission" | "takers">, of: DispatchConversation, accepting?: () => void): Promise<DispatchPermission> =>
+  of.taken ? scene.takers!.standing(of.space, of.taken.plugin_id) : scene.permission(of, accepting);
 
 /** What `parent` handed to this conversation, as recorded; undefined for one it never handed anything. */
 export const handoutOf = (boards: AgentConversationBoardPort, parent: DispatchConversation | undefined, part: Pick<DispatchConversation, "id">): AgentHandout | undefined =>

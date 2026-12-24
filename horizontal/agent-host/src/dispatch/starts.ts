@@ -1,7 +1,8 @@
 import type { AgentConversationBoardPort, AgentHandout, AgentHandoutPending } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { assertAssignedRole } from "./roles.js";
-import { boardsOf, checked, handoutChanged as changed, handoutOf, handoutRequest, inHandoutEffect, WAITS_FOR_PARTS } from "./parts.js";
+import { holdPermit } from "./hand-over.js";
+import { boardsOf, checked, handoutChanged as changed, handoutOf, handoutRequest, inHandoutEffect, permissionOf, WAITS_FOR_PARTS } from "./parts.js";
 import type { DispatchConversation, DispatchInput, DispatchScene } from "./port.js";
 
 /** A part that waits for its turn is already assigned on the board. Its record holds just the input nobody has taken up yet. */
@@ -26,7 +27,7 @@ export class DispatchStarts {
   async guardRound(part: DispatchConversation, requested: boolean) {
     const parent = this.scene.parentOf(part);
     if (!parent) throw changed();
-    const next = requested ? await this.scene.permission(part) : undefined;
+    const next = requested ? await permissionOf(this.scene, part) : undefined;
     const check = await this.guard(parent, part, () => next?.assertCurrent(), next?.version);
     return { check, accepted: async () => {
       const { boards } = await this.boards(parent);
@@ -36,7 +37,7 @@ export class DispatchStarts {
 
   /** Recheck the same two permissions at each asynchronous boundary, including cleanup. */
   async guard(parent: DispatchConversation, part: DispatchConversation, also: () => void = () => {}, renewed?: string) {
-    const { scene } = this, issuer = await scene.permission(parent), recipient = await scene.permission(part);
+    const { scene } = this, issuer = await scene.permission(parent), recipient = await permissionOf(scene, part);
     if (part.role) assertAssignedRole(await scene.roles?.(parent) ?? null, part.role);
     const { boards } = await this.boards(parent);
     const check = (purpose?: "stop-record") => {
@@ -61,7 +62,7 @@ export class DispatchStarts {
     const { scene } = this, issuer = await scene.permission(parent);
     const checkParent = () => { assertCurrent(); issuer.assertCurrent(); };
     checkParent();
-    const recipient = await scene.permission(part, checkParent);
+    const recipient = await permissionOf(scene, part, checkParent);
     const check = () => { checkParent(); recipient.assertCurrent(); recipient.assertSettled?.(); };
     check();
     const { adapter, boards } = await this.boards(parent), effect = checked(check);
@@ -141,8 +142,10 @@ export class DispatchStarts {
       return;
     }
     if (step.state !== "ready") throw changed();
+    // One that goes to another plugin has not gone while it waits for its turn: the person's yes is looked at once more.
+    const may = part.taken && await holdPermit(scene, parent, { plugin_id: part.taken.plugin_id, once: handout.let_once === true });
     try {
-      await scene.start(part, pending, request, check);
+      await scene.start(part, pending, request, () => { check(); may?.(); });
     } catch (error) {
       // A revoked authority cannot close the step or send a fresh notice. An uncertain dispatch cannot be repeated.
       check();

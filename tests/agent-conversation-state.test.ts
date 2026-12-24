@@ -726,7 +726,7 @@ test("R-2B: parallel board-open/dispatch-subagent calls after the same finished 
   let nodes = [{ id: "draft", title: "写提醒", state: "succeeded", endedAtMs: 2_000, assignee: { kind: "session", id: "session-1" } }];
   const conversationBoards = { read: async () => ({ nodes }) } as never;
   const index = { read: async (id: string) => (id === "session-1" ? savedSession : undefined) } as never;
-  const state = { heldSteps: new Set<string>(), stepAsks: new Set(), stepLets: new Map(), activeRuns: new Map<string, { signal: AbortSignal; assertAuthority(): void; steer(): Promise<void> }>() };
+  const state = { heldSteps: new Set<string>(), personAsks: new Set(), stepLets: new Map(), activeRuns: new Map<string, { signal: AbortSignal; assertAuthority(): void; steer(): Promise<void> }>() };
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   try {
     registerStepPause({ runtime, index, conversationBoards, state: state as never, queue });

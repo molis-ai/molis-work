@@ -10,7 +10,7 @@ import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { pickScopedRole, pluginTitleOf, type ScopedRole } from "../plugin-local-tools-service.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantContinuations } from "./assistant-continuations.js";
-import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { takenState, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { type AgentRunView, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, type ActionSubjectContext, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import { describeReview, projectAssistantReview, stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity } from "./assistant-present.js";
@@ -46,7 +46,7 @@ export interface AssistantRunSource {
   project(view: AgentRunView): AssistantRound;
 }
 
-export type AssistantWorkReadsLinks = Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
+export type AssistantWorkReadsLinks = Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown" | "waitsForTurn"> };
 
 /** R8, §7 C2: initial display size only. Earlier rounds and the remaining objects have continuation cursors. */
 const WORK_VIEW_PAGE = 30;
@@ -271,10 +271,11 @@ export class AssistantWorkReads {
     if (work.executor.kind === "plugin") {
       if (!work.executor.session_id) return "idle";
       try {
+        if (work.delegated_by && await this.link.delegations.waitsForTurn(work)) return "queued";
         const read = await (await this.link.executorOf(work)).read(work.executor.session_id, 1);
         this.stateReads.worked(work.work_id);
         const starting = this.link.startingAt(work.work_id, work.executor.session_id, read.runs) < read.runs.length;
-        return stateOf(starting ? "starting" : read.runs.at(-1)?.phase, Boolean(read.recovery));
+        return starting ? "running" : takenState(read);
       } catch (error) { return this.unreadable(work, error); }
     }
     if (!work.session_id) return "idle";

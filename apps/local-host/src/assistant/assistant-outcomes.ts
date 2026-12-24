@@ -7,6 +7,7 @@ import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/moli
 import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionDotPathValue, actionResultSubject, type ActionSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { folderQuestion, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { conversationOf } from "./assistant-delegation.js";
 import { identity, revisionOf } from "./assistant-relations.js";
 import { changeIdentity, type AssistantStore, type StoredRoundResult, type StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
@@ -101,7 +102,8 @@ export class AssistantOutcomes {
       entry.answering(run.ref.run_id, question.pending_id, question.pending_revision);
       return question;
     };
-    if (work.executor.kind === "plugin") {
+    // The person's answer is given as on the plugin's own page. What the work that handed the part out answers is marked as that work's, which only the runtime can do.
+    if (work.executor.kind === "plugin" && !fromParent) {
       const executor = await this.link.executorOf(work, undefined, { control: { beforeEffect, assert_authority_current: assertCurrent } });
       const run = work.executor.session_id ? (await executor.read(work.executor.session_id, 6)).runs.find(item => item.ref.run_id === input.run_id) : undefined;
       const pending_revision = exactRevision(input.pending_revision, questionIn(run).pending_revision);
@@ -112,9 +114,10 @@ export class AssistantOutcomes {
       execution?.accepted();
       return this.link.read(workId);
     }
-    if (!this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Question belongs to another work", { key: "workbench.assistant.error.question-scope" });
+    const { taken, session_id } = conversationOf(work), at = { runtime_id: RUNTIME, session_id: session_id! };
+    if (!taken && !this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Question belongs to another work", { key: "workbench.assistant.error.question-scope" });
     const adapter = host.adapter(RUNTIME);
-    const run = await adapter.read({ session_id: work.session_id!, run_id: input.run_id });
+    const run = await adapter.read({ session_id: at.session_id, run_id: input.run_id });
     const question = questionIn(run);
     const requested = folderQuestion(question.questions);
     const folder = input.workspace_id === undefined ? undefined : (() => {
@@ -182,7 +185,7 @@ export class AssistantOutcomes {
     let receipt: string | undefined;
     const refused = await roundAfterParkedAnswer(async () => {
       assertCurrent();
-      const session = await adapter.readSession(sessionRef(work));
+      const session = await adapter.readSession(at);
       assertCurrent();
       const queued = queuedAnswerFor(session.queued_inputs, runId, pendingId);
       if (!queued || session.latest_run?.ref.run_id !== runId || (receipt && receipt !== queued.input_id)) return;
@@ -191,7 +194,7 @@ export class AssistantOutcomes {
         byHost: true, ...(fromParent ? { parent_answer: true } : {}), event: { source: "parked-answer" }, resume_answer: { run_id: runId, pending_id: pendingId, queued_input_id: receipt },
         ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}),
       });
-    }, async () => adapter.recovery?.inspect(sessionRef(work)));
+    }, async () => adapter.recovery?.inspect(at));
     this.store.workChanged(workId);
     const view = await this.link.read(workId);
     return afterParkedAnswer(queuedAnswerFor(view.queued_inputs, runId, pendingId) ? refused : undefined, view);

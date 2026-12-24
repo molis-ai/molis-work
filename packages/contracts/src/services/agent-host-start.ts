@@ -593,6 +593,9 @@ export interface AgentReportRange {
   work_id: string; request_id: string; run_id: string; offset: number; length?: number;
 }
 
+/** The person's yes to a part going to another plugin: who takes it, in which folder, and whether it holds for this one alone. Made by `permit` and used by the call it was made for. */
+export interface AgentHandoutPermit { readonly role: string; readonly plugin_id: string; readonly workspace_id: string | null; readonly once: boolean }
+
 export interface AgentDelegation {
   /** Its parts take requirements item by item and a place on the work line (`start`); absent, the tool does not offer them. */
   readonly itemized?: true;
@@ -602,13 +605,19 @@ export interface AgentDelegation {
    * `for_event`: the event on the work line it is done for; `track`: it becomes an event of its own (specs/work-line §5). Neither: it belongs to no event.
    * `requirements`: what the result must satisfy, item by item; they are hung on the sub-task's own object and the person can go through them (specs/proactive-assistant §7.3.1).
    */
-  start(input: { title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>; role?: string; for_event?: { kind: string; id: string }; track?: true; requirements?: AgentDelegatedRequirement[] }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+  start(input: { title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>; role?: string; permit?: AgentHandoutPermit; for_event?: { kind: string; id: string }; track?: true; requirements?: AgentDelegatedRequirement[] }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   /** The delegated works (all or selected). An explicit wait ends on the first return, queue, pause, question or review. */
   status(input: { work_ids?: string[]; wait_ms?: number }, signal?: AbortSignal): Promise<AgentDelegatedWork[]>;
   /** One page of a terminal report from a person's accepted request in this work's own child. */
   readReport?(range: AgentReportRange, signal?: AbortSignal): Promise<{ text: string; next: number | null }>;
   /** Tell a delegated work what to fix or add (its next round); bounded per work. */
-  follow_up(workId: string, text: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+  follow_up(workId: string, text: string, signal?: AbortSignal, permit?: AgentHandoutPermit): Promise<AgentDelegatedWork>;
+  /**
+   * Whether this part may go where its role works. Undefined for one that is done here, which needs nobody's yes. For another plugin's, what the
+   * person lets for good, else what they say now: the round waits for them. Asked before anything is written, so a round stopped meanwhile left
+   * nothing half done. `folder`: the one the person named, when they did. With `work_id`, a part that is asked to do more.
+   */
+  permit?(input: { title: string; brief: string; acceptance: string; role: string; folder?: string } | { work_id: string; text: string }, signal?: AbortSignal): Promise<AgentHandoutPermit | undefined>;
   stop(workId: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
 }
 

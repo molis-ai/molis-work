@@ -1,17 +1,18 @@
 import { textArgs, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
-import { Dispatches, type DispatchConversation, type DispatchScene, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { Dispatches, eachRound, openThere, replyIn, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentConversationBoardPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegation, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegation, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { AssistantCharacterRef, AssistantMaterial, AssistantSubtaskBinding, AssistantWork, AssistantWorkState, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantCharacterRef, type AssistantMaterial, type AssistantSubtaskBinding, type AssistantWork, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ACCEPTANCE_PROVIDER_ID, acceptanceActions as acceptanceContract, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { NoticeContent } from "../notifications/person-notices.js";
 import { assistantErrors, delegationError, handoffBlocked, savedFailure, whenThere } from "./assistant-errors.js";
 import type { DelegationEvent, HandBackEvent } from "./assistant-inputs.js";
 import { acceptanceSubjectOf, eventBehind } from "./assistant-line-actions.js";
+import { carriedIn } from "./assistant-executor.js";
 import { identity } from "./assistant-relations.js";
 import { RUNTIME, roleKey, workPartition, workReference } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
@@ -43,13 +44,20 @@ const failures = repeatingFailure("assistant", "delegation_failed");
 
 const TAKEN_BACK_NOTE = "The user withdrew this subtask back into this work: it has stopped, and outputs already produced are kept.";
 
-/** A work as the platform's hand-outs see a conversation. */
-export const conversationOf = (work: StoredWork): DispatchConversation => ({
-  id: work.work_id, title: work.title, session_id: work.session_id, space: workPartition(work),
-  ...(work.taskboard_id ? { board: work.taskboard_id } : {}), ...(work.delegated_by ? { handed_on: work.delegated_by.taskboard_id } : {}),
-  ...(work.archived ? { gone: "archived" as const } : work.executor.kind !== "assistant" ? { gone: "elsewhere" as const } : {}),
-  ...(work.delegated_by?.taken_back_at ? { taken_back: true as const } : {}), ...(work.continuation_hold ? { held: work.continuation_hold } : {}),
-  role: work.character ? { id: roleKey(work.character.ref)!, character_id: work.character.character_id } : null });
+/**
+ * A work as the platform's hand-outs see a conversation. A part handed to another plugin is that plugin's conversation, in the session its
+ * rounds run in; one the person has given to anyone else since is no longer the part that was handed out.
+ */
+export const conversationOf = (work: StoredWork): DispatchConversation => {
+  const { delegated_by: from, executor, character } = work, to = from?.taken;
+  const there = to && executor.kind === "plugin" && executor.plugin_id === to.plugin_id && executor.session_id && executor.runtime_session_id
+    ? { runtime_session_id: executor.runtime_session_id, taken: { plugin_id: to.plugin_id, session_id: executor.session_id } } : undefined;
+  return { id: work.work_id, title: work.title, session_id: to ? there?.runtime_session_id ?? null : work.session_id, space: workPartition(work),
+    ...(work.taskboard_id ? { board: work.taskboard_id } : {}), ...(from ? { handed_on: from.taskboard_id } : {}),
+    ...(work.archived ? { gone: "archived" as const } : (to ? there : executor.kind === "assistant") ? {} : { gone: "elsewhere" as const }),
+    ...(from?.taken_back_at ? { taken_back: true as const } : {}), ...(work.continuation_hold ? { held: work.continuation_hold } : {}),
+    role: to ? to.role : character ? { id: roleKey(character.ref)!, character_id: character.character_id } : null, ...(there ? { taken: there.taken } : {}) };
+};
 
 /** A work goes on by itself after a round that finished, or one whose reply the person stopped: its assignments and their way back stand. */
 const mayGoOn = (work: StoredWork, latest: AgentRunView | null) => latest !== null && (latest.phase === "completed"
@@ -62,6 +70,9 @@ export interface DelegationPorts {
   actorId: string;
   host(): Promise<AgentHost>;
   characters?(project: LocalHostProjectReference): Promise<CharacterRoleCatalog | null>;
+  takers?: DispatchTakers;
+  /** Follow a round of a part in another plugin as one of the Assistant's own is. */
+  watch(work: StoredWork, run: AgentRunRef): void;
   stateOf(host: AgentHost, work: StoredWork, inspectActual?: boolean): Promise<AssistantWorkState>;
   latestRun(host: AgentHost, work: StoredWork): Promise<AgentRunView | null>;
   /** What one round of the work replied in its own words, if it gave a reply. */
@@ -81,11 +92,16 @@ export interface DelegationPorts {
   sdkSubtasks: { readonly pending: import("./assistant-work-subtasks.js").AssistantSdkSubtasks["pending"] } & Pick<import("./assistant-work-subtasks.js").AssistantSdkSubtasks, "returnGuard" | "questions" | "inform" | "command">;
 }
 
-function assistantScene(ports: DelegationPorts): DispatchScene {
-  const { store, actorId } = ports, workOf = (id: string) => whenThere(() => store.get(actorId, id));
+function assistantScene(ports: DelegationPorts, { hear, stopping }: { hear(part: DispatchConversation): void; readonly stopping: Set<string> }): DispatchScene {
+  const { store, actorId, takers } = ports, workOf = (id: string) => whenThere(() => store.get(actorId, id));
   const work = (of: Pick<DispatchConversation, "id">) => store.get(actorId, of.id);
+  // What a part in another plugin has done is in the runtime's own record, whoever started it: read in the tick a check asks it in.
+  let boards: AgentConversationBoardPort | undefined;
+  const host = async () => { const now = await ports.host(); boards = now.adapter(RUNTIME).collaboration?.boards; return now; };
+  const latestIn = async (session_id: string) => (await (await host()).adapter(RUNTIME).readSession({ runtime_id: RUNTIME, session_id })).latest_run;
   return {
-    slots: store.dispatchSlots(actorId), host: ports.host,
+    plugin_id: ASSISTANT_PLUGIN_ID, ...(takers ? { takers } : {}),
+    slots: store.dispatchSlots(actorId), host,
     failures: { worked: id => failures.worked(id), failed: (id, error) => { failures.failed(id, error); if (workOf(id)) store.workChanged(id); } },
     conversation: id => { const found = workOf(id); return found ? conversationOf(found) : undefined; },
     parentOf: part => { const parent = part.handed_on && store.list(actorId, { archived: "any", root_taskboard_id: part.handed_on, limit: 1 })[0]; return parent ? conversationOf(parent) : undefined; },
@@ -120,18 +136,21 @@ function assistantScene(ports: DelegationPorts): DispatchScene {
         assertCurrent();
         if (!events.some(event => event.kind === wanted.kind && event.id === wanted.id)) throw delegationError("not_found", "delegateEventMissing", "Timeline event not found or inaccessible", { key: "workbench.assistant.error.event-missing" });
       }
-      // The acceptance owner records each requirement on the sub-task in its partition.
-      const listed = (input.requirements ?? []).map((item, index) => ({ id: `r${index + 1}`, statement: item.statement, ...(item.expected ? { expected: item.expected } : {}), requires_person: item.requires_person === true }));
+      // The acceptance owner records each requirement on the sub-task in its partition. One that is done in another plugin cannot report against
+      // them (the platform's delivery report is the Assistant's rounds'), so they are what counts as done there.
+      const { there } = input, listed = (there ? [] : input.requirements ?? []).map((item, index) => ({ id: `r${index + 1}`, statement: item.statement, ...(item.expected ? { expected: item.expected } : {}), requires_person: item.requires_person === true }));
       const child = store.create({ actor_id: actorId, title: input.title, scope: parent.scope.project_id, ...(parent.scope_title ? { scope_title: parent.scope_title } : {}),
         origin: { surface: "assistant", title: `${origin ? `${origin.title} · ` : ""}${readWorkbenchText("workbench.assistant.delegation-origin", undefined, textArgs({ title: parent.title }))}` }, project_ref: workReference(parent),
-        delegated_by: { taskboard_id: from.board!, node_id: input.node_id, title: parent.title, acceptance: input.acceptance, ...(listed.length ? { requirements: listed.length } : {}), ...(origin ? { origin_character: origin } : {}) },
+        delegated_by: { taskboard_id: from.board!, node_id: input.node_id, title: parent.title, acceptance: input.acceptance, ...(listed.length ? { requirements: listed.length } : {}), ...(there && input.as ? { taken: { plugin_id: there.plugin_id, role: { id: roleKey(input.as.ref)!, character_id: input.as.character_id } } } : {}), ...(origin ? { origin_character: origin } : {}) },
+        ...(there ? { executor: { kind: "plugin" as const, plugin_id: there.plugin_id, title: there.title, session_id: null } } : {}),
         // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
         ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track ? {} : { serves: eventBehind(parent) }),
         ...(input.track ? { line_event: true as const } : {}) });
       try {
         // Decision 107 (3C #22, resolving work-line/spec.md:639): subtasks dispatched from a Character conversation belong to
         // the project/partition work line with only a Character origin label; only an explicit `role` assigns one.
-        const assigned = input.as ? await ports.chooseCharacter(child, input.as.ref, assertCurrent) : child;
+        const assigned = there && input.as ? await handedThere(child, from, { title: input.title, acceptance: [input.acceptance, ...(input.requirements ?? []).map(({ statement, expected }) => `- ${statement}${expected ? ` (${expected})` : ""}`)].join("\n") }, input.as, there, assertCurrent)
+          : input.as ? await ports.chooseCharacter(child, input.as.ref, assertCurrent) : child;
         // Written as the sub-task itself, before its first round: what it is measured against stands before it starts.
         if (listed.length) await hangRequirements(ports, child, listed, assertCurrent, signal);
         const instruction_run = store.rounds(parent.work_id).reverse().find(round => !round.written_by)?.run_id;
@@ -140,8 +159,9 @@ function assistantScene(ports: DelegationPorts): DispatchScene {
     },
     discard: part => store.discard(actorId, part.id),
     session: async (part, current) => conversationOf(await ports.prepare(work(part), current)),
-    start: (part, { brief, acceptance, materials, scene }, request, check) => {
+    start: async (part, { brief, acceptance, materials, scene }, request, check) => {
       const child = work(part);
+      if (part.taken) hear(part);
       // The texts a part is handed go whole: the part's round splits a long one into parts.
       return ports.dispatch(child, { source: "delegation", brief, ...(acceptance === undefined ? {} : { acceptance, requirements: scene?.requirements as readonly ListedRequirement[] | undefined ?? [] }) },
         materials.map(({ title, text }, index) => ({ material_id: `delegated-${index + 1}`, kind: "text", title, text, explicit: true, source: { surface: "assistant", title: child.delegated_by!.title } })),
@@ -154,8 +174,14 @@ function assistantScene(ports: DelegationPorts): DispatchScene {
         && (receipt.state !== "sent" || receipt.result.run_id === run) ? "this" : "other";
     },
     async stop(part, assertCurrent) {
-      const child = work(part), host = await ports.host(), latest = await ports.latestRun(host, child);
+      const child = work(part), latest = part.session_id ? await latestIn(part.session_id) : null;
       if (!latest || isTerminalAgentPhase(latest.phase)) return;
+      if (part.taken) {
+        const { run_id } = latest.ref;
+        stopping.add(run_id);
+        return takers!.control(part.space, part.taken, run_id, { kind: "stop" }, assertCurrent).catch(error => { stopping.delete(run_id); throw error; });
+      }
+      const host = await ports.host();
       await stopOriginalRun(host.adapter(RUNTIME), latest.ref, assistantEndControl(store, child, { assertCurrent, beforeEffect: async () => assertCurrent() }));
       // The stopped child loses its pending approvals even if the parent stopped during settlement.
       host.reviews.cancelPending(latest.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-review.child-stopped" });
@@ -164,7 +190,7 @@ function assistantScene(ports: DelegationPorts): DispatchScene {
     hold: part => { store.update(actorId, part.id, null, { continuation_hold: "stopped" }); },
     blocked: (part, error, key) => ports.notify(work(part), handoffBlocked(part.title, savedFailure(error)), key),
     state: async (part, inspect) => ports.stateOf(await ports.host(), work(part), inspect),
-    reply: (part, attempt) => ports.replyOf(work(part), attempt),
+    reply: async (part, attempt) => part.taken ? replyIn((await host()).adapter(RUNTIME), { session_id: part.session_id!, run_id: attempt }) : ports.replyOf(work(part), attempt),
     async facts(part) {
       const child = work(part), platform_record = await readStanding(ports, child);
       const objects = store.relations.forWork(identity(child)).filter(row => row.relation === "result").map(row => ({ kind: row.object.kind, id: row.object.id, revision: row.object.revision }));
@@ -179,13 +205,18 @@ function assistantScene(ports: DelegationPorts): DispatchScene {
       ...store.rounds(handout.part_id).flatMap(round => round.written_by !== "assistant" ? [] : [{ key: "brief/" + round.run_id, text: round.text },
         ...round.materials.flatMap(item => item.kind === "text" && item.text ? [{ key: "material/" + round.run_id + "/" + item.material_id, text: item.text }] : [])])],
     answer: async (part, run, answer, assertBeforeStart, from) => { await ports.answer(part.id, { run_id: run.run_id, ...answer }, { assertBeforeStart }, undefined, from); },
-    latestRun: of => store.rounds(of.id, 1).at(-1)?.run_id,
-    authority: part => ports.authority(work(part)),
+    latestRun: of => of.taken ? boards?.handouts.session(of.session_id!)?.rounds.at(-1)?.run_id : store.rounds(of.id, 1).at(-1)?.run_id,
+    authority: async part => part.taken ? { assertBeforeDispatch: (await takers!.standing(part.space, part.taken.plugin_id)).assertCurrent } : ports.authority(work(part)),
     ...(ports.subtaskReports ? { readReport: (parent, ...range) => ports.subtaskReports!.read(work(parent), ...range) } : {}),
     callBack: (parent, run, id, input, assertCurrent) => ports.sdkSubtasks.command(parent.id, run.run_id, id, input, { beforeEffect: async () => assertCurrent(), assertCurrent }),
     helpers: { returned: (parent, returns) => ports.sdkSubtasks.returnGuard(work(parent), returns), questions: parent => ports.sdkSubtasks.questions(work(parent)),
       inform: (parent, ...input) => ports.sdkSubtasks.inform(work(parent), ...input), queued: () => ports.sdkSubtasks.pending() },
   };
+  /** The part's conversation in the plugin that takes it: a session of that plugin's this work is carried by. */
+  async function handedThere(child: StoredWork, from: DispatchConversation, given: { title: string; acceptance: string }, as: DispatchRole, there: DispatchPlace, assertCurrent: () => void): Promise<StoredWork> {
+    const standing = await takers!.standing(from.space, there.plugin_id), { session_id, runtime_session_id } = await openThere({ host, takers: takers! }, from, given, as, there, assertCurrent);
+    return carriedIn(store, actorId, child, standing, { session_id, runtime_session_id });
+  }
 }
 
 /** The Assistant's works as they hand parts out, and what only the Assistant adds to it: how a page shows them, requirements, and taking back. */
@@ -193,8 +224,32 @@ export class AssistantDelegations {
   readonly dispatches: Dispatches;
   get slots() { return this.dispatches.scene.slots; }
 
+  /** Parts in another plugin whose rounds are heard as they start there. */
+  readonly #heard = new Map<string, () => void>();
+  /** Rounds of those the Assistant itself is stopping: any other that is stopped, the person stopped. */
+  readonly #stopping = new Set<string>();
+
   constructor(private readonly ports: DelegationPorts) {
-    this.dispatches = new Dispatches(assistantScene(ports), (of, latest) => mayGoOn(ports.store.get(ports.actorId, of.id), latest));
+    this.dispatches = new Dispatches(assistantScene(ports, { hear: part => { void this.#hear(part); }, stopping: this.#stopping }), (of, latest) => mayGoOn(ports.store.get(ports.actorId, of.id), latest));
+  }
+
+  /** Each round of a part in another plugin, also those that plugin goes on with by itself, is followed like one of the Assistant's own. */
+  async #hear({ id, session_id, handed_on }: DispatchConversation): Promise<void> {
+    if (this.#heard.has(id) || !session_id || !handed_on) return;
+    this.#heard.set(id, () => {});
+    try {
+      const adapter = (await this.ports.host()).adapter(RUNTIME), boards = adapter.collaboration?.boards;
+      if (!boards || !this.#heard.has(id)) return;
+      this.#heard.set(id, eachRound(adapter, boards, handed_on, session_id, run => { const work = whenThere(() => this.ports.store.get(this.ports.actorId, id)); if (work) this.ports.watch(work, run); }, error => failures.failed(id, error)));
+    } catch (error) { this.#heard.delete(id); failures.failed(id, error); }
+  }
+
+  /** A part's round is in this phase now. One in another plugin that the person stopped, here or there, stays stopped until they go on with it, and what handed it out is told so. */
+  phase(work: StoredWork, run: string, phase: AgentRunView["phase"]): void {
+    this.slots.phase(work.work_id, run, phase);
+    if (phase === "awaiting-input") this.dispatches.returns.asked(conversationOf(work));
+    if (phase !== "stopped" && phase !== "cancelled" || this.#stopping.delete(run) || !conversationOf(work).taken) return;
+    if (this.ports.store.get(this.ports.actorId, work.work_id).continuation_hold !== "stopped") this.ports.store.update(this.ports.actorId, work.work_id, null, { continuation_hold: "stopped" }, false);
   }
 
   /** The delegation tools of a round of `parent`; none for one that arranges a space, or was itself handed out. */
@@ -261,11 +316,17 @@ export class AssistantDelegations {
 
   /** The Host started: works whose parts all came back while it was away go on now. */
   async attach(signal?: AbortSignal): Promise<void> {
-    await this.dispatches.returns.attach(this.ports.store.list(this.ports.actorId).filter(work => !work.delegated_by && work.taskboard_id).map(conversationOf), signal);
+    const works = this.ports.store.list(this.ports.actorId);
+    for (const part of works.map(conversationOf)) if (part.taken && !part.gone && !part.taken_back) void this.#hear(part);
+    await this.dispatches.returns.attach(works.filter(work => !work.delegated_by && work.taskboard_id).map(conversationOf), signal);
     if (!signal?.aborted && !this.dispatches.returns.over) this.ports.subtaskReports?.attach();
   }
 
-  close(): void { this.dispatches.close(); }
+  close(): void {
+    this.dispatches.close();
+    for (const off of this.#heard.values()) off();
+    this.#heard.clear();
+  }
 }
 
 /**

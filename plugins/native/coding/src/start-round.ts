@@ -5,7 +5,7 @@ import { sessionState } from "./projection.js";
 import { memoryLearningActions, type MemoryLearningOwnedSource } from "@molis-ai/molis-work-contracts/services/memory";
 import { ActionError, type ExactActionReference, defineErrorCodes, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginJobControl, PluginStartContext, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { GIT_ACTIONS, gitAnswers } from "./executor.js";
+import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import { codingDraft } from "./drafts.js";
 import { projectFolders, codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite, skillSelection, mcpSources } from "./route-entry.js";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentSubagentWorkspace, type AgentTextMaterial, type AgentRunRef, planTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -24,7 +24,7 @@ import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { checkCarried, checkPicks, codingMaterialKey, leftOutMentions, worktreeReads, worktreeSplit } from "./materials.js";
 import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation.js";
-import { checkRoundNotices, chosenEffort, chosenModel, text } from "./run-inputs.js";
+import { checkRoundNotices, chosenEffort, chosenModel, doneWhenKey, text } from "./run-inputs.js";
 import { continuedBody } from "./waits.js";
 import { sessionNotices } from "./notices.js";
 import { codingWriterAssignments } from "./writers.js";
@@ -308,6 +308,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const text_materials: AgentTextMaterial[] = [];
   if (plan) text_materials.push(planMaterial(plan));
   if (goal) text_materials.push(goal.material);
+  const done = context.services?.storage?.get(doneWhenKey(record.session_id));
+  if (typeof done === "string") text_materials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: done }));
   // The person's picks go as they are: the Host reads each as the round starts and puts them here, after the plan and the Goal. A live
   // file changed since it was picked is refused, as the person picked that revision (C13); one named with @ says it is read as it is now.
   // Each one that travels with its text gets the address this send's answer cites it by (CUI-11), recorded with the round's frozen material.

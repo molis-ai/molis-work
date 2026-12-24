@@ -11,6 +11,7 @@ export { codeIntelligenceConfig } from "./directory-picker.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { bindPluginDispatches, recoverPluginSubagents } from "./plugin-subagent-recovery.js";
+import { workTakers } from "./work-executor.js";
 import { realpathSync, statSync } from "node:fs";
 import { currentPluginInvocation, enclosingPluginsOf } from "@molis-ai/molis-work-plugin-runtime";
 import { artifactReadCallers } from "./plugin-callers.js";
@@ -304,13 +305,15 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     if (!permits({ actor_id, project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin_id }, permissions: [] },
       agentHostCapabilities.startRun, { provider_id: HOST_PROVIDER_ID, title: "", kind: "system" })) throw new ActionError("actions.plugin_permission", "Plugin lacks an action grant", { text_key: "workbench.kernel.error.plugin-permission" });
   };
+  const { projectReference } = options;
+  const takers = projectReference && workTakers({ localHost: options.localHost, homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), project: projectReference });
   const resumeAgents = (caller: HostPluginCaller) => {
     const { project_id, plugin_id, install_id } = caller;
     if (!project_id || !options.prologue) return;
     const store = options.localHost.assistantStore;
     void started.then(() => {
       if (disposed || caller.signal?.aborted) return;
-      if (store && caller.declaration.manifest.agent) inHostContext(() => bindPluginDispatches(caller, project_id, agentHost, store, () => assertMayStart(caller), async () => (await preparePluginAgent(options, caller)).authority));
+      if (store && caller.declaration.manifest.agent) inHostContext(() => bindPluginDispatches(caller, project_id, agentHost, store, () => assertMayStart(caller), async () => (await preparePluginAgent(options, caller)).authority, takers));
       agentHost.adapter("prologue").collaboration?.ownerRuns({ project_id, plugin_id, install_id });
     });
     if (!store || !caller.declaration.manifest.agent) return;

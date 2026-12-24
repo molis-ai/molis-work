@@ -117,6 +117,9 @@ function worktreeChoice(value: unknown): CodingWorktreeChoice {
 
 const INTENTS: readonly unknown[] = ["discuss", "plan", "parallel", "edit", "execute", "review"];
 
+/** What counts as done, in the words of whoever handed the session its work: kept with it, and told to each of its rounds. */
+export const doneWhenKey = (sessionId: string) => `done-when:${sessionId}`;
+
 /** What was saved for the next round, read back. A way of working there is none of any more is nothing chosen. */
 export function savedConfiguration(saved: string | null) {
   const value = saved === null ? null : JSON.parse(saved) as { intent?: unknown };

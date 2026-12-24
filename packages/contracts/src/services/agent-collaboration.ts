@@ -149,6 +149,14 @@ export interface AgentCollaborationPort {
   revise(sessionId: string, change: AgentBoardChange, actorId: string): Promise<AgentBoardChangeResult>;
   /** The Host's own works on their conversations' boards (an Assistant Work and the parts it hands out); absent where the runtime keeps none. */
   boards?: AgentConversationBoardPort;
+  /**
+   * Ask the person, in the review queue, whether a part of a round under way may go to another plugin, or into which folder there: the round
+   * waits for them like at any approval. Their yes with the folder they chose, or undefined for a no, a stopped round or a closed queue. With
+   * `hands_to`, the card also offers to let this conversation's plugin hand work to that one for good, kept (`capability.handWork`) before the
+   * answer is given back.
+   */
+  askHandout?(run: AgentRunRef, question: { title: string; document: import("./agent-host-reviews.js").AgentToolOperationReviewDocument; hands_to?: { plugin_id: string; title: string } }):
+    Promise<{ folder?: string; lasting: boolean } | undefined>;
 }
 
 /** A cell of a work's conversation board as the work's owner reads it: the SDK's state, who holds it, and whether a person ended it. */
@@ -223,6 +231,8 @@ export interface AgentHandout {
   /** The two permissions it was handed out under. A later grant of either never takes it up. */
   parent_version: string;
   child_version: string;
+  /** It works in another plugin, and the person let it go there this one time: following it up needs no other yes. */
+  let_once?: true;
   pending?: AgentHandoutPending;
 }
 
@@ -239,6 +249,11 @@ export interface AgentHandedFrom {
   as: { id: string; character_id: string; title: string } | null;
   /** The person stopped it, or it could not start: nothing of it goes on until they go on with it themselves. */
   stopped?: true;
+  /**
+   * It is a conversation of another plugin's that took the work: the id it has there. That plugin runs its rounds, in its own folder and by its
+   * own settings; here only whose part it is is kept.
+   */
+  taken_as?: string;
 }
 
 /** A plugin's conversation as this process holds it now, for a check that reads in the tick it writes in. */

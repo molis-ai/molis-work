@@ -18,7 +18,7 @@ import { conversationOf, type AssistantDelegations } from "./assistant-delegatio
 import { assertSubtaskGraph, assertSubtaskRun, assertSubtaskWork, watchSubtaskGraph } from "./assistant-work-control.js";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { deliverSubagentAnswer, factualQuestion, handedTo, questionInformation, questionReceipt, subagentExecution, unsupportedFact, verifiedAnswer } from "@molis-ai/molis-work-service-agent-host";
-import { executorProviders, type WorkExecutor } from "./assistant-executor.js";
+import { executorProviders, type WorkExecutor } from "../work-executor.js";
 import { identity } from "./assistant-relations.js";
 
 // A lost acknowledgement or a failed refresh must lead back to the original receipt, never another command.

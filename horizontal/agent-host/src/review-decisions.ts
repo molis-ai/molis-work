@@ -4,7 +4,7 @@ import { canonicalJsonText, isIsoTimestamp, isRecord, sha256Json } from "@molis-
 import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type ReviewDecisionRecord, type ReviewReference, mcpToolEffect, type AgentMcpToolFacts, type AgentReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { resolve } from "node:path";
-import { capability, type EffectClass, type PermissionScope, type PermissionSubject } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, type EffectClass, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -324,6 +324,22 @@ export function surfacePermission(subject: { surface: string; action: string; sc
     capability: appRulesAllowed ? capability.operateSurface : "operate:surface:once" };
 }
 
+/**
+ * Handing a part of the work to another plugin (S-agent-handover): asked at every hand-out until the person lets this plugin's AI, in this
+ * project, do it for good. Asked as something sent out, so nothing but that lasting allow ever answers it.
+ */
+export function handWorkPermission(owner: { project_id: string; plugin_id: string }, to: { plugin_id: string; title: string }): ReviewPermission {
+  return { scope: projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.handWork(to.plugin_id), effect: "external_send",
+    lasting: { label: to.title, coverage: { kind: "hand-work", to: to.plugin_id } } };
+}
+
+/** Whether the person lets it for good now. In the tick it is asked in: a withdrawn one lets nothing more out (C-09). */
+export function mayHandWork(permissions: Pick<UnifiedPermissionService, "check">, owner: { project_id: string; plugin_id: string }, to: { plugin_id: string; title: string }): boolean {
+  const { scope, subject, capability: name, effect } = handWorkPermission(owner, to);
+  const decision = permissions.check({ scope, subject, capability: name, effect, caller: { principal: subject.kind === "plugin" ? { kind: "plugin", plugin_uuid: subject.pluginUuid } : { kind: "assistant" }, project_id: owner.project_id } });
+  return decision.verdict === "allow" && decision.via === "persistent_grant";
+}
+
 /** Anything else a person approves once: the review kind itself, in the project the review belongs to. */
 export function reviewKindPermission(request: { project_id: string; plugin_id: string; kind: string }): ReviewPermission {
   return { scope: projectScope(request.project_id), subject: reviewSubject(request.plugin_id), capability: capability.action(`review:${request.kind}`), effect: "external_send" };
@@ -345,6 +361,10 @@ const FIELD_KEYS = {
   capability: "workbench.assistant-review.field.capability",
   provider: "workbench.assistant-review.field.provider",
   arguments: "workbench.assistant-review.field.arguments",
+  "hand-role": "workbench.assistant-review.field.hand-role",
+  "hand-folder": "workbench.assistant-review.field.hand-folder",
+  "hand-task": "workbench.assistant-review.field.hand-task",
+  "hand-done": "workbench.assistant-review.field.hand-done",
 } as const;
 
 type FieldBody = Pick<AgentToolReviewField, "format" | "subject">

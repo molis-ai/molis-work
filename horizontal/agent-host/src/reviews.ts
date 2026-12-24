@@ -37,6 +37,7 @@ import {
   projectDecisionReceipt,
   projectReviewDecisions,
   returnedChoice,
+  rememberRuleGrant,
   reviewNotice,
   subjectCheckCaller,
   type DecisionBoundary,
@@ -131,6 +132,11 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     });
   }
 
+  /** Keeps what the person said yes to for good, for an owner that has to have it kept before it goes on (`askPerson`). A yes that could not be kept is one for this time, and its card says so. */
+  async keepRule(request: AgentReviewRequest, permission: ReviewPermission, { decided_by, decided_at }: AgentReviewReceipt): Promise<true | undefined> {
+    try { await rememberRuleGrant(this.#permissions, permission, request, decided_by!, decided_at!); return true; }
+    catch { this.rememberFailed(request.review_id, { code: "agent.delegation_changed", text_key: "workbench.agent-review.error.remember-changed" }); return undefined; }
+  }
 
   matchDesktopApp(projectId: string, pluginId: string, bundleId: string): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
     return matchDesktopAppGrant(this.#permissions, projectId, pluginId, bundleId);
@@ -427,8 +433,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
           request.run.session_id !== first.run!.session_id || request.run.run_id !== first.run!.run_id;
       })) throw agentErrors.answer_invalid("All submitted reviews must belong to the same round", { key: "common.error.invalid" });
     }
-    const inputs = items.map(({ review_id, version, decision, note, lifespan, remember }) =>
-      ({ review_id, version, decision, actor_id, ...(note ? { note } : {}), ...(lifespan ? { lifespan } : {}), ...(remember ? { remember } : {}) }));
+    const inputs = items.map(({ review_id, version, decision, note, lifespan, remember, folder }) =>
+      ({ review_id, version, decision, actor_id, ...(note ? { note } : {}), ...(lifespan ? { lifespan } : {}), ...(remember ? { remember } : {}), ...(folder ? { folder } : {}) }));
     const handoff = boundary?.withdrawForHandoff && items.every(item => item.decision === "reject");
     const results = await this.#respondBatch(inputs, { kind: "person", actor_id, ...(handoff ? { handoff: true } : {}) }, boundary, submission_id);
     return results.map((result, index) => {

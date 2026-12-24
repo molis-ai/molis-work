@@ -5896,7 +5896,7 @@
     "workbench.connection-lines.judgment-with-odds": "{model} · 能算概率",
     "workbench.connection-lines.judgment-odds-unconnected": "{model} · 能算概率，还没连",
     "workbench.connection-lines.judgment-connect-model": "接一个模型…",
-    "workbench.connection-lines.judgment-no-model": "还没有能用的模型。新收到的消息先留着，判断规则停着；选好模型就接着判断，不会漏。",
+    "workbench.connection-lines.judgment-no-model": "现在没有判断用的模型。新收到的消息先留着，判断规则停着；选好模型就接着判断，不会漏。",
     "workbench.connection-lines.judgment-choose-model": "选一个模型",
     "workbench.connection-lines.judgment-switched": "换好了，规则不用改",
     "workbench.connection-lines.judgment-key-saved": "{name} 的密钥存好了，判断改用它",

@@ -6260,7 +6260,7 @@
     "workbench.connection-lines.judgment-with-odds": "{model} · gives probabilities",
     "workbench.connection-lines.judgment-odds-unconnected": "{model} · gives probabilities, not connected",
     "workbench.connection-lines.judgment-connect-model": "Connect a model…",
-    "workbench.connection-lines.judgment-no-model": "There’s no model to use yet. New messages are kept and judgment rules pause; choose a model and judging picks up where it stopped.",
+    "workbench.connection-lines.judgment-no-model": "No model is judging right now. New messages are kept and judgment rules pause; choose a model and judging picks up where it stopped.",
     "workbench.connection-lines.judgment-choose-model": "Choose a model",
     "workbench.connection-lines.judgment-switched": "Switched. Your rules stay as they are.",
     "workbench.connection-lines.judgment-key-saved": "{name} key saved. It now does the judging.",

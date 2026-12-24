@@ -60,11 +60,13 @@ const kept = (a: CodingActivation, sessionId: string): Settings | null => {
   const saved = a.execution.sessions.configuration(sessionId);
   return saved === null ? null : nextConfiguration(JSON.parse(saved));
 };
-/** Settings a round starts with: the session's own, in the mode given; with none, Coding's defaults (execute, the model a new session starts with, the current directory). */
+/** Settings a round starts with: the session's own, in the mode given; with none, Coding's defaults (execute, the current directory). Where no model was chosen it is the one a new session starts with. */
 async function settings(call: CodingActionCall, own: Settings | null, mode?: string): Promise<Settings> {
-  if (own) return mode === undefined ? own : { ...own, intent: mode };
+  const chosen = own?.provider_id && own.model_id ? own : null;
+  if (chosen) return mode === undefined ? chosen : { ...chosen, intent: mode };
   const model = call.execution.models.starting(), workspace = await currentWorkspace(call.api);
   if (!model) throw new ActionError("actions.model_required", "No model available to the executor", { text_key: "common.error.model-required" });
+  if (own) return { ...own, intent: mode ?? own.intent, provider_id: model.provider_id, model_id: model.model_id };
   if (!workspace) throw executorErrors.executor_unprepared("Executor requires a default project directory", { key: "coding.error.link-folder" });
   return { intent: mode ?? DEFAULT_MODE, provider_id: model.provider_id, model_id: model.model_id, workspace_id: workspace.workspace_id };
 }

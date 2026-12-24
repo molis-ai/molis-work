@@ -5846,7 +5846,7 @@
     "workbench.connection-lines.judgment-with-odds": "{model} · 確率を算出",
     "workbench.connection-lines.judgment-odds-unconnected": "{model} · 確率を算出、未接続",
     "workbench.connection-lines.judgment-connect-model": "モデルを接続…",
-    "workbench.connection-lines.judgment-no-model": "使えるモデルがまだありません。新着メッセージは残しておき、判断ルールは止まります。モデルを選ぶと続きから判断します。",
+    "workbench.connection-lines.judgment-no-model": "いま判断に使うモデルがありません。新着メッセージは残しておき、判断ルールは止まります。モデルを選ぶと続きから判断します。",
     "workbench.connection-lines.judgment-choose-model": "モデルを選ぶ",
     "workbench.connection-lines.judgment-switched": "切り替えました。ルールはそのままです",
     "workbench.connection-lines.judgment-key-saved": "{name} のキーを保存しました。以後はこれで判断します",

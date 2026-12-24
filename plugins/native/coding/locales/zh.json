@@ -1948,7 +1948,7 @@
     "coding.images.too-large": "{name} 有 {size}，超过 5 MB 上限",
     "coding.images.shrink": "缩小到 5 MB 内",
     "coding.images.no-vision": "{model} 看不到图片：发出去它只收到文字",
-    "coding.images.use-sighted": "换成能看图的模型",
+    "coding.images.use-sighted": "换成 {model}",
     "coding.images.text-only": "不带图发",
     "coding.images.unmarked": "模型设置里没标 {model} 能不能看图：图片照发，它可能看不到",
     "coding.images.shrink-first": "先缩小或去掉超过 5 MB 的图片",

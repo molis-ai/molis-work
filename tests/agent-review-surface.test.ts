@@ -1,5 +1,5 @@
 // PA-22: base SDK adoption behavior and retained review/budget boundaries.
-import { reviewPrimitives as p, receipt, row } from "./fixtures/agent-review-row.js";
+import { reviewDocuments, reviewPrimitives as p, receipt, row } from "./fixtures/agent-review-row.js";
 import assert from "node:assert/strict";
 import { isReviewDocumentReadable } from "@molis-ai/molis-work-plugin-sdk";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -14,6 +14,7 @@ import { BACKGROUND_PLUGIN_ID, backgroundPlugin } from "./fixtures/home-backgrou
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pageText } from "./fixtures/page-text.js";
+import { projectReviewForTask } from "../apps/local-host/dist/agent-review-http.js";
 import { assistantReviewDisplay, projectAssistantReview } from "../apps/local-host/dist/assistant/assistant-present.js";
 import { renderTaskDecision } from "../apps/workbench/dist/work-line-parts.js";
 import { agentReviewDeckDecisions, AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/agent-review.js";
@@ -262,13 +263,52 @@ test("PA-29 an after-write check's card names the checker and its configuration 
     const malformed = row();
     malformed.request.kind = "command";
     malformed.request.document = { kind: "command", command: "node", args: ["--check", "a.js"], cwd: ".", timeout_ms: 15000, after_write_check: note } as never;
-    assert.equal(isDecidable(malformed), false, JSON.stringify(note));
+    assert.equal(isDecidable(malformed), true, "it can still be rejected: " + JSON.stringify(note));
     const shown = renderAgentReviewSurface({ rows: [malformed], primitives: p });
     assert.match(shown, /审查内容不完整，暂不能批准/);
     assert.doesNotMatch(shown, /data-agent-review-approve|data-agent-review-check/);
     // The approval owner refuses it for the same reason: the card says so once.
     malformed.decisions = { approve: { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.unreadable" } }, reject: { available: true } };
     assert.equal(renderAgentReviewSurface({ rows: [malformed], primitives: p }).split("审查内容不完整，暂不能批准").length, 2);
+  }
+});
+
+test("a card that cannot be read, of any kind, offers only a rejection and says why once, wherever it is shown", () => {
+  const reason = { owner: "workbench", key: "workbench.agent-review.unreadable" }, sentence = say.text(reason);
+  const times = (html: string) => html.split(sentence).length - 1;
+  for (const [kind, { unreadable }] of Object.entries(reviewDocuments)) for (const [index, document] of unreadable.entries()) {
+    const label = `${kind} ${index}`;
+    const broken = row({ decisions: { approve: { available: false, code: "agent.review_not_permitted", reason }, reject: { available: true } } });
+    broken.request = { ...broken.request, kind: document.kind, document };
+    const alone = { ...broken, request: { ...broken.request, run: null } };
+    for (const html of [renderAgentReviewSurface({ rows: [broken], primitives: p }), renderAgentReviewSurface({ rows: [alone], primitives: p })]) {
+      assert.match(html, /data-agent-review-reject="r1"/, label);
+      assert.doesNotMatch(html, /data-agent-review-approve/, label);
+      assert.equal(times(html), 1, label);
+      assert.doesNotMatch(html, /data-deck-more=/, `${label}: nothing to open`);
+    }
+    const task = projectReviewForTask(broken);
+    assert.deepEqual(task?.answers, [{ role: "reject" }], label);
+    assert.equal(task?.why, undefined, label);
+    assert.equal(times(task?.review_html ?? ""), 1, label);
+    const pending = projectAssistantReview(broken.request, () => null, broken.decisions);
+    const card = assistantReviewHtml(pending, pageText("zh"), assistantReviewDisplay(pending));
+    assert.match(card, /data-assistant-decision="reject"/, label);
+    assert.doesNotMatch(card, /data-assistant-decision="approve"/, label);
+    assert.equal(times(card), 1, label);
+  }
+});
+
+test("an edit whose list of other conversations is damaged says it cannot be shown and can still be rejected", () => {
+  const reason = { owner: "workbench", key: "workbench.agent-review.change-unavailable" }, sentence = say.text(reason);
+  for (const damaged of ["not a list", [null], {}]) {
+    const edit = row({ decisions: { approve: { available: false, code: "agent.review_not_permitted", reason }, reject: { available: true } } });
+    edit.request.document = { ...edit.request.document, concurrent_text: damaged } as never;
+    const alone = { ...edit, request: { ...edit.request, run: null } };
+    for (const html of [...[edit, alone].map(one => renderAgentReviewSurface({ rows: [one], primitives: p })), projectReviewForTask(edit)?.review_html ?? ""]) assert.ok(html.includes(sentence));
+    assert.deepEqual(projectReviewForTask(edit)?.answers, [{ role: "reject" }]);
+    const pending = projectAssistantReview(edit.request, () => null, edit.decisions);
+    assert.ok(assistantReviewHtml(pending, pageText("zh"), assistantReviewDisplay(pending)).includes(sentence));
   }
 });
 
@@ -282,7 +322,9 @@ test("manual rewind shows both full versions, distinguishes empty/deleted files 
   assert.match(html,/&lt;old&gt;/);assert.match(html,/&lt;new&gt;/);assert.match(html,/（空文件）/);assert.match(html,/文件将不存在/);assert.match(html,/不撤销命令/);assert.equal(isDecidable(item),true);
   item.receipt=receipt({effect_uncertain: notice('执行回执暂不可读')});assert.equal(reviewPhase(item),'reconcile');assert.equal(isDecidable(item),false);
   assert.match(renderAgentReviewSurface({rows:[item],primitives:p}),/执行回执暂不可读/);
-  item.receipt=undefined;delete (item.request.document.files[0] as any).before_text;assert.equal(isDecidable(item),false);
+  item.receipt=undefined;delete (item.request.document.files[0] as any).before_text;
+  const incomplete=renderAgentReviewSurface({rows:[item],primitives:p});
+  assert.doesNotMatch(incomplete,/data-agent-review-approve/);assert.match(incomplete,/data-agent-review-reject="r1"/);
 });
 
 test('current decisions precede collapsed history without hiding execution failures', () => {

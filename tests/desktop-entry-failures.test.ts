@@ -223,7 +223,8 @@ test("the desktop shell's own requests reach the signed-in person's space with b
   const leaving = await prepare("logout");
   assert.equal((await personal(`prepare?action=ack&page=main-window&id=${leaving}`)).status, 200);
   assert.equal((await personal(`logout?page=main-window&preparation=${leaving}`)).status, 200);
-  // What the shell still holds opens nothing: not the space just left, and not the device's own, which every account on this computer shares.
+  // Neither the shell's native credential, with or without the control token, nor what belonged to the space just left opens anything: not
+  // that space, and not the device's own, which every account on this computer shares.
   const own = readFileSync(join(f.businessHome, "config", "web-control-token"), "utf8").trim();
   for (const [held, credentials] of Object.entries({
     "both of its credentials": shell, "the native one alone": f.identityHeaders, "a wrong native one": { ...shell, "x-molis-work-native-session": "x".repeat(43) },

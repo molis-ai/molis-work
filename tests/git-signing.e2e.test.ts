@@ -67,7 +67,8 @@ test("115-9 how a waiting commit is signed is changed beside its card, and the c
   }
   assert.equal(await browser.evaluate(`document.querySelectorAll('[data-host-review-slot] [data-agent-review-approve]').length`), 1, "the cards taken back are gone");
   await decide(ctx, "approve");
-  await frame.waitFor("document.querySelector('[data-git-browser]').innerText.length > 0 && !document.querySelector('[data-git-commit]:not([disabled])')");
+  // The page empties the box once the commit has settled and its own reading is over: only then is its refresh free to press.
+  await frame.waitFor("document.querySelector('[data-git-commit-message]').value === '' && !document.querySelector('[data-git-refresh]').disabled", 30_000);
   const deadline = Date.now() + 20_000;
   while (git("log", "-1", "--format=%s") !== "work") { assert.ok(Date.now() < deadline, "the commit was made"); await new Promise(resolve => setTimeout(resolve, 100)); }
   assert.equal(git("log", "-1", "--format=%an <%ae>"), "Second Bot <second@example.test>");

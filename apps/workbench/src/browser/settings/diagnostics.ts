@@ -274,9 +274,6 @@ function appendRoundFrozen(item: HTMLElement, frozen: AssistantRoundDiagnostics[
         (frozen.character
           ? " · " + globalThis.t.text("workbench.settings-agent-diagnostics.character-named", { title: frozen.character.title })
           : "") +
-        (frozen.history === "digest"
-          ? " · " + globalThis.t.text("workbench.settings-agent-diagnostics.earlier-turns-summarized")
-          : "") +
         (frozen.thinking
           ? " · " +
             globalThis.t.text("workbench.settings-agent-diagnostics.thinking") +

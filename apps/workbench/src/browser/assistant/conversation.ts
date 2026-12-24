@@ -322,7 +322,7 @@ function renderRoundHeader(
   else if (round.character) { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); setText(tag, globalThis.t.text("workbench.assistant-conversation.carried-named", { title: round.character.title })); put(tag); }
   let carried: HTMLElement | null = null, sourcesChanged = false;
   // The default folder goes without saying, except where the round before worked in one the person had chosen.
-  const before = round.folder?.default ? view?.rounds.slice(0, view.rounds.indexOf(round)).findLast(one => one.folder)?.folder : undefined;
+  const before = round.folder?.default ? view?.rounds.slice(0, view.rounds.indexOf(round)).filter(one => one.folder).at(-1)?.folder : undefined;
   const chosen = round.folder?.default && !(before && !before.default) ? undefined : round.folder;
   if (chosen || round.materials?.length) {
     carried = keyed(node, "data-entry", "materials", () => el("div", "assistant-attachments"));

@@ -25,7 +25,7 @@ import { pluginSlotRows } from "./plugin-connection-slots-http.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { readCatalogAccess } from "./team-spaces.js";
-import { typeSafeSetup } from "./configured-models.js";
+import { selectConfiguredTextModel, typeSafeSetup } from "./configured-models.js";
 import { judgmentModelOptions, judgmentModelStatus } from "./judgment-model.js";
 import { withFunctionsService } from "./judgment-rules-host.js";
 import type { CatalogRequestContext } from "./web-catalog.js";
@@ -118,7 +118,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     localHost.mountEvaluation();
     const draft = url.searchParams.get("draft");
     const models = await composition.withCatalog({ homeDirectory }, catalog => {
-      const first = catalog.models.resolveConfiguration();
+      const first = homeDirectory ? selectConfiguredTextModel(homeDirectory, catalog.models) : undefined;
       return catalog.models.list()
         .filter(provider => provider.enabled && TEXT_MODEL_API_FORMATS.includes(provider.api_format) && (provider.auth_mode === "none" || Boolean(provider.credential_ref)))
         .flatMap(provider => provider.models.filter(model => model.enabled).map(model => ({

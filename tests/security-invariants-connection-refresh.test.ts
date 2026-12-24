@@ -269,7 +269,7 @@ test("S-70 ASC-58 a refresh refused during a plugin's request tells the person o
   const send = () => runInPluginAction({ install_id: target.install_id, installation_generation: "g1", definition, caller }, () => port.request(target, dispatch()));
   const notices = () => {
     const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
-    try { return new AssistantStore(db).openNotices(LOCAL_PERSON_ACTOR_ID).filter(notice => notice.kind === "connection"); } finally { db.close(); }
+    try { return new AssistantStore(db).notices.open().filter(notice => notice.kind === "connection"); } finally { db.close(); }
   };
   await assert.rejects(send(), code("connector.plugin_requests.connection_unavailable"));
   const [notice, ...more] = notices();

@@ -16,7 +16,8 @@ import { feedManifest, providerItemOf } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_PLUGIN_ID, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { createInboxPlugin, INBOX_ACTION_PERMISSIONS, inboxActions, inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { attentionEntries, checkAttentionEntry, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile } from "@molis-ai/molis-work-storage";
+import { bindDatabaseSpace, ensureStorageSpace, openHomeBlockDatabase, openHomeSqliteFile } from "@molis-ai/molis-work-storage";
+import { NOTIFICATION_HOME_TABLES, Notifications } from "@molis-ai/molis-work-service-notifications";
 import { assertPortableConfig } from "@molis-ai/molis-work-sync-journal";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { installDatabaseFor, recordInstallation } from "./fixtures/plugin-installations.js";
@@ -659,8 +660,13 @@ test("RAC-807 (a)(e) an owner's own library: refused attention:write by the pers
   await platform.runtime.stop(install.install_id);
   assert.equal(platform.runtime.get(install.install_id).state, "disabled");
   assert.deepEqual(await partitionAttention(f), { entries: [], handled: [[entry.entry_id, "dismissed"]] }, "(e) switched off: nothing shown, the handling kept");
+  const db = openHomeBlockDatabase(f.home, NOTIFICATION_HOME_TABLES);
+  t.after(() => db.close());
+  const told = new Notifications<{ text: string }>(db);
+  for (const install_id of [install.install_id, "another"]) told.post({ owner_id: f.owner.id, install_id, partition_id: f.space.project_id, channel_id: "nudge", recommended: "gentle", key: install_id, content: { text: "Look" } });
   // An uninstall that keeps the owner's data keeps the handling with its entries; one that removes the data forgets the handling too.
   await platform.runtime.uninstall(install.install_id, { retain_private_data: false });
+  assert.deepEqual(told.unseen().map(row => row.install_id), ["another"], "what it told the person went with its data");
   assert.deepEqual(await partitionAttention(f), { entries: [], handled: [] }, "(e) removed: nothing shown and the person's handling forgotten");
 });
 

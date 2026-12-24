@@ -223,10 +223,9 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal((await start()).body.code, "coding.plan_origin_unavailable"); planning.ref = originRef;
     assert.equal(starts.length, 0, "an authorized directory alone cannot replace the original planning Run");
     assert.equal((await request("", "PATCH", { draft: "未发送的独立要求",expected_input_revision:0 })).status,200);
-    const latestRunId = runs.at(-1)!.ref.run_id;
     readRuns.length = 0;
     response = await start();assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(starts.length, 1);
-    assert.deepEqual(readRuns, ["proposal", latestRunId], "a fresh start reads only the planning run and latest history");
+    assert.deepEqual(readRuns, ["proposal"], "a fresh start reads only the planning run");
     assert.deepEqual(starts[0].budget, {max_turns:60});assert.ok(starts[0].task.startsWith("检查并修复边界\n\n"));
     assert.deepEqual(starts[0].material_notice_offsets, ["检查并修复边界\n\n".length]);
     assert.deepEqual(requestData(starts[0].task, "planning_notes"), ["追加检查中文标点。"]);assert.equal(starts[0].role_id, "builder");
@@ -313,14 +312,14 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     runs.push(makeRun("labelled","reader","[retained assistant run:3-8qod6]\n结论：边界已核对。"));
     const labelled=(await request()).body.runs.find((run:any)=>run.ref.run_id==="labelled").turns.find((turn:any)=>turn.kind==="assistant");
     assert.ok(!("html" in labelled));
-    const labelledView = turnHtml(labelled, false);
+    const labelledView = turnHtml(labelled);
     assert.doesNotMatch(labelledView,/retained/,"the SDK's compaction label a model copied is not shown to the person");assert.match(labelledView,/边界已核对/);
     assert.match(labelled.text,/^\[retained assistant/,"the answer as the model wrote it is kept");
     // The newer labels, several in a row, go too; a bracket later in the answer is the answer's own and stays.
     runs.push(makeRun("stacked","reader","[retained current assistant run:4-1ab] [historical assistant run:2-9cd]\n[retained tool-result call:7]\n结论：见 [附注] 一节。"));
     const stacked=(await request()).body.runs.find((run:any)=>run.ref.run_id==="stacked").turns.find((turn:any)=>turn.kind==="assistant");
     assert.ok(!("html" in stacked));
-    const stackedView = turnHtml(stacked, false);
+    const stackedView = turnHtml(stacked);
     assert.doesNotMatch(stackedView,/retained|historical/);assert.match(stackedView,/结论：见 \[附注\] 一节/);
     assert.equal((await request("", "GET", undefined, "other")).body.round_plans.length,0);
     assert.equal(starts[0].text_materials![0].source_version_uuid, fixed.confirmed.version_uuid);

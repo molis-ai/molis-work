@@ -86,7 +86,7 @@ export { WORK_POLICIES };
 export { TASKBOARD_PROMPT } from "./run-prompts.js";
 export { ROLE_SKILLS_PROMPT } from "./run-prompts.js";
 export { AGENT_RUNTIME, AGENT_TOOLS } from "./tool-catalog.js";
-export { prologueModelConfiguration, prologueProtocolFor, type ResolvedModelSelection } from "./model-dispatch.js";
+export { prologueModelConfiguration, prologueProtocolFor, type ModelWireTraits, type ResolvedModelSelection } from "./model-dispatch.js";
 export { listProviderModels, type ListedModel, type ModelListSend } from "./model-list.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
 export type { AsideMaterial } from "./capability-registration.js";
@@ -392,6 +392,23 @@ export class AgentHost implements AgentHostApi {
     return adapter.createSession(input, { beforeStart: authority.beforeStart, assertBeforeStart: authority.assertBeforeStart });
   }
 
+  /** Compact one of the caller's conversations now, with the compaction its Manifest declares and the prompt in force for it. */
+  async compactConversation(session: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef, pluginId: string, authority: AgentStartAuthority, signal?: AbortSignal) {
+    const adapter = this.adapter(session.runtime_id), wanted = authority.manifest.compaction?.prompt_id;
+    const definition = authority.prompts?.find(prompt => prompt.kind === "agent" && prompt.prompt_id === wanted);
+    const prompt = definition && this.#prompts?.inForce(pluginId, definition.prompt_id, definition);
+    const compaction = definition && prompt && frozenCompaction(adapter, { manifest: authority.manifest,
+      prompts: [{ prompt_id: definition.prompt_id, body: prompt.body, hash: prompt.use.hash }] });
+    if (!compaction || !adapter.conversation) throw agentErrors.capability_unavailable("Agent or runtime does not compact conversations", { key: "common.error.invalid" });
+    await authority.beforeStart?.();
+    requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous");
+    const dispatch = promptDispatch(this.#prompts, pluginId, authority.call_id);
+    dispatch.add(prompt.use);
+    return adapter.conversation.compact(session, { ...compaction, prompt: compaction.prompt.body }, { ...(signal && { signal }),
+      ...(authority.revocationSignal && { revocationSignal: authority.revocationSignal }), assertBeforeDispatch: () => authority.assertBeforeDispatch?.(),
+      beforeDispatch: modelDispatch(async () => (await authority.beforeDispatch?.()) ?? (() => undefined), dispatch.sent, dispatch.select) });
+  }
+
   mcpLibrary(runtimeId: string, authority: AgentStartAuthority) {
     const library = this.adapter(runtimeId).mcpLibrary;
     if (!authority.manifest.mcp || !authority.mcp_owner || !library) throw agentErrors.capability_unavailable("Plugin or runtime does not support MCP", { key: "common.error.invalid" });
@@ -516,11 +533,11 @@ export class AgentHost implements AgentHostApi {
     const context = turnContext({ adapter, request, session, character, picks: picked.picks, skillRound, replyLanguage: authority.reply_language?.locale });
     const source: ActionSource = { adapter, runtimeId, authority, execution, validateCharacter, round: { session: session.session, skillRound, memory, context } };
     const actions = await frozenActions(source, actionRefs, character, roleSkillReads);
-    const gateway = request.action_gateway ? await frozenGateway(source) : undefined;
+    const gateway = request.action_gateway ? await frozenGateway(source, character) : undefined;
     const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
     const compaction = frozenCompaction(adapter, promptAuthority);
     const { subagents, childWorkspaces, hostTools } = frozenSubagents(adapter, role, execution, request, promptAuthority, characterTools, worktrees);
-    const questions = checkReturn && !gateway && subagents?.length && hostTools.includes("dispatch-subagent")
+    const questions = checkReturn && subagents?.length && hostTools.includes("dispatch-subagent")
       ? await childInformation(this, authority, session, checkReturn.parts) : undefined;
     if (questions) resolvedTextMaterials.push(planTextMaterial({
       material_id: `subtask-questions-${randomUUID()}`, title: "Subtask information requests",

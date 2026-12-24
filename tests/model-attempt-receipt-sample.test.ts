@@ -5,12 +5,12 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import test, { type TestContext } from "node:test";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { MODEL_FALLBACK_SETTING } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { keepModelSetting } from "./fixtures/model-settings.js";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observationActions, type ObservationSummary } from "@molis-ai/molis-work-contracts/services/observation";
 import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
-import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { cachedAnswer } from "./fixtures/cached-model-answer.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -55,10 +55,7 @@ for (const backupFormat of ["openai-chat-completions", "anthropic-messages"] as 
       catalog.models.upsert({ ...provider, api_format: id === "a-primary" ? "openai-chat-completions" : backupFormat, models: provider.models.map(model => ({ ...model, price })) });
     }
   });
-  const db = openHomeSqliteDatabase(env.home, "home");
-  try {
-    new AssistantStore(db).preferences.set(LOCAL_PERSON_ACTOR_ID, "model_fallback", JSON.stringify({ provider_id: "b-backup", model_id: "b-model", confirmed_origin: b.origin }));
-  } finally { db.close(); }
+  keepModelSetting(env.home, MODEL_FALLBACK_SETTING, { provider_id: "b-backup", model_id: "b-model", confirmed_origin: b.origin });
 
   const { project_id, reference } = await env.createProject("Receipts sample", [PAGES_PLUGIN_ID]);
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user", principal: { kind: "human", entry: "workbench" },

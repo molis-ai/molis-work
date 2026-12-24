@@ -156,7 +156,7 @@ export function parseChord(raw: unknown): ShelfHotKeyChord | null {
 
 export function parseGlobalChord(raw: unknown): { ok: ShelfHotKeyChord } | { error: ShelfFailure } {
   const chord = parseChord(raw);
-  if (!chord) return { error: shelfErrors.invalid("Invalid global shortcut", { key: "workbench.shelf.error.hotkey-invalid" }) };
+  if (!chord) return { error: shelfErrors.invalid("Invalid global shortcut", { key: "shelf.error.hotkey-invalid" }) };
   if (!hasHotKeyModifier(chord)) return { error: shelfErrors.invalid("Global shortcut needs a modifier", { key: "shelf.settings-ui.global-shortcut-guide" }) };
   return { ok: chord };
 }

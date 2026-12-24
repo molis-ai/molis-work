@@ -18,6 +18,7 @@ import {
   showError,
   smallButton,
   titleOf,
+  today,
   wordsOf,
   type DiscussionState,
 } from "./room.js";
@@ -139,6 +140,8 @@ function renderMessageRow(
   return row;
 }
 
+/** The day on which what a stream shows was drawn. */
+const days = new WeakMap<HTMLElement, string>();
 export function paintStream(
   state: DiscussionState,
   { paintAll, saveAttached, steps, trail, notes, hold }: StreamActions,
@@ -166,7 +169,15 @@ export function paintStream(
     focusBox(state);
   };
   const keep = new Set(state.messages.map((msg) => msg.id));
-  for (const [id, node] of existing) if (!keep.has(id)) node.remove();
+  // Yesterday's page is still open today: what it shows then needs its date, so it is drawn anew.
+  const day = keep.size ? today() : "",
+    turned = days.get(scrollEl) !== day;
+  days.set(scrollEl, day);
+  for (const [id, node] of existing)
+    if (turned || !keep.has(id)) {
+      node.remove();
+      existing.delete(id);
+    }
   let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
   const followFrom = (from: string) => (threadId: string, messageId: string, act: string) =>
     trail.follow(threadId, messageId, { message: from, act });
@@ -213,7 +224,7 @@ function paintStatusBars(state: DiscussionState): void {
 function paintTopicsList(
   state: DiscussionState,
   listEl: HTMLElement,
-  selectTarget: (threadId: string) => Promise<void>,
+  choose: (threadId: string) => void,
 ): void {
   const known = new Map([...listEl.querySelectorAll<HTMLElement>("[data-discussion-topic]")].map((row) => [row.dataset.discussionTopic!, row]));
   const rowFor = (id: string, label: string) => {
@@ -224,7 +235,7 @@ function paintTopicsList(
       const made = (btn = el("button", "mw-disc-topic-item"));
       made.type = "button";
       made.dataset.discussionTopic = key;
-      made.addEventListener("click", () => void selectTarget(id));
+      made.addEventListener("click", () => choose(id));
     }
     btn.toggleAttribute("data-unread", isUnread);
     if (state.target.threadId === id) btn.setAttribute("aria-current", "true");
@@ -365,6 +376,7 @@ function paintSubjectChips(state: DiscussionState, saveAttached: () => void, pai
           return bar.querySelector(chip + `[data-move="${by}"]`) ? chip + `[data-move="${by}"]` : chip + `[data-move="${-by}"]`;
         },
       );
+    const had = bar.childElementCount;
     replaceChanged(
       bar,
       state.subjects.map((subject, index) => {
@@ -398,6 +410,8 @@ function paintSubjectChips(state: DiscussionState, saveAttached: () => void, pai
       }),
     );
     bar.hidden = state.subjects.length === 0;
+    // What was just put in is in view, however many there are.
+    if (state.subjects.length === had + 1) bar.lastElementChild!.scrollIntoView({ block: "nearest" });
   }
 }
 
@@ -423,7 +437,6 @@ function syncPrimaryYield(): void {
 }
 
 interface ViewActions {
-  selectTarget(threadId: string): Promise<void>;
   roomPath(): string;
   settle(): Sender["settle"];
   steps(): Steps;
@@ -436,7 +449,7 @@ interface ViewActions {
 export function createView(
   state: DiscussionState,
   drafts: Drafts,
-  { selectTarget, roomPath, settle, steps, trail, notes, conclusions }: ViewActions,
+  { roomPath, settle, steps, trail, notes, conclusions }: ViewActions,
   reading: Reading,
   discussionObjects?: DiscussionObjects,
 ) {
@@ -501,10 +514,7 @@ export function createView(
   const drawTopics = () => {
     for (const list of document.querySelectorAll<HTMLElement>(topicLists)) {
       watchHand(list, paintTopics);
-      paintTopicsList(state, list, async (threadId) => {
-        steps().leave();
-        await selectTarget(threadId);
-      });
+      paintTopicsList(state, list, trail().choose);
     }
   };
   const paintTopics = () => oncePressed(drawTopics);
@@ -594,6 +604,13 @@ export function createView(
     reading.settle();
     emitState();
   };
+  /** Come back to on another day, what is on the page is dated anew. */
+  const turnDay = () => {
+    const stream = document.visibilityState !== "hidden" && state.messages.length > 0 && document.querySelector<HTMLElement>("[data-discussion-messages]");
+    if (stream && days.get(stream) !== today()) paintAll();
+  };
+  document.addEventListener("visibilitychange", turnDay);
+  window.addEventListener("focus", turnDay);
   return {
     paintAll,
     paintDraft,

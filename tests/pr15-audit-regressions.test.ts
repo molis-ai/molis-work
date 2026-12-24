@@ -27,8 +27,8 @@ test("a round whose every change waits for the person holds a folder unless it o
   waits = [question]; await assertDirectoriesIdle([dir]);
   items = [...items, { kind: "pending", id: "q", origin: { session, run } } as never]; await assertDirectoriesIdle([dir]);
   waits = [question, change("open")]; await busy();
-  for (state of ["authorized", "dispatching"]) { waits = [question, change("answered")]; await busy(); }
-  state = "succeeded"; await assertDirectoriesIdle([dir]);
+  for (state of ["authorized", "dispatching"]) { waits = [question, change("settled")]; await busy(); }
+  state = "completed"; await assertDirectoriesIdle([dir]);
   Object.assign(attempts[1]!.frozen, { directories: {} }); await busy(); // a round that writes without asking
 });
 

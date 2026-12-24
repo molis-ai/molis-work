@@ -4,12 +4,11 @@ import type { ReaskRef } from "./interaction-data.js";
 import type { AgentImageMaterial, AgentPickedMaterial, AgentRunView, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
- * How Coding put a round's text together, kept when the round starts (decision 90). The model reads one text: the
- * digest of earlier rounds and the round's own request; the files, folders and definitions named with @ are picks of the round,
- * read by the platform. Every reader that needs one of those parts reads this record, never the markers inside the text.
+ * How Coding put a round's text together, kept when the round starts (decision 90). The model reads one text, the
+ * round's own request; the files, folders and definitions named with @ are picks of the round, read by the platform. Every reader that needs one of those parts reads this record, never the markers inside the text.
  */
 export interface CodingRound {
-  /** What this round was asked, before Coding added the digest of earlier rounds. */
+  /** What this round was asked. */
   readonly request: string;
   /** The person's task this round serves: its own request, or the one a continuation, a nudge or a plan carries on. */
   readonly origin_task: string;
@@ -37,8 +36,6 @@ export interface CodingRound {
   readonly in_worktree?: true;
   /** The round goes on from an unfinished one; `line` is what the continuation says it picks up. */
   readonly continues?: { readonly line: string };
-  /** The account of earlier rounds the round carried ahead of its request, who wrote it, and how many rounds it covers. */
-  readonly digest?: { readonly account: string; readonly truncated: boolean; readonly by: "model" | "records"; readonly rounds: number };
   /** Original reply when the Host could not validate the title drafted during this round. */
   readonly title_draft_reply?: string;
   readonly title_draft_truncated?: boolean;
@@ -104,7 +101,7 @@ export function withRound(context: Pick<PluginStartContext, "services">, run: Ag
 }
 
 /** Host input is a safe fallback when a run was accepted but its Coding receipt was cancelled.
- * A user-channel turn may instead be the complete model input, including an attachment or a digest. */
+ * A user-channel turn may instead be the complete model input, including an attachment. */
 type RoundRun = { readonly round?: CodingRound; readonly original_input?: { readonly text: string; readonly written_by: string } };
 export const roundRequest = (run: RoundRun): string => run.round?.request
   ?? (run.original_input?.written_by === "person" ? run.original_input.text : "");

@@ -1,0 +1,3 @@
+/** Reading one turn of a conversation, shared by the Assistant and Coding: what is said where, and what a repaint leaves alone. The markup is in `/ui`. */
+export { madeVerb, readTurn, readingTime, renderTurn, type ReadingOutcome, type ReadingParts, type ReadingStep, type ReadingTurn } from "./ui/reading-turn.js";
+export { bindReadingChanges, paintReading, type ReadingChanges } from "./browser/reading.js";

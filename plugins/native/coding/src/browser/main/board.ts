@@ -9,7 +9,7 @@ import { loadEarlier, readCurrent } from "./read.js";
 import type { Page } from "./page.js";
 import { api, focusWhenHere, roundActive, sessionPath, status, untilHand } from "./helpers.js";
 import { continueRound } from "./configuration.js";
-import { closeReport } from "./report.js";
+import { uncoverConversation } from "./report.js";
 import type { SessionData } from "./shapes.js";
 
 /** The conversation's task board as the page follows it (91-2T), and the right column that shows it. */
@@ -161,6 +161,8 @@ export async function openTask(page: Page, id: string, asks?: string): Promise<v
   if (run) { await page.refs.hooks.openRecord(page, { kind: "round", run }, task.title, { task: id }); return; }
   const other = holder?.kind === "session" ? s.state.sessions.find(item => item.runtime_session_id === holder.session_id) : undefined;
   if (other) { page.host.openItem(page.host.pluginId, other.session_id, sessionTitle(other)); return; }
+  // Said in the conversation, too.
+  uncoverConversation(page);
   status(page, uiText.text("coding.records.unavailable"), true);
 }
 
@@ -182,8 +184,7 @@ async function reachCard(page: Page, run: string, gone: () => boolean): Promise<
 function toCard(page: Page, run: string): boolean {
   const { s, turns } = page, find = () => turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(run)}"] :is([data-coding-question], [data-coding-inline-review])`), card = find();
   if (!card) return false;
-  // A report stands over the conversation, where the card is.
-  if (s.reportRun) closeReport(page);
+  uncoverConversation(page);
   page.refs.hooks.showRecord(page, "");
   s.follow.release();
   card.scrollIntoView({ block: "center" });

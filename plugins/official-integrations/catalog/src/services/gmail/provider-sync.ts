@@ -276,6 +276,8 @@ const HISTORY_TYPES = ["messageAdded", "labelAdded"] as const;
 const HISTORY_PAGE_RESULTS = 100;
 /** Mails of one batch of a full sync: each is held whole until the batch is stored, and the next batch goes on from its cursor. */
 const FULL_SYNC_BATCH = 50;
+/** A page Google refuses sooner than this after it listed it was not forgotten: beginning again would list and be refused the same way, without end. */
+const PAGE_KEPT_MS = 60 * 60 * 1_000;
 /** A message without its words: who, what and which files, however large the text is. */
 const PART_FIELDS = (depth: number): string => `partId,mimeType,filename,headers,body(size,attachmentId)${depth > 0 ? `,parts(${PART_FIELDS(depth - 1)})` : ""}`;
 const MESSAGE_OUTLINE_FIELDS = `id,labelIds,snippet,internalDate,payload(${PART_FIELDS(5)})`;
@@ -349,7 +351,7 @@ export async function runFullSync(ctx: GmailFetchContext, from?: GmailLiveCursor
   const list = await fetchMessagesList(ctx, pageToken);
   if (!list.ok) return list;
   // Google no longer knows the page (the app was closed for long): the range is read from its start again, and what is here already stays one.
-  if ("expired" in list) return runFullSync(ctx);
+  if ("expired" in list) return Math.abs(Date.parse(nowIso(ctx.nowMs)) - Date.parse(from!.at)) < PAGE_KEPT_MS ? providerFailure("list", { httpStatus: 400, reason: "http" }) : runFullSync(ctx);
   if (list.nextPageToken !== undefined && list.nextPageToken === pageToken) return providerFailure("list", { reason: "malformed" });
   const details = await fetchDetails({ ctx, ids: list.ids, accountEmail: start.emailAddress });
   if (!details.ok) return details;

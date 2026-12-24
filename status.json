@@ -1,6 +1,6 @@
 {
-  "revision": "858caf80328144f22bd1d361befa1d24f09ed0fb",
-  "generatedAt": "2026-12-24T03:29:33Z",
+  "revision": "4bf3da847a81ed0fa30547cf34163c577d0cf261",
+  "generatedAt": "2026-12-24T03:35:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -6622,15 +6622,17 @@
         "3855",
         "3877",
         "3896",
-        "3905"
+        "3905",
+        "3913"
       ],
       "openPrs": [
         "3896",
-        "3905"
+        "3905",
+        "3913"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3896 lane/115-9-coding-strip、#3905 lane/115-9-press-stall。此前① 看：Git 首页的 PR 一栏和原处展开、GitHub 插件的五个读动作、隐藏文字的识别；② 签名：SSH 密钥签名、项目的提交身份、批准卡写明两者、换了就撤回重新发起；③ 写：回复、评审、合并、重跑、建 PR 走发送卡，断线先核对，删 gh；③ 原处的批准卡一次真按就算，卡被藏、裁、挪、盖或改过就再问一次（S-47）；④ 去修复，以及一张卡提交并推送；Coding 对话里那一条另做",
+      "note": "开放 PR：#3896 lane/115-9-coding-strip、#3905 lane/115-9-press-stall、#3913 lane/115-9-review-fixes。此前① 看：Git 首页的 PR 一栏和原处展开、GitHub 插件的五个读动作、隐藏文字的识别；② 签名：SSH 密钥签名、项目的提交身份、批准卡写明两者、换了就撤回重新发起；③ 写：回复、评审、合并、重跑、建 PR 走发送卡，断线先核对，删 gh；③ 原处的批准卡一次真按就算，卡被藏、裁、挪、盖或改过就再问一次（S-47）；④ 去修复，以及一张卡提交并推送；Coding 对话里那一条另做",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6794,12 +6796,10 @@
         "3883",
         "3863"
       ],
-      "openPrs": [
-        "3863"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "118-3 整批评审后的修补：按地址加对来源，观察稿有发布日期，地址被拒时说清原因。 另有对应的开放 PR。",
+      "note": "118-3 整批评审后的修补：助理接着做、停下等人、派子任务时，默认文件夹的规则都一致。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8973,7 +8973,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/858caf80328144f22bd1d361befa1d24f09ed0fb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/4bf3da847a81ed0fa30547cf34163c577d0cf261/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10118,10 +10118,6 @@
     {
       "number": 3903,
       "title": "134-3 ④ · 改了又删、改了再发布，两件事都说得出来"
-    },
-    {
-      "number": 3904,
-      "title": "批准卡：电脑很慢时，按一次也算数"
     },
     {
       "number": 3907,

@@ -1,6 +1,6 @@
 {
-  "revision": "8cbdda712f9d74bb23da9e0063a7b10ecf7cc889",
-  "generatedAt": "2026-12-24T01:21:55Z",
+  "revision": "6ddcd90358493875617bdf2d9a4daff2ed7db9b2",
+  "generatedAt": "2026-12-24T01:28:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -8973,7 +8973,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/8cbdda712f9d74bb23da9e0063a7b10ecf7cc889/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/6ddcd90358493875617bdf2d9a4daff2ed7db9b2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10104,10 +10104,6 @@
       "title": "115-9 ④ · 去修复，修好以后一张卡提交并推送"
     },
     {
-      "number": 3879,
-      "title": "边界检查的宿主目录名单加上 horizontal/sessions"
-    },
-    {
       "number": 3880,
       "title": "124-8 · ④ 一变就跑：盯住一件东西，别人改了它，工作流就自己开始"
     },
@@ -10162,6 +10158,10 @@
     {
       "number": 3897,
       "title": "外部会话：改准控制与交接的旧说法，看住 Codex 收到的产品版本"
+    },
+    {
+      "number": 3898,
+      "title": "项目讨论直接用登录的账号，不再另填名字"
     }
   ]
 }

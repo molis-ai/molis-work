@@ -24,7 +24,7 @@ export interface FeedMaterial { item_id: string; revision: number; title: string
    * for what an account brings: the item's own times may be when it was fetched or last changed, so they are never given as this. */
   published_at: string | null; provenance: unknown[] }
 /** What a judgment of an Inbox entry reads of its item: the text the person would read, with the retained materials' own text. */
-export interface FeedContent { item_id: string; revision: number; title: string; summary: string | null; body: string | null; materials: Array<{ content: string | null; preview: string | null }> }
+export interface FeedContent { item_id: string; revision: number; title: string; summary: string | null; body: string | null; body_omitted: boolean; materials: Array<{ content: string | null; preview: string | null }> }
 export interface FeedBriefs {
   items: Array<{ item_id: string; title: string; source_label: string | null; source_kind: string | null; category: ConnectionServiceCategory; summary: string; disposition: string }>;
   sources: Array<{ source_id: string; name: string; category: ConnectionServiceCategory }>;
@@ -52,11 +52,11 @@ export const feedInboxActions = {
     closed({ item_id: { type: "string" }, revision: { type: "integer" }, title: { type: "string" }, body: { type: "string" }, url: { type: ["string", "null"] },
       source_label: { type: ["string", "null"] }, published_at: { type: ["string", "null"] }, provenance: { type: "array" } }, ["item_id", "revision", "title", "body", "url", "source_label", "published_at", "provenance"])),
   content: read<FeedContent>()("feed.items.content", "Read item content",
-    "Read the title, summary, body and retained material for Inbox to decide the next step. A body is optional and source availability is not checked.",
+    "Read the title, summary, body and retained material for Inbox to decide the next step. A body is optional and source availability is not checked. `body_omitted` says that the text was too large to read, so the summary is not all of it.",
     closed({ item_id: id }, ["item_id"]),
-    closed({ item_id: { type: "string" }, revision: { type: "integer" }, title: { type: "string" }, summary: { type: ["string", "null"] }, body: { type: ["string", "null"] },
+    closed({ item_id: { type: "string" }, revision: { type: "integer" }, title: { type: "string" }, summary: { type: ["string", "null"] }, body: { type: ["string", "null"] }, body_omitted: { type: "boolean" },
       materials: { type: "array", items: { type: "object", properties: { content: { type: ["string", "null"] }, preview: { type: ["string", "null"] } }, required: ["content", "preview"] } } },
-      ["item_id", "revision", "title", "summary", "body", "materials"])),
+      ["item_id", "revision", "title", "summary", "body", "body_omitted", "materials"])),
   briefs: read<FeedBriefs>()("feed.briefs.read", "Read item and source briefs",
     "Read the titles, source names and summaries of items and the names of sources by ID to label Inbox entries. Omit missing IDs and item bodies.",
     closed({ item_ids: ids, source_ids: ids }, []),
@@ -115,7 +115,7 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
     }),
     bindActionHandler(feedInboxActions.content, async ({ item_id }) => {
       const item = await ports.hydrate(ports.readContentItem ? ports.readContentItem(item_id) : feed.getFeedItem(board, item_id));
-      return { item_id: item.item_id, revision: item.revision, title: item.title, summary: item.summary ?? null, body: item.body ?? null,
+      return { item_id: item.item_id, revision: item.revision, title: item.title, summary: item.summary ?? null, body: item.body ?? null, body_omitted: item.body_omitted,
         materials: item.materials.map(material => ({ content: material.content ?? null, preview: material.preview ?? null })) };
     }),
     bindActionHandler(feedInboxActions.briefs, async ({ item_ids = [], source_ids = [] }) => ports.briefs

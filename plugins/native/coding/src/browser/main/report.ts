@@ -3,6 +3,7 @@ import { t as uiText, citedLineRange, sourceList, sourcePreviews } from "@molis-
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { reportHtml } from "../rich-text.js";
 import { enrichCode } from "./results-index.js";
+import { returnFromChange } from "./goals.js";
 import type { Page } from "./page.js";
 import { api, sessionPath, phaseRing, toInput } from "./helpers.js";
 import type { ReportOutput, ReportRead, RunView, CommandReceipt, CommandRef } from "./shapes.js";
@@ -21,6 +22,18 @@ export function closeReport(page: Page, restoreFocus = false) {
   turns.hidden = false;
   if (wasOpen) s.follow.restore(s.dialogueOffset);
   if (restoreFocus && s.reportTrigger?.isConnected) s.reportTrigger.focus({ preventScroll: true });
+}
+
+/**
+ * Puts away what hides the conversation a press leads into: the change reader and the results panel where the page has no room for them
+ * beside it (the styles say when), and a report, which always stands over it. The panels first: the conversation's place can only be put
+ * back once it is laid out. Nothing written in them is lost: remarks are stored as they are typed, the panel's fields only go out of view.
+ */
+export function uncoverConversation(page: Page) {
+  const { q, root, s } = page, { changeReview } = page.refs, covered = () => getComputedStyle(q("[data-coding-dialogue]")).display === "none";
+  if (changeReview.active() && covered()) { changeReview.close(); returnFromChange(page); }
+  if (root.dataset.codingResults === "true" && covered()) root.dataset.codingResults = "false";
+  if (s.reportRun) closeReport(page);
 }
 
 /** Whether the saved report is the session's output, and the way to make it so. */

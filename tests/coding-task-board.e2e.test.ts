@@ -280,29 +280,101 @@ for (const goesOn of ["", "to write", "elsewhere in the conversation"]) test("a 
   if (goesOn === "to write") assert.deepEqual(await page.evaluate(writing), [true, "Meanwhile"]);
 });
 
-test("a press on a waiting task puts away the report read over the conversation and leads to the question", { timeout: 120_000 }, async t => {
+/** A conversation whose first round finished a task, with a long answer, and whose second one waits to ask the person about the next. */
+async function asksInSecondRound(t: TestContext, between: (frame: Awaited<ReturnType<typeof openConversation>>["frame"]) => Promise<void> = async () => {}) {
   let turn = 0;
   const step = (id: string, title: string) => cogniaScriptedResponse({ name: "board-open", input: { id, title, onFailure: "block-for-human" } });
-  const { home, frame, start, work } = await openConversation(t, request => {
+  const opened = await openConversation(t, request => {
     const [, board, version] = [...JSON.stringify(request.messages).matchAll(/board ([a-z0-9-]+) at version (\d+)/g)].at(-1) ?? [];
     switch (++turn) {
       case 1: return step("alpha", "Write the first part");
       case 2: return cogniaScriptedResponse({ name: "board-report", input: { board, node: "alpha", state: "succeeded", note: "Written.", version: Number(version) } });
-      case 3: return cogniaModelResponse("The first part is written.");
+      case 3: return cogniaModelResponse("The first part is written.\n\n" + "A long line of it.\n\n".repeat(120));
       case 4: return step("beta", "Write the second part");
       default: return cogniaScriptedResponse({ name: "ask-user", input: { why: "Who gets it", questions: [{ prompt: "Send it to whom?", options: [{ label: "Volunteers" }, { label: "Everyone" }] }] } });
     }
   });
-  const { ref, side } = await work("Write the first part."), reader = "document.querySelector('[data-coding-report-reader]').checkVisibility()";
+  const { home, frame, start, work } = opened, { ref, side } = await work("Write the first part.");
   assert.equal((await home.ended(ref)).phase, "completed");
   await frame.waitFor("document.querySelector('[data-coding-turns] [data-coding-report-open]')?.checkVisibility()", 30_000);
-  await frame.evaluate("document.querySelector('[data-coding-turns] [data-coding-report-open]').click()");
-  await frame.waitFor(reader, 30_000);
+  await between(frame);
   await start("Write the second part.");
   await side.waitFor(`document.querySelector(${JSON.stringify(waitingTask)})`, 30_000);
+  return { ...opened, side };
+}
+
+test("a press on a waiting task puts away the report read over the conversation and leads to the question", { timeout: 120_000 }, async t => {
+  const reader = "document.querySelector('[data-coding-report-reader]').checkVisibility()";
+  const { frame, side } = await asksInSecondRound(t, async frame => {
+    await frame.evaluate("document.querySelector('[data-coding-turns] [data-coding-report-open]').click()");
+    await frame.waitFor(reader, 30_000);
+  });
   assert.equal(await frame.evaluate(reader), true, "the report is still being read");
   await side.click(waitingTask, 1, "center", 30_000);
   await frame.waitFor(`${inQuestion} && !${reader}`, 10_000);
+});
+
+const talk = "document.querySelector('[data-coding-dialogue]').checkVisibility()", talkTurns = "document.querySelector('[data-coding-turns]')", pageWidth = "document.querySelector('[data-coding-workbench]').clientWidth";
+/** The directory and the conversation side by side, with no room for a panel beside them. */
+const noRoomBeside = `${pageWidth} > 760 && ${pageWidth} <= 1100`;
+/** What can take the conversation's place on a page 1100px wide or less: how it is opened, and whether it is on show. */
+const PANELS = {
+  "results panel": { open: "document.querySelector('[data-coding-results-open]').click()", shown: "document.querySelector('[data-coding-results-close]').checkVisibility()" },
+  "change reader": { open: "document.querySelector('[data-coding-outcome] [data-coding-change-open]').click()", shown: "document.querySelector('[data-coding-change-reader]').checkVisibility()" },
+};
+const doneTask = "[data-coding-tasks] button[data-task=alpha]";
+const inRecord = `document.hasFocus() && document.activeElement.matches('[data-coding-records] [role=tab][aria-selected=true]') && document.activeElement.textContent.includes('first') && ${talkTurns}.checkVisibility()`;
+
+for (const [name, { open, shown }] of Object.entries(PANELS)) for (const waits of [true, false]) test(`where the ${name} takes the conversation's place, a press on a ${waits ? "waiting" : "finished"} task puts it away and shows ${waits ? "the question" : "the record"}`, { timeout: 120_000 }, async t => {
+  const { page, frame, side } = await asksInSecondRound(t);
+  await page.viewport(1200, 900);
+  await frame.waitFor(noRoomBeside, 30_000);
+  await frame.waitFor(question + "?.checkVisibility()", 30_000);
+  await frame.evaluate(`(()=>{${talkTurns}.dispatchEvent(new WheelEvent('wheel',{deltaY:-10}));${talkTurns}.scrollTop=700;})()`);
+  const place = await frame.evaluate<number>(talkTurns + ".scrollTop");
+  assert.ok(place > 300, "the reader is in the middle of the conversation");
+  await frame.evaluate(open);
+  await frame.waitFor(`${shown} && !${talk}`, 30_000);
+  await side.click(waits ? waitingTask : doneTask, 1, "center", 30_000);
+  await frame.waitFor(`${waits ? inQuestion : inRecord} && !${shown}`, 10_000);
+  if (waits) return;
+  await frame.evaluate("document.querySelector('[data-coding-records] [data-record-tab=\"\"]').click()");
+  await frame.waitFor(`Math.abs(${talkTurns}.scrollTop - ${place}) <= 1`, 10_000);
+});
+
+test("a wide page keeps the results panel and the change reader beside what a press on a task shows", { timeout: 120_000 }, async t => {
+  const { page, frame, side } = await asksInSecondRound(t);
+  await page.viewport(2200, 900);
+  await frame.waitFor(pageWidth + " > 1100", 30_000);
+  for (const { open, shown } of Object.values(PANELS)) {
+    await frame.evaluate(open);
+    await frame.waitFor(`${shown} && ${talk}`, 30_000);
+    await side.click(waitingTask, 1, "center", 30_000);
+    await frame.waitFor(inQuestion, 10_000);
+    assert.equal(await frame.evaluate(shown), true);
+    await side.click(doneTask, 1, "center", 30_000);
+    await frame.waitFor(inRecord, 10_000);
+    assert.equal(await frame.evaluate(shown), true);
+  }
+});
+
+test("a remark half written in the change reader is still there after a press on a task put the reader away", { timeout: 120_000 }, async t => {
+  const { page, frame, side } = await asksInSecondRound(t), { open, shown } = PANELS["change reader"], remark = "document.querySelector('[data-coding-feedback-list] textarea')";
+  await page.viewport(1200, 900);
+  await frame.waitFor(noRoomBeside, 30_000);
+  const review = { review_id: "review", before_text: "old\n", after_text: "new\n", decision: "approved", execution: "applied" };
+  const changes = { change: { scope: "run-frozen", run_id: "run", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "work" },
+    files: [{ path: "guide.md", kind: "modified", added_lines: 1, removed_lines: 1, review }] }, version: 1, reference: { version_uuid: "saved" }, output: null, saved_at: "2026-12-24T00:00:00.000Z" };
+  await frame.evaluate(`(()=>{const inner=window.fetch;window.fetch=async(input,init)=>String(input?.url||input).includes('/changeset')?Response.json(${JSON.stringify(changes)}):inner(input,init);})()`);
+  await frame.evaluate(open);
+  await frame.waitFor("document.querySelector('[data-coding-change-body] [data-line-side=after]')?.checkVisibility()", 30_000);
+  await frame.evaluate("document.querySelector('[data-coding-change-body] [data-line-side=after]').click()");
+  await frame.waitFor(remark, 10_000);
+  await frame.evaluate(`(()=>{const field=${remark};field.value='Keep this l';field.dispatchEvent(new InputEvent('input',{bubbles:true}));})()`);
+  await side.click(waitingTask, 1, "center", 30_000);
+  await frame.waitFor(`${inQuestion} && !${shown}`, 10_000);
+  await frame.evaluate(open);
+  await frame.waitFor(`${remark}?.checkVisibility() && ${remark}.value === 'Keep this l'`, 30_000);
 });
 
 test("the keyboard reaches the question at every press, however late the browser brings it, and stays on its control when the card is drawn again", { timeout: 120_000 }, async t => {

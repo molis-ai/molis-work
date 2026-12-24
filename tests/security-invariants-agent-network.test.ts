@@ -6,13 +6,15 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ActionError, actionReachesNetwork, LOCAL_PERSON_ACTOR_ID, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionReachesNetwork, IMAGE_GENERATION_PROTOCOL, LOCAL_PERSON_ACTOR_ID, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentNetworkState } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { createRoundNetwork, createRoundState, followNetworkCommands } from "@molis-ai/molis-work-service-agent-host/testing";
 import { get as httpGet } from "node:http";
 import { agentNetworkActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { connectorCliActions, connectorLocalActions, connectorSetupExecuteAction } from "@molis-ai/molis-work-service-connectors/testing";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { gitActions, gitManifest } from "@molis-ai/molis-work-plugin-git";
+import { imagesActions, imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { commandRounds, ROUND_ACTION } from "./fixtures/command-round.js";
@@ -116,16 +118,22 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   // The turn that started it ended; the command still answers to its own conversation, and to no other's switch.
   state.runRoots.delete("run-other");
   assert.deepEqual(network.commandHosts(root("root-other")), DEVELOPMENT_PACKAGE_HOSTS);
+  // While `other` is still online, `starting()` resolves the session from `commands.running()` even after `runRoots` cleared.
+  network.starting({ rootRef: root("root-other") });
   await network.setConversation("talk", false);
   assert.ok(!cancelled.includes("background"), "another conversation going offline leaves it running");
   await network.setConversation("other", false);
   assert.ok(cancelled.includes("background"));
   // Allowed before the switch and started now: the last check before the process stops it. Only where no sandbox holds the command back.
-  assert.throws(() => network.starting({ rootRef: root("root-talk") }), { text_key: "workbench.agent-network.error.off" });
-  assert.throws(() => network.starting({ rootRef: root("root-child") }), { text_key: "workbench.agent-network.error.off" });
-  network.starting({ rootRef: null });
+  assert.throws(() => network.starting({ rootRef: root("root-talk") }), { code: "agent.review_not_permitted", text_key: "workbench.agent-network.error.off" });
+  assert.throws(() => network.starting({ rootRef: root("root-child") }), { code: "agent.review_not_permitted", text_key: "workbench.agent-network.error.off" });
+  assert.throws(() => network.starting({ rootRef: root("root-other") }), { code: "agent.review_not_permitted", text_key: "workbench.agent-network.error.off" });
+  // Without a sandbox, an unresolvable session (`rootRef: null` or an unknown root) must fail closed rather than allowing an unconstrained spawn.
+  assert.throws(() => network.starting({ rootRef: null }), { code: "agent.review_not_permitted", text_key: "workbench.agent-network.error.off" });
+  assert.throws(() => network.starting({ rootRef: root("root-nowhere") }), { code: "agent.review_not_permitted", text_key: "workbench.agent-network.error.off" });
   sandboxed = true;
   network.starting({ rootRef: root("root-talk") });
+  network.starting({ rootRef: null });
   ending.get("talk-local")!();
   await Promise.all(running);
   network.close();
@@ -254,7 +262,7 @@ test("with the network off an action that reaches out is refused before review a
   const { roundGateway } = await import("../horizontal/agent-host/dist/adapters/prologue-round-gateway.js");
   const view = (capability_id: string, action: object, kind = "system"): ActionView => ({ capability_id, operation: "query", availability: { available: true }, provider: { provider_id: "owner", kind, title: "Owner" },
     action: { title: capability_id, description: capability_id, kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} }, ...action } }) as never;
-  const reaching = [view("search", { external: true }), view("send", { effect: "external_send" }), view("account", { account: { service: "x" } }), view("page", { permissions: ["materials:fetch"] }), view("outside", {}, "mcp")];
+  const reaching = [view("search", { external: true }), view("send", { effect: "external_send" }), view("account", { account: { service: "x" } }), view("page", { permissions: ["materials:fetch"] }), view("generate-role", { ...IMAGE_GENERATION_PROTOCOL.generate }), view("outside", {}, "mcp")];
   const local = view("notes", { permissions: ["notes:read", "connectors:management:read"] });
   for (const each of reaching) assert.equal(actionReachesNetwork(each), true, each.capability_id);
   assert.equal(actionReachesNetwork(local), false);
@@ -262,12 +270,32 @@ test("with the network off an action that reaches out is refused before review a
   const connector = ({ action }: { action: object }) => actionReachesNetwork({ provider: { kind: "system" }, action } as never);
   for (const each of [connectorSetupExecuteAction, connectorCliActions.connect, connectorLocalActions.execute]) assert.equal(connector(each), true, each.capability_id);
   assert.equal(connector(connectorCliActions.prepare), false);
+  // Real plugin actions: image generation and remote Git operations reach out; local Git operations and local image reads/edits do not.
+  const pluginView = (definition: { capability_id: string; operation: "query" | "command"; action: ActionView["action"] }, provider_id: string): ActionView => ({
+    ...definition, availability: { available: true }, provider: { provider_id, plugin_id: provider_id, kind: "plugin", title: provider_id },
+  });
+  const imageStart = pluginView(imagesActions.start, imagesManifest.plugin_uuid);
+  const gitLocal = pluginView(gitActions.prepareOperation, gitManifest.plugin_uuid);
+  const gitRemote = pluginView(gitActions.prepareRemoteOperation, gitManifest.plugin_uuid);
+  assert.equal(imagesActions.start.action.external, true, "images.jobs.start declares external: true");
+  assert.equal(actionReachesNetwork(imageStart), true, "images.jobs.start reaches the network");
+  for (const localImage of [imagesActions.list, imagesActions.get, imagesActions.cancel, imagesActions.editCopy]) {
+    assert.equal(actionReachesNetwork(pluginView(localImage, imagesManifest.plugin_uuid)), false, localImage.capability_id);
+  }
+  assert.equal(gitActions.prepareRemoteOperation.action.external, true, "git.prepare-remote-operation declares external: true");
+  assert.equal(actionReachesNetwork(gitRemote), true, "git.prepare-remote-operation reaches the network");
+  assert.equal(gitActions.prepareOperation.action.external, undefined, "git.prepare-operation stays local");
+  assert.equal(actionReachesNetwork(gitLocal), false, "git.prepare-operation stays usable offline");
   // It must call one that reaches out, so it does too.
   const nested = view("nested", { required_actions: [{ capability_id: "notes", provider_id: "owner" }, { capability_id: "search", provider_id: "owner" }] });
 
-  const called: string[] = [], views = [...reaching, local, nested], state = createRoundState(), run = "run-1", session_id = "talk";
-  const client = { discover: async () => views, discoverOne: async (ref: { capability_id: string }) => views.find(each => each.capability_id === ref.capability_id),
-    invoke: async (ref: { capability_id: string }) => { called.push(ref.capability_id); return { ok: true }; } };
+  const called: string[] = [], preparedReviews: string[] = [], views = [...reaching, local, nested, imageStart, gitLocal, gitRemote], state = createRoundState(), run = "run-1", session_id = "talk";
+  const client = {
+    discover: async () => views,
+    discoverOne: async (ref: { capability_id: string; provider_id?: string }) => views.find(each => each.capability_id === ref.capability_id && (!ref.provider_id || each.provider.provider_id === ref.provider_id)),
+    prepareReview: async (target: ActionView) => { preparedReviews.push(target.capability_id); return { assertCurrent() {}, async beforeEffect() {} }; },
+    invoke: async (ref: { capability_id: string }) => { called.push(ref.capability_id); return { ok: true }; },
+  };
   let open = true, hook!: (input: unknown) => Promise<{ kind: string; why?: string }>;
   state.activeRuns.set(run, { live: () => true, assertAuthority() {} } as never);
   const network = { open: () => open, assertOpen: () => { if (!open) throw new ActionError("agent.review_not_permitted", "Network is off", { text_key: "workbench.agent-network.error.off" }); } };
@@ -276,19 +304,160 @@ test("with the network off an action that reaches out is refused before review a
     { session_id, character: { tools: [] }, action_gateway: { operate: true, client } } as never, false, () => false, undefined, undefined);
   const ask = (capability_id: string, toolCall: string) => hook({ toolName: "read-capability", input: { capability_id, provider_id: "owner", input: {} }, origin: { session: session_id, run, toolCall } });
   const invoke = (capability_id: string, callId: string) => gateway.actionTools!.executors["read-capability"]!({ callId, args: { capability_id, provider_id: "owner", input: {} }, origin: { session: session_id, run, toolCall: callId } } as never);
+  const askChange = (target: ActionView, input: object, toolCall: string) =>
+    hook({ toolName: "change-capability", input: { capability_id: target.capability_id, provider_id: target.provider.provider_id, input }, origin: { session: session_id, run, toolCall } });
+  const invokeChange = (target: ActionView, input: object, callId: string) =>
+    gateway.actionTools!.executors["change-capability"]!({ callId, args: { capability_id: target.capability_id, provider_id: target.provider.provider_id, input }, origin: { session: session_id, run, toolCall: callId } } as never);
+
+  const imageInput = { request_id: "req-image-1", connection_id: "conn-1", prompt: "A cat" };
+  const remoteGitInputs = [
+    { workspace_id: "ws-1", revision: "rev-1", operation_id: "op-push-1234", operation: { action: "push", remote: "origin", set_upstream: false } },
+    { workspace_id: "ws-1", revision: "rev-1", operation_id: "op-pull-1234", operation: { action: "pull" } },
+    { workspace_id: "ws-1", revision: "rev-1", operation_id: "op-commit-push-1234", operation: { action: "commit-push", paths: ["a.ts"], message: "ship", remote: "origin" } },
+  ];
+  const localCommitInput = { workspace_id: "ws-1", revision: "rev-1", operation_id: "op-commit-1234", operation: { action: "commit", message: "local commit" } };
 
   assert.equal((await ask("search", "a")).kind, "allow");
+  assert.equal((await askChange(imageStart, imageInput, "img-pre")).kind, "allow");
+  assert.equal((await askChange(gitRemote, remoteGitInputs[0]!, "git-push-pre")).kind, "allow");
+  assert.deepEqual(preparedReviews, ["images.jobs.start", "git.prepare-remote-operation"]);
+  preparedReviews.length = 0;
+
   open = false;
-  // Allowed a moment ago and sent now: the dispatch asks again.
+  // Allowed a moment ago and sent now: the dispatch asks again, with zero underlying invocations.
   await assert.rejects(async () => invoke("search", "a"), /agent\.review_not_permitted/);
+  await assert.rejects(async () => invokeChange(imageStart, imageInput, "img-pre"), /agent\.review_not_permitted/);
+  await assert.rejects(async () => invokeChange(gitRemote, remoteGitInputs[0]!, "git-push-pre"), /agent\.review_not_permitted/);
   for (const each of [...reaching.filter(item => item.action.effect === "read"), nested]) {
     const verdict = await ask(each.capability_id, `off-${each.capability_id}`);
     assert.equal(verdict.kind, "deny", each.capability_id);
     assert.match(verdict.why ?? "", /turned the network off/);
   }
+  // Offline: images.jobs.start and remote Git operations (push, pull, commit-push) are refused before raising any review card.
+  const imgOff = await askChange(imageStart, imageInput, "img-off");
+  assert.equal(imgOff.kind, "deny", "images.jobs.start denied offline");
+  assert.match(imgOff.why ?? "", /turned the network off/);
+  for (const [idx, input] of remoteGitInputs.entries()) {
+    const verdict = await askChange(gitRemote, input, `git-remote-off-${idx}`);
+    assert.equal(verdict.kind, "deny", `git.prepare-remote-operation ${input.operation.action} denied offline`);
+    assert.match(verdict.why ?? "", /turned the network off/);
+  }
+  assert.deepEqual(preparedReviews, [], "no review card is prepared for offline image generation or remote Git operations");
+  // Local reads and local Git operations still run while offline.
   assert.equal((await ask("notes", "b")).kind, "allow");
   await invoke("notes", "b");
-  assert.deepEqual(called, ["notes"], "only the local action ran");
+  assert.equal((await askChange(gitLocal, localCommitInput, "git-local-off")).kind, "allow");
+  await invokeChange(gitLocal, localCommitInput, "git-local-off");
+  assert.deepEqual(called, ["notes", "git.prepare-operation"], "only local actions ran while offline");
+});
+
+test("with the network off fixed-action queryGateway refuses accountPostQuery retries before raising a review card", async () => {
+  const { roundGateway } = await import("../horizontal/agent-host/dist/adapters/prologue-round-gateway.js");
+  const { agentActionToolName } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
+  const postQuery: ActionView = {
+    capability_id: "github.search.issues",
+    operation: "query",
+    availability: { available: true },
+    provider: { provider_id: "system.github", kind: "system", title: "GitHub" },
+    action: {
+      title: "Search issues", description: "Search via POST", kind: "query", effect: "read", scope: "project",
+      audiences: ["agent"], permissions: [], subject_kinds: [],
+      account: { service: "github", post: { path: "/search" } },
+      input_schema: { type: "object", properties: { q: { type: "string" } }, required: ["q"] },
+    },
+  } as never;
+  const localRead: ActionView = {
+    capability_id: "notes.list",
+    operation: "query",
+    availability: { available: true },
+    provider: { provider_id: "owner", kind: "plugin", title: "Notes" },
+    action: {
+      title: "List notes", description: "Read local notes", kind: "query", effect: "read", scope: "project",
+      audiences: ["agent"], permissions: ["notes:read"], subject_kinds: [],
+      input_schema: { type: "object", properties: {} },
+    },
+  } as never;
+
+  const called: string[] = [], preparedReviews: string[] = [], attempts = [{ run_id: "run-fixed", tool_refusals: {} as Record<string, unknown> }];
+  const state = createRoundState(), run = "run-fixed", session_id = "talk-fixed";
+  state.activeRuns.set(run, { live: () => true, assertAuthority() {} } as never);
+  let open = true, hook!: (input: unknown) => Promise<{ kind: string; why?: string }>;
+  const network = { open: () => open, assertOpen: () => { if (!open) throw new ActionError("agent.review_not_permitted", "Network is off", { text_key: "workbench.agent-network.error.off" }); } };
+  const index = { read: async () => ({ attempts }), update: async (_id: string, change: (saved: { attempts: typeof attempts }) => void) => change({ attempts }) };
+  const client = {
+    discover: async () => [postQuery, localRead],
+    discoverOne: async (ref: { capability_id: string; provider_id?: string }) =>
+      [postQuery, localRead].find(each => each.capability_id === ref.capability_id && (!ref.provider_id || each.provider.provider_id === ref.provider_id)),
+    prepareReview: async (target: ActionView) => {
+      preparedReviews.push(target.capability_id);
+      return {
+        accountSelection: { account: "acc-1", delivery: { method: "POST" as const, url: "https://api.github.com/search" } },
+        reviewedAccount: () => {},
+        assertCurrent() {},
+        async beforeEffect() {},
+      };
+    },
+    invoke: async (ref: { capability_id: string }, _input: unknown, _signal: unknown, _memory: unknown, review: unknown) => {
+      if (ref.capability_id === postQuery.capability_id && !review) {
+        throw new ActionError("service.review_required", "POST query requires review", { text_key: "common.service.review-required", details: { account: "acc-1" } });
+      }
+      called.push(ref.capability_id);
+      return { ok: true };
+    },
+  };
+  const gateway = roundGateway(
+    { state, index, network, options: {}, runtime: { tools: { limits: { maxTimeoutMs: 60_000 } }, hooks: { register: (entry: { handler: typeof hook }) => { hook = entry.handler; }, unregister() {} } } } as never,
+    { session_id, character: { tools: [] }, actions: { tools: [postQuery, localRead], client }, provenance: { frozen: { execution: "operate" } } } as never,
+    false, () => false, undefined, undefined,
+  );
+  assert.ok(gateway.actionTools!.names.includes("change-capability"), "fixed-action operate round exposes change-capability via queryGateway");
+
+  // Online: the initial fixed read gets service.review_required, arming reviews for a change-capability retry.
+  const fixedPostTool = agentActionToolName({ capability_id: postQuery.capability_id, provider_id: postQuery.provider.provider_id });
+  const fixedLocalTool = agentActionToolName({ capability_id: localRead.capability_id, provider_id: localRead.provider.provider_id });
+  const retryArgs = { capability_id: postQuery.capability_id, provider_id: postQuery.provider.provider_id, input: { q: "bug" } };
+  await assert.rejects(
+    gateway.actionTools!.executors[fixedPostTool]!({ callId: "q-1", args: { q: "bug" }, origin: { session: session_id, run, toolCall: "q-1" } } as never),
+    { code: "HOST_RESPONSE_INVALID" },
+  );
+
+  // Switch offline before the retry: tool-before must deny change-capability BEFORE queryGateway raises a review card.
+  open = false;
+  const offlineVerdict = await hook({ toolName: "change-capability", input: retryArgs, origin: { session: session_id, run, toolCall: "retry-off" } });
+  assert.equal(offlineVerdict.kind, "deny", "queryGateway change-capability is denied while offline");
+  assert.match(offlineVerdict.why ?? "", /turned the network off/);
+  assert.deepEqual(preparedReviews, [], "no review card is prepared for offline accountPostQuery retry");
+  assert.deepEqual(attempts[0]!.tool_refusals["retry-off"], { reason: "not-authorized", code: "actions.forbidden" });
+
+  // Local fixed tool still works while offline.
+  assert.equal((await hook({ toolName: fixedLocalTool, input: {}, origin: { session: session_id, run, toolCall: "local-off" } })).kind, "allow");
+  await gateway.actionTools!.executors[fixedLocalTool]!({ callId: "local-off", args: {}, origin: { session: session_id, run, toolCall: "local-off" } } as never);
+  assert.deepEqual(called, ["notes.list"]);
+
+  // Approved while online, switched offline before dispatch: executor still fails closed without invoking the provider.
+  open = true;
+  assert.equal((await hook({ toolName: "change-capability", input: retryArgs, origin: { session: session_id, run, toolCall: "retry-approved" } })).kind, "allow");
+  assert.deepEqual(preparedReviews, ["github.search.issues"]);
+  open = false;
+  await assert.rejects(
+    gateway.actionTools!.executors["change-capability"]!({ callId: "retry-approved", args: retryArgs, origin: { session: session_id, run, toolCall: "retry-approved" } } as never),
+    /agent\.review_not_permitted/,
+  );
+  assert.deepEqual(called, ["notes.list"], "accountPostQuery never invoked while offline");
+
+  // Also verify discover-only clients (without discoverOne) resolve through queryGateway.client.discover() while offline.
+  let discoverOnlyHook!: (input: unknown) => Promise<{ kind: string; why?: string }>;
+  const discoverOnlyReviews: string[] = [];
+  const { discoverOne: _omitted, ...discoverOnlyClient } = client;
+  roundGateway(
+    { state, index, network, options: {}, runtime: { tools: { limits: { maxTimeoutMs: 60_000 } }, hooks: { register: (entry: { handler: typeof discoverOnlyHook }) => { discoverOnlyHook = entry.handler; }, unregister() {} } } } as never,
+    { session_id: "talk-fixed-discover-only", character: { tools: [] }, actions: { tools: [postQuery], client: { ...discoverOnlyClient, prepareReview: async (target: ActionView) => { discoverOnlyReviews.push(target.capability_id); return client.prepareReview(target); } } }, provenance: { frozen: { execution: "operate" } } } as never,
+    false, () => false, undefined, undefined,
+  );
+  const discoverOnlyVerdict = await discoverOnlyHook({ toolName: "change-capability", input: retryArgs, origin: { session: "talk-fixed-discover-only", run, toolCall: "retry-discover-only" } });
+  assert.equal(discoverOnlyVerdict.kind, "deny", "discover-only queryGateway client also denies offline accountPostQuery retries");
+  assert.match(discoverOnlyVerdict.why ?? "", /turned the network off/);
+  assert.deepEqual(discoverOnlyReviews, [], "no review card is prepared for discover-only queryGateway while offline");
 });
 
 test("the network menu's route serves only a conversation of the page's own plugin and project", { timeout: 60_000 }, async t => {

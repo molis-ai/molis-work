@@ -434,3 +434,53 @@ test("Git missing local VCS or review services report actions.unavailable withou
     },
   );
 });
+
+test("Git POST /operations route dispatches remote operations to git.prepare-remote-operation and local operations to git.prepare-operation", async () => {
+  const invoked: Array<{ capability_id: string; action: unknown }> = [];
+  const context: PluginStartContext = {
+    install_id: "git-route-split",
+    installation_generation: "1",
+    provider_id: "git-route-split",
+    plugin_id: gitManifest.plugin_uuid,
+    deployment: "local",
+    grants: gitManifest.permissions.map((item) => item.permission),
+    project_id: "project",
+    actor_id: "web-user",
+    requireGrant: () => {},
+    services: {
+      ui: { register: () => {}, unregister: () => {}, invalidate: () => {} },
+      actions: {
+        availability: () => ({ available: true }),
+        invoke: async (definition: { capability_id: string }, input: { operation?: { action?: unknown } }) => {
+          invoked.push({ capability_id: definition.capability_id, action: input?.operation?.action });
+          return { review_id: `rev-${invoked.length}` };
+        },
+      } as never,
+      storage: { get: () => null, set: () => {}, delete: () => {} } as never,
+    },
+  };
+  const contribution = await createGitPlugin().start(context);
+  const route = contribution.routes?.find((entry) => entry.route_id === gitActions.prepareOperation.capability_id);
+  assert.ok(route);
+  const send = (action: string) => route.handle({
+    method: "POST",
+    pathname: "/operations",
+    params: {},
+    query: {},
+    actor_id: "web-user",
+    body: { workspace_id: "ws-1", operation_id: "op-route-1234", revision: "rev-1", operation: { action } },
+  } as never);
+
+  for (const action of ["push", "pull", "commit-push", "commit", "branch-create", "merge"]) {
+    const response = await send(action);
+    assert.equal(response.status, 200, action);
+  }
+  assert.deepEqual(invoked, [
+    { capability_id: "git.prepare-remote-operation", action: "push" },
+    { capability_id: "git.prepare-remote-operation", action: "pull" },
+    { capability_id: "git.prepare-remote-operation", action: "commit-push" },
+    { capability_id: "git.prepare-operation", action: "commit" },
+    { capability_id: "git.prepare-operation", action: "branch-create" },
+    { capability_id: "git.prepare-operation", action: "merge" },
+  ]);
+});

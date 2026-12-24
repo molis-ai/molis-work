@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewRecoveryView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { gitActions, gitManifest, type GitOperation } from "@molis-ai/molis-work-plugin-git";
+import { gitActions, gitManifest, isRemoteGitOperationAction, type GitOperation, type GitRemoteOperation } from "@molis-ai/molis-work-plugin-git";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -35,9 +35,12 @@ async function shop(t: TestContext) {
   let actions = await asPerson();
   const hook = async (where: string, name: string, script: string) => { const file = join(where, "hooks", name); await writeFile(file, `#!/bin/sh\n${script}\n`); await chmod(file, 0o755); };
   /** Asks for an operation as the page does and approves it where the person does: how it ended, as Git's record says it. */
+  const isRemoteOperation = (operation: GitOperation): operation is GitRemoteOperation => isRemoteGitOperationAction(operation.action);
   const run = async (operation: GitOperation) => {
     const { summary } = await actions.invoke(gitActions.summary, { workspace_id }), operation_id = randomUUID();
-    const { review_id } = await actions.invoke(gitActions.prepareOperation, { workspace_id, operation_id, revision: summary!.revision, operation });
+    const { review_id } = isRemoteOperation(operation)
+      ? await actions.invoke(gitActions.prepareRemoteOperation, { workspace_id, operation_id, revision: summary!.revision, operation })
+      : await actions.invoke(gitActions.prepareOperation, { workspace_id, operation_id, revision: summary!.revision, operation });
     const { reviews } = await s.web.get<{ reviews: Row[] }>(`${api}/agent/reviews?status=pending`);
     const { reference: { version } } = reviews.find(row => row.request.review_id === review_id)!.request;
     await s.web.post(`${api}/agent/reviews/decide`, { review_id, version, decision: "approve" }).catch(() => undefined);

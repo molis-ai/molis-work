@@ -6,7 +6,7 @@ import { changeId, readChangeId } from "../changes.js";
 import { openConflict, paintIndexAction, paintResolve } from "./diff.js";
 import { forgetUnsentOperation, loadForm, reconcileEdits, rememberForm, rememberOperation } from "./form-drafts.js";
 import { drawHistory, recordTitle, recordWords } from "./history.js";
-import { followingOf, home, openNext, openPlace, openRowItem, paint, paintPicks, refresh, rowOf } from "./list.js";
+import { followingOf, home, openNext, openPlace, openRowItem, paint, paintPicks, refresh, rowOf, settlePlace } from "./list.js";
 import { active, begin, bindPopover, currentResult, inFolder, inItem, linked, noteFailure, placeOf, readHistory, request, reviewAsked, sayFailure, sayRefusal, selectResult, showReviews, tell, unsettledOutcome, wasRefused, type GitPage, type Place, type Prepared } from "./page.js";
 import { hasPull } from "./pulls.js";
 import type { OperationRecord, SummaryAnswer } from "./types.js";
@@ -92,8 +92,10 @@ export async function loadSource(page: GitPage, epoch: number): Promise<boolean>
     if (!value.summary) { sayFailure(page, target => molisWorkRequest.show(target, value, uiText.text("git.error.status-unreadable"), { retry: () => void refresh(page) })); paintSource(page); return true; }
     page.draft = value.draft || "";
     if (!await loadForm(page, page.workspace, epoch)) return false;
-    await loadOperations(page, epoch);
+    const prepared = page.lastPrepared, record = await loadOperations(page, epoch);
     if (!active(page, epoch)) return false;
+    // How the operation ended may be found by any reading of the folder: it is said once that is done, whoever asked for it.
+    if (prepared && record && record.outcome !== "unknown") page.afterRead = arrival(page, prepared, record);
     paintSource(page);
   } catch (error) {
     if (!active(page, epoch)) return false;
@@ -188,6 +190,8 @@ export function clearOutcome(page: GitPage): void {
 export function remember(page: GitPage, prepared: Prepared, workspace: string): boolean {
   if (page.workspace !== workspace || !page.lifetime.alive) return false;
   page.lastPrepared = prepared;
+  // What an earlier one still had to say is over: this one is on its way.
+  page.afterRead = null;
   page.waiting = { reviewId: prepared.reviewId, title: prepared.title, outcome: "pending" };
   tell(page, uiText.text("git.op.review", { op: prepared.title }), true);
   return true;
@@ -276,10 +280,21 @@ export async function refreshPrepared(page: GitPage): Promise<void> {
     const record = await loadOperations(page, epoch);
     if (!active(page, epoch) || page.busy) return;
     if (!record) { paintFoot(page); return; }
-    const here = page.resultSelection.kind === "review";
-    if (record.outcome === "succeeded") page.landed = new Set(prepared.rows?.map(otherSide));
-    await refresh(page, () => arrive(page, prepared, record, here));
+    await refresh(page, arrival(page, prepared, record));
   } finally { end(); }
+}
+
+/** What the page says and where it goes once the folder is read again after an operation. */
+function arrival(page: GitPage, prepared: Prepared, record: OperationRecord): () => void {
+  if (record.outcome === "succeeded") page.landed = new Set(prepared.rows?.map(otherSide));
+  return () => {
+    // Where the person is by then, or is on the way to: a file they picked while the folder was read stays theirs.
+    const here = page.resultSelection.kind === "review" && !page.directoryItem, place = page.reopen;
+    page.reopen = null;
+    arrive(page, prepared, record, here);
+    // A picked file that went with the operation is no longer there to open: back to where it was asked, then.
+    if (!here) { page.reopen = page.resultSelection.kind === "review" ? prepared.back : place; settlePlace(page); }
+  };
 }
 
 const otherSide = (key: string): string => {
@@ -291,7 +306,8 @@ export async function afterDecision(page: GitPage, workspaceId: string): Promise
   if (page.busy || !page.lifetime.visible || !workspaceId || workspaceId !== page.workspace) return;
   if (page.lastPrepared) return refreshPrepared(page);
   const selection = page.resultSelection;
-  await refresh(page, selection.kind === "review" ? () => { if (page.waiting) void openReview(page, undefined, selection.back); else void openPlace(page, selection.back); } : undefined);
+  // An operation that is just being read again says how it ended by itself.
+  await refresh(page, page.afterRead ? undefined : selection.kind === "review" ? () => { if (page.directoryItem) settlePlace(page); else if (page.waiting) void openReview(page, undefined, selection.back); else void openPlace(page, selection.back); } : undefined);
 }
 
 function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here: boolean): void {
@@ -300,8 +316,13 @@ function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here
   if (record.outcome === "unknown") { tell(page, uiText.text("git.decision.uncertain", { op: title }), inPlace !== null); void inPlace?.settled(words, record.outcome); return; }
   if (inPlace) {
     page.inPlace = null;
-    tell(page, record.outcome === "succeeded" ? words : uiText.text(record.outcome === "failed" ? "git.op.failed" : "git.op.rejected", { op: title }), true);
+    tell(page, record.outcome === "succeeded" ? words : uiText.text(record.outcome === "failed" ? "git.op.failed" : record.outcome === "unconfirmed" ? "git.decision.unconfirmed" : "git.op.rejected", { op: title }), true);
     void inPlace.settled(record.outcome === "failed" ? words : "", record.outcome);
+    return;
+  }
+  // Never known: the person looked at how things stand and went on, so nothing is said to have happened or not.
+  if (record.outcome === "unconfirmed") {
+    void (here ? openPlace(page, back) : Promise.resolve()).then(() => { tell(page, uiText.text("git.decision.unconfirmed", { op: title })); if (here && !inItem(page)) settleFocus(page); });
     return;
   }
   if (record.outcome !== "succeeded") {

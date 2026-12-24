@@ -8,7 +8,7 @@ import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import type { GitFileMode, IntegrationPrepareInput, PreparedWriterDirectory, WriterFileTarget, WriterIntegrationFile, WriterIntegrationResult, WriterIntegrationSource, WriterIntegrationView, WriterPrepareInput, WriterRemoveInput, WriterWorktree } from "./action-definitions.js";
 import { hasConflictBlock } from "./conflict-blocks.js";
 import { gitChanged, gitErrors, gitFailureText, gitRefusal, gitSays, gitText, gitWorktreeErrors, gitWriterErrors, vcsUnavailable, writerSourceRefusal } from "./errors.js";
-import { coreAutocrlf, currentBranch, folder, GIT_OPERATION_META_KEY, gitRunFailed, inBatches, operationMetaKey, optionalGit, proposalFingerprint, repoTopLevel, runFailure, runGit, scratchArgument, uncertainGitResult, wasNotDispatched, type GitPlatform, type GitReadContext, type OperationMeta } from "./vcs.js";
+import { coreAutocrlf, currentBranch, folder, GIT_OPERATION_META_KEY, gitRunFailed, inBatches, operationMetaKey, optionalGit, orUncertain, proposalFingerprint, repoTopLevel, runFailure, runGit, scratchArgument, uncertainGitResult, wasNotDispatched, type GitPlatform, type GitReadContext, type OperationMeta } from "./vcs.js";
 
 /**
  * Parallel writers: isolated worktrees (`git-worktree`, `git-worktree-remove`), three-way integration preview/execution (`git-integration`),
@@ -156,7 +156,7 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
       const ctx = await context(writer), branch = BRANCH_PREFIX + slotId;
       if (ctx.head !== proposed.base_commit) throw gitWorktreeErrors.failed("Worktree base changed during preparation", { key: "git.error.worktree-changed" });
       const place = await writer.allocate({ workspace_id: workspaceId, name: slotId });
-      await gitNoHooks(writer, output, ["worktree", "add", "-b", branch, slotId, ctx.head]);
+      await orUncertain(gitNoHooks(writer, output, ["worktree", "add", "-b", branch, slotId, ctx.head]), "Worktree creation outcome is unknown", { key: "git.error.uncertain-worktree-add", args: { branch } });
       let directory = slotId;
       try {
         directory = (await gitNoHooks(writer, place, ["rev-parse", "--show-toplevel"])).trimEnd();
@@ -203,7 +203,7 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
       if (!force && await gitNoHooks(writer, place, ["status", "--ignore-submodules=dirty", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching"])) {
         throw gitWorktreeErrors.dirty("Cannot remove a dirty worktree", { key: "git.error.worktree-dirty" });
       }
-      await gitNoHooks(writer, output, ["worktree", "remove", ...force ? ["--force"] : [], "--", tree.worktree_id]);
+      await orUncertain(gitNoHooks(writer, output, ["worktree", "remove", ...force ? ["--force"] : [], "--", tree.worktree_id]), "Worktree removal outcome is unknown", { key: "git.error.uncertain-worktree-remove", args: { branch: tree.branch } });
     },
   };
 }

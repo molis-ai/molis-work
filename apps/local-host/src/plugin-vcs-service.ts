@@ -7,6 +7,7 @@ import {
   PLUGIN_VCS_PERMISSION, type PluginVcsClient, type PluginVcsDirectory, type PluginVcsFile, type PluginVcsProgram,
   type PluginVcsRunInput, type PluginVcsRunResult, type PluginVcsScratch, type PluginVcsSigningKeys, type PluginVcsWriteClient,
 } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginCatalogFor } from "./home-side.js";
 import { liveObservation } from "./observation-live.js";
@@ -59,7 +60,7 @@ export function createVcsInstall(options: VcsInstallOptions): VcsInstall {
 
 /** The subcommands the records may name; anything else is recorded as `other`, never as what the plugin wrote. */
 const RECORDED = new Set(["rev-parse", "cat-file", "ls-files", "ls-tree", "status", "diff", "log", "for-each-ref", "config", "check-attr", "symbolic-ref", "name-rev",
-  "check-ref-format", "remote", "worktree", "hash-object", "read-tree", "update-index", "merge-file", "commit", "switch", "branch", "merge", "pull", "push", "apply",
+  "check-ref-format", "remote", "worktree", "hash-object", "read-tree", "update-index", "merge-file", "commit", "switch", "branch", "merge", "pull", "push", "ls-remote", "apply",
   "--version", "auth", "pr"]);
 
 class VcsExecutor implements VcsRuntimeCore {
@@ -204,6 +205,7 @@ export function createVcsReadClient(install: VcsInstall, bind: () => VcsReadCall
     let bound = calls.get(read);
     if (!bound) {
       bound = Object.freeze({ mode: "read" as const, signal: read.signal, project_id: read.project_id ?? install.project_id, origin: read.origin, calling: read.calling ?? null,
+        ...(read.reconciling ? { reconciling: true } : {}),
         check: () => read.check(), beforeEffect: () => read.beforeEffect(), open: () => read.open(), allocated: new Set<string>() });
       calls.set(read, bound);
     }
@@ -269,6 +271,15 @@ export function createVcsWriteClient(input: VcsWriteClientInput): PluginVcsWrite
 
 const activations = new WeakMap<object, VcsInstall>();
 
+/** Installations of which an uncertain operation is being checked now, by what the platform asked: how many at once. */
+const outcomeChecks = new Map<string, number>();
+/** Runs the platform's own question to a kind's `reconcile_action` about an operation whose outcome is unknown; a remote may be asked only within it. */
+export async function whileCheckingOutcome<T>(installId: string, ask: () => Promise<T>): Promise<T> {
+  outcomeChecks.set(installId, (outcomeChecks.get(installId) ?? 0) + 1);
+  try { return await ask(); }
+  finally { const left = outcomeChecks.get(installId)! - 1; if (left) outcomeChecks.set(installId, left); else outcomeChecks.delete(installId); }
+}
+
 /** The executor of a running installation, for the reviews service to bind a write client to (`createVcsWriteClient`); none without `vcs:run`. */
 export function pluginVcsInstall(activation: PluginStartContext): VcsInstall | undefined {
   return activations.get(activation);
@@ -324,6 +335,7 @@ export function pluginVcsFor(options: {
         : vcsErrors.not_given("Plugin stopped or lost vcs:run", { key: "workbench.plugins.error.access-lost" });
     }
   };
+  const reconciles = new Set((manifest.reviews?.kinds ?? []).flatMap(kind => kind.reconcile_action?.capability_id ?? []));
   const sourceRuns = options.sourceRuns;
   const install = createVcsInstall({
     plugin_id: manifest.plugin_uuid, install_id: context.install_id, project_id: options.project_id, programs: manifest.vcs.programs, assertInstall,
@@ -346,6 +358,7 @@ export function pluginVcsFor(options: {
     return {
       ...(scope.signal ? { signal: scope.signal } : {}), project_id: scope.caller.project_id ?? options.project_id, origin: scope.caller,
       calling: scope.caller.host_plugin ? { plugin_id: scope.caller.host_plugin.plugin_id, install_id: scope.caller.host_plugin.install_id } : null,
+      reconciling: reconciles.has(scope.definition.capability_id) && outcomeChecks.has(context.install_id) && isDirectHuman(scope.caller) && !scope.caller.host_plugin,
       check: () => assertCapturedPluginActionCurrent(scope, context), beforeEffect: () => scope.caller.beforeEffect(), open: () => pluginInvocationOpen(scope),
     };
   };

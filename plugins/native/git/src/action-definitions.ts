@@ -3,7 +3,7 @@ import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/p
 import type { ActionAudience, ActionDefinition, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { ReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import type { PluginReviewField, PluginReviewReconcileAnswer, ReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { GitFileMode } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -145,7 +145,8 @@ export interface GitOperationRecord {
   tool: string;
   /** What the operation does, in Git's words (a key with its arguments), drawn in the viewer's language. */
   summary_text: OwnedTextRef;
-  outcome: "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "unknown";
+  /** `unconfirmed`: an unknown one a person looked at and went on from; it never became known, and holds nothing up. */
+  outcome: "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "unknown" | "unconfirmed";
   /** What the operation produced (a commit, a push, a PR address), in Git's words, when it succeeded and this was recorded. */
   detail_text?: OwnedTextRef;
   /** Why it failed, as the platform recorded it: a code and the words for a person. */
@@ -245,7 +246,7 @@ export interface WriterIntegrationResult {
   operation_id: string;
   review_id: string;
   source: WriterIntegrationSource | null;
-  outcome: GitOperationRecord["outcome"];
+  outcome: Exclude<GitOperationRecord["outcome"], "unconfirmed">;
   /** Each file as the person approved it: its text in the main workspace before, and the text written (null: absent / deleted). */
   files: readonly { path: string; before_text: string | null; after_text: string | null }[];
   /** Why it failed, as the platform recorded it: a code and the words for a person. */
@@ -264,7 +265,7 @@ const outcomeSchema = { enum: ["pending", "running", "succeeded", "failed", "den
 /** Why a review failed, as the platform recorded it (`ReviewNotice`). */
 const failureSchema = object({ code: text, text: OWNED_TEXT_REF_SCHEMA, reason: OWNED_TEXT_REF_SCHEMA }, ["code", "text"]);
 /** What became of one Git operation (`GitOperationRecord`). */
-const operationRecord = object({ operation_id: id, review_id: id, tool: text, summary_text: OWNED_TEXT_REF_SCHEMA, outcome: outcomeSchema, detail_text: OWNED_TEXT_REF_SCHEMA, failure: failureSchema,
+const operationRecord = object({ operation_id: id, review_id: id, tool: text, summary_text: OWNED_TEXT_REF_SCHEMA, outcome: { enum: [...outcomeSchema.enum, "unconfirmed"] }, detail_text: OWNED_TEXT_REF_SCHEMA, failure: failureSchema,
   requested_at: text, decided_by: nullable(text), decided_at: nullable(text), paths: { type: "array", items: text }, saved_version: integer }, ["operation_id", "review_id", "tool", "summary_text", "outcome", "requested_at", "decided_by", "decided_at"]);
 /** A settled stage or unstage with its review (`GitReviewedResult`). */
 const result = object({ workspace_id: id, operation_id: id, outcome: { enum: ["succeeded", "failed", "denied", "cancelled", "reconcile", "conflict"] }, summary: text,
@@ -327,6 +328,7 @@ const ACTION_TEXT = {
   "git.pushes.follow": ["git.cap.pushes-follow.title", "git.cap.pushes-follow.description"],
   "git.save-result": ["git.cap.save-result.title", "git.cap.save-result.description"],
   "git.inspect": ["git.cap.inspect.title", "git.cap.inspect.description"],
+  "git.reconcile-operation": ["git.cap.reconcile-operation.title", "git.cap.reconcile-operation.description"],
   "git.reconcile-index": ["git.cap.reconcile-index.title", "git.cap.reconcile-index.description"],
   "git.writers.list": ["git.cap.writers-list.title", "git.cap.writers-list.description"],
   "git.writers.removed": ["git.cap.writers-removed.title", "git.cap.writers-removed.description"],
@@ -387,7 +389,10 @@ const summary = object({ outcome: { const: "summary" }, branch: nullable(text), 
   staged: { type: "array", items: object({ path: text, status: text }) }, unstaged: count, conflicted: { type: "array", items: text }, merging: boolean, merging_from: text, revision: id },
   ["outcome", "branch", "head_commit", "upstream", "ahead", "behind", "branches", "remotes", "staged", "unstaged", "conflicted", "merging", "revision"]);
 const conflictFile = object({ outcome: { const: "conflict-file" }, path: text, text: { type: "string" }, conflicts: count, ours: text, theirs: text, revision: id });
-const observation = object({ revision: id, observed_at: text, files: { type: "array", items: object({ path: text, text: nullable(text), mode: nullable(fileMode) }) },
+/** How the folder stands, as labelled values on the platform's recovery view (`PluginReviewReconcileAnswer.fields`). */
+const standingFields = { type: "array", items: object({ label_text: OWNED_TEXT_REF_SCHEMA, value: text, value_text: OWNED_TEXT_REF_SCHEMA }, ["label_text"]) };
+const operationObservation = object({ revision: id, matches_before: boolean, matches_after: boolean, fields: standingFields });
+const observation = object({ revision: id, observed_at: text, fields: standingFields, files: { type: "array", items: object({ path: text, text: nullable(text), mode: nullable(fileMode) }) },
   matches_before: boolean, matches_after: boolean });
 interface Workspace { workspace_id: string; name: string; handle: string }
 const historyPage = (items: Record<string, unknown>) => object({ workspace, items: { type: "array", items }, next_cursor: nullable(text) });
@@ -395,7 +400,7 @@ const historyPage = (items: Record<string, unknown>) => object({ workspace, item
 export interface GitSelected { workspace_id: string; path: readonly string[]; side: "index" | "worktree"; previous_path?: readonly string[]; changed_mode?: "100644" | "100755"; revision: string; version: number; reference: ArtifactReference }
 interface GitSaved { version: number; reference: ArtifactReference; result: GitReviewedResult; saved_at: string }
 type ResultRow = { result: GitReviewedResult; saved: GitSaved | null; unavailable?: string };
-export interface GitIndexObservation { revision: string; observed_at: string; files: { path: string; text: string | null; mode: "100644" | "100755" | null }[]; matches_before: boolean; matches_after: boolean }
+export interface GitIndexObservation { revision: string; observed_at: string; files: { path: string; text: string | null; mode: "100644" | "100755" | null }[]; matches_before: boolean; matches_after: boolean; fields: readonly PluginReviewField[] }
 const pluginOnly: ActionAudience[] = ["plugin"];
 /**
  * Pull requests, for Git's own page. Each reads GitHub through the GitHub plugin's actions with the account the person chose for Git, so it
@@ -470,6 +475,8 @@ const gitActionDefinitions = {
   inspect: define<WorkspaceGitResult>()("git.inspect", "读取项目仓库状态", "Use the required workspace_id of a linked project folder to read Git status, summary, a diff or a conflict file. Report a non-repository without changing the folder.", "query", ["workspace:read"], gitQueryInput, { type: "object" }),
   // What an uncertain staging review left in the index now: the `git-index` kind's reconcile action, offered on the platform's recovery view.
   reconcileIndex: define<GitIndexObservation>()("git.reconcile-index", "核对暂存审查结果", "Read the current index for files in a staging or unstaging review. Report whether it matches the before or after state without running the operation again.", "query", ["workspace:read"], reconcileInput, observation, ["user", "plugin"]),
+  // How the folder, and the remote a push went to, stand after any other operation of Git's whose outcome is not known.
+  reconcileOperation: define<Required<PluginReviewReconcileAnswer>>()("git.reconcile-operation", "核对 Git 操作结果", "Read how the folder stands after a Git operation whose result is unknown, and for a push, ask the remote where the branch is. Report whether it matches the state before or after the operation. Never run the operation again.", "query", ["workspace:read"], reconcileInput, operationObservation, ["user"]),
   // Parallel writers, for a plugin that runs rounds (Coding) only: a writer's worktree and bringing a child's result back (were projects.workspace.writers.*, 109-2).
   writersList: define<PreparedWriterDirectory[]>()("git.writers.list", "列出独立工作树", "List worktrees created by this installation for the default workspace. Include unavailable trees and reasons. Trees with a changed branch or missing source cannot be assigned or integrated. Return an empty list outside a repository.", "query", ["workspace:read"], writersListInput, { type: "array", items: writerDirectory }, pluginOnly),
   writersRemoved: define<string[]>()("git.writers.removed", "读取已移除工作树", "Read successful worktree removal receipts for this installation.", "query", ["storage:private"], writersListInput, { type: "array", items: id }, pluginOnly),
@@ -484,7 +491,7 @@ const gitActionDefinitions = {
  * Git's actions that run git (or gh) through the platform, besides those `readingRepository` marks: each names `vcs:run`, so its caller holds
  * it itself (总规范 §5.9 统筹口径二十四; 统筹 12-05 security review). Reading a result or an operation record already kept runs nothing.
  */
-const RUNS_GIT = ["inspect", "reconcileIndex", "prepareIndex", "prepareOperation", "writersList", "writersPrepare", "writersRemove", "integrationRead", "integrationPrepare", "integrationResults"] as const;
+const RUNS_GIT = ["inspect", "reconcileIndex", "reconcileOperation", "prepareIndex", "prepareOperation", "writersList", "writersPrepare", "writersRemove", "integrationRead", "integrationPrepare", "integrationResults"] as const;
 const runsGit = <D extends ActionDefinition>(definition: D) =>
   ({ ...definition, action: { ...definition.action, permissions: [...new Set([...definition.action.permissions, PLUGIN_VCS_PERMISSION])] } });
 export const gitActions: typeof gitActionDefinitions = { ...gitActionDefinitions,

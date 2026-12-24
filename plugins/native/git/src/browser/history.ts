@@ -7,7 +7,7 @@ const uiText = globalThis.t;
 const say = globalThis.say;
 const format = globalThis.format;
 
-const RINGS: Readonly<Record<string, StateRingState>> = { succeeded: "done", failed: "failed", denied: "cancelled", cancelled: "cancelled", pending: "approval", running: "running", unknown: "verify" };
+const RINGS: Readonly<Record<string, StateRingState>> = { succeeded: "done", failed: "failed", denied: "cancelled", cancelled: "cancelled", pending: "approval", running: "running", unknown: "verify", unconfirmed: "interrupted" };
 
 /** How a review ended, or the word itself when it is one the page does not know. */
 function outcomeLabel(outcome: string): string {
@@ -19,6 +19,7 @@ function outcomeLabel(outcome: string): string {
     case "pending": return uiText.text("git.outcome.pending");
     case "running": return uiText.text("git.outcome.running");
     case "unknown": return uiText.text("git.outcome.unknown");
+    case "unconfirmed": return uiText.text("git.outcome.unconfirmed");
     default: return outcome;
   }
 }

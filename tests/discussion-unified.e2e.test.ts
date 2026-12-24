@@ -3756,9 +3756,9 @@ test("IM-03 while the lists are folded their button says that another conversati
   const words = await page.evaluate<string>("t.text('workbench.discussion.unread-elsewhere')"), none = ["none", null];
   assert.deepEqual(await mark(right), none);
   // Something new where the person is, is said among the messages.
-  kim.say(numbered("here", 30));
+  kim.say(numbered("here", 3));
   await page.evaluate("molisWorkDiscussion.openInSide()");
-  await page.wait("molisWorkDiscussion.unread()[''] > 0");
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 3`);
   assert.deepEqual(await mark(right), none);
   kim.say(["there"], topic);
   await page.evaluate("molisWorkDiscussion.openInSide()");
@@ -3771,15 +3771,40 @@ test("IM-03 while the lists are folded their button says that another conversati
   await page.click(right);
   assert.equal((await mark(right))[0], '""');
 
+  // Spread over the page, the panel has a button of its own, put there and taken away with that.
+  const spread = "[data-assistant-info-toggle]", folded = async () => {
+    if (await page.evaluate(`document.querySelector('${spread}').getAttribute('aria-expanded') === 'true'`)) await page.click(spread);
+  };
+  await returnToBottom(page);
+  await page.click("[data-assistant-expand]");
+  await page.wait(`document.querySelector('${spread}')?.checkVisibility()`);
+  await folded();
+  assert.deepEqual(await mark(spread), ['""', words]);
+  await page.click("[data-assistant-retract]");
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}')`);
+  await page.wait(`!molisWorkDiscussion.unread()['${topic}']`);
+  await page.evaluate("molisWorkDiscussion.openInBottom('')");
+  await page.click("[data-assistant-expand]");
+  await page.wait(`document.querySelector('${spread}')?.checkVisibility()`);
+  await folded();
+  assert.deepEqual(await mark(spread), none);
+  await page.click("[data-assistant-retract]");
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  kim.say(["there, later"], topic);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(marked(right));
+
   await page.viewport(390, 844);
   await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))");
   await page.wait(`document.querySelector('${under}').checkVisibility() && ${marked(under)} && !${marked(right)}`);
   assert.deepEqual(await mark(under), ['""', words]);
   await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}')`);
-  await page.wait(`document.querySelector('${bottom}').textContent.includes('there')`);
-  await page.wait(`!molisWorkDiscussion.unread()['${topic}']`);
+  await page.wait(`document.querySelector('${bottom}').textContent.includes('there, later')`);
+  await page.wait(`!molisWorkDiscussion.unread()['${topic}'] && !${marked(under)}`);
   // From the topic, the main discussion is the other one.
-  assert.deepEqual(await mark(under), ['""', words]);
+  kim.say(["here again"]);
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}')`);
+  await page.wait(marked(under));
   await page.evaluate("molisWorkDiscussion.openInBottom('')");
   await page.wait(`!${marked(under)}`);
   assert.deepEqual(await mark(under), none);
@@ -3801,10 +3826,32 @@ test("IM-02 moved to the right, the discussion takes the empty panel along, and 
   await page.click("[data-discussion-dock-right]");
   await page.wait(`!${panel} && ${dockOpen} && document.activeElement.matches('${railInput}') && document.querySelector('${railInput}').value === 'half a sentence'`);
   assert.notEqual(await page.evaluate("document.querySelector('[data-assistant-island]').dataset.receiver"), "discussion");
+  // The caret comes along, also into a box that was there before.
+  await below();
+  await page.click(bottomInput);
+  await page.evaluate(`document.querySelector('${bottomInput}').setSelectionRange(4, 4)`);
+  await page.wait("JSON.parse(localStorage.getItem(molisWorkDiscussion.draftKey())).range?.[0] === 4");
+  await page.click("[data-assistant-more]");
+  await page.click("[data-discussion-dock-right]");
+  await page.wait(`document.activeElement.matches('${railInput}')`);
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').selectionStart`), 4);
   // The same from the tool on the right.
   await below();
   await page.evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'discussion' } }))");
   await page.wait(`!${panel} && ${dockOpen}`);
+
+  // A first message to the assistant that is still on its way is something to be seen.
+  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { ask: true } }))");
+  await page.evaluate("(() => { const real = window.fetch; globalThis.answer = Promise.withResolvers(); window.fetch = async (...asked) => { if (String(asked[0].url ?? asked[0]).endsWith('/api/assistant/send')) { window.fetch = real; await answer.promise; } return real(...asked); }; })()");
+  await page.fill(bottomInput, "which date is right?");
+  await page.click("[data-assistant-composer] [data-composer-send]");
+  await page.wait("document.querySelector('[data-assistant-island] [data-posting]')");
+  await below();
+  await page.click("[data-assistant-more]");
+  await page.click("[data-discussion-dock-right]");
+  await page.wait(`${dockOpen} && document.querySelector('[data-assistant-island]').dataset.receiver !== 'discussion'`);
+  assert.equal(await page.evaluate(panel), true);
+  await page.evaluate("answer.resolve()");
 
   const work = await page.evaluate<string>(`fetch('/projects/' + document.body.dataset.projectId + '/api/assistant/send', {
     method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({ text: 'compare the two dates', request_id: crypto.randomUUID(), scope: document.body.dataset.projectId })

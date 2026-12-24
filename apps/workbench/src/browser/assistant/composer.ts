@@ -136,8 +136,8 @@ export function createComposer(options: Options) {
   document.addEventListener("molis:discussion-state", (event) => {
     const detail = (event as CustomEvent<{ target?: { threadId: string }; showUnreadDot?: boolean; dockedRight?: boolean; bottomActive?: boolean }>).detail || {};
     // The discussion has one place to write in. Opened on the right, it leaves this one to the assistant, and takes along the panel that
-    // was open for it, unless a conversation of the assistant's is there to be seen.
-    if (display.discussionMode && detail.dockedRight && !detail.bottomActive) { leaveDiscussion(); if (!session.curId && !session.curEvent) setPanel(false); syncComposer(); }
+    // was open for it, unless a conversation of the assistant's is there to be seen or its first message is on its way.
+    if (display.discussionMode && detail.dockedRight && !detail.bottomActive) { leaveDiscussion(); if (!session.curId && !session.curEvent && !island.querySelector("[data-posting]")) setPanel(false); syncComposer(); }
     if (display.discussionMode) { display.discussionThreadId = detail.target?.threadId || ""; heading.drawHead(); syncComposer(); }
     if (detail.showUnreadDot) host.lineConversation?.({ unread: true });
     refreshDiscussion();

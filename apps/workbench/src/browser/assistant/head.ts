@@ -309,7 +309,7 @@ function createHeadBar(options: Pick<Options, "display" | "side" | "island" | "r
       if (headTitle && next !== headShown) { headShown = next; if (headMark) headMark.innerHTML = messageGlyph || sparkle; headTitle.textContent = title; headTitle.title = title; headNote.textContent = note; headNote.title = note; }
       if (pageTakes) pageTakes.hidden = true; island.querySelector<HTMLElement>(".assistant-main")?.removeAttribute("data-page-takes");
       if (thread) thread.hidden = true; if (stripEl) stripEl.hidden = true;
-      if (discBottomEl) discBottomEl.hidden = false; if (discSideEl) discSideEl.hidden = false; if (discDockRightBtn) discDockRightBtn.hidden = false;
+      if (discBottomEl) discBottomEl.hidden = false; if (discSideEl) discSideEl.hidden = false; if (discDockRightBtn) discDockRightBtn.hidden = !document.querySelector("[data-discussion-dock]");
       if (infoTabsEl) infoTabsEl.hidden = true; if (infoPaneEl) infoPaneEl.hidden = true; if (infoListsEl) infoListsEl.hidden = true;
       disc?.syncPrimaryYield?.();
       return;

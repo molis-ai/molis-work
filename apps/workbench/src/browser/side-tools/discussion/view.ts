@@ -645,6 +645,7 @@ export function createView(
     checkAttached,
     paintTopics,
     emitState,
+    markLists,
     setError,
     syncPrimaryYield,
     activeTitle,

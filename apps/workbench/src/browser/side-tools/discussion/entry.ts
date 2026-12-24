@@ -261,7 +261,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
   const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail, objects);
   const { draftKey, draftAdapter } = drafts;
   const { ensureReady, selectTarget, refreshMessages, closeEvents } = room;
-  const { syncPrimaryYield, emitState, paintAll, activeTitle, totalUnreadCount } = view;
+  const { syncPrimaryYield, emitState, paintAll, activeTitle, totalUnreadCount, markLists } = view;
   const show = async () => {
     try {
       if (await ensureReady()) await refreshMessages();
@@ -306,7 +306,10 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       notes.paint();
       const note = document.querySelector<HTMLElement>("[data-discussion-dock] [data-discussion-note-text]");
       if (note) note.focus();
-      else focusBox(state);
+      else {
+        drafts.bringCaret();
+        focusBox(state);
+      }
       await show();
     },
     openInSide: async () => {
@@ -330,6 +333,8 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     topics: () => (held() ? sortTopics(state.threads, state.unread) : []),
     unread: () => (held() ? state.unread : {}),
     totalUnread: totalUnreadCount,
+    /** Spread over the page, the assistant's panel has a button of its own for the lists, which comes and goes with that. */
+    markLists,
     target: () => state.target,
     draftKey,
     draftAdapter,

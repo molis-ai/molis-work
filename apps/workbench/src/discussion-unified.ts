@@ -268,9 +268,13 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-topic-item[aria-current="true"]{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 28%,transparent);font-weight:500}
 .mw-disc-topic-item[data-unread]{font-weight:600}
 .mw-disc-topic-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mw-disc-unread-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.mw-disc-unread-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--accent);forced-color-adjust:none}
 [data-discussion-elsewhere]:not([aria-expanded=true]){position:relative}
-[data-discussion-elsewhere]:not([aria-expanded=true])::after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);pointer-events:none}
+[data-discussion-elsewhere]:not([aria-expanded=true])::after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);forced-color-adjust:none;pointer-events:none}
+/* While the discussion has the panel, that button opens the discussion's lists: the assistant's own mark waits until it is back. */
+[data-assistant-island][data-receiver=discussion] .assistant-side-dot{display:none}
+html body.immersive-workbench[data-assistant-max]:has([data-assistant-island][data-receiver=discussion]) [data-assistant-info-toggle]:not([data-discussion-elsewhere])::after{content:none}
+html body.immersive-workbench[data-assistant-max]:has([data-assistant-island][data-receiver=discussion]) [data-assistant-info-toggle][data-discussion-elsewhere]::after{background:var(--accent)}
 .mw-disc-unread-badge{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:var(--r-tag,6px);background:var(--accent-soft);color:var(--accent);font-size:var(--type-note-size,12px);font-variant-numeric:tabular-nums;font-weight:600}
 /* A step (a topic's name, a reply about to be shared) takes the place of the messages and, on the right, of the box. The bottom's
    box stays in use, so what goes with its next message and what became of the last stay in view there. */

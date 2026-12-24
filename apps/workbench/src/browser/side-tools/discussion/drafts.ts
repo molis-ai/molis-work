@@ -275,7 +275,7 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
       write: async (text: string) => {
         writeText(text, key);
         const dock = dockField();
-        if (dock?.dataset.draftFor === key && dock.value !== text) show(dock, { ...EMPTY, text });
+        if (dock?.dataset.draftFor === key && dock.value !== text) show(dock, readDraft(key));
       },
       sent: async () => {
         /* Sending clears the draft itself. */
@@ -323,6 +323,12 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     writeText,
     draftAdapter,
     showInDock,
+    /** The box on the right takes over with the caret where it was. Words still on their way there bring it themselves. */
+    bringCaret: () => {
+      const dock = dockField(),
+        { text, range } = readDraft();
+      if (range && dock?.dataset.draftFor === draftKey() && dock.value === text) dock.setSelectionRange(...range);
+    },
     load,
     saveAttached,
     attach,

@@ -13465,7 +13465,7 @@
     "workbench.discussion.object-search-more": "还有别的符合，多写几个字找得更准。",
     "workbench.discussion.remove-quote": "移除引用",
     "workbench.discussion.lists": "话题与搜索",
-    "workbench.discussion.unread-elsewhere": "其他讨论有未读消息",
+    "workbench.discussion.unread-elsewhere": "别的话题或主讨论有未读消息",
     "workbench.discussion.reading": "正在读取消息…",
     "workbench.discussion.searching": "正在搜索…",
     "workbench.discussion.search-found": "显示 {count} 条结果",

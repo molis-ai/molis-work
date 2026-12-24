@@ -1,6 +1,6 @@
 {
-  "revision": "2b1b1ce8c5991a9f45819a5e774b106739c3bb3d",
-  "generatedAt": "2026-12-24T00:47:34Z",
+  "revision": "31adacf0bd87f8ff24c696e7b2b5db8a44cb9528",
+  "generatedAt": "2026-12-24T00:58:10Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -8965,7 +8965,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2b1b1ce8c5991a9f45819a5e774b106739c3bb3d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/31adacf0bd87f8ff24c696e7b2b5db8a44cb9528/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10096,10 +10096,6 @@
       "title": "内置搜索的免费额度用完时照实说，不再报上游错误"
     },
     {
-      "number": 3865,
-      "title": "待办审批卡的字段名按界面语言显示"
-    },
-    {
       "number": 3874,
       "title": "模型从宿主搬成独立的包 horizontal/models"
     },
@@ -10134,6 +10130,10 @@
     {
       "number": 3886,
       "title": "Asana 搜索不再漏掉同一时刻创建、正好跨页的任务"
+    },
+    {
+      "number": 3888,
+      "title": "115-9 同类修复 · 插件页上平台画的卡，被提示条盖住时按了不算"
     }
   ]
 }

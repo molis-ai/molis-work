@@ -146,7 +146,7 @@ function loadClient(): Promise<FeedClient> {
 const words = { text: (key: string, args?: Record<string, unknown>) => args ? key + " " + JSON.stringify(args) : key };
 
 async function feedPage(t: TestContext, controls: Node[]) {
-  const sent: Sent[] = [], toasts: string[] = [];
+  const sent: Sent[] = [], toasts: string[] = [], named: string[][] = [];
   const reads = { count: 0 };
   const molisWorkRequest = Object.assign((url: string, options: { method?: string; body?: unknown; signal?: AbortSignal }) => new Promise((resolve, reject) => {
     options.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
@@ -189,7 +189,7 @@ async function feedPage(t: TestContext, controls: Node[]) {
     scope: { alive: true, visible: true, signal: new AbortController().signal, assertCurrent: () => {}, own: () => () => {}, whenVisible: () => () => {} },
     view: { initial: { data }, readData: async () => { reads.count++; return { data }; } },
     route: (path: string) => path, pluginRoute: (path: string) => path, mount: { surface: "workbench" }, placeKey: "tab-1", search: "",
-    showToast: (message: string) => void toasts.push(message), invalidate: () => {}, openView: () => {}, openItem: () => {}, openPlugin: () => {},
+    showToast: (message: string) => void toasts.push(message), invalidate: () => {}, openView: () => {}, openItem: () => {}, openPlugin: () => {}, recordSelected: (...record: string[]) => void named.push(record),
     connectionSlot: async () => null, connectionNeed: () => need.promise, confirm: async () => true,
     invokeAction: async () => ({}), actionAvailability: async () => ({ available: true }),
   };
@@ -197,7 +197,7 @@ async function feedPage(t: TestContext, controls: Node[]) {
   await settle();
   const event = (target: Node, extra: Record<string, unknown> = {}) => ({ target, preventDefault: () => {}, ...extra });
   return {
-    root, sent, toasts, reads, need,
+    root, sent, toasts, reads, need, named,
     click: async (target: Node) => { root.dispatch("click", event(target)); await settle(); },
     submit: async (form: Node) => { root.dispatch("submit", event(form)); await settle(); },
     /** The person opens another source: the page lets go of every read it was making for the one before. */
@@ -349,4 +349,17 @@ test("the first pull after connecting an account reports its result after the pe
   pull.answer({ created: 3, deduped: 0 });
   await settle();
   assert.deepEqual(page.toasts, ['feed.sources.pull-complete-created-new-deduped-deduplicated {"created":3,"deduped":0}']);
+});
+
+test("a source opened from a notification, the search or the running panel is chosen as in the source menu, and names its tab", async t => {
+  const page = await feedPage(t, []);
+  page.root.querySelectorAll("[data-feed-task]")[1]!.children[0]!.textContent = "River notes";
+  const open = async (itemId: string) => { page.root.dispatch("molis-work:select-item", { target: page.root, preventDefault: () => {}, detail: { itemId, intent: "open" } }); await settle(); };
+  await open("source-2");
+  assert.equal(page.root.dataset.selectedSource, "source-2");
+  assert.deepEqual(page.named, [["source-2", "River notes"]]);
+  // A message is still looked for among all of them.
+  await open("feeditem-1");
+  assert.equal(page.root.dataset.selectedSource, "all");
+  assert.equal(page.named.length, 1);
 });

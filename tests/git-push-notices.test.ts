@@ -158,6 +158,8 @@ test("why a push was refused is sorted from what Git prints; anything else stays
     ["fatal: could not read Username for 'https://example.test': terminal prompts disabled\n", "access"], ["fatal: repository 'https://example.test/a.git/' not found\n", "access"],
     // Whatever the repository's own hook printed: git says nothing of the branch, so nothing was sent.
     [`my hook says no\n${tail}`, "stopped"], [`error: test failed, to rerun pass --lib\n${tail}`, "stopped"],
+    [`To skip this check, run git push --no-verify\n${tail}`, "stopped"],
+    [`To skip this check, run git push --no-verify\nTo x\n ! [remote rejected] main -> main (pre-receive hook declined)\n${tail}`, "refused"],
     // It has the commit and did not say so, or the hook pushed to a mirror as well.
     [`To x\n ! [remote failure]  main -> main (remote failed to report status)\n${tail}`, null],
     [`To mirror\n ! [rejected]        main -> main (fetch first)\n${tail}To x\n ! [remote failure]  main -> main (remote failed to report status)\n${tail}`, null],

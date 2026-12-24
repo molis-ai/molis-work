@@ -124,7 +124,7 @@ export function openDirectoryItem(page: GitPage): boolean {
 export function showFolder(page: GitPage, folder: string | undefined): void {
   if (page.folder === folder) return;
   page.folder = folder;
-  if (folder === undefined ? page.elsewhere : folder !== page.workspace) void refresh(page);
+  void refresh(page);
 }
 
 const PAGE_SIZE = 60;

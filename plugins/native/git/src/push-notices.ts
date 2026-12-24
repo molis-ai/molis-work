@@ -28,13 +28,12 @@ export interface PushAttempt {
 export function pushProblem(stderr: string): PushProblem | null {
   // Lost on the way: it may have arrived, whatever else was said before.
   if (/^(?:fatal: the remote end hung up|send-pack: |error: RPC failed)/mu.test(stderr)) return null;
-  // `To <address>` opens what became of the branch. Said twice, one is of a push a hook made.
-  const reached = stderr.split(/^To /mu);
-  if (reached.length > 2) return null;
-  if (reached.length === 2) {
-    if (/^ ! \[rejected\].*\((?:fetch first|non-fast-forward)\)$/mu.test(reached[1]!)) return "behind";
+  // `To <address>` and a line for each branch: what became of it. The last is this push's own, after any a hook made.
+  const [, ...told] = stderr.split(/^To .*\n(?= [!*=+ -] )/mu), own = told.at(-1);
+  if (own !== undefined) {
+    if (/^ ! \[rejected\].*\((?:fetch first|non-fast-forward)\)$/mu.test(own)) return "behind";
     // Anything else about it, such as a remote that failed to report, leaves it open.
-    return /^ ! \[remote rejected\]/mu.test(reached[1]!) ? "refused" : null;
+    return /^ ! \[remote rejected\]/mu.test(own) ? "refused" : null;
   }
   // From here on nothing was sent. Signed out, no right to write, or no such repository for this account:
   if (/^(?:fatal: .*(?:authentication failed|could not read (?:username|password)|returned error: 40[134]|repository .* not found|does not appear to be a git repository)|error: .*repository not found|\S+@\S+: permission denied)/imu.test(stderr)) return "access";

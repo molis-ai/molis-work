@@ -625,7 +625,7 @@ export interface AgentMemoryTools {
    */
   remember?(input: { text: string; scope: "personal" | "project" | "character"; said: string; kind?: "preference" | "convention" | "fact" | "experience"; replaces?: string;
     /** A future ISO time when the person said it holds only for a while (today, this week…): kept short-term until then. Absent: long-term. */
-    expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; scope: "personal" | "project" | "character"; note?: "memoryCandidate" | "memoryDuplicate" | "memoryDisabled" | "memoryExpired"; candidate_id?: string }>;
+    expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; scope: "personal" | "project" | "character"; note?: "memoryCandidate" | "memoryWaits" | "memoryDuplicate" | "memoryDisabled" | "memoryExpired"; candidate_id?: string }>;
   /** What is kept and in effect, returned as the tool's own output; it is not admitted into the Run's memory Context and is not recorded as used. */
   list(control: AgentMemoryToolControl): Promise<Array<{ memory_id: string; scope: "personal" | "project" | "character"; text: string }>>;
   /** Switches one off (not a delete: the person can switch it on again or delete it in settings), as the Assistant's change. */

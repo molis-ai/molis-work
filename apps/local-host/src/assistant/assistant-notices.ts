@@ -72,8 +72,7 @@ export class AssistantNotices {
       return;
     }
     if (state === "failed") raise("stuck", "workbench.assistant-notice.failed");
-    // An approval in the platform's queue is told from there (`notifications/reviews.ts`); the pause before a next step is this work's own.
-    else if (state === "waiting-review" && work.step_gate) raise("confirm", "workbench.assistant-notice.waiting-review");
+    // An approval, the question before a next step included, is told from the platform's queue (`notifications/reviews.ts`).
     else if (state === "waiting-input") raise("confirm", "workbench.assistant-notice.waiting-input");
     else if (state === "completed" && assistantRoundOpen(before)) raise("done", "workbench.assistant-notice.completed");
     // What the person said in this work may hold a standing wish worth keeping: the platform memory decides (a sub-task's

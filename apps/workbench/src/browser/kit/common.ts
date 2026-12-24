@@ -129,7 +129,7 @@ const SKILL_STATE: Record<string, string> = { off: "workbench.skill-picks.state-
 /** An owner's own reason codes the page has words for; any other code reads 「暂时用不了」 with the owner's detail beside it. */
 const REASON: Record<string, string> = {
   plugin_disabled: "workbench.kit.plugin-off", resource_invalid: "workbench.settings-skills.its-text-or-files-are-missing", requires_unmet: "workbench.kit.missing-capability",
-  connection_missing: "workbench.kit.service-disconnected", native_only: "workbench.kit.native-only", not_applicable: "workbench.kit.unsupported-run",
+  connection_missing: "workbench.kit.service-disconnected", native_only: "workbench.kit.native-only",
 };
 export const reasonWord = (entry: KitEntry) => entry.availability.available ? ""
   : readText(REASON[entry.availability.reason] ? REASON[entry.availability.reason]! : "workbench.settings-skills.unavailable-for-now");

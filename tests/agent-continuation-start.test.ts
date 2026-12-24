@@ -75,6 +75,14 @@ test("S-continuation-start what waited for the starter or for its owner is asked
   assert.deepEqual(heard, ["k1"], "only the sessions of the installation that came back");
   starts.ownerRuns(OWNER); await settled();
   assert.deepEqual(heard, ["k1"], "a session that went on is not asked for again");
+  // A round took one up and was not told all it brought: the session is asked for once more, though nothing on the board may go on.
+  starts.again(due()); await settled();
+  assert.deepEqual(heard, ["k1", "k1"]);
+  open.set("k3", due("s1", "k3")); heard.length = 0;
+  starts.ownerRuns(PLUGIN, "s2"); await settled();
+  assert.deepEqual(heard, [], "in one session: that one alone");
+  starts.ownerRuns(PLUGIN); await settled();
+  assert.deepEqual(heard, ["k3"], "in every project of the owner");
   starts.close();
 });
 
@@ -111,6 +119,35 @@ test("S-continuation-start a session whose record cannot be read is asked about 
   assert.equal(asks, 1, "storage was busy for longer than one pause");
   await createCollaborationHost(checks, starts).startContinuation!({ ...(asked() as object), coalesced: [asked("s1", "k2")] } as never);
   assert.deepEqual([starts.refusal("k1"), starts.refusal("k2")], [{ code: "coding.workspace_gone" }, { code: "coding.workspace_gone" }]);
+  starts.close();
+});
+
+test("S-continuation-start a start that breaks closes nothing: the runtime is told later and it is asked for again, one a round took up untold included", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const starts = createContinuationStarts(async () => OWNER, async () => 0, async () => true), open = new Map<string, ReturnType<typeof due>>(), heard: string[] = [];
+  starts.reads(() => [...open.values()], () => false);
+  let broken = true;
+  const answers: AgentContinuationStartAnswer[] = [];
+  starts.serve(async ({ request_key, session_id }) => {
+    heard.push(request_key);
+    if (broken) { broken = false; throw Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" }); }
+    return answers.shift() ?? { run: { run_id: "r1", session_id } };
+  });
+  assert.deepEqual(await createCollaborationHost(checks, starts).startContinuation!(asked()), { later: { code: "agent.storage_busy" } });
+  assert.equal(starts.refusal("k1"), undefined, "nothing was refused");
+  open.set("k1", due());
+  t.mock.timers.tick(2_000); await settled();
+  assert.deepEqual(heard, ["k1", "k1"]);
+  // Taken up already, so nothing on the board says it may go on: it is asked for by itself until a round has it.
+  open.clear(); heard.length = 0; broken = true;
+  answers.push({ later: { code: "assistant.send_in_progress", again: true } });
+  starts.again(due()); await settled();
+  t.mock.timers.tick(2_000); await settled();
+  t.mock.timers.tick(4_000); await settled();
+  assert.deepEqual(heard, ["k1", "k1", "k1"], "broken, then busy, then started");
+  t.mock.timers.tick(60_000); await settled();
+  starts.ownerRuns(PLUGIN); await settled();
+  assert.equal(heard.length, 3, "and no more once it went on");
   starts.close();
 });
 
@@ -155,12 +192,12 @@ test("a session's rounds in a row are counted from the person's last one", () =>
 
 /** An Agent Host as the hub sees it: which runtimes are registered, and the one starter each serves. */
 function fakeHost() {
-  const runtimes: string[] = [], served: AgentContinuationStarter[] = [];
+  const runtimes: string[] = [], served: AgentContinuationStarter[] = [], back: Array<{ plugin_id: string; install_id: string }> = [];
   const host: ContinuationStartHost = {
     descriptors: () => runtimes.map(runtime_id => ({ runtime_id })),
-    adapter: (id: string) => { if (!runtimes.includes(id)) throw new Error(`no runtime ${id}`); return { collaboration: { serveStarts: (starter: AgentContinuationStarter) => { served.push(starter); return () => {}; } } }; },
+    adapter: (id: string) => { if (!runtimes.includes(id)) throw new Error(`no runtime ${id}`); return { collaboration: { serveStarts: (starter: AgentContinuationStarter) => { served.push(starter); return () => {}; }, ownerRuns: (owner: { plugin_id: string; install_id: string }) => { back.push(owner); } } }; },
   };
-  return { host, runtimes, served, ask: (request: AgentContinuationStartRequest) => served.at(-1)!(request) };
+  return { host, runtimes, served, back, ask: (request: AgentContinuationStartRequest) => served.at(-1)!(request) };
 }
 const request = (owner: { plugin_id: string; install_id: string }, project_id = "p"): AgentContinuationStartRequest => ({ runtime_id: "prologue", project_id, session_id: "s1", owner,
   request_key: "k1", wait_id: "w1", taskboard_id: "g1", node_id: "n1", rounds_alone: 0 });
@@ -177,7 +214,7 @@ test("PWA-155 the Home serves its starter once the runtime is there, however man
 });
 
 test("S-continuation-start an owner's own start hears only its own sessions, any other session goes to its plugin, and what shows one that was refused is told (PWA-155)", async () => {
-  const { host, runtimes, ask } = fakeHost();
+  const { host, runtimes, back, ask } = fakeHost();
   runtimes.push("prologue");
   const hub = agentContinuationStarts(host);
   const assistant = { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" };
@@ -186,6 +223,7 @@ test("S-continuation-start an owner's own start hears only its own sessions, any
   let answer: AgentContinuationStartAnswer = { later: { code: "plugin" } };
   hub.servePlugins(async heard => { plugins.push(heard); return answer; }, heard => held.push(heard.session_id));
   const withdraw = hub.serve(assistant, async heard => { own.push(heard); return { run: { run_id: "r1", session_id: "s1" } } satisfies AgentContinuationStartAnswer; });
+  assert.deepEqual(back, [assistant], "what was put off while nobody started this owner's sessions is asked for again, in every project");
   assert.deepEqual(await ask(request(assistant, "assistant-personal")), { run: { run_id: "r1", session_id: "s1" } });
   // The same plugin under another installation, and another plugin, are not this owner: its start is never asked for them.
   await ask(request({ ...assistant, install_id: "other-install" }, "assistant-personal"));

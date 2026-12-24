@@ -80,7 +80,7 @@ test("08-10 SKP-01 S-bundled-packages a bundled pack is listed with its display 
 
     const preview = await s.install.preview({ bundled: { plugin_id: PLUGIN_ID, package_digest: list.plugins.find(row => row.plugin_id === PLUGIN_ID)!.package_digest } }, who);
     assert.deepEqual([preview.runtime_scope, preview.publisher.publisher_id], ["project", "molis-work"], "previewed as any other package");
-    assert.deepEqual(preview.skills?.map(skill => [skill.skill_id, skill.state]), SKILLS.map(id => [id, "off"]), "installing enables nothing");
+    assert.deepEqual(preview.skills?.map(skill => [skill.skill_id, skill.state]), SKILLS.map(id => [id, "auto"]), "in use once the person confirmed the install");
     const englishPreview = await runWithLocale("en", () => s.install.preview({ bundled: { plugin_id: PLUGIN_ID, package_digest: list.plugins.find(row => row.plugin_id === PLUGIN_ID)!.package_digest } }, who));
     assert.equal(englishPreview.name, "Design and accessibility");
     const review = englishPreview.skills?.find(skill => skill.skill_id === "accessibility-review");

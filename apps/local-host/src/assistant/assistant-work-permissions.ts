@@ -223,7 +223,7 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
     sessionArchived = found.view.state === "archived";
     if (archived && host && transfer?.withdraw) {
       if (sessionArchived) throw assistantErrors.state("The source is already archived", { key: "workbench.handoff.closed" });
-      expected = await transfer.withdraw(host, adapter, control) ?? expected;
+      await transfer.withdraw(host, adapter, control);
     }
   }
   const states = archived && host ? await Promise.all(group.map(member => reads.stateFor(host, member.work_id === workId ? expected : member, true))) : [];

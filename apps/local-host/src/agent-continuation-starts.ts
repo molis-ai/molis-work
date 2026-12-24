@@ -18,6 +18,7 @@ import {
   type SkillBodyReadResult,
   type SkillCatalogEntry,
 } from "@molis-ai/molis-work-contracts/services/skills";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "@molis-ai/molis-work-service-agent-host";
 import { attentionChanged } from "./attention-reader.js";
@@ -41,8 +42,11 @@ export interface AgentContinuationStarts {
 /** What the hub needs of the Agent Host: its registered runtimes, and the continuation port each may have. */
 export interface ContinuationStartHost {
   descriptors(): ReadonlyArray<{ runtime_id: string }>;
-  adapter(runtimeId: string): { collaboration?: Pick<AgentCollaborationPort, "serveStarts"> };
+  adapter(runtimeId: string): { collaboration?: Pick<AgentCollaborationPort, "serveStarts" | "ownerRuns"> };
 }
+
+/** A start that broke is asked for again and again by the runtime's side: written once until that session's start works. */
+const startFailures = repeatingFailure("agent-host", "continuation_start_broken");
 
 const HUBS = new WeakMap<ContinuationStartHost, { hub: AgentContinuationStarts; serve(): void }>();
 
@@ -51,28 +55,36 @@ export function agentContinuationStarts(host: ContinuationStartHost): AgentConti
   if (known) { known.serve(); return known.hub; }
   const owners = new Map<string, Start>();
   const ownerKey = (owner: AgentContinuationStartRequest["owner"]) => JSON.stringify([owner.plugin_id, owner.install_id]);
-  let plugins: { start: Start; held(request: AgentContinuationStartRequest): void } | undefined;
+  let plugins: { start: Start; held(request: AgentContinuationStartRequest): void } | undefined, served = false;
   const hub: AgentContinuationStarts = {
     serve(owner, start) {
       const key = ownerKey(owner);
       owners.set(key, start);
+      // What became ready while nobody started this owner's sessions was put off, and nothing else asks again.
+      if (served) host.adapter(RUNTIME).collaboration?.ownerRuns(owner);
       return () => { if (owners.get(key) === start) owners.delete(key); };
     },
     servePlugins(start, held) { plugins = { start, held }; },
   };
-  let served = false;
+  const startOf: Start = async request => {
+    const own = owners.get(ownerKey(request.owner));
+    if (own) return own(request);
+    if (!plugins) return { later: { code: "agent.continuation_owner_not_running" } };
+    attentionChanged(request.project_id);
+    const { start, held } = plugins, answer = await start(request);
+    // Once the refusal is kept, which happens as this answer is taken.
+    if ("refused" in answer) setImmediate(() => { attentionChanged(request.project_id); held(request); });
+    return answer;
+  };
   const serve = () => {
     if (served || !host.descriptors().some(descriptor => descriptor.runtime_id === RUNTIME)) return;
     served = true;
     host.adapter(RUNTIME).collaboration?.serveStarts(async request => {
-      const own = owners.get(ownerKey(request.owner));
-      if (own) return own(request);
-      if (!plugins) return { later: { code: "agent.continuation_owner_not_running" } };
-      attentionChanged(request.project_id);
-      const { start, held } = plugins, answer = await start(request);
-      // Once the refusal is kept, which happens as this answer is taken.
-      if ("refused" in answer) setImmediate(() => { attentionChanged(request.project_id); held(request); });
-      return answer;
+      try {
+        const answer = await startOf(request);
+        startFailures.worked(request.session_id);
+        return answer;
+      } catch (error) { startFailures.failed(request.session_id, error, { session_id: request.session_id }); throw error; }
     });
   };
   HUBS.set(host, { hub, serve });

@@ -110,16 +110,16 @@ export async function childInformation(host: AgentHost, authority: AgentStartAut
         ? [{ key: "instruction/" + parent.run_id, text: initial.text }] : []),
       { key: "brief/" + child.run_id, text: view.child.task },
     ];
-    return questions.map(pending => ({ parent, child, id, pending, sources, frozen: origin.frozen }));
+    return questions.map(pending => ({ parent, child, id, pending, sources, origin }));
   }))).flat();
   if (!requests.length) return;
 
   const inform: NonNullable<AgentStartExecution["informChild"]> = async (sender, id, pendingId, facts, signal) => {
     const item = requests.find(q => q.id === id && q.pending.pending_id === pendingId);
     if (!item || sender.session_id !== session_id) throw stale();
-    const { parent, child, pending, sources, frozen } = item;
+    const { parent, child, pending, sources, origin } = item;
     const { answer, basis } = verifiedAnswer(pending, facts, sources, unsupported);
-    const execution = sessionSubagentExecution(host, authority, session, frozen);
+    const execution = sessionSubagentExecution(host, authority, session, origin);
     const proof = await execution.childSlot?.(child.session_id);
     if (!proof || proof.reservation !== await port.admission!(parent, child)) throw stale();
     const check = () => {

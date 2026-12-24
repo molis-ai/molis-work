@@ -175,14 +175,14 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
   // Prevent a prepared automatic start while validating; an invalid request changes no durable work or setup.
   const children = control.kind === "stop" ? ports.store.delegatedBy(ports.actorId, work, "any") : [];
   const endAccess = ports.store.permissionTransitions.holdWorkPermissions([work.work_id, ...children.map(child => child.work_id)], control.kind === "stop");
-  const release = ports.continuations.blockStart(work.work_id);
+  const starting = ports.continuations.starting(work.work_id), release = ports.continuations.blockStart(work.work_id);
   const deferredCleanups: Array<() => void> = [];
   let deferredReady = false;
   try {
     const host = await ports.host();
     for (const member of [work, ...children]) assertAssistantSessionSettled(host, member);
     const latest = await ports.latest(host, work);
-    const wait = await ports.continuations.view(work);
+    const wait = await ports.continuations.view(work), goingOn = starting || await ports.continuations.due(work);
     // An archived or taken-back assignment has already stopped. Keep it in
     // permission/deletion cleanup without contacting its former executor.
     const assigned = children.filter(child => !child.archived && !child.delegated_by?.taken_back_at);
@@ -197,14 +197,12 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     if (control.kind !== "stop") await assistantWorkEnding(host, work)?.read().then(state => {
       if (state?.lifecycle === "ending" || state?.lifecycle === "ended") throw assistantErrors.state("Stopped work requires new authorization", { key: "workbench.assistant.error.reauthorize" });
     });
-    if (!closeForDeletion && !running && !wait?.wait && !activeChildren.length && !retry && !(control.kind === "stop" && (work.pending_delegation || ports.delegations.isHandingBack(work.work_id) || work.step_gate))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
+    if (!closeForDeletion && !running && !wait?.wait && !activeChildren.length && !retry && !(control.kind === "stop" && (work.pending_delegation || goingOn))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
     const finish = control.kind === "stop" ? await beginAssistantWorkEnds(host, ports.store, [work, ...children], closeForDeletion ? "deleted" : "stopped", caller) : undefined;
     const effect = assistantEndControl(ports.store, work, caller);
     await effect.beforeEffect(); effect.assertCurrent();
     ports.continuations.invalidateInput(work.work_id);
-    // A stop also takes back the step held for the person's yes (PWA-156): nothing asks any more.
-    if (control.kind === "stop" && work.step_gate) ports.store.update(ports.actorId, work.work_id, null, { step_gate: undefined }, false);
-    if (running || wait?.wait) ports.store.update(ports.actorId, work.work_id, null, { continuation_hold: control.kind === "resume" ? undefined : control.kind === "pause" ? "paused" : "stopped" }, false);
+    if (running || wait?.wait || goingOn) ports.store.update(ports.actorId, work.work_id, null, { continuation_hold: control.kind === "resume" ? undefined : control.kind === "pause" ? "paused" : "stopped" }, false);
     if (control.kind === "stop") {
       await ports.delegations.hold(work, effect);
       await effect.beforeEffect(); effect.assertCurrent();
@@ -278,7 +276,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       finishTriggered = true;
       await finish?.();
     }
-    if (control.kind === "resume") ports.continuations.attach();
+    if (control.kind === "resume") void ports.continuations.again(work).catch(() => undefined);
   } finally {
     if (!deferredReady) {
       for (const dispose of deferredCleanups) dispose();

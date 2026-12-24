@@ -441,6 +441,8 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
     async closeGoal(ref) { await (await open(ref)).session.closeObjective(); },
     async setStepPause(ref, mode) {
       await index.update(ref.session_id, saved => { if (mode === "auto") delete saved.step_pause_mode; else saved.step_pause_mode = mode; });
+      // The question it stands at now is there because of the switch. Nobody is to be asked any more, so it goes, and no answer is written down as the person's.
+      if (mode === "auto") state.stepLets.get(ref.session_id)?.();
     },
     async setNetwork(ref, network) {
       const { saved } = await open(ref);

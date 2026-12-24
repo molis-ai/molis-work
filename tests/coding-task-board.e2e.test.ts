@@ -171,9 +171,10 @@ test("the task board opens beside the conversation when work is handed out, and 
 test("a task that waits for the person leads to the question itself, and answering there lets it go on", { timeout: 240_000 }, async t => {
   const said: string[] = [];
   const { home, frame, work } = await openConversation(t, request => {
-    const turn = said.push(JSON.stringify(request.messages));
+    const turn = said.push(JSON.stringify(request.messages)), [, board, version] = [...said.at(-1)!.matchAll(/board ([a-z0-9-]+) at version (\d+)/g)].at(-1) ?? [];
     return turn === 1 ? cogniaScriptedResponse({ name: "board-open", input: { id: "reminder", title: "Write the reminder", onFailure: "block-for-human" } })
       : turn === 2 ? cogniaScriptedResponse({ name: "ask-user", input: { why: "Who gets it", questions: [{ prompt: "Send it to whom?", options: [{ label: "Volunteers" }, { label: "Everyone" }] }] } })
+      : turn === 3 ? cogniaScriptedResponse({ name: "board-report", input: { board, node: "reminder", state: "succeeded", note: "Written.", version: Number(version) } })
       : cogniaModelResponse("The reminder is written.");
   });
   const { ref, side } = await work("Write a reminder."), waiting = "[data-coding-tasks] button[data-task][data-state=waiting]";

@@ -1396,20 +1396,38 @@ test("APR-08/11: an owner reply after adapter shutdown cannot write through its 
   } finally { returnReceipt.resolve(); await next?.close(); history.close(); await f.close(); }
 });
 
-test("a round that reaches its step limit stops there, keeps what it did, says so in words, and the next round goes on", { timeout: 60_000 }, async t => {
-  const script: Array<(body: any) => Response> = [() => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "kept" } } })];
-  for (let i = 0; i < 70; i++) script.push(() => reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } }));
-  const f = await fixture(t, script);
+test("a round that moves nothing forward stops there, keeps what it did, says so in words, and the next round goes on", { timeout: 60_000 }, async t => {
+  const look = () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } });
+  const stillCounting = [look, () => reply(undefined, "还在数。")];
+  // The round already holds its work's own step: it lists what is under it, and reports on that.
+  const boardOf = (body: any) => /Conversation board: ([\w-]+)/.exec(JSON.stringify(body.messages))![1]!;
+  const report = (state: string, note: string) => (body: any) => reply({ name: "board-report", input: { board: boardOf(body), node: "count", state, note,
+    version: Number([...JSON.stringify(body.messages).matchAll(/at version (\d+)/g)].at(-1)![1]) } });
+  const f = await fixture(t, [
+    () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "kept" } } }),
+    body => reply({ name: "board-plan", input: { board: boardOf(body), nodes: [{ id: "count", title: "Count the notes" }] } }),
+    // The first reply comes after a write and a new step; the three after it only read the same count again.
+    ...stillCounting, ...stillCounting, ...stillCounting, ...stillCounting,
+    body => reply({ name: "board-read", input: { board: boardOf(body) } }),
+    report("running", "Counting again."), report("succeeded", "One note."),
+    () => reply(undefined, "一共一条。"),
+  ]);
+  const settled = (round: number) => until(async () => { const v = await f.service.read(sent.work.work_id); return v.rounds.length === round && ["completed", "failed", "stopped"].includes(v.work.state) ? v : undefined; }, "the round's end");
+  let sent!: Awaited<ReturnType<typeof f.service.send>>;
   try {
-    const sent = await f.service.send({ text: "save kept, then keep counting", request_id: "req-00000026" }, { project_ref: f.project });
+    sent = await f.service.send({ text: "save kept, then keep counting", request_id: "req-00000026" }, { project_ref: f.project });
     const held = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "approve" });
-    const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return ["completed", "failed", "stopped"].includes(v.work.state) ? v : undefined; }, "limit");
-    assert.match(done.rounds[0]!.stop_reason ?? "", /步数上限（60 步）.*已完成修改均已保留/);
-    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1, "what it did before the limit stays");
+    const done = await settled(1);
+    assert.equal(done.work.state, "failed");
+    assert.match(done.rounds[0]!.stop_reason ?? "", /连着几次都没有进展.*已完成的都保留着/);
+    assert.equal(f.requests.length, 10, "three replies in a row that changed nothing end it");
+    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1, "what it did before it stopped stays");
     assert.ok(done.objects.length === 0 || done.objects.every(object => object.relation !== "result" || object.state !== "missing"));
     const again = await f.service.send({ work_id: sent.work.work_id, text: "继续", request_id: "req-00000027" }, {});
-    assert.equal(again.outcome, "started", "the limit ends a round, not the work");
+    assert.equal(again.outcome, "started", "it ends a round, not the work");
+    assert.equal((await settled(2)).work.state, "completed", "the next round takes the same step up and finishes it");
+    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1);
   } finally { await f.close(); }
 });
 

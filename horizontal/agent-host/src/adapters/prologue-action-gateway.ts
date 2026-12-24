@@ -22,9 +22,9 @@ import { STEP_PROGRESS_TOOL } from "../tool-catalog.js";
 import { type CapabilityArgs, gatewayInput, parseCapability, capabilityInput } from "./prologue-action-invocation.js";
 import { offerWords, roundOfferRecord } from "./prologue-gateway-review.js";
 
-/** A child of a gateway round gets the ordinary capability tools under its own execution, never Work/delegation/memory closures. */
+/** A child of a gateway round gets the ordinary capability tools under its own execution and, of memory, the look-up; never Work or delegation closures. */
 export function childGatewayTools(parentNames: readonly string[], execution: string): string[] {
-  const allowed: readonly string[] = execution === "operate" ? Object.values(GATEWAY_TOOLS) : [GATEWAY_TOOLS.find, GATEWAY_TOOLS.read];
+  const allowed: readonly string[] = [...(execution === "operate" ? Object.values(GATEWAY_TOOLS) : [GATEWAY_TOOLS.find, GATEWAY_TOOLS.read]), MEMORY_TOOLS.list];
   const tools = parentNames.filter(name => allowed.includes(name));
   if (tools.includes(GATEWAY_TOOLS.read)) tools.push(ROUND_TEXT_READER);
   return tools;

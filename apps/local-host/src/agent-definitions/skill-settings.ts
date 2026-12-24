@@ -176,7 +176,7 @@ export class SkillSettingsStore {
     }
   }
 
-  /** An uninstalled installation's settings leave with it: installing again starts from `off`. Its uses stay. */
+  /** An uninstalled installation's settings leave with it: installing again starts from the default. Its uses stay. */
   forget(scopeRef: string, installId: string): void {
     this.db.prepare("DELETE FROM skill_settings WHERE scope_ref = ? AND install_id = ?").run(scopeRef, installId);
   }

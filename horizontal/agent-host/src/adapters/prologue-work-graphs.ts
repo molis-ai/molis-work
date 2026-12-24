@@ -125,10 +125,10 @@ const partBackNote = () => tryUiText("workbench.agent-host.work.part-back") ?? "
  * the rest. The SDK owns the wait and the root's one continuation: a round
  * of the work running then takes it at its next model boundary; otherwise the continuation stays eligible until the
  * work's next round is started under its request key. One step has one continuation, so the Host changes only the waits
- * it armed (`by: "app"`), and hands nothing out while the root waits on one its round armed. Nothing here keeps a copy;
- * a work that may go on is heard from the graph's own event, and, after a restart, from the continuations the SDK kept.
+ * it armed (`by: "app"`), and hands nothing out while the root waits on one its round armed. Nothing here keeps a copy,
+ * and nothing here starts a round: the continuation is asked for through the Home's one starter, like every other.
  */
-export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (graph: string) => Promise<boolean>) {
+export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (graph: string) => Promise<boolean>, again: ContinuationStarts["again"]) {
   const now = async () => (await runtime.readClock()).wallTimeMs;
   const rootOf = (graph: string) => runtime.boards.get(boardRef(graph)).nodes.find(node => node.id === root);
   const open = (graph: string) => runtime.waits.list({ board: graph, node: root, states: ["waiting"] });
@@ -167,12 +167,19 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
    * own wait, with what that part brought. The last one to end is left to the wait itself (the SDK settles it). A part
    * the open wait does not name (it ended before that wait was armed) changes nothing.
    */
-  const partEnded = (graph: string, node: string, check?: () => void) => serially(graph, async () => {
-    check?.();
+  const partEnded = (graph: string, node: string) => serially(graph, async () => {
     const still = unfinished(graph);
     const wait = open(graph).find(one => one.by === "app" && partsOf(one).includes(node));
-    if (!wait || !partsOf(wait).some(one => still.includes(one))) return;
-    await runtime.waits.continueEarly(wait.ref.id, partBackNote()).catch(error => { if (!NOT_NOW.includes(codeOf(error))) throw error; });
+    if (wait && partsOf(wait).some(one => still.includes(one))) await goOnFrom(wait.ref.id);
+  });
+  const goOnFrom = (wait: string) => runtime.waits.continueEarly(wait, partBackNote()).then(() => undefined, error => { if (!NOT_NOW.includes(codeOf(error))) throw error; });
+  /** What `goOn` of the port says: the work goes on from the Host's wait it has; with nothing left to wait for, it is asked for again from the last. */
+  const goOn = (graph: string, check: () => void) => serially(graph, async () => {
+    check();
+    const waiting = open(graph), mine = waiting.find(one => one.by === "app"), last = rootOf(graph)?.continuation;
+    if (mine) await goOnFrom(mine.ref.id);
+    else if (!waiting.length && last?.state === "started")
+      again({ session_id: last.target.session.id, request_key: last.requestKey, wait_id: last.wait.ref.id, taskboard_id: graph, node_id: root });
   });
   /**
    * A round of the work is under way and the last thing its root waited for, by the Host, is over (taken up, given up, or
@@ -217,8 +224,7 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
   };
   const wakeMixed = (graph: string) => serially(graph, async () => {
     const wait = open(graph).find(one => one.by === "app");
-    if (!wait || !(await nativeBack(graph)).length) return;
-    await runtime.waits.continueEarly(wait.ref.id, partBackNote()).catch(error => { if (!NOT_NOW.includes(codeOf(error))) throw error; });
+    if (wait && (await nativeBack(graph)).length) await goOnFrom(wait.ref.id);
   });
   const onWorkGraph = (graph: string, then: () => Promise<void>) => void isWorkGraph(graph).then(work => work ? then() : undefined).catch(() => undefined);
   runtime.subagents.subscribe(event => {
@@ -274,34 +280,19 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
           .catch(error => { if (!NOT_NOW.includes(codeOf(error)) && codeOf(error) !== "agent.collaboration_conflict") throw error; });
       await end();
     }),
-    question: partEnded,
+    goOn,
+    returned: nativeBack,
+    /** A round of the work is over, or the work's owner is back: a sub-task that came back meanwhile moves the work on. */
+    look: (graph: string) => onWorkGraph(graph, () => wakeMixed(graph)),
     hold: (input => serially(input.taskboard_id, async () => {
       await cancelOwn(input.taskboard_id, input.note);
-      // Over already: taken from the work's next round (the SDK's board offers the Host no hold for a continuation; handing the
-      // root over to its own holder cancels it), if the Host armed it. The person's next round goes on without it.
+      // Over already, or being started now: taken from the work's next round (the SDK's board offers the Host no hold for a continuation;
+      // handing the root over to its own holder cancels it), if the Host armed it. The person's next round goes on without it.
       const step = rootOf(input.taskboard_id), continuation = step?.continuation;
-      if (step && continuation?.state === "eligible" && runtime.waits.get(continuation.wait.ref.id)?.by === "app")
+      if (step && (continuation?.state === "eligible" || continuation?.state === "claimed" && continuation.claim?.mode === "start") && runtime.waits.get(continuation.wait.ref.id)?.by === "app")
         await runtime.boards.handOver({ ref: boardRef(input.taskboard_id), nodeId: root, from: step.assignee, to: step.assignee, scope: { node: root, generation: step.generation },
           note: input.note, atMs: await now() });
     })) satisfies AgentConversationBoardPort["hold"],
-    onReady: ((listener, taskboard_id) => {
-      const look = (graph: string) => void isWorkGraph(graph).then(async work => {
-        const continuation = work ? rootOf(graph)?.continuation : undefined;
-        if ((continuation?.state === "eligible" || continuation?.state === "started") && runtime.waits.get(continuation.wait.ref.id)?.by === "app") {
-          const native = await nativeBack(graph);
-          if (rootOf(graph)?.continuation?.requestKey === continuation.requestKey)
-            listener({ taskboard_id: graph, request_key: continuation.requestKey, ...(native.length && { native }) });
-        } else if (work && open(graph).some(wait => wait.by === "app")) {
-          onWorkGraph(graph, () => wakeMixed(graph));
-        }
-      }).catch(() => undefined);
-      const off = runtime.boards.subscribe(event => {
-        if (event.type === "wait" && event.nodeId === root && event.state === "eligible" && (!taskboard_id || taskboard_id === event.board)) look(event.board);
-      });
-      if (taskboard_id) look(taskboard_id);
-      else for (const ref of runtime.boards.refs()) look(ref.id);
-      return off;
-    }) satisfies AgentConversationBoardPort["onReady"],
   };
 }
 
@@ -314,8 +305,12 @@ export const isWorkRoot = (node: Node, session: string) => node.id === ROOT && !
   && node.assignee?.kind === "session" && node.assignee.id === session;
 
 /** A part of the work the Host handed to another session: a step right under the root that ends as its round ends. */
-const isWorkPart = (node: Node, session: string) => node.parent === ROOT && !node.addedIn?.modelCall
+export const isWorkPart = (node: Node, session: string) => node.parent === ROOT && !node.addedIn?.modelCall
   && node.assignee?.kind === "session" && node.assignee.id === session;
+
+/** This session's work has a part out with another session. The Host waits for it again and again, a moment without an open wait included. */
+export const hasPartOut = (nodes: readonly Node[], session: string) => nodes.some(node => isWorkRoot(node, session))
+  && nodes.some(node => node.parent === ROOT && !node.addedIn?.modelCall && node.assignee?.kind === "session" && node.assignee.id !== session && !ENDED.includes(node.state));
 
 /**
  * A round of a work stands on the work's root step for as long as it runs, and a round of a part on the part's. The board lets a round
@@ -363,7 +358,7 @@ const NOT_OURS: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GEN
  * board, prologue-conversation-board.ts `bindingFor`), so neither the work nor the round names a cell the board could
  * disagree with.
  */
-export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boards: ConversationBoards, now: () => number = () => Date.now()) {
+export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boards: ConversationBoards, again: ContinuationStarts["again"], now: () => number = () => Date.now()) {
   const sessionOf = async (id: string) => {
     const saved = await index.read(id);
     if (!saved) throw agentErrors.session_unknown("Cannot assign work to an unreadable session", { key: "workbench.prologue.error.session-missing" });
@@ -458,7 +453,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     return (await opened.replay(terminal)).map(event => event.type).reverse().find(isTerminalEventType);
   };
 
-  const waits = createWorkWaits(runtime, ROOT, isWorkGraph), jobs = createWorkJobs(runtime, ROOT, isWorkGraph);
+  const waits = createWorkWaits(runtime, ROOT, isWorkGraph, again), jobs = createWorkJobs(runtime, ROOT, isWorkGraph);
   // At runtime startup only a session's own cells can be reconciled. A different session's
   // settled attempt is evidence of execution, never authority to write into its owner's board.
   async function reconcile(verify?: Parameters<NonNullable<AgentConversationBoardPort["reconcileDelegations"]>>[0]) {
@@ -490,7 +485,10 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     }
   }
   const port: AgentConversationBoardPort = {
-    reconcileDelegations: verify => reconcile(verify),
+    async reconcileDelegations(verify) {
+      await reconcile(verify);
+      for (const ref of runtime.boards.refs()) waits.look(ref.id);
+    },
     async open(input) {
       const ref = await boards.open(input.session_id);
       await place(ref, await sessionOf(input.session_id), { id: ROOT, title: input.title });
@@ -507,9 +505,9 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     },
     async read(graphId) { return runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node)); },
     watch(graphId, listener) { return runtime.boards.subscribe(event => { if (event.board === graphId) listener(runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node))); }); },
-    question: waits.question,
+    goOn: waits.goOn,
+    returned: waits.returned,
     hold: waits.hold,
-    onReady: waits.onReady,
     follow: jobs.follow,
     onJobEnded: jobs.onJobEnded,
     /** A step nobody ran brought nothing back: the work stops waiting for it before it ends, so its end wakes nothing. */
@@ -554,7 +552,8 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     /** A round on a work's graph ended: a part's step ends the same way; the work's root stays open. Rechecks `assertCurrent` before writing (`C-09`). */
     ended(run: ExactRef<"run">, type: TerminalRunState, assertCurrent?: () => void): void {
       const at = runtime.boards.attemptOf(run);
-      if (!at || at.node === ROOT) return;
+      if (!at) return;
+      if (at.node === ROOT) return waits.look(at.board.id);
       void isWorkGraph(at.board.id).then(work => work ? endAs(at.board.id, at.node, at.generation, type, tryUiText("workbench.agent-host.work.turn-ended", { state: type }) ?? `This turn ended: ${type}`, assertCurrent) : undefined)
         .catch(error => { if (!NOT_OURS.includes(codeOf(error))) failed(error, at.board.id, at.node); });
     },

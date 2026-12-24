@@ -146,7 +146,7 @@ export interface CatalogSkill {
   /** This installation provides a retained content package for export. */
   exportable?: boolean;
   availability: SkillAvailability;
-  /** A pack that comes with the system says how its Skills start; every other Skill is `off` until the person enables it. */
+  /** A pack that comes with the system says how its Skills start; every other Skill is `auto` from the moment it is installed. */
   default_state?: "auto" | "manual";
   /** The accounts that stand in for the Skill's declared connector categories now (ASC-38～40); absent when it declares none. */
   category_accounts?: CategoryAccounts;
@@ -173,30 +173,14 @@ const settingKey = (install: string, skill: string) => `${install}\0${skill}`;
 const catalogView = (caller: ActionCallContext) => caller.audience === "user" && !caller.skill_round ? "display" as const : undefined;
 /** User ruling 2026-12-11 supersedes R22: settings and accepted uses address the actual partition, or the person outside one. */
 const scopeOf = (caller: ActionCallContext) => caller.project_id || "home";
-/**
- * Which Skills apply is the round's consumer, which the Host writes on its own calls only (`ActionCallContext.skill_round`,
- * specs/capability-pack/contract-design.md §2.3); the person's own view, which is no round, sees them all.
- */
-const applicable = (skill: CatalogSkill, caller: ActionCallContext) => {
-  const consumer = caller.skill_round?.consumer;
-  return (caller.audience === "user" && !consumer) || skill.declaration.applies_to === "both" || skill.declaration.applies_to === (consumer ?? "agent")
-    || assembled(skill, caller);
-};
+/** How a Skill is used now: the person's choice, else how its pack starts it. Installed is in use: a Skill nobody chose about is `auto`. */
+const stateOf = (skill: CatalogSkill, setting: SkillSetting | undefined): SkillState => setting?.state ?? skill.default_state ?? "auto";
 /** The round's role works with this Skill (`skill_round.assembled`): any installation of the same plugin's Skill of that id. */
 const assembled = (skill: CatalogSkill, caller: ActionCallContext) => caller.skill_round?.assembled?.some(ref =>
   ref.skill_id === skill.ref.skill_id && ref.source.plugin_id === skill.ref.source.plugin_id) ?? false;
 
-/**
- * Whether a catalog list may show one Skill (SKP-03, SKP-10). The person's view and a round's view keep the rules above; a plugin that is
- * no round — a page listing what it could offer before one starts, so no `skill_round` — gets the class it asked for in `applies_to`, and
- * only when it asked for one. That is directory metadata alone: reading a body or a resource still goes through `refusal` and `applicable`,
- * so a round's own reads need the Host's frozen `skill_round` whatever this lists.
- */
-const listable = (skill: CatalogSkill, caller: ActionCallContext, appliesTo: SkillCatalogListRequest["applies_to"]): boolean => {
-  if (appliesTo && skill.declaration.applies_to !== "both" && skill.declaration.applies_to !== appliesTo) return false;
-  if (caller.audience === "user") return true;
-  return (caller.audience === "plugin" && caller.skill_round === undefined && appliesTo !== undefined) || applicable(skill, caller);
-};
+/** Who a Skill was written for refuses nobody (the person's decision, 2026-12-23): it only puts that AI's own first in its list. */
+const writtenFor = (skill: CatalogSkill, consumer: string) => skill.declaration.applies_to === "both" || skill.declaration.applies_to === consumer;
 
 function entry(skill: CatalogSkill, setting: SkillSetting | undefined, scope: string, model = false): SkillCatalogEntry {
   const d = skill.declaration, resources = d.resources ?? [];
@@ -207,7 +191,7 @@ function entry(skill: CatalogSkill, setting: SkillSetting | undefined, scope: st
     ...(words.argument_hint ? { argument_hint: words.argument_hint } : {}), user_invocable: d.user_invocable ?? true, tools: [...d.tools],
     resources: resources.map(({ path, role, bytes }) => ({ path, role, bytes })), connector_categories: [...d.connector_categories ?? []],
     runs_scripts: resources.some(resource => resource.role === "script"), excerpt: cutCharacters(excerptSource, SKILL_EXCERPT_CHARS),
-    pack: skill.pack, state: setting?.state ?? skill.default_state ?? "off", settings_revision: setting?.revision ?? 0, availability: skill.availability,
+    pack: skill.pack, state: stateOf(skill, setting), settings_revision: setting?.revision ?? 0, availability: skill.availability,
     ...(setting?.scope_ref === scope ? { local_state: setting.state } : {}),
     ...(setting && setting.state !== "off" ? { enabled: { at: setting.enabled_at, by: setting.enabled_by, scope: setting.scope_ref === "home" ? "home" as const : "project" as const } } : {}) };
 }
@@ -300,7 +284,9 @@ export class SkillCatalog {
     settings: ReadonlyMap<string, SkillSetting>, scenes: ReadonlyMap<string, ActiveSkillScene>) {
     const scope = scopeOf(caller);
     const latest = this.ports.definitions.skills.latestUses(scope), counted = this.ports.definitions.skills.usesByCaller(scope);
-    const rows = skills.filter(skill => listable(skill, caller, input.applies_to)).map(skill => {
+    const consumer = caller.skill_round?.consumer ?? input.applies_to;
+    const ordered = consumer ? [...skills].sort((a, b) => Number(writtenFor(b, consumer)) - Number(writtenFor(a, consumer))) : skills;
+    const rows = ordered.map(skill => {
       const setting = settings.get(skillUseKey(skill.ref)), row = entry(skill, setting, scope, input.view === "model" || caller.audience === "agent");
       return assembled(skill, caller) && setting?.state !== "off" && caller.skill_round?.auto !== false ? { ...row, assembled: true as const } : row;
     })
@@ -318,10 +304,9 @@ export class SkillCatalog {
     if (!skill || !isDeepStrictEqual(skill.ref, ref)) return "not_current";
     try { skill.assertCurrent(); } catch { return "not_current"; }
     if (!skill.availability.available && !(skill.availability.reason === "native_only" && caller.skill_round?.engine === "local")) return skill.availability.reason;
-    if (!applicable(skill, caller)) return "not_applicable";
     const named = caller.skill_round?.named.some(item => isDeepStrictEqual(item, ref)) ?? false;
     if (!named && assembled(skill, caller)) return setting?.state === "off" ? "off" : caller.skill_round?.auto === false ? "not_named" : undefined;
-    const state = setting?.state ?? skill.default_state ?? "off";
+    const state = stateOf(skill, setting);
     if (state === "off") return "off";
     if (named) return undefined;
     if (state === "manual" || caller.skill_round?.auto === false) return "not_named";

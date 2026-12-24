@@ -19,7 +19,7 @@ test("runtime stop reasons keep their distinct next steps in each page language"
     ["content_refused", "common.error.model-refused"], ["output_truncated", "common.error.model-output-truncated"]] as const;
   const stops = [["outcome-unknown", "outcome-unknown"], ["path-protected", "path-protected"], ["storage-unavailable", "storage-unavailable"],
     ["interrupted", "interrupted"], ["compaction-failed", "compaction-failed"], ["budget", "turn-budget"], ["guardrail", "guardrail"],
-    ["question-unreadable", "question-unreadable"], ["supplement-unavailable", "supplement-unavailable"]] as const;
+    ["question-unreadable", "question-unreadable"], ["supplement-unavailable", "supplement-unavailable"], ["no-progress", "no-progress"]] as const;
   for (const locale of ["zh", "en", "ja"] as const) {
     const text = pageText(locale);
     inAssistantPage(locale, () => {

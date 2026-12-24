@@ -62,17 +62,19 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     await browser.click("[data-cover-close]");
   };
   /**
-   * The person reads the card, which stands still, and presses once: the Host asks nothing more. Only where the page stalled or drew the card anew
-   * right before the press is it right to ask; the person says no there, reads the card and presses again.
+   * The person reads the card, which stands still, and presses once: the Host asks nothing more. Only where the page itself stalled right before the
+   * press, so that nobody could see the card, is it right to ask; the person says no there, reads the card and presses again.
    */
   const pressCard = async (button: string) => {
     const at = `[data-host-review-slot] ${button}`, control = `document.querySelector('${at}')`, asked = "[data-page-dialog=confirm]";
     for (let presses = 1; ; presses++) {
       await browser.waitFor(`${control}?.checkVisibility({ visibilityProperty: true }) && !${control}.disabled`);
-      const stood = await cardStandsUntilPressed(browser, at);
+      const pressed = await cardStandsUntilPressed(browser, at);
       await browser.click(at);
       if (!await browser.evaluate(`!!document.querySelector('${asked}')`)) return;
-      assert.equal(await stood(), false, "one press on the whole card is the decision");
+      const { stalled, saw } = await pressed();
+      assert.ok(stalled, `one press on the whole card is the decision (${saw})`);
+      t.diagnostic(`the page stalled before press ${presses}, so the Host asked: ${saw}`);
       assert.ok(presses < 5, "the page never left the card alone for one press");
       await browser.click(`${asked} [type=button]`);
       await browser.waitFor(`!document.querySelector('${asked}')`);

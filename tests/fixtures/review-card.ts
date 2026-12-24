@@ -14,26 +14,41 @@ export const cardStands = (browser: { evaluate<T = unknown>(expression: string):
 })`);
 
 /**
- * `cardStands`, and then on until the press on `control`: a page can stall, or draw the card anew, after it was seen to stand and before the press
- * arrives, and then asking again is right. Gives, for after the press, whether the card had stood without a break when it was pressed.
+ * `cardStands`, and then on until the press on `control`: a page can still stall between the two, and then asking again is right. Gives, for after
+ * the press, whether it did, and what else was seen of the card: that is no excuse, it says where to look.
  */
-export async function cardStandsUntilPressed(browser: { evaluate<T = unknown>(expression: string): Promise<T> }, control: string): Promise<() => Promise<boolean>> {
+export async function cardStandsUntilPressed(browser: { evaluate<T = unknown>(expression: string): Promise<T> }, control: string): Promise<() => Promise<{ stalled: boolean; saw: string }>> {
   await browser.evaluate(`void (() => {
-    const control = ${JSON.stringify(control)}; let since = 0, last = "", card = null, drawn = 0, pressed = false;
-    window.cardStoodAtPress = false;
-    const words = new MutationObserver(() => { since = performance.now(); });
+    const control = ${JSON.stringify(control)}, saw = [], boxOf = card => { const { x, y, width, height } = card.getBoundingClientRect(); return [x, y, width, height].join(); };
+    let drawn = performance.now(), stalledAt = -Infinity, downAt = null, card = null, box = "";
+    delete window.cardPress;
+    const say = what => saw.push(Math.round(performance.now()) + " ms: " + what);
+    const words = new MutationObserver(records => say("written again in " + records[0].target.nodeName + "." + (records[0].target.className ?? "")));
+    // The Host looks every 100 ms and gives up a card it could not look at for 500 ms (framed-area.ts), so no shorter stall than this is one to it.
     const look = () => {
-      const now = performance.now(), found = document.querySelector(control)?.closest("[data-agent-review-item]") ?? null, box = found?.getBoundingClientRect(), seen = box ? [box.x, box.y, box.width, box.height].join() : "";
-      if (words.takeRecords().length || !seen || found !== card || seen !== last || now - drawn > 200) since = now;
-      if (found !== card) { words.disconnect(); if (found) words.observe(found, { subtree: true, childList: true, characterData: true }); }
-      card = found; last = seen; drawn = now;
-      return now - since > 500;
+      const now = performance.now(), found = document.querySelector(control)?.closest("[data-agent-review-item]") ?? null, at = found ? boxOf(found) : "";
+      if (now - drawn > 400) { stalledAt = now; say("stalled for " + Math.round(now - drawn) + " ms"); }
+      if (found !== card) { say(found ? "a card drawn" : "no card"); words.disconnect(); if (found) words.observe(found.closest("[data-host-review-slot]") ?? found, { subtree: true, childList: true, characterData: true }); }
+      else if (at !== box) say("moved to " + at);
+      drawn = now; card = found; box = at;
     };
-    const press = event => { if (event.target.closest?.(control)) { pressed = true; window.cardStoodAtPress = look(); words.disconnect(); window.removeEventListener("click", press, true); } };
-    window.addEventListener("click", press, true);
-    const go = () => { if (!pressed) { look(); requestAnimationFrame(go); } };
+    const press = event => {
+      if (!event.target.closest?.(control)) return;
+      look(); say(event.type);
+      if (event.type === "pointerdown") { downAt = performance.now(); return; }
+      for (const over of document.querySelectorAll(":is([data-toast], [data-molis-host-toast]).is-visible, .craft-tip")) say("shown too: " + over.className + " at " + boxOf(over));
+      // A card counts again once it has been there for half a second after the stall; the look that starts it can come 100 ms late.
+      window.cardPress = { stalled: stalledAt > (downAt ?? performance.now()) - 600, saw: saw.join("; ") };
+      words.disconnect(); for (const type of ["pointerdown", "click"]) window.removeEventListener(type, press, true);
+    };
+    for (const type of ["pointerdown", "click"]) window.addEventListener(type, press, true);
+    const go = () => { if (!window.cardPress) { look(); requestAnimationFrame(go); } };
     go();
   })()`);
   await cardStands(browser, control);
-  return () => browser.evaluate<boolean>("window.cardStoodAtPress");
+  return async () => {
+    const press = await browser.evaluate<{ stalled: boolean; saw: string } | null>("window.cardPress ?? null");
+    if (!press) throw new Error("The press never reached " + control);
+    return press;
+  };
 }

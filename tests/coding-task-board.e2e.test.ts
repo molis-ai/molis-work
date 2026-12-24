@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { CODING_BOX, CODING_COMPOSER, CODING_SEND, CODING_STOP, codingType } from "./fixtures/coding-composer.js";
@@ -219,6 +219,126 @@ test("a task that waits for the person leads to the question itself, and answeri
   await side.waitFor(`!document.querySelector(${JSON.stringify(waiting)})`, 30_000);
 });
 
+/**
+ * A conversation whose round opens a task and then waits to `ask` the person about it. `hold("board")` keeps the conversation's own board
+ * where it is (the column has a stream of its own), `hold("read")` the answers to its reads of the session, until `release`. `told` waits
+ * until the conversation has been told of the press, `settled` until no read of it is under way any more.
+ */
+async function askingConversation(t: TestContext) {
+  const asked = Promise.withResolvers<void>();
+  t.after(() => asked.resolve());
+  let turn = 0;
+  const opened = await openConversation(t, async () => {
+    if (++turn === 1) return cogniaScriptedResponse({ name: "board-open", input: { id: "reminder", title: "Write the reminder", onFailure: "block-for-human" } });
+    if (turn > 2) return cogniaModelResponse("The reminder is written.");
+    await asked.promise;
+    return cogniaScriptedResponse({ name: "ask-user", input: { why: "Who gets it", questions: [{ prompt: "Send it to whom?", options: [{ label: "Volunteers" }, { label: "Everyone" }] }] } });
+  }, `(()=>{if(window!==window.top)return;const held={},inner=window.fetch;window.hold=what=>{let go;const gate=new Promise(done=>{go=done;});held[what]={gate,go};};window.release=what=>{held[what].go();delete held[what];};
+    const presses=new Set();window.told=0;window.reading=0;document.addEventListener('molis:side-context-command',event=>{if(event.detail.command.kind==='open')presses.add(event.detail.command.request_id);});
+    document.addEventListener('molis:side-context-result',event=>{if(presses.delete(event.detail.request_id))window.told++;});
+    window.fetch=async(input,init)=>{const path=String(input?.url||input);if(path.includes('?window=')){window.reading++;try{const answer=await inner(input,init);await held.read?.gate;return answer;}finally{window.reading--;}}
+      const answer=await inner(input,init);if(!path.includes('/plugin-board-stream')||!answer.body)return answer;
+      return new Response(answer.body.pipeThrough(new TransformStream({async transform(chunk,to){await held.board?.gate;to.enqueue(chunk);}})),{status:answer.status,headers:answer.headers});};})()`);
+  const { side } = await opened.work("Write a reminder.");
+  await side.waitFor("document.querySelector('[data-coding-tasks] button[data-task][data-state=running]')", 30_000);
+  const say = (what: "hold" | "release", of: "board" | "read") => opened.page.evaluate(`window.${what}('${of}')`);
+  return { ...opened, side, ask: asked.resolve, hold: (of: "board" | "read") => say("hold", of), release: (of: "board" | "read") => say("release", of),
+    told: () => opened.page.wait("window.told > 0", { timeoutMs: 10_000 }),
+    settled: () => opened.page.evaluate("(async()=>{for(let quiet=0;quiet<6;){await new Promise(done=>setTimeout(done,50));quiet=window.reading?0:quiet+1;}})()") };
+}
+const question = "document.querySelector('[data-coding-question]')", waitingTask = "[data-coding-tasks] button[data-task][data-state=waiting]";
+const writing = `[document.activeElement === document.querySelector(${JSON.stringify(CODING_BOX)}), ${box}]`;
+const inQuestion = `document.hasFocus() && ${question}?.contains(document.activeElement)`, recordTabs = "document.querySelectorAll('[data-coding-records] [role=tab]').length";
+
+test("a press on a waiting task leads to the question while the conversation's own board is still behind", { timeout: 120_000 }, async t => {
+  const { frame, side, ask, hold, release } = await askingConversation(t);
+  await hold("board");
+  ask();
+  await frame.waitFor(question + "?.checkVisibility()", 30_000);
+  await side.click(waitingTask, 1, "center", 30_000);
+  await frame.waitFor(inQuestion, 10_000);
+  await release("board");
+  assert.equal(await frame.evaluate(recordTabs), 0, "no record of the round was opened instead");
+});
+
+for (const goesOn of ["", "to write", "elsewhere in the conversation"]) test("a press on a waiting task leads to the question once its card is read, unless the person went on" + (goesOn && ": " + goesOn), { timeout: 120_000 }, async t => {
+  const { page, frame, side, ask, hold, release, told, settled } = await askingConversation(t);
+  // The card comes with a read of the session, which the column's board does not wait for.
+  await hold("read");
+  ask();
+  await side.click(waitingTask, 1, "center", 30_000);
+  await told();
+  assert.equal(await frame.evaluate(`Boolean(${question})`), false, "the card is not there yet");
+  if (goesOn === "to write") { await page.click(CODING_BOX); await page.fill(CODING_BOX, "Meanwhile"); }
+  else if (goesOn) await frame.click("[data-coding-turns]");
+  await release("read");
+  await frame.waitFor(goesOn ? question + "?.checkVisibility()" : inQuestion, 30_000);
+  assert.equal(await frame.evaluate(recordTabs), 0, "the question is answered in the conversation, not in a record of the round");
+  if (!goesOn) return;
+  await settled();
+  assert.equal(await frame.evaluate(`Boolean(${inQuestion})`), false, "the keyboard is left where the person took it");
+  if (goesOn === "to write") assert.deepEqual(await page.evaluate(writing), [true, "Meanwhile"]);
+});
+
+test("a press on a waiting task puts away the report read over the conversation and leads to the question", { timeout: 120_000 }, async t => {
+  let turn = 0;
+  const step = (id: string, title: string) => cogniaScriptedResponse({ name: "board-open", input: { id, title, onFailure: "block-for-human" } });
+  const { home, frame, start, work } = await openConversation(t, request => {
+    const [, board, version] = [...JSON.stringify(request.messages).matchAll(/board ([a-z0-9-]+) at version (\d+)/g)].at(-1) ?? [];
+    switch (++turn) {
+      case 1: return step("alpha", "Write the first part");
+      case 2: return cogniaScriptedResponse({ name: "board-report", input: { board, node: "alpha", state: "succeeded", note: "Written.", version: Number(version) } });
+      case 3: return cogniaModelResponse("The first part is written.");
+      case 4: return step("beta", "Write the second part");
+      default: return cogniaScriptedResponse({ name: "ask-user", input: { why: "Who gets it", questions: [{ prompt: "Send it to whom?", options: [{ label: "Volunteers" }, { label: "Everyone" }] }] } });
+    }
+  });
+  const { ref, side } = await work("Write the first part."), reader = "document.querySelector('[data-coding-report-reader]').checkVisibility()";
+  assert.equal((await home.ended(ref)).phase, "completed");
+  await frame.waitFor("document.querySelector('[data-coding-turns] [data-coding-report-open]')?.checkVisibility()", 30_000);
+  await frame.evaluate("document.querySelector('[data-coding-turns] [data-coding-report-open]').click()");
+  await frame.waitFor(reader, 30_000);
+  await start("Write the second part.");
+  await side.waitFor(`document.querySelector(${JSON.stringify(waitingTask)})`, 30_000);
+  assert.equal(await frame.evaluate(reader), true, "the report is still being read");
+  await side.click(waitingTask, 1, "center", 30_000);
+  await frame.waitFor(`${inQuestion} && !${reader}`, 10_000);
+});
+
+test("the keyboard reaches the question at every press, however late the browser brings it, and stays on its control when the card is drawn again", { timeout: 120_000 }, async t => {
+  const { page, frame, side, ask, settled } = await askingConversation(t);
+  ask();
+  await frame.waitFor(question + "?.checkVisibility()", 30_000);
+  // The press is told to the conversation at once; the keyboard follows as late as a busy machine brings it.
+  await page.evaluate(`(()=>{const frame=document.querySelector('[data-work-surface="${CODING_PLUGIN_ID}"] iframe[data-plugin-frame]'),page=frame.contentWindow,later=bring=>setTimeout(bring,150);
+    frame.focus=(...given)=>later(()=>HTMLElement.prototype.focus.apply(frame,given));Object.defineProperty(frame,'contentWindow',{configurable:true,get:()=>({focus:()=>later(()=>page.focus())})});
+    window.inTime=()=>{delete frame.focus;delete frame.contentWindow;};})()`);
+  for (const press of ["late", "late again", "in time", "in time again"]) {
+    if (press === "in time") await page.evaluate("window.inTime()");
+    await side.click(waitingTask, 1, "center", 30_000);
+    await frame.waitFor(inQuestion, 10_000);
+    await frame.evaluate("new Promise(done=>setTimeout(done,300))");
+    assert.equal(await frame.evaluate(inQuestion), true, press + ": nothing that comes later takes the keyboard from it");
+  }
+  // The same question told in other words is a card drawn again.
+  await frame.evaluate(`${question}.querySelector('[data-ix-option="1"]').focus()`);
+  await frame.evaluate(`(()=>{const inner=window.fetch;window.words='';window.fetch=async(input,init)=>{const path=String(input?.url||input);if(!path.includes('?window='))return inner(input,init);
+    const answer=await inner(path.replace(/&known=[^&]*/,''),init),read=await answer.json();for(const run of read.runs)for(const item of run.awaiting_input||[])if(item.view)item.view.title=window.words;return new Response(JSON.stringify(read),{status:answer.status,headers:answer.headers});};})()`);
+  const redraw = async (words: string) => {
+    await frame.evaluate(`void(window.words=${JSON.stringify(words)})`);
+    await page.evaluate("window.dispatchEvent(new Event('focus'))");
+    await frame.waitFor(`${question}?.textContent.includes(${JSON.stringify(words)})`, 30_000);
+  };
+  await redraw("Who gets the reminder");
+  assert.equal(await frame.evaluate(`document.activeElement === ${question}.querySelector('[data-ix-option="1"]')`), true);
+  // Drawn again while the person writes: the words and the keyboard stay in the composer.
+  await page.click(CODING_BOX);
+  await page.fill(CODING_BOX, "Meanwhile");
+  await redraw("Who is told");
+  await settled();
+  assert.deepEqual(await page.evaluate(writing), [true, "Meanwhile"]);
+});
+
 const pictures = `document.querySelectorAll(${JSON.stringify(CODING_COMPOSER + " [data-composer-remove]")}).length`;
 const attach = (name: string) => `(async()=>{const c=document.createElement('canvas');c.width=c.height=4;const blob=await new Promise(r=>c.toBlob(r,'image/png'));
   const data=new DataTransfer();data.items.add(new File([blob],'${name}',{type:'image/png'}));document.querySelector(${JSON.stringify(CODING_BOX)}).dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));})()`;
@@ -307,12 +427,23 @@ test("each task of one round has a tab of its own, over a report too, and the li
   await side.evaluate(line("second") + ".click()");
   await frame.waitFor(tab + "?.includes('second')", 30_000);
   assert.equal(await frame.evaluate("document.querySelectorAll('[data-coding-records] [role=tab]').length"), 3, "the conversation and the two tasks");
+  // Pressed again with its record on show, the keyboard comes to the record's tab every time.
+  for (let press = 0; press < 3; press++) {
+    await side.click("[data-coding-tasks] button[data-task=beta]", 1, "center", 30_000);
+    await frame.waitFor("document.hasFocus() && document.activeElement.matches('[data-coding-records] [role=tab][aria-selected=true]') && document.activeElement.textContent.includes('second')", 10_000);
+  }
   await side.waitFor("document.querySelector('[data-coding-tasks] [aria-current]')?.textContent.includes('second')", 30_000);
 
   // A report stands over the conversation; a task opened then is what is seen.
   await frame.evaluate("document.querySelector('[data-record-tab]').click()");
   await frame.waitFor("document.querySelector('[data-coding-turns]').checkVisibility()", 30_000);
   await frame.waitFor("document.querySelector('[data-coding-turns] [data-coding-report-open]')?.checkVisibility()", 30_000);
+  await frame.evaluate("document.querySelector('[data-coding-turns] [data-coding-report-open]').click()");
+  await frame.waitFor("document.querySelector('[data-coding-report-reader]').checkVisibility()", 30_000);
+  await side.evaluate(line("first") + ".click()");
+  await frame.waitFor("document.querySelector('[data-coding-turns]').checkVisibility() && !document.querySelector('[data-coding-report-reader]').checkVisibility()", 30_000);
+
+  // So is one whose record is on show already, under the report.
   await frame.evaluate("document.querySelector('[data-coding-turns] [data-coding-report-open]').click()");
   await frame.waitFor("document.querySelector('[data-coding-report-reader]').checkVisibility()", 30_000);
   await side.evaluate(line("first") + ".click()");

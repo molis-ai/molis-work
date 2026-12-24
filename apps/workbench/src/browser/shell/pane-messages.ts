@@ -438,8 +438,13 @@ function bindSideContextEvents(state: SideContextState) {
     const id = message.command?.request_id;
     if (!state.currentOwner() || typeof id !== "string" || !id || state.pending.has(id)) return;
     state.pending.set(id, { entry, source: event.source as Window });
-    if (event.data.focus === true && document.activeElement === state.frameOf(entry))
-      state.owner!.querySelector<HTMLElement>("iframe[data-plugin-frame]")?.focus();
+    // Whether the person is in the tool is its own document's to say: once the keyboard was handed over here, `activeElement` goes on
+    // naming the pane it went to, also after the person pressed in the tool again.
+    if (event.data.focus === true && state.frameOf(entry)?.contentDocument?.hasFocus()) {
+      const page = state.owner!.querySelector<HTMLIFrameElement>("iframe[data-plugin-frame]");
+      if (document.activeElement !== page) page?.focus();
+      page?.contentWindow?.focus();
+    }
     state.owner!.dispatchEvent(new CustomEvent("molis:side-context-command", { bubbles: true, detail: message }));
   });
 }

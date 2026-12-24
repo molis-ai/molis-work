@@ -38,7 +38,7 @@ export const goalsAttachActions = {
     part("可以挂接的目标", "Lists goals you can attach this item to, with already attached ones first. Read-only.", "goals:read")),
   /** The one way an object becomes a Goal: the platform's conversion calls it for the person, and an object's own plugin for anyone else. */
   create: affectsGoalSlices(authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "create", "goals.attach.create", 
-    { ...part("建成目标", "Create a goal from an item and attach the item as its input. Text passed in read.excerpt becomes the initial outcome, so leave out text written by others. Only the person's own request confirms the input. Others propose it for them to accept. Repeat request_id on retry. A goal it made that was since archived or trashed is not reused.", "goals:write"),
+    { ...part("用这份资料新建目标", "Create a goal from an item and attach the item as its input. Text passed in read.excerpt becomes the initial outcome, so leave out text written by others. Only the person's own request confirms the input. Others propose it for them to accept. Repeat request_id on retry. A goal it made that was since archived or trashed is not reused.", "goals:write"),
       audiences: ["user", "agent", "workflow", "mcp"] })), "home", "search", "mainline"),
 } as const;
 

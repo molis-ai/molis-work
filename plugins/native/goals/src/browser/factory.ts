@@ -458,6 +458,8 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
 
   tree.bindTreeSearchEvents();
   documentPane.addEventListener("scroll", queueSave, { passive: true, signal });
+  // An input was accepted or taken off: the Goal's closed row says how many there are and how many still wait.
+  document.addEventListener("molis:placement-input-answered", () => void refreshBoardSafely(true), { signal });
   tree.bindTreeFilterTrigger();
   dialogs.bindGoalCreateEvents();
 

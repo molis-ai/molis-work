@@ -171,6 +171,8 @@ test("a proposed input shows on the Goal as pending with 认可; the person's ac
   assert.match(rowOf(before, "binding-feed-a"), /data-placement-input-state[^>]*>待确认</);
   assert.match(rowOf(before, "binding-feed-a"), /data-placement-input-accept[^>]*>认可这条输入<\/button>/);
   assert.match(rowOf(before, "binding-feed-c"), /data-placement-input-mode="live"/);
+  // The list sits behind one closed row, which says how many wait.
+  assert.match(before, /data-goal-materials-entry><span>输入<\/span><span>3 份，2 份待确认<\/span>/);
   assert.doesNotMatch(rowOf(before, "binding-feed-c"), /data-placement-input-accept|data-placement-input-state/);
   assert.doesNotMatch(before, /(?:proposed|confirmed) · /);
   const english = await page("en");
@@ -194,7 +196,9 @@ test("a proposed input shows on the Goal as pending with 认可; the person's ac
   const removed = await post({ binding_id: "binding-feed-b", action: "remove" });
   assert.equal(removed.status, 200, await removed.clone().text());
   assert.deepEqual(await removed.json(), { released: true });
-  assert.equal(rowOf(await page(), "binding-feed-b"), "");
+  const settled = await page();
+  assert.equal(rowOf(settled, "binding-feed-b"), "");
+  assert.match(settled, /data-goal-materials-entry><span>输入<\/span><span>2 份<\/span>/);
   assert.equal(coordinator.goalInputs.list().find(item => item.binding_id === "binding-feed-b")?.state, "inactive");
 
   // What cannot be done says why and changes nothing.

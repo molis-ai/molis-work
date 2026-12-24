@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, type ActionCallContext, type FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { issuePluginCaller, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { FEED_PLUGIN_ID, feedItemActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { WORKFLOWS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-workflows";
@@ -183,6 +183,12 @@ test("P0-03: Goals refuses delegated and scene-bound human callers even when aud
       ["delegated", { ...basePerson, delegated_by: THIRD_PARTY, delegated_audience: "user" }, { ...managementPerson, delegated_by: THIRD_PARTY, delegated_audience: "user" }],
       ["scene_bound", { ...basePerson, judgment_use: { use_id: "scene-1" } }, { ...managementPerson, judgment_use: { use_id: "scene-1" } }],
     ];
+    // S-99: a plugin's own call (a timer, its page) runs under the person's actor id. The name on the input does not make it the plugin's to take off.
+    const installed = { plugin_id: FEED_PLUGIN_ID, install_id: "goals-person-test", actor_id: basePerson.actor_id, project_id: PROJECT, declaration: { manifest: feedManifest }, assertActive: () => undefined };
+    const withdraw = issuePluginCaller(installed, permissions);
+    const plugin: ActionCallContext = { actor_id: basePerson.actor_id, project_id: PROJECT, permissions, audience: "plugin", principal: { kind: "plugin", plugin_uuid: FEED_PLUGIN_ID }, host_plugin: installed, plugin_install_id: installed.install_id };
+    assert.equal(await errCode(client.invoke(plugin, goalsActions.inputsRelease, { goal_id: g1, binding_id: confirmedInput.binding.binding_id })), "goals.input_confirmed", "plugin inputsRelease confirmed");
+    withdraw();
     for (const [label, caller, mgmtCaller] of imposters) {
       assert.ok(
         ["goals.management_required", "actions.forbidden"].includes(await errCode(client.invoke(mgmtCaller, goalsActions.initialize, { idempotency_key: `init-${label}` }))),

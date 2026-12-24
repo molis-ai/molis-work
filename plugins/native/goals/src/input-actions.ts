@@ -59,7 +59,7 @@ export const goalsInputActions = {
     bindInput, object({ binding: bound, replayed: boolean })), []),
   accept: userOnly(goalAction<{ binding: GoalBoundObject; replayed: boolean }>()("goals.inputs.accept", "认可待确认的输入", "Only the person can accept a proposed input. A confirmed input returns the same record and a removed one cannot be accepted.", "local_write",
     object({ goal_id: identifier, binding_id: identifier }), object({ binding: bound, replayed: boolean }))),
-  release: goalAction<{ released: boolean }>()("goals.inputs.release", "移除目标的输入", "End an input link without modifying the source or deleting its history. Only the person can remove an input they linked or accepted. Other callers may remove their own and withdraw a pending proposal.", "local_write",
+  release: goalAction<{ released: boolean }>()("goals.inputs.release", "移除目标的输入", "End an input link without modifying the source or deleting its history. Only the person can remove a confirmed input. Other callers may only withdraw a pending proposal.", "local_write",
     object({ goal_id: identifier, binding_id: identifier }), object({ released: boolean })),
   list: withResultItems(usingServices(goalAction<Page<GoalBoundObject>>()("goals.inputs.list", "目标的绑定资料", "Lists active materials bound to a goal, or goals bound to a material, resolving details within your access.", "query",
     object({ goal_id: nullable(identifier), subject: nullable(subject), ...pageFields }, []), pageSchema(bound)), []), { list: "items", id: "binding_id", title: "title" }),
@@ -196,10 +196,9 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       const found = inputs.list().find(item => item.binding_id === value.binding_id && item.goal_id === value.goal_id);
       const bound = found?.source_type === GOAL_PLUGIN_OBJECT_SOURCE || found?.source_type === GOAL_MATERIAL_SNAPSHOT_SOURCE;
       if (!found || !bound) throw new ActionError("goals.not_found", "Goal input not found", { text_key: "goals.error.input-missing" });
-      // The person decides what a Goal took as input: others take off what they linked and withdraw what was proposed, never what the person
-      // confirmed. A call handed in for the person carries their name without being theirs, so the name proves nothing there.
-      const theirOwn = caller.principal.kind !== "human" && found.created_by === goalActor(caller).actor_id;
-      if (found.state === "confirmed" && !isDirectGoalHuman(caller) && !theirOwn) throw new ActionError("goals.input_confirmed", "Only a direct user action may remove a confirmed input", { text_key: "goals.error.input-confirmed" });
+      // The person decides what a Goal took as input: others withdraw what was only proposed, never what the person confirmed. Who the row
+      // names proves nothing: a plugin's own call, and one handed in for the person, carry the person's name.
+      if (found.state === "confirmed" && !isDirectGoalHuman(caller)) throw new ActionError("goals.input_confirmed", "Only a direct user action may remove a confirmed input", { text_key: "goals.error.input-confirmed" });
       if (!inputs.deactivate) throw new ActionError("actions.unavailable", "Input removal is unavailable", { text_key: "common.error.unavailable" });
       return { released: inputs.deactivate(value.binding_id) };
     }),

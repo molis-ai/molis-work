@@ -382,6 +382,7 @@
     "goals.event-document-ui.constraints": "遵守事項",
     "goals.event-document-ui.continue-goal": "この目標を続行",
     "goals.event-document-ui.count": "{count} 件",
+    "goals.event-document-ui.count-inputs-waiting": "{count} 件、{waiting} 件は確認待ち",
     "goals.event-document-ui.count-awaiting-decision": "{count} 件の確認待ち",
     "goals.event-document-ui.create-link": "作成または関連付け",
     "goals.event-document-ui.criterion-id": "基準 ID：{id}",

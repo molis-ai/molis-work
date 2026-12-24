@@ -169,7 +169,7 @@
     "cognia.cap.draft-archive.title": "確認用の下書きをアーカイブ",
     "cognia.cap.draft-get.description": "まだアーカイブされていない確認用の下書きと、作成時に参照した固定バージョンの出典を読み取ります。データは変更しません。",
     "cognia.cap.draft-get.title": "確認用の下書きを読み取る",
-    "cognia.cap.draft-save.description": "確認済みの下書きを Cognia ナレッジベースの資料として保存します。同じ下書きを再度保存しても重複作成せず、保存済みの資料を返します。",
+    "cognia.cap.draft-save.description": "確認済みの下書きを Cognia ナレッジベースの資料として保存します。同じ下書きを再度保存しても重複作成せず、保存済みの資料を返します。結論を確認し直した下書きは、その結論の次の版になり、前の版も残ります。",
     "cognia.cap.draft-save.title": "下書きを資料として保存",
     "cognia.cap.files-entries.description": "サイドバーのファイルタブに表示するため、Cognia ナレッジベースの資料ファイルをページ単位で一覧表示します。データは変更しません。",
     "cognia.cap.files-entries.title": "Cognia のファイル一覧",

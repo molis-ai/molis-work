@@ -382,6 +382,7 @@
     "goals.event-document-ui.constraints": "Constraints",
     "goals.event-document-ui.continue-goal": "Continue this Goal",
     "goals.event-document-ui.count": "{count}",
+    "goals.event-document-ui.count-inputs-waiting": "{count}, {waiting} pending confirmation",
     "goals.event-document-ui.count-awaiting-decision": "{count} awaiting your decision",
     "goals.event-document-ui.create-link": "Create or link",
     "goals.event-document-ui.criterion-id": "Criterion ID: {id}",

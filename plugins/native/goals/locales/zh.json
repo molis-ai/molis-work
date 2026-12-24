@@ -382,6 +382,7 @@
     "goals.event-document-ui.constraints": "必须遵守",
     "goals.event-document-ui.continue-goal": "继续这个目标",
     "goals.event-document-ui.count": "{count} 份",
+    "goals.event-document-ui.count-inputs-waiting": "{count} 份，{waiting} 份待确认",
     "goals.event-document-ui.count-awaiting-decision": "{count} 项待你确认",
     "goals.event-document-ui.create-link": "新建或关联",
     "goals.event-document-ui.criterion-id": "标准编号：{id}",

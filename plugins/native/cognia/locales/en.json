@@ -169,7 +169,7 @@
     "cognia.cap.draft-archive.title": "Archive review draft",
     "cognia.cap.draft-get.description": "Read an active review draft along with the fixed material versions cited when it was generated. Read-only.",
     "cognia.cap.draft-get.title": "Read review draft",
-    "cognia.cap.draft-save.description": "Save a reviewed draft as a material in your Cognia library. Saving the same draft again returns the existing material without creating duplicates.",
+    "cognia.cap.draft-save.description": "Save a reviewed draft as a material in your Cognia library. Saving the same draft again returns the existing material without creating duplicates. A draft that checks a conclusion again becomes that conclusion’s next version, and the version before is kept.",
     "cognia.cap.draft-save.title": "Save draft to library",
     "cognia.cap.files-entries.description": "List files in your Cognia library page by page for the sidebar Files tab. Read-only.",
     "cognia.cap.files-entries.title": "List Cognia files",

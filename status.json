@@ -1,6 +1,6 @@
 {
   "revision": "0fc92b6a5116551f93bad81b69cecbbdd07ca34c",
-  "generatedAt": "2026-12-24T10:55:35Z",
+  "generatedAt": "2026-12-24T10:58:35Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -10125,6 +10125,10 @@
     {
       "number": 3956,
       "title": "fix(pages,local-host): allow inline image/gif, verify realtime picture SHA-256, tolerate missing ref in content.pictures & harden toMarkdown/keepPicture"
+    },
+    {
+      "number": 3957,
+      "title": "工作流开始或跑完时，正按着的那一下不再丢"
     }
   ]
 }

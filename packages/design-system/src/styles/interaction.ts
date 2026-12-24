@@ -1,5 +1,5 @@
 import { renderPluginTintBindings } from "../palette.js";
-import { naturalFold } from "./micro-interactions.js";
+import { naturalFold } from "../micro-rules.js";
 
 /**
  * Styles for the AI interaction parts (`../interaction.ts`). Kept out of PRIMITIVE_STYLES on purpose: a byte there

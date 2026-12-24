@@ -1,4 +1,4 @@
-import { naturalFold } from "@molis-ai/molis-work-design-system";
+import { naturalFold } from "@molis-ai/molis-work-design-system/browser";
 
 /** The rows of a saved setup (`setup-parts.ts`): on the page that starts a project and in the workbench's save view. */
 export const SETUP_PART_STYLES = `

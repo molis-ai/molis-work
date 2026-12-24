@@ -690,14 +690,16 @@ test("118-4 a project is kept as a setup where it stands, put in order in the li
 
   await look();
   assert.equal(await evaluate("document.querySelector('.app > .immersive-workspace').inert"), true, "the work stands back until this is decided");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => pane.dataset.setupShown)"), ["Pages", "Dataset"], "and is named as it stood, not as a project just entered");
   await press("Escape");
   await waitFor(back);
 
   // Whoever leaves while it is still being kept is back at work, and it is kept all the same.
-  await look();
-  await evaluate("document.querySelector('#su-save-name').select()"); await write("#su-save-name", "放映活动");
+  // Watched from before the page is there: a page just opened can still send one unseen.
   const held: string[] = [], stop = page.on("Fetch.requestPaused", ({ requestId }) => { held.push(requestId as string); });
   await command("Fetch.enable", { patterns: [{ urlPattern: "*/api/blueprints/save" }] }, sessionId);
+  await look();
+  await evaluate("document.querySelector('#su-save-name').select()"); await write("#su-save-name", "放映活动");
   await press("Enter");
   for (const end = Date.now() + 10_000; !held.length; await new Promise(done => setTimeout(done, 25))) assert.ok(Date.now() < end, "the setup was sent");
   await press("Escape"); await waitFor(back);
@@ -724,6 +726,7 @@ test("118-4 a project is kept as a setup where it stands, put in order in the li
   await press("Enter"); await enter(page);
   await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2", 20_000);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => [...pane.querySelectorAll('.tab-item-name')].map(name => name.textContent.trim()).at(-1))"), ["Pages", "Dataset"]);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => pane.querySelector('.tab-item-trigger[aria-selected=\"true\"]')?.textContent.trim())"), ["Pages", "Dataset"], "and shows them");
   await navigate(() => evaluate("setTimeout(() => location.reload())"));
   await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2", 20_000);
 });

@@ -1,6 +1,6 @@
 import type { BlueprintOpening } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { BlueprintSetupCaptureResult, BlueprintSetupSaveResult } from "@molis-ai/molis-work-contracts/services/blueprints";
-import { overflowSides } from "@molis-ai/molis-work-design-system";
+import { overflowSides } from "@molis-ai/molis-work-design-system/browser";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { btn, glyph } from "../onboarding-parts.js";
 import { missedName, setupGroups, setupRows, setupWithout, toggledParts, SETUP_OPENING, type SetupWords } from "../setup-parts.js";

@@ -1,11 +1,11 @@
 {
   "revision": "c7d1e06afd74976b064f4f6d24d5df61060c9a51",
-  "generatedAt": "2026-12-24T15:57:02Z",
+  "generatedAt": "2026-12-24T16:00:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 3,
-    "next": 1,
-    "ready": 10,
+    "active": 4,
+    "next": 2,
+    "ready": 9,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,10 +14,12 @@
     "active": [
       "115-2A",
       "124-5",
+      "124-6",
       "134-4"
     ],
     "next": [
-      "115-3"
+      "115-3",
+      "124-7"
     ],
     "ready": [
       "114-1",
@@ -26,7 +28,6 @@
       "120-3",
       "122-2",
       "123-6",
-      "124-6",
       "124-8",
       "125-3",
       "134-5"
@@ -7274,15 +7275,19 @@
       "batch": "124",
       "title": "资料变化后重看受影响的知识结论",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3982"
+      ],
+      "openPrs": [
+        "3982"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3982 lane/124-6-recheck-and-convert",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8297,7 +8302,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 124-5、124-6",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

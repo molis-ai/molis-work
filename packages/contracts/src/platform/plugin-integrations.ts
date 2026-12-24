@@ -428,7 +428,15 @@ export interface SourceSetup<Word = PluginConnectionWord> {
     readonly group?: Word;
     readonly limitations?: readonly Word[];
   }[];
-  readonly target: { readonly transport: "https"; readonly url_field: string }
+  readonly target: {
+    readonly transport: "https";
+    readonly url_field: string;
+    /**
+     * The source reads any RSS or Atom feed from its address alone, so `url_field` is its only field. A consumer that knows nothing but a
+     * feed's address may add it here; without the mark, taking an address says nothing about what the source can read at it.
+     */
+    readonly reads_feeds?: true;
+  }
     | { readonly transport: "https"; readonly url_template: string }
     | { readonly transport: "git"; readonly origin: string; readonly repository_field: string };
 }

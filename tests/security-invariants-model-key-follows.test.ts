@@ -5,7 +5,7 @@ import { resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { modelProviderSwitch } from "@molis-ai/molis-work-app-local-host";
+import { modelProviderSwitch } from "@molis-ai/molis-work-service-models";
 import { type ConnectorConnectionStore, connectorUsagesSwitchAction, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";

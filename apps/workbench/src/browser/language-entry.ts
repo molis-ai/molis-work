@@ -28,6 +28,8 @@ declare global {
   /** The protected home's word grants (surface-composition §14.6); the language entry keeps their packs with the realm's own. */
   var molisWorkSurfaceText: {
     install(route: string, text: readonly SurfaceHomeText[], signal: AbortSignal): Promise<void>;
+    /** Words of an answer other than the home's, whose grants are good for one read: they stay for as long as the page does. */
+    keep(route: string, text: readonly SurfaceHomeText[], signal: AbortSignal): Promise<void>;
     /** The home released these grants (left, replaced or refused): their words are no longer read. */
     release(refs: readonly string[]): void;
   } | undefined;
@@ -53,22 +55,30 @@ export function installLanguageAssets(install: (asset: LanguageAsset) => void): 
 
 interface SurfaceTextAnswer { readonly texts?: readonly { ref: string; owner: string; packs: readonly UiLocalePack[] }[] }
 
-/** One language's words for these grants, each from its own source; one owner's sources that disagree on a key are refused, never mixed. */
-export async function readSurfaceText(request: UiRequest, route: string, locale: string, text: readonly SurfaceHomeText[], signal: AbortSignal) {
+const sameWords = (prior: UiLocalePack, pack: UiLocalePack) =>
+  Object.entries(pack.messages).every(([key, value]) => !Object.hasOwn(prior.messages, key) || prior.messages[key] === value);
+
+/** One language's words for each of these grants, from its own source and no other. */
+async function readGrantedPacks(request: UiRequest, route: string, locale: string, text: readonly SurfaceHomeText[], signal: AbortSignal) {
   const parameters = new URLSearchParams({ locale });
   for (const item of text) parameters.append("surface_text", item.ref);
   const answer = await request<SurfaceTextAnswer>(route + "?" + parameters, { control: true, signal });
-  const packs = new Map<string, UiLocalePack>();
-  for (const item of text) {
+  return text.map(item => {
     const found = answer.texts?.filter(row => row.ref === item.ref) ?? [];
     if (found.length !== 1 || found[0]!.owner !== item.owner || found[0]!.packs.some(pack => pack.owner !== item.owner)) throw new Error(t.text("workbench.language.window-failed"));
-    for (const pack of found[0]!.packs) {
-      const id = pack.owner + "/" + pack.locale, prior = packs.get(id);
-      if (prior && Object.entries(pack.messages).some(([key, value]) => Object.hasOwn(prior.messages, key) && prior.messages[key] !== value)) {
-        throw new Error(t.text("workbench.language.window-failed"));
-      }
-      packs.set(id, prior ? { ...prior, messages: { ...prior.messages, ...pack.messages } } : pack);
-    }
+    return { item, packs: found[0]!.packs };
+  });
+}
+
+/**
+ * One language's words for these grants, each from its own source. Two sources of one owner that disagree on a key are never mixed: the later
+ * one is left out whole, and the words of everything else in the answer stay.
+ */
+export async function readSurfaceText(request: UiRequest, route: string, locale: string, text: readonly SurfaceHomeText[], signal: AbortSignal) {
+  const packs = new Map<string, UiLocalePack>(), idOf = (pack: UiLocalePack) => pack.owner + "/" + pack.locale;
+  for (const row of await readGrantedPacks(request, route, locale, text, signal)) {
+    if (!row.packs.every(pack => { const prior = packs.get(idOf(pack)); return !prior || sameWords(prior, pack); })) continue;
+    for (const pack of row.packs) packs.set(idOf(pack), { ...pack, messages: { ...packs.get(idOf(pack))?.messages, ...pack.messages } });
   }
   return [...packs.values()];
 }
@@ -78,18 +88,32 @@ export async function readSurfaceText(request: UiRequest, route: string, locale:
 export function surfaceTextState(request: () => UiRequest, displayed: () => string, reselect: () => void) {
   let current: readonly UiLocalePack[] = [];
   let held: readonly string[] = [];
+  const kept = new Map<string, { source: string; pack: UiLocalePack }>();
   globalThis.molisWorkSurfaceText = {
     async install(route, text, signal) {
       const packs = text.length ? await readSurfaceText(request(), route, displayed(), text, signal) : [];
       signal.throwIfAborted();
       current = packs; held = text.map(item => item.ref); reselect();
     },
+    async keep(route, text, signal) {
+      for (const { item, packs } of await readGrantedPacks(request(), route, displayed(), text, signal)) {
+        const source = JSON.stringify([item.owner, item.partition_id ?? null]);
+        // The same source read again may run a newer release, whose words win. Another half of the plugin that says one differently is left out.
+        if (packs.some(pack => [...kept.values()].some(other => other.source !== source && other.pack.owner === pack.owner && other.pack.locale === pack.locale
+          && !sameWords(other.pack, pack)))) continue;
+        for (const pack of packs) {
+          const id = source + pack.locale;
+          kept.set(id, { source, pack: { ...pack, messages: { ...kept.get(id)?.pack.messages, ...pack.messages } } });
+        }
+      }
+      reselect();
+    },
     release(refs) {
       if (!held.some(ref => refs.includes(ref))) return;
       current = []; held = []; reselect();
     },
   };
-  return { packs: () => current };
+  return { packs: () => [...[...kept.values()].map(({ pack }) => pack), ...current] };
 }
 
 /** The native main document publishes this finite projection of its words when the shell asks, once per page load. */
@@ -215,7 +239,9 @@ function packsFor(pack: UiLocalePack, pages: readonly InlinePageText[], surface:
     const id = `${value.owner}/${value.locale}`, found = packs.get(id);
     packs.set(id, found ? { ...found, messages: { ...found.messages, ...value.messages } } : value);
   }
-  return [...packs.values()];
+  // An owner's first pack is the language its missing words fall back to: the page's own language comes after it, in whatever order they were read.
+  const shown = (value: UiLocalePack) => value.owner !== pack.owner && value.locale === pack.locale;
+  return [...packs.values()].sort((a, b) => Number(shown(a)) - Number(shown(b)));
 }
 
 /**

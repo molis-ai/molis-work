@@ -11,7 +11,7 @@ import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-c
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 
 
-import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
+import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";

@@ -2,7 +2,7 @@ import { promptCall } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 
-import { type HostCompleteText, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import type { HostCompleteText, HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { deferred, homeProbe, person } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";

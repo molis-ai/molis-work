@@ -20,7 +20,7 @@ import { imageRuntimeFixture, pinImageAccountByCard } from "./fixtures/images-ru
 import { realpath } from "node:fs/promises";
 import { imagesActions, imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { bindPrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
+import { bindPrologueInference } from "@molis-ai/molis-work-service-models";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 
 const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=";

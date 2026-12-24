@@ -495,11 +495,11 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
   vm.runInContext(pageTextScript("zh", "feed", "inbox"), ctx);
   vm.runInContext(homeBundle, ctx);
   const homeView = ctxGlobals.molisWorkHomeView as {
-    createPositionViews(host: { shown(): boolean; navigationFrom(): () => boolean; changed(): void; receipt(msg: string): void }): {
+    createPositionViews(host: { shown(): boolean; navigationFrom(): () => boolean; changed(): void; receipt(msg: string): void; words(): Promise<void> }): {
       mount(root: unknown, read: typeof apiRead, options: { source(): Record<string, unknown> }): { update(): Promise<void>; destroy(): void };
     };
   };
-  const views = homeView.createPositionViews({ shown: () => true, navigationFrom: () => () => false, changed: () => { changedCalls++; }, receipt: msg => { receipts.push(msg); } });
+  const views = homeView.createPositionViews({ shown: () => true, navigationFrom: () => () => false, changed: () => { changedCalls++; }, receipt: msg => { receipts.push(msg); }, words: async () => {} });
   const view = views.mount(root, apiRead, { source: () => ({}) });
   t.after(() => view.destroy());
 

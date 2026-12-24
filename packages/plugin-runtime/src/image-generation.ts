@@ -1,5 +1,5 @@
 import { platformRefusal } from "./lifecycle.js";
-import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import { defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginImageConnectionState, PluginImageGenerationClient, PluginImageGenerationDeclaration, PluginImageGenerationRequest, PluginImageTarget, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";

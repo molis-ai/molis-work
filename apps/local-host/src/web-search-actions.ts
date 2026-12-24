@@ -14,7 +14,7 @@ import { homeSiteReaders } from "./material-site-readers.js";
 export { WEB_SEARCH_MANAGE, WEB_SEARCH_QUERY };
 
 const source = { type: "object", properties: { source_id: { type: "string" }, kind: { enum: ["builtin", "connection", "service"] }, service_id: { type: "string" },
-  title: { type: "string" }, account_label: { type: ["string", "null"] }, state: { enum: ["ready", "needs_attention", "not_connected"] }, is_default: { type: "boolean" } },
+  title: { type: "string" }, account_label: { type: ["string", "null"] }, state: { enum: ["ready", "needs_attention", "not_connected", "quota_exhausted"] }, refused_at: { type: "string" }, is_default: { type: "boolean" } },
   required: ["source_id", "kind", "title", "state", "is_default"] };
 const settings = { type: "object", properties: { default_source: { type: "string" }, default_unusable: { type: "boolean" }, sources: { type: "array", items: source },
   last_use: { type: ["object", "null"] } }, required: ["default_source", "default_unusable", "sources", "last_use"] };
@@ -27,7 +27,7 @@ const queryInput = { type: "object", properties: { query: { type: "string", minL
 /** The platform's web search and its default source (specs/assistant-service-connections §13.7, ASC-54～55), on the connectors' provider. */
 export const webSearchActions = {
   sources: { capability_id: "connectors.web_search.sources", operation: "query", action: {
-    title: "列出网页搜索来源", description: "List built-in AnySearch and connected accounts declaring web search. Report default, current availability and last source used. Never return secrets.",
+    title: "列出网页搜索来源", description: "List built-in AnySearch and connected accounts declaring web search. Report default, current availability and last source used. quota_exhausted means the source refused its last search because its free quota is used up; it is still asked, and may answer again later. Never return secrets.",
     // The person's sources, accounts and default are their connection settings, not narrowed to a space: a plugin is refused them (统筹 12-05 ruling c).
     kind: "query", effect: "read", scope: "home", audiences: ["user", "agent"], space: "home", permissions: [WEB_SEARCH_QUERY], subject_kinds: ["connector"],
     input_schema: sourcesInput, output_schema: settings,

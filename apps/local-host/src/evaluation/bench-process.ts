@@ -8,6 +8,9 @@ import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+// This process does not load the Host's entry, so what the Host hands to the packages below it is handed over here.
+import "../connector-host.js";
+import "../model-host.js";
 import { answerInRoom } from "./room.js";
 import { OWN_PREFIX, ROOM_PREFIX, type BenchOrder, type BenchReply } from "./host.js";
 

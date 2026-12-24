@@ -15,7 +15,7 @@ import {
   editLayout, homeBlocks, homeButton, homeReadAt, homeWord, isPlacementControl, layoutWord,
   renderHome, renderHomePeek, rowOverridesOf, subjectKey, type HomeControl, type LayoutEdit,
 } from "./project-home-render.js";
-import { createPositionCorrections, createPositionPeek, reconcileSurfaceRows } from "./project-position.js";
+import { createPositionCorrections, createPositionPeek, reconcileSurfaceRows, withAnswerWords } from "./project-position.js";
 import { subscribeShellEvents } from "./shell-event-stream.js";
 
 (globalThis as { molisWorkMainline?: { installRenderers: typeof installRenderers } }).molisWorkMainline?.installRenderers({
@@ -45,6 +45,8 @@ interface HomeHost {
     projectKey: string; api: (path: string, method: "POST", body: unknown) => Promise<unknown>;
     refresh: () => Promise<void>; translate: HomeHost["translate"] }): { refresh(): void; clear(): void };
   words(text: NonNullable<SurfaceHomeDisplay["surface_text"]>, signal: AbortSignal): Promise<void>;
+  /** The words of an answer beside the home's own, kept for the page's life. */
+  keepWords(text: NonNullable<SurfaceHomeDisplay["surface_text"]>, signal: AbortSignal): Promise<void>;
   routePrefix?: string;
   headers?(): Record<string, string>;
   readCustomPage?(assetId: string, signal: AbortSignal): Promise<CustomPageBlockAsset | null>;
@@ -482,7 +484,7 @@ export function mountHome(host: HomeHost) {
     const navigate = host.navigationFrom(root), request = clicking = new AbortController();
     focus.setAttribute("aria-busy", "true");
     try {
-      const result = await host.read<ClickResult>("/click", control, request.signal);
+      const result = await withAnswerWords(await host.read<ClickResult>("/click", control, request.signal), host.keepWords, request.signal);
       if (request.signal.aborted || clicking !== request || !visible()) return;
       if (result.kind === "peek" && shared[0]) openPeek(shared[0], result.row, opener);
       else if (result.kind === "stage" || result.kind === "settings" || result.kind === "work_event") {

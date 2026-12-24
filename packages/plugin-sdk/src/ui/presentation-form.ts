@@ -62,6 +62,7 @@ const STATE_KEYS = {
   blocked: "common.presentation.state.blocked",
   cancelled: "common.presentation.state.cancelled",
   connected: "common.presentation.state.connected",
+  disabled: "common.presentation.state.disabled",
   disconnected: "common.presentation.state.disconnected",
   failed: "common.presentation.state.failed",
   idle: "common.presentation.state.idle",
@@ -71,6 +72,7 @@ const STATE_KEYS = {
   read: "common.presentation.state.read",
   retrying: "common.presentation.state.retrying",
   stale: "common.presentation.state.stale",
+  stopped: "common.presentation.state.stopped",
   syncing: "common.presentation.state.syncing",
   trashed: "common.presentation.state.trashed",
   unread: "common.presentation.state.unread",
@@ -162,8 +164,8 @@ function statusMark(object: OwnedPresentationObject, raw: unknown, text: Display
   const ring = mapping?.ring;
   const family = ring ? stateRingFamily(ring) : undefined;
   // The owner's own word for the state first (decision 97), so it reads as on the plugin's page; the ring and the mark's tone stay.
-  // A cancelled ring is drawn like a paused one, but it is not going on again.
-  const label = mapping?.label !== undefined ? text.owned(mapping.label) : attention ? text.word(attention.word) : family ? text.word(STATE_KEYS[ring === "cancelled" ? ring : family])
+  // A cancelled, stopped or disabled ring is drawn like a paused one, but it is not waiting to go on.
+  const label = mapping?.label !== undefined ? text.owned(mapping.label) : attention ? text.word(attention.word) : family ? text.word(STATE_KEYS[ring === "cancelled" || ring === "stopped" || ring === "disabled" ? ring : family])
     : typeof raw === "string" ? raw : isRecord(raw) ? text.owned(raw) : "";
   return label ? renderStatusMark({ label, state: ring, tone: attention?.tone }) : "";
 }
@@ -282,6 +284,37 @@ export function renderPresentationForm(object: OwnedPresentationObject, form: Fo
   if (selected.form === "row") return `${start}<div class="mw-item"><span>${ownerTile(owner, true)}</span><span class="mw-presentation__row-title" tabindex="0"><strong>${escapeHtml(title)}</strong></span><div class="mw-item__end">${status}${controls}</div>${body ? `<div class="mw-presentation__fields">${body}</div>` : ""}</div>${stale}${notices}</div>`;
   const bandTime = bandTimeField ? renderField(bandTimeField, value(bandTimeField.key), text) : "";
   return `${start}<header class="mw-presentation__band">${ownerTile(owner, false)}<span>${escapeHtml(owner.name)}</span>${bandTime}${status}</header>${stale}${renderPreviewCard({ title, body: summary })}<div class="mw-presentation__fields">${body}</div>${controls}${notices}</div>`;
+}
+
+/**
+ * The keys of the owner's own words `renderPresentationForm` asks for when it draws this form from this read: the labels of the fields that
+ * have a value, the word of the state it is in, and the sentences among the values. The Host grants a page these and no others, so a
+ * branch added to the renderer that reads an owner's word belongs here too.
+ */
+export function presentationFormWords(object: OwnedPresentationObject, form: FormKind, read: PresentationFormValues["read"]): ReadonlySet<string> {
+  const keys = new Set<string>(), words = sentTextOwner(object.owner, object.owner_prefix), selected = presentationFormFields(object, form);
+  if (!words || !selected || read.state !== "ok" && !(read.state === "stale" && isReadTime(read.read_at))) return keys;
+  const add = (ref: unknown) => {
+    const bound = tryOwnedTextRef(ref, words);
+    if (bound && "key" in bound && bound.owner === words.owner) keys.add(bound.key);
+  };
+  const shown = read.values ?? {}, value = (key: string) => Object.hasOwn(shown, key) ? shown[key] ?? undefined : undefined;
+  const fields = selected.fields.flatMap(key => object.fields.find(field => field.key === key) ?? []);
+  const status = object.status?.field ?? fields.find(field => field.role === "status")?.key;
+  const raw = status === undefined ? undefined : value(status);
+  if (typeof raw === "string" && object.status && Object.hasOwn(object.status.map, raw)) add(object.status.map[raw]?.label);
+  else if (isRecord(raw)) add(raw);
+  const expanded = selected.form === "card" || selected.form === "peek";
+  for (const field of fields) {
+    const current = value(field.key);
+    if (current === undefined || field.role === "title" || field.role === "status") continue;
+    if (field.role === "summary" && expanded) { add(current); continue; }
+    // Outside these two roles a value that is a reference draws nothing, and its label with it.
+    if (field.label && (field.role === "activity" || field.role === "judgment" || !isRecord(current))) add(field.label);
+    if (field.role === "activity") add(current);
+    if (field.role === "judgment" && isRecord(current)) { add(current.label); add(current.reason); }
+  }
+  return keys;
 }
 
 /** Column header row shared by plugin lists; pairs with `.mw-list-columns` in presentation styles. */

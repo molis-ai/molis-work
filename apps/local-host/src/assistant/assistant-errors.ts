@@ -1,6 +1,6 @@
 import type { DelegationRefusal } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionErrorText, defineErrorCodes, ACTION_ERROR_TEXT_KEYS, type ActionAvailability, isPlatformTextKey, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MODEL_FAILURE_TEXT_KEYS, modelProviderCheckErrors } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_FAILURE_TEXT_KEYS, modelProviderCheckErrors } from "@molis-ai/molis-work-contracts/services/models";
 import { copyPluginRefusalOrigin, isPluginRaised, refusingActivation, refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorBody, actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { localizeActionErrorResponse, readWorkbenchText } from "@molis-ai/molis-work-host-base";

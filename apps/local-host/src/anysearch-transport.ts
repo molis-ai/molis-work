@@ -31,6 +31,15 @@ function tooLarge(): SearchError {
   return new SearchError({ code: "content_too_large", retryable: false, sideEffectState: "none", recoveryAction: "none" });
 }
 
+// Word list: necessary fallback for AnySearch (third party). With its free quota gone it still answers HTTP 200 with an ordinary JSON-RPC
+// result and no code, only this sentence. Anchored to the start of the text: real results open with a heading or JSON.
+const QUOTA_EXHAUSTED_TEXT = /^\s*Free quota exhausted\b/iu;
+
+function saysQuotaExhausted(body: unknown): boolean {
+  const content = (body as { result?: { content?: unknown } } | null)?.result?.content;
+  return Array.isArray(content) && content.some(block => block?.type === "text" && typeof block.text === "string" && QUOTA_EXHAUSTED_TEXT.test(block.text));
+}
+
 /**
  * The one way Molis Work reaches AnySearch (the built-in web search source of `connector-web-search.ts`, which a plugin's web query uses too): a public SEL Host
  * port restricted to one anonymous HTTPS endpoint. The host name is resolved by `resolveModelHostname`, so with a proxy variable set a
@@ -143,6 +152,7 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
         try {
           if (!response.complete) throw unavailable();
           const payload = status >= 200 && status < 300 ? JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))) : null;
+          if (saysQuotaExhausted(payload)) throw new SearchError({ code: "quota_exceeded", retryable: false, sideEffectState: "none", recoveryAction: "check_credential" });
           finish(undefined, { status, body: payload });
         } catch (error) { finish(error); }
       });
@@ -183,6 +193,7 @@ const reader: WebSearchReader = {
       if (proxyError) throw proxyError;
       if (!(error instanceof SearchError)) throw error;
       const status = error.safeContext?.status;
+      if (error.code === "quota_exceeded") return { ok: false, kind: "quota_exhausted", status };
       if (error.code === "rate_limited") return { ok: false, kind: "rate_limited", status };
       if (error.code === "provider_unavailable" || error.code === "deadline_exceeded") return { ok: false, kind: "network", status };
       return { ok: false, kind: "provider", status };

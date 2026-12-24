@@ -594,6 +594,8 @@ export const GATEWAY_FEEDBACK = {
     "This work has read-only permission."),
   workSuggest: internalPrompt("system:agent-host", "tool.feedback.work-suggest",
     "This work has read-only permission. Give the person your suggestion in the reply."),
+  searchQuota: internalPrompt("system:agent-host", "tool.feedback.search-quota",
+    "Free search quota used up. Stop searching: it will fail again. Tell the person to add a search service with their own key, or pick another, in Settings, External connections. Go on with what you have and say what you could not look up."),
   nonInteractive: internalPrompt("system:agent-host", "tool.feedback.non-interactive",
     "The current permission mode allows only regular commands or non-interactive background commands."),
 } as const;

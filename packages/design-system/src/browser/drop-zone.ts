@@ -20,7 +20,7 @@ import type { DropAccepts as Accepts, DropItem, DropMark as Mark } from "@molis-
 const zones = new Map<Element | string, { mark: Mark; accepts: Accepts; reason?: string }>();
 const shown = new Map<Mark, boolean>();
 let entered: EventTarget | null = null;
-let own = false;
+let own: Event | null = null;
 let refused: Element | null = null;
 let badge: HTMLElement | null = null;
 
@@ -55,7 +55,7 @@ const paint = (target: EventTarget | null, types: readonly string[], items: read
     const over = typeof zone === "string" ? target instanceof Element && !!target.closest(zone) : target instanceof Node && zone.contains(target);
     const takes = over && accepts(types, items);
     next.set(mark, next.get(mark) || takes);
-    const at = over && !takes && reason && types.length && !own ? (typeof zone === "string" ? (target as Element).closest(zone) : zone) : null;
+    const at = over && !takes && reason && types.length && !(own && !own.defaultPrevented) ? (typeof zone === "string" ? (target as Element).closest(zone) : zone) : null;
     if (at && !no) no = [at, reason as string];
   }
   for (const [mark, on] of shown) if (!next.has(mark)) { shown.delete(mark); if (on) mark(false); }
@@ -65,15 +65,16 @@ const paint = (target: EventTarget | null, types: readonly string[], items: read
 };
 const clear = () => { entered = null; paint(null, []); };
 
-// A drag begun in this document (a tab, a card) is the app's own movement, not something brought to a file zone.
-addEventListener("dragstart", () => { own = true; }, true);
+// A drag begun in this document (a tab, a card) is the app's own movement, not something brought to a file zone. One that was refused at
+// its start (the workbench follows the pointer instead) never began, and never says that it ended either.
+addEventListener("dragstart", event => { own = event; }, true);
 addEventListener("dragenter", (event) => {
   entered = event.target;
   paint(entered, [...(event.dataTransfer?.types ?? [])], [...(event.dataTransfer?.items ?? [])].map(({ kind, type }) => ({ kind, type })));
 }, true);
 addEventListener("dragleave", (event) => { if (event.target === entered) clear(); }, true);
 // The drag is over for good: forget where it began too. (Leaving the window is not that: it may come back.)
-for (const type of ["drop", "dragend"]) addEventListener(type, () => { own = false; clear(); }, true);
+for (const type of ["drop", "dragend"]) addEventListener(type, () => { own = null; clear(); }, true);
 // Not caught on the way down: that would be every field's blur. The window's own blur reaches it as it happens.
 addEventListener("blur", clear);
 

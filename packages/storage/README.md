@@ -2,7 +2,7 @@
 
 `@molis-ai/molis-work-storage` gives each owner SQLite connections, a shared journal, idempotency records, atomic file writes, pinned asset Blobs, snapshot backups, and technical ports for local secret and ciphertext storage, so modules do not build their own low-level machinery. It is a workspace-internal package, used through the repository build and Host assembly.
 
-The memory ledger and forget files are maintained by the [memory service](../../horizontal/memory/README.md#ledger-and-forgetting-file). The sync change journal, replicas and conflict pages live in `packages/sync-journal`; the sync engine lives in `modules/sync-replication`.
+The memory ledger is maintained by the [memory service](../../horizontal/memory/README.md#ledger). The sync change journal, replicas and conflict pages live in `packages/sync-journal`; the sync engine lives in `modules/sync-replication`.
 
 ## Core primitives and boundaries
 

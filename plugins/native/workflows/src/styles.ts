@@ -90,6 +90,21 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-item__inside > .wf-steps { margin-top: 6px; }
   ${W} .wf-item__inside .wf-step { padding-bottom: 14px; }
 
+  /* When it starts: the first line, and what is under it */
+  ${W} .wf-step--start .wf-say > .wf-word:first-child { margin-left: 0; }
+  ${W} .wf-step--start > .wf-node { background: none; color: var(--muted); }
+  ${W} .wf-auto { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 14px; min-height: 32px; margin-top: 6px; font-size: 13px; line-height: 1.6; }
+  ${W} .wf-auto .mw-check-row { color: var(--ink); font-size: 13px; }
+  ${W} .wf-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 40px; font-size: 14px; }
+  ${W} .wf-choice > .wf-low { font-size: 13px; }
+  ${W} .wf-choice > .mw-toggle-group { margin-left: auto; }
+  ${W} .wf-asking { margin-top: 10px; }
+  ${W} .wf-diff { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; margin: 8px 0 0; font-size: 13px; line-height: 1.7; }
+  ${W} .wf-diff > dt { color: var(--muted); }
+  ${W} .wf-diff > dd { margin: 0; overflow-wrap: anywhere; }
+  ${W} .wf-diff del { color: var(--muted); }
+  ${W} .wf-card > .wf-quiet { margin: 10px 0 0; font-size: 12px; }
+
   /* What a step did */
   ${W} :is(.wf-note, .wf-box, .wf-card, .wf-problem, .wf-fold) { animation: wf-come var(--wf-come); }
   ${W} .wf-note { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.7; }

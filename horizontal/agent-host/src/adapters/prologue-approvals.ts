@@ -152,7 +152,7 @@ export class PrologueApprovalBridge {
       document: input.document,
       ...(input.approval.permission?.mcp && input.approval.permission.lasting ? { remember_tool: true as const } : {}),
       requested_at: new Date(input.pending.preparedAtMs).toISOString(),
-    });
+    }, undefined, undefined, input.approval.automatic !== undefined);
     if (!this.#pendingByReview.has(request.review_id)) {
       const pendingRef = { ...input.pending.ref };
       const { approval } = input;
@@ -217,6 +217,7 @@ export class PrologueApprovalBridge {
     if (approval.automatic) {
       try { await this.#queue.respondAutomatically(request, approval.automatic.source, approval.automatic.assertCurrent, approval.automatic.beforeEffect); }
       catch { /* An uncommitted automatic decision leaves the original wait for the person. */ }
+      this.#queue.awaitPerson(request.review_id);
     }
     return request;
     });

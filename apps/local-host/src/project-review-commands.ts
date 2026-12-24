@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { ActionError, actionDotPathValue, READ_ONLY_EFFECTS, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TRUSTED_REVIEW_COMMAND_SCHEMA, TRUSTED_REVIEW_LOOKUP_SCHEMA, TRUSTED_REVIEW_READ_SCHEMA, type BoundReviewOffer, type ProjectReviewCoverage, type ProjectTrustedDecision, type TrustedReviewCommand, type TrustedReviewLookup, type TrustedReviewRead, type TrustedReviewReference, type TrustedReviewRow } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { assertActionInput, markTrustedDecisionRolledBack, markTrustedDecisionSubmitted, withTrustedDecision } from "@molis-ai/molis-work-kernel";
@@ -92,6 +93,12 @@ const sentDecisions = new WeakSet<ProjectReviewCommit>();
 const sendOf = (paths: NonNullable<ActionDefinition["action"]["trusted_send"]>, command: unknown): SendShown =>
   ({ action: actionDotPathValue(command, paths.action) as ExactActionReference, input: actionDotPathValue(command, paths.input) });
 
+/** What a command that lets work run by itself would let run, at the paths it declares (`trusted_grant`). */
+const grantOf = (paths: NonNullable<ActionDefinition["action"]["trusted_grant"]>, command: unknown): GrantShown => ({ id: actionDotPathValue(command, paths.id) as string, title: actionDotPathValue(command, paths.title) as string,
+  version: actionDotPathValue(command, paths.version) as string, uses: actionDotPathValue(command, paths.uses) as readonly UnattendedUse[] });
+/** What the person has to have read on the platform's own card, for a command that is decided there and nowhere else. */
+const onItsCard = ({ trusted_send, trusted_grant }: ActionDefinition["action"], command: unknown): SendShown | GrantShown | undefined => trusted_send ? sendOf(trusted_send, command) : trusted_grant ? grantOf(trusted_grant, command) : undefined;
+
 /**
  * The one outbound call a person's protected decision approved (`trusted_send`), as the proof a connected account asks for before it sends
  * (`ActionCallContext.reviewed_account`). Only the Host makes it: from the reservation of the very command running now, for exactly the action and
@@ -181,10 +188,12 @@ const drafts = new WeakMap<object, Map<string, { project: string; actor: string;
 
 /** One outbound call as the platform's send card shows it. */
 export interface SendShown { readonly action: ExactActionReference; readonly input: unknown }
+/** What the platform's card for work with nobody there was read from: the frozen command, as it names the work and what it uses. */
+export interface GrantShown { readonly id: string; readonly title: string; readonly version: string; readonly uses: readonly UnattendedUse[] }
 
 export interface ProtectedReviewEntry {
-  /** What the platform's own card showed when the person pressed Send there; only a command that sends (`trusted_send`) needs it, and only that card gives it. */
-  readonly shown?: SendShown;
+  /** What the platform's own card showed when the person pressed there; only a command decided on one (`trusted_send`, `trusted_grant`) needs it, and only that card gives it. */
+  readonly shown?: SendShown | GrantShown;
   readonly onSaved?: ProjectReviewCommit["onSaved"];
   readonly caller: ActionCallContext;
   readonly action: ActionUserAction & { readonly source: "web" | "management" };
@@ -221,6 +230,15 @@ export async function readPendingSend(host: HostActionClients & HostActionDirect
   if (lookup.draft) holdDraft(host, project.project_id, held.caller.actor_id, held.view.reference, lookup);
   held.assertCurrent();
   return { ...sendOf(sends, held.commands[choices[0]!]), reference: held.view.reference, choice_id: choices[0]! };
+}
+
+/** What a pending command would let run by itself, for the platform's own card (S-unattended-work): from the frozen command itself. */
+export async function readPendingGrant(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, project: LocalHostProjectReference, lookup: TrustedReviewLookup, entry: ReadReviewEntry): Promise<GrantShown & { reference: TrustedReviewReference; choice_id: string }> {
+  const held = await loadOffer(host, project, assertActionInput(TRUSTED_REVIEW_LOOKUP_SCHEMA, lookup) as TrustedReviewLookup, entry);
+  const grants = held.definition.action.trusted_grant, choices = Object.keys(held.commands);
+  if (!grants || choices.length !== 1) throw missing();
+  held.assertCurrent();
+  return { ...grantOf(grants, held.commands[choices[0]!]), reference: held.view.reference, choice_id: choices[0]! };
 }
 
 async function readByReference(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, project: LocalHostProjectReference, reference: TrustedReviewReference, entry: ReadReviewEntry) {
@@ -305,10 +323,10 @@ export async function decideProjectReview(host: HostActionClients & HostActionDi
     throw new ActionError("actions.forbidden", "Multi-person approval needs a shared team project", { text_key: "workbench.project.error.team-required" });
   }
   const frozenChoice = structuredClone(held.commands[command.choice_id]);
-  // A command that sends is decided on the platform's own card alone, for exactly what that card showed: not on a page's word, a command line's or a model's.
-  const sends = held.definition.action.trusted_send;
-  if (sends && (entry.action.source !== "web" || !entry.shown || !same(entry.shown, sendOf(sends, frozenChoice)))) {
-    throw new ActionError("actions.forbidden", "A send is approved on the platform's own card", { text_key: "workbench.project.error.send-card-only" });
+  // A command that sends, or lets work run by itself, is decided on the platform's own card alone, for exactly what that card showed: not on a page's word, a command line's or a model's.
+  const read = onItsCard(held.definition.action, frozenChoice);
+  if (read && (entry.action.source !== "web" || !entry.shown || !same(entry.shown, read))) {
+    throw new ActionError("actions.forbidden", "This is approved on the platform's own card", { text_key: held.definition.action.trusted_send ? "workbench.project.error.send-card-only" : "workbench.project.error.grant-card-only" });
   }
   const { caller } = held;
   const wholeSubject = held.wholeChoices?.includes(choice.id) ? held.view.target.subject.id : undefined;

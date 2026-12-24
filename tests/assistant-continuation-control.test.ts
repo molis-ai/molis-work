@@ -1,3 +1,4 @@
+import { toldNow } from "./fixtures/told-now.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -38,8 +39,7 @@ async function scheduledAssistant(t: TestContext) {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let holding = false;
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"],
-    host: async () => { if (holding) { entered.resolve(); await release.promise; } return host; },
+  const service = new AssistantService(store, { personalSpace,     host: async () => { if (holding) { entered.resolve(); await release.promise; } return host; },
     authority: async () => { throw new Error("No round should start"); } }, "user");
   t.after(async () => { service.close(); service.continuations.close(); await adapter.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   const events: string[] = [], boards = adapter.collaboration!.boards!;
@@ -114,7 +114,7 @@ test("assistant close during a job ending read leaves the notice and running car
     action: { capability_id: "files.status", provider_id: "files" }, ended: "done" } }]);
   await new Promise(resolve => setImmediate(resolve));
   const saved = store.card(work.work_id, card.card_id);
-  assert.deepEqual({ notices: store.notices.open().length, revision: saved.revision, status: saved.status },
+  assert.deepEqual({ notices: toldNow(store.notices).length, revision: saved.revision, status: saved.status },
     { notices: 0, revision: card.revision, status: "running" });
 });
 
@@ -139,7 +139,7 @@ test("assistant close while reading delegated results prevents a hand-back reque
   service.close();
   result.resolve([{ node_id: "check", title: child.title, state: "succeeded", ended_at: new Date(Date.parse(work.created_at) + 1).toISOString() }]);
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual({ requests: claims.mock.callCount(), notices: store.notices.open().length, rounds: store.rounds(work.work_id).length },
+  assert.deepEqual({ requests: claims.mock.callCount(), notices: toldNow(store.notices).length, rounds: store.rounds(work.work_id).length },
     { requests: 0, notices: 0, rounds: 1 });
 });
 
@@ -189,7 +189,7 @@ test("ASC-18: rejecting controls on an idle work changes neither its stored choi
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   let cancellations = 0;
   const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async () => { throw new Error("No round should start"); }, cancelSetups: () => { cancellations++; } }, "user");
   const work = store.create({ actor_id: "user", title: "Untouched work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   try {
@@ -203,7 +203,7 @@ test("ASC-18: rejecting controls on an idle work changes neither its stored choi
 
 test("ASC-34: a failed latest Send keeps a durable pause and draft", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const ports = { personalSpace, pages: async () => ["home"], host: async (): Promise<AgentHost> => { throw new Error("runtime unavailable"); },
+  const ports = { personalSpace, host: async (): Promise<AgentHost> => { throw new Error("runtime unavailable"); },
     authority: async () => { throw new Error("must not dispatch"); } };
   const service = new AssistantService(store, ports, "user");
   const work = store.create({ actor_id: "user", title: "Waiting work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
@@ -228,7 +228,7 @@ test("ASC-34: an earlier Send failing after a newer accepted input cannot replac
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async () => { throw new Error("must not dispatch old input"); },
     characters: async () => { entered.resolve(); await release.promise; throw new Error("old character lookup failed"); } }, "user");
   const work = store.create({ actor_id: "user", title: "Waiting work", scope: "project",
@@ -250,7 +250,7 @@ test("ASC-34: an earlier Send failing after a newer accepted input cannot replac
 test("B10-R3: a late failed Send preserves a newer saved or explicitly cleared draft", async () => {
   for (const newer of ["New durable draft", ""]) {
     const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-    const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("runtime unavailable"); },
+    const service = new AssistantService(store, { personalSpace, host: async () => { throw new Error("runtime unavailable"); },
       authority: async () => { throw new Error("must not dispatch"); } }, "user");
     try {
       const work = store.create({ actor_id: "user", title: "Draft owner", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
@@ -267,7 +267,7 @@ test("B10-R3: a late failed Send preserves a newer saved or explicitly cleared d
 test("ASC-34: late Send acceptance preserves a delegated work stopped directly by its parent", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async () => { throw new Error("No round should start"); } }, "user");
   const work = store.create({ actor_id: "user", title: "Child work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null,
     delegated_by: { taskboard_id: "parent-graph", node_id: "child", title: "Parent work", acceptance: "Return findings" } });
@@ -294,7 +294,7 @@ test("ASC-36: explicit keep-connections stops and withdraws business without can
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), events: string[] = [];
   let workId = "";
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No business round may start"); },
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async () => { throw new Error("No business round may start"); },
     cancelSetups: () => { events.push("cancel"); } }, "user");
   // The SDK wait mechanism has separate live coverage; this test isolates the control/owner ordering.
   t.mock.method(service.continuations, "view", async () => ({ wait: { wait_id: "control-fixture", state: "waiting" } }));
@@ -325,7 +325,7 @@ test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter an
   let starter: AgentContinuationStarter | undefined;
   const serving = t.mock.method(adapter.collaboration!, "serveStarts", (served: AgentContinuationStarter) => { starter = served; return () => {}; });
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
   const ask = () => starter!({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
     request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n" });
   try {
@@ -352,7 +352,7 @@ for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a 
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const observer = Promise.withResolvers<Parameters<typeof adapter.observe>[1]>();
   let detached = 0;
@@ -376,7 +376,7 @@ for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a 
     else store.update("user", work.work_id, null, { continuation_hold: "paused", draft: "Newest intent" });
     release.resolve(); await new Promise(resolve => setImmediate(resolve));
     assert.equal(store.observed.of("user", work.work_id), "running", "the obsolete observation must not be committed");
-    assert.deepEqual(service.notices.notices(null), [], "there is no false completed notification");
+    assert.deepEqual(toldNow(store.notices), [], "there is no false completed notification");
     if (change === "latest-input") assert.equal(store.get("user", work.work_id).draft, "Newest intent");
   } finally { release.resolve(); service.continuations.close(); await adapter.close(); db.close(); await rm(directory, { recursive: true, force: true }); }
 });
@@ -400,7 +400,7 @@ test("B10-R3: the current version works and saved send receipts survive a real d
   const directory = await mkdtemp(join(tmpdir(), "assistant-v1-reopen-")), file = join(directory, "assistant.db");
   let db = new DatabaseSync(file);
   const store = new AssistantStore(db), host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async () => { throw new Error("This storage check starts no model"); } }, "user");
   try {
     const work = store.create({ actor_id: "user", title: "Durable draft", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
@@ -455,8 +455,7 @@ test("101-2: concurrent startFor reuses settled same-key run and re-evaluates af
   };
   const service = new AssistantService(store, {
     personalSpace,
-    pages: async () => ["home"],
-    host: async () => ({ adapter: () => adapter } as never),
+        host: async () => ({ adapter: () => adapter } as never),
     authority: async () => { throw new Error("No real dispatch expected"); },
   }, "user");
   const continuations = service.continuations;
@@ -545,7 +544,7 @@ test("D-13 / AST-29: revoking a space from Personal Space cross-space switch gov
   agents.register(adapter);
   closeAssistantService(home.host);
   const { service } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: agents, agentReady: async () => {},
-    projectTitle: async () => "Overview", pages: async () => [], projectReference: async id => {
+    projectTitle: async () => "Overview", projectReference: async id => {
       if (id === a.project_id) return a.reference;
       if (id === b.project_id) return b.reference;
       assert.equal(id, "personal");

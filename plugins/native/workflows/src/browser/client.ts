@@ -3,13 +3,15 @@ import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import type { Page as Paged, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { RunView, StepGaps } from "../actions.js";
+import type { AutoView } from "../auto-actions.js";
 import type { RunItem, Workflow } from "../run.js";
-import { isStepValue, TEST_OPERATORS, type AbilityStep, type EachStep, type JsonValue, type JudgeStep, type TestOperator, type ValueSource, type WorkflowStep } from "../shape.js";
+import { isStepValue, TEST_OPERATORS, type AbilityStep, type EachStep, type JsonValue, type JudgeStep, type TestOperator, type ValueSource, type WorkflowStart, type WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 import { changeInside, changeList, changeOne, flatSteps, insideOf, listsIn, stepsBefore } from "../tree.js";
 import { drawFlow, drawList, foldKey, isLive, isOver, needsPerson, sameSteps } from "./draw.js";
 import { abilityFor, createPage, loadAbilities, loadObjects, loadRules, mountWorkflows, type Menu, type WorkflowsHost, type WorkflowsPage } from "./page.js";
-import { answersMenu, doingMenu, howMenu, moreMenu, onlyMenu, otherwiseMenu, outMenu, passMenu, pickerHtml, pickerRows, stepMenu, valueMenu, whoMenu } from "./picker.js";
+import { answersMenu, doingMenu, howMenu, moreMenu, onlyMenu, otherwiseMenu, outMenu, passMenu, pickerHtml, pickerRows, startMenu, stepMenu, valueMenu, whoMenu } from "./picker.js";
+import { settleStart, startPressed, type StartHands } from "./start.js";
 import { answersLeft, handedBy } from "./words.js";
 
 const PAGE = 50;
@@ -32,6 +34,7 @@ function drawRun(page: WorkflowsPage): void {
   const asks = thing ? `${run!.run_id}:${thing.step}:${thing.item}` : step ? `${run!.run_id}:${step.step_id}:${step.state}` : null, came = asks !== null && asks !== page.asks;
   drawFlow(page);
   openSend(page);
+  settleStart(page, handsOf(page));
   page.asks = asks;
   if (came) page.view.querySelector(thing ? `[data-wf-item="${CSS.escape(thing.item)}"]` : `[data-wf-step="${CSS.escape(step!.step_id)}"]`)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
@@ -79,6 +82,8 @@ function took(ui: WorkflowsPage["ui"], runs: Paged<RunSummary>, read: RunView | 
   ui.run = run;
 }
 
+interface Read { readonly workflow: Workflow; readonly gaps: StepGaps; readonly auto: AutoView | null }
+
 /** Opens a workflow with its latest run under its steps, where one is under way or the steps have not changed since. */
 async function openFlow(page: WorkflowsPage, id: string): Promise<void> {
   const { ui } = page, nav = ++page.nav, before = ui.rules;
@@ -87,7 +92,7 @@ async function openFlow(page: WorkflowsPage, id: string): Promise<void> {
   const { saving } = page;
   await saving.catch(() => undefined);
   const same = () => ui.flow?.workflow_id === id;
-  const [{ workflow, gaps, ai_available }, runs] = await Promise.all([page.api<{ workflow: Workflow; gaps: StepGaps; ai_available: boolean }>("/" + encodeURIComponent(id)),
+  const [{ workflow, gaps, ai_available, auto }, runs] = await Promise.all([page.api<Read & { ai_available: boolean }>("/" + encodeURIComponent(id)),
     runsPage(page, id, same() ? Math.max(5, ui.runs.length) : 5), loadAbilities(page)]);
   if (nav !== page.nav) return;
   const last = runs.items[0], read = last ? await readRun(page, last.run_id) : null;
@@ -96,9 +101,9 @@ async function openFlow(page: WorkflowsPage, id: string): Promise<void> {
   flush(page);
   // Answers still on their way to that one are not shown here (`nav`).
   // Its title and words go with it: one that holds the cursor would otherwise be kept as the same field of the next.
-  if (!same()) { page.nav++; closeMenu(page); page.view.replaceChildren(); Object.assign(ui, { past: false, asked: false, undo: null, folds: {}, opened: null, query: "", within: null, run: null, runs: [], runsCursor: null, flow: workflow, gaps }); }
+  if (!same()) { page.nav++; closeMenu(page); page.view.replaceChildren(); Object.assign(ui, { past: false, asked: false, undo: null, folds: {}, opened: null, query: "", within: null, run: null, runs: [], runsCursor: null, flow: workflow, gaps, auto, asking: null, timing: false }); }
   // The page opens the same workflow again while it is already shown: what the person changed since then is newer than what was read.
-  else if (saving === page.saving && workflow.revision >= ui.flow!.revision) Object.assign(ui, { flow: workflow, gaps });
+  else if (saving === page.saving && workflow.revision >= ui.flow!.revision) Object.assign(ui, { flow: workflow, gaps, auto });
   ui.ai = ai_available;
   took(ui, runs, read);
   show(page, true); draw(page);
@@ -128,7 +133,7 @@ function renewRules(page: WorkflowsPage): void {
 
 function closeFlow(page: WorkflowsPage): void {
   page.nav++; flush(page);
-  Object.assign(page.ui, { flow: null, run: null, past: false, runs: [], menu: null });
+  Object.assign(page.ui, { flow: null, auto: null, asking: null, timing: false, run: null, past: false, runs: [], menu: null });
   show(page, false); page.view.replaceChildren(); drawList(page); tell(page);
   writeStoredJson(placeKey(page), { workflow: null }, "session");
 }
@@ -136,14 +141,14 @@ function closeFlow(page: WorkflowsPage): void {
 // ── Changing the steps ──
 
 /** Saves what is on the page. The last thing typed wins; what comes back is only used while nothing newer was typed meanwhile. */
-function save(page: WorkflowsPage, id: string, patch: { title?: string; steps?: readonly WorkflowStep[] }): void {
+function save(page: WorkflowsPage, id: string, patch: { title?: string; steps?: readonly WorkflowStep[]; start?: WorkflowStart | null }): void {
   page.saving = page.saving.catch(() => undefined).then(async () => {
     const { workflow } = await page.api<{ workflow: Workflow }>("/" + encodeURIComponent(id), { ...patch });
-    const { gaps } = await page.api<{ gaps: StepGaps }>("/" + encodeURIComponent(id));
+    const { gaps, auto } = await page.api<Read>("/" + encodeURIComponent(id));
     const { ui } = page;
-    ui.list = ui.list.map(row => row.workflow_id === id ? { ...row, title: workflow.title } : row);
+    ui.list = ui.list.map(row => row.workflow_id === id ? { ...row, ...workflow, on: auto?.on ?? false } : row);
     if (ui.flow?.workflow_id !== id) { drawList(page); return; }
-    ui.flow = { ...ui.flow, revision: workflow.revision, updated_at: workflow.updated_at }; ui.gaps = gaps;
+    ui.flow = { ...ui.flow, revision: workflow.revision, updated_at: workflow.updated_at }; Object.assign(ui, { gaps, auto });
     draw(page);
   });
   page.saving.catch(page.failure);
@@ -169,7 +174,7 @@ function change(page: WorkflowsPage, next: readonly WorkflowStep[], { undo = tru
   if (undo) ui.undo = flow.steps;
   ui.flow = { ...flow, steps: next };
   // Until the answer to this save, a step that was fine is not told off by an older one.
-  ui.gaps = {};
+  ui.gaps = {}; ui.asking = null;
   closeMenu(page); draw(page); save(page, flow.workflow_id, { steps: next });
   return true;
 }
@@ -261,6 +266,7 @@ function fill(page: WorkflowsPage, menu: Extract<Menu, { kind: "value" }>, sourc
 
 function menuHtml(page: WorkflowsPage, menu: Menu): string {
   const { ui } = page, steps = ui.flow!.steps, step = "step" in menu ? stepOf(page, menu.step) : undefined;
+  if (menu.kind === "start") return startMenu(ui);
   if (menu.kind === "add" || menu.kind === "swap") return `<div class="wf-picker">${pickerHtml(ui)}</div>`;
   if (!step) return "";
   if (menu.kind === "value") return valueMenu(ui, steps, step, menu.field);
@@ -335,16 +341,37 @@ async function act(page: WorkflowsPage, run: () => Promise<RunView | undefined>)
   }
 }
 
-async function start(page: WorkflowsPage): Promise<void> {
-  const { ui } = page, flow = ui.flow!;
+/** Whether every step has what it needs, once all that was typed is saved. Where one does not, the page now says what. */
+async function nothingMissing(page: WorkflowsPage): Promise<boolean> {
+  const { ui } = page;
   flush(page);
   await page.saving.catch(() => undefined);
-  if (Object.keys(ui.gaps).length) {
-    ui.asked = true; draw(page);
-    page.view.querySelector(".wf-problem")?.closest(".wf-step")?.scrollIntoView({ block: "center", behavior: "smooth" });
-    return;
-  }
-  ui.undo = null; ui.asked = false; ui.folds = {};
+  if (!Object.keys(ui.gaps).length) return true;
+  ui.asked = true; draw(page);
+  page.view.querySelector(".wf-steps [data-wf-step] .wf-problem")?.closest(".wf-step")?.scrollIntoView({ block: "center", behavior: "smooth" });
+  return false;
+}
+
+/** What the first line of the page, when the workflow starts, is given to work with. */
+const handsOf = (page: WorkflowsPage): StartHands => ({
+  change: (start, steps) => {
+    const { ui } = page;
+    if (!ui.flow || ui.past || isLive(ui)) return;
+    flush(page);
+    const { start: _before, ...flow } = ui.flow;
+    ui.flow = { ...flow, ...(start?.time ? { start } : {}), ...(steps ? { steps } : {}) };
+    Object.assign(ui, { asking: null, timing: false, ...(steps ? { gaps: {}, undo: null } : {}) });
+    draw(page); save(page, flow.workflow_id, { start: start?.time ? start : null, ...(steps ? { steps } : {}) });
+  },
+  ready: () => nothingMissing(page),
+  reread: async () => { const id = page.ui.flow?.workflow_id; if (id) await openFlow(page, id); await readList(page); drawList(page); },
+  draw: () => drawRun(page),
+});
+
+async function start(page: WorkflowsPage): Promise<void> {
+  const { ui } = page, flow = ui.flow!;
+  if (!await nothingMissing(page)) return;
+  ui.undo = null; ui.asking = null; ui.asked = false; ui.folds = {};
   await act(page, () => page.api<RunView>(`/${encodeURIComponent(flow.workflow_id)}/runs`, {}));
 }
 
@@ -372,9 +399,10 @@ const answer = (page: WorkflowsPage, body: Record<string, unknown>) => act(page,
  * page then reads what came of it, or stops the run when they do not want it sent.
  */
 function openSend(page: WorkflowsPage): void {
-  const places = [...page.view.querySelectorAll<HTMLElement>("[data-wf-send]")], place = places.find(one => one === page.sending) ?? places[0];
+  const places = [...page.view.querySelectorAll<HTMLElement>("[data-wf-send]")], place = page.ui.asking ? undefined : places.find(one => one === page.sending) ?? places[0];
   // The platform shows one at a time, and the one the person is at stays: any other says that it comes next.
   for (const other of places) if (other !== place) other.innerHTML = `<div class="wf-note">${t("workflows.page.send-next")}</div>`;
+  if (!place) page.sending = undefined;
   if (!place || place === page.sending) return;
   place.textContent = "";
   page.sending = place;
@@ -398,7 +426,7 @@ function goForModel(page: WorkflowsPage): void {
 // ── The page ──
 
 /** The presses that change the steps or open a menu that does. */
-const CHANGES: ReadonlySet<string> = new Set(["word", "step-menu", "add", "split", "path-add"]);
+const CHANGES: ReadonlySet<string> = new Set(["word", "step-menu", "add", "split", "path-add", "when-done", "when-off", "auto-back"]);
 
 function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
   const { ui, nav } = page, { wf, step = "", item } = button.dataset, menu = ui.menu, about = { step, ...(item === undefined ? {} : { item }) };
@@ -409,6 +437,7 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
   if ((ui.past || isLive(ui)) && CHANGES.has(wf ?? "")) return;
   const run = <T>(work: Promise<T>) => { work.catch(page.failure); };
   if (button.dataset.wfOpen) return run(openFlow(page, button.dataset.wfOpen));
+  if (startPressed(page, button, handsOf(page))) return;
   switch (wf) {
     case "new": return run(page.api<{ workflow: Workflow }>("", { title: "", steps: [] }).then(async ({ workflow }) => { await readList(page); await openFlow(page, workflow.workflow_id); page.view.querySelector<HTMLElement>("[data-wf-query]")?.focus(); }));
     case "more-list": return run(readList(page, true).then(() => drawList(page)));
@@ -438,6 +467,8 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     case "back": ui.past = false; ui.opened = null; return run(openFlow(page, ui.flow!.workflow_id));
     case "undo": if (ui.undo) { const before = ui.undo; ui.undo = null; change(page, before, { undo: false }); } return;
     case "word": {
+      if (button.dataset.about === "when") return openTiming(page);
+      if (button.dataset.about === "start") return openMenu(page, { kind: "start" }, button);
       const about = button.dataset.about!, field = about.startsWith("value:") ? about.slice("value:".length) : undefined;
       if (about.startsWith("answers:")) return openMenu(page, { kind: "answers", step, path: about.slice("answers:".length) }, button);
       return openMenu(page, field === undefined ? { kind: about as "swap", step } : { kind: "value", step, field }, button);
@@ -468,15 +499,19 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     case "within-none": ui.within = null; return refreshPicker(page);
     case "choose-ability": return chooseAbility(page, button.dataset.capability!, button.dataset.provider!);
     case "choose-own": return chooseOwn(page, button.dataset.own!);
+    // On a time, or not: choosing one opens the editor for it in place.
+    case "start-time": closeMenu(page); return ui.flow?.start?.time ? handsOf(page).change(null) : openTiming(page);
     default: if (menu && "step" in menu) chosen(page, menu, button);
   }
 }
+
+function openTiming(page: WorkflowsPage): void { page.ui.timing = true; page.ui.asking = null; drawRun(page); }
 
 /** The first answer nothing leads on from yet, for a new path to start with. */
 const free = (page: WorkflowsPage, judge: JudgeStep) => answersLeft(page.ui, judge).slice(0, 1);
 
 /** A press inside the menu of one step. */
-function chosen(page: WorkflowsPage, menu: Exclude<Menu, { kind: "add" }>, button: HTMLElement): unknown {
+function chosen(page: WorkflowsPage, menu: Exclude<Menu, { kind: "add" | "start" }>, button: HTMLElement): unknown {
   const { ui } = page, data = button.dataset, steps = ui.flow!.steps;
   if (data.wf === "take" && menu.kind === "value") return fill(page, menu, { step: data.from!, path: data.path! });
   if (data.wf === "fix" && menu.kind === "value") return fill(page, menu, { value: JSON.parse(data.json!) as JsonValue, ...(data.label ? { label: data.label } : {}) });
@@ -589,7 +624,12 @@ function typed(page: WorkflowsPage, target: HTMLElement): void {
 
 function wire(page: WorkflowsPage): void {
   const { root, pop, host, ui } = page, { signal } = host.scope;
-  root.addEventListener("click", event => { const button = (event.target as Element).closest<HTMLElement>("[data-wf],[data-wf-open]"); if (button) pressed(page, button); }, { signal });
+  root.addEventListener("click", event => {
+    const button = (event.target as Element).closest<HTMLElement>("[data-wf],[data-wf-open]"); if (!button) return;
+    // The switch shows what stands, not what was pressed: only the platform's card turns it on.
+    if (button instanceof HTMLInputElement) event.preventDefault();
+    pressed(page, button);
+  }, { signal });
   root.addEventListener("input", event => typed(page, event.target as HTMLElement), { signal });
   root.addEventListener("focusout", event => { if ((event.target as HTMLElement).matches("[data-wf-title],[data-wf-ask]")) flush(page); }, { signal });
   root.addEventListener("submit", event => {
@@ -652,11 +692,15 @@ function follow(page: WorkflowsPage): void {
     // What the person has just changed and is still on its way counts over what is stored.
     const { saving } = page;
     await saving.catch(() => undefined);
-    const saved = page.typed || ui.menu ? undefined : await page.api<{ workflow: Workflow; gaps: StepGaps }>("/" + encodeURIComponent(flow.workflow_id));
+    const saved = page.typed || ui.menu ? undefined : await page.api<Read>("/" + encodeURIComponent(flow.workflow_id));
     if (nav !== page.nav || ui.busy) return;
     took(ui, runs, read);
     if (isLive(ui)) closeMenu(page);
-    if (saved && saving === page.saving && !page.typed && !ui.menu && saved.workflow.revision >= ui.flow!.revision) { ui.flow = saved.workflow; ui.gaps = saved.gaps; }
+    if (saved && saving === page.saving && !page.typed && !ui.menu && saved.workflow.revision >= ui.flow!.revision) {
+      // What is asked before it is turned on is about the workflow as it was when it was asked.
+      if (saved.workflow.revision !== ui.flow!.revision) ui.asking = null;
+      Object.assign(ui, { flow: saved.workflow, gaps: saved.gaps, auto: saved.auto });
+    }
     drawRun(page); readItem(page);
     if (!isLive(ui)) renewRules(page);
   });

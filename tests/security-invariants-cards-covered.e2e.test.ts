@@ -16,6 +16,9 @@ const LONG = "接着往下读，请点这里。不会改动任何内容。 ".rep
 const CARDS = {
   send: { area: "[data-send-area]", control: "send", note: "[data-send-note]", open: `pageHost.sendCard(place, { action: "letters.send", request_id: "one" })`,
     read: { title: "发信", provider: "信箱", input: { text: "周六见" }, rows: [{ at: ["text"], label: "正文", kind: "text" }], sends: "frozen" } },
+  // The same card for work that may run with nobody there (S-unattended-work).
+  grant: { area: "[data-send-area]", control: "send", note: "[data-send-note]", open: `pageHost.grantCard(place, { action: "letters.nightly", request_id: "one" })`,
+    read: { title: "每晚发信", lines: [{ group: "changes", provider: "信箱", title: "发信", account: "me@b.example" }], shown: "frozen" } },
   letter: { area: "[data-letter-area]", control: "send", note: "[data-letter-note]", open: `pageHost.letter(place, { to: "a@b.example", subject: "s", text: "周六见" }).sent`,
     read: { accounts: [{ capability_id: "mail.send", provider_id: "mail", service_id: "mail", account: "me", label: "me@b.example" }], services: [] } },
   connection: { area: "[data-connection-need-area]", control: "use:one", note: ".connection-need-area__note", open: `pageHost.connectionNeed(place, { kind: "slot", slot_id: "github" })`,
@@ -37,7 +40,7 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
     const answer = (value, status = 200) => Promise.resolve(new view.Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } }));
     window.written = 0;
     view.fetch = function (input, init) {
-      const at = String(input?.url ?? input), kind = /plugin-page-(send|letter|connection|install)$/.exec(at)?.[1];
+      const at = String(input?.url ?? input), kind = /plugin-page-(send|grant|letter|connection|install)$/.exec(at)?.[1];
       if (at.includes("/api/settings/connectors/connections?")) return answer({ connections: [{ connection_id: "one", display_name: "工作账号", account_label: "工作账号", auth_method: "token", state: "connected" }] });
       if (!kind) return real.apply(view, arguments);
       if (["read", "preview"].includes(JSON.parse(init.body).operation)) return answer(reads[kind]);

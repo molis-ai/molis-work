@@ -17,6 +17,7 @@ import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-bas
 import { CODING_FILE_CHANGED_EVENT } from "@molis-ai/molis-work-plugin-coding";
 import { pagesActions, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 import { scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
+import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { LOCAL_JOURNAL_SCHEMA_SQL, LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 import { SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -27,26 +28,24 @@ import { fixture as withPagesHost } from "./fixtures/pages-action-host.js";
 
 /**
  * W4-10: what waits on the person is one read, `GET /api/attention`, on the Home page and on each project page. It answers
- * the Assistant's notices for the surface asked about, the count of plugin deliveries waiting, on the Home page the title
+ * the person's notifications as they stand on the surface asked about, on the Home page the title
  * bar's background tasks, and on a project page the board's event cursor with the project's work line and the tasks behind it
  * (WLN-17, WLN-34: the bottom line and the task panel paint from this read and have no beat of their own), so a page that is
  * only open does not poll each owner apart.
  */
 
-interface Attention { background_tasks: HomeBackgroundTasksReadResult | null; notices: unknown[] | null; plugin_events_pending: number | null; board_cursor: number | null;
+interface Attention { background_tasks: HomeBackgroundTasksReadResult | null; notifications: PersonNotifications | null; board_cursor: number | null;
   line: { events: unknown[]; issues: unknown[] } | null; tasks: { tasks: unknown[]; issues: unknown[] } | null }
-type Notice = import("@molis-ai/molis-work-contracts/services/assistant").AssistantNotice;
 
 test("W4-10-01 the Home page's attention read answers background tasks and notices, with no project parts", async t => {
   const home = await openTestHome(t);
   await home.createProject("Attention");
   const attention = await home.web.get<Attention>("/api/attention");
-  assert.deepEqual(Object.keys(attention).sort(), ["background_tasks", "board_cursor", "line", "notices", "personal_access", "plugin_events_pending", "tasks"]);
+  assert.deepEqual(Object.keys(attention).sort(), ["background_tasks", "board_cursor", "line", "notifications", "personal_access", "tasks"]);
   assert.deepEqual((attention as { personal_access?: unknown }).personal_access, [], "no outside tool is waiting for the person's answer (S-mcp-personal-binding)");
   assert.deepEqual([attention.line, attention.tasks], [null, null], "the Home page has no work line");
   assert.deepEqual(attention.background_tasks, { tasks: [], issues: [] }, "no Coding session is under way in any project");
-  assert.ok(Array.isArray(attention.notices), "the Assistant's notices are read");
-  assert.equal(attention.plugin_events_pending, 0, "the Home page runs no project's plugins");
+  assert.deepEqual(attention.notifications, { items: [], put_off: [] }, "the person has been told nothing yet");
   assert.equal(attention.board_cursor, null, "the Home page has no board");
 });
 
@@ -62,12 +61,11 @@ test("W4-10-01 a project page's attention read carries the board cursor the Goal
   assert.equal(attention.background_tasks, null, "a project page has no cross-project list: its tasks come with its line");
   assert.ok(Array.isArray(attention.line?.events) && Array.isArray(attention.line?.issues), "WLN-17: the project's work line, as the mainline service reads it for the person");
   assert.ok(Array.isArray(attention.tasks?.tasks) && Array.isArray(attention.tasks?.issues), "WLN-34: the tasks behind it, from the task table");
-  assert.ok(Array.isArray(attention.notices));
-  assert.equal(typeof attention.plugin_events_pending, "number", "the project's plugin deliveries are counted");
+  assert.ok(Array.isArray(attention.notifications?.items));
 });
 
-// QA-022: a reminder the person set comes due through the serving Host's own timer; the attention read tells the same notice.
-test("W4-10-01 QA-022 a real Todo reminder that came due is in the Home page's attention read, exactly as the Assistant tells it", { timeout: 60_000 }, async t => {
+// QA-022: a reminder the person set comes due through the serving Host's own timer; the attention read tells it.
+test("W4-10-01 QA-022 a real Todo reminder that came due is in the Home page's attention read, once", { timeout: 60_000 }, async t => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const home = await openTestHome(t);
   const title = "QA-022 回电话";
@@ -78,28 +76,26 @@ test("W4-10-01 QA-022 a real Todo reminder that came due is in the Home page's a
   await home.web.post(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`, { title, remind_at: new Date(Date.now() + 10).toISOString() });
   await pause(25); t.mock.timers.tick(60_000);
   const deadline = Date.now() + 10_000;
-  let told: Notice[] = [];
+  let attention: Attention;
+  const told = () => attention.notifications!.items.filter(notice => noticeText(notice).includes(title));
   do {
-    ({ notices: told } = await home.web.get<{ notices: Notice[] }>("/api/assistant/notices"));
-    if (told.some(notice => noticeText(notice).includes(title))) break;
+    attention = await home.web.get<Attention>("/api/attention");
+    if (told().length) break;
     assert.ok(Date.now() < deadline, "the Host's reminder timer did not tell the Todo reminder");
     // A sweep still running when its minute comes skips that minute, as on a slow runner; the next minute looks again.
     t.mock.timers.tick(60_000); await pause(25);
   } while (true);
-  const attention = await home.web.get<Attention>("/api/attention");
-  assert.deepEqual(attention.notices, told, "the attention read answers the Assistant's own notices, not a copy of its own");
-  assert.deepEqual((attention.notices as Notice[]).filter(notice => noticeText(notice).includes(title)).map(notice => notice.kind), ["reminder"], "the one reminder, told once");
+  assert.deepEqual(told().map(notice => [notice.channel_id, notice.level, notice.unseen, notice.banner]), [["reminder", "strong", true, true]], "the one reminder, told once");
   assert.deepEqual(attention.background_tasks, { tasks: [], issues: [] });
-  assert.equal(attention.plugin_events_pending, 0);
   assert.equal(attention.board_cursor, null);
 });
 
 // QA-022: a delivery the market holds for the person is counted exactly; a cursor that has caught up is not.
-test("W4-10-01 QA-022 a project page's attention read counts exactly the plugin deliveries waiting on the person", async t => {
+test("W4-10-01 QA-022 a project page's attention read tells of the plugin deliveries waiting on the person, once, until none waits", async t => {
   const home = await openTestHome(t);
   const project = await home.createProject("Attention", ["coding", "git"].map(builtinPluginUuid));
   const base = `/projects/${encodeURIComponent(project.project_id)}`;
-  assert.equal((await home.web.get<Attention>(`${base}/api/attention`)).plugin_events_pending, 0, "nothing waits in a new project");
+  assert.deepEqual((await home.web.get<Attention>(`${base}/api/attention`)).notifications?.items, [], "nothing waits in a new project");
   // As a Host crash leaves it (tests/plugin-event-recovery.e2e.test.ts), through the owner's repository on the project's database:
   // Coding published a file change, Git's delivery was cut off with its outcome unknown, and an earlier installation's cursor caught up.
   const db = openTestSqlite(project.database_path);
@@ -118,13 +114,18 @@ test("W4-10-01 QA-022 a project page's attention read counts exactly the plugin 
   const attention = await home.web.get<Attention>(`${base}/api/attention?surface=${builtinPluginUuid("todo")}`);
   const { pending } = await home.web.get<{ pending: Array<{ cursor: { subscriber_plugin_id: string; state: string } }> }>(`${base}/api/plugins/runtime/events`);
   assert.deepEqual(pending.map(view => [view.cursor.subscriber_plugin_id, view.cursor.state]), [["920e5488-c8d1-41dc-a336-5bcfd3581a69", "quarantined"]]);
-  assert.equal(attention.plugin_events_pending, 1, "the held delivery, and only it");
-  const { notices } = await home.web.get<{ notices: unknown[] }>(`${base}/api/assistant/notices?surface=${builtinPluginUuid("todo")}`);
-  assert.deepEqual(attention.notices, notices, "the surface's notices, as the Assistant tells them");
+  const told = attention.notifications!.items;
+  assert.deepEqual(told.map(notice => [notice.channel_id, notice.from, notice.open?.surface, notice.partition_id]), [["upkeep", "Git", "market", project.project_id]], "the held delivery, and only it");
+  assert.deepEqual((await home.web.get<Attention>(`${base}/api/attention`)).notifications?.items.map(notice => notice.notification_id), told.map(notice => notice.notification_id), "reading again tells nothing new");
+  const recovered = openTestSqlite(project.database_path);
+  try { recovered.prepare("UPDATE plugin_event_cursors SET state = 'idle' WHERE state = 'quarantined'").run(); } finally { recovered.close(); }
+  assert.deepEqual((await home.web.get<Attention>(`${base}/api/attention`)).notifications?.items, [], "over once none waits");
   const { observed_event_cursor } = await home.web.get<{ observed_event_cursor: number }>(`${base}/api/board/cursor`);
   assert.equal(attention.board_cursor, observed_event_cursor);
   assert.equal(attention.background_tasks, null);
 });
+
+const NONE: PersonNotifications = { items: [], put_off: [] };
 
 /** The route alone over loopback, with readers the test controls. */
 async function serveAttention(t: TestContext, sources: AttentionSources) {
@@ -147,10 +148,10 @@ async function serveAttention(t: TestContext, sources: AttentionSources) {
 // QA-022: each part keeps to its own reader. One that throws, or whose answer is refused, is null; the other three stay exact.
 test("W4-10-01 QA-022 a reader that fails nulls only its own part of the attention read", async t => {
   const tasks: HomeBackgroundTasksReadResult = { tasks: [], issues: [{ project_id: "project-a", source: null, code: "actions.execution_failed" }] };
-  const told = (surface: string | null) => [{ notice_id: "notice-1", kind: "reminder", surface }];
+  const told = (surface: string | null) => ({ items: [], put_off: [], paused: { rule_id: String(surface), until: "2026-12-24T00:00:00.000Z" } });
   const table = { tasks: [{ id: "task-1" }], issues: [] }, line = { events: [{ id: "event-1" }], table, issues: [] };
   let lineReads = 0;
-  const exact: Attention = { background_tasks: tasks, notices: told(builtinPluginUuid("todo")), plugin_events_pending: 3, board_cursor: 41, line, tasks: table };
+  const exact: Attention = { background_tasks: tasks, notifications: told(builtinPluginUuid("todo")), board_cursor: 41, line, tasks: table };
   const failing = { current: null as keyof Attention | null, rejects: false };
   const fail = (part: keyof Attention) => failing.current === part && (failing.rejects ? "rejects" : "throws");
   const answer = <T>(part: keyof Attention, value: T): T | Promise<T> => {
@@ -161,15 +162,14 @@ test("W4-10-01 QA-022 a reader that fails nulls only its own part of the attenti
   // A reader that throws does so before it hands back a promise; one that rejects hands back a promise that fails.
   const read = await serveAttention(t, {
     backgroundTasks: () => answer("background_tasks", tasks),
-    notices: surface => Promise.resolve(answer("notices", told(surface))),
-    pluginEventsPending: () => Promise.resolve(answer("plugin_events_pending", 3)),
+    notifications: surface => Promise.resolve(answer("notifications", told(surface))),
     boardCursor: () => answer("board_cursor", 41) as number,
     mainline: { line: () => { lineReads++; return Promise.resolve(answer("line", line)); } },
   });
   assert.deepEqual(await read(`/api/attention?surface=${builtinPluginUuid("todo")}`), exact);
   // N42: the task panel's table is the one the line was placed with; one read of the line answers both.
   assert.equal(lineReads, 1, "the line is read once for the line and the task panel");
-  assert.deepEqual((await read()).notices, told(null), "no surface asked about is the Home's notices");
+  assert.deepEqual((await read()).notifications, told(null), "no surface asked about is none in front");
   const logs: HostLogEntry[] = [];
   t.after(captureHostLog(logs));
   for (const part of (Object.keys(exact) as Array<keyof Attention>).filter(name => name !== "tasks")) {
@@ -180,17 +180,17 @@ test("W4-10-01 QA-022 a reader that fails nulls only its own part of the attenti
     }
   }
   const partLogs = logs.filter(entry => entry.area === "attention" && entry.event === "part_failed");
-  assert.deepEqual(partLogs.map(entry => entry.fields?.part).sort(), ["background_tasks", "board_cursor", "line", "notices", "plugin_events_pending"], "each failing attention reader logs once until it recovers");
+  assert.deepEqual(partLogs.map(entry => entry.fields?.part).sort(), ["background_tasks", "board_cursor", "line", "notifications"], "each failing attention reader logs once until it recovers");
   failing.current = null;
   assert.deepEqual(await read(`/api/attention?surface=${builtinPluginUuid("todo")}`), exact, "a reader that answers again is read again");
 });
 
 test("W4-10-01 QA-022 where a page has no plugins, no board or no line, those parts answer none, not a failure", async t => {
-  const read = await serveAttention(t, { backgroundTasks: () => ({ tasks: [], issues: [] }), notices: async () => [] });
-  assert.deepEqual(await read(), { background_tasks: { tasks: [], issues: [] }, notices: [], plugin_events_pending: 0, board_cursor: null, line: null, tasks: null });
+  const read = await serveAttention(t, { backgroundTasks: () => ({ tasks: [], issues: [] }), notifications: async () => NONE });
+  assert.deepEqual(await read(), { background_tasks: { tasks: [], issues: [] }, notifications: NONE, board_cursor: null, line: null, tasks: null });
   // A plugin's page is given no mainline reader (mainline-http.ts): the line and the tasks are null for it, the rest answers.
-  const plugin = await serveAttention(t, { notices: async () => [], mainline: null });
-  assert.deepEqual(await plugin(), { background_tasks: null, notices: [], plugin_events_pending: 0, board_cursor: null, line: null, tasks: null });
+  const plugin = await serveAttention(t, { notifications: async () => NONE, mainline: null });
+  assert.deepEqual(await plugin(), { background_tasks: null, notifications: NONE, board_cursor: null, line: null, tasks: null });
 });
 
 // WLN-27 (user decision 2026-11-15): the page reads again on the Host's word that something it shows may have changed, not on a
@@ -367,7 +367,7 @@ test("56-1 BL-attention-404-by-code a deleted or unknown project answers its att
     });
   }
   // The Home's own read is not a project's, and still answers.
-  assert.ok(Array.isArray((await home.web.get<Attention>("/api/attention")).notices));
+  assert.ok((await home.web.get<Attention>("/api/attention")).notifications);
 });
 
 async function shellFramesThrough(response: Response, last: number): Promise<ShellEventFrame[]> {

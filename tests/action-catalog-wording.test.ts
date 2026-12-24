@@ -292,7 +292,7 @@ test("grant previews keep object names and authority, with display text and exac
   const project = await createProject("Work permission language", [PAGES_PLUGIN_ID, TODO_PLUGIN_ID]);
   const agent = ensureSystemAgentService(host, home);
   const { store } = assistantServiceFor({ localHost: host, homeDirectory: home, projectReference: testProjectReference(host, home),
-    agentHost: agent.agentHost, agentReady: () => agent.ready, projectTitle: async () => project.display_name, pages: async () => [PAGES_PLUGIN_ID] });
+    agentHost: agent.agentHost, agentReady: () => agent.ready, projectTitle: async () => project.display_name, });
   await agent.ready;
   const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "Review", origin: null, scope: project.project_id, project_ref: project.reference });
   const runtime_session_id = "review-session";

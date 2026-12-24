@@ -77,8 +77,7 @@ async function assistantFixture(t: TestContext) {
   ]);
   const service: AssistantService = new AssistantService(store, {
     personalSpace,
-    pages: async () => ["home"],
-    host: async () => host,
+        host: async () => host,
     authority: async (work) => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)),
     projectTitle: async () => "主线项目",
     scopeActions: async (caller) => ({

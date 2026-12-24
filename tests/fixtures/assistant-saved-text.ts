@@ -1,7 +1,8 @@
 import { installHostUiText, type WebLocale } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { renderAssistantNoticeText, renderAssistantSavedText } from "@molis-ai/molis-work-app-workbench";
-import { DIRECTORY_NOTICE_KEYS, type AssistantNotice, type AssistantSavedText } from "@molis-ai/molis-work-contracts/services/assistant";
+import { renderAssistantSavedText } from "@molis-ai/molis-work-app-workbench";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { AssistantSavedText } from "@molis-ai/molis-work-contracts/services/assistant";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export function inAssistantPage<T>(locale: WebLocale, run: () => T): T {
@@ -9,8 +10,9 @@ export function inAssistantPage<T>(locale: WebLocale, run: () => T): T {
   return runWithLocale(locale, run);
 }
 
-export function noticeText(notice: AssistantNotice, locale: WebLocale = "zh"): string {
-  return inAssistantPage(locale, () => renderAssistantNoticeText(notice, say.text, renderAssistantSavedText, DIRECTORY_NOTICE_KEYS));
+/** A notification's two lines, as the page words them. */
+export function noticeText({ text: { failure, ...text }, detail = failure }: { readonly text: OwnedTextRef & { readonly failure?: OwnedTextRef }; readonly detail?: OwnedTextRef }, locale: WebLocale = "zh"): string {
+  return inAssistantPage(locale, () => [text, detail].flatMap(line => line ? [say.text(line)] : []).join("\n"));
 }
 
 export function savedText(text: AssistantSavedText | undefined, locale: WebLocale = "zh"): string | undefined {

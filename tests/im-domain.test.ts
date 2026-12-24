@@ -628,3 +628,34 @@ test("F-modules-server-30 renaming a member emits a member event to project disc
     assert.equal(after, before + 1, "project discussion room receives member event on rename");
   } finally { await f.close(); }
 });
+
+test("C-09 a write that waits for the database while the access is withdrawn elsewhere writes nothing", async t => {
+  const f = await fixture();
+  try {
+    const alice = await f.person("Alice"), bob = await f.person("Bob");
+    f.db.prepare("INSERT INTO mw_projects VALUES ('shared','Shared',?,'{}')").run(alice.member.id);
+    f.db.prepare("INSERT INTO mw_access VALUES ('shared',?,'editor')").run(alice.member.id);
+    const room = (await f.post(alice.session, "/projects/shared/room")).body.room.id as string, base = `/rooms/${room}`;
+    const said = (await f.post(alice.session, `${base}/messages`, { body: "ship on Friday?" })).body.message.id as string;
+    const thread = (await f.post(alice.session, `${base}/threads`, { title: "Mobile", source_message_id: said })).body.thread.id as string;
+    const reply = (await f.post(alice.session, `${base}/threads/${thread}/messages`, { body: "desktop first" })).body.message.id as string;
+    const kept = () => ["im_messages", "im_threads", "im_receipts", "im_read_positions"].map(table => (f.db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n);
+    const before = kept(), transaction = f.db.transaction.bind(f.db);
+    // The other process commits its withdrawal in the moment between the check at the door and the write.
+    t.mock.method(f.db, "transaction", ((run: () => unknown) => {
+      f.db.prepare("DELETE FROM mw_access WHERE member_id=?").run(bob.member.id);
+      return transaction(run);
+    }) as typeof f.db.transaction);
+    for (const [path, body] of [
+      [`${base}/messages`, { body: "too late" }],
+      [`${base}/threads`, { title: "Too late", body: "too late" }],
+      [`${base}/threads/${thread}/share`, { message_id: reply }],
+      [`${base}/threads/${thread}/conclusions`, { body: "too late", open: false, source_ids: [reply] }],
+      [`${base}/read`, { message_id: said }],
+    ] as const) {
+      f.db.prepare("INSERT INTO mw_access VALUES ('shared',?,'editor')").run(bob.member.id);
+      assert.equal((await f.post(bob.session, path, body)).status, 403, path);
+      assert.deepEqual(kept(), before, path);
+    }
+  } finally { await f.close(); }
+});

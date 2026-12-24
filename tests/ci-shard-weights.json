@@ -158,7 +158,7 @@
   "tests/assistant-pick.test.ts": 3,
   "tests/assistant-receipts-client.test.ts": 3,
   "tests/assistant-reminders.test.ts": 11,
-  "tests/assistant-rule-pages.test.ts": 21,
+  "tests/notification-quiet.test.ts": 21,
   "tests/assistant-sdk-subtask-notices.test.ts": 8,
   "tests/assistant-send-delivery.test.ts": 6,
   "tests/assistant-send-intent.e2e.test.ts": 232,

@@ -16,7 +16,7 @@ import { observed } from "./fixtures/observation-block.js";
 
 test("OCL-03 OCL-11: an Assistant turn, its round and the person's later writes are joined to the work; an unsent draft keeps no words", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), system = ensureSystemAgentService(home.host, home.home); await system.ready;
-  assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: system.agentHost, agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] });
+  assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: system.agentHost, agentReady: () => system.ready, projectTitle: async () => null, });
   await connectorAssistantModel(t, home.home, () => "已读。", home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text: "看一下本周的安排", request_id: randomUUID() });
   const work = sent.work.work_id;

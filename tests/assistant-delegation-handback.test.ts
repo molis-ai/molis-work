@@ -1,4 +1,4 @@
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { toldNow } from "./fixtures/told-now.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -157,7 +157,7 @@ test("PA-08: two sub-task results and the person's own round arriving together s
   await until(async () => (await service.read(parentId)).work.state === "completed" && rounds().length === 2, "the person's round");
   held.resolve();
   await until(() => !service.delegations.isHandingBack(parentId), "the person's round superseded the held hand-back");
-  assert.equal(service.notices.notices(null).some(item => item.work_id === parentId && "original" in item.text && item.text.label?.key === "workbench.assistant-notice.handoff-blocked"), false, "results already delivered to the person's round do not need a refusal notice");
+  assert.equal(toldNow(store.notices).some(item => item.work_id === parentId && "key" in item.text && item.text.key === "workbench.assistant-notice.handoff-blocked"), false, "results already delivered to the person's round do not need a refusal notice");
   assert.equal(await runs(), 2, "the parent Session gained one Run: the person's");
   assert.equal(rounds().length, 2);
   assert.equal(rounds()[1]!.written_by, undefined, "the person's round, not one the Host wrote");
@@ -187,7 +187,7 @@ test("assistant close withdraws a hand-back already waiting for start authority 
   release("开头");
   await entered.promise;
   const starting = dispatch.mock.calls.find(call => call.arguments[0].work_id === parentId)?.result;
-  const notices = () => store.notices.open().filter(notice => notice.work_id === parentId);
+  const notices = () => toldNow(store.notices).filter(notice => notice.work_id === parentId);
   const before = notices();
   service.close();
   service.continuations.close();
@@ -257,13 +257,13 @@ test("a sub-task someone stopped is not news enough to move its delegating work 
 // starts nothing; once the Host is back (a restart: a new service on the same store), it is taken up once.
 test("a refused hand-back tells the person why; after a restart it is taken up once", { timeout: 90_000 }, async t => {
   let refusing: string | undefined;
-  const { service, open, parentId, children, release, rounds, later, root } = await fixture(t, "refused", ["开头"], { refuse: () => refusing });
+  const { service, store, open, parentId, children, release, rounds, later, root } = await fixture(t, "refused", ["开头"], { refuse: () => refusing });
   refusing = "Project authorization revoked";
   release("开头");
   await until(async () => (await service.read(children[0]!.work_id)).work.state === "completed", "sub-task done");
-  const notice = await until(() => service.notices.notices(null).find(item => item.work_id === parentId && "original" in item.text
-    && item.text.label?.key === "workbench.assistant-notice.handoff-blocked" && item.text.original === readWorkbenchText("common.error.forbidden")), "the notice");
-  assert.equal(notice.kind, "needs-decision");
+  const notice = await until(() => toldNow(store.notices).find(item => item.work_id === parentId && "key" in item.text
+    && item.text.key === "workbench.assistant-notice.handoff-blocked" && item.text.failure?.key === "common.error.forbidden"), "the notice");
+  assert.equal(notice.channel_id, "stuck");
   assert.equal(rounds().length, 1, "nothing started");
   assert.equal((await root()).continuation?.state, "eligible", "a refused start leaves the continuation where it was");
   // The Host comes back.
@@ -320,7 +320,7 @@ for (const replaced of [false, true]) test(replaced
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(db);
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); db.close(); });
   const parent = store.get("web-user", said.parent!), graph = () => adapter.collaboration!.boards!.read(parent.taskboard_id!);

@@ -329,11 +329,11 @@ test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed m
 
 const UI_TEXT = Symbol.for("molis.work.ui-text.v1");
 /** One ended round read the way the conversation draws it: the line before the answer and what stands under it. */
-function readRound(activity: AssistantActivity[]): { process: string; after: string } {
+function readRound(activity: AssistantActivity[], more: { asked?: Map<string, string>; dismissed?: boolean } = {}): { process: string; after: string } {
   const page = Object.defineProperty({ t: uiText, format }, UI_TEXT, { get: () => Reflect.get(globalThis, UI_TEXT) });
   const { drawRound } = assistantModule("reading", page);
   const round = { run_id: "r-1", phase: "completed", started_at: "2026-12-13T00:00:00.000Z", ended_at: "2026-12-13T00:00:04.000Z", turns: [], activity, materials: [], awaiting_input: [] };
-  return drawRound(round, activity, { objects: [], surface: () => "", glyph: () => "file", asked: new Map(), reports: new Map(), dismissedAiRead: new Set() });
+  return drawRound(round, activity, { objects: [], surface: () => "", glyph: () => "file", asked: more.asked ?? new Map(), undone: () => 0, reports: new Map(), dismissedAiRead: new Set(more.dismissed ? ["r-1"] : []) });
 }
 
 test("a web search refused because the free quota is used up says so in the step and links to where the search is chosen", () => {
@@ -342,8 +342,8 @@ test("a web search refused because the free quota is used up says so in the step
   for (const [locale, words] of [["zh", /免费额度用完了/u], ["en", /free quota/u], ["ja", /無料枠/u]] as const) withPageText(locale, [], () => {
     const { process, after } = readRound([{ ...step, sequence: 1 }]);
     assert.match(process, words);
-    assert.deepEqual([...process.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([^<]+)<\/a>/gu)].map(match => match[1]), ["/settings/connectors"]);
-    assert.equal(after, "", "a search that found nothing leaves the answer to say so");
+    assert.match(after, words, "what the person can put right is not left inside the closed line");
+    assert.deepEqual([...after.matchAll(/<a [^>]*href="([^"]*)"/gu)].map(match => match[1]), ["/settings/connectors"]);
   });
 });
 
@@ -354,6 +354,23 @@ test("CUI-26: a call written in the wrong form and written again is no failure; 
   assert.match(readRound([slip]).after, /新建文档/, "with nothing after it, the document was not made and that is said");
   const refused = create("c1", { state: "failed", error_code: "actions.forbidden", failure: { kind: "forbidden" } });
   assert.match(readRound([refused, create("c2", {})]).after, /没有权限/, "another document made later does not cover the one that was refused");
+  const owners = create("c1", { state: "failed", error_code: "pages.title_taken", failure: { kind: "invalid" } });
+  assert.match(readRound([owners, create("c2", {})]).after, /新建文档/, "its owner turned it down: a failure, whatever kind the owner gives it");
+}));
+
+test("CUI-26: what checking found is said for a command too, whose own record has nowhere to keep it", () => withPageText("zh", [], () => {
+  const step: AssistantActivity = { call_id: "c1", verb: "command", target: "pnpm build", state: "unknown", sequence: 1 };
+  assert.match(readRound([step]).after, /data-check-step="c1"/);
+  const heard = readRound([step], { asked: new Map([["r-1:c1", "completed"]]) }).after;
+  assert.match(heard, /已经做成/); assert.doesNotMatch(heard, /data-check-step/, "it is answered, not asked again");
+}));
+
+test("CUI-25: the project's own switch for reading outside conversations is offered in the open, and goes once the person passes", () => withPageText("zh", [], () => {
+  const step: AssistantActivity = { call_id: "c1", verb: "read", target: "会话", state: "failed", sequence: 1, error_code: "sessions.project_ai_read_off", failure: { kind: "forbidden" } };
+  const { after } = readRound([step]);
+  assert.match(after, /data-sessions-open-scope="project_ai_read"/); assert.match(after, /data-ai-permit-skip="r-1"/);
+  const passed = readRound([step], { dismissed: true });
+  assert.equal(passed.after, ""); assert.match(passed.process, /1 项没/);
 }));
 
 test("CUI-10: a directory and two same-name originals keep distinct, translated targets", () => {

@@ -557,7 +557,8 @@ export const assistantPanelActions = {
   }),
   handover: panel("works.handover", "local_write", "转交给执行方", ofWork, (entry, input, caller) => of(entry).service.dispatcher.handover(input.work_id,
     { to: pageBody<Pick<AssistantHandover, "to">>(input.body).to, ...(typeof input.body.mode === "string" ? { mode: input.body.mode } : {}) }, assistantPermissionCaller(caller, entry.page))),
-  recovery: panel("works.recovery", "local_write", "关闭中断的一轮", ofWork, async (entry, input): Promise<object> => typeof input.body.run_id === "string"
+  recovery: panel("works.recovery", "local_write", "关闭中断的一轮", ofWork, async (entry, input, caller): Promise<object> => typeof input.body.check === "string"
+    ? of(entry).service.checkSteps(input.work_id, input.body.check, assistantPermissionCaller(caller, entry.page)) : typeof input.body.run_id === "string"
     ? of(entry).service.closeInterrupted(input.work_id, { run_id: input.body.run_id, version: Number(input.body.version) }) : of(entry).service.recovery(input.work_id)),
   // A closed request aborts this action's signal; archive checks it around its own remaining writes, as send/answer/redo do.
   archive: panel("works.archive", "local_write", "归档或恢复工作", ofWork,

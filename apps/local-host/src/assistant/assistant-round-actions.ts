@@ -566,7 +566,8 @@ export function assistantContributions(views: readonly ActionView[]): AssistantC
     const commands = rows.filter(view => view.operation === "command" && view.action.effect !== "read");
     // Linked: the change names one kind of object as its result (result_subject is read with it), and that kind can be
     // read back. A result whose kind nobody reads would sit in the work as a bare identifier.
-    const named = commands.filter(view => view.action.subject_kinds.length === 1);
+    // One that answers with something else than its kind (`result_subject: false`) says so itself: neither a linked result nor a gap.
+    const other = commands.filter(view => view.action.result_subject === false), named = commands.filter(view => view.action.subject_kinds.length === 1 && !other.includes(view));
     const linked = named.filter(view => readableAnywhere.has(view.action.subject_kinds[0]!));
     const searchable = rows.some(view => Boolean((view.action as { search_source?: unknown }).search_source));
     const undescribed = rows.filter(view => !view.action.description?.trim() || view.action.description.trim() === view.action.title.trim());
@@ -575,7 +576,7 @@ export function assistantContributions(views: readonly ActionView[]): AssistantC
     const unread = kinds.filter(kind => !readableAnywhere.has(kind));
     if (unread.length && !readable.length) gaps.push({ area: "context", text: uiText.text("workbench.assistant-contributions.without-reader", { kinds: listArg(unread) }) });
     else for (const kind of unread) gaps.push({ area: "context", text: uiText.text("workbench.assistant-contributions.unreadable-kind", { kind }) });
-    const unnamed = commands.filter(view => !named.includes(view)), unreadable = named.filter(view => !linked.includes(view));
+    const unnamed = commands.filter(view => !named.includes(view) && !other.includes(view)), unreadable = named.filter(view => !linked.includes(view));
     if (unnamed.length) gaps.push({ area: "results", text: uiText.text("workbench.assistant-contributions.unnamed-result", { count: unnamed.length, examples: examples(unnamed) }) });
     if (unreadable.length) gaps.push({ area: "results", text: uiText.text("workbench.assistant-contributions.unreadable-result", { count: unreadable.length, kinds: listArg([...new Set(unreadable.flatMap(view => view.action.subject_kinds.slice(0, 1)))]), examples: examples(unreadable) }) });
     if (undescribed.length) gaps.push({ area: "capabilities", text: uiText.text("workbench.assistant-contributions.no-purpose", { count: undescribed.length, examples: examples(undescribed) }) });

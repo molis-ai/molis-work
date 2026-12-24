@@ -383,7 +383,7 @@ export class AssistantStore extends AssistantStoreEntries {
     this.requests = new AssistantRequests(db, now);
     this.usage = new AssistantUsageLedger(db);
     this.followUps = new AssistantFollowUpRecords(db, workId => this.emitChange(workId));
-    this.observed = new AssistantObservedStates(db);
+    this.observed = new AssistantObservedStates(db, now);
     this.notices = new PersonNotices(db, now);
   }
 

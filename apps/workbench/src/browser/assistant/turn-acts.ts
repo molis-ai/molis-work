@@ -4,7 +4,7 @@ import { compareChange, renderDiff, type DiffViewLabels } from "@molis-ai/molis-
 import { bindDiffFolds } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml, icon, renderMenuItem, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { presentationWord } from "../project-home-render.js";
-import type { ReadingContext } from "./reading.js";
+import type { ReadingContext, StepAnswer } from "./reading.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, moveFocusByArrow, workApiPath } from "./stage.js";
 import type { Api, Host, ReadText, Session, Store, Subject, View } from "./types.js";
@@ -34,7 +34,7 @@ const SIDE = { workspace_id: "", workspace_name: "", path: "", source_plugin_id:
  */
 export function createTurnActs(options: Options) {
   const { thread, panel, session, api, host, readText, store, kit, scoped, showObject, adoptView, reload, render, release } = options;
-  const asked = new Map<string, "checking" | "no-word">(), dismissedAiRead = new Set<string>();
+  const asked = new Map<string, StepAnswer>(), dismissedAiRead = new Set<string>();
   let listed: ReturnType<NonNullable<NonNullable<Host["positions"]>["objects"]>> | undefined, listedWork: string | null = null, signature = "";
   const work = (): AssistantWork | undefined => session.view?.work.work_id === session.curId ? session.view?.work : undefined;
   const here = () => { const current = work(); return !!current && !!host.positions?.objects && current.scope.project_id === session.project?.id; };
@@ -119,12 +119,13 @@ export function createTurnActs(options: Options) {
     const id = current.work_id, key = run + ":" + call;
     asked.set(key, "checking"); render();
     try {
-      const { steps } = await api<AssistantRecovery>(workApiPath(id, "/recovery?run=" + encodeURIComponent(run)));
-      const known = steps.some(step => step.call_id === call && step.outcome !== "unknown");
-      if (known) asked.delete(key); else asked.set(key, "no-word");
-      if (session.curId !== id) return;
-      // The answer is kept with the step by its owner, so the round is read again and says it where the question was.
-      if (known) await reload();
+      const { steps } = await api<AssistantRecovery>(workApiPath(id, "/recovery"), "POST", { check: run });
+      // An id the round used for two calls names neither of them.
+      const twice = (session.view?.rounds.find(round => round.run_id === run)?.activity.filter(item => item.call_id === call).length ?? 0) > 1;
+      const outcome = twice ? "unknown" : steps.find(step => step.call_id === call)?.outcome ?? "unknown";
+      // Said where the question was. The Host keeps it with the step too, where the step is an action's: the round is read again for that.
+      asked.set(key, outcome === "unknown" ? "no-word" : outcome === "not-dispatched" ? "not-run" : outcome);
+      if (session.curId === id && outcome !== "unknown") await reload();
     } catch (error) { asked.delete(key); if (session.curId === id) host.showToast?.(error, true); }
     finally { if (session.curId === id) render(); }
   };
@@ -158,5 +159,5 @@ export function createTurnActs(options: Options) {
 
   return { sync, peek, open, choice, choose, canPeek: here,
     clear: () => { listed?.clear(); if (menu.matches(":popover-open")) menu.hidePopover(); },
-    reading: (reports: ReadonlyMap<string, readonly string[]>): ReadingContext => ({ objects: session.view?.objects ?? [], surface: kit.surfaceName, glyph: kit.objectGlyph, asked, reports, dismissedAiRead }) };
+    reading: (reports: ReadonlyMap<string, readonly string[]>): ReadingContext => ({ objects: session.view?.objects ?? [], surface: kit.surfaceName, glyph: kit.objectGlyph, asked, undone: (run, subject) => session.view?.undoable?.filter(one => one.state === "undone" && one.made?.run_id === run && sameSubject(one.made, subject)).length ?? 0, reports, dismissedAiRead }) };
 }

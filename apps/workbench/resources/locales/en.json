@@ -203,6 +203,13 @@
       }
     },
     "workbench.assistant-reading.see-changes": "See changes",
+    "workbench.assistant-reading.some-undone": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} of the edits undone",
+        "other": "{n} of the edits undone"
+      }
+    },
     "workbench.assistant-reading.hide-changes": "Hide changes",
     "workbench.assistant-reading.changes-failed": "Couldn’t read these changes. Select again to retry.",
     "workbench.assistant-reading.no-changes": "The text is the same. Only its format or place may have changed.",

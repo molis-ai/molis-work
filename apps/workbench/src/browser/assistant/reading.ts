@@ -2,7 +2,7 @@ import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platfor
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { AssistantActivity, AssistantRoundMemory, AssistantRoundResult, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { madeVerb, readTurn, renderTurn, type ReadingOutcome, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
-import { escapeHtml, renderButton, type MwMadeRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, type MwMadeRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { activityLine, failureWords, memoryScope, stepIcon, stepName } from "./process.js";
 import type { Round } from "./types.js";
 
@@ -46,13 +46,16 @@ function outcomeOf(item: AssistantActivity, waiting: boolean): ReadingOutcome {
   return item.error_code === "CANCELLED" ? "stopped" : "failed";
 }
 
+export type StepAnswer = "checking" | "no-word" | keyof typeof SETTLED;
 export interface ReadingContext {
   readonly objects: readonly AssistantWorkObject[];
   /** The plugin an object lives in, as the person knows it. */
   readonly surface: (surface?: string | null) => string;
   readonly glyph: (object: { subject?: { kind: string } }) => string;
-  /** Steps the person has asked about, by `run_id:call_id`: still being asked, or nothing on record for them. */
-  readonly asked: ReadonlyMap<string, "checking" | "no-word">;
+  /** Steps the person has asked about, by `run_id:call_id`: still being asked, nothing on record for them, or the answer, for a step whose record cannot keep it. */
+  readonly asked: ReadonlyMap<string, StepAnswer>;
+  /** How many of a round's changes to one thing were taken back since. */
+  readonly undone: (run_id: string, subject: { kind: string; id: string }) => number;
   /** What a background sub-task reported, by the step that sent it. */
   readonly reports: ReadonlyMap<string, readonly string[]>;
   /** The project's AI reading was refused and the person chose to go on without it. */
@@ -75,24 +78,25 @@ function wordsOf(round: Round, item: AssistantActivity, context: ReadingContext)
 }
 
 /** Where a person can go on from a refusal they can lift themselves. */
-function nextStep(round: Round, item: AssistantActivity, context: ReadingContext): string {
-  if (item.state !== "failed") return "";
-  if (item.error_code === WEB_SEARCH_QUOTA_EXHAUSTED) return `<p><a class="mw-btn mw-btn--secondary mw-btn--sm" href="${escapeHtml(ACTION_RECOVERY_SETTINGS.reconnect)}">${escapeHtml(say("workbench.assistant-process.choose-search-source"))}</a></p>`;
-  if (item.error_code !== "sessions.project_ai_read_off" || context.dismissedAiRead.has(round.run_id)) return "";
-  return `<div class="mw-alert" data-tone="info" data-ai-permit-prompt="true"><span>${escapeHtml(say("workbench.assistant-process.sessions-ai-read-prompt"))}</span><span class="mw-empty__actions">`
-    + renderButton({ variant: "secondary", size: "sm", label: say("workbench.assistant-process.sessions-ai-read-open"), attrs: { "data-sessions-open-scope": "project_ai_read" } })
-    + renderButton({ variant: "ghost", size: "sm", label: say("workbench.assistant-process.sessions-ai-read-skip"), attrs: { "data-ai-permit-skip": round.run_id } }) + "</span></div>";
+function nextStep(round: Round, item: AssistantActivity, context: ReadingContext): Pick<ReadingStep, "reason" | "action" | "alternative"> | undefined {
+  if (item.state !== "failed") return undefined;
+  if (item.error_code === WEB_SEARCH_QUOTA_EXHAUSTED) return { action: { label: say("workbench.assistant-process.choose-search-source"), href: ACTION_RECOVERY_SETTINGS.reconnect } };
+  if (item.error_code !== "sessions.project_ai_read_off" || context.dismissedAiRead.has(round.run_id)) return undefined;
+  return { reason: say("workbench.assistant-process.sessions-ai-read-prompt"), action: { label: say("workbench.assistant-process.sessions-ai-read-open"), attrs: { "data-sessions-open-scope": "project_ai_read" } },
+    alternative: { label: say("workbench.assistant-process.sessions-ai-read-skip"), attrs: { "data-ai-permit-skip": round.run_id } } };
 }
 
 /**
  * What makes a later step the same thing done again. A call that names no object (it creates one) is told apart from the next one by nothing on
- * record, so its failure stands, with one exception: a call refused because its input was not in the action's form. Nothing was sent then, and the
- * AI writes that call again at once; when one of that action goes through afterwards, the slip was its own and not the person's to read about.
+ * record, so its failure stands, with one exception: a call the platform turned away before its owner heard of it, because its input was not in the
+ * action's form. The AI writes that call again at once; when one of that action goes through afterwards, the slip was its own and not the person's to
+ * read about. What an owner itself refuses is a failure, whatever kind it gives it.
  */
+const MISWRITTEN = new Set(["TOOL_ARGUMENTS_INVALID", "actions.input_invalid"]);
 function sameThing(item: AssistantActivity, outcome: ReadingOutcome): string | undefined {
   if (!item.capability_id) return undefined;
   if (item.subject) return JSON.stringify([item.capability_id, subjectKey(item.subject)]);
-  return outcome === "done" || outcome === "failed" && item.failure?.kind === "invalid" ? JSON.stringify([item.capability_id]) : undefined;
+  return outcome === "done" || outcome === "failed" && MISWRITTEN.has(item.error_code ?? "") ? JSON.stringify([item.capability_id]) : undefined;
 }
 
 const SETTLED = { completed: "workbench.assistant-reading.checked-done", failed: "workbench.assistant-reading.checked-failed", "not-run": "workbench.assistant-reading.checked-not-run" };
@@ -100,14 +104,15 @@ const SETTLED = { completed: "workbench.assistant-reading.checked-done", failed:
 function stepOf(round: Round, item: AssistantActivity, waiting: boolean, shown: boolean, context: ReadingContext): ReadingStep {
   const words = wordsOf(round, item, context), outcome = outcomeOf(item, waiting), key = round.run_id + ":" + item.call_id;
   const reports = item.verb === "child" ? context.reports.get(item.call_id) ?? [] : [];
-  const detail = reports.map(text => `<div class="assistant-msg assistant-msg--note">${escapeHtml(text)}</div>`).join("") + nextStep(round, item, context);
-  const settled = item.settled && item.settled !== "pending" ? { happened: item.settled === "completed", text: say(SETTLED[item.settled], { what: words.short ?? words.name }) } : undefined;
+  const detail = reports.map(text => `<div class="assistant-msg assistant-msg--note">${escapeHtml(text)}</div>`).join("") ; const next = nextStep(round, item, context);
+  const heard = context.asked.get(key), answer = item.settled && item.settled !== "pending" ? item.settled : heard === "checking" || heard === "no-word" ? undefined : heard;
+  const settled = answer ? { happened: answer === "completed", text: say(SETTLED[answer], { what: words.short ?? words.name }) } : undefined;
   const tally = tallyOf(item), same = sameThing(item, outcome);
   return { id: `${item.sequence ?? ""}:${item.call_id}`, icon: stepIcon(item) as PluginIconName, outcome, words, ...(tally ? { tally } : {}),
     ...(MATTERS.has(item.verb) ? { matters: true } : {}), ...(shown ? { shown: true } : {}),
     ...(same ? { same } : {}),
-    ...(item.child_run ? { outlives: true as const } : {}), ...(outcome === "failed" ? { reason: failureWords(item) } : {}), ...(detail ? { detail } : {}),
-    ...(outcome === "unknown" ? settled ? { checked: settled } : context.asked.get(key) === "checking" ? { checked: "checking" as const } : { ...(context.asked.has(key) ? { checked: "no-word" as const } : {}), action: { label: say("workbench.assistant-reading.check"), attrs: { "data-check-step": item.call_id } } } : {}) };
+    ...(item.child_run ? { outlives: true as const } : {}), ...(outcome === "failed" ? { reason: failureWords(item), ...next } : {}), ...(detail ? { detail } : {}),
+    ...(outcome === "unknown" ? settled ? { checked: settled } : heard === "checking" ? { checked: heard } : { ...(heard === "no-word" ? { checked: heard } : {}), action: { label: say("workbench.assistant-reading.check"), attrs: { "data-check-step": item.call_id } } } : {}) };
 }
 
 /** What the round was given of the person's memories, as one step: read like any other material, and only counted in the line. */
@@ -134,19 +139,19 @@ function skillStep(round: Round): ReadingStep[] {
 /** What the page says of one thing the round made, or nothing when its own step has to say it. */
 function madeRow(round: Round, made: AssistantRoundResult, own: ReadonlySet<string>, context: ReadingContext): MwMadeRow | undefined {
   const key = subjectKey(made.subject), object = context.objects.find(one => one.relation === "result" && subjectKey(one.subject) === key);
-  const gone = object?.state === "missing";
+  const gone = object?.state === "missing", taken = context.undone(round.run_id, made.subject), all = taken > 0 && taken >= made.call_ids.length;
   // Without a word for how the round came to it, a step of this round says what became of one that is gone. A sub-task's step cannot: it is not here.
   if (gone && !made.change && made.call_ids.every(call => own.has(call))) return undefined;
   const title = object?.title && object.title !== made.subject.id ? object.title : made.title ?? say("workbench.assistant-side-kit.item");
   const later = object?.state === "changed" && made.revision !== null && made.revision === object.recorded_revision;
-  const state = gone ? say("workbench.assistant-side-kit.no-longer-exists") : object?.state === "moved" ? object.moved_to ? say("workbench.assistant-side-kit.moved-named", { title: object.moved_to.title }) : say("workbench.assistant-side-kit.another-project")
-    : object?.state === "unavailable" ? say("workbench.assistant-side-kit.cannot-be-read-now") : later ? say("workbench.assistant-side-kit.changed-since") : "";
-  const places = made.changed?.places, open = object?.open, at = { "data-made-kind": made.subject.kind, "data-made-id": made.subject.id };
+  const state = all ? say("workbench.assistant-island.undone") : gone ? say("workbench.assistant-side-kit.no-longer-exists") : object?.state === "moved" ? object.moved_to ? say("workbench.assistant-side-kit.moved-named", { title: object.moved_to.title }) : say("workbench.assistant-side-kit.another-project")
+    : object?.state === "unavailable" ? say("workbench.assistant-side-kit.cannot-be-read-now") : taken ? say("workbench.assistant-reading.some-undone", { n: taken }) : later ? say("workbench.assistant-side-kit.changed-since") : "";
+  const places = taken ? undefined : made.changed?.places, open = object?.open, at = { "data-made-kind": made.subject.kind, "data-made-id": made.subject.id };
   const id = `made:${round.run_id}:${made.subject.kind}:${made.subject.id}`;
   return { verb: madeVerb(made.change), icon: context.glyph(made) as PluginIconName, name: title,
-    meta: [context.surface(open?.surface), places ? say("workbench.assistant-reading.places", { n: places }) : "", state].filter(Boolean).join(" · "), ...(state && !later ? { attention: true } : {}),
+    meta: [context.surface(open?.surface), places ? say("workbench.assistant-reading.places", { n: places }) : "", state].filter(Boolean).join(" · "), ...(state && !later && !taken ? { attention: true } : {}),
     ...(open ? { open: { "data-made-open": "", ...at }, more: { label: say("workbench.assistant-dock.more"), attrs: { "data-made-more": "", ...at } } } : {}),
-    ...(made.changed && object && !gone ? { changes: { id: `${id}@${made.revision ?? ""}`, label: say("workbench.assistant-reading.see-changes"), closeLabel: say("workbench.assistant-reading.hide-changes") } } : {}),
+    ...(made.changed && object && !gone && !all ? { changes: { id: `${id}@${made.revision ?? ""}`, label: say("workbench.assistant-reading.see-changes"), closeLabel: say("workbench.assistant-reading.hide-changes") } } : {}),
     attrs: { "data-reading-key": id } };
 }
 

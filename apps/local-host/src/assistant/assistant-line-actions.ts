@@ -116,8 +116,8 @@ export const personTaskTable = <Reference>(reference: ((projectId: string) => Pr
 
 /** What the line needs of the Assistant service: the person's works in a project with their state now, the task's own record, and its stop. */
 export interface AssistantLineSource {
-  /** `reviews`: the effects held for the person's confirmation, read for a work that waits on one; `acceptance`: delivered requirements waiting on the person's OK (APR-15, APR-16). */
-  works(projectId: string, caller?: { user_action?: import("@molis-ai/molis-work-contracts/platform/actions").ActionUserAction; signal?: AbortSignal }): Promise<Array<{ work: StoredWork; state: AssistantWorkState; reviews?: readonly AssistantPendingReview[]; acceptance?: ReviewRequest }>>;
+  /** `since`: when it came to that state, where that was seen. `reviews`: the effects held for the person's confirmation, read for a work that waits on one; `acceptance`: delivered requirements waiting on the person's OK (APR-15, APR-16). */
+  works(projectId: string, caller?: { user_action?: import("@molis-ai/molis-work-contracts/platform/actions").ActionUserAction; signal?: AbortSignal }): Promise<Array<{ work: StoredWork; state: AssistantWorkState; since?: string; reviews?: readonly AssistantPendingReview[]; acceptance?: ReviewRequest }>>;
   /** The project's task table, read as the person (every provider the person can read there). */
   table(projectId: string): Promise<BackgroundTasksReadResult>;
   /** Record the person's answer to one held effect or acceptance request of a work; the work goes on as that answer says. */
@@ -158,12 +158,12 @@ export const eventBehind = (parent: StoredWork): StoredWork["serves"] =>
 
 const servesOf = (work: StoredWork): ActionSubject[] => isEvent(work) ? [subjectOf(work)] : (work.serves ?? []).map(one => ({ kind: one.kind, id: one.id }));
 
-export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; state: AssistantWorkState }>, window?: WorkEventWindow): WorkEvent[] {
+export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; state: AssistantWorkState; since?: string }>, window?: WorkEventWindow): WorkEvent[] {
   // A part still going keeps the event it is done for on the line, though the conversation itself has paused.
   const partsGoing = new Set(works.filter(({ work, state }) => !isEvent(work) && assistantUnderWay(state))
     .flatMap(({ work }) => (work.serves ?? []).filter(one => one.kind === ASSISTANT_WORK_KIND).map(one => one.id)));
-  return works.filter(({ work, state }) => isEvent(work) && (assistantUnderWay(state) || partsGoing.has(work.work_id) || state === "completed" && !!window && withinWorkEventWindow(work.updated_at, window))).map(({ work, state }): WorkEvent => ({
-    event_id: work.work_id, ...(state === "completed" ? { event_kind: "work-finished" } : {}), subject: subjectOf(work), title: nameOf(work), summary: state === "completed" ? replied(work.updated_at) : words(state), content: "", facts: [], category: "personal",
+  return works.filter(({ work, state }) => isEvent(work) && (assistantUnderWay(state) || partsGoing.has(work.work_id) || state === "completed" && !!window && withinWorkEventWindow(work.updated_at, window))).map(({ work, state, since }): WorkEvent => ({
+    event_id: work.work_id, ...(state === "completed" ? { event_kind: "work-finished" } : {}), subject: subjectOf(work), title: nameOf(work), summary: state === "completed" ? replied(since ?? work.updated_at) : words(state), content: "", facts: [], category: "personal",
     placement: state === "completed" && !partsGoing.has(work.work_id) ? "occurred" : "active", occurred_at: work.updated_at, state: RING[state],
     // What waits on the person is said by the task table's row for the same work, so the line counts it once.
     needs_attention: false, open: openOf(work) }));
@@ -315,10 +315,11 @@ export function assistantLineSource(store: Pick<AssistantStore, "list" | "observ
       const reviewsByWork = acceptance ? await acceptance.read(projectId, scoped.filter(isTask), caller).catch(() => new Map<string, ReviewRequest>()) : new Map<string, ReviewRequest>();
       return Promise.all(scoped.map(async work => {
         const seen = store.observed.of(actorId, work.work_id);
-        const state = seen !== null && ENDED_STATES.includes(seen) ? seen : await service.reads.stateSafely(work);
+        const ended = seen !== null && ENDED_STATES.includes(seen), since = ended ? store.observed.since(actorId, work.work_id) : null;
+        const state = ended ? seen : await service.reads.stateSafely(work);
         const acceptanceReview = reviewsByWork.get(work.work_id);
         // What is held is read only for a work that waits on a confirmation; a work whose view cannot be read still shows as waiting, with 「去处理」.
-        const base = state === "waiting-review" ? { work, state, reviews: await service.read(work.work_id).then(view => view.reviews, () => []) } : { work, state };
+        const base = state === "waiting-review" ? { work, state, reviews: await service.read(work.work_id).then(view => view.reviews, () => []) } : { work, state, ...(since ? { since } : {}) };
         return acceptanceReview ? { ...base, acceptance: acceptanceReview } : base;
       }));
     },

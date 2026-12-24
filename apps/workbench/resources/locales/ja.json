@@ -155,6 +155,7 @@
     "workbench.assistant-reading.tally-asked": "質問 {n} 件をあなたに確認",
     "workbench.assistant-reading.places": "{n} か所変更",
     "workbench.assistant-reading.see-changes": "変更を見る",
+    "workbench.assistant-reading.some-undone": "うち {n} 回の変更を取り消し済み",
     "workbench.assistant-reading.hide-changes": "変更を閉じる",
     "workbench.assistant-reading.changes-failed": "変更を読み込めませんでした。もう一度選ぶと再試行します。",
     "workbench.assistant-reading.no-changes": "文章は同じです。書式や場所だけが変わった可能性があります。",

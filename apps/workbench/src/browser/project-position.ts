@@ -281,7 +281,7 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
       content!.querySelector<HTMLElement>("[data-position-retry]")?.focus();
     } finally { if (pending === task) pending = undefined; }
   }
-  return { scrub, refresh, close,
+  return { scrub, refresh, close, showing: () => selection !== undefined,
     open(key: string, original: HTMLElement) { close(); selection = { key, original, source: ports.source() }; void refresh(); },
     destroy() { close(); dialog?.remove(); },
   };
@@ -716,7 +716,7 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
   function objects(root: HTMLElement, read: ReadPosition, source: () => Record<string, unknown>): PositionObjects {
     const worded: ReadPosition = async <Result>(body: Record<string, unknown>, signal: AbortSignal) => withAnswerWords(await read<Result>(body, signal), host.words, signal);
     const controls = new Map<string, HomeControl>();
-    let data: SurfaceHomeDisplay | undefined, reading: Promise<void> | undefined, stop = new AbortController();
+    let data: SurfaceHomeDisplay | undefined, reading: Promise<void> | undefined, stop = new AbortController(), turn = 0;
     const shown = () => root.isConnected && host.shown();
     const forget = () => { stop.abort(); stop = new AbortController(); reading = data = undefined; controls.clear(); };
     const ready = () => reading ??= (async () => {
@@ -725,6 +725,14 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
       data = value; controls.clear();
       value.groups.forEach((_group, index) => renderPositionGroup(value, index, controls));
     })().catch(error => { if (!stop.signal.aborted) reading = undefined; throw error; });
+    /** False when the position was left meanwhile. A change that comes while it is being read has it read again. */
+    const settle = async () => {
+      for (const mine = turn; ;) {
+        const { signal } = stop;
+        try { await ready(); return mine === turn; } catch (error) { if (!signal.aborted) throw error; if (mine !== turn) return false; }
+      }
+    };
+    const leave = () => { turn++; forget(); };
     const keyOf = (subject: ActionSubject, kind: ObjectAct) => [...controls].find(([, { target }]) => target.kind === kind && "subject" in target && target.subject.kind === subject.kind && target.subject.id === subject.id)?.[0];
     const peek = createPositionPeek(root, worded, host, { source, expanded: () => true, visible: shown, displayed: () => data, lookup: key => controls.get(key),
       async navigate(click, trigger) {
@@ -734,15 +742,16 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
         finally { trigger.removeAttribute("aria-busy"); }
       } });
     const entry = {
-      async offers(subject: ActionSubject) { await ready(); return OBJECT_ACTS.filter(kind => keyOf(subject, kind)); },
+      async offers(subject: ActionSubject) { return await settle() ? OBJECT_ACTS.filter(kind => keyOf(subject, kind)) : []; },
       async act(kind: ObjectAct, subject: ActionSubject, trigger: HTMLElement) {
-        await ready();
-        const key = keyOf(subject, kind);
+        const key = await settle() ? keyOf(subject, kind) : undefined;
         if (!key || !shown()) return false;
         peek.open(key, trigger);
         return true;
       },
-      invalidate() { forget(); }, clear() { peek.close(); forget(); }, destroy() { peek.destroy(); forget(); lists.delete(entry); },
+      // What is open shows nothing older than the change: its content goes at once and is read again, or it closes when it may no longer be seen.
+      invalidate() { forget(); if (!peek.showing()) return; peek.scrub(); void settle().then(here => { if (here) void peek.refresh(); }, () => peek.close()); },
+      clear() { peek.close(); leave(); }, destroy() { peek.destroy(); leave(); lists.delete(entry); },
     };
     lists.add(entry);
     return entry;

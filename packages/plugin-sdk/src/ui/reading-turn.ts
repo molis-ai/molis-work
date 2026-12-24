@@ -45,8 +45,11 @@ export interface ReadingStep {
   readonly reason?: string;
   /** Trusted markup: a command's output, a call's facts. */
   readonly detail?: string;
-  /** What is right to do now, from the owner of the step. Never offered for a refusal. */
+  /** What is right to do now, from the owner of the step. Never offered for a refusal. A read that failed and has one is said outside the line as well:
+   * it is the person's to do, and folded away nobody would. */
   readonly action?: MwButtonOptions;
+  /** With `action` on a failure, the other way on, such as going on without it. */
+  readonly alternative?: MwButtonOptions;
   /** Its owner is being asked, or has answered, what became of an unknown one. Only an answer that names this step counts.
    * `no-word`: it was asked and has nothing on record for this step, or answered about the turn alone. That is said in place, and it can be asked again. */
   readonly checked?: "checking" | "no-word" | { readonly happened: boolean; readonly text: string };
@@ -117,7 +120,7 @@ function endedLine(turn: ReadingTurn, good: ReadonlySet<ReadingStep>): string {
     group.calls++; if (step.tally.thing) group.things.add(step.tally.thing);
     groups.set(step.tally.key, group);
   }
-  const missed = cut ? 0 : turn.steps.filter(step => (step.outcome === "failed" || step.outcome === "unknown") && !step.matters && step.checked === undefined && !good.has(step)).length;
+  const missed = cut ? 0 : turn.steps.filter(step => (step.outcome === "failed" && !step.action || step.outcome === "unknown") && !step.matters && step.checked === undefined && !good.has(step)).length;
   const said = [...[...groups.values()].map(group => group.say(group.things.size || group.calls)), ...(missed ? [t.text("common.reading.missed", { n: missed })] : [])];
   // A count is part of a sentence, a step's own words are a whole one.
   return [...(cut ? [cut] : []), ...(said.length ? [capital(joined(said))] : []), ...whole].join(" · ") || t.text("common.reading.how");
@@ -144,8 +147,8 @@ export function readTurn(given: ReadingTurn): ReadingParts {
     : { state: turn.phase === "waiting" || turn.phase === "paused" || turn.phase === "live" ? turn.phase : "ended", text, ...(declined ? { declined } : {}), ...(over && turn.seconds !== undefined ? { time: readingTime(turn.seconds) } : {}),
       steps: turn.steps.map(step => stepLine(step, good.has(step))), ...(running && turn.tail?.length ? { tail: turn.tail } : {}), attrs: { "data-reading-key": `process:${turn.id}` } };
   if (!over) return { process, made: [], results: [], unsettled: [] };
-  const failed = turn.steps.filter(step => step.matters && step.outcome === "failed" && !step.shown && !good.has(step) && step.checked === undefined).map((step): MwMadeRow => ({
-    mark: "failed", name: step.words.name, meta: step.reason ?? t.text("common.reading.step-failed"), attention: true, ...(step.action ? { actions: [{ variant: "secondary", ...step.action }] } : {}), attrs: { "data-reading-key": step.id } }));
+  const failed = turn.steps.filter(step => (step.matters || step.action) && step.outcome === "failed" && !step.shown && !good.has(step) && step.checked === undefined).map((step): MwMadeRow => ({
+    mark: "failed", name: step.words.name, meta: step.reason ?? t.text("common.reading.step-failed"), attention: true, ...(step.action ? { actions: [{ variant: "secondary", ...step.action }, ...(step.alternative ? [{ variant: "ghost" as const, ...step.alternative }] : [])] } : {}), attrs: { "data-reading-key": step.id } }));
   // Once asked about, it stays where it was with the answer, even when the owner's record has caught up by then.
   const unsettled = turn.steps.filter(step => step.checked !== undefined || step.matters && step.outcome === "unknown").map((step): MwUnsettledOptions => {
     const at = { attrs: { "data-reading-key": step.id } }, what = step.words.short ?? step.words.name;

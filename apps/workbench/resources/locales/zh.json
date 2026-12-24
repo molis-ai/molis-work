@@ -155,6 +155,7 @@
     "workbench.assistant-reading.tally-asked": "问了你 {n} 个问题",
     "workbench.assistant-reading.places": "改了 {n} 处",
     "workbench.assistant-reading.see-changes": "查看改动",
+    "workbench.assistant-reading.some-undone": "撤销了其中 {n} 次修改",
     "workbench.assistant-reading.hide-changes": "收起改动",
     "workbench.assistant-reading.changes-failed": "没读到这次改动，再点一次重试",
     "workbench.assistant-reading.no-changes": "文字没有变，可能只改了格式或位置",

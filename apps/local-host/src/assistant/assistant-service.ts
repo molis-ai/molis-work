@@ -282,15 +282,26 @@ export class AssistantService {
   }
 
   /** What an interrupted round really did, from the runtime's receipts. Nothing is replayed. */
-  async recovery(workId: string, runId?: string): Promise<AssistantRecovery> {
+  async recovery(workId: string): Promise<AssistantRecovery> {
     const work = this.store.get(this.actorId, workId);
     if (!work.session_id) return { blockers: [], rounds: [], steps: [] };
-    if (runId !== undefined && !this.store.rounds(work.work_id).some(round => round.run_id === runId)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     if (!adapter.recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
-    const steps = runId === undefined ? [] : await adapter.recovery.checkSteps({ session_id: work.session_id, run_id: runId });
-    if (steps.some(step => step.outcome !== "unknown")) this.dispatcher.settleSteps(work, await adapter.read({ session_id: work.session_id, run_id: runId! }), steps);
-    return recoveryView(await adapter.recovery.inspect(sessionRef(work)), steps);
+    return recoveryView(await adapter.recovery.inspect(sessionRef(work)));
+  }
+
+  /** The person checks what became of one round's steps: the receipts answer for each, and what they say is kept with the step. Nothing is replayed. */
+  async checkSteps(workId: string, runId: string, control: AgentActionReviewControl): Promise<AssistantRecovery> {
+    const work = this.store.get(this.actorId, workId), adapter = (await this.ports.host()).adapter(RUNTIME), { recovery } = adapter;
+    if (!work.session_id || !this.store.rounds(work.work_id).some(round => round.run_id === runId)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
+    if (!recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
+    const ref = { session_id: work.session_id, run_id: runId }, steps = await inAssistantWorkEffect(adapter, control, () => recovery.checkSteps(ref));
+    if (steps.some(step => step.outcome !== "unknown")) {
+      const run = await adapter.read(ref);
+      await control.beforeEffect(); control.assertCurrent();
+      this.dispatcher.settleSteps(work, run, steps);
+    }
+    return recoveryView(await recovery.inspect(sessionRef(work)), steps);
   }
 
   /** What one round's edits did to an object it changed, for 「查看改动」. */

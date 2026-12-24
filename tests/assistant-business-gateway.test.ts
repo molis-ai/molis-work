@@ -596,7 +596,7 @@ test("what a turn's edits did is read back from their owner, those in a row as o
   const f = await fixture(t, [() => reply(undefined, "Done."), () => reply(undefined, "Done.")]);
   const kept: Record<string, [string, string]> = { c1: ["one\n", "two\n"], c2: ["two\n", "three\n"], c3: ["elsewhere\n", "four\n"] };
   f.local.actionRegistry(f.project).registerProvider({ provider: { ...at, kind: "plugin", title: "Documents" }, definitions: [edit, change], handlers: [
-    { ...edit, handle: () => ({}) }, { ...change, handle: (_context, input) => { const [before, after] = kept[(input as { change: string }).change]!; return { changes: [{ name: "Tomorrow", before, after }] }; } }] });
+    { ...edit, handle: () => ({}) }, { ...change, handle: (_context, input) => { const one = kept[(input as { change: string }).change]; if (!one) throw new ActionError("documents.not_found", "Edit was taken back", { kind: "not_found", text_key: "common.error.not-found" }); const [before, after] = one; return { changes: [{ name: "Tomorrow", before, after }] }; } }] });
   const person: ActionCallContext = { actor_id: "web-user", project_id: f.project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   f.ports.scopeActions = async () => ({ discover: async () => f.local.actionClient(f.project).discover(person), invoke: (action, input) => f.local.actionClient(f.project).invoke(person, action, input) });
   try {
@@ -613,6 +613,10 @@ test("what a turn's edits did is read back from their owner, those in a row as o
     const read = (run_id: string, id: string) => f.service.changes(work_id, { run_id, kind: "fixture_document", id });
     assert.deepEqual((await read(first.run_id!, "d1")).changes, [{ name: "Tomorrow", before: "one\n", after: "three\n" }]);
     assert.deepEqual((await read(second.run_id!, "d1")).changes.map(item => [item.before, item.after]), [["one\n", "two\n"], ["elsewhere\n", "four\n"]], "changed by someone else in between: two comparisons");
+    delete kept.c2;
+    assert.deepEqual((await read(first.run_id!, "d1")).changes, [{ name: "Tomorrow", before: "one\n", after: "two\n" }], "one taken back since: the edit that still stands is shown");
+    delete kept.c1;
+    await assert.rejects(read(first.run_id!, "d1"), { code: "documents.not_found" }, "none is left: its owner says why");
     await assert.rejects(read(first.run_id!, "d2"), { code: "assistant.not_found" });
     await assert.rejects(read("another-run", "d1"), { code: "assistant.not_found" });
   } finally { await f.close(); }
@@ -954,7 +958,8 @@ test("an authorized system change losing its receipt cannot repeat or pass its d
     assert.equal(end.rounds[0]!.phase, "reconcile-required");
     assert.deepEqual(end.rounds[0]!.activity.map(item => item.state), ["unknown"]);
     // 134-4: what checking finds names the step it is about, so the page can answer on that very step.
-    assert.deepEqual((await f.service.recovery(sent.work.work_id, sent.run_id!)).steps, [{ call_id: end.rounds[0]!.activity[0]!.call_id, outcome: "unknown" }]);
+    assert.deepEqual((await f.service.checkSteps(sent.work.work_id, sent.run_id!, { beforeEffect() {}, assertCurrent() {} })).steps, [{ call_id: end.rounds[0]!.activity[0]!.call_id, outcome: "unknown" }]);
+    assert.deepEqual((await f.service.recovery(sent.work.work_id)).steps, [], "only looking asks about no step");
     assert.deepEqual(f.notes.prepare("SELECT * FROM notes").all().map(row => row.body), ["one note"]);
     assert.equal(f.requests.length, 1);
     assert.ok(!JSON.stringify(f.requests).includes("LOCAL_ONLY_AFTER_WRITE"));
@@ -1339,8 +1344,10 @@ async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "re
     const settled = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.unsettled?.[0]?.state === "completed" ? v : undefined; }, "the owner's late answer");
     assert.ok(settled.unsettled![0]!.settled_at);
     assert.equal(settled.rounds[0]!.activity.find(item => item.verb === "change")!.settled, "completed");
-    if (!carry) assert.deepEqual((await f.service.recovery(sent.work.work_id, sent.run_id!)).steps, [{ call_id: change.call_id, outcome: "completed" }], "checking reads the same receipt");
-    await assert.rejects(f.service.recovery(sent.work.work_id, "another-run"), { code: "assistant.scope" });
+    const signedIn = { beforeEffect() {}, assertCurrent() {} }, revoked = { beforeEffect() {}, assertCurrent() { throw new ActionError("test.revoked", "Signed out", { kind: "forbidden", text_key: "common.error.forbidden" }); } };
+    if (!carry) assert.deepEqual((await f.service.checkSteps(sent.work.work_id, sent.run_id!, signedIn)).steps, [{ call_id: change.call_id, outcome: "completed" }], "checking reads the same receipt");
+    await assert.rejects(f.service.checkSteps(sent.work.work_id, sent.run_id!, revoked), { code: "test.revoked" }, "C-09: nothing is asked or kept once the person may not");
+    await assert.rejects(f.service.checkSteps(sent.work.work_id, "another-run", signedIn), { code: "assistant.scope" });
     assert.equal(settled.work.state, "stopped", "the owner's late receipt does not restart this work");
     assert.equal(settled.work.archived, carry, "a late receipt preserves the original conversation's archive state");
     if (successor) {

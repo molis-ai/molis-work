@@ -162,3 +162,19 @@ for (const [width, height, mobile, locale, scheme] of [[1024, 768, false, "en", 
       return out; })()`);
     assert.deepEqual(problems, []);
   });
+
+test("CUI-29: a round that is no longer among the latest keeps what it made, and an edit taken back says so", { timeout: 90_000 }, async t => {
+  const page = await open(t); if (!page) return;
+  const { evaluate, waitFor } = page;
+  await evaluate(`(() => { const edit = n => round(n, "第 " + n + " 件", "写好了。", { made: [made("d" + n, "文档 " + n, "updated", ["c" + n], { changed: { places: 2 } })], activity: [step("c" + n, 5, "更新文档", "completed", "d" + n)] });
+    show([edit(1), edit(2)], [doc("d1", "文档 1"), doc("d2", "文档 2")]);
+    // The next answer of the Host starts at round 2 and has only the objects of the rounds in it.
+    window.later = () => { sample.rounds = [edit(2), edit(3)]; sample.objects = [doc("d2", "文档 2"), doc("d3", "文档 3")]; sample.earlier_rounds = "case-2"; snapshot(); }; })()`);
+  await waitFor("one('[data-round=case-2] [data-made-open]')");
+  await evaluate("later()");
+  await waitFor("one('[data-round=case-3] [data-made-open]')");
+  assert.deepEqual(await evaluate("[!!one('[data-round=case-1] [data-made-open]'), !!one('[data-round=case-1] [data-made-changes]')]"), [true, true]);
+  await evaluate(`sample.undoable = [{ undo_id: "u1", title: "更新文档", state: "undone", capability_id: "pages.update", made: { run_id: "case-3", kind: "pages_document", id: "d3" } }]; snapshot()`);
+  await waitFor("one('[data-round=case-3] .mw-made__item').innerText.includes('已撤销')");
+  assert.deepEqual(await evaluate("[!!one('[data-round=case-3] [data-made-changes]'), !!one('[data-round=case-2] [data-made-changes]')]"), [false, true], "there is nothing left of it to look at");
+});

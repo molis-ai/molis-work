@@ -516,10 +516,17 @@ function madeView({ maybe_new: _kept, views, ...item }: StoredRoundResult): Assi
 /** What a round's edits did to one object: each read from its owner as the person, and edits that follow on from one another shown as one. */
 export async function readRoundChanges(actions: PersonActions, made: Pick<StoredRoundResult, "views">): Promise<AssistantChanges> {
   const changes: AssistantChanges["changes"] = [];
-  for (const { reference, input } of made.views ?? []) for (const change of (await actions.invoke(reference, input) as ActionChangeText).changes) {
-    const last = changes.at(-1);
-    if (last && last.after === change.before) Object.assign(last, { name: change.name, after: change.after }); else changes.push({ ...change });
+  let gone: unknown;
+  for (const { reference, input } of made.views ?? []) {
+    let read: ActionChangeText;
+    // One taken back, or too old to be kept, is not there any more. The round's other edits are still shown.
+    try { read = await actions.invoke(reference, input) as ActionChangeText; } catch (error) { if ((error as { kind?: unknown } | null)?.kind !== "not_found") throw error; gone = error; continue; }
+    for (const change of read.changes) {
+      const last = changes.at(-1);
+      if (last && last.after === change.before) Object.assign(last, { name: change.name, after: change.after }); else changes.push({ ...change });
+    }
   }
+  if (gone && !changes.length) throw gone;
   return { changes: changes.filter(change => change.before !== change.after) };
 }
 

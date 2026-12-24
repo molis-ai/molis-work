@@ -1,6 +1,6 @@
 {
   "revision": "e8c035a5890d3e5bfc556fea1133a5135b43bfd9",
-  "generatedAt": "2026-12-24T11:55:49Z",
+  "generatedAt": "2026-12-24T12:00:00Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10110,6 +10110,10 @@
     {
       "number": 3961,
       "title": "fix(plugin-runtime,host-base,local-host,acceptance): reject ended-route writes, harden review/workspace guards, local-program lifecycle, and acceptance rollback"
+    },
+    {
+      "number": 3963,
+      "title": "fix(workflows): invalidate views on stop/undo/answer and validate synced step links"
     }
   ]
 }

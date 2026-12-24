@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmod, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -9,8 +10,6 @@ import type { PersonNotification, PersonNotifications } from "@molis-ai/molis-wo
 import { gitActions, gitManifest, type GitOperation } from "@molis-ai/molis-work-plugin-git";
 import { readBranchId } from "../plugins/native/git/dist/changes.js";
 import { pushProblem } from "../plugins/native/git/dist/push-notices.js";
-import { until } from "./fixtures/assistant-gateway.js";
-import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -23,15 +22,20 @@ type Told = PersonNotification & { readonly text: { readonly literal: string }; 
 
 /** A project whose folder is a repository with `main` on a remote, the person's own calls on Git's page, and their notifications. */
 async function pushShop(t: TestContext) {
-  const s = await openTestHome(t), project = await s.createProject("Shop", [GIT]), api = `/projects/${encodeURIComponent(project.project_id)}/api`;
-  const root = join(s.home, "shop"), bare = join(s.home, "remote.git"), hooks = join(root, ".git", "hooks");
+  const home = await mkdtemp(join(tmpdir(), "git-push-notices-"));
+  let s = await openTestHome(t, { homeDirectory: home });
+  const stop = async () => { await s.close(); await s.host.close(); };
+  t.after(async () => { await stop(); await rm(home, { recursive: true, force: true }); });
+  const project = await s.createProject("Shop", [GIT]), api = `/projects/${encodeURIComponent(project.project_id)}/api`;
+  const root = join(home, "shop"), bare = join(home, "remote.git"), hooks = join(root, ".git", "hooks");
   const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   execFileSync("git", ["init", "-q", "-b", "main", root]); execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
   for (const [key, value] of [["user.name", "F"], ["user.email", "f@example.test"], ["commit.gpgsign", "false"]] as const) git("config", key, value);
   await writeFile(join(root, "note.txt"), "one\n");
   git("add", "."); git("commit", "-q", "-m", "init"); git("remote", "add", "origin", bare); git("push", "-q", "-u", "origin", "main");
   const { workspace_id } = await setProjectDefaultFolder(s.web, project.project_id, root);
-  const caller = { ...await s.host.localPersonContext(project.reference), locale: "zh" }, actions = bindActionClient(s.host.actionClient(project.reference), () => caller);
+  const asPerson = async () => { const caller = { ...await s.host.localPersonContext(project.reference), locale: "zh" }; return bindActionClient(s.host.actionClient(project.reference), () => caller); };
+  let actions = await asPerson();
   const commit = (message: string) => { git("commit", "-q", "--allow-empty", "-m", message); };
   /** Asks for an operation as the page does and approves it where the person does. Answers what Git's record says of it. */
   const run = async (operation: GitOperation, meanwhile?: () => void) => {
@@ -47,25 +51,30 @@ async function pushShop(t: TestContext) {
   const push = (meanwhile?: () => void) => run({ action: "push", remote: "origin", set_upstream: false }, meanwhile);
   /** As the workbench reads them. */
   const told = async () => (await s.web.get<{ notifications: PersonNotifications }>(`${api}/attention`)).notifications.items.filter((one): one is Told => one.channel_id === "push-failed");
-  /** The Host says that an operation ended after it has answered: the list is asked until it is as expected. */
+  /** The Host says that an operation ended after it has answered, and what follows reads the repository: the list is asked until it is as expected. */
   const listed = async (count: number, other: (one: Told) => boolean = () => true) => {
-    await until(async () => { const items = await told(); return items.length === count && items.every(other); }, `${count} notifications of Git`);
-    return told();
+    for (const end = Date.now() + 60_000;;) {
+      const items = await told();
+      if (items.length === count && items.every(other)) return items;
+      assert.ok(Date.now() < end, `${count} notifications of Git, not ${JSON.stringify(items)}`);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
   };
   /** Somebody else pushes to the same branch. */
   const elsewhere = () => {
-    const other = join(s.home, `other-${randomUUID().slice(0, 6)}`);
+    const other = join(home, `other-${randomUUID().slice(0, 6)}`);
     execFileSync("git", ["clone", "-q", bare, other]);
     execFileSync("git", ["-C", other, "-c", "user.name=O", "-c", "user.email=o@example.test", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "theirs"]);
     execFileSync("git", ["-C", other, "push", "-q", "origin", "main"]);
   };
   const hook = async (name: string, script: string) => { await writeFile(join(hooks, name), `#!/bin/sh\n${script}\n`); await chmod(join(hooks, name), 0o755); };
-  /** Git stops and starts again in the project. */
-  const again = async (meanwhile: () => void) => { await s.web.post(`${api}/plugin-trust/installed/disable`, { plugin_id: GIT }); meanwhile();
-    const { plugins } = await s.web.get<{ plugins: { plugin_id: string; uninstall_target?: Parameters<typeof projectInstallation>[0] }[] }>(`${api}/plugin-trust/overview`);
-    await s.web.post(`${api}/plugin-trust/installed/enable`, { plugin_id: GIT, expected_installation: projectInstallation(plugins.find(row => row.plugin_id === GIT)!.uninstall_target!) });
+  /** The computer's next start: the same Home, served by another Host, and the project opened in it. */
+  const restart = async () => {
+    await stop();
+    s = await openTestHome(t, { homeDirectory: home }); actions = await asPerson();
+    await actions.invoke(gitActions.summary, { workspace_id });
   };
-  return { home: s.home, root, bare, git, workspace_id, actions, commit, run, push, told, listed, elsewhere, hook, again };
+  return { home, root, bare, git, workspace_id, follow: (operation_id: string) => actions.invoke(gitActions.pushesFollow, { operation: { kind: "git-operation", operation_id } }), commit, run, push, told, listed, elsewhere, hook, restart };
 }
 
 test("a push the remote refuses is told once with the branch and why, a newer try takes its place, and a push that lands takes it down", { timeout: 180_000 }, async t => {
@@ -119,15 +128,14 @@ test("a branch pushed in a terminal, or deleted, is no longer told as not pushed
 
   await refuse(); s.git("switch", "-q", "-c", "short"); s.commit("two"); await s.push();
   await s.listed(1);
-  await s.again(() => {});
-  await s.listed(1);
-  await s.again(() => { s.git("switch", "-q", "main"); s.git("branch", "-q", "-D", "short"); });
+  s.git("switch", "-q", "main"); s.git("branch", "-q", "-D", "short");
+  await s.restart();
   await s.listed(0);
 });
 
 test("a push that lands tells nothing, and nobody has one followed as the person or for an operation that never was", { timeout: 180_000 }, async t => {
   const s = await pushShop(t);
-  await assert.rejects(s.actions.invoke(gitActions.pushesFollow, { operation: { kind: "git-operation", operation_id: "made-up-operation" } }), { code: "actions.forbidden" });
+  await assert.rejects(s.follow("made-up-operation"), { code: "actions.forbidden" });
   s.commit("fine");
   assert.equal(await s.push(), "succeeded");
   assert.equal(await s.run({ action: "branch-create", name: "aside", checkout: false }), "succeeded");

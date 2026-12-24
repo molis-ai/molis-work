@@ -77,7 +77,7 @@ export const gitManifest: PluginManifest = {
   notifications: { channels: [
     { channel_id: PUSH_FAILED_CHANNEL, name: "推送没成", name_text: { key: "git.notification.kind-push-failed" }, description: "你批准的推送没有成功，或者没能确认成功", description_text: { key: "git.notification.kind-push-failed-about" }, recommended: "gentle" },
   ] },
-  background: { jobs: [{ job_id: GIT_PUSHES_JOB, reason: "启动时核对说过没推成的分支，推上去了或删掉了就撤下", permissions: ["storage:private", "workspace:read", "vcs:run", "notifications:write"] }] },
+  background: { jobs: [{ job_id: GIT_PUSHES_JOB, reason: "启动时核对说过没推成的分支，推上去了或删掉了就撤下", permissions: ["storage:private"] }] },
   vcs: { programs: ["git"] },
   connections: { slots: [{ slot_id: GITHUB_SLOT, service_id: "github", reason: "Read this repository's pull requests, checks and comments", reason_text: { key: "git.permission.connections-use.reason" } }] },
   // The person-reviewed operations Git starts, each with its permission above; the platform draws the card by its shape (batch 109-2).

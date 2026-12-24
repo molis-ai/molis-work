@@ -1,6 +1,6 @@
 {
-  "revision": "28c2eddafde07a8db13ccab58e1dd7dd1832070b",
-  "generatedAt": "2026-12-24T16:44:25Z",
+  "revision": "5e0e0fada9b867eb88849754d16a95080079d790",
+  "generatedAt": "2026-12-24T16:48:46Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8977,7 +8977,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/28c2eddafde07a8db13ccab58e1dd7dd1832070b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/5e0e0fada9b867eb88849754d16a95080079d790/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10112,18 +10112,6 @@
     {
       "number": 3972,
       "title": "116-3 · 插件能带记忆分类和默认卡，写明要读谁的记忆（合同）"
-    },
-    {
-      "number": 3981,
-      "title": "直接跑的测试不再碰本人的登录钥匙串"
-    },
-    {
-      "number": 3983,
-      "title": "引导的刷新用例：等页面跳完再核对"
-    },
-    {
-      "number": 3984,
-      "title": "讨论里「正在读取」的淡入改用共用的动效时长"
     },
     {
       "number": 3986,

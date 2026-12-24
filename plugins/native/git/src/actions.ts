@@ -299,9 +299,9 @@ export function gitActionHandlers(context: PluginStartContext, platform: GitPlat
   const scope = createActionScope(platform), pulls = gitPulls(platform), signing = gitSigning(platform), sends = gitPullSends(platform, pulls), fixes = gitPullFixes(platform, pulls), notes = gitPullNotes(platform, pulls, fixes, () => scope.workspace());
   const browsing = [projectDirectoryActions.get], reading = [...browsing, workspaceReadActions.file];
   // What Git's page and its list read names no dependencies: the platform would ask this plugin about them again at every step, several times for
-  // each run of git, and everything else in the Host waits for each answer. That was most of the time a refresh took. Nothing goes unchecked: the
+  // each run of git, and everything else in the Host waits for each answer. That was most of the time a refresh took. The calls stay checked: the
   // project's folders are asked for before and after each read, every run of git finds its folder anew, and the Host itself holds the caller to
-  // the owner and to the permissions.
+  // the owner and to the permissions. Only the directory of actions no longer says beforehand that a Host has no project folders: the call does.
   let selectionSequence = 0;
   return [
     bindOwnerPluginAction(context, gitActions.inspect, async input => inspectRepository(platform, input), reading),

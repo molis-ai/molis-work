@@ -4,9 +4,11 @@ import test from "node:test";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { gitActions, GIT_ACTIONS } from "@molis-ai/molis-work-plugin-git";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 
 test("Git's actions keep fixed ownership and reject impersonation", { timeout: 30_000 }, async t => {
@@ -59,40 +61,39 @@ test("Git's actions keep fixed ownership and reject impersonation", { timeout: 3
 
 // Asked of Git again, everything else in the Host waits until Git's own process answers. The page waited longer for that than for git itself.
 test("what Git's page reads is answered without asking Git again and again what it depends on", { timeout: 60_000 }, async t => {
-  // Counted from before the Home opens: its plugins keep the client they are started with.
-  const asked: string[] = [], client = MolisWorkLocalHost.prototype.client;
-  t.mock.method(MolisWorkLocalHost.prototype, "client", function (this: MolisWorkLocalHost, project: Parameters<typeof client>[0]): ReturnType<typeof client> {
+  // Which of Git's running actions asked, and what for. From before the Home opens: its plugins keep the client they are started with.
+  const asked: { readonly by: string; readonly about: string }[] = [], client = LocalHost.prototype.client;
+  t.mock.method(LocalHost.prototype, "client", function (this: LocalHost<unknown>, project: Parameters<typeof client>[0]): ReturnType<typeof client> {
     const own = client.call(this, project);
-    return { ...own, availability: (capability, options) => { if (options?.consumer === "plugin") asked.push(capability.capability_id); return own.availability(capability, options); } };
+    return { ...own, availability: (capability, options) => {
+      const running = currentPluginInvocation();
+      if (options?.consumer === "plugin" && running && "definition" in running) asked.push({ by: running.definition.capability_id, about: capability.capability_id });
+      return own.availability(capability, options);
+    } };
   });
   const f = await gitHomeHost(t), { host, reference, workspaceId: workspace_id } = f;
   await writeFile(join(f.repo, "README.md"), "changed\n");
   await startProjectPlugins(host, reference);
   const caller: ActionCallContext = { actor_id: "web-user", project_id: f.projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read", "vcs:run"] };
   const page = bindActionClient(host.actionClient(reference), () => caller);
-  const during = async <T>(read: () => Promise<T>) => { asked.length = 0; const value = await read(); return { value, asked: [...asked] }; };
 
-  const state = await during(() => page.invoke(gitActions.state, {}));
-  assert.deepEqual(state.value.items.map(item => [item.kind, item.path]), [["changes", ["README.md"]]]);
-  const summary = await during(() => page.invoke(gitActions.summary, { workspace_id }));
-  assert.equal(summary.value.summary?.branch, "main");
-  const operations = await during(() => page.invoke(gitActions.operations, { workspace_id }));
-  assert.deepEqual(operations.value.items, []);
-  const results = await during(() => page.invoke(gitActions.results, { workspace_id }));
-  assert.deepEqual(results.value.items, []);
-  const diff = await during(() => page.invoke(gitActions.selectDiff, { workspace_id, path: ["README.md"], side: "worktree" }));
-  assert.equal(diff.value.result.outcome, "diff");
-  const conflict = await during(() => page.invoke(gitActions.conflict, { workspace_id, path: "README.md" }));
-  assert.equal(conflict.value.outcome, "error", "nothing is in conflict here");
-  const list = await during(() => page.invoke(gitActions.directoryList, { limit: 20 }));
-  assert.ok(JSON.stringify(list.value).includes("README.md"));
-  // A staging still names what it needs: this count sees it, so nothing counted below is nothing asked.
-  const staging = await during(() => page.invoke(gitActions.prepareIndex, { workspace_id, action: "stage", operation_id: randomUUID() }));
-  assert.ok(staging.value.review_id);
-  assert.ok(staging.asked.includes("projects.directories.get"), "a staging is held to its dependencies as it goes");
-  for (const [name, read] of Object.entries({ state, summary, operations, results, diff, conflict, list })) assert.deepEqual(read.asked, [], name);
+  assert.deepEqual((await page.invoke(gitActions.state, {})).items.map(item => [item.kind, item.path]), [["changes", ["README.md"]]]);
+  assert.equal((await page.invoke(gitActions.summary, { workspace_id })).summary?.branch, "main");
+  assert.deepEqual((await page.invoke(gitActions.operations, { workspace_id })).items, []);
+  assert.deepEqual((await page.invoke(gitActions.results, { workspace_id })).items, []);
+  assert.equal((await page.invoke(gitActions.selectDiff, { workspace_id, path: ["README.md"], side: "worktree" })).result.outcome, "diff");
+  assert.equal((await page.invoke(gitActions.conflict, { workspace_id, path: "README.md" })).outcome, "error", "nothing is in conflict here");
+  assert.ok(JSON.stringify(await page.invoke(gitActions.directoryList, { limit: 20 })).includes("README.md"));
+  // A staging still names what it needs: this count sees it, so nothing counted for the others is nothing asked.
+  assert.ok((await page.invoke(gitActions.prepareIndex, { workspace_id, action: "stage", operation_id: randomUUID() })).review_id);
+  assert.ok(asked.some(({ by, about }) => by === gitActions.prepareIndex.capability_id && about === projectDirectoryActions.get.capability_id), "a staging is held to its dependencies as it goes");
+  for (const read of [gitActions.state, gitActions.summary, gitActions.operations, gitActions.results, gitActions.selectDiff, gitActions.conflict, gitActions.directoryList]) {
+    assert.deepEqual(asked.filter(({ by }) => by === read.capability_id), [], read.capability_id);
+    // Without it the comparison with the owner would run in Git's own process, with the same wait.
+    assert.equal(read.action.owner_only, true, read.capability_id);
+  }
 
-  // And none of them reads a folder that has left the project.
+  // And a folder that is not the project's is still refused.
   for (const read of [() => page.invoke(gitActions.summary, { workspace_id: "gone" }), () => page.invoke(gitActions.operations, { workspace_id: "gone" }),
     () => page.invoke(gitActions.selectDiff, { workspace_id: "gone", path: ["README.md"], side: "worktree" })]) await assert.rejects(read(), { code: "git.workspace_unavailable" });
 });

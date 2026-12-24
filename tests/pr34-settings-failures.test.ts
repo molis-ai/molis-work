@@ -1180,7 +1180,7 @@ test("project-position shows error with retry on failure and keeps last good row
 });
 
 /** A stream of messages in sight, and what the server says to each request about them. */
-function discussionObjects(ids: string[], answer: (views: { message_id: string }[], signal: AbortSignal) => unknown, shown = () => true, drawing = () => {}) {
+function discussionObjects(ids: string[], answer: (views: { message_id: string }[], signal: AbortSignal) => unknown, shown = () => true, drawing: (id: string | undefined) => void = () => {}) {
   const container = doc.createElement("div"), stream = doc.createElement("div");
   const rows = ids.map(id => {
     const row = doc.createElement("div"), body = doc.createElement("p");
@@ -1191,7 +1191,7 @@ function discussionObjects(ids: string[], answer: (views: { message_id: string }
   const asked: string[][] = [], cleared: FakeElement[] = [];
   const mounted = mountDiscussionObjects(container as unknown as HTMLElement,
     (async (_path: string, body: { views: { message_id: string }[] }, signal: AbortSignal) => { asked.push(body.views.map(view => view.message_id)); return answer(body.views, signal); }) as never,
-    ((root: FakeElement) => ({ paint: (data: { groups: { items: unknown[] }[] }, index: number) => { drawing(); root.textContent = `CHIP_OK ${data.groups[index]!.items.length}`; }, clear: () => { cleared.push(root); root.replaceChildren(); }, destroy: () => {}, expanded: () => false, suspend: () => {}, recovery: () => undefined, update: async () => {} })) as never,
+    ((root: FakeElement) => ({ paint: (data: { groups: { items: unknown[] }[] }, index: number) => { drawing(root.parentElement?.dataset.message); root.textContent = `CHIP_OK ${data.groups[index]!.items.length}`; }, clear: () => { cleared.push(root); root.replaceChildren(); }, destroy: () => {}, expanded: () => false, suspend: () => {}, recovery: () => undefined, update: async () => {} })) as never,
     shown);
   mounted.bridge.update("r1", stream as unknown as HTMLElement, true);
   return { mounted, rows, stream, asked, cleared, said: () => container.querySelectorAll("[data-im-object-error]") };
@@ -1259,16 +1259,19 @@ test("project-position-discussion what was read in time is drawn, and stays when
   assert.ok(f.rows[0]!.textContent.includes("CHIP_OK 2"));
 });
 
-test("project-position-discussion a card that cannot be drawn is said to be unread and can be asked for again", async () => {
+test("project-position-discussion a card that cannot be drawn is said to be unread, can be asked for again, and keeps no other back", async () => {
   resetEnv();
   let broken = true;
-  const f = discussionObjects(["m1", "m2"], allRead, () => true, () => { if (broken) throw new TypeError("not a card"); });
+  const f = discussionObjects(["m1", "m2", "m3"], allRead, () => true, id => { if (broken && id === "m2") throw new TypeError("not a card"); });
+  const again = async () => { f.said()[0]!.querySelector("[data-im-object-retry]")!.click(); await flush(); }, drawn = () => f.rows.map(row => row.textContent.includes("CHIP_OK"));
   await flush();
   assert.equal(f.said().length, 1);
+  await again();
+  assert.deepEqual(drawn(), [true, false, true]);
+  assert.equal(f.said().length, 1);
   broken = false;
-  f.said()[0]!.querySelector("[data-im-object-retry]")!.click();
-  await flush();
-  assert.ok(f.rows.every(row => row.textContent.includes("CHIP_OK")));
+  await again();
+  assert.deepEqual(drawn(), [true, true, true]);
   assert.equal(f.said().length, 0);
 });
 

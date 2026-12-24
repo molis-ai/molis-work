@@ -327,7 +327,7 @@ export interface DiscussionObjectBridge {
 type DiscussionPart = "message" | "quote" | "share";
 /**
  * What one part of a message brings along. `read`: what it says is current; `painted`: how many objects are drawn; `failed`: not asked about again
- * until someone asks for it; `slow`: time ran out on it before, so it is asked about alone and keeps nothing else waiting.
+ * until someone asks for it; `slow`: time ran out on it before, or it could not be drawn, so it is asked about alone and keeps nothing else waiting.
  */
 type DiscussionPartEntry = { part: DiscussionPart; id: string; root: HTMLElement; view: PositionView; read: boolean; painted: number; failed: boolean; slow: boolean };
 type DiscussionDefaults = { root: HTMLElement; view: PositionView; source?: Pick<DiscussionPartEntry, "id" | "part"> };
@@ -468,7 +468,7 @@ export function mountDiscussionObjects(container: HTMLElement, api: DiscussionAp
       scroller.before(unread);
     }
     unread.replaceChildren(...said);
-    if (held) unread.querySelector("button")?.focus({ preventScroll: true });
+    if (held) unread.querySelector<HTMLElement>("[data-im-object-retry], [data-molis-failure-step=retry]")?.focus({ preventScroll: true });
   };
   const clear = () => {
     st.request?.abort(); st.request = undefined; cancelAnimationFrame(frameId); frameId = 0;
@@ -525,16 +525,19 @@ export function mountDiscussionObjects(container: HTMLElement, api: DiscussionAp
     try {
       for (let first = true, batch = next(); batch.length; first = false, batch = next()) {
         for (const [, entry] of batch) asked.add(entry);
+        let answered = false;
         try {
           const data = await api<SurfaceHomeDisplay>(discussionSurfacePath(st.room), { views: batch.map(([, { id, part, view }]) =>
             ({ message_id: id, part, ...(view.expanded() ? { expanded: true } : {}) })) }, request.signal);
           if (!current() || !st.stream) return;
+          answered = true;
           if (first) paintDiscussionDefaults(st, st.stream, data, batch[0]![1], api, mount);
           paint(batch, data);
         } catch (error) {
           if (!current()) return;
-          // The rest in sight would go the same way.
-          fail([...batch, ...waiting()].map(([, entry]) => entry), error);
+          // One of these cannot be drawn: asked about alone, it keeps no other back. Where there was no answer, the rest in sight would go the same way.
+          if (answered) for (const [, entry] of batch) entry.slow = true;
+          fail([...batch, ...answered ? [] : waiting()].map(([, entry]) => entry), error);
         }
       }
     } finally {

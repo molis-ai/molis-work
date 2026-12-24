@@ -502,7 +502,7 @@ export function createRoom(
   let loadingMore = ""; // the conversation whose earlier or later messages are being read
   /**
    * The message they asked for that could not be read. The next read still takes them there, until they read on by themselves
-   * (`reading.ts`); after that only asking again does, however often it has failed since.
+   * (`reading.ts`); after that only asking again does, however often it has failed since. Any read that succeeds ends it.
    */
   let wanted: { key: string; id: string } | null = null;
 
@@ -526,7 +526,10 @@ export function createRoom(
 
   const roomPath = (threadId = state.target.threadId) =>
     "/rooms/" + encodeURIComponent(state.room!.id) + (threadId ? "/threads/" + encodeURIComponent(threadId) : "");
-  const refreshMessages = () => fetchRoomMessages(state, roomPath, view, reading);
+  const refreshMessages = async () => {
+    await fetchRoomMessages(state, roomPath, view, reading);
+    if (!state.retryRefresh) wanted = null;
+  };
   /** Adds a page on one side of the messages here. After a failure it waits for the person to retry. */
   const loadMore = async (side: 0 | -1, add: (current: () => boolean) => Promise<void>): Promise<void> => {
     const key = conversationKey(state),
@@ -592,6 +595,7 @@ export function createRoom(
     if (state.back.length) await loadMore(-1, addNewer);
   };
   const openLatest = () => {
+    wanted = null;
     state.back = [];
     state.locate = "";
     state.stale = true;
@@ -605,7 +609,7 @@ export function createRoom(
     }
     const key = conversationKey(state);
     if (state.locate) wanted = { key, id: state.locate };
-    // Read since, or somewhere else: what an earlier read was for is no longer what this one is about.
+    // Somewhere else: what an earlier read was for is no longer what this one is about.
     else if (!state.retryRefresh || wanted?.key !== key || accessEnded(error)) wanted = null;
     setError({ cause: error }, () => {
       if (wanted?.key === conversationKey(state)) state.locate = wanted.id;

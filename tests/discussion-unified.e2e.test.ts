@@ -2865,7 +2865,10 @@ test("IM-08 a message that could not be read is still where the person is taken,
   await page.viewport(1440, 900);
   const quoting = await page.evaluate<string>(`imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'about that',quote_id:'${far}'}}).then(r => r.message.id)`);
   await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${quoting}'}}).then(() => molisWorkDiscussion.openInSide())`);
-  const atEnd = () => page.wait(`document.querySelector('${side} > [data-message="${quoting}"]')?.checkVisibility() && !document.querySelector('${side} > [data-message="${far}"]')`);
+  const atEnd = () => page.wait(`document.querySelector('${side} > [data-message="${quoting}"]') && !document.querySelector('${side} > [data-message="${far}"]') &&
+    (stream => stream.scrollHeight - stream.scrollTop - stream.clientHeight < 2)(document.querySelector('${side}'))`);
+  /** How far a message is from the top of what is in view. */
+  const heightOf = (id: string) => page.evaluate<number>(`document.querySelector('${side} > [data-message="${id}"]').getBoundingClientRect().top - document.querySelector('${side}').getBoundingClientRect().top`);
   await atEnd();
   const follow = async () => {
     await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.includes('&before=')) throw Error('offline'); return imRequest(path, options); }, imRequest)");
@@ -2896,12 +2899,26 @@ test("IM-08 a message that could not be read is still where the person is taken,
   await page.click(retry);
   await page.wait(`${highlighted(side)} === '${far}'`);
 
+  // Read, it is over: what fails later is asked for again as itself, and takes nobody back there.
+  await page.click("[data-discussion-dock-latest]");
+  await atEnd();
+  await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.includes('/messages?')) throw Error('offline'); return imRequest(path, options); }, imRequest)");
+  await wheel(page, side, -6000);
+  await page.wait(`document.querySelector('${retry}')?.checkVisibility()`);
+  await refresh();
+  const { lastId } = await view(page, side), height = await heightOf(lastId);
+  await heal();
+  await page.click(retry);
+  await page.wait(`!document.querySelector('${retry}')`);
+  near(await heightOf(lastId), height, "asking again reads what failed, and moves nobody");
+  assert.equal(await page.evaluate(`document.querySelector('${side} > [data-highlight=true]')`), null);
+
   // Down to the end in one step is reading on, too.
   await page.click("[data-discussion-dock-latest]");
   await atEnd();
   await wheel(page, side, -300);
   await follow();
-  await page.evaluate(`(stream => { stream.scrollTop = stream.scrollHeight; return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); })(document.querySelector('${side}'))`);
+  await page.evaluate(`(stream => { stream.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })); stream.scrollTop = stream.scrollHeight; return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); })(document.querySelector('${side}'))`);
   await heal();
   await refresh();
   await page.wait(`!document.querySelector('${retry}')`);

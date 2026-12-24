@@ -1,6 +1,7 @@
 import { mountMemoryPage } from "./page.js";
 import { mountMemorySide } from "./side.js";
 import type { SideTarget } from "./open.js";
+import { watchElsewhere } from "./store.js";
 
 interface MemoryHost { readonly root: HTMLElement; readonly mountPluginClient?: (root: HTMLElement) => { signal: AbortSignal } | null }
 declare global {
@@ -13,3 +14,4 @@ globalThis.molisWorkbenchPluginFactories.memory = (host: MemoryHost) => {
   if (page) mountMemoryPage(page, host.mountPluginClient?.(host.root)?.signal);
 };
 globalThis.molisMemorySide = mountMemorySide;
+watchElsewhere();

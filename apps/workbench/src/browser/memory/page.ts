@@ -13,7 +13,8 @@ interface PageState {
   selected: Set<string>;
   /** The cards whose put-away rows are open. */
   opened: Set<string>;
-  adding: boolean;
+  /** The card being added, as far as it is written. */
+  adding: { name: string; keeps: string } | undefined;
   /** What the selection bar has open under it. */
   choosing: "cards" | "places" | undefined;
 }
@@ -43,7 +44,7 @@ function cardHtml(id: string, name: string, rows: readonly MemoryBoardRow[], sta
 const found = (board: MemoryBoard, query: string) => { const words = query.trim().toLowerCase(); return words ? store.rows().filter(row => `${row.text}\n${row.said ?? ""}`.toLowerCase().includes(words)) : board.rows.slice(0, 0); };
 
 export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
-  const state: PageState = { category: "", query: undefined, selected: new Set(), opened: new Set(), adding: false, choosing: undefined };
+  const state: PageState = { category: "", query: undefined, selected: new Set(), opened: new Set(), adding: undefined, choosing: undefined };
   const surface = root.closest<HTMLElement>("[data-work-surface]") ?? root;
   let front: string | undefined;
   /** 「整理过的」 is open beside the page and asks there: a question is on screen once. */
@@ -71,12 +72,12 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
     const filed = here ? here.cards.map(card => cardHtml(card.card_id, card.name, rows.filter(row => row.cards.includes(card.card_id)), state, front, true)).join("")
       : cardHtml(UNFILED, say("workbench.memory-page.to-place"), rows.filter(row => !onCards(row, cards).length), state, front, false);
     const empty = !board.rows.length && !(board.waiting?.length) && here === board.categories[0] ? renderEmpty({ title: say("workbench.memory-page.empty"), body: say("workbench.memory-page.empty-body") }) : "";
-    const add = here ? state.adding ? `<form class="memory-add" data-memory-add><label>${e(say("workbench.memory-page.card-name"))}<input class="mw-input" name="name" required maxlength="80" autocomplete="off" placeholder="${e(say("workbench.memory-page.card-name-example"))}"></label>
-        <label>${e(say("workbench.memory-page.keeps"))}<input class="mw-input" name="keeps" maxlength="200" autocomplete="off" placeholder="${e(say("workbench.memory-page.keeps-example"))}"></label>
+    const { adding } = state, add = here ? adding ? `<form class="memory-add" data-memory-add><label>${e(say("workbench.memory-page.card-name"))}<input class="mw-input" name="name" required maxlength="80" autocomplete="off" value="${e(adding.name)}" placeholder="${e(say("workbench.memory-page.card-name-example"))}"></label>
+        <label>${e(say("workbench.memory-page.keeps"))}<input class="mw-input" name="keeps" maxlength="200" autocomplete="off" value="${e(adding.keeps)}" placeholder="${e(say("workbench.memory-page.keeps-example"))}"></label>
         <div class="memory-actions"><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">${e(say("workbench.memory-page.add-it"))}</button>${act(say("workbench.memory-page.add-not"), "add-card", "", { variant: "ghost" })}</div></form>`
       : act(say("workbench.memory-page.add-card"), "add-card", "", { variant: "ghost", icon: "plus", className: "memory-fold" }) : "";
     return `<header class="memory-head"><div><h1>${e(here?.name ?? say("workbench.memory-page.unfiled"))}</h1><p>${e(here ? here.from ? say(here.from.installed ? "workbench.memory-page.category-from" : "workbench.memory-page.category-left", { name: here.from.name }) : say("workbench.memory-page.category-own") : say("workbench.memory-page.unfiled-hint"))}</p></div>
-      <div class="memory-tools">${glyphAct(say("workbench.memory-page.find-key"), "search", "find")}${glyphAct(say("workbench.memory-page.tidied"), "history", "tidied", "", board.waiting?.length ? { className: "memory-dot" } : {})}${here ? glyphAct(say("workbench.memory-page.category-settings"), "settings", "category-settings", here.category_id) : ""}${glyphAct(say("workbench.memory-page.add-category"), "plus", "add-category")}</div></header>
+      <div class="memory-tools">${glyphAct(say("workbench.memory-page.find-key"), "search", "find")}${glyphAct(board.waiting?.length ? say("workbench.memory-page.tidied-waiting", { count: board.waiting.length }) : say("workbench.memory-page.tidied"), "history", "tidied", "", board.waiting?.length ? { className: "memory-dot" } : {})}${here ? glyphAct(say("workbench.memory-page.category-settings"), "settings", "category-settings", here.category_id) : ""}${glyphAct(say("workbench.memory-page.add-category"), "plus", "add-category")}</div></header>
       ${board.waiting === null ? `<p class="memory-none" role="alert">${e(say("workbench.memory-page.asks-unread"))}</p>` : askedBeside ? "" : askHtml(board, waitingHere(board))}${empty}${filed}${add}
       <p class="memory-keys">${e(say("workbench.memory-page.keys", { select: "X" }))}</p>`;
   }
@@ -132,7 +133,7 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
     "put-back": id => void change({ memory_id: id, action: "enable" }, say("workbench.memory-page.put-back-done")),
     keep: id => void settle(id, true), decline: id => void settle(id, false), tidied: () => openSide({ view: "tidied" }),
     "card-settings": id => openSide({ view: "card", id }), "category-settings": id => openSide({ view: "category", id }),
-    "add-card": () => { state.adding = !state.adding; paint(); root.querySelector<HTMLElement>("[data-memory-add] input, [data-memory-act='add-card']")?.focus(); },
+    "add-card": () => { state.adding = state.adding ? undefined : { name: "", keeps: "" }; paint(); root.querySelector<HTMLElement>("[data-memory-add] input, [data-memory-act='add-card']")?.focus(); },
     "add-category": () => void changeCards({ action: "add-category", name: say("workbench.memory-page.category-new") }).then(result => { if (!result?.id) return; state.category = result.id; paint(); openSide({ view: "category", id: result.id }); }),
     choose: what => { state.choosing = state.choosing === what ? undefined : what as PageState["choosing"]; paint(); },
     "put-on": id => { const memory_ids = [...state.selected], name = cardsById(store.board!).get(id)?.card.name ?? ""; state.selected.clear();
@@ -145,7 +146,9 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
     if (button) actions[button.dataset.memoryAct!]?.(button.dataset.memoryArg ?? "");
   }, { signal });
   root.addEventListener("input", event => {
-    const box = (event.target as Element).closest<HTMLInputElement>("[data-memory-find]");
+    const box = (event.target as Element).closest<HTMLInputElement>("[data-memory-find]"), form = (event.target as Element).closest<HTMLFormElement>("[data-memory-add]");
+    // Half written, it is there after whatever else is pressed.
+    if (form && state.adding) state.adding = { name: String(new FormData(form).get("name") ?? ""), keeps: String(new FormData(form).get("keeps") ?? "") };
     if (box && store.board) { state.query = box.value; root.querySelector("[data-memory-found]")!.innerHTML = results(store.board); }
   }, { signal });
   root.addEventListener("submit", event => {
@@ -155,7 +158,7 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
     const data = new FormData(form);
     void changeCards({ action: "add-card", category_id: here.category_id, name: String(data.get("name")), keeps: String(data.get("keeps") ?? "") }).then(result => {
       if (!result?.id) return;
-      state.adding = false; paint();
+      state.adding = undefined; paint();
       root.querySelector<HTMLElement>(`[data-memory-card="${CSS.escape(result.id)}"] [data-memory-act]`)?.focus();
     });
   }, { signal });
@@ -182,7 +185,7 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
   surface.addEventListener("molis-work:select-item", event => {
     const { view } = (event as CustomEvent<{ view?: string }>).detail ?? {};
     if (view === undefined || view === state.category) return;
-    Object.assign(state, { category: view, query: undefined, adding: false, choosing: undefined });
+    Object.assign(state, { category: view, query: undefined, adding: undefined, choosing: undefined });
     state.selected.clear();
     paint();
     root.scrollTop = 0;

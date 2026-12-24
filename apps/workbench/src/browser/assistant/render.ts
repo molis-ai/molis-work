@@ -12,6 +12,7 @@ import type { createReceipts } from "./receipts.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, workApiPath } from "./stage.js";
 import { openSide as openMemory } from "../memory/open.js";
+import { mayComeBack } from "./memory-ack.js";
 import { memoryPlace } from "./process.js";
 import type { createSubtaskEntry } from "./subtask-entry.js";
 import type { createTurnActs } from "./turn-acts.js";
@@ -33,6 +34,7 @@ interface SummaryOptions {
   pickable: (node: HTMLElement, object: AssistantWorkObject, title: string) => HTMLElement;
   api: Api; adoptView: (id: string, view: View) => boolean;
   takeBackMemory: (change: AssistantMemoryChange) => Promise<void>;
+  keepMemoryAfterAll: (change: AssistantMemoryChange) => Promise<void>;
   session: Session;
   kit: ReturnType<typeof createSideKit>; blocks: Record<string, HTMLElement>; readText: ReadText;
 }
@@ -46,7 +48,7 @@ const UNDONE_WORD: Record<string, string> = { auto_replaced: "workbench.assistan
 const FOLLOW_LAST = { failed: "workbench.assistant-followup.last-failed", missed: "workbench.assistant-followup.last-missed", skipped: "workbench.assistant-followup.last-skipped", started: "workbench.assistant-followup.last-started" };
 const RECOVERY_OUTCOME = { completed: "workbench.assistant-island.happened", failed: "workbench.assistant-island.failed-did-not-happen", "not-dispatched": "workbench.assistant-island.not-executed", unknown: "workbench.assistant-island.outcome-unknown-check-where-would-have-happened" };
 
-export function createSummary({ pickable, api, adoptView, takeBackMemory, session, kit, blocks, readText }: SummaryOptions) {
+export function createSummary({ pickable, api, adoptView, takeBackMemory, keepMemoryAfterAll, session, kit, blocks, readText }: SummaryOptions) {
   const renderResults = (work: AssistantWork | null) => {
     const node = blocks.results;
     if (!node) return;
@@ -56,7 +58,7 @@ export function createSummary({ pickable, api, adoptView, takeBackMemory, sessio
     const unsettled = work && session.view!.unsettled ? session.view!.unsettled : [];
     const kept = work && session.view!.memory_changes ? session.view!.memory_changes : [];
     const signature = JSON.stringify([work?.work_id, results.map((o) => [o.subject.id, o.state, o.title, o.current_revision]), undoable.map((u) => [u.undo_id, u.state, u.detail]),
-      jobs.map((j) => [j.node_id, j.state]), unsettled.map((u) => [u.change_id, u.state, u.detail]), kept.map((m) => [m.change_id, m.state, m.undoable, m.text])]);
+      jobs.map((j) => [j.node_id, j.state]), unsettled.map((u) => [u.change_id, u.state, u.detail]), kept.map((m) => [m.change_id, m.state, m.undoable, m.text, mayComeBack(m)])]);
     if (node.dataset.signature === signature) return;
     node.dataset.signature = signature;
     const memorySignature = JSON.stringify([work?.work_id, kept.map((m) => [m.change_id, m.state])]);
@@ -82,10 +84,11 @@ export function createSummary({ pickable, api, adoptView, takeBackMemory, sessio
         sub: change.detail ? readText("workbench.assistant-island.change-named", { label: readText(SETTLED_WORD[change.state] ? SETTLED_WORD[change.state] : "common.text.unavailable"), detail: change.detail }) : readText(SETTLED_WORD[change.state] ? SETTLED_WORD[change.state] : "common.text.unavailable") }));
       const remembered = kept.map((change) => {
         const undone = change.state === "undone", actions = [];
-        if (change.undoable && !undone) actions.push(kit.sideAct(readText("workbench.assistant-island.undo"), change.text, async () => {
+        if (change.undoable && !undone && !mayComeBack(change)) actions.push(kit.sideAct(readText("workbench.assistant-island.undo"), change.text, async () => {
           await takeBackMemory(change);
         }, false, "secondary", "undo"));
-        if (!undone && change.memory_id) actions.push(kit.sideAct(readText("workbench.assistant-island.see-memory"), change.text, async () => {
+        if (mayComeBack(change)) actions.push(kit.sideAct(readText("workbench.memory-page.ack-again"), change.text, () => keepMemoryAfterAll(change)));
+        else if (!undone && change.memory_id) actions.push(kit.sideAct(readText("workbench.assistant-island.see-memory"), change.text, async () => {
           if (change.memory_id) openMemory({ view: "one", id: change.memory_id });
         }, true));
         const scope = memoryPlace(change.spaces);

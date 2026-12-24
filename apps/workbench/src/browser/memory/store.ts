@@ -13,6 +13,12 @@ interface Leaving { id: string; rows: MemoryBoardRow[]; until: number; timer: nu
 type Listener = () => void;
 const listeners = new Set<Listener>(), leaving = new Map<string, Leaving>();
 let board: MemoryBoard | undefined, failure: unknown, reading: Promise<void> | undefined, turn = 0;
+/** Something changed the memories elsewhere: a conversation, the settings, or another window while this one was behind. */
+export function watchElsewhere(): void {
+  const again = () => { if (board) void store.load(); };
+  document.addEventListener("molis-work:memory-changed", again);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) again(); });
+}
 const changed = () => { for (const listener of [...listeners]) listener(); };
 
 export const store = {
@@ -76,7 +82,8 @@ export async function takeBack(id: string): Promise<void> {
     leaving.delete(one.id);
     if (board) board = { ...board, rows: [...board.rows, ...one.rows] };
     changed();
-  } catch (error) { window.clearTimeout(one.timer); leaving.delete(one.id); changed(); failed(error); }
+    // Refused or unanswered, the row and its way back stay for the rest of the minute: the timer takes them away, as the Host does.
+  } catch (error) { failed(error); }
 }
 
 interface Change { memory_id: string; action: string; [field: string]: unknown }

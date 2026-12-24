@@ -1,4 +1,5 @@
 import type { AssistantActivity, AssistantMemoryChange } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { MemoryForgetting } from "@molis-ai/molis-work-contracts/services/memory";
 import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { escapeHtml, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openSide } from "../memory/open.js";
@@ -7,6 +8,9 @@ import { workRoute } from "./work-stream.js";
 
 const say: typeof globalThis.t.text = (key, args) => globalThis.t.text(key, args);
 const KEPT = new Set(["kept", "auto_kept"]), CHANGED = new Set([...KEPT, "replaced", "auto_replaced"]);
+/** Taken back under an answer: the memory is forgotten, and until its minute is over the same line brings it back. */
+const forgotten = new Map<string, { forget_id: string; until: number }>();
+export const mayComeBack = (change: AssistantMemoryChange) => (forgotten.get(change.change_id)?.until ?? 0) > Date.now();
 const button = (label: string, act: string, id: string, variant: "secondary" | "ghost" = "secondary") => renderButton({ label, size: "sm", variant, attrs: { "data-memory-ack": act, "data-memory-change": id } });
 
 /** Under the answer that kept something the person asked to have remembered: where it is used, and the way to widen that or take it back (116-3). */
@@ -14,7 +18,8 @@ export function memoryAck(activity: readonly AssistantActivity[], view: Pick<Vie
   return activity.flatMap(step => {
     const change = step.verb === "memory-keep" && step.memory_id ? view?.memory_changes?.find(one => one.memory_id === step.memory_id && CHANGED.has(one.kind)) : undefined;
     if (!change) return [];
-    if (change.state === "undone" || change.now === null) return [`<p class="memory-ack">${escapeHtml(say("workbench.memory-page.ack-undone"))}</p>`];
+    const back = mayComeBack(change);
+    if (back || change.state === "undone" || change.now === null) return [`<div class="memory-ack"><span>${escapeHtml(say("workbench.memory-page.ack-undone"))}</span>${back ? button(say("workbench.memory-page.ack-again"), "again", change.change_id, "ghost") : ""}</div>`];
     const { now = change.spaces, change_id } = change, everywhere = now.includes(MEMORY_EVERYWHERE);
     const where = everywhere ? say("workbench.memory-page.ack-everywhere") : now.includes(PERSONAL_SPACE_PROJECT_ID) ? say("workbench.memory-page.ack-personal")
       : now.length === 1 && project ? say("workbench.memory-page.ack-project", { project }) : say("workbench.memory-page.ack-projects", { count: now.length });
@@ -28,18 +33,27 @@ export function memoryAnswers({ session, host, reload }: Ports) {
   /** What was just kept is forgotten, with a minute to think again; what replaced an older one goes back to it. */
   const takeBack = async (change: AssistantMemoryChange) => {
     if (!KEPT.has(change.kind)) { await post(`/changes/${encodeURIComponent(change.change_id)}/undo`); await reload(); return; }
-    const { forget_id } = await post("/forget", { memory_ids: [change.memory_id] }) as { forget_id: string };
+    const { forget_id, until } = await post("/forget", { memory_ids: [change.memory_id] }) as MemoryForgetting, over = Date.parse(until);
+    forgotten.set(change.change_id, { forget_id, until: over });
+    window.setTimeout(() => { forgotten.delete(change.change_id); void reload(); }, Math.max(0, over - Date.now()));
     await reload();
-    window.molisToast?.(say("workbench.memory-page.forgotten-n", { count: 1 }), { undo: async () => { await post(`/forget/${encodeURIComponent(forget_id)}/undo`); await reload(); } });
+    window.molisToast?.(say("workbench.memory-page.forgotten-n", { count: 1 }), { undo: () => keepAfterAll(change) });
   };
-  return { takeBack, listen(root: HTMLElement, signal: AbortSignal): void {
+  const keepAfterAll = async (change: AssistantMemoryChange) => {
+    const one = forgotten.get(change.change_id);
+    if (!one) return;
+    await post(`/forget/${encodeURIComponent(one.forget_id)}/undo`);
+    forgotten.delete(change.change_id);
+    await reload();
+  };
+  return { takeBack, keepAfterAll, listen(root: HTMLElement, signal: AbortSignal): void {
     root.addEventListener("click", event => {
       const pressed = (event.target as Element).closest<HTMLButtonElement>("[data-memory-ack]"), change = pressed && session.view?.memory_changes?.find(one => one.change_id === pressed.dataset.memoryChange);
       if (!pressed || !change?.memory_id) return;
       const memory_id = change.memory_id, act = pressed.dataset.memoryAck;
       if (act === "show") { openSide({ view: "one", id: memory_id }); return; }
       pressed.disabled = true;
-      void (act === "undo" ? takeBack(change) : post("/change", { memory_id, action: "spaces", spaces: [MEMORY_EVERYWHERE] }).then(reload))
+      void (act === "undo" ? takeBack(change) : act === "again" ? keepAfterAll(change) : post("/change", { memory_id, action: "spaces", spaces: [MEMORY_EVERYWHERE] }).then(reload))
         .catch(error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); }).finally(() => { pressed.disabled = false; });
     }, { signal });
   } };

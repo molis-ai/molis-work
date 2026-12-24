@@ -29,3 +29,17 @@ test("gone or taken back it says so; what replaced another and changed since off
   assert.equal(drawn([kept("a")], []), "", "it was there already: nothing changed");
   assert.equal(drawn([{ ...kept("a"), verb: "memory-forget" } as AssistantActivity, { ...kept("b"), memory_id: undefined } as AssistantActivity], [change("a", ["river"]), change("b", ["river"])]), "");
 });
+
+test("taken back, the same line brings it back until its minute is over; an answer that fails loses neither", async () => {
+  const sent: string[] = [], timers: (() => void)[] = []; let fail = false, reloads = 0;
+  const { memoryAck: draw, memoryAnswers } = browserModule("assistant/memory-ack", { t: { text: pageText("zh") }, Intl, URL, crypto, encodeURIComponent, document: { addEventListener() {} },
+    window: { setTimeout: (run: () => void) => { timers.push(run); }, molisToast() {} },
+    molisWorkRequest: async (path: string) => { sent.push(path); if (fail) throw new Error("offline"); return { forget_id: "gone-1", until: new Date(Date.now() + 60_000).toISOString() }; } }) as typeof import("../apps/workbench/src/browser/assistant/memory-ack.js");
+  const one = change("a", ["river"]), gone = change("a", null), line = (now: AssistantMemoryChange) => acts(draw([kept("a")], { work: {} as never, memory_changes: [now] }, "河岸"));
+  const { takeBack, keepAfterAll } = memoryAnswers({ session: { view: { work: { scope: { project_id: "river" } } } } as never, host: { route: (path: string) => path } as never, reload: async () => { reloads++; } });
+  await takeBack(one);
+  assert.deepEqual([line(gone), reloads], [["again"], 1]);
+  fail = true; await assert.rejects(keepAfterAll(one), /offline/); assert.deepEqual(line(gone), ["again"]);
+  fail = false; await keepAfterAll(one); assert.match(sent.at(-1)!, /\/forget\/gone-1\/undo$/); assert.deepEqual(line(one), ["show", "everywhere", "undo"]);
+  await takeBack(one); timers.at(-1)!(); assert.deepEqual(line(gone), []);
+});

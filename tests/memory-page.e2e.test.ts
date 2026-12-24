@@ -68,9 +68,14 @@ test("one memory is changed beside the page: its words where they stand, where i
   for (let tries = 0; tries < 50 && (await f.stored())[0]!.spaces[0] !== "*"; tries++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual((await f.stored())[0]!.spaces, ["*"]);
   await f.page.click(f.beside("keep-for", "until")); await f.until(f.at("[data-side-memory] [data-memory-date]")!);
-  await f.page.evaluate(`(() => { const box = ${f.at("[data-side-memory] [data-memory-date]")}; box.value = "2099-03-01"; box.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  // Typed by hand every date on the way is one too: it counts when the box is left.
+  const expiry = async () => (await f.stored())[0]!.expires_at;
+  await f.page.evaluate(`(() => { const box = ${f.at("[data-side-memory] [data-memory-date]")}; box.focus(); box.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true })); box.value = "2098-01-01"; box.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  assert.equal(await expiry(), null);
+  await f.page.evaluate(`(() => { const box = ${f.at("[data-side-memory] [data-memory-date]")}; box.value = "2099-03-01"; box.dispatchEvent(new Event("change", { bubbles: true })); box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); })()`);
   await f.until(`${f.at(f.row(kept.memory_id))}?.querySelector(".memory-row__tag")?.textContent.includes("3月1日")`);
-  assert.equal((await f.stored())[0]!.expires_at, new Date("2099-03-01T23:59:59").toISOString(), "to the end of that day where the person is");
+  for (let tries = 0; tries < 50 && !await expiry(); tries++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(await expiry(), new Date("2099-03-01T23:59:59").toISOString(), "to the end of that day where the person is");
 });
 
 test("forgotten from the list it stays in place with a minute to take it back; the keyboard walks, marks and forgets", { timeout: 120_000 }, async t => {
@@ -99,6 +104,42 @@ test("forgotten from the list it stays in place with a minute to take it back; t
   await f.until(`document.activeElement?.matches("[data-memory-find]")`); await f.page.command("Input.insertText", { text: "第三" });
   await f.until("document.querySelectorAll('[data-memory-found] [data-memory-row]').length === 1"); await f.press("Escape");
   await f.until(`!${f.at("[data-memory-find]")} && ${f.at("[data-memory-page] h1")}.textContent === "会话"`);
+});
+
+test("what changes elsewhere is on the page; nothing the person wrote or can take back is lost when an answer fails or they move on", { timeout: 120_000 }, async t => {
+  const f = await opened(t), first = await f.write("第一条"), second = await f.write("第二条"), field = '[data-side-memory] [data-memory-edit="text"]', side = f.at("[data-side-memory]");
+  await f.open(); await f.show(first.memory_id);
+  // Noted by a conversation while the page is open: the block shows it, and the list has it.
+  const later = await f.write("刚记下的");
+  await f.page.evaluate(`document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "memory", target: { view: "one", id: ${JSON.stringify(later.memory_id)} } } }))`);
+  await f.until(`${f.at(field)}?.textContent === "刚记下的"`);
+  await f.write("又一条"); await f.page.evaluate('document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: {} }))');
+  await f.until(`${f.at("[data-memory-page]")}.textContent.includes("又一条")`);
+
+  // Reworded, then another one is opened before the answer: refused, it is said, and the words are there again.
+  await f.show(first.memory_id);
+  const change = MemoryService.prototype.change; let refuse = true;
+  t.mock.method(MemoryService.prototype, "change", async function(this: MemoryService, ...args: Parameters<MemoryService["change"]>) { if (args[1].action === "update" && refuse) throw new Error("The store is not there"); return change.apply(this, args); });
+  await f.page.evaluate(`(() => { const node = ${f.at(field)}; node.focus(); getSelection().selectAllChildren(node); })()`); await f.page.command("Input.insertText", { text: "第一条，写长了" });
+  await f.page.click(f.row(second.memory_id) + " .memory-row__open");
+  await f.until(`${f.at(field)}?.textContent === "第二条" && document.body.textContent.includes(${JSON.stringify(say("not-saved", { why: "" }).split("：")[0]!)})`);
+  await f.page.click(f.row(first.memory_id) + " .memory-row__open"); await f.until(`${f.at(f.beside("save-again"))} && ${f.at(field)}.textContent === "第一条，写长了"`);
+  refuse = false; await f.page.click(f.beside("save-again")); await f.until(`${f.at(f.row(first.memory_id))}?.textContent.includes("写长了")`);
+  // What it said before is there to go back to.
+  await f.until(`${side}.textContent.includes(${JSON.stringify(say("earlier"))})`); await f.page.click(f.beside("go-back")); await f.until(`${f.at(field)}?.textContent === "第一条"`);
+
+  // A card half written is still there after something else is pressed.
+  await f.page.click('[data-memory-page] [data-memory-act="add-card"]'); await f.page.evaluate(`${f.at('[data-memory-add] [name="name"]')}.focus()`); await f.page.command("Input.insertText", { text: "排班" });
+  await f.page.click(f.row(second.memory_id) + " .memory-row__open"); await f.until(`${f.at(field)}?.textContent === "第二条"`);
+  assert.equal(await f.page.evaluate(`${f.at('[data-memory-add] [name="name"]')}?.value`), "排班");
+
+  // Taking a forgetting back failed: the way back stays.
+  await f.page.click(f.beside("forget", second.memory_id)); await f.until(`${f.at(f.row(second.memory_id))}?.classList.contains("is-leaving")`);
+  await f.page.evaluate("window.__fetch = window.fetch; window.fetch = (...args) => String(args[0]?.url ?? args[0]).includes('/undo') ? Promise.reject(new TypeError('offline')) : window.__fetch(...args)");
+  const back = f.row(second.memory_id) + ' [data-memory-act="take-back"]'; await f.page.click(back); await new Promise(resolve => setTimeout(resolve, 500));
+  assert.ok(await f.page.evaluate(`!!${f.at(back)}`)); await f.page.evaluate("window.fetch = window.__fetch"); await f.page.click(back);
+  await f.until(`!${f.at(f.row(second.memory_id))}?.classList.contains("is-leaving")`);
+  assert.ok((await f.stored()).some(one => one.memory_id === second.memory_id));
 });
 
 test("some words erased are gone from every version, shown first as they will be", { timeout: 120_000 }, async t => {

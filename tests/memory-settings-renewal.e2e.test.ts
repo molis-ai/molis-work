@@ -329,6 +329,11 @@ test("a save the Host refuses keeps the words and says why, and one already kept
   const row = "[data-memory-list] [data-memory-id]", words = row + " textarea", edited = "部署前先跑完整的冒烟测试";
   await f.page.click(row + " .memory-actions > button");
   await f.page.fill(words, withKey);
+  // The reply to the first Save is lost; the refusal of the second still ends it, since these words can never have been saved.
+  const lost = t.mock.method(MemoryService.prototype, "change", async () => { throw new Error("Reply lost"); });
+  await f.page.click(row + " button[type=submit]");
+  await f.page.wait("document.querySelectorAll('[data-memory-retry]').length === 1");
+  lost.mock.restore();
   await f.page.click(row + " button[type=submit]");
   await f.shows(error, ZH["workbench.memory.refused.vendor-key"]!);
   assert.deepEqual([await f.value(words), await f.retries(), await f.stored()], [withKey, 0, [plain]], "an edit refused the same way");

@@ -295,17 +295,17 @@ async function deliver(page: MemoryPage, command: Command): Promise<Outcome & { 
 }
 
 /**
- * Refused before anything was written: memory is off here, which every save checks first, or the Host says the words were refused.
- * An import saves entry by entry and may have saved some by then.
+ * Whether a refusal ends this operation, so that the next Save is a decision of its own. Refused for its words: they were never
+ * written, whatever became of an earlier delivery. A new memory refused because memory is off: that is checked before anything is
+ * written, and this ID would only be refused again; but it says nothing about an earlier delivery whose outcome is not known.
  */
-const nothingWritten = ({ path }: Command, failure: unknown) => {
+const ended = ({ path }: Command, failure: unknown, unsettled: boolean) => {
   const { code, body } = failure as Partial<UiRequestFailure>;
-  return path !== "/import" && (code === "memory.off" || (body as { details?: { outcome?: unknown } } | null | undefined)?.details?.outcome === "refused");
+  return (body as { details?: { outcome?: unknown } } | null | undefined)?.details?.outcome === "refused" || (path === "/items" && code === "memory.off" && !unsettled);
 };
 
 export async function dispatch(page: MemoryPage, original: Command): Promise<Outcome> {
   const { state, paintRetries } = page;
-  // Sent before without a known outcome: a refusal now says nothing about that delivery, so the operation keeps its ID.
   const unsettled = state.pendingCommands.has(original.id);
   const command = { ...(state.pendingCommands.get(original.id) || original), settled: original.settled };
   if (command.removal) {
@@ -329,8 +329,8 @@ export async function dispatch(page: MemoryPage, original: Command): Promise<Out
     if (refused === undefined) return result;
   } catch (failure) {
     command.settled?.(false);
-    // The next Save of the same words is then a decision of its own; asked again under this ID, the Host would only repeat the refusal.
-    if (unsettled || !nothingWritten(command, failure)) state.pendingCommands.set(command.id, command);
+    if (ended(command, failure, unsettled)) state.pendingCommands.delete(command.id);
+    else state.pendingCommands.set(command.id, command);
     paintRetries();
     if (command.path === "/clear") showClear(page, unfinished());
     throw failure;

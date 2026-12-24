@@ -86,22 +86,22 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     return "fingerprint" in read && read.fingerprint || "";
   };
   /**
-   * The last commit since `began` that touches one of the files, and how many came after it; `null` too where `began` is not among what the folder is
-   * on, as on another branch. A commit never changes, so what was found once holds.
+   * The last commit since `began` that touches one of the files, and how many came after it; `apart` where `began` is not among what the folder is on,
+   * as on another branch or after a rebase: nothing there says what became of the fix. A commit never changes, so what was found once holds.
    */
-  const kept = new Map<string, { readonly id: string; readonly after: number } | null>();
+  const kept = new Map<string, { readonly id: string; readonly after: number } | "apart" | null>();
   const commitOf = async (workspaceId: string, began: string | null, head: string | null, files: readonly string[]) => {
     if (!head || head === began) return null;
     const key = JSON.stringify([began, head, files]), known = kept.get(key);
     if (known !== undefined) return known;
-    let found: { readonly id: string; readonly after: number } | null = null;
+    let found: { readonly id: string; readonly after: number } | "apart" | null = null;
     let id: string | null = head;
     for (let after = 0; after < COMMITS_BACK && id && id !== began; after++) {
       const parent: string | undefined = (await runGit(vcs(), folder(workspaceId), ["log", "-1", "--format=%P", "--end-of-options", id])).trim().split(" ")[0];
       if (!found && parent && await runGit(vcs(), folder(workspaceId), ["diff", "--raw", "-z", "--end-of-options", parent, id, "--", ...files])) found = { id, after };
       id = parent || null;
     }
-    if (id !== began) found = null;
+    if (id !== began) found = "apart";
     if (kept.size > 200) kept.clear();
     kept.set(key, found);
     return found;
@@ -116,9 +116,9 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
   const told = async ({ row, work, wrote }: Work, all: readonly Work[], workspaceId: string, { local, changed, ahead }: Folder): Promise<PullFix> => {
     const { id, kind, target, head_sha, executor, began } = row, { state, doing, session } = work, files = wrote.map(file => file.path);
     const committed = files.length ? await commitOf(workspaceId, began.head, local.head, files) : null, left: string[] = [];
-    // Once a commit holds a file of it, a change in that file is somebody's later one, unless it is still as the fix left it.
+    // Once a commit holds a file of it, or nobody can tell, a change in that file is somebody's later one, unless it is still as the fix left it.
     for (const { path, digest } of wrote) if (changed.includes(path) && (!committed || !await commitOf(workspaceId, began.head, local.head, [path]) || await digestOf(workspaceId, path) === digest)) left.push(path);
-    const commit = left.length ? null : committed, written = new Set(all.flatMap(one => one.wrote.map(file => file.path)));
+    const commit = left.length || committed === "apart" ? null : committed, written = new Set(all.flatMap(one => one.wrote.map(file => file.path)));
     return { id, kind, target, head_sha, executor, state, doing, files, mixed: wrote.filter(file => file.mixed).map(file => file.path), session, left,
       beside: state === "running" || state === "waiting" || !left.length ? [] : changed.filter(path => !began.changed.includes(path) && !written.has(path)),
       commit: commit && { id: commit.id, pushed: ahead !== null && commit.after >= ahead } };

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { format, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, installTextForTest, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PullDetail, PullMessage, PullSummary, PullTalk } from "../plugins/native/git/src/pull-schemas.js";
-import { withPageText } from "./fixtures/page-text.js";
+import { pagePack, withPageText } from "./fixtures/page-text.js";
 
 // The page's modules read the page's own words once, as they load.
 Object.assign(globalThis, { t: uiText, say, format });
@@ -174,16 +174,33 @@ test("what can be fixed is offered on one's own pull request where it can be don
   assert.deepEqual(ships({}), [[["fix-ship", true]], "修好「phone」", false]);
   assert.deepEqual(ships({ messages: new Map([["f1", "Wider <button>"]]) }), [[["fix-ship", true]], "Wider &lt;button&gt;", false]);
   assert.match(words(drawn({ ...open, fixes: fixes({ fixes: [{ ...done, beside: ["pnpm-lock.yaml"] }] }) })), /pnpm-lock\.yaml 也变了，不知道是不是它改的，不会一起提交/u);
+  const away = { detail: detail({ here: false, head: "pickup" }) };
+  assert.deepEqual(ships(away), [[], null, false], "what is not committed goes along to another branch, and is not pushed there");
+  assert.match(words(drawn({ ...open, ...away, fixes: fixes({ fixes: [done] }) })), /这些改动属于 pickup 分支.*切过去才能提交并推送/u);
   assert.deepEqual(ships({ waits: "other" }), [[["fix-ship", false]], "修好「phone」", false], "one review at a time");
   assert.deepEqual(ships({ waits: "f1" }), [[["fix-card", true]], null, false], "its own card was put away and still waits");
   assert.deepEqual(ships({ waits: "f1", card: { place: "ship:f1", stage: "shown" } }), [[], null, true]);
   assert.deepEqual(ships({}, { left: [], commit: { id: "c".repeat(40), pushed: true } }), [[], null, false]);
-  const later: [{ left: string[]; commit?: { id: string; pushed: boolean } }, RegExp][] = [[{ left: [], commit: { id: "c".repeat(40), pushed: false } }, /已经提交（cccccccc），还没推上去/u], [{ left: [], commit: { id: "c".repeat(40), pushed: true } }, /已经提交并推上去了（cccccccc）/u], [{ left: [] }, /都没有还没提交的改动了/u]];
+  const later: [{ left: string[]; commit?: { id: string; pushed: boolean } }, RegExp][] = [[{ left: [], commit: { id: "c".repeat(40), pushed: false } }, /已经提交（cccccccc），还没推上去/u], [{ left: [], commit: { id: "c".repeat(40), pushed: true } }, /已经提交并推上去了（cccccccc）/u], [{ left: [] }, /没有 Coder 改了还没提交的内容/u]];
   for (const [one, said] of later) {
     assert.match(words(drawn({ ...open, fixes: fixes({ fixes: [{ ...done, ...one }] }) })), said);
   }
   // A check is one of a commit: after a push, what was done about the last one is not told of this one.
   assert.doesNotMatch(drawn({ ...open, fixes: fixes({ fixes: [{ ...done, head_sha: "b".repeat(40) }] }) }), /Coder 改了/u);
+});
+
+test("a fix is committed and pushed on its own branch only, also where the page had not seen the folder go to another", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: [pagePack("workbench", "zh"), pagePack("git", "zh")] }));
+  const { fixing } = await import("../plugins/native/git/src/browser/pull-fixes.js");
+  const fix = { id: "f1", kind: "check", target: "phone", files: ["a.ts"], left: ["a.ts"], mixed: [] }, press = async (branch: string | null) => {
+    const asked: unknown[] = [], state = { workspace: "w", open: 21, detail: detail({ here: true, head: "pickup" }), card: null, waits: null, fixTrouble: null, messages: new Map(), fixes: { local: { remote: "origin" }, fixes: [fix] }, asking: { now: null }, cardElement: { now: null } };
+    const page = { busy: false, inPlace: null, generation: 1, summary: { branch: "pickup" as string | null }, hooks: { loadSource: async () => { page.summary = { branch }; return true; }, prepare: async (what: unknown) => { asked.push(what); } } };
+    assert.equal(fixing({ page, state, current: () => true, draw() {}, reveal() {}, again: async () => {} } as unknown as Parameters<typeof fixing>[0], "fix-ship", "f1", false), true);
+    await new Promise(resolve => setImmediate(resolve));
+    return [asked.length, state.card, page.inPlace, state.detail.here];
+  };
+  assert.deepEqual(await press("pickup"), [1, null, null, true]);
+  for (const elsewhere of ["main", null]) assert.deepEqual(await press(elsewhere), [0, null, null, false], `on ${elsewhere}`);
 });
 
 test("a note for a review is never dropped by writing another, by leaving it as it was, or by posting", async () => {

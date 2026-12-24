@@ -60,12 +60,14 @@ export const messageOf = (state: FixState, fix: PullFix): string => state.messag
  * Committing what was changed and pushing it, once it is done: the message with its button, and then the platform's card in the same place. A fix
  * that wrote over the person's own changes is theirs to commit.
  */
-function shipPart(state: FixState, fix: PullFix, inFile: boolean): { readonly above: string; readonly act: string } {
+function shipPart(state: FixState, pull: PullDetail, fix: PullFix, inFile: boolean): { readonly above: string; readonly act: string } {
   const { card } = state, nothing = { above: "", act: "" };
   if (fix.state !== "succeeded" || !fix.left.length || fix.mixed.length || !state.fixes?.local.remote) return nothing;
   if (card?.place === shipPlace(fix)) return card.stage === "sent" || (card.inFile ?? false) !== inFile ? nothing
     : { above: card.stage === "shown" ? `<div class="pr-card" data-pull-card data-pull-anchor="card"></div>` : `<p class="pr-hint" data-pull-anchor="card" role="status">${uiText("git.fix.preparing")}</p>`, act: "" };
   if (state.waits === fix.id) return { above: "", act: button("fix-card", uiText("git.fix.card"), fix.id, "primary", card !== null) };
+  // What is not committed goes along to another branch, and would be pushed there.
+  if (!pull.here) return { above: `<p class="pr-hint">${uiText("git.fix.ship-branch", { branch: pull.head })}</p>`, act: "" };
   return { above: `<textarea class="mw-textarea" rows="1" data-fit data-fix-message="${esc(fix.id)}" data-pull-anchor="message:${esc(fix.id)}" aria-label="${uiText("git.review.field.message")}">${esc(messageOf(state, fix))}</textarea>${
     state.waits === null ? "" : `<p class="pr-hint">${uiText("git.review.first")}</p>`}`, act: button("fix-ship", uiText("git.fix.ship"), fix.id, "primary", card !== null || state.waits !== null) };
 }
@@ -83,7 +85,7 @@ export function fixPart(state: FixState, pull: PullDetail, kind: PullFix["kind"]
   const files = fix.files.length && !goes(fix) ? `<ul class="pr-quiet">${fix.files.map(path => `<li>${icon("git-compare")}<button type="button" class="pr-at" data-pull-do="fix-file" data-value="${esc(path)}" title="${esc(path)}" translate="no">${esc(baseName(path))}</button></li>`).join("")}</ul>` : "";
   const mixed = fix.mixed.length && !goes(fix) ? `<p class="pr-hint">${uiText("git.fix.mixed", { files: format.list.text(fix.mixed.map(baseName)) })}</p>` : "";
   const beside = fix.beside.length && !goes(fix) ? `<p class="pr-hint">${uiText(fix.beside.length > 5 ? "git.fix.beside-more" : "git.fix.beside", { files: format.list.text(fix.beside.slice(0, 5).map(baseName)), count: fix.beside.length })}</p>` : "";
-  const ship = shipPart(state, fix, inFile), sent = state.card?.place === shipPlace(fix) && state.card.stage === "sent";
+  const ship = shipPart(state, pull, fix, inFile), sent = state.card?.place === shipPlace(fix) && state.card.stage === "sent";
   return { act, below: `<div class="pr-work" data-pull-anchor="fix:${esc(place)}"><p role="status">${renderStateRing({ state: RINGS[fix.state], size: 16 })}<span>${sent ? uiText("git.fix.shipped") : told(fix)}</span></p>${files}${mixed}${beside}${ship.above}<div class="pr-acts">${ship.act}${
     goes(fix) ? button("fix-stop", uiText("git.fix.stop"), fix.id) : ""}${fix.session ? button("fix-open", uiText(fix.state === "waiting" ? "git.fix.answer" : "git.fix.open"), fix.id, fix.state === "waiting" ? "secondary" : "ghost") : ""}</div>${trouble}</div>` };
 }

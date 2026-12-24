@@ -1,0 +1,39 @@
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { NotificationPutOff } from "@molis-ai/molis-work-contracts/services/notifications";
+import type { BackgroundTaskRow, WorkLineEvent, WorkPathStep } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { MainlineViewResponse } from "../mainline-ui.js";
+
+/** What waits on the person and what is under way, as this window last read it: the bar at the bottom, its cards and this page show the one state. */
+export interface MattersLine {
+  read(): { readonly events: readonly WorkLineEvent[]; readonly tasks: readonly BackgroundTaskRow[]; readonly putOffs: readonly NotificationPutOff[]; readonly ready: boolean };
+  /** While the matters show, the line is the whole project's and not only that of the matter in hand. */
+  whole(on: boolean): void;
+  changed(run: () => void): () => void;
+  /** The questions of these tasks, drawn and answered as everywhere else. */
+  questions(tasks: readonly BackgroundTaskRow[]): string;
+  /** Opens the times something can be put off to. */
+  putOff(step: Pick<WorkPathStep, "subject" | "title" | "event" | "asks">, from: HTMLElement, within: HTMLElement): void;
+  /** Leaves it until its owner says something new about it. */
+  passOver(step: Pick<WorkPathStep, "subject" | "title" | "event" | "asks">): void;
+  takeBack(id: string): void;
+}
+
+export interface MattersHost {
+  readonly projectId: string;
+  readonly line: MattersLine;
+  readonly view: { read(): MainlineViewResponse; readonly state: () => "idle" | "loading" | "error" | "ready"; refresh(): Promise<MainlineViewResponse | null>; changed(run: () => void): () => void };
+  call<T = unknown>(path: string, body: Record<string, unknown>): Promise<T>;
+  toast(message: unknown, error?: boolean): void;
+  undoable(message: string, undo: () => void): void;
+  openPlace(place: { readonly kind?: string; readonly surface: string; readonly id: string | null; readonly title: string }): void;
+  openObject(subject: ActionSubject): Promise<boolean>;
+  pluginTitle(surface: string): string;
+  /** What is in front of the person now. */
+  front(): { readonly surface: string; readonly id: string | null } | null;
+  openPage(): void;
+  /** Hands the matter to the Assistant, in a new conversation that belongs to it. */
+  ask(words: string, itemId: string): void;
+  putIn(itemId: string): void;
+  /** The column at the left, which the line may stand in; it is given back as it was. */
+  readonly column: { readonly list: HTMLElement | null; isOpen(): boolean; open(on: boolean): void };
+}

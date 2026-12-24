@@ -236,6 +236,12 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
           ? tryUiText("workbench.agent-host.board.closed-cancelled") ?? "This conversation ended and unfinished work was cancelled"
           : tryUiText("workbench.agent-host.board.closed-done") ?? "All work in this conversation finished");
     },
+    /** The sessions of the conversations that have a cell of their own on the project's board, read from that board alone. */
+    async inHand(projectId: string): Promise<string[]> {
+      const { nodes } = runtime.boards.get(await projectBoard(projectId));
+      return [...new Set(nodes.filter(node => !ENDED_CELL.includes(node.state) && !followedOf(node))
+        .flatMap(node => [conversationOf(node.id), node.assignee?.id]).filter(id => id !== undefined))];
+    },
     /**
      * The project's conversations, newest first: running while a main round runs, waiting for another conversation while
      * a queued round's cell is unfinished, waiting for the person while other cells are; with what overlaps a given scope.

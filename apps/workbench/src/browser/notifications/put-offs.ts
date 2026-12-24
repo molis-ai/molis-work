@@ -62,6 +62,8 @@ export function createPutOffs(request: UiRequest, waiting: () => Waiting[], chan
       releasing = true;
       void send(held.object_id, null).catch(() => { /* It is asked again with the next read. */ }).finally(() => { releasing = false; });
     },
+    all: () => off,
+    put: (one: Waiting, until: string | null) => set(one, until),
     later: (one: Waiting) => (from: HTMLElement, within: HTMLElement, closed: () => void) => loadNotifications().then(
       program => from.isConnected ? program.openWaitingLater(from, within, until => set(one, until), closed) : undefined,
       failure => { request.toast?.(document.querySelector("[data-toast]") as never, failure); return undefined; }),

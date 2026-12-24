@@ -39,6 +39,10 @@ export interface MainlineViewResponse {
   readonly counts: MainlineCounts;
   readonly resolved: Readonly<Record<string, MainlineResolvedItem>>;
   readonly task_items: Readonly<Record<string, { readonly item_id: string; readonly name: string }>>;
+  /** The one open item each held or bound object is in, by `kind:id`. */
+  readonly subject_items: Readonly<Record<string, string>>;
+  /** What the plugins here make from a name alone, straight into an item (`placement.create`). */
+  readonly makes: readonly { readonly station: string; readonly label: string; readonly icon: string }[];
 }
 
 export interface MainlineContentEntryView {

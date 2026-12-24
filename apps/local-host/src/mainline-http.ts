@@ -89,8 +89,11 @@ async function resolveSourceItem(client: BoundActionClient, projectId: string, i
   }
 }
 
-async function sourceDisplayLabels(host: HostPersonEntry, project: LocalHostProjectReference, client: BoundActionClient, sources: readonly MainlineItemSource[]): Promise<MainlineSourceDisplay[]> {
-  if (!sources.length) return [];
+/** What a plugin here makes from a name alone, for `placement.create`: its station, and what one is called in the reader's language. */
+export interface MainlineMakeDisplay { readonly station: string; readonly label: string; readonly icon: string }
+
+/** What a matter can become, and what can be made straight into it. A kind an item can become is not offered twice. */
+async function creationDisplay(host: HostPersonEntry, project: LocalHostProjectReference, client: BoundActionClient, sources: readonly MainlineItemSource[]): Promise<{ sources: MainlineSourceDisplay[]; makes: MainlineMakeDisplay[] }> {
   const [discovered, projectReaders] = await Promise.all([
     client.discover().catch(() => []),
     projectActionLocaleReaders(host, project),
@@ -103,7 +106,15 @@ async function sourceDisplayLabels(host: HostPersonEntry, project: LocalHostProj
       titlesByOwner.set(view.provider.provider_id, providerTitle);
     }
   }
-  return sources.map((source) => ({ ...source, label: titlesByOwner.get(source.owner) ?? source.kind }));
+  const becomes = new Set(sources.filter((source) => source.create).map((source) => source.kind));
+  return {
+    sources: sources.map((source) => ({ ...source, label: titlesByOwner.get(source.owner) ?? source.kind })),
+    makes: discovered.flatMap((view) => {
+      const station = view.action.workflow_content;
+      return station?.role === "create" && view.availability.available && !view.action.subject_kinds.some((kind) => becomes.has(kind))
+        ? [{ station: station.id, label: words.verbs.get(view)?.title ?? station.title, icon: station.icon }] : [];
+    }),
+  };
 }
 
 async function describeEntry(client: BoundActionClient, projectId: string, subject: ActionSubject, origin: MainlineContentEntry["origin"]): Promise<MainlineContentEntry> {
@@ -134,9 +145,9 @@ type ReadForms = (subjects: ActionSubject[]) => Promise<Map<string, ItemForm>>;
 
 async function handleItemsView(response: ServerResponse, host: HostPersonEntry, project: LocalHostProjectReference, client: BoundActionClient, forms: ReadForms): Promise<void> {
   const result = await client.invoke(mainlineItemActions.read, { counts: true });
-  const [resolved, sources] = await Promise.all([
+  const [resolved, { sources, makes }] = await Promise.all([
     Promise.all(result.mainline.items.map((item) => resolveSourceItem(client, project.project_id, item))),
-    sourceDisplayLabels(host, project, client, result.sources),
+    creationDisplay(host, project, client, result.sources),
   ]);
   const presentations = await forms(resolved.flatMap(item => item.source && item.state === "ok" ? [item.source] : []));
   const byId = new Map(resolved.map(item => [item.item_id, item]));
@@ -150,6 +161,7 @@ async function handleItemsView(response: ServerResponse, host: HostPersonEntry, 
     counts: result.counts ?? { items: {}, groups: {} },
     resolved: Object.fromEntries(resolved.map(entry => [entry.item_id, entry.source && entry.state === "ok" ? { ...entry, presentation: presentations.get(subjectKey(entry.source)) } : entry])),
     task_items: taskItems,
+    makes,
     subject_items: Object.fromEntries((result.counts?.subject_items ?? []).map(({ subject, item_id }) => [subjectKey(subject), item_id])),
   });
 }

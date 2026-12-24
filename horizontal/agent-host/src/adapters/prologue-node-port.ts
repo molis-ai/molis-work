@@ -283,6 +283,7 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
 function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["projectBoard"]> {
   const { conversationBoards: boards } = deps;
   return {
+    inHand: project => boards.project.inHand(project),
     read: (project, probe) => boards.project.read(project, probe && { ...(probe.session_id ? { session_id: probe.session_id } : {}), directory: probe.directory, paths: workPaths(probe.text) }),
     async queue(project, input, actorId) {
       const index = await deps.index.read(input.session.session_id);

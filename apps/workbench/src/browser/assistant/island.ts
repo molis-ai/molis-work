@@ -396,6 +396,8 @@ export function createAssistant(host: Host) {
       return written !== null;
     },
     ask: (text: string) => mounted.composer.say(text, {}),
+    /** A matter handed over from its page: a new conversation that belongs to it, whatever is open here. */
+    matter: async (words: string, itemId: string) => { mounted.composer.toAssistant(); await mounted.switchTo(null); mounted.setPanel(true); await mounted.composer.say(words, { work_item_id: itemId }); },
     openEvent: mounted.heading.openEvent,
     dialog: (open: boolean) => mounted.setPanel(open),
     parked: (subject: Subject) => { if (subject.kind === WORK_KIND) { if (session.curId === subject.id) void mounted.switchTo(null); } else mounted.heading.closeEvent(mounted.heading.eventKey(subject)); mounted.setPanel(false); },

@@ -136,6 +136,9 @@ export interface WorkTasks {
   questions(of: ActionSubject | BackgroundTaskRow): { task: string; id: string; ask: string; answers: BackgroundTaskRow["decisions"][number]["answers"][number]["role"][]; hasChanges: boolean; busy: boolean }[];
   open(id: string): void;
   close(): boolean;
+  all(): readonly BackgroundTaskRow[];
+  /** The questions of these tasks as their card draws them; an answer given anywhere goes the one way. */
+  asked(list: readonly BackgroundTaskRow[]): string;
 }
 
 const decisionHasChanges = (decision: BackgroundTaskRow["decisions"][number]) =>
@@ -297,7 +300,7 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     asking: subject => st[0].filter(task => taskAsks(task) && !taskEnded(task) && [task.subject, ...task.serves].some(one => keyOf(one) === keyOf(subject))),
     subjects: subject => serving(subject).map(task => ({ provider_id: task.source.provider_id, subject: task.subject })),
     place(subject) { const now = st[0].find(task => keyOf(task.subject) === keyOf(subject)); if (now) open(now.id, true); else { wanted = keyOf(subject); again(); } },
-    open: id => open(id),
+    open: id => open(id), all: () => st[0], asked: list => decisionsOf(list, () => false),
     close() { if (!shell.shown) return false; shell.hide(); return true; },
   };
 }

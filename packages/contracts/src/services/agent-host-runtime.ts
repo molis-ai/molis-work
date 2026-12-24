@@ -448,6 +448,8 @@ export interface AgentProjectConversationOverlap {
 }
 
 export interface AgentProjectBoardCapability {
+  /** The sessions whose conversation has something in hand here: unfinished steps, or a round that waits its turn. One read of the project's board. */
+  inHand(project: string): Promise<string[]>;
   /** `probe`: a round about to start (its directory and task or plan text); overlaps are found against it. */
   read(project: string, probe?: { session_id?: string; directory: string; text: string }): Promise<{ items: AgentProjectConversation[]; overlaps: AgentProjectConversationOverlap[] }>;
   /**

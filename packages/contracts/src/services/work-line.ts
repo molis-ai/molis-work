@@ -87,9 +87,9 @@ export interface WorkPathStep {
   asks: BackgroundTaskRow[];
 }
 export interface WorkPathNow extends WorkPathStep { reason: WorkPathReason }
-/** What comes to the person by itself: on its day, when it was put off until, or when whoever does it is through. */
+/** What comes to the person by itself: on its day, when it was put off until, or when whoever does it is through. `paused` stopped half way and goes on when they say so. */
 export interface WorkPathAhead extends WorkPathStep {
-  way: { code: "dated"; at: string } | { code: "put_off"; at: string | null } | { code: "running"; who: string };
+  way: { code: "dated"; at: string } | { code: "put_off"; at: string | null } | { code: "running"; who: string } | { code: "paused"; since: string };
 }
 /** The person's matters as one line: `now` is what they can do, the first of them what stands before them; after it there is nothing for them. */
 export interface WorkPath {
@@ -145,11 +145,13 @@ export function workPathOf({ events, tasks, mainline, itemOf, completes, putOffs
       else path.now.push({ ...step, reason: mainline.first && keyOf(mainline.first) === key ? { code: "chosen" } : reason });
     } else if (running) path.ahead.push({ ...step, way: { code: "running", who: running.executor.label } });
     else if (at !== undefined && day !== undefined && (at.length === day.length ? day >= today : Date.parse(at) >= Date.parse(now))) path.ahead.push({ ...step, way: { code: "dated", at } });
+    else if (event?.line_state === "paused") path.ahead.push({ ...step, way: { code: "paused", since: event.occurred_at } });
     else return;
     seen.add(key);
   };
   for (const event of events) if (event.wing !== "done" && !event.suggestion) put(event.subject, event.title, about(event.subject), event);
-  const onLine = new Set(events.map(event => keyOf(event.subject)));
+  // What is behind now does not stand for a task that still asks: something settled in a conversation is about the same subject as the conversation.
+  const onLine = new Set(events.filter(event => event.wing !== "done" && !event.suggestion).map(event => keyOf(event.subject)));
   for (const task of tasks) if (!task.serves.some(served => onLine.has(keyOf(served)))) put(task.subject, task.title, [task]);
 
   const RANK = { chosen: 0, asked: 1, stuck: 2, overdue: 3, due: 3, arrived: 4 } as const;
@@ -158,7 +160,7 @@ export function workPathOf({ events, tasks, mainline, itemOf, completes, putOffs
   const apart = (a: number, b: number) => a === b ? 0 : a < b ? -1 : 1;
   path.now.sort((a, b) => RANK[a.reason.code] - RANK[b.reason.code] || (a.reason.code === "arrived" ? apart(place(a), place(b)) : 0)
     || apart(when(a.reason), when(b.reason)) || apart(place(a), place(b)) || (a.key < b.key ? -1 : 1));
-  const comes = ({ way }: WorkPathAhead) => way.code === "running" || way.at === null ? Infinity : Date.parse(way.at);
+  const comes = ({ way }: WorkPathAhead) => !("at" in way) || way.at === null ? Infinity : Date.parse(way.at);
   path.ahead.sort((a, b) => apart(comes(a), comes(b)) || apart(place(a), place(b)) || (a.key < b.key ? -1 : 1));
   const met = new Set([...path.now, ...path.ahead].map(step => step.item_id));
   path.idle = [...order.keys()].filter(id => !met.has(id));

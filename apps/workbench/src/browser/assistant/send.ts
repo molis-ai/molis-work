@@ -17,6 +17,8 @@ export interface Extra {
   workspace_id?: string; edit?: string; named?: string; request_id?: string; written_by?: "page"; projectOnce?: ProjectOnce;
   before?: Promise<number>; materials?: AssistantMaterial[]; delivery?: AssistantSendInput["delivery"];
   context?: AssistantSendInput["context"]; executor?: string | null;
+  /** The matter this new conversation belongs to, when it is not the one in hand. */
+  work_item_id?: string;
 }
 export interface Intent {
   body: Body; drafted?: boolean; owner?: Draft; unsentKey: string; current: string; projectOnce?: ProjectOnce; work: string | null;
@@ -70,7 +72,8 @@ function buildSendBody(
     }
   } else {
     body.scope = choices.selectedPartition();
-    if (body.scope === session.project?.id && session.currentWorkItem) body.work_item_id = session.currentWorkItem.id;
+    const matter = extra.work_item_id ?? session.currentWorkItem?.id;
+    if (body.scope === session.project?.id && matter) body.work_item_id = matter;
     const executor = pageSend ? extra.executor : targeting.nextExec;
     if (executor && executor !== "assistant") {
       body.executor = { kind: "plugin", plugin_id: executor };

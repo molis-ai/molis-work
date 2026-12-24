@@ -2,18 +2,21 @@ import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { MainlineGroup } from "@molis-ai/molis-work-contracts/services/mainline";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { runBusy } from "./browser-utils.js";
-import { createMainlineOrganizeDialog } from "./mainline-organize.js";
+import { installMatters, openMatters } from "./matters/loader.js";
+import type { MattersHost } from "./matters/ports.js";
 import {
   buildWorkItemSummaries, escapeHtml as e, groupDisplayName, icon, itemDisplayTitle, otherItemsWaitingCount,
   renderButton, t as uiText, type MainlineResolvedItem, type MainlineViewResponse, type WorkItemChangedDetail, showUndoOrToast,
 } from "./mainline-ui.js";
 
 const EMPTY_VIEW: MainlineViewResponse = {
-  mainline: { revision: "", current: null, items: [], groups: [], recent: [], completed: [], completed_total: 0 },
+  mainline: { revision: "", current: null, items: [], groups: [], recent: [], completed: [], completed_total: 0, first: null },
   resolved: {},
   counts: { items: {}, groups: {} },
   sources: [],
   task_items: {},
+  subject_items: {},
+  makes: [],
 };
 
 /** How many matters are too many to find by eye. */
@@ -35,6 +38,8 @@ export interface MainlineSwitcherHost {
   /** The panels of the bottom bar's circles: the matters are in the 项目 one. */
   readonly menus: import("./shell/bar-menus.js").BarMenus;
   openObject(subject: { kind: string; id: string }): Promise<boolean>;
+  /** What the page of all matters needs of the workbench; without it (a page with no bar) there is none. */
+  readonly matters?: Pick<MattersHost, "line" | "openPlace" | "pluginTitle" | "front" | "ask" | "putIn" | "column">;
 }
 
 interface CraftGlobals {
@@ -89,7 +94,7 @@ function renderGroupSection(group: MainlineGroup, state: SwitcherRenderState, ne
       return itemDisplayTitle(state.view.resolved[entry.item_id], item?.name).toLowerCase().includes(needle);
     })
     : group.items;
-  // A group with nothing in it is for 整理主线 to show; here it would only be a heading over nothing.
+  // A group with nothing in it is for the page of all matters to show; here it would only be a heading over nothing.
   if (!matched.length) return "";
   const expanded = Boolean(needle) || !state.collapsedGroups.has(group.group_id);
   const groupCount = state.view.counts.groups[group.group_id] ?? { waiting: 0, running: 0 };
@@ -151,7 +156,7 @@ function renderMainlineSwitcherShell(state: SwitcherRenderState): string {
     + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.create"), type: "submit", attrs: { "data-ml-create-submit": "" } })
     + `</form><div class="ml-source-chips" data-ml-source-chips${chips ? "" : " hidden"}>${chips}</div></details>`;
   return `${search}<div class="ml-scroll" data-ml-scroll>${renderMainlineSwitcherBody(state)}</div>${create}`
-    + `<button class="mw-menu__item" type="button" data-mainline-organize-open>${icon("list")}<span>${e(uiText.text("workbench.mainline.organize"))}</span></button>`;
+    + `<button class="mw-menu__item" type="button" data-mainline-all>${icon("list")}<span>${e(uiText.text("workbench.matters.all-matters"))}</span></button>`;
 }
 
 function readStoredSet(key: string): Set<string> {
@@ -220,7 +225,7 @@ function handleSwitcherClick(
   event: MouseEvent, view: MainlineViewResponse, slot: HTMLElement, groupsKey: string, collapsedGroups: Set<string>,
   toggleCompleted: () => void, toggleKind: (kind: string) => void,
   switchTo: (id: string | null, origin?: Element | null, openHome?: boolean) => Promise<void>,
-  openOrganize: () => void, complete: (id: string, done: boolean) => void, remove: (id: string) => void,
+  openAll: () => void, complete: (id: string, done: boolean) => void, remove: (id: string) => void,
   runMutation: (path: string, body: Record<string, unknown>, onSuccess?: (fresh: MainlineViewResponse) => void) => Promise<void>,
   paint: () => void,
 ): void {
@@ -245,7 +250,7 @@ function handleSwitcherClick(
     slot.querySelector<HTMLInputElement>("[data-mainline-create-input]")?.focus();
     return;
   }
-  if (target.closest("[data-mainline-organize-open]")) { openOrganize(); return; }
+  if (target.closest("[data-mainline-all]")) { openAll(); return; }
   const doneBtn = target.closest<HTMLElement>("[data-ml-done]");
   if (doneBtn?.dataset.mlDone) { complete(doneBtn.dataset.mlDone, true); return; }
   const restoreBtn = target.closest<HTMLElement>("[data-ml-restore]");
@@ -303,16 +308,16 @@ function bindSwitcherCreateForm(
 }
 
 function bindSwitcherGlobalEvents(
-  host: MainlineSwitcherHost, openOrganize: () => void,
+  host: MainlineSwitcherHost, openAll: () => void,
   getView: () => MainlineViewResponse, isHydrated: () => boolean,
   refresh: (emit?: boolean) => Promise<MainlineViewResponse | null>,
   switchTo: (id: string | null) => Promise<void>,
 ): void {
   host.menus.on("projects", { opened: () => void refresh(false) });
   document.addEventListener("molis-work:work-item-switch", (event) => {
-    const detail = (event as CustomEvent<{ item_id?: string | null; open_switcher?: boolean; previous?: boolean; open_organize?: boolean }>).detail ?? {};
+    const detail = (event as CustomEvent<{ item_id?: string | null; open_switcher?: boolean; previous?: boolean; open_all?: boolean }>).detail ?? {};
     if (detail.open_switcher) { setTimeout(() => host.menus.open("projects")); return; }
-    if (detail.open_organize) { openOrganize(); return; }
+    if (detail.open_all) { openAll(); return; }
     if (detail.previous) {
       const view = getView(), done = new Set(view?.mainline.completed ?? []);
       const prev = view?.mainline.recent.find((id) => id !== view?.mainline.current && !done.has(id)) ?? null;
@@ -398,12 +403,12 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       view = next; hydrated = true; loadState = "ready"; loadError = null;
       if (selectedKind && !next.sources.some((s) => s.kind === selectedKind && s.create)) selectedKind = "";
       lastCurrent = next.mainline.current;
-      paint();
+      paint(); for (const run of viewListeners) run();
       if (emit || changed) announceWorkItemChange(next, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current)));
       return next;
     } catch (error) {
       if (generation !== readGeneration) return null;
-      loadState = "error"; loadError = error; paintLoad(); return null;
+      loadState = "error"; loadError = error; paintLoad(); for (const run of viewListeners) run(); return null;
     }
   };
 
@@ -432,11 +437,11 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     } catch (error) { host.showToast(error, true); }
   };
 
-  const organize = createMainlineOrganizeDialog({
-    read: () => view, refresh: () => refresh(false), call: (path, body) => api(path, body),
-    toast: (msg, isErr) => host.showToast(msg, isErr), notifyChanged: async () => { await refresh(true); },
-  });
-  const openOrganize = () => { close(); void organize.open(); };
+  const viewListeners = new Set<() => void>();
+  if (host.matters) installMatters({ ...host.matters, projectId: host.projectId, call: api, toast: (message, isErr) => host.showToast(message, isErr),
+    undoable: (message, undo) => showUndoOrToast(message, undo, host.showToast), openObject: host.openObject, openPage: () => void openMatters(),
+    view: { read: () => view, state: () => loadState, refresh: () => refresh(true), changed: run => { viewListeners.add(run); return () => { viewListeners.delete(run); }; } } });
+  const openAll = () => { close(); openMatters(); };
   const runMutation = async (path: string, body: Record<string, unknown>, onSuccess?: (fresh: MainlineViewResponse) => void) => {
     try { await api(path, body); const fresh = await refresh(true); if (fresh && onSuccess) onSuccess(fresh); }
     catch (error) { host.showToast(error, true); }
@@ -458,15 +463,15 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   panel.addEventListener("click", (event) => handleSwitcherClick(event, view, slot, GROUPS_KEY, collapsedGroups,
     () => { completedExpanded = !completedExpanded; paint(); },
     (k) => { selectedKind = selectedKind === k ? "" : k; paint(); },
-    switchTo, openOrganize, complete, remove, runMutation, paint));
+    switchTo, openAll, complete, remove, runMutation, paint));
   slot.addEventListener("input", (event) => {
     const input = (event.target as Element)?.closest<HTMLInputElement>("[data-mainline-search]");
     if (!input) return;
     query = input.value; paint();
   });
   bindSwitcherCreateForm(slot, api, () => selectedKind, () => { selectedKind = ""; }, refresh, switchTo, (m, err) => host.showToast(m, err));
-  bindSwitcherGlobalEvents(host, openOrganize, () => view, () => hydrated, refresh, switchTo);
+  bindSwitcherGlobalEvents(host, openAll, () => view, () => hydrated, refresh, switchTo);
   // Mount the stable frame synchronously (zero network requests) so opening never shifts 「项目主页」, 「项目设置」, or 「全部项目」.
   mountShell();
-  return { refresh, switchTo, openOrganize: () => organize.open(), current: () => view.mainline.current };
+  return { refresh, switchTo, openAll, current: () => view.mainline.current };
 }

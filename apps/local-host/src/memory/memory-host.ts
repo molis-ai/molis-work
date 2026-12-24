@@ -206,7 +206,16 @@ function memoryBackgroundWork(input: {
     attachQueue();
     void resumeUnfinished().catch(error => { if (businessAlive()) hostLog.warn("memory", "deletion_unfinished", error); });
   }).catch(() => undefined);
-  return { upkeepNow, pluginLearning,
+  /** Removes what the person forgot once they can no longer take it back. Closed before that, it goes on at the next start. */
+  const removeAfter = (until: string) => {
+    const timer = setTimeout(() => {
+      shutdownSignal.removeEventListener("abort", stop);
+      void resumeUnfinished().catch(error => { if (businessAlive()) hostLog.warn("memory", "deletion_unfinished", error); });
+    }, Math.max(0, Date.parse(until) - Date.now()) + 50), stop = () => clearTimeout(timer);
+    timer.unref();
+    shutdownSignal.addEventListener("abort", stop, { once: true });
+  };
+  return { upkeepNow, pluginLearning, removeAfter,
     learnLater: async (request: AssistantMemoryLearningRequest) => {
       assertBusiness();
       await ports.ready();
@@ -287,7 +296,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   /** A call in the personal space may read across to the projects there are now. */
   const reading = async (context: ActionExecutionContext) => { if ((context.project_id ?? PERSONAL_SPACE_PROJECT_ID) === PERSONAL_SPACE_PROJECT_ID) await refreshProjects(); return forCall(context); };
   const caller = memoryCaller;
-  const { upkeepNow, learnLater, pluginLearning } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness, shutdownSignal: shutdown.signal });
+  const { upkeepNow, learnLater, pluginLearning, removeAfter } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness, shutdownSignal: shutdown.signal });
   // Only words known to carry a provider's key: the store's code also stands for a changed retry and a damaged row, whose outcome is not known.
   const vendorKeyInWords = (error: unknown): never => {
     if (error instanceof ActionError && error.details?.outcome === "refused") throw memoryErrors.invalid(error.message, { key: "workbench.memory.refused.vendor-key" }, error.details);
@@ -314,6 +323,11 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
       return call.change(caller(context), { ...input, action: "remove" }); }),
     bindActionHandler(memoryActions.erase, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.change(caller(context), { ...input, action: "erase" }); }),
+    bindActionHandler(memoryActions.forget, async (input, context) => { const call = forCall(context); await context.beforeEffect();
+      const forgetting = await call.forget(caller(context), input.memory_ids);
+      removeAfter(forgetting.until);
+      return forgetting; }),
+    bindActionHandler(memoryActions.takeBack, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.takeBack(caller(context), input.forget_id); }),
     bindActionHandler(memoryActions.history, (input, context) => forCall(context).history(caller(context), input.memory_id)),
     bindActionHandler(memoryActions.candidates, async (input, context) => ({ candidates: await forCall(context).candidates(caller(context), input) })),
     bindActionHandler(memoryActions.accept, async (input, context) => { const call = forCall(context); await context.beforeEffect();
@@ -602,6 +616,8 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       if (parts.length === 3 && parts[0] === "candidates" && parts[2] === "accept") return { status: 200, body: await call(memoryActions.accept, { candidate_id: parts[1], expected_version: body.expected_version, ...(typeof body.text === "string" && body.text.trim() ? { text: body.text } : {}) }) };
       if (parts.length === 3 && parts[0] === "candidates" && parts[2] === "discard") return { status: 200, body: await call(memoryActions.discard, { candidate_id: parts[1], expected_version: body.expected_version }) };
       if (parts.length === 3 && parts[0] === "changes" && parts[2] === "undo") return { status: 200, body: await call(memoryActions.undo, { change_id: parts[1] }) };
+      if (parts.length === 1 && parts[0] === "forget") return { status: 200, body: await call(memoryActions.forget, body) };
+      if (parts.length === 3 && parts[0] === "forget" && parts[2] === "undo") return { status: 200, body: await call(memoryActions.takeBack, { forget_id: parts[1] }) };
       if (parts.length === 1 && parts[0] === "signals") return { status: 200, body: await call(memoryActions.signal, body) };
       if (parts.length === 3 && parts[0] === "pairs" && parts[2] === "resolve") return { status: 200, body: await call(memoryActions.resolvePair, { pair_id: parts[1], keep: body.keep }) };
       if (parts.length === 1 && parts[0] === "upkeep") return { status: 200, body: await call(memoryActions.upkeep, {}) };

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AgentMemorySourceRef, AgentMemorySourceSnapshot, AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type {
   MemoryApplies, MemoryBasis, MemoryBatchRequest, MemoryCandidate, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCategory, MemoryChange, MemoryChangeKind,
-  MemoryChangeRecord, MemoryChangeRequest, MemoryChangeResult, MemoryEvidence, MemoryEvidenceInput, MemoryFormalKind,
+  MemoryChangeRecord, MemoryChangeRequest, MemoryChangeResult, MemoryEvidence, MemoryEvidenceInput, MemoryForgetting, MemoryFormalKind,
   MemoryHistoryResponse, MemoryItem, MemoryKind, MemoryListRequest, MemoryListResponse,
   MemoryOperationsQuery, MemoryPageRequest, MemoryPageResponse, MemoryPair, MemoryPrefs,
   MemoryPrefsChange, MemoryPrefsView, MemoryPreset, MemoryRecallRequest, MemoryRecallResponse,
@@ -17,6 +17,7 @@ import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type M
 import { createMemoryLearning } from "./formation.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { createMemoryPreferences, type MemoryPreferencesApi } from "./preferences.js";
+import { createMemoryForgetSoon, type MemoryForgetSoonApi } from "./forget-soon.js";
 import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
 import { createMemoryScopeCommands, type MemoryRunRecipe, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
@@ -44,7 +45,9 @@ export class MemoryService {
   private readonly writes: ReturnType<typeof createMemoryWrites>;
   private readonly batch: ReturnType<typeof createMemoryBatch>;
   readonly sessionClear: MemorySessionClearApi;
-  /** Carries on with accepted deletions that a stop cut short (at start, and before each upkeep). */
+  /** Forgetting that can be taken back for a minute; what is left of it is removed by `resumeUnfinished`. */
+  private readonly soon: MemoryForgetSoonApi;
+  /** Carries on with accepted deletions that a stop cut short, and with those whose minute is over (at start, then, and before each upkeep). */
   readonly resumeUnfinished: (caller: MemoryCaller) => Promise<MemoryResumeResult>;
 
   constructor(private readonly ports: MemoryServicePorts) {
@@ -139,7 +142,11 @@ export class MemoryService {
         return change.undoable ? change.change_id : undefined;
       },
     });
+    this.soon = createMemoryForgetSoon({ ledger: ports.ledger, operations: this.operations, scopes: this.scopeCommands, now, startedAt: ports.startedAt ?? now().toISOString(),
+      bindEditTargets: ports.bindEditTargets, beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
+      remove: (caller, memory_id) => this.writes.change(caller, { action: "remove", memory_id }) });
     this.resumeUnfinished = createMemoryResume({
+      soon: this.soon,
       ledger: ports.ledger, operations: this.operations, change: this.writes.change, eraseAgain: this.writes.eraseAgain, undo: this.writes.undo,
       recordMissed: this.maintenance.recordMissed, clear: this.scopeCommands.clear, recordPaused: this.batch.recordPaused,
       finishDecision: this.forgetting.finish, recordRemoved, projectExists: ports.projectExists,
@@ -189,6 +196,9 @@ export class MemoryService {
     const result = await this.writes.change(caller, request, undoing);
     return result.memory ? { ...result, memory: this.scopeCommands.shown(caller, result.memory) } : result;
   }
+
+  forget(caller: MemoryCaller, memoryIds: readonly string[]): Promise<MemoryForgetting> { return this.soon.forget(caller, memoryIds); }
+  takeBack(caller: MemoryCaller, forgetId: string): { memory_ids: string[] } { return this.soon.takeBack(caller, forgetId); }
 
   candidates(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string } = {}): Promise<MemoryCandidate[]> { return this.candidateFacts.list(caller, filter); }
   propose(caller: MemoryCaller, input: ProposalInput, options: ProposalOptions = {}): Promise<MemoryCandidate> { return this.candidateFacts.propose(caller, input, options); }

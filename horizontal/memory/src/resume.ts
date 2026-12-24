@@ -3,6 +3,7 @@ import type {
   MemoryChangeRequest, MemoryLedgerPort, MemorySpaces,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { mergedInto } from "./facts.js";
+import type { MemoryForgetSoonApi } from "./forget-soon.js";
 import type { MemoryForgettingApi } from "./forgetting.js";
 import type { MemoryOperations, OperationRow } from "./operations.js";
 import { optSignal, type MemoryCaller } from "./support.js";
@@ -26,6 +27,8 @@ export function createMemoryResume(ports: {
   clear(caller: MemoryCaller, spaces: MemorySpaces): Promise<{ complete: boolean }>;
   recordPaused(caller: MemoryCaller, operationId: string): Promise<{ complete: boolean }>;
   finishDecision: MemoryForgettingApi["finish"];
+  /** What the person forgot and can no longer take back: their minute is over, or this service has started since. */
+  soon: Pick<MemoryForgetSoonApi, "due" | "carryOut">;
   recordRemoved(caller: MemoryCaller, memoryId: string): void;
   /** `false` when nothing can be asked from it now: it is deleted, or in the trash. */
   projectExists?(projectId: string): Promise<boolean | null>;
@@ -53,6 +56,7 @@ export function createMemoryResume(ports: {
       if (!decision || decision.selection_mode === "related" && decision.memories.every(one => ledger.removed(one.memory_id))) return null;
       return await ports.finishDecision(person(operation_id, project_id), decision, ask, line) || null;
     };
+    for (const id of ports.soon.due(actor)) await attempt(() => ports.soon.carryOut(person(id, null), id));
     for (const row of ledger.tasks("batch", actor)) await attempt(async () => {
       const plan = row.body as BatchPlan, operation_id = plan.preview.operation_id, begun = accepted(operation_id);
       if (!plan.started || plan.complete) return null;

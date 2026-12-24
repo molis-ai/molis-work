@@ -378,8 +378,8 @@ export interface MemoryChangeRequest {
   /** Observed current version; distinct from the historical version selected by restore. */
   expected_version?: number;
   action: "renew" | "reclassify" | "update" | "disable" | "enable" | "remove" | "restore" | "spaces" | "erase";
-  /** For `erase`: the exact passage to take out (a password, a key); `memory.erase` only. */
-  passage?: string;
+  /** For `erase`: the exact passages to take out (a password, a key); `memory.erase` only. */
+  passage?: string | string[];
   text?: string;
   kind?: MemoryFormalKind;
   classification?: { scenes: string[]; lifecycle: "long-term" | "short-term" | "session" };
@@ -389,6 +389,8 @@ export interface MemoryChangeRequest {
   version?: number;
   /** spaces: where it is used from now on. */
   spaces?: MemorySpaces;
+  /** spaces: the one Character it is for from now on; null: anyone's. Absent: as it is. */
+  character?: { id: string; title: string } | null;
 }
 
 /** What `memory.change` takes: deleting and erasing are actions of their own. */
@@ -400,6 +402,9 @@ export interface MemoryChangeResult {
   memory: MemoryItem | null;
   change: MemoryChange;
 }
+
+/** A forgetting the person can still take back until `until`. It is decided already: closing the app then leaves them forgotten. */
+export interface MemoryForgetting { forget_id: string; memory_ids: string[]; until: string }
 
 export interface MemoryHistoryResponse { memory_id: string; pruned_through_version?: number; revisions: MemoryRevisionView[] }
 
@@ -610,19 +615,29 @@ export const memoryActions = {
   change: { capability_id: "memory.change", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Edit or disable a memory", description: "Change text, category or context, disable without deleting, re-enable, restore an earlier revision or, for the person only, change the spaces it is used in. Use memory.remove for deletion.",
     input_schema: inputSchemaFor<MemoryChangeActionInput>()({ type: "object", properties: { memory_id: memoryId, action: { enum: ["renew", "reclassify", "update", "disable", "enable", "restore", "spaces"] }, text: memoryText, kind: formalKindSchema, classification: classificationSchema,
-      applies: appliesSchema, expires_at: nullableText, version: { type: "integer", minimum: 1 }, expected_version: { type: "integer", minimum: 1 }, spaces: spacesSchema }, required: ["memory_id", "action"] }),
+      applies: appliesSchema, expires_at: nullableText, version: { type: "integer", minimum: 1 }, expected_version: { type: "integer", minimum: 1 }, spaces: spacesSchema,
+      character: { anyOf: [{ type: "null" }, { type: "object", properties: { id: { type: "string", minLength: 1, maxLength: 200 }, title: { type: "string", minLength: 1, maxLength: 200 } }, required: ["id", "title"] }] } }, required: ["memory_id", "action"] }),
     output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<MemoryChangeActionInput, MemoryChangeResult>,
   /** Deleting is its own action (113 W1-d): it clears the memory from storage, which nothing brings back, so it is `destructive`. */
   remove: { capability_id: "memory.remove", operation: "command", action: { ...writes, effect: "destructive", audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Delete a memory", description: "Permanently erase a memory from all access paths. This cannot be undone. Use memory.change to disable a memory you may need later.",
     input_schema: inputSchemaFor<{ memory_id: string; expected_version?: number }>()({ type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["memory_id"] }),
     output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version?: number }, MemoryChangeResult>,
+  forget: { capability_id: "memory.forget", operation: "command", action: { ...writes, effect: "destructive", audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
+    title: "Forget memories", description: "Forget these memories. Nobody reads them from now on. They can be taken back until the returned time, then they are erased for good, also when the app is closed in between.",
+    input_schema: inputSchemaFor<{ memory_ids: string[] }>()({ type: "object", properties: { memory_ids: { type: "array", minItems: 1, maxItems: 500, items: memoryId } }, required: ["memory_ids"] }),
+    output_schema: { type: "object", properties: { forget_id: text, memory_ids: { type: "array", items: text }, until: text }, required: ["forget_id", "memory_ids", "until"] } } } as ActionDefinition<{ memory_ids: string[] }, MemoryForgetting>,
+  takeBack: { capability_id: "memory.forget.undo", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
+    title: "Take a forgetting back", description: "Bring back the memories of one memory.forget while its time is not over. They are exactly as they were.",
+    input_schema: inputSchemaFor<{ forget_id: string }>()({ type: "object", properties: { forget_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["forget_id"] }),
+    output_schema: { type: "object", properties: { memory_ids: { type: "array", items: text } }, required: ["memory_ids"] } } } as ActionDefinition<{ forget_id: string }, { memory_ids: string[] }>,
   /** User decision 61: what the person asked to keep is kept, a password included; this takes such a passage out again, everywhere memory holds it. */
   erase: { capability_id: "memory.erase", operation: "command", action: { ...writes, ...notForPlugins, effect: "destructive", audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [MEMORY_WRITE_PERMISSION],
     title: "Permanently erase a passage", description: "Permanently erase an exact passage from a memory in the person's own space. Save the rest as a new entry with •••• in its place. Remove the original, its versions and recall and use records, and scrub recent changes and derived suggestions. Conversation transcripts remain. Irreversible. Unified permissions restrict this to the person and the assistant acting on their explicit erasure request.",
-    input_schema: inputSchemaFor<{ memory_id: string; expected_version?: number; passage: string }>()({ type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 }, passage: { type: "string", minLength: 1, pattern: "\\S" } },
+    input_schema: inputSchemaFor<{ memory_id: string; expected_version?: number; passage: string | string[] }>()({ type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 },
+      passage: { anyOf: [{ type: "string", minLength: 1, pattern: "\\S" }, { type: "array", minItems: 1, maxItems: 50, items: { type: "string", minLength: 1, pattern: "\\S" } }] } },
       required: ["memory_id", "passage"] }),
-    output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version?: number; passage: string }, MemoryChangeResult>,
+    output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version?: number; passage: string | string[] }, MemoryChangeResult>,
   history: { capability_id: "memory.history", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_READ_PERMISSION],
     title: "View memory revisions", description: "Show the versions of a memory before and after each change.",
     input_schema: inputSchemaFor<{ memory_id: string }>()({ type: "object", properties: { memory_id: memoryId }, required: ["memory_id"] }),
@@ -860,7 +875,7 @@ export interface MemoryUseRecord {
   title: string;
 }
 
-export type MemoryTaskKind = "operation" | "scope-clear" | "batch" | "session-clear" | "project-clear" | "project-delete" | "upkeep-step" | "upkeep" | "upkeep-session" | "tidy";
+export type MemoryTaskKind = "operation" | "forget-soon" | "scope-clear" | "batch" | "session-clear" | "project-clear" | "project-delete" | "upkeep-step" | "upkeep" | "upkeep-session" | "tidy";
 export interface MemoryTaskRow { id: string; at: string; body: unknown }
 
 export interface MemoryLedgerPort {

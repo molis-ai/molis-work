@@ -131,7 +131,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     const reader: MemoryCaller = caller.person ? caller : also.deciding ? { ...caller, spaces: bound, purpose: "management", screened: true } : { ...caller, spaces: bound, purpose: "task" };
     const entries = await ports.backend.withCaller(reader).list(), forgetting = ports.forgetting.readPhase(), access = ports.cards.access(caller);
     const result = entries.flatMap(entry => {
-      if (forgetting.hidden("memory", entry.memory_id) || isMergedAway(entry) && !also.merged) return [];
+      if (forgetting.hidden("memory", entry.memory_id) && !(caller.leaving === entry.memory_id && forgetting.leaving(entry.memory_id)) || isMergedAway(entry) && !also.merged) return [];
       if (!belongsToMemorySession(caller, entry.meta) && !(also.anySession && !entry.meta.session_ref && entry.meta.classification?.lifecycle !== "session")) return [];
       const meta = fromEntryMeta(entry);
       return meta && allowed(caller, meta, bound, access(entry.memory_id)) ? [{ entry, meta }] : [];

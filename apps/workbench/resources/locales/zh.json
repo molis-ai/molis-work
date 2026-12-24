@@ -1527,6 +1527,7 @@
     "workbench.memory.error.forget-unconfirmed": "已停止使用相关内容，但还不能确认遗忘请求是否保存。请核对原操作。",
     "workbench.memory.error.forget-unknown": "还不能确认上次的遗忘请求，清理已暂停。请先核对原操作。",
     "workbench.memory.error.forgotten": "这条记忆已被遗忘，无法再使用原来的内容。",
+    "workbench.memory.error.forgotten-for-good": "这条已经忘掉了，拿不回来",
     "workbench.memory.error.forgotten-during-read": "读取时有记忆被遗忘，请重新查看。",
     "workbench.memory.error.formation-off": "「允许记住」已关闭，暂时不能添加记忆或提出建议。",
     "workbench.memory.error.future-expiry": "请选择晚于现在的截止时间。",

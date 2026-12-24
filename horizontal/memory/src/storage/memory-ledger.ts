@@ -40,7 +40,7 @@ CREATE INDEX IF NOT EXISTS memory_events_change_operation ON memory_events(actor
 CREATE INDEX IF NOT EXISTS memory_events_merged ON memory_events(json_extract(body, '$.merged.memory_id')) WHERE entry = 'change';
 CREATE INDEX IF NOT EXISTS memory_events_signal ON memory_events(actor_id, signal) WHERE entry = 'signal';
 CREATE TABLE IF NOT EXISTS memory_pending (
-  kind TEXT NOT NULL CHECK (kind IN ('forget', 'suggestion', 'pair', 'operation', 'scope-clear', 'batch', 'session-clear', 'project-clear', 'project-delete', 'upkeep-step', 'upkeep', 'upkeep-session', 'tidy')),
+  kind TEXT NOT NULL CHECK (kind IN ('forget', 'forget-soon', 'suggestion', 'pair', 'operation', 'scope-clear', 'batch', 'session-clear', 'project-clear', 'project-delete', 'upkeep-step', 'upkeep', 'upkeep-session', 'tidy')),
   id TEXT NOT NULL, actor_id TEXT NOT NULL, state TEXT, at TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (kind, id, actor_id)
 );
 CREATE INDEX IF NOT EXISTS memory_pending_actor ON memory_pending(kind, actor_id, state);
@@ -272,7 +272,8 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
         const decision = decodeMemoryForgetting(body);
         if (decision.operation_id !== row.id || decision.actor_id !== row.actor_id) throw memoryErrors.forgetting_invalid("Memory forgetting row names another operation", { key: "common.error.invalid" });
         return decision;
-      })) }) };
+      })), leaving: Object.freeze(db.prepare("SELECT body FROM memory_pending WHERE kind='forget-soon' ORDER BY actor_id, id").all()
+        .flatMap(row => (JSON.parse(String(row.body)) as { memory_ids: string[] }).memory_ids)) }) };
     }
     return decided.facts;
   };
@@ -454,8 +455,12 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       const phase = (body as { phase?: unknown } | null)?.phase;
       db.prepare("INSERT INTO memory_pending(kind,id,actor_id,state,at,body) VALUES (?,?,?,?,?,?) ON CONFLICT(kind,id,actor_id) DO UPDATE SET state=excluded.state, at=excluded.at, body=excluded.body")
         .run(kind, id, actorId, typeof phase === "string" ? phase : null, at, JSON.stringify(body));
+      if (kind === "forget-soon") decided = undefined;
     },
-    dropTask: (kind, actorId, id) => { db.prepare("DELETE FROM memory_pending WHERE kind=? AND id=? AND actor_id=?").run(kind, id, actorId); },
+    dropTask: (kind, actorId, id) => {
+      db.prepare("DELETE FROM memory_pending WHERE kind=? AND id=? AND actor_id=?").run(kind, id, actorId);
+      if (kind === "forget-soon") decided = undefined;
+    },
     recordedSteps: (actorId, operationId) => Object.assign({}, ...db.prepare("SELECT json_extract(body, '$.steps') AS steps FROM memory_events WHERE entry='change' AND actor_id=? AND json_extract(body, '$.operation_id')=? ORDER BY rowid")
       .all(actorId, operationId).map(row => row.steps === null ? {} : JSON.parse(String(row.steps)) as object)) as Record<string, unknown>,
     transaction: <T>(work: () => T): T => {

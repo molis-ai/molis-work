@@ -6,6 +6,7 @@ import {
   type MemoryBatchRequest, type MemoryBatchResult, type MemoryChangeKind, type MemoryEvidence, type MemoryLedgerPort,
   type MemorySessionBinding, type MemorySessionPurgeTarget, type MemoryTaskKind, type MemoryUndoPlan, type MemoryUpkeepReport,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import type { ForgetSoonPlan } from "./forget-soon.js";
 import type { OperationRow } from "./operations.js";
 
 /**
@@ -15,6 +16,8 @@ import type { OperationRow } from "./operations.js";
 export interface MemoryTaskBodies {
   /** One write, edit, erase, undo or decision under way: what each of its steps asked Prologue. Its steps join the change it records. */
   operation: OperationRow;
+  /** Memories the person forgot and may still take back for a minute. */
+  "forget-soon": ForgetSoonPlan;
   "scope-clear": SpaceClearPlan;
   batch: BatchPlan;
   "session-clear": MemorySessionClearPlan;

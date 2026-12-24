@@ -24,6 +24,8 @@ export interface MemoryForgettingDecision extends MemoryForgettingSelection {
 
 export interface MemoryForgettingFacts {
   readonly decisions: readonly MemoryForgettingDecision[];
+  /** Memories the person has just forgotten and may still take back: nothing is removed yet, and nobody reads them. */
+  readonly leaving: readonly string[];
 }
 
 /** Storage owns acceptance; callers must already have authorized and frozen the whole selection. */

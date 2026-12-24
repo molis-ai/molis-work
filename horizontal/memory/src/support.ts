@@ -73,6 +73,8 @@ export interface MemoryCaller {
   readonly change?: "disable" | "erase";
   /** With `change: "erase"`: the one memory this call may delete; see `AgentMemoryCaller.erase_target`. */
   readonly erase_target?: string;
+  /** Set only here, to remove for good one memory the person forgot a minute ago: nobody else finds it any more. */
+  readonly leaving?: string;
   /** A trusted logical invocation; retries retain it and any persisted child operation identities. */
   operation_id?: string;
   signal?: AbortSignal;

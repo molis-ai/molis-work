@@ -7,7 +7,7 @@ import type {
   AgentMemoryPromotionRequest, AgentMemorySourceRef,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
-  MEMORY_EVERYWHERE, MEMORY_KINDS, type MemoryChangeRecord, type MemoryForgettingDecision, type MemoryKind,
+  MEMORY_EVERYWHERE, MEMORY_KINDS, type MemoryChangeRecord, type MemoryForgettingDecision, type MemoryForgettingFacts, type MemoryKind,
   type MemoryLedgerPort, type MemoryPrefs,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -56,9 +56,11 @@ export function createMemoryPromotion(ports: {
   prefsIn(actor: string, space: string): MemoryPrefs;
 }): MemoryPromotionApi {
   /** A message whose memory the person forgot forms nothing again, wherever that memory was used: the decision itself says so, for good. */
-  const sourceAllowed = (actor: string, refs: readonly AgentMemorySourceRef[]) =>
-    !ports.ledger.forgetting.read().decisions.some(one => one.actor_id === actor
-      && refs.some(ref => one.source_event_ids.includes(ref.event_id)));
+  const sourceAllowed = (actor: string, refs: readonly AgentMemorySourceRef[]) => {
+    const { decisions, leaving } = ports.ledger.forgetting.read();
+    return !decisions.some(one => one.actor_id === actor && refs.some(ref => one.source_event_ids.includes(ref.event_id)))
+      && !leaving.some(id => ports.ledger.sources(actor, id).some(source => refs.some(ref => ref.event_id === source.event_id)));
+  };
   const link = (actor: string, memory: string, refs: readonly AgentMemorySourceRef[]) => {
     if (ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === memory)))
       throw memoryErrors.conflict("Cannot attach sources to a forgotten memory", { key: "workbench.memory.error.forgotten" });
@@ -133,7 +135,8 @@ export interface MemoryForgettingPhase {
 
 export interface MemoryForgettingApi {
   hidden(kind: "memory" | "memory-candidate", id: string): boolean;
-  readPhase(): { hidden(kind: "memory" | "memory-candidate", id: string): boolean; pending(id: string): boolean; assertCurrent(): void };
+  /** `leaving`: forgotten just now and not decided for good. */
+  readPhase(): { hidden(kind: "memory" | "memory-candidate", id: string): boolean; leaving(id: string): boolean; pending(id: string): boolean; assertCurrent(): void };
   failed(caller: MemoryCaller, error: unknown, knownAccepted?: boolean): never;
   prepare(caller: MemoryCaller, memories: Selection): Promise<void>;
   accept(caller: MemoryCaller, memories: Selection): Promise<MemoryForgettingDecision | undefined>;
@@ -312,13 +315,17 @@ export function createMemoryForgetting(ports: {
   };
   const named = (decisions: readonly MemoryForgettingDecision[], kind: "memory" | "memory-candidate", id: string): boolean => decisions.some(one =>
     kind === "memory" ? one.memories.some(item => item.memory_id === id) : one.candidates.some(item => item.candidate_id === id));
+  /** Decided, or forgotten just now: neither is anyone's to read. */
+  const hiding = (facts: MemoryForgettingFacts, kind: "memory" | "memory-candidate", id: string): boolean =>
+    named(facts.decisions, kind, id) || kind === "memory" && facts.leaving.includes(id);
   return {
-    hidden: (kind, id) => named(ports.ledger.forgetting.read().decisions, kind, id),
+    hidden: (kind, id) => hiding(ports.ledger.forgetting.read(), kind, id),
     readPhase: () => {
       const facts = ports.ledger.forgetting.read();
       return {
-        hidden: (kind, id) => named(facts.decisions, kind, id),
-        pending: id => facts.decisions.some(one => one.memories.some(item => item.memory_id === id) && !settled(one, id)),
+        hidden: (kind, id) => hiding(facts, kind, id),
+        leaving: id => facts.leaving.includes(id) && !named(facts.decisions, "memory", id),
+        pending: id => facts.leaving.includes(id) || facts.decisions.some(one => one.memories.some(item => item.memory_id === id) && !settled(one, id)),
         assertCurrent: () => {
           if (!isDeepStrictEqual(facts, ports.ledger.forgetting.read()))
             throw memoryErrors.conflict("Forgetting facts changed during a synchronous read", { key: "workbench.memory.error.forgotten-during-read" });

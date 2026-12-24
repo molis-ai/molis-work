@@ -1599,6 +1599,7 @@
     "workbench.memory.error.forget-unconfirmed": "The content is no longer used. Check the original request to see whether it was saved.",
     "workbench.memory.error.forget-unknown": "Cleanup is paused because the earlier request to forget these memories couldn’t be verified. Check that request first.",
     "workbench.memory.error.forgotten": "This memory was forgotten. Its original content can no longer be used.",
+    "workbench.memory.error.forgotten-for-good": "This is already forgotten and cannot be brought back",
     "workbench.memory.error.forgotten-during-read": "A memory was forgotten while the list was loading. Refresh to see the current memories.",
     "workbench.memory.error.formation-off": "“Allow remembering” is off. New memories and suggestions are disabled.",
     "workbench.memory.error.future-expiry": "Choose an expiry time in the future.",

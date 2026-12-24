@@ -113,16 +113,18 @@ export function createMemoryEdits(ports: {
           if (request.text !== undefined || request.kind !== undefined || request.applies !== undefined || request.expires_at !== undefined || request.version !== undefined)
             throw memoryErrors.invalid("Changing where a memory is used changes nothing else", { key: "common.error.invalid" });
           const next = [...spaces].sort(), before = ports.operations.find(caller, `spaces:${located.entry.memory_id}`)?.expected_version ?? located.entry.version;
-          if (sameSpaces(next, located.meta.spaces) && located.entry.version === before) throw memoryErrors.invalid("Memory is already used there", { key: "workbench.memory.error.already-there" });
+          const character_id = request.character === undefined ? located.meta.character_id : request.character?.id ?? null;
+          if (sameSpaces(next, located.meta.spaces) && character_id === located.meta.character_id && located.entry.version === before) throw memoryErrors.invalid("Memory is already used there", { key: "workbench.memory.error.already-there" });
           // Where it is used from now on may be other work than it came from: its words of origin then name none of it.
           const origin = covers(located.meta.spaces, next) ? located.entry.origin
             : tryUiText("workbench.memory.origin.widened", { date: ports.date(at) }) ?? `${ports.date(at)} · You chose where this is used`;
           const entry = await ports.backend.withCaller(caller).update({ memory_id: located.entry.memory_id, ...ports.operations.formal(caller, located, "spaces", before),
-            change: { text: located.entry.text, origin, meta: { ...located.entry.meta, applies_when: { ...located.entry.meta.applies_when, spaces: next } } } });
+            change: { text: located.entry.text, origin, meta: toEntryMeta({ ...located.meta, spaces: next, character_id }, located.entry.meta) } });
           const mark = ports.operations.find(caller, `spaces:${entry.memory_id}`)!;
           await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
           const change = ports.ledger.transaction(() => {
             ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
+            if (request.character) ports.ledger.noteCharacter({ character_id: request.character.id, title: request.character.title });
             ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by, at });
             disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
             return ports.record(caller, { kind: "spaces", spaces: next, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null, applied_version: entry.version,
@@ -311,11 +313,12 @@ export function createMemoryErase(ports: {
       return erase({ ...caller, ...(asked.by ? { by: asked.by } : {}), ...(asked.work ? { work: asked.work } : {}) }, memory_id, () => undefined, undefined, true);
     },
     erase: (caller: MemoryCaller, request: MemoryChangeRequest) => {
-      const passage = request.passage?.trim() ?? "";
-      if (!passage || passage === ERASED_MARK) throw memoryErrors.invalid("Missing original passage for erasure", { key: "workbench.memory.error.passage-required" });
+      const passages = [request.passage ?? []].flat().map(one => one.trim());
+      if (!passages.length || passages.some(one => !one || one === ERASED_MARK)) throw memoryErrors.invalid("Missing original passage for erasure", { key: "workbench.memory.error.passage-required" });
       return erase(caller, request.memory_id, source => {
-        if (!source.entry.text.includes(passage)) throw memoryErrors.invalid("Passage not found in memory", { key: "workbench.memory.error.passage-missing" });
-      }, text => text.split(passage).join(ERASED_MARK));
+        if (passages.some(one => !source.entry.text.includes(one))) throw memoryErrors.invalid("Passage not found in memory", { key: "workbench.memory.error.passage-missing" });
+        // The longest first, so that none of them hides part of another.
+      }, text => [...passages].sort((a, b) => b.length - a.length).reduce((left, one) => left.split(one).join(ERASED_MARK), text));
     },
   };
 }

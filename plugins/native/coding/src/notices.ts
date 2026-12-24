@@ -1,5 +1,4 @@
 import type { PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/notifications";
-import { queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { WorkExecutorNews, WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -7,13 +6,13 @@ import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CODING_PLUGIN_ID } from "./contract.js";
 import { readStart } from "./rounds.js";
 import type { CodingSessionRecord } from "./store.js";
-import { type CodingWaitView, holdReason } from "./waits.js";
+import { type CodingWaitView, heldForThem } from "./waits.js";
 import { sessionTitleFor } from "./words.js";
 
 /** The job that tells the person. It alone holds `notifications:write`: a round is followed all the same once that is taken back. */
 export const CODING_TELL_JOB = "tell";
 
-type Run = Pick<AgentRunView, "ref" | "phase" | "awaiting_input" | "stop_reason_code">;
+type Run = Pick<AgentRunView, "ref" | "phase" | "awaiting_input" | "stop_reason_code" | "error_code">;
 type Host = Pick<PluginStartContext, "services">;
 
 const about = (session: CodingSessionRecord, key: `coding.notice.${string}`) => {
@@ -23,12 +22,12 @@ const about = (session: CodingSessionRecord, key: `coding.notice.${string}`) => 
 
 /**
  * What there is to tell of a round as it stands: the question it is stopped on, or how it ended. One the person stopped is no news to them, and one
- * to be checked first has not ended. `cancelled` is not the person's stop, which reads `stopped`: the app closed or Coding was turned off while it went on.
+ * to be checked first has not ended: it ends as `RUN_INTERRUPTED` when they close it. `cancelled` is not the person's stop, which reads `stopped`: the app closed or Coding was turned off while it went on.
  */
 function newsOf(run: Run): WorkExecutorNews | undefined {
   const asked = run.phase === "awaiting-input" ? run.awaiting_input[0] : undefined;
   if (asked) return { what: "asks", key: `asks:${run.ref.run_id}:${asked.pending_id}:${asked.pending_revision ?? 0}` };
-  const done = run.phase === "completed", unfinished = run.phase === "failed" || run.phase === "cancelled" || run.phase === "stopped" && run.stop_reason_code === "host";
+  const done = run.phase === "completed", unfinished = run.phase === "failed" && run.error_code !== "RUN_INTERRUPTED" || run.phase === "cancelled" || run.phase === "stopped" && run.stop_reason_code === "host";
   return done || unfinished ? { what: done ? "done" : "unfinished", key: `round-done:${run.ref.run_id}` } : undefined;
 }
 
@@ -49,10 +48,9 @@ export async function newsForCaller(context: Host, run: Run, wait: () => Promise
   if (news.what === "asks") return elsewhere(context, run, "asks") ? news : null;
   const open = await wait();
   if (!open) return elsewhere(context, run, "end") ? news : null;
-  const held = !queuedByPerson(open.wait) && holdReason(open) !== undefined && open.continuation?.reason?.code !== "agent.stopped_by_person";
   // The round that waits, which need not be the latest: the person may have started one beside its sub-tasks.
   const waiting = { ref: { ...run.ref, run_id: open.wait.run_id ?? run.ref.run_id } };
-  return held && elsewhere(context, waiting, "asks") ? { what: "held", key: `held:${open.wait.wait_id}` } : null;
+  return heldForThem(open) && elsewhere(context, waiting, "asks") ? { what: "held", key: `held:${open.wait.wait_id}` } : null;
 }
 
 /** The question a round is stopped on, while the session itself is marked as waiting for an answer. */
@@ -72,7 +70,7 @@ function result(session: CodingSessionRecord, run: Run): PluginNotificationPost 
 }
 
 /**
- * What the person is told of one session: a question it stopped on and how its round ended (`notifications.channels`). Approvals are told by
+ * What the person is told of one session: a question it stopped on, that it waits for them to go on, and how its round ended (`notifications.channels`). Approvals are told by
  * the platform, from its queue. `read` answers the session as it is now. A notification that could not be told or taken down never holds up
  * the round: the session's own mark in the list says the same.
  */
@@ -92,6 +90,12 @@ export function sessionNotices(context: Host, sessionId: string, read: () => Cod
       if (post?.key === asking) return;
       if (asking !== undefined) await over();
       if (post && await tell(post)) asking = post.key;
+    },
+    /** What it waited for is over, and only they can have it go on (`heldForThem`). It is told like a question: once for each wait, however often it comes to that. Whether that is done with. */
+    async held(open: CodingWaitView, why: PluginNotificationPost["body"]): Promise<boolean> {
+      const { wait_id, run_id } = open.wait;
+      if (run_id !== undefined && elsewhere(context, { ref: { session_id: open.session_id, run_id } }, "asks")) return true;
+      return tell({ channel_id: "asks", key: `held:${wait_id}`, ...about(read(), "coding.notice.held"), ...(why === undefined ? {} : { body: why }) });
     },
     /** The round ended and nothing of it goes on by itself. */
     async ended(run: Run): Promise<void> {

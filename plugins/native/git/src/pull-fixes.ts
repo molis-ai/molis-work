@@ -168,7 +168,7 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     const row = stores().read(store => store.all(repository, number)).find(one => one.kind === kind && one.target === target);
     if (!row) return null;
     const { work, wrote } = await workOf(row);
-    return { state: work.state, held: work.held, executor: row.executor, files: wrote.map(file => file.path) };
+    return { state: work.state, executor: row.executor, files: wrote.map(file => file.path) };
   };
   return {
     taker: takerOf,

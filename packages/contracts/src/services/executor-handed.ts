@@ -24,12 +24,8 @@ export interface ExecutorTaker { readonly plugin_id: string; readonly title: str
  * wrote, by the runtime's own receipts, with the digest of what it last wrote there. The person may go on in that conversation: then this is about all of it.
  */
 export interface ExecutorHandedWork {
+  /** `waiting`: for the person. The plugin that does the work tells them of a question, and when it is for them to say whether it goes on; the platform of an approval. */
   readonly state: AssistantHandedWork["state"];
-  /**
-   * It is `waiting` for the person to say whether it goes on: what it waited for failed, or it went on by itself too often. Nobody has told them. Of a
-   * question the plugin that does the work tells them, and of an approval the platform. Another each time it comes to that.
-   */
-  readonly held?: string;
   readonly doing: { readonly kind: "read" | "change" | "command" | "other"; readonly file: string | null } | null;
   readonly files: readonly { readonly path: string; readonly digest: string }[];
   /** Where the person opens it: `UiPluginClientHost.surfaceFor(kind)`. */
@@ -61,7 +57,7 @@ export const executorHandedActions = {
     title: "Read how handed work goes", description: "Read how a round this plugin handed over goes: whether it runs, waits for the person or has ended, and which files it wrote. What is said in the conversation is not told.",
     title_text: { key: "workbench.capability-library.system-assistant-rules--executors-handed-read.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--executors-handed-read.description" }, effect: "read",
     input_schema: closed({ request_id: id }, ["request_id"]),
-    output_schema: closed({ state: { enum: ["running", "waiting", "succeeded", "failed", "gone"] }, held: text, doing: nullable(closed({ kind: { enum: ["read", "change", "command", "other"] }, file: nullable(text) }, ["kind", "file"])),
+    output_schema: closed({ state: { enum: ["running", "waiting", "succeeded", "failed", "gone"] }, doing: nullable(closed({ kind: { enum: ["read", "change", "command", "other"] }, file: nullable(text) }, ["kind", "file"])),
       files: { type: "array", items: closed({ path: text, digest: text }, ["path", "digest"]) }, session: nullable(closed({ kind: text, id: text }, ["kind", "id"])) }, ["state", "doing", "files", "session"]) }),
   stop: defined<{ request_id: string }, { stopped: true }>("stop", "command", {
     title: "Stop handed work", description: "Stop what the conversation this plugin handed work to is doing now, a round the person went on in there included. The conversation and what it changed stay.",

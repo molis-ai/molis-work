@@ -13344,6 +13344,7 @@
     "workbench.discussion.object-search-more": "ほかにも一致するものがあります。語を足すと絞り込めます。",
     "workbench.discussion.remove-quote": "引用を外す",
     "workbench.discussion.lists": "トピックと検索",
+    "workbench.discussion.unread-elsewhere": "ほかのトピックかメインディスカッションに未読があります",
     "workbench.discussion.reading": "メッセージを読み込み中…",
     "workbench.discussion.searching": "検索中…",
     "workbench.discussion.search-found": "{count} 件の結果を表示",

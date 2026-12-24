@@ -1,6 +1,6 @@
 {
   "revision": "28f7cea13f89faf690119336e9559efca418ab72",
-  "generatedAt": "2026-12-24T09:58:14Z",
+  "generatedAt": "2026-12-24T10:37:45Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -10128,6 +10128,10 @@
     {
       "number": 3952,
       "title": "fix(agent-network): close offline guards for images, remote git, starting, and queryGateway"
+    },
+    {
+      "number": 3953,
+      "title": "fix(voice): cancel cold helper calls, guard Swift tasks, and release revoked takes"
     }
   ]
 }

@@ -6,7 +6,7 @@
     "zoom.meeting.list": "查看 Zoom 会议",
     "zoom.meeting.list.description": "查看所选 Zoom 账号安排的会议。",
     "zoom.recording.list": "查看 Zoom 录制和字幕文件",
-    "zoom.recording.list.description": "查看 Zoom 会议的录制、转写和字幕文件及其状态，不下载文件。",
+    "zoom.recording.list.description": "查看 Zoom 会议的录制、转写和字幕文件及其状态，不下载文件。字幕和时间轴文件，Zoom 不给状态。",
     "zoom.meeting.create": "预约 Zoom 会议",
     "zoom.meeting.create.description": "指定 UTC 开始时间和会议时长（分钟），预约 Zoom 会议。",
     "zoom.connection.auth-help": "Zoom OAuth 用户访问令牌，identity 打 /v2/users/me。Server-to-Server 账号令牌没有 /users/me，会 live 失败；请改用用户上下文令牌。",

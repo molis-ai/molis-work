@@ -1,7 +1,9 @@
 import { escapeHtml, renderButton, renderMadeList, renderMaterialList, renderProcessLine, renderProcessTail, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readTurn, renderTurn, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { CONVERSATION_READING_STYLES } from "@molis-ai/molis-work-design-system";
 import { sampleDiff } from "./catalog-display.js";
 import { mark, section, specimen, type CatalogSay } from "./catalog-parts.js";
+import { readingChecked, readingTurns, type ReadingEnd } from "./reading-turns.js";
 
 // The parts one turn of a conversation is read with (docs/design/conversation-reading/README.md, decision 120), in the states a page meets.
 // The story is the sample's: a handover note, a reminder the person refused, an email that lost its connection, a fix with one check not run.
@@ -9,7 +11,19 @@ import { mark, section, specimen, type CatalogSay } from "./catalog-parts.js";
 export const READING_BOARD_STYLES = CONVERSATION_READING_STYLES + `
   #conversation-reading .mw-catalog__specimens { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); align-items: start; }
   #conversation-reading .mw-catalog__row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: stretch; min-width: 0; }
+  #conversation-reading .mw-reading-turn { display: grid; gap: 10px; min-width: 0; padding-block: 6px 14px; }
+  #conversation-reading .mw-reading-turn > p { margin: 0; font-size: 13px; line-height: 1.7; }
+  #conversation-reading .mw-reading-turn > .is-asked { justify-self: end; max-width: 86%; padding: 9px 15px; border-radius: 16px 16px 4px 16px; background: var(--control-fill); }
+  #conversation-reading [data-reading-after] { display: grid; gap: 8px; }
+  #conversation-reading :is([data-reading-process], [data-reading-after]):empty { display: none; }
 `;
+
+/** One whole turn as each end reads it: what was asked, how it went, the answer, what came of it. */
+function wholeTurn(turn: ReadingTurn & { readonly asked: string; readonly answer: string }, next: readonly ReadingTurn[] = []): string {
+  const { process, after } = renderTurn(readTurn(turn));
+  return `<div class="mw-reading-turn" data-reading-turn="${turn.id}"><p class="is-asked">${escapeHtml(turn.asked)}</p><div data-reading-process>${process}</div>${turn.answer ? `<p>${escapeHtml(turn.answer)}</p>` : ""}`
+    + `<div data-reading-after>${after}</div>${next.map(one => `<template data-reading-next>${renderTurn(readTurn(one)).after}</template>`).join("")}</div>`;
+}
 
 export function conversationReadingSection(say: CatalogSay): string {
   const process = [
@@ -49,7 +63,11 @@ export function conversationReadingSection(say: CatalogSay): string {
       { icon: "database", name: say("workbench.catalog-reading.list"), meta: say("workbench.catalog-reading.list-yesterday"), open, turn: turn(1) }] },
     { title: say("workbench.catalog-reading.group-linked"), rows: [{ icon: "note", name: say("workbench.catalog-reading.guide"), meta: say("workbench.catalog-reading.guide-unused"), open }, { icon: "note", name: say("workbench.catalog-reading.doc-long"), meta: say("workbench.catalog-reading.turn-unknown") }] },
   ], foot: renderButton({ variant: "ghost", icon: "tune", label: say("workbench.catalog-reading.display-settings") }) });
-  return section("conversation-reading", say, `<div class="mw-catalog__specimens">
+  const turns = (end: ReadingEnd) => { const scenes = readingTurns(say, end); return wholeTurn(scenes.declined) + wholeTurn(scenes.made) + wholeTurn(scenes.mixed, [readingChecked(say, end, "checking"), readingChecked(say, end, "settled")]) + wholeTurn(scenes.plain); };
+  return section("conversation-reading", say, `<div class="mw-catalog__specimens" data-reading-words="${escapeHtml(JSON.stringify({ open: say("workbench.catalog-reading.see-changes"), close: say("workbench.catalog-reading.hide-changes") }))}">
+    ${mark("reading-turns", specimen(escapeHtml(say("workbench.catalog-reading.specimen-assistant")), turns("assistant")))}
+    ${mark("reading-turns-coding", specimen(escapeHtml(say("workbench.catalog-reading.specimen-coding")), turns("coding")))}
+    <template data-reading-changes>${sampleDiff(say, "unified")}</template>
     ${mark("process-line", specimen(escapeHtml(say("workbench.catalog-reading.specimen-process")), process))}
     ${mark("made-list", specimen(escapeHtml(say("workbench.catalog-reading.specimen-made")), made))}
     ${mark("unsettled", specimen(escapeHtml(say("workbench.catalog-reading.specimen-unsettled")), unsettled))}

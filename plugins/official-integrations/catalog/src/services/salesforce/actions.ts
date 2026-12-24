@@ -11,19 +11,21 @@ const record = objectSchema({ Id: str });
 const select = (fields: readonly string[]) => [...new Set(["Id", ...fields])].join(",");
 
 const search = serviceAction("salesforce.record.search", {
-  title: "Search records", description: "Search one Salesforce object by keyword and select fields by API name.",
+  title: "Search records", description: "Search one Salesforce object by keyword and select fields by API name. Salesforce returns at most 250 records for most searches and 2,000 for some. When the list ends exactly there, more is true and the rest cannot be read: narrow the search.",
   title_text: { key: "salesforce.record.search" }, description_text: { key: "salesforce.record.search.description" },
   account, effect: "read", finds: true, result_items: { list: "items", id: "Id" }, input: objectSchema({ query: str, object: name, fields, cursor }, ["query", "object"]),
-  output: objectSchema({ items: arraySchema(record), next_cursor: cursor, incomplete: { type: "boolean" } }),
+  output: objectSchema({ items: arraySchema(record), next_cursor: cursor, more: { type: "boolean" } }),
 }, async ({ query, object, fields }, { request, cursor }) => {
   // Parameterized Search allows an offset up to 2,000. Request one more record to detect continuation.
   const offset = Number(cursor.read() ?? 0);
   const params = new URLSearchParams({ q: query, sobject: object, fields: select(fields ?? []),
     offset: String(offset), defaultLimit: "51" });
   const { data } = await request(`${base}/parameterizedSearch/?${params}`, { response: objectSchema({ searchRecords: arraySchema(record) }) });
-  const more = data.searchRecords.length > 50;
-  return { items: data.searchRecords.slice(0, 50), next_cursor: more && offset < 2000 ? cursor.next(String(offset + 50)) : null,
-    incomplete: more && offset === 2000 };
+  // Salesforce also returns at most 250 records of one object, or 2,000 in some searches, and does not say that it stopped there. A list
+  // that ends exactly there may have been cut.
+  const further = data.searchRecords.length > 50, found = offset + data.searchRecords.length;
+  return { items: data.searchRecords.slice(0, 50), next_cursor: further && offset < 2000 ? cursor.next(String(offset + 50)) : null,
+    more: further || found === 250 || found === 2000 };
 });
 
 const read = serviceAction("salesforce.record.read", {

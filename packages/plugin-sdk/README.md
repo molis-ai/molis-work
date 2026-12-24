@@ -30,6 +30,7 @@ Per Decision 102, manifest `hue` is retired from `UiViewDeclaration` and no long
 | `/presentation` | Presentation declaration validation and text/form projection (`validatePresentationDeclaration`, `presentationFormFields`, `assertSurfaceDescription`) |
 | `/state-machine` | On-demand voluntary state machine declaration validation and transition helpers |
 | `/subtask-conversation` | Sub-task float controller (`createSubtaskConversation`, `createAgentSubtaskSource`) |
+| `/conversation-reading` | How one turn of a conversation is read (`readTurn`, `renderTurn`), its repaint (`paintReading`) and changes opened in place (`bindReadingChanges`) |
 | `/prompt-commands` | Slash prompt command parsing helpers |
 | `/skill-ref` | Stable keys for Skill references (`skillRefKey`, `skillSelectionKey`) |
 | `/execution` | Execution lifetime (`createExecutionLifetime`) and the stable entry for action declaration checks |
@@ -41,6 +42,15 @@ Declare `subtask-conversation` in the Manifest's `ui.style_features`. When you u
 Inside your own frame, use `renderInteractionQuestion`, `renderInteractionOperation` and `renderInteractionNextSteps` from `/ui` to show questions, operations and next steps. Pass fields, options, state and action identifiers. The components show labels and original text as plain text; a choice group uses `aria-checked` for a single choice and `aria-pressed` for multiple choice. The page link of an operation accepts only in-workbench paths.
 
 `renderSubtaskConversation` from `/ui` and `createSubtaskConversation(root, options)` from `/subtask-conversation` provide the unified sub-task float reads, parent-child navigation, named actions and unified input hookup. An unconfirmed command checks the persistent receipt along `source.check(target, requestId, signal)`; it does not guess success from cancellation or the current running state. When a sub-task opens in the conversation's own tab, pass `input: "bar"`: words are sent to it from the workbench's composer, and on leaving, the page mounts its own input again.
+
+### Reading a turn of a conversation
+
+Declare `conversation-reading` in the Manifest's `ui.style_features`. Describe the turn with `ReadingTurn`: each step's recorded outcome, your own words for it, and what the turn made. `readTurn` decides what is folded into the line, what stays in the open and what is never called a failure. `renderTurn` gives the markup before and under the answer. The rules:
+
+- A refusal is said beside the line and is never a failure. A step that changes or checks something (`matters`) and failed, or whose result is unknown, stays outside the line. Each step is judged on its own. A `running` step in a turn that is over is read as unknown, a `waiting` one as not run. Mark a subtask that may go on in the background `outlives` and `matters`: it stays running, and what the turn made is shown.
+- A step that changed something needs a row in `made` (then mark it `shown`) or a `tally`. With neither, the line says its `done` words.
+- `made` holds only what this turn's own record says it made. A result whose turn is not known goes to the materials list (`renderMaterialList`) without a turn. A result with no `change` whose object is gone by now is not a row; its step says what was done.
+- Draw with `paintReading(target, markup)`. A repaint changes only what differs, so an opened line, a change being read, the selection and the focus stay. Give every row a `data-reading-key` in `attrs`, the same each time. In another order the focus stays; a selection or an inner scroll in a row that moved does not. `changes.id` names one version on the whole page: with another `id` the row is closed again and read anew. Scrolling belongs to `molisFollow`, citations and attachments to `sourcePreviews`.
 
 ### One plugin with several capabilities
 

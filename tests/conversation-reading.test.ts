@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CONVERSATION_READING_STYLES } from "@molis-ai/molis-work-design-system";
-import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
+import { READING_SCENES, readingChecked, readingTurns, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
+import { madeVerb, readTurn, renderTurn, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderMadeList, renderMaterialList, renderProcessLine, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UNAVAILABLE_WORDS, withBoardText } from "./fixtures/board-text.js";
 
@@ -64,12 +65,130 @@ test("C-05 names, words and notes that come from people and services are text in
   assert.doesNotMatch(html, /<img/);
 });
 
-test("the board shows the four parts in every language, on the product's tokens only", () => {
+test("the board shows the parts and the same turns at both ends in every language, on the product's tokens only", () => {
   for (const locale of ["zh", "en", "ja"] as const) {
     const board = withBoardText(locale, () => renderPrimitiveCatalog({ page: "platform" }));
-    for (const id of ["process-line", "made-list", "unsettled", "material-list"]) assert.equal(board.split(`data-primitive="${id}"`).length, 2, `${locale}: ${id} once`);
+    for (const id of ["process-line", "made-list", "unsettled", "material-list", "reading-turns", "reading-turns-coding"]) assert.equal(board.split(`data-primitive="${id}"`).length, 2, `${locale}: ${id} once`);
     const section = board.slice(board.indexOf('id="conversation-reading"'), board.indexOf('id="generated-connection"'));
-    assert.ok(section.length > 8_000 && !/workbench\.catalog-/.test(section) && !UNAVAILABLE_WORDS.some(words => section.includes(words)), `${locale}: a missing word`);
+    assert.ok(section.length > 20_000 && !/workbench\.catalog-|common\.reading\./.test(section) && !UNAVAILABLE_WORDS.some(words => section.includes(words)), `${locale}: a missing word`);
   }
   assert.doesNotMatch(CONVERSATION_READING_STYLES, /#[0-9a-f]{3,8}\b|rgba?\(/i);
 });
+
+const say = (key: string, values?: Record<string, string | number>) => `${key.split(".").at(-1)}${values ? JSON.stringify(values) : ""}`;
+const step = (id: string, outcome: ReadingStep["outcome"], extra: Partial<ReadingStep> = {}): ReadingStep => ({ id, icon: "file", outcome, words: { name: id, doing: `正在${id}`, done: `${id}好了` }, ...extra });
+const turn = (steps: ReadingStep[], extra: Partial<ReadingTurn> = {}): ReadingTurn => ({ id: "t", phase: "ended", steps, ...extra });
+const zh = <T>(run: () => T): T => withBoardText("zh", run);
+
+test("CUI-26 each step is judged on its own, whatever order the results came back in and however often they are read again", () => zh(() => {
+  const saved = step("改文档", "done", { matters: true, shown: true }), refused = step("建提醒", "declined", { matters: true }), lost = step("发邮件", "unknown", { matters: true }), broke = step("建日程", "failed", { matters: true, reason: "时间已经过了" });
+  const orders = [[saved, refused, lost, broke], [broke, lost, refused, saved], [lost, saved, broke, refused]];
+  for (const steps of orders) for (const again of [steps, structuredClone(steps)]) {
+    const { process, results, unsettled } = readTurn(turn(again, { made: [{ verb: "已更新", name: "明早先找谁" }] }));
+    assert.equal(process?.declined, "你拒绝了建提醒，没有执行");
+    assert.deepEqual(results.map(row => [row.name, row.meta, row.mark]), [["建日程", "时间已经过了", "failed"]], "only the real failure; never the refusal, never covered by a later success");
+    assert.deepEqual(unsettled.map(one => [one.state, one.text]), [["open", "「发邮件」有没有做成，还不能确认"]]);
+    assert.deepEqual(process?.steps.map(one => one.state).filter(Boolean).sort(), ["failed", "verify"]);
+  }
+}));
+
+test("CUI-26 a refusal offers nothing to press; a doubtful step offers only the check, and what was found decides the next one", () => zh(() => {
+  const press = { label: "再来一次" };
+  const refused = renderTurn(readTurn(turn([step("建提醒", "declined", { matters: true, action: press })])));
+  assert.doesNotMatch(refused.process + refused.after, /<button/);
+  const ask = (checked: ReadingStep["checked"], outcome: ReadingStep["outcome"] = "unknown") => readTurn(turn([step("推送", outcome, { matters: true, action: press, ...(checked === undefined ? {} : { checked }) })]));
+  assert.equal(ask("checking").unsettled[0]?.action, undefined, "nothing to press while it is being asked");
+  assert.equal(ask({ happened: true, text: "已经推上去了" }).unsettled[0]?.action, undefined, "it happened: nothing to do again");
+  assert.deepEqual(ask({ happened: false, text: "没有推上去" }).unsettled[0]?.action, press);
+  const caught = ask({ happened: false, text: "没有推上去" }, "failed");
+  assert.deepEqual([caught.unsettled.length, caught.results.length], [1, 0], "the owner's record catching up does not say it a second time");
+}));
+
+test("CUI-26 a turn that ended without an answer still says what is certain, and a stopped one never says it was undone", () => zh(() => {
+  const steps = [step("改文档", "done", { matters: true, shown: true }), step("发邮件", "not-run", { matters: true })];
+  for (const [phase, text] of [["broken", "这一轮中断了，做完的都留着"], ["stopped", "你停下了，做完的都留着"]] as const) {
+    const parts = readTurn(turn(steps, { phase, made: [{ verb: "已更新", name: "明早先找谁" }] }));
+    assert.equal(parts.process?.text, text);
+    assert.equal(parts.made.length, 1);
+    assert.deepEqual([parts.results.length, parts.unsettled.length], [0, 0], "what never ran is neither a failure nor in doubt");
+    assert.equal(parts.process?.steps[1]?.note, "这一轮先结束了，没有执行");
+  }
+}));
+
+test("CUI-26 a turn that is over has nothing going on: what nobody saw end is in doubt, what was still waiting for the person never ran", () => zh(() => {
+  for (const phase of ["ended", "stopped", "broken"] as const) {
+    const parts = readTurn(turn([step("发邮件", "running", { matters: true }), step("建提醒", "waiting", { matters: true })], { phase }));
+    assert.deepEqual(parts.process?.steps.map(one => [one.text, one.state, one.note]), [["发邮件", "verify", "还不能确认"], ["建提醒", undefined, "这一轮先结束了，没有执行"]], phase);
+    assert.deepEqual(parts.unsettled.map(one => one.text), ["「发邮件」有没有做成，还不能确认"], phase);
+  }
+  for (const [phase, text] of [["waiting", "等你决定"], ["paused", "已暂停"]] as const) {
+    const parts = readTurn(turn([step("建提醒", "waiting", { matters: true })], { phase }));
+    assert.deepEqual([parts.process?.state, parts.process?.text, parts.unsettled.length], [phase, text, 0]);
+    assert.deepEqual(parts.process?.steps.map(one => [one.text, one.state, one.note]), [["建提醒", undefined, "等你决定"]], "not said to be going on while it waits");
+  }
+}));
+
+test("CUI-26 a refusal the person took back is not said beside what was then made; one they did not still is", () => zh(() => {
+  const said = (...after: ReadingStep[]) => readTurn(turn([step("建提醒", "declined", { matters: true, same: "remind" }), ...after], { made: [{ verb: "已新建", name: "提醒" }] })).process;
+  const back = said(step("again", "done", { matters: true, shown: true, same: "remind" }));
+  assert.equal(back?.declined, undefined);
+  assert.equal(back?.steps[0]?.note, "你拒绝了，没有执行", "the steps still tell it as it happened");
+  for (const outcome of ["failed", "unknown"] as const) assert.equal(said(step("again", outcome, { matters: true, same: "remind" }))?.declined, undefined, "it did run the second time, whatever came of it");
+  assert.equal(said(step("again", "declined", { matters: true, same: "remind" }))?.declined, "你拒绝了again，没有执行", "one thing refused twice is one");
+  for (const after of [step("again", "not-run", { matters: true, same: "remind" }), step("other", "done", { matters: true, shown: true, same: "else" })]) assert.equal(said(after)?.declined, "你拒绝了建提醒，没有执行");
+}));
+
+test("CUI-26 a turn cut short still says what it deleted or sent, and a subtask that goes on after its turn is neither lost nor in doubt", () => zh(() => {
+  const gone = step("删旧稿", "done", { matters: true }), child = step("查资料", "running", { matters: true, outlives: true });
+  for (const [phase, text] of [["broken", "这一轮中断了，做完的都留着"], ["stopped", "你停下了，做完的都留着"]] as const) {
+    const mail = (id: string) => step(id, "done", { matters: true, tally: { key: "mail", thing: id, say: n => `发了 ${n} 封邮件` } }), read = step("看资料", "done", { tally: { key: "read", say: n => `看了 ${n} 份资料` } });
+    assert.equal(readTurn(turn([read, mail("a"), mail("b"), gone], { phase })).process?.text, `${text} · 发了 2 封邮件 · 删旧稿好了`, "counted or not; what it only read is not said");
+  }
+  const parts = readTurn(turn([child], { made: [{ verb: "已更新", name: "明早先找谁" }] }));
+  assert.deepEqual([parts.process?.text, parts.process?.steps[0]?.state, parts.made.length, parts.unsettled.length], ["正在查资料", "running", 1, 0]);
+  const held = readTurn(turn([{ ...child, outcome: "waiting" }]));
+  assert.deepEqual([held.process?.text, held.process?.steps[0]?.note], ["等你决定", "等你决定"], "one held for the person after its turn has not been called off");
+}));
+
+test("CUI-27 the word before what was made says created or updated only when the record does", () => zh(() => {
+  assert.deepEqual([madeVerb("created"), madeVerb("updated"), madeVerb(undefined)], ["已新建", "已更新", "动过"]);
+}));
+
+test("CUI-28 the line says once what was read and run; what a row says is not said again, and a failure made good is not a failure", () => zh(() => {
+  const read = (thing: string, outcome: ReadingStep["outcome"] = "done") => step(`看${thing}`, outcome, { same: thing, tally: { key: "read", thing, say: n => `看了 ${n} 份资料` } });
+  const check = (outcome: ReadingStep["outcome"]) => step("单测", outcome, { matters: true, shown: true, tally: { key: "check", ran: true, say: n => `跑了 ${n} 个检查` } });
+  const line = (steps: ReadingStep[]) => readTurn(turn(steps)).process?.text;
+  assert.equal(line([read("a"), read("a"), read("b"), check("done"), check("failed")]), "看了 2 份资料，跑了 2 个检查");
+  assert.equal(line([step("改文档", "done", { matters: true, shown: true, tally: { key: "edit", say: () => "改了 1 份文档" } })]), "查看经过");
+  assert.equal(line([read("a"), read("b", "failed")]), "看了 1 份资料，1 项没读到", "a read that failed only touches the answer: said, not raised");
+  assert.equal(line([read("a"), read("b", "unknown")]), "看了 1 份资料，1 项没读到", "one cut short was not read either");
+  assert.equal(line([read("a"), step("删掉旧稿", "done", { matters: true }), step("发邮件", "done", { matters: true })]), "看了 1 份资料 · 删掉旧稿好了 · 发邮件好了", "what changed something and has no row is said in the line");
+  const good = readTurn(turn([read("b", "failed"), read("b")]));
+  assert.equal(good.process?.text, "看了 1 份资料");
+  assert.deepEqual(good.process?.steps.map(one => [one.state, one.note]), [[undefined, "没成，后来重做成了"], [undefined, undefined]]);
+  assert.equal(readTurn(turn([])).process, null, "a plain question ends at its answer");
+}));
+
+test("CUI-28 while a turn goes on or waits, nothing under the answer moves yet and the line says the one thing happening now", () => zh(() => {
+  const running = step("跑单测", "running", { matters: true }), made = [{ verb: "已更新", name: "明早先找谁" }];
+  const live = readTurn(turn([step("看资料", "done"), running], { phase: "live", tail: ["✔ 1"], made }));
+  assert.deepEqual([live.process?.text, live.process?.tail, live.made.length], ["正在跑单测", ["✔ 1"], 0]);
+  assert.equal(readTurn(turn([step("看资料", "done")], { phase: "live", writing: true, tail: ["old"] })).process?.text, "正在写回答");
+  assert.equal(readTurn(turn([step("看资料", "done")], { phase: "live", tail: ["old"] })).process?.tail, undefined, "a finished command's lines go with it");
+  assert.equal(readTurn(turn([], { phase: "waiting" })).process?.state, "waiting");
+}));
+
+test("CUI-26 CUI-27 the same turns at both ends read by the same rules; a later turn that made nothing shows nothing of an earlier one", () => zh(() => {
+  for (const end of ["assistant", "coding"] as const) {
+    const scenes = readingTurns(say, end), parts = Object.fromEntries(READING_SCENES.map(scene => [scene, readTurn(scenes[scene])]));
+    assert.ok(parts.declined!.process?.declined, end);
+    assert.deepEqual([parts.declined!.results.length, parts.declined!.unsettled.length], [0, 0], `${end}: a refusal ends quietly`);
+    assert.equal(parts.plain!.process, null);
+    assert.deepEqual(renderTurn(parts.plain!), { process: "", after: "" });
+    assert.equal(parts.mixed!.unsettled.length, 1); assert.equal(parts.mixed!.made.length, 1);
+    assert.deepEqual([parts.live!.made.length, parts.waiting!.made.length], [0, 0]);
+    for (const checked of ["checking", "settled"] as const) assert.equal(readTurn(readingChecked(say, end, checked)).unsettled[0]?.state, checked);
+  }
+  assert.deepEqual(readTurn(readingTurns(say, "assistant").declined).made, [], "the reminder refused in this turn leaves the document of the turn before it where it was");
+  assert.equal(readTurn(readingTurns(say, "coding").made).results.filter(row => row.mark === "failed").length, 1, "the check that did not run is said once, by its row");
+}));

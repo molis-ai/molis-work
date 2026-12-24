@@ -2,7 +2,7 @@ import { MATERIAL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/pro
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, materialSubjectSchema as material, segment, str } from "../action-helpers.js";
+import { cursor, cutPosition, definite_failures, materialSubjectSchema as material, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "google-drive", methods: ["oauth", "token"] } as const;
 const read = { ...account, scopes: ["https://www.googleapis.com/auth/drive.readonly"] };
@@ -13,17 +13,19 @@ const search = serviceAction("google-drive.file.search", {
   title_text: { key: "google-drive.file.search" }, description_text: { key: "google-drive.file.search.description" },
   account: read, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "name" },
   input: objectSchema({ query: str, cursor }, ["query"]),
-  output: objectSchema({ items: arraySchema(file), next_cursor: cursor, incomplete: { type: "boolean" } }),
+  output: objectSchema({ items: arraySchema(file), next_cursor: cursor, more: { type: "boolean" } }),
 }, async ({ query }, { request, cursor }) => {
   // Drive query literals escape backslashes and apostrophes with a backslash.
   const term = query.replaceAll("\\", "\\\\").replaceAll("'", "\\'");
   const params = new URLSearchParams({ q: `trashed = false and mimeType != 'application/vnd.google-apps.folder' and fullText contains '${term}'`,
     fields: "files(id,name,mimeType),nextPageToken,incompleteSearch", supportsAllDrives: "true", includeItemsFromAllDrives: "true" });
-  const page = cursor.read();
-  if (page) params.set("pageToken", page);
+  const position = cutPosition(cursor);
+  if (position.at) params.set("pageToken", position.at);
   const { data } = await request(`/drive/v3/files?${params}`, { response });
-  return { items: data.files.map(({ id, name, mimeType }) => ({ id, name, mimeType })), incomplete: data.incompleteSearch,
-    next_cursor: data.nextPageToken ? cursor.next(data.nextPageToken) : null };
+  // Drive says when it could not search everywhere.
+  const cut = position.cut || data.incompleteSearch;
+  return { items: data.files.map(({ id, name, mimeType }) => ({ id, name, mimeType })), more: !!data.nextPageToken || cut,
+    next_cursor: data.nextPageToken ? position.next(data.nextPageToken, cut) : null };
 });
 
 const download = serviceAction("google-drive.file.read", {

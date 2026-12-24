@@ -124,15 +124,27 @@ async function loadRound(page: Page, run: string) {
   for (let held = -1; s.current === id && s.allRuns.find(item => item.ref.run_id === run)?.light && held !== s.olderViews.size;) { held = s.olderViews.size; await loadEarlier(page); }
 }
 
+/** A press that leads into the conversation begins, in place of the one before it; the answer says whether the person has gone on since. */
+function pressed(page: Page): () => boolean {
+  const { s } = page, session = s.current;
+  s.taskPress?.abort();
+  const press = s.taskPress = untilHand(page);
+  return () => press.signal.aborted || s.current !== session;
+}
+
+/** Says, in the conversation, that what was pressed is not in it. */
+function sayUnavailable(page: Page) {
+  uncoverConversation(page);
+  status(page, uiText.text("coding.records.unavailable"), true);
+}
+
 /**
  * Where a task's record is: its subtask's conversation, its card where it waits for the person, the plan it is a step of, the round doing
  * it, or the other conversation it was handed to. `asks`: the round the column showed waiting for the person, whatever this page's board
  * says yet.
  */
 export async function openTask(page: Page, id: string, asks?: string): Promise<void> {
-  const { s } = page, session = s.current;
-  s.taskPress?.abort();
-  const press = s.taskPress = untilHand(page), gone = () => press.signal.aborted || s.current !== session;
+  const { s } = page, gone = pressed(page);
   // What waits for the person is decided on its own card in the conversation.
   if (asks && await reachCard(page, asks, gone)) return;
   const task = tasksOf(page).find(one => one.id === id);
@@ -161,9 +173,7 @@ export async function openTask(page: Page, id: string, asks?: string): Promise<v
   if (run) { await page.refs.hooks.openRecord(page, { kind: "round", run }, task.title, { task: id }); return; }
   const other = holder?.kind === "session" ? s.state.sessions.find(item => item.runtime_session_id === holder.session_id) : undefined;
   if (other) { page.host.openItem(page.host.pluginId, other.session_id, sessionTitle(other)); return; }
-  // Said in the conversation, too.
-  uncoverConversation(page);
-  status(page, uiText.text("coding.records.unavailable"), true);
+  sayUnavailable(page);
 }
 
 /**
@@ -188,10 +198,13 @@ function leadTo(page: Page, part: HTMLElement, block: ScrollLogicalPosition) {
   part.scrollIntoView({ block });
 }
 
-/** Leads to a round in the conversation, with the keyboard on it. */
-export function showRound(page: Page, run: string) {
+/** Leads to a round in the conversation, with the keyboard on it; one not loaded yet is brought in first. */
+export async function showRound(page: Page, run: string): Promise<void> {
+  const gone = pressed(page);
+  await loadRound(page, run);
+  if (gone()) return;
   const round = page.turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(run)}"]`);
-  if (!round) return;
+  if (!round) { sayUnavailable(page); return; }
   leadTo(page, round, "start");
   round.tabIndex = -1;
   round.focus({ preventScroll: true });

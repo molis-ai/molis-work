@@ -261,7 +261,7 @@ async function executePlan(page: Page, revision: number, versionUuid: string) {
 /** The plan and the review of a round's changes: each opens in the results panel, and the review's remarks go to the draft. */
 function mountReview(page: Page) {
   const { readText, input, lifetime, q, refs, root, s } = page;
-  refs.plans = plansClient({ ...s.ports, execute: (revision, uuid) => executePlan(page, revision, uuid), showRound: run => showRound(page, run) });
+  refs.plans = plansClient({ ...s.ports, execute: (revision, uuid) => executePlan(page, revision, uuid), showRound: run => showRound(page, run).catch(error => status(page, { error })) });
   refs.changeReview = changesetClient({
     lifetime, translate: readText, root, q, api: s.ports.api, current: () => s.current, closeReport: () => closeReport(page), returnToTask: () => returnFromChange(page),
     onRunOpen: () => { s.changeItem = ""; s.reportItem = ""; renderArtifacts(page); },

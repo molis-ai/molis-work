@@ -27,7 +27,7 @@ export interface PlanPorts extends Pick<PagePorts, "lifetime" | "q" | "api" | "c
   /** Starts a round that carries out the plan's revision. */
   readonly execute: (revision: number, versionUuid: string) => Promise<unknown>;
   /** Leads to a round in the conversation. */
-  readonly showRound: (runId: string) => void;
+  readonly showRound: (runId: string) => Promise<void>;
 }
 
 export interface PlansClient {

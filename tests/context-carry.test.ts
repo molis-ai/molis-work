@@ -88,6 +88,27 @@ test("a frame reports only where the pointer is: hidden frames and anything that
     ...Array.from({ length: 5 }, () => ({ phase: "start", x: 101, y: 52 }))]);
 });
 
+test("a frame names a link by its address and its words, and asks where one goes only with a press of the person's", async t => {
+  const { root, receive, press } = openFrame(t), steps: CarryDetail[] = [], link = { href: "https://example.com/a", title: "报名说明" };
+  root.addEventListener("molis:context-carry", event => { steps.push((event as CustomEvent<CarryDetail>).detail); });
+  press();
+  await receive({ type: "context-carry", credential: "pressed", step: { phase: "start", x: 1, y: 2, link: { ...link, held: "forged" } } as unknown as CarryStep });
+  await receive({ type: "context-carry", step: { phase: "cancel" } });
+  // What is no address of the web or of the workbench is no link: what began is then what the page has in hand.
+  for (const bad of [{ href: "javascript:alert(1)", title: "x" }, { href: "file:///etc/hosts", title: "x" }, { href: "https://example.com/a", title: "" }, { title: "x" }, "https://example.com/a", null]) {
+    press();
+    await receive({ type: "context-carry", credential: "pressed", step: { phase: "start", x: 1, y: 2, link: bad } as unknown as CarryStep });
+    press();
+    await receive({ type: "context-put", credential: "pressed", x: 1, y: 2, link: bad } as unknown as ContextUp);
+  }
+  await receive({ type: "context-carry", step: { phase: "cancel" } });
+  await receive({ type: "context-put", x: 1, y: 2, link });
+  await receive({ type: "context-put", credential: "forged", x: 1, y: 2, link });
+  press();
+  await receive({ type: "context-put", credential: "pressed", x: 1, y: 2, link });
+  assert.deepEqual(steps, [{ phase: "start", x: 101, y: 52, link }, { phase: "cancel" }, ...Array.from({ length: 6 }, () => ({ phase: "start", x: 101, y: 52 })), { phase: "cancel" }, { phase: "put", at: { x: 101, y: 52 }, link }]);
+});
+
 test("a frame says that files are over it, and hands on only files: anything else, and a hidden frame, are dropped", async t => {
   const { scope, root, receive } = openFrame(t), heard: unknown[] = [], file = new File(["PK"], "压缩.zip");
   root.addEventListener("molis:files", event => { heard.push((event as CustomEvent).detail); });
@@ -141,7 +162,7 @@ test("a drag that ends while its program is being fetched is let go where it end
   carrying.start(focus("dropped"), null, { phase: "start", x: 1, y: 1 });
   carrying.step({ phase: "move", x: 2, y: 2 });
   carrying.step({ phase: "drop", x: 3, y: 3 });
-  globalThis.molisWorkCarry = { places: async () => undefined, send: async () => undefined, files: () => undefined, begin: given => ({ step: at => { seen.push(given.context_id + ":" + at.phase + ("x" in at ? at.x : "")); } }) };
+  globalThis.molisWorkCarry = { linked: async () => null, places: async () => undefined, send: async () => undefined, files: () => undefined, begin: given => ({ step: at => { seen.push(given.context_id + ":" + at.phase + ("x" in at ? at.x : "")); } }) };
   assert.equal(scripts.length, 1, "the program is fetched once");
   scripts[0]!.onload!();
   await tick();

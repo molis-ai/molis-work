@@ -1,4 +1,4 @@
-// The 2026-12-10 ruling bounds name and topic entry in the browser. API writes accept the full text.
+/** Unread first, then the one last written in. */
 export interface DiscussionTopicSummary {
   readonly id: string;
   readonly title: string;

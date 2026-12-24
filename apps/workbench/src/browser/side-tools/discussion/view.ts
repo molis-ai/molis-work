@@ -18,6 +18,7 @@ import {
   showError,
   smallButton,
   titleOf,
+  today,
   wordsOf,
   type DiscussionState,
 } from "./room.js";
@@ -46,6 +47,13 @@ function excerptBox(text: string, ...below: HTMLElement[]): HTMLElement {
   return box;
 }
 
+/** When it was said, for the eye and as part of what the message goes by for whoever hears it: each has the same buttons. */
+function dateRow(row: HTMLElement, { author, created_at }: ImMessage): void {
+  const time = formatTime(created_at);
+  row.querySelector(".mw-disc-msg-time")!.textContent = time;
+  row.setAttribute("aria-label", [author?.display_name, time].filter(Boolean).join(" · "));
+}
+
 function renderMessageRow(
   msg: ImMessage,
   onQuote: MessageAction,
@@ -57,10 +65,7 @@ function renderMessageRow(
   const row = el("article", "mw-disc-msg");
   row.dataset.message = msg.id;
   const head = el("div", "mw-disc-msg-head");
-  head.append(
-    el("span", "mw-disc-msg-author", msg.author?.display_name || ""),
-    el("span", "mw-disc-msg-time", formatTime(msg.created_at)),
-  );
+  head.append(el("span", "mw-disc-msg-author", msg.author?.display_name || ""), el("span", "mw-disc-msg-time"));
   const acts = el("span", "mw-disc-msg-acts");
   const act = (name: string, label: string, run: MessageAction) => {
     const button = smallButton(label, () => run(msg));
@@ -87,6 +92,7 @@ function renderMessageRow(
   }
   head.append(acts);
   row.append(head);
+  dateRow(row, msg);
   /** Someone's words from elsewhere: pressing them leads to the message itself. */
   const reference = (cls: string, act: string, text: string, threadId: string, messageId: string) => {
     const button = el("button", cls + " mw-disc-reference", text);
@@ -139,7 +145,9 @@ function renderMessageRow(
   return row;
 }
 
-export function paintStream(
+/** The day on which what a stream shows was drawn. */
+const days = new WeakMap<HTMLElement, string>();
+function paintStream(
   state: DiscussionState,
   { paintAll, saveAttached, steps, trail, notes, hold }: StreamActions,
   scrollEl: HTMLElement | null,
@@ -147,7 +155,9 @@ export function paintStream(
 ) {
   if (!scrollEl) return;
   const keepPlace = hold(scrollEl);
-  scrollEl.setAttribute("aria-busy", String(!state.loaded && !state.error));
+  // Until there is a name nothing is read, and nothing is waited for.
+  scrollEl.setAttribute("aria-busy", String(!state.loaded && !state.error && !(state.booted && !state.member)));
+  scrollEl.setAttribute("aria-label", titleOf(state, state.target.threadId));
   const existing = new Map(
     [...scrollEl.querySelectorAll<HTMLElement>(":scope > [data-message]")].map((node) => [node.dataset.message!, node]),
   );
@@ -166,7 +176,20 @@ export function paintStream(
     focusBox(state);
   };
   const keep = new Set(state.messages.map((msg) => msg.id));
-  for (const [id, node] of existing) if (!keep.has(id)) node.remove();
+  // Yesterday's page is still open today: what it shows then needs its date, so it is drawn anew.
+  const day = keep.size ? today() : "",
+    turned = days.get(scrollEl) !== day;
+  days.set(scrollEl, day);
+  for (const [id, node] of existing) {
+    // One that someone is on stays under them, with its own time dated.
+    const held = turned && node.contains(document.activeElement);
+    if (keep.has(id) && (!turned || held)) {
+      if (held) dateRow(node, state.messages.find((msg) => msg.id === id)!);
+      continue;
+    }
+    node.remove();
+    existing.delete(id);
+  }
   let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
   const followFrom = (from: string) => (threadId: string, messageId: string, act: string) =>
     trail.follow(threadId, messageId, { message: from, act });
@@ -227,6 +250,7 @@ function paintTopicsList(
       made.addEventListener("click", () => choose(id));
     }
     btn.toggleAttribute("data-unread", isUnread);
+    btn.title = label;
     if (state.target.threadId === id) btn.setAttribute("aria-current", "true");
     else btn.removeAttribute("aria-current");
     const parts: HTMLElement[] = [el("span", "mw-disc-topic-name", label)];
@@ -274,8 +298,8 @@ function paintSourceAndQuote(state: DiscussionState, prefix: "" | "dock-"): void
   if (sourceBar && sourceCopy) {
     sourceBar.hidden = !state.sourceMessage;
     if (state.sourceMessage)
-      sourceCopy.textContent = globalThis.t.text("workbench.discussion.from-source", {
-        text: wordsOf(state.sourceMessage),
+      sourceCopy.title = sourceCopy.textContent = globalThis.t.text("workbench.discussion.from-source", {
+        text: (state.sourceMessage.author?.display_name || "") + ": " + wordsOf(state.sourceMessage),
       });
   }
   const quoteBar = document.querySelector<HTMLElement>("[data-discussion-" + prefix + "quote]");
@@ -560,7 +584,7 @@ export function createView(
     if (membersEl) membersEl.replaceChildren(...state.members.map((m) => el("li", "", m.display_name)));
     const dockTitle = document.querySelector<HTMLElement>("[data-discussion-dock-title]"),
       dockMeta = document.querySelector<HTMLElement>("[data-discussion-dock-meta]");
-    if (dockTitle) dockTitle.textContent = activeTitle();
+    if (dockTitle) dockTitle.title = dockTitle.textContent = activeTitle();
     if (dockMeta)
       dockMeta.textContent = state.members.length
         ? globalThis.t.text("workbench.discussion.member-count", { count: state.members.length })
@@ -593,6 +617,13 @@ export function createView(
     reading.settle();
     emitState();
   };
+  /** Come back to on another day, what is on the page is dated anew. */
+  const turnDay = () => {
+    const stream = document.visibilityState !== "hidden" && state.messages.length > 0 && document.querySelector<HTMLElement>("[data-discussion-messages]");
+    if (stream && days.get(stream) !== today()) paintAll();
+  };
+  document.addEventListener("visibilitychange", turnDay);
+  window.addEventListener("focus", turnDay);
   return {
     paintAll,
     paintDraft,

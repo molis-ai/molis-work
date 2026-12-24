@@ -1,5 +1,6 @@
 import { ARTIFACT_SUBJECT_KIND, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { webPageAddress } from "@molis-ai/molis-work-contracts/platform/object-link";
 import type { ComposerReference } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
@@ -8,6 +9,7 @@ import { givenTo, type DiscussionBrings, type DiscussionGiven } from "../side-to
 import { inHand, selectionMaterial } from "./api.js";
 import { objectsOf, offShelf, once, reasonOf, shelfSubject, whole, type Carried, type OnShelf } from "./carry-held.js";
 import type { CarryPorts } from "./carry-loader.js";
+import { asWords, linkedPage } from "./carry-web.js";
 
 /**
  * The message box as a place to put things (119-5). It has one receiver at a time — the Assistant, the page in front (a Coding session), or
@@ -87,11 +89,11 @@ function shelfBox(box: Pick<MessageBox, "assistant" | "name" | "title" | "curren
     } };
 }
 
-/** Whose words: an answer of the person's own assistant, which nobody else has, or something with an owner that can be asked. */
+/** Whose words: an answer of the person's own assistant, which nobody else has, or something with an owner that can be asked. A page of the web has none. */
 const given = (carried: SurfaceFocus): DiscussionGiven | null => {
   const objects = objectsOf(carried), { kind, id } = carried.object;
   return objects ? { objects: objects.map(({ kind, id, title }) => ({ kind, id, label: title || id })) }
-    : { excerpts: [{ text: selectionMaterial(carried, "").text, source: kind === "assistant_reply" ? { kind: "assistant" } : { kind: "object", subject: { kind, id } } }] };
+    : { excerpts: [{ text: selectionMaterial(asWords(carried), "").text, source: kind === "assistant_reply" ? { kind: "assistant" } : webPageAddress(carried.object) ? { kind: "none" } : { kind: "object", subject: { kind, id } } }] };
 };
 /** What a message has no place for yet: it brings what the project's plugins have, by its owner's name, and no files. What is text on the Shelf goes as a quote. */
 const FILES = ["workspace_file", "workspace_folder"];
@@ -124,6 +126,12 @@ export function discussionBox(carried: Carried, ports: CarryPorts, mine = () => 
     } };
 }
 
+/** What the Shelf knows to be text is given as text: whoever gets it goes by its type or its name, and `LICENSE` or a link has neither. */
+const typed = async (item: OnShelf) => {
+  const file = await item.file();
+  return item.words && !file.type ? new File([file], file.name, { type: "text/plain", lastModified: file.lastModified }) : file;
+};
+
 /** The Assistant, also while the box is somebody else's: it then turns to the Assistant, where what came is seen (`ask`). */
 export function assistantBox(carried: Carried, ports: CarryPorts): MessageBox {
   // A work of another executor's, or with a role of its own, is named on the box; plain, it is the Assistant's.
@@ -133,7 +141,7 @@ export function assistantBox(carried: Carried, ports: CarryPorts): MessageBox {
   const box = { assistant: true, name, title: name === plain ? globalThis.t.text("workbench.carry.say") : giveTo(name), current: () => !receiverNow() }, shelf = offShelf(carried);
   // Off the Shelf a file is a file, as from the desktop: a picture is then seen, and a document read.
   if (shelf) return shelfBox(box, shelf, { why: () => "", async take(items) {
-    const { done: files, left } = await eachOf(items, globalThis.t.text("workbench.desktop-shelf.file-read-failed"), item => item.file());
+    const { done: files, left } = await eachOf(items, globalThis.t.text("workbench.desktop-shelf.file-read-failed"), typed);
     let placed: Placed | undefined;
     if (files.length) open({ files, placed: (undo: () => void, added: number) => { placed = { added, left, undo }; } });
     return placed ?? { added: 0, left, ...(files.length ? { refused: globalThis.t.text("workbench.desktop-shelf.no-message-box") } : {}), undo: () => undefined };
@@ -141,9 +149,11 @@ export function assistantBox(carried: Carried, ports: CarryPorts): MessageBox {
   return { ...box, checks: false, refuses: async () => null,
     put: async (files = []) => {
       if (carried === "files") { open({ files }); return; }
-      const { new: _new, ...given } = inHand(carried);
-      // A whole object goes as itself, and so does each of several: its owner is asked for its text when the message is sent.
-      const detail = whole(carried) ? { source: given.source, materials: objectsOf(carried)!.map(({ kind, id, title }) => ({ title: title || id, subject: { kind, id } })) } : given;
+      const { new: _new, ...given } = inHand(asWords(carried)), { object: { id, title } } = carried, url = webPageAddress(carried.object);
+      // A whole object goes as itself, and so does each of several: its owner is asked for its text when the message is sent. Nobody here has
+      // a page of the web: what is given is its words or its name, with where it is.
+      const detail = url ? { source: given.source, materials: given.materials.map(one => ({ ...one, ...(linkedPage(carried) ? { title: title || id } : {}), url })) }
+        : whole(carried) ? { source: given.source, materials: objectsOf(carried)!.map(({ kind, id, title }) => ({ title: title || id, subject: { kind, id } })) } : given;
       open({ ...detail, placed: (undo: () => void) => said(name, undo, ports) });
     } };
 }
@@ -210,7 +220,7 @@ function shelfToPage(box: ReturnType<NonNullable<BarReceiver["box"]>>, page: Bar
 
 async function excerptOf(page: BarReceiver, focus: SurfaceFocus): Promise<ComposerReference> {
   const { object: { kind, id, title }, plugin_id } = focus;
-  const kept = await page.options.excerpts!.keep({ text: selectionMaterial(focus, "").text, source: { kind, id, ...(title ? { title } : {}), ...(plugin_id ? { plugin_id } : {}) } }, new AbortController().signal);
+  const kept = await page.options.excerpts!.keep({ text: selectionMaterial(asWords(focus), "").text, source: { kind, id, ...(title ? { title } : {}), ...(plugin_id ? { plugin_id } : {}) } }, new AbortController().signal);
   return { kind: "material", ref: kept.ref, title: kept.title, from: globalThis.t.text("workbench.context-actions.selection"), source: { capability_id: "composer.excerpt", provider_id: page.key.split(":")[0]! } };
 }
 

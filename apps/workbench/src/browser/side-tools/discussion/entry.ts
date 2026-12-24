@@ -15,7 +15,7 @@ import {
   type DiscussionState,
   type Room,
 } from "./room.js";
-import { createSteps, focusBox, setDrawer, type Steps } from "./steps.js";
+import { createSteps, focusBox, onPhone, setDrawer, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import { createTrail, type Trail } from "./trail.js";
 import {
@@ -99,8 +99,13 @@ function createBindings(
       form.dataset.bound = "1";
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        const name = String(form.querySelector("input")?.value || "").trim();
-        if (!name || naming) return;
+        const field = form.querySelector("input"),
+          name = String(field?.value || "").trim();
+        if (naming) return;
+        if (!name) {
+          setError(globalThis.t.text("workbench.discussion.name-first"));
+          return field?.focus();
+        }
         naming = true;
         try {
           setError("");
@@ -115,6 +120,11 @@ function createBindings(
           paintAll();
           // The name is given and its field is gone: on to what they came to write.
           if (state.member && !document.activeElement?.closest("input, textarea")?.checkVisibility()) focusBox(state);
+          // Not reached: the form waits behind the way to try again.
+          else if (!state.member && !form.checkVisibility())
+            [...document.querySelectorAll<HTMLElement>("[data-discussion-status] button, [data-discussion-dock-status] button")]
+              .find((button) => button.checkVisibility())
+              ?.focus();
         } catch (error) {
           setError({ cause: error });
         } finally {
@@ -212,7 +222,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     discussionObjects,
   );
   const room = createRoom(state, drafts, view, reading);
-  const sender = createSender(state, drafts, createOutgoing(state), view, reading, room);
+  const sender: Sender = createSender(state, drafts, createOutgoing(state, () => sender.recheck()), view, reading, room);
   const trail = createTrail(state, reading, room, () => steps);
   const steps = createSteps(state, drafts, {
     submit: sender.submit,
@@ -260,6 +270,8 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       room.readFailed(error);
     }
   };
+  // On the list of projects another one can be chosen while the last one's room is still held: none of that is said of this one.
+  const held = () => state.projectId === projectId();
   const api = {
     bind: () => {
       bindDom();
@@ -284,6 +296,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       state.dockedRight = true;
       document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion" } }));
       // What was being written has moved here, and so has whoever writes it. A conclusion takes the place of the box.
+      if (onPhone()) setDrawer(false);
       notes.paint();
       const note = document.querySelector<HTMLElement>("[data-discussion-dock] [data-discussion-note-text]");
       if (note) note.focus();
@@ -312,10 +325,10 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     carrying: () => state.subjects.length + state.excerpts.length > 0,
     /** For what is brought from outside the discussion into the open conversation's draft (`given.ts`). */
     intake: { state, drafts, view, ensureReady } satisfies DiscussionIntake,
-    activeTitle,
-    memberCount: () => state.members.length,
-    topics: () => sortTopics(state.threads, state.unread),
-    unread: () => state.unread,
+    activeTitle: () => (held() ? activeTitle() : globalThis.t.text("workbench.discussion.main-title")),
+    memberCount: () => (held() ? state.members.length : 0),
+    topics: () => (held() ? sortTopics(state.threads, state.unread) : []),
+    unread: () => (held() ? state.unread : {}),
     totalUnread: totalUnreadCount,
     target: () => state.target,
     draftKey,

@@ -1,14 +1,14 @@
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts } from "./project-host-ports.js";
 import { ActionError, isIrreversible, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  PERSONAL_CLIENT_PROMPT_KEY, capability, isExternalRuntimeClient, mcpActionReference, permissionScopeKey, subjectKeyOf,
+  PERSONAL_CLIENT_PROMPT_KEY, capability, isExternalRuntimeClient, isHostAgentClient, mcpActionReference, permissionScopeKey, subjectKeyOf,
   type CallPrincipal, type PermissionCaller, type PermissionDecision, type PermissionGrantRecord,
   type PermissionRevokedEvent, type PermissionScope, type PermissionScopeKey, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { matchesMcpActionTool } from "@molis-ai/molis-work-app-mcp";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { mcpErrors } from "./mcp-authority.js";
-import { actionPermission } from "./permission-host.js";
+import { actionPermission, passes } from "./permission-host.js";
 
 type ActionRow = Omit<ActionView, "availability">;
 type PermissionsHost = Partial<Pick<HostAuthorizationAccess, "permissions">>;
@@ -91,7 +91,7 @@ export function resolveMcpActionContext(caller: ActionCallContext, catalog: read
   const pluginPermits = caller.principal?.kind === "plugin" ? actionPermission(() => service) : undefined;
   const accepted = catalog.filter(view => view.action.audiences.includes(caller.audience === "agent" ? "agent" : "mcp")
     && (!view.provider.project_id || view.provider.project_id === caller.project_id)
-    && (openByDefault(view) || (!revokedSinceAcceptance(fence, service, caller, view) && clientCheck(service, caller, view).verdict === "allow"))
+    && (openByDefault(view) || (!revokedSinceAcceptance(fence, service, caller, view) && passes(caller, clientCheck(service, caller, view))))
     && (!pluginPermits || (service !== undefined && pluginPermits(caller, view, view.provider))));
   return { ...caller, permissions: [...new Set(accepted.flatMap(view => view.action.permissions))],
     allowed_actions: accepted.map(view => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id })),
@@ -123,9 +123,6 @@ export function assertMcpActionAuthority(caller: ActionCallContext, catalog: rea
     throw mcpGrantErrors.action_revoked("Client has no grant for this action", { key: "workbench.mcp-access.error.allow" });
   }
 }
-
-/** Whether a client is the Host's own Agent (always enabled where its round runs) rather than an outside client with a switch per space. */
-export const isHostAgentClient = (clientId: string) => clientId.startsWith("agent:");
 
 /** The person's switch for an outside client in one space (`client:use`): on only while a lasting allow without a deny is stored there. */
 export function clientSwitchOn(service: Pick<UnifiedPermissionService, "check">, clientId: string, partitionId: string): boolean {

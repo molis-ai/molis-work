@@ -80,7 +80,7 @@ export function mount(host: PaneHost | SelectionOnly, makeToolbar: MakeToolbar) 
   // window. How it goes on and ends is said also when what was in hand has changed since.
   let carried: string | null = null, from: EventTarget | null = null;
   const carry = (step: CarryDetail) => {
-    if (step.phase === "put") { parent.postMessage({ type: "workbench-context-put", plugin: step.item.plugin, put: putAgain(step) }, location.origin); return; }
+    if (step.phase === "put") { parent.postMessage({ type: "workbench-context-put", plugin: step.item?.plugin, put: putAgain(step) }, location.origin); return; }
     if (step.phase === "start") carried = shown?.context_id ?? "";
     if (carried === null) return;
     parent.postMessage({ type: "workbench-context-carry", context_id: carried, step }, location.origin);

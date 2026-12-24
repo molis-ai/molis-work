@@ -708,6 +708,7 @@
     "workbench.browser.error.mask-failed": "Sensitive fields couldn’t be hidden, so no screenshot was taken.",
     "workbench.browser.error.one-key": "Press one key at a time. You can hold Ctrl or Shift with it. For a sequence, press each key separately.",
     "workbench.browser.error.page-unavailable": "The original page is no longer available. Check the current page again.",
+    "workbench.browser.error.picture": "Couldn't get this picture. It may still be loading, or be on another site shown inside this page.",
     "workbench.browser.error.save-download": "Save the file from the download prompt in the side panel. The Assistant can’t choose where to save it for you.",
     "workbench.browser.error.sensitive-field": "Please enter passwords, verification codes and card details yourself. The Assistant can’t type in this field.",
     "workbench.browser.error.site-address": "Enter just the site address, such as https://example.com, without a path.",
@@ -7867,6 +7868,7 @@
     "workbench.mcp-access.adjust-search-filters-select-another-scope": "Adjust your search or filters, or select another scope.",
     "workbench.mcp-access.all": "All",
     "workbench.mcp-access.all-sessions-client-share-these-grants-each-project": "All sessions of this client share these grants. Each project and the global scope are configured separately.",
+    "workbench.mcp-access.asks-each-time": "Sends out, deletes or runs a program, so it asks you before each use",
     "workbench.mcp-access.authorize-capability": "Authorize capability",
     "workbench.mcp-access.authorized": "Authorized",
     "workbench.mcp-access.available-default": "Available by default",
@@ -14363,8 +14365,8 @@
     "workbench.discussion.discard": "Discard",
     "workbench.discussion.draft-only-here": "Couldn’t save this. It’s only in this window.",
     "workbench.discussion.not-sent": "Not sent.",
-    "workbench.discussion.object-checking": "Checking item…",
-    "workbench.discussion.object-unavailable": "Unavailable item",
+    "workbench.discussion.object-checking": "Checking object…",
+    "workbench.discussion.object-unavailable": "Unavailable object",
     "workbench.discussion.quote-loading": "Loading quoted message…",
     "workbench.discussion.sending": "Sending…",
     "workbench.discussion.stop-checking": "Stop checking",
@@ -14435,6 +14437,28 @@
     },
     "workbench.discussion.members-heading": "Members",
     "workbench.discussion.name-first": "Enter a name before you post here. What you have written is kept.",
+    "workbench.discussion.elsewhere-not-sent": "Something in “{topic}” did not go out.",
+    "workbench.discussion.elsewhere-unconfirmed": "It is not known yet whether something in “{topic}” went out.",
+    "workbench.discussion.elsewhere-open": "Take a look",
+    "workbench.discussion.object-search-more": "More objects match. Type more words to narrow them down.",
+    "workbench.discussion.remove-quote": "Remove quote",
+    "workbench.discussion.lists": "Topics and search",
+    "workbench.discussion.reading": "Loading messages…",
+    "workbench.discussion.searching": "Searching…",
+    "workbench.discussion.search-found": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Showing {count} result",
+        "other": "Showing {count} results"
+      }
+    },
+    "workbench.discussion.with-objects": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "It also carries {count} object.",
+        "other": "It also carries {count} objects."
+      }
+    },
     "workbench.discussion.name-placeholder": "Your name",
     "workbench.discussion.name-prompt": "Choose a display name for project discussion.",
     "workbench.discussion.name-save": "Join discussion",
@@ -14458,6 +14482,7 @@
     "workbench.discussion.start-topic": "Start topic",
     "workbench.discussion.topic-title-placeholder": "Topic title",
     "workbench.discussion.topic-untitled": "Untitled topic",
+    "workbench.discussion.topic": "Topic",
     "workbench.discussion.topics-heading": "Topics",
     "workbench.discussion.unread-count": {
       "plural_arg": "count",
@@ -15188,6 +15213,7 @@
     "workbench.agent-host.screening.instruction": "Text resembling instructions ({rule}) was treated as data",
     "workbench.agent-host.screening.redacted": "Removed content that looked like secrets, credentials, or local paths",
     "workbench.agent-host.wait.action-missing-state": "The action response does not contain this status",
+    "workbench.agent-host.wait.action-network-off": "The network is off; checking goes on once it is back on",
     "workbench.agent-host.wait.action-state": "Returned {state}",
     "workbench.agent-host.wait.action-unavailable": "Action temporarily unavailable",
     "workbench.agent-host.wait.action-unlisted-state": "The action response is not in the expected status list",

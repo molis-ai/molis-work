@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { CarryPorts } from "../apps/workbench/src/browser/contextual/carry-loader.js";
 import { assistantBox, messageBox } from "../apps/workbench/src/browser/contextual/carry-box.js";
+import { webLink, webWords } from "../apps/workbench/src/browser/contextual/carry-web.js";
 import { carryBox as setup, HOSTILE, passage, whole } from "./fixtures/carry-box.js";
 
 // The message box has one receiver at a time, and what is let go over it goes to that one (119-5 ⑤). What it refuses is in
@@ -22,6 +23,25 @@ test("a whole object is read for the page's plugin before it is let go, and goes
   const files = setup(t, { receiver: "page", read: () => ({ read_revision: "size:12" }) });
   await messageBox(whole("workspace_file", "w1:docs/a.md"), files.ports).put();
   assert.deepEqual(files.given[0]![0]!.ref, { subject: { kind: "workspace_file", id: "w1:docs/a.md" }, pin: { mode: "current", read_revision: "size:12" } });
+});
+
+test("a link to the web goes as its name and its address, and words of a page with where they are from", async t => {
+  const link = webLink("https://example.com/a", "报名说明"), words = webWords({ url: "https://example.com/b", title: "集合地点" }, "东门集合。\n带好水。");
+  const s = setup(t, {});
+  await messageBox(link, s.ports).put();
+  await messageBox(words, s.ports).put();
+  assert.deepEqual(s.opened.map(one => one.materials), [[{ title: "报名说明", text: "报名说明\nhttps://example.com/a", url: "https://example.com/a" }],
+    [{ title: "context-actions.selection · 集合地点", text: "东门集合。\n带好水。", url: "https://example.com/b" }]]);
+  // Nobody here owns a page of the web: a page's own box keeps it as a passage, and no owner is asked for it.
+  const page = setup(t, { receiver: "page" });
+  await messageBox(link, page.ports).put();
+  assert.deepEqual([page.asked, page.kept], [[], [{ text: "报名说明\nhttps://example.com/a", source: { kind: "web_page", id: "https://example.com/a", title: "报名说明", plugin_id: "browser" } }]]);
+  assert.equal(setup(t, { receiver: "page", excerpts: false }) && messageBox(link, page.ports).refused, "carry.not-taken:修登录页", "one that takes only objects does not take it");
+  // In the discussion they are a quote like any other, from nowhere that anybody could be asked about.
+  const room = setup(t, { receiver: "discussion" });
+  await messageBox(link, room.ports).put();
+  await messageBox(words, room.ports).put();
+  assert.deepEqual(room.draft.excerpts.map(({ text, source }) => ({ text, source })), [{ text: "报名说明\nhttps://example.com/a", source: { kind: "none" } }, { text: "东门集合。\n带好水。", source: { kind: "none" } }]);
 });
 
 test("a receiver that is gone by the time the passage is kept is said, not filled", async t => {

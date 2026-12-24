@@ -183,6 +183,12 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly runtime_session_missing?: true;
   /** Authenticated user-operation provenance supplied only by a protected Host entry (PG-029); see `ActionUserAction`. */
   readonly user_action?: ActionUserAction;
+  /**
+   * Host only: a round of the Host's own Agent, which puts what it changes before the person first. An action the permission service answers
+   * "ask" for (a send out, a deletion: C-08) may then be found, checked and put on a card. The call that runs it carries this only with the
+   * person's approval of exactly that call. It means nothing on any other caller, and nothing the action goes on to call carries it.
+   */
+  readonly asks_person?: true;
   readonly project_id: string | null;
   readonly audience: ActionAudience;
   /**

@@ -200,7 +200,9 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     if(row.hasAttribute('data-deck-card'))return;
     const id=row.dataset.agentReviewItem,hasFeedback=Boolean(row.querySelector('[data-agent-review-feedback]')?.value.trim());
     row.querySelectorAll('[data-agent-review-approve],[data-agent-review-reject],[data-agent-review-inspect]').forEach(button=>{button.disabled=busy.has(id) || hasFeedback && button.hasAttribute('data-agent-review-approve');});
-    const reject=row.querySelector('[data-agent-review-reject]');if(reject)reject.textContent=hasFeedback?globalThis.t.text("workbench.agent-review.reject-feedback"):globalThis.t.text(reject.hasAttribute('data-agent-review-fix')?"workbench.agent-review.checks-fix-first":"workbench.agent-review.reject");
+    const reject=row.querySelector('[data-agent-review-reject]'),word=reject && (hasFeedback?globalThis.t.text("workbench.agent-review.reject-feedback"):globalThis.t.text(reject.hasAttribute('data-agent-review-fix')?"workbench.agent-review.checks-fix-first":"workbench.agent-review.reject"));
+    // Only a new word is written: over a plugin's page, words that change restart the time a card has to stand still.
+    if(reject && reject.textContent!==word)reject.textContent=word;
     const input=row.querySelector('[data-agent-review-feedback]');if(input)input.disabled=busy.has(id);
   };
   const current=(state,control)=>state.lifetime.alive && control.lifetime.alive && control.lifetime.visible && !control.signal?.aborted && state.control.lifetime===control.lifetime && state.control.signal===control.signal;

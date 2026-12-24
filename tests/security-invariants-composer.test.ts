@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, defineSubjectContextAction, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import * as composer from "@molis-ai/molis-work-contracts/platform/composer";
 import { composerDraftKey } from "@molis-ai/molis-work-design-system";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AssistantHandoffPreview, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -240,7 +242,9 @@ test("UIC-10 the start-up sweep names the drafts whose project or plugin is gone
   const { f, project, mount } = await composerHome(t);
   const key = (place: string, install: string) => composerDraftKey({ project: place, install, entry: "comment", conversation: "c1" });
   const recycled = await f.project("回收站里的");
-  await withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog => catalog.recycle.stageHidden(recycled.project_id));
+  const bin = openTestSqlite(join(f.home, "projects", "catalog.db"));
+  bin.prepare("INSERT INTO project_recycle(project_id,recycled,generation,observed_at) VALUES(?,1,1,?)").run(recycled.project_id, new Date().toISOString());
+  bin.close();
   const kept = [key(recycled.project_id, mount.id), key(recycled.project_id, "workbench"), key(project.project_id, mount.id), key(project.project_id, "workbench"), key("home", "69ce165b-6b5a-4034-98c5-bb64a975990b"), "mw.other:x", "unrelated"];
   const gone = [key("p-deleted", mount.id), key("p-deleted", "workbench"), `molis-plugin-page:h:${mount.id}:p-deleted:${key("p-deleted", mount.id)}`];
   const response = await f.request("/api/composer/drafts/sweep", { method: "POST", body: { keys: [...kept, ...gone, 7] } });

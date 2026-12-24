@@ -32,7 +32,8 @@ const exactStateKeys = /* @__PURE__ */ new Set([
 /**
  * Single registration table for account-owned browser Storage keys (ui-01, ui-02, C-11).
  * Both partition ownership (`owned`) and pre-leave unsaved-draft detection (`hasDrafts`) derive from this
- * table so every browser-only draft key is partitioned, warned about before leave, and deleted on clear.
+ * table so every browser-only draft key is partitioned, warned about before leave, and deleted on clear; a `lasting` one only when the
+ * person agreed to give it up.
  */
 export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
   // Browser-only drafts: partitioned, cleared on account leave, and counted by hasDrafts().

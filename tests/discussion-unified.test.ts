@@ -434,6 +434,56 @@ test("IM-12 a connection that fails says so and can be tried again; only someone
   assert.equal(first.status.hidden, true, "which is not an error");
 });
 
+test("IM-12 a page waits to be asked once another page made this browser someone else, and comes back by itself when it is only access that returned", async () => {
+  const { page, project, api, service, status, dockStatus } = await arrive();
+  let connects = 0, refused = false, moved = () => {}, asking = Promise.resolve();
+  Object.assign(page, { molisWorkSubscribeShellEvents({ frame }: { frame(change: object): void }) {
+    moved = () => frame({ kind: "platform", topic: "discussion" });
+    return { close() {} };
+  } });
+  const request = page.molisWorkRequest;
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    if (refused && path === "/im/api/rooms/room-1") throw Object.assign(new Error("not theirs"), { status: 403 });
+    if (path === "/im/api/session") await asking;
+    return request(path, options);
+  }, { show: request.show });
+  service.connect = async () => { connects += 1; refused = false; service.member = { id: "me" }; };
+  assert.equal(await api.ensureReady(), true);
+
+  // One person kept as two members has a project of the other one open beside this, and writes there.
+  service.member = { id: "me too" };
+  refused = true;
+  for (let said = 0; said < 4; said += 1) { moved(); await settle(); }
+  assert.equal(connects, 1, "the page in use is not cut off by the one left behind");
+  assert.equal(status.textContent, "not theirs");
+  dockStatus.children[0]!.dispatch("click");
+  await settle();
+  assert.equal(connects, 2);
+  assert.equal(status.hidden, true, "asked once, it is open again");
+
+  refused = true;
+  moved();
+  await settle();
+  assert.equal(status.hidden, false);
+  moved();
+  await settle();
+  assert.equal(connects, 3);
+  assert.equal(status.hidden, true, "the same member: it opens again without being asked");
+
+  // On to another project while it is still asking: nothing is opened there that nobody asked for.
+  const answer = Promise.withResolvers<void>();
+  refused = true;
+  moved();
+  await settle();
+  asking = answer.promise;
+  moved();
+  await settle();
+  project.projectId = "next";
+  answer.resolve();
+  await settle();
+  assert.equal(connects, 3);
+});
+
 test("IM-12 giving a name twice in a row names one person, and someone recognised meanwhile is not named again", async () => {
   const twice = await arrive();
   await twice.api.ensureReady();

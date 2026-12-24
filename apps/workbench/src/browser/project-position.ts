@@ -640,7 +640,7 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
   function discussion(container: HTMLElement, api: DiscussionApi) {
     discussionObjects.get(container)?.clear();
     // A batch is read once for several messages, so its words are read here and not by each of the views it is drawn in.
-    const worded: DiscussionApi = async <Result>(path: string, body: unknown, signal?: AbortSignal) =>
+    const worded: DiscussionApi = async <Result>(path: string, body: object, signal?: AbortSignal) =>
       withAnswerWords(await api<Result>(path, body, signal), host.words, signal ?? new AbortController().signal);
     const mounted = mountDiscussionObjects(container, worded, mountRead, visible, subject => void host.openObject?.(subject));
     discussionObjects.set(container, mounted);

@@ -337,3 +337,80 @@ test("a draft in the list says how many materials it cites, and a citation says 
   assert.deepEqual(store.detail(saved.id).references, references, "a version that is the last one there was has not been changed since");
   assert.equal(store.detail(source.id, 1).current_revision, null);
 }));
+
+// 124-6: a conclusion is looked at again when the text it cites changed, and only then.
+const conclude = (store: CogniaStore, id: string, sources: readonly { id: string }[], extra: object = {}) => store.addDraft({ id, title: `结论 ${id}`, body: `结论 ${sources.map((_, i) => `[S${i + 1}]`).join("")}`,
+  domain_id: null, mode: "synthesize", saved_id: null, created_at: new Date().toISOString(), references: sources.map((source, i) => { const { title, path, body, revision } = store.read(source.id); return { label: `S${i + 1}`, material_id: source.id, revision, title, path, body }; }), ...extra });
+const again = (store: CogniaStore, filter = {}) => store.rechecks(filter, {}).items.map(item => [item.id, item.sources.map(source => [source.title, source.revision, source.current_revision])]);
+
+test("a conclusion is to be looked at again when the text it cites changed: not for a new title or domain, not once the text is back, not after its source is gone", fixture(store => {
+  const place = store.createMaterial({ title: "场地说明", body: "露台可坐 120 人。" }), other = store.createMaterial({ title: "报价", body: "租金 800。" });
+  const draft = conclude(store, "one", [place, other]);
+  assert.deepEqual(again(store), [], "a draft nobody adopted is no conclusion");
+  const conclusion = store.saveDraft(draft.id);
+  store.updateMaterial(place.id, { title: "场地说明（新）", body: "露台可坐 120 人。" });
+  store.updateMaterial(place.id, { title: "场地说明", body: "露台可坐 120 人。", domain_id: store.createDomain("活动").id });
+  assert.deepEqual(again(store), []);
+  assert.equal(store.detail(conclusion.id).references[0]!.changed, undefined, "nor does the citation say that it changed");
+  store.updateMaterial(place.id, { title: "场地说明", body: "露台可坐 100 人。" });
+  assert.deepEqual(again(store), [[conclusion.id, [["场地说明", 1, 4]]]]);
+  assert.equal(store.detail(conclusion.id).references[0]!.changed, true);
+  assert.deepEqual([again(store, { material_id: place.id }).length, again(store, { material_id: other.id }).length], [1, 0]);
+  store.updateMaterial(place.id, { title: "场地说明", body: "露台可坐 120 人。" });
+  assert.deepEqual(again(store), []);
+  store.updateMaterial(place.id, { title: "场地说明", body: "露台可坐 80 人。" });
+  assert.equal(again(store).length, 1);
+  store.deleteMaterial(place.id);
+  assert.deepEqual(again(store), []);
+}));
+test("a conclusion said to be unaffected stays away until the text changes again, and saying so can be taken back", fixture((store, home) => {
+  const place = store.createMaterial({ title: "场地说明", body: "一" }), conclusion = store.saveDraft(conclude(store, "one", [place]).id);
+  store.updateMaterial(place.id, { title: "场地说明", body: "二" });
+  const seen = [{ material_id: place.id, revision: 2 }];
+  store.settleRecheck(conclusion.id, seen, true);
+  assert.deepEqual(again(store), []);
+  store.settleRecheck(conclusion.id, seen, false);
+  assert.equal(again(store).length, 1);
+  // It changed once more while the person was reading: what they looked at is settled, the newer text is not.
+  store.updateMaterial(place.id, { title: "场地说明", body: "三" });
+  store.settleRecheck(conclusion.id, seen, true);
+  assert.deepEqual(again(store), [[conclusion.id, [["场地说明", 1, 3]]]]);
+  assert.throws(() => store.settleRecheck(place.id, seen, true), { code: "cognia.invalid", text_key: "cognia.error.recheck-uncited" });
+  assert.throws(() => store.settleRecheck(conclusion.id, [{ material_id: place.id, revision: 9 }], true), { code: "cognia.not_found" });
+  assert.equal("checked" in store.drafts()[0]!, false, "what the library keeps for itself is not part of the draft");
+  assert.ok(home);
+}));
+test("a conclusion written again becomes its own next version, and each version keeps the sources it was written from", fixture((store, home) => {
+  const place = store.createMaterial({ title: "场地说明", body: "一" }), conclusion = store.saveDraft(conclude(store, "one", [place], { mode: "query", question: "  能坐多少人？" }).id);
+  store.updateMaterial(place.id, { title: "场地说明", body: "二" });
+  const basis = store.recheckBasis(conclusion.id);
+  assert.deepEqual([basis.mode, basis.question, basis.materials.map(material => material.body)], ["query", "  能坐多少人？", ["二"]]);
+  const next = conclude(store, "two", [place], { title: "只能坐 100 人", replaces: conclusion.id });
+  assert.equal(store.read(conclusion.id).revision, 1, "the conclusion stays as it is until the draft is adopted");
+  const saved = store.saveDraft(next.id);
+  assert.deepEqual([saved.id, saved.revision, saved.title, store.saveDraft(next.id).revision], [conclusion.id, 2, "只能坐 100 人", 2]);
+  assert.deepEqual([1, 2].map(revision => store.detail(conclusion.id, revision).references.map(cited => [cited.revision, cited.changed])), [[[1, true]], [[2, undefined]]]);
+  assert.deepEqual(again(store), []);
+  store.updateMaterial(place.id, { title: "场地说明", body: "三" });
+  assert.deepEqual(again(store), [[conclusion.id, [["场地说明", 2, 3]]]]);
+  // Without the conclusion there is nothing to replace: the draft says so, and makes a new one.
+  const late = conclude(store, "three", [place], { replaces: conclusion.id });
+  store.deleteMaterial(conclusion.id);
+  assert.equal(store.drafts().find(item => item.id === late.id)!.replaces, undefined);
+  assert.notEqual(store.saveDraft(late.id).id, conclusion.id);
+  const db = new DatabaseSync(partitionLibraryFile(home, "personal", COGNIA_PLUGIN_ID), { readOnly: true });
+  try {
+    const bodies = (table: string) => db.prepare(`SELECT body FROM ${table}`).all().map(row => JSON.parse(String(row.body)) as never);
+    validateKnowledgeGraph({ domains: [], sources: bodies("cognia_sources"), materials: bodies("cognia_materials"), drafts: db.prepare("SELECT body, archived FROM cognia_drafts").all().map(row => ({ draft: JSON.parse(String(row.body)) as never, archived: Number(row.archived) })),
+      versions: db.prepare("SELECT body, data FROM cognia_versions").all().map(row => ({ material: JSON.parse(String(row.body)) as never, data: String(row.data) })) });
+  } finally { db.close(); }
+}));
+test("the conclusions to look at again come a page at a time, the latest first", fixture(store => {
+  const place = store.createMaterial({ title: "场地说明", body: "一" });
+  const made = Array.from({ length: 5 }, (_, i) => store.saveDraft(conclude(store, `c${i}`, [place]).id).id);
+  store.updateMaterial(place.id, { title: "场地说明", body: "二" });
+  const found: string[] = [];
+  for (let cursor: string | null = null, pages = 0; pages < 4; pages++) { const page = store.rechecks({}, { page_size: 2, cursor }); found.push(...page.items.map(item => item.id)); cursor = page.next_cursor; if (cursor === null) break; }
+  assert.deepEqual([...found].sort(), [...made].sort());
+  assert.equal(new Set(found).size, 5);
+}));

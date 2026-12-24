@@ -5,6 +5,7 @@ import { canEditMaterial } from "../types.js";
 import { reload } from "./list.js";
 import { renderBody, renderLink, renderReferences } from "./markdown.js";
 import { domainName, domainOptions, draftFacts, filterValue, libraryUrl, notice, noticeFailure, originOf, ownSource, part, q, whenOf, type CogniaPage, type Detail, type Draft, type Editing, type Link, type Material, type Place, type Words } from "./page.js";
+import { paintRechecks } from "./recheck.js";
 
 const uiText = globalThis.t;
 type Bar = "material" | "draft" | "editor";
@@ -92,10 +93,10 @@ function attachment(page: CogniaPage, material: Material): string {
 function materialHtml(page: CogniaPage, data: Detail, fixed: number | undefined): string {
   const { material } = data, text = data.json_invalid ? material.body : bodyOf(material);
   const facts = [esc(originOf(material, page.state.sources)), esc(domainName(page, material.domain_id) || uiText.text("cognia.domain.unfiled")), esc(whenOf(material.updated_at)),
-    material.revision > 1 ? esc(uiText.text("cognia.reading.version", { number: material.revision })) : "", material.edited ? uiText("cognia.reading.edited-kept") : "", ...material.tags.map(tag => "#" + esc(tag))];
-  return `<article class="cognia-page">${versionNote(data, fixed)}<h2 class="cognia-title">${esc(material.title)}</h2>${metaLine(facts)}`
+    material.revision > 1 ? `${esc(uiText.text("cognia.reading.version", { number: material.revision }))} <button type="button" class="cognia-link" data-cognia-action="reference" data-id="${esc(material.id)}" data-revision="${material.revision - 1}">${uiText("cognia.reading.version-before")}</button>` : "", material.edited ? uiText("cognia.reading.edited-kept") : "", ...material.tags.map(tag => "#" + esc(tag))];
+  return `<article class="cognia-page">${versionNote(data, fixed)}<div data-cognia-recheck-here hidden></div><h2 class="cognia-title">${esc(material.title)}</h2>${metaLine(facts)}`
     + (material.source_id === "knowledge" && !data.references.length ? uncitedNote() : "")
-    + (material.role === "attachment" ? attachment(page, material) : `<div class="cognia-body" data-cognia-body>${renderBody(text, data, data.references, data.outgoing)}</div>`) + "</article>"
+    + (material.role === "attachment" ? attachment(page, material) : `<div class="cognia-body" data-cognia-body>${renderBody(text, data, data.references, data.outgoing)}</div>`) + "<section data-cognia-recheck-citing hidden></section></article>"
     + aside(renderReferences(data.references)
       + beside("cognia.reading.outgoing", byTarget(data.outgoing).map(link => renderLink(link, link.label)))
       + beside("cognia.reading.backlinks", data.incoming.map(from => renderLink({ target: "", label: from.title, status: "resolved", material_id: from.id }, from.title))));
@@ -183,9 +184,10 @@ export async function openDraft(page: CogniaPage, id: string, from?: Place[]): P
   page.trail = from ?? [];
   publishContext(page);
   openSheet(page, "draft", uiText.text("cognia.draft.title"));
+  q(page, "[data-cognia-action=save-draft]").textContent = uiText.text(draft.replaces ? "cognia.draft.update" : "cognia.draft.save");
   const domain = domainName(page, draft.domain_id);
   paint(page, `<article class="cognia-page"><h2 class="cognia-title">${esc(draft.title)}</h2>${metaLine([uiText("cognia.draft.by-ai"), esc(draftFacts({ mode: draft.mode, cited: draft.references.length })),
-    esc(domain ? uiText.text("cognia.draft.saves-to", { name: domain }) : uiText.text("cognia.draft.saves-unfiled")), esc(whenOf(draft.created_at))])}${draft.references.length ? "" : uncitedNote()}`
+    esc(draft.replaces ? uiText.text("cognia.draft.replaces") : domain ? uiText.text("cognia.draft.saves-to", { name: domain }) : uiText.text("cognia.draft.saves-unfiled")), esc(whenOf(draft.created_at))])}${draft.references.length ? "" : uncitedNote()}`
     + `<div class="cognia-body">${renderBody(draft.body, draft, draft.references)}</div></article>${aside(renderReferences(draft.references))}`, false);
 }
 
@@ -193,6 +195,7 @@ function paint(page: CogniaPage, html: string, refresh: boolean): void {
   const reading = q(page, "[data-cognia-reading]"), held = reading.contains(document.activeElement);
   reading.innerHTML = html;
   page.drawn = html;
+  paintRechecks(page);
   if (refresh) { if (held) q(page, "[data-cognia-heading]").focus({ preventScroll: true }); return; }
   reading.scrollTop = 0;
   if (document.hasFocus()) q(page, "[data-cognia-heading]").focus();

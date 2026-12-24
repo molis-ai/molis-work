@@ -8,7 +8,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { COGNIA_MODEL_REQUIRED, generateCogniaDraft, type CogniaAiPorts, type CogniaDraftResult } from "./ai.js";
 import { excerptOf } from "./content.js";
 import type { CogniaStore, CogniaStores } from "./store.js";
-import { COGNIA_LIMITS, COGNIA_PLUGIN_ID, SKIP_REASON, cogniaErrors, requireCognia, type Domain, type Draft, type DraftSummary, type ImportFile, type Material, type Preview, type Receipt, type Source, type SourceKind } from "./types.js";
+import { COGNIA_LIMITS, COGNIA_PLUGIN_ID, SKIP_REASON, cogniaErrors, requireCognia, type Domain, type Draft, type DraftSummary, type ImportFile, type Material, type MaterialVersion, type Preview, type Receipt, type Recheck, type Source, type SourceKind } from "./types.js";
 
 const text = { type: "string" } as const;
 const id = { type: "string", minLength: 1, maxLength: 500 } as const;
@@ -26,8 +26,8 @@ const reference = object({ label: id, material_id: id, revision, title: text, pa
 const draftRequired = { id, title: text, domain_id: nullable(id), mode: { enum: ["synthesize", "query"] }, saved_id: nullable(id), created_at: text };
 const uncited = { type: "boolean" };
 const answerFlagSchema = { json_invalid: { const: true }, truncated: { const: true } } as const;
-const draftSummarySchema = object({ ...draftRequired, cited: integer, uncited, ...answerFlagSchema }, [...Object.keys(draftRequired), "cited"]);
-const draftSchema = object({ ...draftRequired, body: text, references: array(reference), uncited, ...answerFlagSchema }, [...Object.keys(draftRequired), "body", "references"]);
+const draftSummarySchema = object({ ...draftRequired, cited: integer, uncited, replaces: id, ...answerFlagSchema }, [...Object.keys(draftRequired), "cited"]);
+const draftSchema = object({ ...draftRequired, body: text, references: array(reference), uncited, replaces: id, ...answerFlagSchema }, [...Object.keys(draftRequired), "body", "references"]);
 const link = object({ target: text, label: text, status: { enum: ["resolved", "missing", "ambiguous", "external", "unsafe"] }, material_id: id }, ["target", "label", "status"]);
 const detailFields = { material: materialSchema, current_revision: nullable(revision), outgoing: array(link), incoming: array(materialSchema), references: array(reference) };
 const detailSchema = object({ ...detailFields, ...answerFlagSchema }, Object.keys(detailFields));
@@ -57,9 +57,12 @@ const aiFields = { question: { ...text, minLength: 1 }, domain_id: text } as con
 const synthesizeInput = { ...object({
   material_ids: { ...array(id), minItems: 1, uniqueItems: true },
   material_refs: { ...array(object({ id, revision })), minItems: 1, uniqueItems: true },
+  replaces: { ...id, description: "A conclusion to write again from the materials it cites as they are now, with the question it answered. Its review draft becomes the conclusion's next version when adopted." },
   question: aiFields.question,
-}, []), oneOf: [{ required: ["material_ids"] }, { required: ["material_refs"] }] } as const;
+}, []), oneOf: [{ required: ["material_ids"] }, { required: ["material_refs"] }, { required: ["replaces"] }] } as const;
 const queryInput = object(aiFields, ["question"]);
+const materialVersion = { material_id: id, revision } as const;
+const recheckSchema = object({ id, title: text, updated_at: text, sources: array(object({ ...materialVersion, title: text, current_revision: revision })) });
 export type DraftInput = (InferActionInput<typeof synthesizeInput> & { mode: "synthesize" }) | (InferActionInput<typeof queryInput> & { mode: "query" });
 
 const read = ["cognia:read"], write = [...read, "cognia:write"];
@@ -177,11 +180,15 @@ export const cogniaActions = {
   previewDirectory: define<{ preview: Preview }>()("import.directory_preview", "预览已授权目录导入", "Read a relative path within an authorized folder and save an import preview. The locator only identifies the source. Import requires confirmation.", "local_write", object({ grant_id: { ...id, maxLength: 200 }, path: { ...id, maxLength: 2000 }, kind: kindSchema, locator: text, source_id: id, domain_id: nullable(text) }, ["grant_id", "path", "kind"]), object({ preview: previewSchema }), [...write, "directory:read"], true, [{ capability_id: "cognia.directory.scan", provider_id: COGNIA_PLUGIN_ID }, { capability_id: "cognia.import.preview", provider_id: COGNIA_PLUGIN_ID }], undefined, ["user"]),
   commit: define<{ receipt: Receipt }>()("import.commit", "确认资料导入", "Commit an import preview atomically. A retry returns the original receipt. A conflict prevents the entire import.", "local_write", object({ preview_id: id }), object({ receipt: receiptSchema })),
   cancel: define<{ cancelled: true }>()("import.cancel", "取消导入预览", "Discard an uncommitted preview. Already committed imports remain intact.", "local_write", object({ preview_id: id }), object({ cancelled: { const: true } })),
-  synthesize: define<CogniaDraftResult>()("knowledge.synthesize", "整理知识资料", "Use a text model to organize the selected materials into a review draft. Pass either material_refs for fixed revisions or material_ids for current ones. Keep uncited drafts for review. Saving to the library requires explicit adoption.", "local_write", synthesizeInput, draftOutcome, [...write, "model:invoke"], true, undefined, { cost: "metered" }),
+  synthesize: define<CogniaDraftResult>()("knowledge.synthesize", "整理知识资料", "Use a text model to organize the selected materials into a review draft. Pass either material_refs for fixed revisions or material_ids for current ones, or replaces to write a conclusion again. Keep uncited drafts for review. Saving to the library requires explicit adoption.", "local_write", synthesizeInput, draftOutcome, [...write, "model:invoke"], true, undefined, { cost: "metered" }),
   query: define<CogniaDraftResult>()("knowledge.query", "根据知识库回答问题", "Use a text model to select materials from the chosen domain and draft an answer from their fixed revisions. Stop after selection if none qualify. Keep answers without valid citations as uncited review drafts.", "local_write", queryInput, draftOutcome, [...write, "model:invoke"], true, undefined, { cost: "metered" }),
   draft: define<{ draft: Draft }>()("draft.get", "读取审阅草稿", "Read an unarchived review draft with its cited fixed versions, if any.", "query", object({ id }), object({ draft: draftSchema })),
-  saveDraft: define<{ material: Material }>()("draft.save", "采纳知识草稿", "Adopt a reviewed draft as a library material. Repeating the save returns the existing material.", "local_write", object({ id }), object({ material: materialSchema })),
+  saveDraft: define<{ material: Material }>()("draft.save", "采纳知识草稿", "Adopt a reviewed draft as a library material, or as the next version of the conclusion it replaces. Repeating the save returns the existing material.", "local_write", object({ id }), object({ material: materialSchema })),
   archiveDraft: define<{ deleted: true }>()("draft.archive", "归档审阅草稿", "Remove a draft from the review list. Preserve adopted materials and their citations.", "local_write", object({ id }), deleted),
+  rechecks: withResultItems(define<Page<Recheck>>()("recheck.list", "列出要重看的结论", "List conclusions whose cited materials have different text now, with the version each cites and the current one. Read both versions with material.get to see what changed. Nothing is changed.", "query",
+    object({ material_id: id, ...pageFields }, []), object({ items: array(recheckSchema), next_cursor: pageFields.cursor })), { list: "items", id: "id", title: "title" }),
+  settleRecheck: define<{ settled: boolean }>()("recheck.settle", "标记结论不受影响", "Record that the person looked at these material versions and the conclusion stands, or take that back. Text changed after them asks again.", "local_write",
+    object({ id, seen: { ...array(object(materialVersion)), minItems: 1 }, settled: { type: "boolean" } }), object({ settled: { type: "boolean" } }), write, false, undefined, undefined, ["user"]),
   searchEntries: cogniaSearchActions.entries,
   directoryList: defineDirectoryListAction("cognia.directory.list", read),
   subject: cogniaSearchActions.subject,
@@ -247,12 +254,13 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
     bindActionHandler(cogniaActions.synthesize, (input, caller) => generateCogniaDraft(ports, { ...input, mode: "synthesize" }, ports.ai(caller)), { availability: available }),
     bindActionHandler(cogniaActions.query, (input, caller) => generateCogniaDraft(ports, { ...input, mode: "query" }, ports.ai(caller)), { availability: available }),
     bindActionHandler(cogniaActions.draft, input => ports.read(store => {
-      const draft = store.drafts().find(d => d.id === input.id);
-      requireCognia(draft, "Active draft not found", { key: "cognia.error.draft-not-found" }, cogniaErrors.not_found);
+      const draft = store.draft(input.id);
       return { draft: { ...draft, references: store.citedNow(draft.references) } };
     })),
     bindActionHandler(cogniaActions.saveDraft, (input) => ports.write(store => ({ material: store.saveDraft(input.id) }))),
     bindActionHandler(cogniaActions.archiveDraft, (input) => ports.write(store => { store.archiveDraft(input.id); return { deleted: true }; })),
+    bindActionHandler(cogniaActions.rechecks, input => ports.read(store => store.rechecks(input, input))),
+    bindActionHandler(cogniaActions.settleRecheck, ({ id: conclusion, seen, settled }) => ports.write(store => { store.settleRecheck(conclusion, seen as MaterialVersion[], settled); return { settled }; })),
     bindDirectoryListHandler(cogniaActions.directoryList, () => ports.read(store => {
       const sections = new Map<string | null, DirectoryListSection>();
       for (const domain of store.domains()) sections.set(domain.id, { title: domain.name, rows: [] });

@@ -5,7 +5,7 @@ import { isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser"
 import { DraftStore, type FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { dateArg, escapeHtml as esc, renderButton, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AnswerFlags, Domain, Draft, DraftSummary, ImportEntry, Link, Material, Preview, Receipt, Reference, Source } from "../types.js";
+import type { AnswerFlags, Domain, Draft, DraftSummary, ImportEntry, Link, Material, Preview, Receipt, Recheck, Reference, Source } from "../types.js";
 
 const uiText = globalThis.t;
 
@@ -22,6 +22,8 @@ export interface Workspace {
   domains: Domain[];
   sources: Source[];
   drafts: DraftSummary[];
+  /** The conclusions whose materials say something else now. */
+  rechecks: Recheck[];
   ai_available: boolean;
   ai_unavailable_reason: string | null;
 }
@@ -32,9 +34,10 @@ export interface Detail extends AnswerFlags { material: Material; current_revisi
 /** Where the reader was before a link or a citation was followed. */
 export type Place = { readonly material: string; readonly revision?: number } | { readonly draft: string };
 
-/** What the model is asked: a question to a domain, or a few chosen materials (fixed versions) to put together. */
+/** What the model is asked: a question to a domain, a few chosen materials (fixed versions) to put together, or a conclusion to write again. */
 export type AskInput = { readonly mode: "query"; readonly question: string; readonly domain_id: string }
-  | { readonly mode: "synthesize"; readonly question: string; readonly material_refs: readonly { readonly id: string; readonly revision: number }[] };
+  | { readonly mode: "synthesize"; readonly question: string; readonly material_refs: readonly { readonly id: string; readonly revision: number }[] }
+  | { readonly mode: "synthesize"; readonly replaces: string };
 
 /**
  * One ask under way or failed, as its own row above the drafts. `key` is its one-time key: the same ask sent again carries the same
@@ -65,6 +68,8 @@ export interface CogniaPage {
   readonly dialog: HTMLDialogElement;
   state: Workspace;
   picks: Set<string>;
+  /** The person asked for every conclusion to look at again, not only the first few. */
+  allRechecks: boolean;
   /** Draws the rows' selection and the bar that goes with it. */
   paintPicks(): void;
   /** The material open in the reader, and what came with it. */
@@ -94,7 +99,7 @@ export interface CogniaPage {
   listFocus: string | null;
 }
 
-export type { Domain, Draft, DraftSummary, ImportEntry, Link, Material, Preview, Receipt, Reference, Source };
+export type { Domain, Draft, DraftSummary, ImportEntry, Link, Material, Preview, Receipt, Recheck, Reference, Source };
 
 /** The library's own word for "in no domain", in the domain filter. */
 export const UNFILED = "unclassified";
@@ -165,8 +170,8 @@ export function grantDirectory(host: CogniaClientHost, fallback: string, signal:
 export function cogniaPage(host: CogniaClientHost, root: HTMLElement): CogniaPage {
   const page: CogniaPage = {
     host, root, api: cogniaApi(host), work: createPageWork(root), drafts: new DraftStore(host.drafts, { changed: () => page.editing?.follow() }), dialog: part<HTMLDialogElement>(root, "[data-cognia-dialog]"),
-    state: { materials: [], domains: [], sources: [], drafts: [], ai_available: false, ai_unavailable_reason: null },
-    picks: new Set(), paintPicks: () => {}, cur: null, drawn: "", draft: null, editing: null, trail: [], asks: [], modelReady: false, loaded: false, listFailed: false, seq: 0, nextCursor: null, filterKey: "",
+    state: { materials: [], domains: [], sources: [], drafts: [], rechecks: [], ai_available: false, ai_unavailable_reason: null },
+    picks: new Set(), allRechecks: false, paintPicks: () => {}, cur: null, drawn: "", draft: null, editing: null, trail: [], asks: [], modelReady: false, loaded: false, listFailed: false, seq: 0, nextCursor: null, filterKey: "",
     timer: undefined, listScroll: 0, listFocus: null,
   };
   return page;

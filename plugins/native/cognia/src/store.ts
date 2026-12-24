@@ -5,7 +5,7 @@ import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { randomUUID } from "node:crypto";
 import type { CreateMaterialInput, Filters, ImportInput, UpdateMaterialInput } from "./actions.js";
 import { contentHash, decodeFile, ignoredPath, linksFor, materialRole, metadata, safeRelativePath } from "./content.js";
-import { COGNIA_LIMITS, SKIP_REASON, answerFlags, canEditMaterial, cogniaErrors, importSkipReason, isBuiltInSource, requireCognia, requireImportFile, stringField, type AnswerFlags, type Domain, type Draft, type DraftSummary, type ImportEntry, type Material, type Preview, type Receipt, type Reference, type Source } from "./types.js";
+import { COGNIA_LIMITS, SKIP_REASON, answerFlags, canEditMaterial, cogniaErrors, importSkipReason, isBuiltInSource, requireCognia, requireImportFile, stringField, type AnswerFlags, type Domain, type Draft, type DraftSummary, type ImportEntry, type Material, type MaterialVersion, type Preview, type Receipt, type Recheck, type Reference, type Source } from "./types.js";
 
 /**
  * The Cognia store's one current schema (repository-anti-corruption §4.1): new stores are created from it, existing ones
@@ -23,8 +23,13 @@ export const COGNIA_DATABASE: PartitionPluginDatabaseDeclaration = { read_permis
 
 interface Staged { path: string; data: string; base_hash: string | null; material: Material }
 interface SavedPreview extends Preview { files: Staged[] }
-/** A draft row: the draft, plus the materials it was adopted as before that have since been deleted. */
-export interface StoredDraft extends Draft { earlier_ids?: string[] }
+/**
+ * A draft row: the draft, and what only the library needs of it. A citation names the version it cites; its title and text are that version's
+ * (`cognia_versions` keeps every one), so nothing cited is written twice. `earlier_ids`: the materials it was adopted as before that have since been
+ * deleted. `question`: what was asked, to ask it again. `saved_revision`: the version of the conclusion it became, when not its first.
+ * `checked`: the texts of its materials the person has looked at since and found the conclusion unaffected by.
+ */
+export interface StoredDraft extends Omit<Draft, "references"> { references: Pick<Reference, "label" | "material_id" | "revision">[]; earlier_ids?: string[]; question?: string; saved_revision?: number; checked?: { material_id: string; hash: string }[] }
 
 type Row = Readonly<Record<string, unknown>>;
 const MANUAL_SOURCE: Source = { id: "manual", name: "manual", locator: "manual", kind: "markdown", domain_id: null };
@@ -101,7 +106,7 @@ function queryWorkspacePage(db: CogniaSql, filters: Filters, request: PageReques
   const sources = sidePage<Source>(db, `SELECT body, rowid AS position FROM cognia_sources
     WHERE (? IS NULL OR rowid < CAST(? AS INTEGER)) ORDER BY rowid DESC LIMIT ?`, cursors[2], size, parseBody<Source>);
   const drafts = sidePage<DraftSummary>(db, `SELECT d.rowid AS position,
-    json_remove(d.body, '$.body', '$.references', '$.earlier_ids') AS summary, json_array_length(d.body, '$.references') AS cited, m.id AS saved_id
+    json_remove(d.body, '$.body', '$.references', '$.earlier_ids', '$.question', '$.saved_revision', '$.checked') AS summary, json_array_length(d.body, '$.references') AS cited, m.id AS saved_id
     FROM cognia_drafts d LEFT JOIN cognia_materials m ON m.id = json_extract(d.body, '$.saved_id')
     WHERE archived = 0 AND (? IS NULL OR d.rowid < CAST(? AS INTEGER)) ORDER BY d.rowid DESC LIMIT ?`, cursors[3], size,
     row => ({ ...JSON.parse(String(row.summary)) as DraftSummary, saved_id: row.saved_id == null ? null : String(row.saved_id), cited: Number(row.cited) }));
@@ -116,7 +121,38 @@ const materialAtPath = (db: CogniaSql, sourceId: string, path: string): Material
 const revisionOf = (db: CogniaSql, id: string): number | null => { const row = db.get("SELECT json_extract(body, '$.revision') AS revision FROM cognia_materials WHERE id=?", [id]); return row ? Number(row.revision) : null; };
 const versionData = (db: CogniaSql, material: Material): string => db.get("SELECT data FROM cognia_versions WHERE material_id=? AND revision=?", [material.id, material.revision])!.data as string;
 const directorySource = (db: CogniaSql, locator: string): Source | undefined => locator.startsWith("local:") ? listSources(db).find(s => s.locator === locator) : undefined;
-const adoptedFrom = (draft: StoredDraft, materialId: string): boolean => draft.saved_id === materialId || draft.earlier_ids?.includes(materialId) === true;
+/** What the version cited says, and what the material says now, by their hashes: a new title or domain is a new version of the same text. */
+const hashOf = (db: CogniaSql, id: string, revision?: number): string | null => {
+  const row = revision === undefined ? db.get("SELECT json_extract(body, '$.hash') AS hash FROM cognia_materials WHERE id=?", [id])
+    : db.get("SELECT json_extract(body, '$.hash') AS hash FROM cognia_versions WHERE material_id=? AND revision=?", [id, revision]);
+  return row ? String(row.hash) : null;
+};
+/** The draft a version of a conclusion was adopted from: each time it was written again, the later draft speaks for the versions after it. */
+function draftOf(db: CogniaSql, material: Pick<Material, "id" | "revision">): StoredDraft | undefined {
+  const since = (draft: StoredDraft) => draft.saved_id === material.id ? draft.saved_revision ?? 1 : 1;
+  return allDrafts(db).filter(draft => (draft.saved_id === material.id || draft.earlier_ids?.includes(material.id)) && since(draft) <= material.revision)
+    .sort((a, b) => since(b) - since(a))[0];
+}
+/**
+ * Each citation of a conclusion, by the draft its present version came from, whose material holds other text now than the version cited and
+ * than the person last looked at. Read from what the drafts already keep: nothing else records who cites what. (SQLite takes `body` from the row
+ * the one `MAX` comes from.)
+ */
+const CHANGED_CITATIONS = `WITH adopted AS (SELECT body, json_extract(body, '$.saved_id') AS conclusion, MAX(COALESCE(json_extract(body, '$.saved_revision'), 1)) AS since
+    FROM cognia_drafts WHERE json_extract(body, '$.saved_id') IS NOT NULL GROUP BY conclusion),
+  -- Only a citation with a later version can have changed: the texts of all others are not read.
+  later AS MATERIALIZED (SELECT a.conclusion, a.body, r.key, json_extract(r.value, '$.material_id') AS material_id, json_extract(r.value, '$.revision') AS revision
+    FROM adopted a JOIN json_each(a.body, '$.references') r
+    WHERE EXISTS (SELECT 1 FROM cognia_versions v WHERE v.material_id = json_extract(r.value, '$.material_id') AND v.revision > json_extract(r.value, '$.revision')))
+  SELECT c.id, json_extract(c.body, '$.title') AS title, c.updated_at, now.id AS material_id, json_extract(now.body, '$.title') AS source,
+    cited.revision, json_extract(now.body, '$.revision') AS current_revision
+  FROM later a JOIN cognia_materials c ON c.id = a.conclusion
+    JOIN cognia_materials now ON now.id = a.material_id
+    JOIN cognia_versions cited ON cited.material_id = now.id AND cited.revision = a.revision
+  WHERE json_extract(now.body, '$.hash') <> json_extract(cited.body, '$.hash')
+    AND NOT EXISTS (SELECT 1 FROM json_each(a.body, '$.checked') k WHERE json_extract(k.value, '$.material_id') = now.id AND json_extract(k.value, '$.hash') = json_extract(now.body, '$.hash'))
+    AND (? IS NULL OR now.id = ?) AND (? IS NULL OR (c.updated_at, c.id) < (?, ?))
+  ORDER BY c.updated_at DESC, c.id DESC, a.key`;
 
 function requireDomain(db: CogniaSql, id: string): void {
   requireCognia(listDomains(db).some(d => d.id === id), "Domain not found", { key: "cognia.error.domain-not-found" }, cogniaErrors.not_found);
@@ -142,12 +178,15 @@ function assertTextSize(body: string): void {
 function assertOneRow(result: { changes: number | bigint }, message: string, key: "cognia.error.material-not-found" | "cognia.error.draft-not-found"): void {
   requireCognia(Number(result.changes) === 1, message, { key }, cogniaErrors.not_found);
 }
-function viewDrafts(db: CogniaSql): Draft[] {
-  const kept = new Set(db.all("SELECT id FROM cognia_materials").map(m => String(m.id)));
-  return db.all("SELECT body FROM cognia_drafts WHERE archived=0 ORDER BY rowid DESC").map(row => {
-    const { earlier_ids: _earlier, ...draft } = parseBody<StoredDraft>(row);
-    return draft.saved_id && !kept.has(draft.saved_id) ? { ...draft, saved_id: null } : draft;
-  });
+/** Citations with the title and text of the versions they name. */
+const cited = (db: CogniaSql, references: StoredDraft["references"]): Reference[] => references.map(reference => {
+  const { title, path, body } = parseBody<Material>(db.get("SELECT body FROM cognia_versions WHERE material_id=? AND revision=?", [reference.material_id, reference.revision])!);
+  return { ...reference, title, path, body };
+});
+/** A draft as it is read: what only the library needs is left out, and so is a material it was adopted as, or would replace, that is gone. */
+function viewDraft(db: CogniaSql, { earlier_ids: _earlier, question: _question, saved_revision: _revision, checked: _checked, replaces, ...draft }: StoredDraft): Draft {
+  const kept = (id: string | null | undefined) => id && revisionOf(db, id) !== null ? id : null, target = kept(replaces);
+  return { ...draft, references: cited(db, draft.references), saved_id: kept(draft.saved_id), ...(target ? { replaces: target } : {}) };
 }
 
 export class CogniaStore {
@@ -225,17 +264,17 @@ export class CogniaStore {
       { key: revision === undefined ? "cognia.error.material-not-found" : "cognia.error.revision-not-found" }, cogniaErrors.not_found);
     return value;
   }
-  /** Citations as they stand now: each says whether its material has a later version than the one cited. */
+  /** Citations as they stand now: each says whether its material still says what it said when it was cited. */
   citedNow(references: readonly Reference[]): Reference[] {
-    return references.map(reference => { const now = revisionOf(this.db, reference.material_id); return now !== null && now > reference.revision ? { ...reference, changed: true as const } : reference; });
+    return references.map(reference => { const now = hashOf(this.db, reference.material_id); return now !== null && now !== hashOf(this.db, reference.material_id, reference.revision) ? { ...reference, changed: true as const } : reference; });
   }
   /** `current_revision`: the version the library holds now, `null` once the material is out of it; a fixed version stays readable. */
   detail(id: string, revision?: number): AnswerFlags & { material: Material; current_revision: number | null; outgoing: ReturnType<typeof linksFor>; incoming: Material[]; references: Draft["references"] } {
     const material = this.read(id, revision), all = this.materials();
-    const draft = allDrafts(this.db).find(d => adoptedFrom(d, id));
+    const draft = draftOf(this.db, material);
     // A later edit may have finished or replaced the answer. Only mark the original text.
     const flags = draft?.body === material.body ? answerFlags(draft) : {};
-    return { material, current_revision: revision === undefined ? material.revision : revisionOf(this.db, id), outgoing: linksFor(material, all), incoming: all.filter(m => m.id !== id && linksFor(m, all).some(l => l.material_id === id)), references: this.citedNow(draft?.references ?? []), ...flags };
+    return { material, current_revision: revision === undefined ? material.revision : revisionOf(this.db, id), outgoing: linksFor(material, all), incoming: all.filter(m => m.id !== id && linksFor(m, all).some(l => l.material_id === id)), references: this.citedNow(cited(this.db, draft?.references ?? [])), ...flags };
   }
   download(id: string, revision?: number): { material: Material; bytes: Buffer } {
     const material = this.read(id, revision);
@@ -341,11 +380,52 @@ export class CogniaStore {
     assertOneRow(this.db.run("DELETE FROM cognia_materials WHERE id=?", [id]), "Material not found", "cognia.error.material-not-found");
     this.changes.gone("cognia_material", id);
   }
-  drafts(): Draft[] { return viewDrafts(this.db); }
-  addDraft(draft: Draft): Draft { return this.transaction(() => {
+  drafts(): Draft[] { return this.db.all("SELECT body FROM cognia_drafts WHERE archived=0 ORDER BY rowid DESC").map(row => viewDraft(this.db, parseBody<StoredDraft>(row))); }
+  draft(id: string): Draft {
+    const draft = parse<StoredDraft>(this.db.get("SELECT body FROM cognia_drafts WHERE id=? AND archived=0", [id]));
+    requireCognia(draft, "Active draft not found", { key: "cognia.error.draft-not-found" }, cogniaErrors.not_found);
+    return viewDraft(this.db, draft);
+  }
+  /** The conclusions to look at again, the latest first; with `material_id`, only those that cite it. */
+  rechecks(filter: { material_id?: string }, request: PageRequest): Page<Recheck> {
+    const after = parseJsonTupleCursor(request.cursor, ["string", "string"], () => invalidCursor()), size = sizeOf(request), only = filter.material_id ?? null;
+    const found = new Map<string, Recheck>();
+    for (const row of this.db.all(CHANGED_CITATIONS, [only, only, after?.[0] ?? null, after?.[0] ?? null, after?.[1] ?? null])) {
+      const id = String(row.id), item = found.get(id) ?? { id, title: String(row.title), updated_at: String(row.updated_at), sources: [] };
+      item.sources.push({ material_id: String(row.material_id), title: String(row.source), revision: Number(row.revision), current_revision: Number(row.current_revision) });
+      found.set(id, item);
+    }
+    const items = [...found.values()], last = items[size - 1];
+    return { items: items.slice(0, size), next_cursor: items.length > size && last ? JSON.stringify([last.updated_at, last.id]) : null };
+  }
+  /** The person looked at these versions and the conclusion stands; `settled` false takes that back. A later change of the text asks again. */
+  settleRecheck(id: string, seen: readonly MaterialVersion[], settled: boolean): void { this.transaction(() => {
+    const draft = this.conclusionDraft(id);
+    const checked = (draft.checked ?? []).filter(kept => !seen.some(one => one.material_id === kept.material_id));
+    if (settled) for (const { material_id, revision } of seen) {
+      const hash = hashOf(this.db, material_id, revision);
+      requireCognia(hash, "Material or revision not found", { key: "cognia.error.revision-not-found" }, cogniaErrors.not_found);
+      checked.push({ material_id, hash });
+    }
+    this.db.run("UPDATE cognia_drafts SET body=? WHERE id=?", [JSON.stringify({ ...draft, checked }), draft.id]);
+  }); }
+  private conclusionDraft(id: string): StoredDraft {
+    const draft = draftOf(this.db, this.read(id));
+    requireCognia(draft?.references.length, "Material is not a conclusion with cited sources", { key: "cognia.error.recheck-uncited" });
+    return draft;
+  }
+  /** What a conclusion is written again from: the same question, and its materials as they are now. One no longer in the library is read as it was cited. */
+  recheckBasis(id: string): { mode: Draft["mode"]; question: string; domain_id: string | null; materials: Material[] } {
+    const draft = this.conclusionDraft(id);
+    return { mode: draft.mode, question: draft.question ?? (draft.mode === "query" ? draft.title : ""), domain_id: this.read(id).domain_id,
+      materials: draft.references.map(cited => revisionOf(this.db, cited.material_id) === null ? this.read(cited.material_id, cited.revision) : this.read(cited.material_id)) };
+  }
+  addDraft(draft: Draft & Pick<StoredDraft, "question">): Draft { return this.transaction(() => {
     // Domain deletion during generation must not reintroduce a dangling classification.
     resolveDomain(this.db, draft.domain_id);
-    this.db.run("INSERT INTO cognia_drafts (id,body) VALUES (?,?)", [draft.id, JSON.stringify(draft)]); return draft;
+    const stored: StoredDraft = { ...draft, references: draft.references.map(({ label, material_id, revision }) => ({ label, material_id, revision })) };
+    this.db.run("INSERT INTO cognia_drafts (id,body) VALUES (?,?)", [draft.id, JSON.stringify(stored)]);
+    return viewDraft(this.db, stored);
   }); }
   archiveDraft(id: string): void {
     assertOneRow(this.db.run("UPDATE cognia_drafts SET archived=1 WHERE id=? AND archived=0", [id]), "Active draft not found", "cognia.error.draft-not-found");
@@ -355,12 +435,21 @@ export class CogniaStore {
       const draft = parse<StoredDraft>(this.db.get("SELECT body FROM cognia_drafts WHERE id=? AND archived=0", [id]));
       requireCognia(draft, "Active draft not found", { key: "cognia.error.draft-not-found" }, cogniaErrors.not_found);
       if (draft.saved_id && this.db.get("SELECT 1 FROM cognia_materials WHERE id=?", [draft.saved_id])) return this.read(draft.saved_id);
-      const materialId = randomUUID(), bytes = Buffer.from(draft.body);
+      const adopt = (saved: Pick<StoredDraft, "saved_id" | "saved_revision">) => this.db.run("UPDATE cognia_drafts SET body=? WHERE id=?",
+        [JSON.stringify({ ...draft, ...saved, ...(draft.saved_id ? { earlier_ids: [...(draft.earlier_ids ?? []), draft.saved_id] } : {}) } satisfies StoredDraft), id]);
+      const bytes = Buffer.from(draft.body);
+      if (draft.replaces && revisionOf(this.db, draft.replaces) !== null) {
+        const current = this.read(draft.replaces);
+        const next: Material = { ...current, ...metadata(draft.body, draft.title), title: draft.title, body: draft.body, hash: contentHash(bytes), bytes: bytes.length, revision: current.revision + 1, updated_at: new Date().toISOString() };
+        this.put(next, bytes.toString("base64"));
+        adopt({ saved_id: next.id, saved_revision: next.revision });
+        return next;
+      }
+      const materialId = randomUUID();
       const material = makeMaterial(materialId, KNOWLEDGE_SOURCE, materialId + ".md", draft.title, draft.body, draft.domain_id, "wiki", bytes, "text/plain; charset=utf-8");
       ensureSource(this.db, KNOWLEDGE_SOURCE);
       this.put(material, bytes.toString("base64"));
-      const next: StoredDraft = { ...draft, saved_id: material.id, ...(draft.saved_id ? { earlier_ids: [...(draft.earlier_ids ?? []), draft.saved_id] } : {}) };
-      this.db.run("UPDATE cognia_drafts SET body=? WHERE id=?", [JSON.stringify(next), id]);
+      adopt({ saved_id: material.id, saved_revision: undefined });
       return material;
     });
   }

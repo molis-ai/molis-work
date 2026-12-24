@@ -39,6 +39,30 @@ export const COGNIA_STYLES = `
 }
 [data-cognia-drafts][hidden] ~ .cognia-rows { margin-top: 16px; }
 
+/* A conclusion to look at again: what it is and which source changed, what can be done, and the change itself under them. */
+.cognia-recheck {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 8px 12px; border-radius: 8px;
+  > .cognia-changes { grid-column: 2 / -1; }
+}
+.cognia-recheck-about {
+  display: grid; min-width: 0;
+  > :is(strong, .cognia-link) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; font-weight: var(--weight-control, 500); text-decoration-color: transparent; }
+  > small { font-size: 12px; line-height: 18px; color: var(--muted); }
+}
+.cognia-recheck-does { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.cognia-changes {
+  max-height: 320px; margin: 4px 0 8px; padding: 12px 16px; overflow: auto; overscroll-behavior: contain; border-radius: 10px; background: var(--surface-soft); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere;
+  h3 { margin: 0 0 8px; font-size: 12px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--muted); }
+  section + section { margin-top: 16px; }
+  p { display: flex; gap: 12px; margin: 0; > b { flex: none; font-weight: 400; color: var(--muted); } }
+  del { color: var(--muted); text-decoration: none; }
+  ins { color: var(--ink); text-decoration: none; }
+  mark { border-radius: 4px; background: var(--amber-soft); color: inherit; }
+}
+.cognia-change + .cognia-change { margin-top: 12px; }
+[data-cognia-recheck-here] { margin-bottom: 24px; border-radius: 10px; background: var(--surface-soft); .cognia-changes { background: var(--paper); } }
+[data-cognia-recheck-citing] { margin-top: 40px; .cognia-group, .cognia-recheck { padding-inline: 0; } }
+
 /* A row: what it is (a check when pointed at), its name, where it came from, its domain and when. A search adds the sentence it found. */
 body.immersive-workbench .plugin-stage-shell .cognia-list .cognia-row {
   display: grid; grid: auto / 16px minmax(0, 1fr) minmax(0, 9.5rem) minmax(0, 6rem) 4.5rem; gap: 2px 12px; align-items: center; height: auto; min-height: 44px; padding: 8px 12px; border-radius: 8px;
@@ -213,6 +237,7 @@ dialog.cognia-dialog { &:focus { outline: 0; } &.is-wide { width: min(640px, cal
   .cognia-search { flex-basis: 100%; > textarea { min-height: 44px; padding-block: 11px; line-height: 20px; } > svg { top: 14px; } }
   .cognia-filters { width: 100%; .mw-select-picker__trigger.mw-select { font-size: 13px; } > .mw-btn { width: 44px; margin-left: auto; } }
   .cognia-ask > kbd { display: none; }
+  .cognia-recheck { grid-template-columns: 16px minmax(0, 1fr); > .cognia-recheck-does { grid-column: 2; justify-content: flex-start; } }
   body.immersive-workbench .plugin-stage-shell .cognia-list .cognia-row {
     grid-template-columns: 16px minmax(0, 1fr) auto;
     > time { display: block; grid-area: 1 / 3; }

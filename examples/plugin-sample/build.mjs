@@ -204,7 +204,7 @@ const actions = localizeManifestActions([
     description: "Removes every sample note and its attachments; the person confirms it in the platform's decision.",
     scheduling: "concurrent",
     audiences: ["user"],
-    permissions: ["storage:private", "notifications:write"],
+    permissions: ["storage:private"],
     subject_kinds: [NOTE_KIND],
     requires_trusted_decision: true,
     trusted_decision_request: { capability_id: id("notes.clear.review") },
@@ -216,7 +216,8 @@ const actions = localizeManifestActions([
     description: "Have the sample's helper write a note from what you ask for.",
     scheduling: "concurrent",
     audiences: ["user"],
-    permissions: ["storage:private", "agent:run"],
+    // It also tells the person once the note is there, so it lists that permission and runs concurrently.
+    permissions: ["storage:private", "agent:run", "notifications:write"],
     subject_kinds: [NOTE_KIND],
     input_schema: objectSchema({ request: nonEmptyText }),
     output_schema: objectSchema({ session: { type: "object" }, phase: text }),
@@ -224,11 +225,9 @@ const actions = localizeManifestActions([
   createActionDefinition(id("helper.write"), "local_write", {
     title: "Write a note",
     description: "Write one sample note with the given title.",
-    // It tells the person, which waits for the platform: concurrent, with the permission of its own.
-    scheduling: "concurrent",
     invalidates: ["view:workbench", "view:checklist"],
     audiences: ["agent"],
-    permissions: ["storage:private", "notifications:write"],
+    permissions: ["storage:private"],
     subject_kinds: [NOTE_KIND],
     input_schema: objectSchema({ title: nonEmptyText }),
     output_schema: objectSchema({ note: noteRowSchema }),

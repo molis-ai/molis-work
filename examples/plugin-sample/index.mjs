@@ -101,7 +101,11 @@ export default definePlugin({
         ...Object.entries(notes).map(([name, handle]) => bindActionHandler(definition(name), (input, context) => handle(context, input))),
         // The helper's run has a goal, so it goes on until `helper.check` says it is reached: a reply that only claims the note is sent back.
         bindActionHandler(definition("helper.run"), async ({ request }) => {
-          const { session, phase } = await services.agents.run({ role_id: "helper", title: t.text("notes.helper.title"), task: request, goal: request, report_action: definition("helper.write").capability_id });
+          const { session, phase, report } = await services.agents.run({ role_id: "helper", title: t.text("notes.helper.title"), task: request, goal: request, report_action: definition("helper.write").capability_id });
+          // Said from here, under a kind the Manifest declares: the report itself may only write the plugin's own data. The key is this one
+          // occurrence, so a repeat says nothing twice.
+          if (report) await services.notifications.send({ channel_id: "helper-done", key: "written:" + report.note.id, title: { key: "notes.notification.helper-wrote" }, body: report.note.title,
+            open: { surface: manifest.plugin_uuid, id: report.note.id } });
           return { session, phase };
         }),
       ],
@@ -190,12 +194,7 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, notification
       // Say so when only part of it was read (`coverage`); never pass a part off as the whole.
       return { ...await add(context, () => file_name, text), partial: coverage.truncated || coverage.processed_pages < coverage.total_pages };
     },
-    // The note first, then what the person is told, under a kind the Manifest declares. The key is this one occurrence, so a repeat says nothing twice.
-    "helper.write": async (context, input) => {
-      const { note } = await add(context, () => input.title);
-      await notifications.send({ channel_id: "helper-done", key: "written:" + note.id, title: { key: "notes.notification.helper-wrote" }, body: note.title, open: { surface: pluginId, id: note.id } });
-      return { note };
-    },
+    "helper.write": (context, input) => add(context, () => input.title),
     // The plugin's own say on the helper's goal (`agent.conversation_board`), from what it keeps, never from what the model said.
     "helper.check": () => ({ status: read().notes.length ? "met" : "continue" }),
     // 「挂到…」: another object hung on one of the sample's notes, in the platform's relation shape (`definePlacementRelationAction`):

@@ -376,6 +376,7 @@ await services.notifications.send({
 - **Take it down when it is over**: `settle({ id })` closes everything you said about that object, reminders included, in this partition. Any call of yours that may write can do it, without `notifications:write`: do it in the action that deletes the object, too. The person opening the object counts as seen.
 - **Choosing `recommended`.** `strong` is for what cannot wait until they next look, `gentle` for a result they asked for, `silent` for what the page itself already shows. What waits for a permission needs no kind: the platform tells that for every plugin.
 - **A reminder needs no kind and no permission**: put `remind_at` in the overview row, and it is told as “Due reminder”, which such a plugin has by itself. When the time says something else, `onDue` answers `reminder: { channel_id, title, body, open }` with one of your kinds. A time you registered yourself (`services.due`) always names one. What was told is taken down by itself when the row loses or changes its time, and when you cancel your entry or register it at another time.
+- The `report_action` of `services.agents.run` writes only your own data, so it cannot `send`. Say it from the action that started the run, once `run` has answered with the `report`.
 - An unattended conversation (`assistant.scheduled.run`) can say how it ended under your kinds: `tell: { done, failed }`, each a `channel_id`.
 - A kind you do not declare is refused with `plugin.notification_channel_not_declared`. Who says it, where, and at which level are the platform's to fill in.
 

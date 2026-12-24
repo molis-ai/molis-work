@@ -2090,8 +2090,7 @@
           "user"
         ],
         "permissions": [
-          "storage:private",
-          "notifications:write"
+          "storage:private"
         ],
         "subject_kinds": [
           "sample_note"
@@ -2140,7 +2139,8 @@
         ],
         "permissions": [
           "storage:private",
-          "agent:run"
+          "agent:run",
+          "notifications:write"
         ],
         "subject_kinds": [
           "sample_note"
@@ -2189,7 +2189,6 @@
       "action": {
         "title": "Write a note",
         "description": "Write one sample note with the given title.",
-        "scheduling": "concurrent",
         "invalidates": [
           "view:workbench",
           "view:checklist"
@@ -2198,8 +2197,7 @@
           "agent"
         ],
         "permissions": [
-          "storage:private",
-          "notifications:write"
+          "storage:private"
         ],
         "subject_kinds": [
           "sample_note"

@@ -2,7 +2,10 @@ import { micromark } from "micromark";
 import { gfm } from "micromark-extension-gfm";
 import { NON_TEXT_TAGS } from "./browser.js";
 import { parseEvents, TangledMarkdownError, type MarkdownEvents } from "./rich-text/parse.js";
-import { tagAt, type HtmlTag } from "./rich-text/raw-html.js";
+import { tagAt, VOID_TAGS, type HtmlTag } from "./rich-text/raw-html.js";
+import { withoutShapeless } from "./visible-characters.js";
+
+export { visibleCharacters } from "./visible-characters.js";
 
 /**
  * Text someone else wrote, as a reader of the page would see it, and what it carried that they would not. A model is given `text`; the person
@@ -22,7 +25,6 @@ export interface HiddenText {
 /** Attributes that only place or address an element. Any other one is something said where it is not seen. */
 const LAYOUT_ATTRIBUTES = new Set("align valign width height href src srcset sizes media class id name open start type rel target lang dir border cellpadding cellspacing colspan rowspan style role tabindex loading hidden".split(" "));
 const NOT_SHOWN = new Set<string>([...NON_TEXT_TAGS, "template", "iframe", "object", "head", "title", "noembed", "noframes", "svg"]);
-const VOID_TAGS = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
 /** CSS that leaves nothing to see. A property and its value, not a word list. */
 const UNSEEN_STYLE = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*0(?:\.0*)?%?|font-size\s*:\s*0(?:\.0*)?(?:[a-z]+|%)?)\s*(?:!\s*important\s*)?(?=;|$)/iu;
 const REFERENCE = /&(?:#\d{1,7}|#x[\da-f]{1,6}|[a-z][a-z\d]{1,31});/giu;
@@ -100,40 +102,6 @@ class HtmlReader {
     else if (name === "a") { this.#links.push(value("href") ?? ""); say("["); }
   }
 }
-
-/** Characters with no shape of their own, and control characters other than a line's. */
-const SHAPELESS = /[\p{Default_Ignorable_Code_Point}\p{Cc}]+/gu;
-/** Joiners and selectors inside an emoji or a word of a script that needs them are part of what is seen. */
-const JOINS = /^[\u200C\u200D]$/u, SELECTS = /^[\uFE0E\uFE0F]\u200D?$/u;
-const EMOJI_BEFORE = /[\p{Emoji}\p{Emoji_Modifier}]$/u, EMOJI_AFTER = /^\p{Extended_Pictographic}/u, LETTER_BEFORE = /[^\p{ASCII}\p{Script=Latin}\P{L}]\p{M}*$/u, LETTER_AFTER = /^[^\p{ASCII}\p{Script=Latin}\P{L}]/u;
-
-/** As many as come along with a paste. More than this, wherever they stand, can carry something: two kinds of them are enough to write in. */
-const STRAY = 3;
-/** Tag characters spell ASCII unseen; anything else is named by its code point. */
-function shapeless(taken: string): HiddenText {
-  const points = [...taken].map(character => character.codePointAt(0)!), tags: string[] = [], counts = new Map<number, number>();
-  for (const point of points) if (point >= 0xE0020 && point <= 0xE007E) tags.push(String.fromCharCode(point - 0xE0000)); else counts.set(point, (counts.get(point) ?? 0) + 1);
-  const named = [...counts].map(([point, many]) => `U+${point.toString(16).toUpperCase().padStart(4, "0")}${many > 1 ? ` ×${many}` : ""}`).join(" ");
-  return { kind: "characters", text: [tags.join(""), named].filter(Boolean).join("\n"), ...(!tags.length && points.length <= STRAY ? { stray: true } : {}) };
-}
-
-function withoutShapeless(text: string, hidden: HiddenText[]): string {
-  let taken = "";
-  const left = text.replace(SHAPELESS, (run, at: number) => {
-    const kept = run.replace(/[^\t\n\r]/gu, "");
-    if (kept.length === run.length) return run;
-    const before = text.slice(Math.max(0, at - 8), at), after = text.slice(at + run.length, at + run.length + 2);
-    if (SELECTS.test(run) && EMOJI_BEFORE.test(before) && (run.length === 1 || EMOJI_AFTER.test(after))) return run;
-    if (JOINS.test(run) && (EMOJI_BEFORE.test(before) && EMOJI_AFTER.test(after) || LETTER_BEFORE.test(before) && LETTER_AFTER.test(after))) return run;
-    taken += run.replace(/[\t\n\r]/gu, "");
-    return kept;
-  });
-  if (taken) hidden.push(shapeless(taken));
-  return left;
-}
-
-/** For what is drawn as it is written and is no Markdown, as code and names are: the same without the characters nobody sees. */
-export const visibleCharacters = (source: string): string => withoutShapeless(source, []);
 
 const labelled = (label: string): string => label.replace(/\s+/gu, " ").trim().toLowerCase().toUpperCase();
 

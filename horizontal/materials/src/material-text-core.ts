@@ -1,5 +1,6 @@
 import { defineErrorCodes, type ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialExtraction, MaterialFormat, MaterialLimits } from "@molis-ai/molis-work-contracts/services/materials";
+import { htmlText } from "@molis-ai/molis-work-plugin-sdk/html-text";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /**
@@ -89,35 +90,9 @@ export function boundedMaterialText(text: string, limits: Pick<MaterialLimits, "
   return result;
 }
 
-function entities(value: string): string {
-  const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-  return value.replace(/&(#(?:x[\da-f]+|\d+)|amp|lt|gt|quot|apos|nbsp);/gi, (whole, token: string) => {
-    if (!token.startsWith("#")) return named[token.toLowerCase()] ?? whole;
-    const code = token[1]?.toLowerCase() === "x" ? parseInt(token.slice(2), 16) : parseInt(token.slice(1), 10);
-    return code > 0 && code <= 0x10FFFF && !(code >= 0xD800 && code <= 0xDFFF) ? String.fromCodePoint(code) : whole;
-  });
-}
-const stripTags = (value: string) => value
-  .replace(/<\/?(?:td|th|table|caption|div|section|article|header|aside|ul|ol|li|blockquote)\b[^>]*>/gi, " ")
-  .replace(/<[^>]*>/g, "");
-/** Local content only. Unclosed active blocks consume the remainder, never their script text. */
+/** A page or an HTML file as its reader sees it: what it hides is not read. `markdown` keeps its structure and, of a web page, its own article. */
 export function extractMaterialHtml(source: string, markdown: boolean): { text: string; title?: string } {
-  const clean = source.replace(/<!--[\s\S]*?(?:-->|$)/g, " ")
-    .replace(/<(script|style|noscript|svg|iframe|object|template)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, " ");
-  const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(clean);
-  const title = titleMatch ? entities(stripTags(titleMatch[1]!)).replace(/\s+/g, " ").trim() : undefined;
-  let text = clean;
-  if (markdown) {
-    text = text.replace(/<(head|nav|footer)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, "\n");
-    text = /<article\b[^>]*>([\s\S]*?)<\/article>/i.exec(text)?.[1]
-      ?? /<main\b[^>]*>([\s\S]*?)<\/main>/i.exec(text)?.[1] ?? text;
-    text = text.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_, body: string) => `\n\n\`\`\`\n${stripTags(body)}\n\`\`\`\n\n`)
-      .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, level: string, body: string) => `\n${"#".repeat(Number(level))} ${stripTags(body)}\n`)
-      .replace(/<li\b[^>]*>/gi, "\n- ")
-      .replace(/<\/?p\b[^>]*>/gi, "\n\n");
-  }
-  text = text.replace(/<(br|hr)\b[^>]*>/gi, "\n").replace(/<\/(p|div|section|article|li|h[1-6]|tr|pre|blockquote)\s*>/gi, "\n");
-  return { text: entities(stripTags(text)).replace(/[ \t]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim(), ...(title ? { title } : {}) };
+  return htmlText(source, { markdown, scripted: true, ...(markdown ? { article: { without: ["nav", "footer"] } } : {}) });
 }
 
 export function decodeMaterialText(bytes: Uint8Array, options: { allowUtf16Bom?: boolean } = {}): string {

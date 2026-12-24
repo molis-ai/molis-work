@@ -40,7 +40,7 @@ export async function withObservedSdk(t: TestContext, file: string, check: (sdk:
   const { NODE_TEST_CONTEXT, ...env } = process.env;
   try {
     const { stdout } = await promisify(execFile)(process.execPath, ["--experimental-test-module-mocks", "--import=tsx", preload,
-      "--test", "--test-isolation=none", "--test-reporter=tap", `--test-name-pattern=^${name}$`, fileURLToPath(file)], { env, signal: t.signal });
+      "--test", "--test-isolation=none", "--test-reporter=tap", `--test-name-pattern=^${name}$`, fileURLToPath(file)], { env: { ...env, NODE_ENV: "test" }, signal: t.signal });
     assert.match(stdout, /^# pass 1$/m, "the selected case must run in the SDK process");
   } catch (error) {
     const failure = error as Error & { stdout?: string; stderr?: string };

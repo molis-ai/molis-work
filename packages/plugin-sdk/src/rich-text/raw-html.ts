@@ -1,5 +1,8 @@
 import { CONTENT_TAGS } from "../browser.js";
 
+/** Elements that hold nothing and have no end tag. */
+export const VOID_TAGS = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
+
 export interface HtmlTag { readonly name: string; readonly closing: boolean; /** `<br/>`: it matters inside a drawing alone. */ readonly empty: boolean; readonly end: number; readonly attributes: readonly (readonly [name: string, value: string])[] }
 
 /**

@@ -79,6 +79,10 @@
       "types": "./dist/visible-text.d.ts",
       "import": "./dist/visible-text.js"
     },
+    "./html-text": {
+      "types": "./dist/html-text.d.ts",
+      "import": "./dist/html-text.js"
+    },
     "./whole-units": {
       "types": "./dist/whole-units.d.ts",
       "import": "./dist/whole-units.js"

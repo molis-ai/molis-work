@@ -53,6 +53,7 @@ import { answerAside } from "./configured-text-port.js";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentHostCapabilities, type AgentMcpLibrary, type AgentReviewRequest, type AgentRuntimeDescriptor, type AgentSkillOwner, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { installationCredentialFolders, resolveConfiguredHome } from "./product-home.js";
+import { goOnHanded } from "./assistant/executor-handed.js";
 import { memoryForAgentRun } from "./memory/memory-host.js";
 import { assistantConnectionCheckers } from "./assistant/assistant-action-policy.js";
 import { modelRoundLocale, replyLanguage } from "./product-home.js";
@@ -248,7 +249,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       await adapter.setCommandSandboxConsent(consentToRunUnsandboxed());
       // A plugin's session that may go on is its plugin's to start, woken for it (S-continuation-start).
       const home = options.homeDirectory ?? resolveConfiguredHome();
-      agentContinuationStarts(agentHost).servePlugins(request => continuePluginRound(home, request), ({ owner, project_id }) =>
+      agentContinuationStarts(agentHost).servePlugins(request => goOnHanded(home, adapter, request, () => continuePluginRound(home, request)), ({ owner, project_id }) =>
         pluginPagesFor(home).events.invalidate({ plugin_uuid: owner.plugin_id, provider_id: owner.plugin_id, partition_id: project_id, current: () => true }, { topics: ["self"] }));
       markStarted();
     })
@@ -564,13 +565,13 @@ function revokedUnlessHostClosing(signal: AbortSignal, localHost: Pick<HostProje
 /**
  * Who starts a round of a plugin's conversation, which says whether it may use the side panel: the person's own action, who is then there to
  * watch; or a job of the plugin's, whatever its name, which gets the panel only as the platform has that session go on (`roundPanel`). Nobody
- * for a scheduled request handed over, an Agent's call, or a start outside every action and job. The Assistant's own rounds are asked about by
+ * for a request handed over on a schedule or by work that runs with nobody there (`unwatched`), an Agent's call, or a start outside every action and job. The Assistant's own rounds are asked about by
  * `roundGetsSidePanel`.
  */
-export function startedBy(invocation: { readonly job: string } | { readonly definition: unknown; readonly caller: ActionCallContext } | undefined, scheduled: boolean): "person" | "job" | undefined {
+export function startedBy(invocation: { readonly job: string } | { readonly definition: unknown; readonly caller: ActionCallContext } | undefined, unwatched: boolean): "person" | "job" | undefined {
   if (!invocation) return undefined;
   if ("job" in invocation) return "job";
-  return isDirectHuman(invocation.caller) && !scheduled ? "person" : undefined;
+  return isDirectHuman(invocation.caller) && !unwatched ? "person" : undefined;
 }
 
 /** What sort of round is prepared. `conversation`: one of the plugin's own conversations (`agent.run.start`, `goOn`), the only sort that may be given the side panel. */
@@ -611,7 +612,7 @@ async function startAuthority(
   // `dependencyCaller`): the plugins it came through stay in the question (C-11) and the installations whose artifacts it may read stay
   // as they were, so what the Host reads for it is never wider than the plugin's own call.
   const invocation = currentPluginInvocation(), outer = invocation && invocation.install_id === caller?.install_id ? invocation : undefined;
-  const starter = startedBy(invocation, !!handed?.scheduled);
+  const starter = startedBy(invocation, !!(handed?.scheduled || handed?.alone));
   const holds = servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null);
   // The installation's own call with its own grants: how a round reads as the plugin that starts it, never as the round or the person.
   const asPlugin: ActionCallContext | undefined = caller && record ? { actor_id: caller.actor_id, project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal,
@@ -827,7 +828,7 @@ function hostConditionChecks(options: AgentHostCompositionOptions): NonNullable<
  * Holds a command's folder for a lasting reuse: the read-write folder `id` of the project (or, with `worktree`, one of the Host's worktrees
  * of it). Bound to stable workspace identity and canonical realpath (`C-03`), never volatile inode/birthtime hashes (Decision 70).
  */
-async function holdCommandWorkspace(host: HostAuthorizationAccess & HostPluginReach, project: string, id: string, directory: string, worktree?: string) {
+export async function holdCommandWorkspace(host: HostAuthorizationAccess & HostPluginReach, project: string, id: string, directory: string, worktree?: string) {
   const original = host.readAuthorizationFolder(project, id);
   if (!original?.folder || !original.folder.realpath_verified) return undefined;
   const output = original.folder.canonical_path, projectCurrent = host.holdAuthorizationProject(original.reference);
@@ -842,13 +843,18 @@ async function holdCommandWorkspace(host: HostAuthorizationAccess & HostPluginRe
     capability: capability.dirRead(id),
     effect: "read",
     resourcePath: output,
-  }).verdict === "allow";
+  })?.verdict === "allow";
   if (!allowed()) return undefined;
   const assertCurrent = () => {
     projectCurrent();
     const current = host.readAuthorizationFolder(project, id)?.folder;
     if (current?.workspace_id !== id || current.canonical_path !== output || !current.realpath_verified || !allowed()) throw changed();
-    for (const folder of new Set([output, directory])) if (realpathSync.native(folder) !== folder || !statSync(folder).isDirectory()) throw changed();
+    for (const folder of new Set([output, directory])) {
+      let real: string, isDir: boolean;
+      try { real = realpathSync.native(folder); isDir = statSync(folder).isDirectory(); }
+      catch { throw changed(); }
+      if (real !== folder || !isDir) throw changed();
+    }
   };
   const beforeEffect = async () => {
     assertCurrent();

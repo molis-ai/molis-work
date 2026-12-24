@@ -22,7 +22,7 @@ import { createHostObservation } from '../apps/local-host/dist/observation-host.
 import { homePrompts } from '../apps/local-host/dist/agent-definitions/instructions.js';
 import { pluginPrompts, registerPluginAgentDefinitions } from '../apps/local-host/dist/plugin-instructions.js';
 import { createPluginModelPort } from '../apps/local-host/dist/plugin-model-service.js';
-import { bindPrologueInference } from "@molis-ai/molis-work-service-models";
+import { bindManagedAccount, bindPrologueInference, saveManagedPreferences } from "@molis-ai/molis-work-service-models";
 import { bindTeamAi, invokeManaged, readTeamAiAccess } from '../apps/local-host/dist/team-ai.js';
 import { handleTeamAiHttp, runTeamAi } from '../apps/local-host/dist/team-ai.js';
 import { castTeamApproval } from '../apps/local-host/dist/team-spaces.js';
@@ -461,6 +461,34 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
     assert.equal(usageRows[0]?.actor.actor_id, 'alice');
     assert.equal(usageRows[0]?.outcome, 'succeeded');
     assert.equal(usageRows[0]?.detail.call_id, `fake-call-${calls}`);
+  });
+  await t.test("with the team's platform credits on, a member's own model is still theirs to name", async () => {
+    await setActorModelEnabled(true);
+    onAccessCheck = undefined;
+    access = 'ok';
+    const own = { provider_id: 'alice', model_id: 'alice-model' };
+    saveManagedPreferences(teamHome, { active_track: 'managed' });
+    const endCredits = bindManagedAccount(teamHome, { lease: authority.lease, assertCurrent: () => authority.lease.assertCurrent() });
+    try {
+      // The team's Home is where an Agent's round looks, so only the platform's are listed; what a call names is looked for in the member's own Home.
+      assert.deepEqual([...new Set(port.choices().map(model => model.provider_id))], ['molis-managed']);
+      assert.match(port.availability().runtime_label ?? '', /molis\/deepseek-flash$/);
+      assert.equal(port.availability(own).runtime_label, 'alice · alice-model');
+      const named = () => port.complete(pages.manifest.plugin_uuid, { prompt_id: 'pages.writing-assistant', data: material.text }, {
+        origin: { actor_id: 'workbench-local', audience: 'user', principal: { kind: 'human', entry: 'workbench' }, project_id: 'fixture-project', permissions: ['model:invoke'] },
+        signal: new AbortController().signal, beforeDispatch: async () => {}, material_notice_offsets: material.material_notice_offsets, selection: own,
+      });
+      const before = calls;
+      assert.equal((await named()).text, 'fixture answer', "the fixture checks that alice's service and key are used");
+      assert.equal(calls, before + 1);
+      access = 'denied';
+      await assert.rejects(named(), { code: 'actions.forbidden' });
+      assert.equal(calls, before + 1, 'nothing is sent for someone who is no longer a member');
+    } finally {
+      access = 'ok';
+      endCredits();
+      saveManagedPreferences(teamHome, { active_track: 'byok' });
+    }
   });
 });
 

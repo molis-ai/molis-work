@@ -119,7 +119,7 @@ test("P1-15 AP-P1-04: bindPluginRecovery runs secondary observe and assertCurren
       registerRecoveryHandler: (_id: string, value: typeof handler) => { handler = value; },
     } as never,
     saveReconciliation: async () => { order.push("save"); },
-    undoReconciliation: async () => {},
+    undoReconciliation: async () => {}, saveAcknowledgement: async () => {},
     live: new Set(),
     recovering: new Set(),
     track: p => p,

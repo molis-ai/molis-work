@@ -139,6 +139,8 @@ export interface AgentCollaborationPort {
    * function withdraws it. Without one, every ask is answered `later` and the continuation stays eligible.
    */
   serveStarts(starter: AgentContinuationStarter): () => void;
+  /** The round of a session that somebody last started, and its latest one: what lies between came by itself, one wait after another. None before its first round. */
+  lastStarted(sessionId: string): Promise<{ started: string; latest: string } | undefined>;
   /**
    * The owner can start again, in one project or in every one: what may go on in its sessions is asked for once more, a refused start
    * included. With a session, in that one alone: the person let it go on.

@@ -58,7 +58,7 @@ export const autoSchemas = {
 
 export interface AutoParts {
   readonly ports: AutoPorts;
-  readonly executor: Pick<Executor, "listNow">;
+  readonly executor: Pick<Executor, "listNow" | "more">;
   readonly stepTitle: (step: WorkflowStep) => string;
   abilityNow(reach: ActionReach, steps: readonly WorkflowStep[]): Promise<AbilityNow>;
   assertRunnable(reach: ActionReach, workflow: Workflow): Promise<void>;
@@ -276,7 +276,14 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
     await ports.write(store => { const record = store.auto(workflowId); if (record) { const { owes: _owes, ...rest } = record; store.setAuto(workflowId, { ...rest, on: false, note: why }); } });
     await keep(workflowId);
     await stopOwn(workflowId);
+    const title = ports.read(store => found(store, workflowId)?.title) || uiText.text("workflows.flow.untitled");
+    await ports.notifications?.send({ channel_id: "off", key: `${workflowId}:off:${why.at}`, title: { key: "workflows.auto.notice.off", args: textArgs({ title }) },
+      body: why.kind === "loop" ? { key: "workflows.start.loop", args: textArgs({ title: why.title }) } : { key: "workflows.auto.notice.off-gone" }, open: { surface: WORKFLOWS_PLUGIN_ID, id: workflowId, title } });
   };
+  /** Whether it was starting by itself and no longer does for a reason that is not the person's own switch: the list and its page say so. */
+  const turnedOff = (workflowId: string): boolean => ports.read(store => { const record = store.auto(workflowId); return !!record && !startsIn(store, workflowId) && (record.on || !!record.note && record.note.kind !== "busy" && record.note.kind !== "cut"); });
+  /** Whether the person was told that it turned itself off (`off`), and has not dealt with that. */
+  const saidOff = (workflowId: string): boolean => ports.read(store => ["gone", "loop"].includes(store.auto(workflowId)?.note?.kind ?? ""));
   /** A run came to its end, whoever started it: a change that came meanwhile is taken up now. */
   const over = async (workflowId: string): Promise<void> => {
     const { workflow, record, busy } = ports.read(store => ({ workflow: found(store, workflowId), record: store.auto(workflowId), busy: store.openRuns(workflowId).length > 0 }));
@@ -290,13 +297,18 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
     // Its times are taken out of the registry while the plugin is off, and another computer's change came with nobody here to act on it.
     for (const workflowId of ports.read(store => store.autos())) {
       await keep(workflowId);
-      if (!starts(workflowId)) await stopOwn(workflowId);
+      // Another computer's change may have stopped a run that was said to wait.
+      if (!starts(workflowId)) { await stopOwn(workflowId); if (!saidOff(workflowId)) await dealt(workflowId); }
     }
     for (const run of ports.read(store => store.openRuns())) {
       if (!goesByItself(run)) continue;
       if (isActive(run.run_id)) { going = true; continue; }
       const stands = ports.read(store => standing(store, run.run_id));
-      if (stands.state === run.state) continue;
+      if (stands.state === run.state) {
+        // The last thing it waited for was dealt with just as this computer stopped: nothing is left to look at, and it goes on.
+        if (executor.more(run.run_id)) { going = true; await resume(run).catch(() => undefined); }
+        continue;
+      }
       await note(run.workflow_id, { kind: "cut", at: now() });
       await tell(stands, "cut");
     }
@@ -317,9 +329,9 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
   /** One notice each time a run that nobody is watching comes to stand still, with how much of it waits for the person. */
   const tell = async (run: WorkflowRun, why: "waits" | "cut"): Promise<void> => {
     if (!ports.notifications || why === "waits" && !OPEN_RUN_STATES.includes(run.state)) return;
-    const args = textArgs({ title: run.title || uiText.text("workflows.flow.untitled") });
+    const name = run.title || uiText.text("workflows.flow.untitled"), args = textArgs({ title: name });
     await ports.notifications.send({ channel_id: why, key: `${run.run_id}:${why}:${run.updated_at}`, title: { key: why === "cut" ? "workflows.auto.notice.cut" : "workflows.auto.notice.waits", args },
-      body: { key: "workflows.auto.notice.count", args: textArgs({ count: waitsIn(run).size || 1 }) }, open: { surface: WORKFLOWS_PLUGIN_ID, id: run.workflow_id } });
+      body: { key: "workflows.auto.notice.count", args: textArgs({ count: waitsIn(run).size || 1 }) }, open: { surface: WORKFLOWS_PLUGIN_ID, id: run.workflow_id, title: name } });
   };
 
   /** The person dealt with something of a workflow: what was said about it is over, unless a run of its own still waits for them. */
@@ -384,7 +396,7 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
   /** Whether it starts by itself as it stands: what it began by itself may go on. */
   const starts = (workflowId: string): boolean => ports.read(store => startsIn(store, workflowId));
 
-  return { dealt, view, starts, startsIn, edited, keep, look, review, open, close, stopOwn, due, recheck, over, begin, carriesOn, resume, agreedNow };
+  return { dealt, view, starts, startsIn, turnedOff, edited, keep, look, review, open, close, stopOwn, due, recheck, over, begin, carriesOn, resume, agreedNow };
 }
 export type Auto = ReturnType<typeof createAuto>;
 

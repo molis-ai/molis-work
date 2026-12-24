@@ -328,7 +328,7 @@ export function codingImages(page: Page, sessionId: () => string, model: () => {
           page.refs.composer.refresh();
         } };
         return { tone: "info", icon: "eye-off", text: readText("coding.images.no-vision", { model: chosen.label }),
-          ...(other ? { action: { label: readText("coding.images.use-sighted"), run: () => other.choose() }, also: withoutImages } : { action: withoutImages }) };
+          ...(other ? { action: { label: readText("coding.images.use-sighted", { model: other.label }), run: () => other.choose() }, also: withoutImages } : { action: withoutImages }) };
       }
       if (chosen.vision === undefined) return { tone: "info", icon: "image", text: readText("coding.images.unmarked", { model: chosen.label }) };
       return null;

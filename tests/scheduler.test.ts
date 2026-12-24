@@ -310,7 +310,7 @@ test("124-8 an entry that waits for an object falls due a while after its last c
   registry.settle(second!);
   assert.deepEqual([due(), registry.expired().items], [[], []]);
   // Deleted, and taken back out of the trash in time: only the last word on it counts.
-  registry.changed("p1", form); registry.changed("p1", form, [], true);
+  registry.changed("p1", form); registry.changed("p1", form, [], { gone: true });
   c.set("2026-12-22T08:10:00.000Z");
   assert.equal(hand()[0]!.change!.gone, true);
   registry.changed("p1", form);
@@ -318,6 +318,11 @@ test("124-8 an entry that waits for an object falls due a while after its last c
   const [back] = hand();
   assert.equal(back!.change!.gone, undefined);
   registry.settle(back!);
+  // Saved again as it was is no change; the same words again after others are one.
+  const told = (revision?: string) => registry.changed("p1", form, [], revision === undefined ? {} : { revision });
+  assert.deepEqual([told("v1"), told("v1"), told("v2"), told("v1"), told(), told("v1"), told("v1")], [true, false, true, true, true, true, false]);
+  registry.settle(registry.dueNow({}, new Date("2026-12-22T09:00:00.000Z")).due[0]!);
+  assert.deepEqual([told("v1"), due()], [false, []], "also once the change it was is dealt with");
   // The same watch again keeps what was noted; another object, a time under the same key, or taking it off lets go of it.
   registry.changed("p1", form);
   registry.watch(OWNER, "watch:a", { subject: form, quiet_ms: 2 * minutes, most_ms: 30 * minutes });
@@ -330,4 +335,37 @@ test("124-8 an entry that waits for an object falls due a while after its last c
   registry.clearInstall(OWNER.install_id);
   assert.equal(registry.changed("p1", form), false, "it goes with the plugin");
   assert.throws(() => registry.watch(OWNER, "watch:a", { subject: { ...form, id: "" }, quiet_ms: minutes, most_ms: minutes }), { code: "actions.input_invalid" });
+});
+
+test("followClock deletes finite local-clock entries that ended after moving east across time zones", async t => {
+  const keptTz = process.env.TZ;
+  const home = mkdtempSync(join(tmpdir(), "due-follow-clock-"));
+  let now = new Date("2026-12-14T15:00:00.000Z"); // 07:00 PST / 2026-12-15 00:00 JST
+  const owner = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" };
+  const due = openDueRegistry(home, { now: () => now }), woken: string[] = [];
+  const timer = new DueTimer(due, { now: () => now, wake: async entry => { woken.push(entry.entry_key); } });
+  t.after(async () => {
+    if (keptTz === undefined) delete process.env.TZ; else process.env.TZ = keptTz;
+    await timer.close();
+    due.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  process.env.TZ = "America/Los_Angeles";
+  assert.equal(due.repeat(owner, "ending-local", { rule: { unit: "day", every: 1, until: "2026-12-14" }, start: "2026-12-14", time: "09:00", time_zone: null })?.due_at, "2026-12-14T17:00:00.000Z");
+  assert.equal(due.repeat(owner, "ongoing-local", { rule: { unit: "day", every: 1 }, start: "2026-12-14", time: "09:00", time_zone: null })?.due_at, "2026-12-14T17:00:00.000Z");
+  assert.equal(due.repeat(owner, "ending-fixed", { rule: { unit: "day", every: 1, until: "2026-12-14" }, start: "2026-12-14", time: "09:00", time_zone: "America/Los_Angeles" })?.due_at, "2026-12-14T17:00:00.000Z");
+
+  // Computer moves east to Tokyo: 2026-12-14 09:00 JST is already in the past, so ending-local has no time left.
+  process.env.TZ = "Asia/Tokyo";
+  due.followClock();
+
+  const entries = new Map(due.entries().items.map(entry => [entry.entry_key, entry.due_at]));
+  assert.equal(entries.has("ending-local"), false, "expired local-clock row must be deleted");
+  assert.equal(entries.get("ongoing-local"), "2026-12-15T00:00:00.000Z", "ongoing local-clock row advances to the next time in the new zone");
+  assert.equal(entries.get("ending-fixed"), "2026-12-14T17:00:00.000Z", "fixed-zone row stays untouched");
+
+  now = new Date("2026-12-14T17:00:00.000Z");
+  await timer.fire();
+  assert.deepEqual(woken, ["ending-fixed"], "deleted local-clock entry must never fire at its stale time");
 });

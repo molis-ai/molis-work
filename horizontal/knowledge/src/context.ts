@@ -60,6 +60,15 @@ export function requireProject(caller: ActionCallContext, message: string): stri
   return caller.project_id;
 }
 
+/**
+ * Work with nobody there (S-unattended-work) reads neither the project's folders nor what an owner gives the person alone. It is told so, and waits for
+ * their press: never "there is nothing", and never a setting that would not help.
+ */
+const APART_KEY = "workbench.unattended.error.apart";
+export const isAlone = ({ caller }: KnowledgeAccess): boolean => caller.principal?.kind === "workflow";
+export const apartFromPerson = (): ActionError => new ActionError("actions.forbidden", "Work with nobody there cannot read this", { text_key: APART_KEY });
+export const isApart = (error: unknown): boolean => error instanceof ActionError && error.text_key === APART_KEY;
+
 type Failure = Pick<ActionError, "code" | "text_key" | "text_args">;
 
 /** No source text or filesystem diagnostics go into a card or a partial read. */

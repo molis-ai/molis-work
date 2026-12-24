@@ -34,6 +34,8 @@
     "form.collect.stopped": "已停止收集",
     "form.create.kind-title": "问卷",
     "form.csv.source": "来源",
+    "form.results.answer-line": "{question}：{answer}",
+    "form.results.answered": "回答",
     "form.csv.submitted-at": "提交时间",
     "form.dialog.cancel": "取消",
     "form.dialog.delete-confirm": "删除「{title}」？收到的答卷也会一起删掉，无法恢复。",

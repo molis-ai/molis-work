@@ -330,3 +330,83 @@ test("SLIM-15 Git blocks unresolved default and custom markers in the shipped ed
   assert.equal(await disabled(), false);
   assert.equal(await readFile(join(root, "one.txt"), "utf8"), disk, "choosing a side only edits the draft");
 });
+
+type Editor = NonNullable<Awaited<ReturnType<typeof gitEditor>>>;
+/** Holds what Git reads of the folder until `openGate()`; the further pages of its changes until `openPages()`. */
+const holdReads = ({ frame }: Editor) => frame.evaluate(`{
+  const request = molisWorkRequest;
+  window.stateGate = window.pageGate = Promise.resolve();
+  window.molisWorkRequest = Object.assign(async (url, options) => {
+    const value = await request(url, options), asked = String(url) + JSON.stringify(options?.body ?? "");
+    if (asked.includes("cursor")) { window.pageHeld = true; await window.pageGate; }
+    else if (asked.includes("/state") || asked.includes('"git.state"')) { window.stateHeld = true; await window.stateGate; }
+    return value;
+  }, request);
+}`);
+const idOf = ({ frame }: Editor, name: string) => frame.evaluate<string>(`document.querySelector('[data-git-browser] [data-git-path][title="${name}"]').dataset.gitPath`);
+/** Asks for a commit of what is staged, and waits for its card. */
+async function askCommit(ctx: Editor, message: string) {
+  const { frame } = ctx;
+  await frame.click("[data-git-refresh]"); await ctx.show();
+  await edit(ctx, "commit-message", message);
+  await frame.waitFor("!document.querySelector('[data-git-commit]').disabled", 30_000);
+  await frame.click("[data-git-commit]");
+  await frame.waitFor("document.querySelector('[data-git-results]').dataset.kind === 'review' && !document.querySelector('[data-git-refresh]').disabled", 30_000);
+}
+/** Approves the card, and picks a file, as the directory does, before the page has read the folder after it. */
+async function approveAndPick(ctx: Editor, id: string) {
+  const { frame } = ctx;
+  await frame.evaluate("{window.stateHeld = false; window.stateGate = new Promise(resolve => { window.openGate = resolve; }); void 0;}");
+  try {
+    await decide(ctx, "approve");
+    await frame.waitFor("window.stateHeld === true", 30_000);
+    await frame.evaluate(`document.querySelector('[data-git-browser]').closest('[data-work-surface]').dispatchEvent(new CustomEvent('molis-work:select-item', { cancelable: true, detail: { itemId: ${JSON.stringify(id)}, intent: 'open' } }))`);
+  } finally { await frame.evaluate("window.openGate()"); }
+}
+const atList = "document.querySelector('[data-git-browser]').checkVisibility() && !document.querySelector('[data-git-results]').checkVisibility() && !document.querySelector('[data-git-refresh]').disabled";
+/** Its title stays behind when the page goes back to the list: the file itself has to be there. */
+const onShow = (name: string) => `document.querySelector('[data-git-results]').checkVisibility() && ${readable(name)}`;
+/** Reads the folder again with the file still open; `frame.click` would go back to the list for the button first. */
+const readAgain = async ({ frame }: Editor) => { await frame.evaluate("document.querySelector('[data-git-refresh]').click()"); await frame.waitFor("!document.querySelector('[data-git-refresh]').disabled", 30_000); };
+
+test("a file picked while Git reads how a commit ended stays open, and one that went with the commit leads back to the list", { timeout: 180_000 }, async t => {
+  const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
+  const { browser, frame, root, git } = ctx;
+  await browser.setViewport(1440, 1000);
+  for (const file of ["one.txt", "two.txt"]) await writeFile(join(root, file), `changed ${file}\n`);
+  await holdReads(ctx);
+  git("add", "one.txt"); await askCommit(ctx, "One");
+  await approveAndPick(ctx, await idOf(ctx, "two.txt"));
+  await frame.waitFor(readable("two.txt"), 30_000);
+  // Nothing that was to be opened again is left to take its place at the next reading.
+  await readAgain(ctx);
+  assert.equal(await frame.evaluate(onShow("two.txt")), true);
+
+  await toList(frame);
+  git("add", "two.txt"); await askCommit(ctx, "Two");
+  await approveAndPick(ctx, await idOf(ctx, "two.txt"));
+  await frame.waitFor(atList, 30_000);
+  assert.equal(git("log", "-2", "--format=%s"), "Two\nOne");
+});
+
+test("a file opened while Git still looks for an earlier pick among many changes stays open at the next reading", { timeout: 180_000 }, async t => {
+  const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
+  const { browser, frame, root, git } = ctx;
+  await browser.setViewport(1440, 1000);
+  await writeFile(join(root, "one.txt"), "changed\n"); git("add", "one.txt");
+  // More than one page of changes: the last is not in the list yet.
+  for (let at = 10; at < 80; at++) await writeFile(join(root, `n${at}.txt`), `${at}\n`);
+  await askCommit(ctx, "One"); await holdReads(ctx);
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-path][title=\"n79.txt\"]') === null"), true);
+  const last = (await idOf(ctx, "n10.txt")).replace("n10.txt", "n79.txt");
+  await frame.evaluate("{window.pageGate = new Promise(resolve => { window.openPages = resolve; }); void 0;}");
+  try {
+    await approveAndPick(ctx, last);
+    await frame.waitFor("window.pageHeld === true", 30_000);
+    await toList(frame);
+    await frame.click(openFile("n11.txt"));
+    await frame.waitFor(readable("n11.txt"), 30_000);
+  } finally { await frame.evaluate("window.openPages()"); }
+  await readAgain(ctx);
+  assert.equal(await frame.evaluate(onShow("n11.txt")), true);
+});

@@ -9,7 +9,7 @@ import { executorHandedActions } from "@molis-ai/molis-work-contracts/services/e
 import { PRESENTATION_OVERVIEW_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { refusalReason, WORKFLOWS_PLUGIN_ID } from "./errors.js";
-import { isStepValue, type AbilityStep, type ValueType } from "./shape.js";
+import { isStepValue, namesOnly, type AbilityStep, type ValueType } from "./shape.js";
 
 /** What a workflow can be made of, read from the caller's own action directory: what a plugin opens to workflows is here, whoever made it. */
 
@@ -24,9 +24,11 @@ export interface AbilityField {
   readonly choices?: readonly (string | number | boolean)[];
   /** This blank is the object the ability acts on: picking the object fills it. */
   readonly subject?: true;
+  /** As `HandedValue`. */
+  readonly unnamed?: true;
 }
 /** Something a step hands on, for a later blank to take. */
-export interface HandedValue { readonly path: string; readonly title: string; readonly type: ValueType }
+export interface HandedValue { readonly path: string; readonly title: string; readonly type: ValueType; /** An id, or something its owner gave no name a person would know (`title` is then what the field is called inside): offered last. */ readonly unnamed?: true; /** One of a few words its owner's code knows (`draft`): to compare with, and not for a person to read. */ readonly coded?: true }
 
 export interface Ability {
   readonly action: ExactActionReference;
@@ -40,7 +42,7 @@ export interface Ability {
   readonly fields: readonly AbilityField[];
   readonly gives: readonly HandedValue[];
   /** The lists among them a step can be done for each thing of: what one thing holds (`item.…`), and whether the action tells its things apart (`result_items`). */
-  readonly lists: readonly { readonly path: string; readonly known: boolean; readonly gives: readonly HandedValue[] }[];
+  readonly lists: readonly { readonly path: string; readonly known: boolean; /** Where in one thing its name is, when the action says so. */ readonly title?: string; readonly gives: readonly HandedValue[] }[];
   /** Where a person looks for it: a plugin of this project, a service they connect an account of, or the platform itself. */
   readonly from: "plugin" | "service" | "platform";
   /** The service whose account it uses, and whether the person has yet to connect one. */
@@ -74,6 +76,8 @@ function typeOf(schema: Schema): ValueType {
 
 const label = (name: string, schema: Schema) => cutCharacters(actionFieldLabel(name, { ...(schema.title ? { title: schema.title } : {}), ...(schema.description ? { description: schema.description } : {}) },
   key => tryUiText(key) ?? undefined), 60);
+/** Nothing its owner, or the platform's words for the usual fields, says of it but what it is called inside. */
+const bare = (name: string, schema: Schema) => !schema.title && label(name, schema) === name;
 
 function fieldsOf(view: ActionView): AbilityField[] {
   const schema = plain(view.action.input_schema as Schema), required = Array.isArray(schema.required) ? schema.required : [];
@@ -83,20 +87,20 @@ function fieldsOf(view: ActionView): AbilityField[] {
   const given = view.action.workflow_content?.role === "receive" ? ["request_id"] : [];
   return Object.entries(schema.properties ?? {}).filter(([name]) => !given.includes(name)).map(([name, raw]) => {
     const field = plain(raw), choices = field.enum?.filter((item): item is string | number | boolean => ["string", "number", "boolean"].includes(typeof item));
-    return { name, title: label(name, field), type: typeOf(field), required: required.includes(name), ...(choices?.length ? { choices } : {}), ...(name === subject ? { subject: true as const } : {}) };
+    return { name, title: label(name, field), ...(bare(name, field) ? { unnamed: true as const } : {}), type: typeOf(field), required: required.includes(name), ...(choices?.length ? { choices } : {}), ...(name === subject ? { subject: true as const } : {}) };
   });
 }
 
 const DEPTH = 3;
 /** The values inside a result, by path: each named part, and for a list of records the same part of every one (`rows[].email`). */
-function handedOn(schema: Schema | undefined, path = "", titles: readonly string[] = []): HandedValue[] {
+function handedOn(schema: Schema | undefined, path = "", titles: readonly string[] = [], inBare = false): HandedValue[] {
   const here = plain(schema);
   if (titles.length > DEPTH) return [];
   return Object.entries(here.properties ?? {}).flatMap(([name, raw]) => {
     const part = plain(raw), at = path ? `${path}.${name}` : name, title = [...titles, label(name, part)], type = typeOf(part);
-    const own: HandedValue = { path: at, title: title.join(" · "), type };
-    if (type === "object") return part.properties ? handedOn(part, at, title) : [own];
-    return type === "list" && plain(part.items).properties ? [own, ...handedOn(part.items, `${at}[]`, title).map(inner => ({ ...inner, type: "list" as const }))] : [own];
+    const unnamed = inBare || bare(name, part) || namesOnly(name), own: HandedValue = { path: at, title: title.join(" · "), type, ...(unnamed ? { unnamed } : {}), ...(type === "text" && part.enum ? { coded: true as const } : {}) };
+    if (type === "object") return part.properties ? handedOn(part, at, title, unnamed) : [own];
+    return type === "list" && plain(part.items).properties ? [own, ...handedOn(part.items, `${at}[]`, title, unnamed).map(inner => ({ ...inner, type: "list" as const }))] : [own];
   });
 }
 
@@ -104,7 +108,7 @@ function handedOn(schema: Schema | undefined, path = "", titles: readonly string
 function listsOf(view: ActionView): Ability["lists"] {
   const found = (schema: Schema | undefined, path: string, depth = 0): Ability["lists"] => depth > DEPTH ? [] : Object.entries(plain(schema).properties ?? {}).flatMap(([name, raw]) => {
     const part = plain(raw), at = path ? `${path}.${name}` : name, type = typeOf(part);
-    return type === "object" ? found(part, at, depth + 1) : type !== "list" ? [] : [{ path: at, known: view.action.result_items?.list === at, gives: plain(part.items).properties ? handedOn(part.items, "item") : [] }];
+    return type === "object" ? found(part, at, depth + 1) : type !== "list" ? [] : [{ path: at, known: view.action.result_items?.list === at, ...(view.action.result_items?.list === at && view.action.result_items.title ? { title: `item.${view.action.result_items.title}` } : {}), gives: plain(part.items).properties ? handedOn(part.items, "item") : [] }];
   });
   return found(view.action.output_schema as Schema | undefined, "");
 }

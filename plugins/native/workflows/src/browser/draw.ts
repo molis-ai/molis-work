@@ -2,14 +2,14 @@ import { setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon, recurrenceTimingText, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RunStep, WorkflowRun } from "../run.js";
-import { asText, isInternalHref, OPEN_RUN_STATES, type EachStep, type JudgeStep, type ReviewStep, type RunState, type WorkflowStep } from "../shape.js";
+import { asksForPress, asText, isInternalHref, itemIdOf, OPEN_RUN_STATES, valueAt, type EachStep, type JudgeStep, type ReviewStep, type RunState, type WorkflowStep } from "../shape.js";
 import { definitionAt, laneSteps, numberOf } from "../tree.js";
 import { abilityFor, type Ui, type WorkflowsPage } from "./page.js";
 import { button, note, problem, when } from "./parts.js";
 import { pickerHtml } from "./picker.js";
 import { startHtml } from "./start.js";
 import type { ItemView } from "../actions.js";
-import { answersLeft, answerWords, listFor, pathSentence, restSentence, stepSentence } from "./words.js";
+import { answersLeft, answerWords, heldBy, listFor, pathSentence, restSentence, stepSentence } from "./words.js";
 
 const words = (ref: OwnedTextRef | undefined) => ref ? esc(say.text(ref)) : "";
 const open = (state: RunState | undefined) => !!state && OPEN_RUN_STATES.includes(state);
@@ -28,7 +28,7 @@ export function runWords(state: RunState): string {
 // ── The list ──
 
 /** How a run came out, and that nobody pressed for it. */
-const ranWords = ({ by, state }: Pick<WorkflowRun, "by" | "state">) => by ? t.text("workflows.start.ran-itself", { state: runWords(state) }) : runWords(state);
+const ranWords = ({ by, state }: Pick<WorkflowRun, "by" | "state">) => !by ? runWords(state) : by.kind === "time" ? t.text("workflows.start.ran-at-time", { state: runWords(state) }) : t.text("workflows.start.ran-on-change", { state: runWords(state) });
 
 export function drawList({ ui, listEl }: WorkflowsPage): void {
   if (!ui.loaded) return;
@@ -39,7 +39,7 @@ export function drawList({ ui, listEl }: WorkflowsPage): void {
   }
   const rows = ui.list.map(flow => {
     const title = flow.title || t.text("workflows.flow.untitled"), last = flow.last_run, here = ui.flow?.workflow_id === flow.workflow_id;
-    const note = last && open(last.state) ? runWords(last.state) : flow.on && flow.start?.time ? recurrenceTimingText(flow.start.time) : flow.on && flow.start?.watch ? t.text("workflows.start.thing-changes", { thing: t.text("common.punctuation.quoted", { value: flow.start.watch.title }) }) : last ? when(last.updated_at) : "";
+    const note = last && open(last.state) ? runWords(last.state) : flow.on && flow.start?.time ? recurrenceTimingText(flow.start.time) : flow.on && flow.start?.watch ? t.text("workflows.start.thing-changes", { thing: t.text("common.punctuation.quoted", { value: flow.start.watch.title }) }) : flow.turned_off ? t.text("workflows.start.turned-off") : last ? when(last.updated_at) : "";
     return `<button type="button" class="wf-row directory-list-row${here ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}" data-frame-asset-title="${esc(title)}"${here ? ' aria-current="page"' : ""}>`
       + `<span class="wf-row__title">${esc(title)}</span><span class="wf-row__note"${last && last.state !== "running" && open(last.state) ? " data-you" : ""}>${esc(note)}</span></button>`;
   }).join("");
@@ -86,6 +86,13 @@ function textResult(page: WorkflowsPage, run: WorkflowRun, index: number): strin
   return head + (shown ? `<div class="wf-box wf-text">${title ? `<b>${esc(title)}</b>` : ""}<p>${esc(text ?? "")}</p>${parts}</div>` : "") + flags + (step.conversation ? note(talk(run, step)) : "");
 }
 
+/** What a letter had in it, blank by blank, once the platform's card is no longer there to show it. */
+function letterHtml(ui: Ui, run: WorkflowRun, index: number): string {
+  const definition = definitionAt(run, index), fields = definition.type === "ability" ? abilityFor(ui, definition)?.fields ?? [] : [], given = run.steps[index]!.send?.input ?? {};
+  const rows = Object.entries(given).filter(([name, value]) => name !== "account" && asText(value).trim()).map(([name, value]) => `<p><b>${esc(fields.find(field => field.name === name)?.title ?? "")}</b> ${esc(asText(value))}</p>`);
+  return rows.length ? `<div class="wf-box wf-text">${rows.join("")}</div>` : "";
+}
+
 /** A send that waits: the place where the platform draws what would go out, for the person to read, change and send (`openSend`). The page never draws it itself. */
 const sendPlace = (run: WorkflowRun, step: RunStep): string => `${step.problem ? `<p class="wf-warn" role="alert">${words(step.problem)}</p>` : ""}<div class="wf-send" data-wf-send="${esc([run.run_id, step.step_id, ...(run.outer ? [encodeURIComponent(run.outer.item.id)] : [])].join(":"))}"${run.outer ? ` data-step="${esc(run.outer.step.step_id)}" data-item="${esc(run.outer.item.id)}"` : ""} data-version="${step.send?.version ?? 0}"></div>`;
 
@@ -123,6 +130,8 @@ function doneResult(page: WorkflowsPage, run: WorkflowRun, index: number): strin
   return note(`${icon("check")}<span>${said ? esc(said) : sends ? t("workflows.result.sent", { time: when(step.ended_at ?? run.updated_at) }) : ability?.effect === "read" ? t("workflows.result.got") : t("workflows.result.did")}</span>${link}${back}`);
 }
 
+/** The run was stopped after something of this thing was done and before the rest was. */
+const isHalf = ({ problem }: Pick<RunStep, "problem">) => !!problem && "key" in problem && problem.key === "workflows.each.half";
 /** One thing of a stopped run can still be gone on with by itself; a run from another computer is only read. */
 const canAnswer = (ui: Ui, run: WorkflowRun) => isLive(ui) || !!run.outer && !!ui.run && !ui.run.imported;
 const skip = (run: WorkflowRun) => button(t("workflows.each.skip"), "each-answer", { step: run.outer!.step.step_id, item: run.outer!.item.id, answer: "skip" }, "ghost");
@@ -134,11 +143,14 @@ function result(page: WorkflowsPage, run: WorkflowRun, index: number): string {
   if (step.conversation && (step.state === "running" || step.state === "waiting")) return problem(step.state === "waiting" ? t("workflows.work.waiting") : t("workflows.work.running"), talk(run, step));
   if (step.state === "running") return definition.type === "ai" ? `<div class="wf-box wf-text wf-writing" aria-live="off"><span></span></div>` : note(t("workflows.result.working"));
   if (step.state === "waiting" && here) return definition.type === "ability" ? sendPlace(run, step) : definition.type === "review" ? reviewCard(run, step, definition) : definition.type === "judge" ? lookCard(run, step, definition) : "";
-  if (step.state === "checking") return `<div class="wf-box wf-unsure" role="group"><b>${step.send ? t("workflows.check.sent-title") : t("workflows.check.done-title")}</b><p>${step.send ? t("workflows.check.sent-hint") : t("workflows.check.done-hint")}</p>
+  if (step.state === "checking") return `<div class="wf-box wf-unsure" role="group"><b>${step.send ? t("workflows.check.sent-title") : t("workflows.check.done-title")}</b><p>${step.send ? t("workflows.check.sent-hint") : t("workflows.check.done-hint")}</p>${letterHtml(page.ui, run, index)}
     ${here ? `<div class="wf-go">${button(step.send ? t("workflows.check.was-sent") : t("workflows.check.was-done"), "settled", at(run, step))}${button(step.send ? t("workflows.check.not-sent") : t("workflows.check.not-done"), "again", at(run, step))}</div>` : ""}</div>`;
-  if (step.state === "held" || step.state === "failed") return (step.problem && "key" in step.problem && step.problem.key === "workflows.ready.no-model" && !page.ui.ai ? noModel() : "") + problem(words(step.problem) || t("workflows.run.step-failed"), again(t("workflows.page.try-again")) + stop);
-  // A send the person left, in a run that is over.
-  return step.state === "skipped" && step.send ? note(t("workflows.result.not-sent")) : "";
+  // Nothing went wrong: it is the person's to begin, and is done as them. In a run of the workflow's own that is this step alone.
+  const { by } = run.outer?.run ?? run, itself = !!by && !by.taken;
+  if ((step.state === "held" || step.state === "failed") && asksForPress(step)) return problem(`${words(step.problem)} <span class="wf-low">${itself ? t("workflows.work.as-you") : t("workflows.work.as-you-on")}</span>`, again(t("workflows.work.begin")) + stop);
+  if (step.state === "held" || step.state === "failed") return (step.problem && "key" in step.problem && step.problem.key === "workflows.ready.no-model" && !page.ui.ai ? noModel() : "") + problem(words(step.problem) || t("workflows.run.step-failed"), again(isHalf(step) ? t("workflows.each.go-on") : t("workflows.page.try-again")) + stop);
+  // A send the person left.
+  return step.state === "skipped" && step.send ? note(t("workflows.result.not-sent")) + letterHtml(page.ui, run, index) : "";
 }
 
 // ── The page ──
@@ -152,10 +164,11 @@ interface Drawing { readonly page: WorkflowsPage; readonly steps: readonly Workf
 function pathsHtml(drawing: Drawing, step: JudgeStep): string {
   const { page: { ui }, run, locked } = drawing, verdict = run?.steps.find(one => one.step_id === step.step_id)?.verdict;
   if (!step.paths) return locked ? "" : `<button type="button" class="wf-split" data-wf="split" data-step="${esc(step.step_id)}">${icon("git-branch")}<span>${t("workflows.path.split")}</span></button>`;
-  const ways = step.paths.map((path, index) => `<div class="wf-path" role="group" aria-label="${t("workflows.path.name", { path: index + 1 })}"${verdict && verdict.path !== path.path_id ? " data-aside" : ""}><div class="wf-say">${pathSentence(step, path)}</div>${listHtml(drawing, path.steps)}${locked ? ""
+  const read = (html: string) => locked ? still(html) : html;
+  const ways = step.paths.map((path, index) => `<div class="wf-path" role="group" aria-label="${t("workflows.path.name", { path: index + 1 })}"${verdict && verdict.path !== path.path_id ? " data-aside" : ""}><div class="wf-say">${read(pathSentence(step, path))}</div>${listHtml(drawing, path.steps)}${locked ? ""
     : `<button type="button" class="wf-split" data-wf="add" data-inside="${esc(path.path_id)}" aria-haspopup="dialog">${icon("plus")}<span>${t("workflows.page.add")}</span></button>`}</div>`).join("");
   const rest = restSentence(ui, step);
-  return `<div class="wf-paths">${ways}${rest ? `<div class="wf-path"${verdict?.path ? " data-aside" : ""}><div class="wf-say">${rest}</div></div>` : ""}${locked || !answersLeft(ui, step).length ? "" : `<button type="button" class="wf-split" data-wf="path-add" data-step="${esc(step.step_id)}">${icon("git-branch")}<span>${t("workflows.path.add")}</span></button>`}</div>`;
+  return `<div class="wf-paths">${ways}${rest ? `<div class="wf-path"${verdict?.path ? " data-aside" : ""}><div class="wf-say">${read(rest)}</div></div>` : ""}${locked || !answersLeft(ui, step).length ? "" : `<button type="button" class="wf-split" data-wf="path-add" data-step="${esc(step.step_id)}">${icon("git-branch")}<span>${t("workflows.path.add")}</span></button>`}</div>`;
 }
 
 /** How one thing stands, in a word. */
@@ -165,9 +178,10 @@ function itemWords(one: ItemView): string {
   if (one.state === "running") return t.text("workflows.item.running");
   if (one.state === "waiting") return step?.send ? t.text("workflows.item.nod") : t.text("workflows.item.read");
   if (one.state === "checking") return t.text("workflows.item.checking");
-  if (one.state === "held") return step?.problem && "key" in step.problem && step.problem.key === "workflows.each.half" ? t.text("workflows.item.half") : t.text("workflows.item.held");
-  if (one.state === "done") return t.text("workflows.item.done");
+  if (one.state === "held") return step && isHalf(step) ? t.text("workflows.item.half") : step && asksForPress(step) ? t.text("workflows.item.begin") : t.text("workflows.item.held");
+  if (one.state === "done") return one.letter === "sent" ? t.text("workflows.item.sent") : t.text("workflows.item.done");
   if (one.state === "ended") return t.text("workflows.item.ended");
+  if (one.state === "skipped" && one.letter) return one.letter === "sent" ? t.text("workflows.item.sent") : t.text("workflows.item.left");
   return one.state === "skipped" ? t.text("workflows.item.skipped") : t.text("workflows.item.stopped");
 }
 /** It stands still until the person does something about it. */
@@ -175,13 +189,28 @@ export const needsPerson = (one: Pick<ItemView, "state">) => one.state === "wait
 export const isOver = (one: Pick<ItemView, "state">) => one.state === "done" || one.state === "ended" || one.state === "skipped";
 const SHOWN = 30;
 
-function itemHtml(drawing: Drawing, step: EachStep, one: ItemView, position: number): string {
+/** The things of a list as the step before read them, by what tells them apart. */
+function thingsOf(run: WorkflowRun | undefined, { uses: [use] }: EachStep): ReadonlyMap<string, unknown> {
+  const from = run?.steps.find(one => one.step_id === use?.step), list = use && valueAt(from?.output, use.path), by = from?.items_by?.list === use?.path ? from?.items_by : undefined;
+  return new Map(Array.isArray(list) ? list.map((value: unknown, at) => [by ? itemIdOf(by.id, value) : String(at + 1), value]) : []);
+}
+const MOMENT = /^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/u;
+/** What a thing says beside its name, part by part, as its owner names them. A part without a name for people, an id, or records inside it is none of what it says. */
+const factsOf = (ui: Ui, steps: readonly WorkflowStep[], step: EachStep, title: string, value: unknown) => heldBy(ui, steps, step).flatMap(({ path, title: name, type, unnamed, coded }) => {
+  if (type === "object" || unnamed || coded || path.includes("[]")) return [];
+  const held = valueAt({ item: value }, path), said = Array.isArray(held) && held.some(one => typeof one === "object") ? "" : asText(held).trim();
+  return said && said !== title ? [{ name: path === "item" ? "" : name, said, words: type === "text" && !MOMENT.test(said) }] : [];
+});
+const factsHtml = (facts: ReturnType<typeof factsOf>): string => facts.length ? `<div class="wf-box wf-text wf-facts">${facts.map(({ name, said }) => `<p>${name && `<b>${esc(name)}</b> `}${esc(MOMENT.test(said) ? when(said) : said)}</p>`).join("")}</div>` : "";
+
+function itemHtml(drawing: Drawing, step: EachStep, one: ItemView, position: number, value: unknown): string {
+  const facts = factsOf(drawing.page.ui, drawing.steps, step, one.title, value), about = facts.filter(fact => fact.words).slice(0, 3).map(fact => fact.said).join(" · ");
   const { page: { ui }, run } = drawing, opened = ui.opened?.step === step.step_id && ui.opened.item === one.id, whole = one.whole ? one : opened ? ui.opened!.whole : undefined;
   const mark = needsPerson(one) ? "you" : one.state === "running" ? "running" : one.state === "done" || one.state === "ended" ? "done" : "", ids = { step: step.step_id, item: one.id };
   const inside = !opened ? "" : one.state === "queued" ? note(t("workflows.each.in-turn")) : one.state === "stopped" ? note(t("workflows.each.not-begun")) : !whole ? note(t("workflows.page.loading"))
-    : listHtml({ ...drawing, lane: step.steps, run: smallRun(run!, step, { ...whole, state: one.state }), locked: true }, step.steps) + (isOver(one) && !ui.run!.imported ? `<div class="wf-go">${button(t("workflows.each.redo"), "each-answer", { ...ids, answer: "redo" }, "link")}</div>` : "");
+    : factsHtml(facts) + listHtml({ ...drawing, lane: step.steps, run: smallRun(run!, step, { ...whole, state: one.state }), locked: true }, step.steps) + (isOver(one) && !ui.run!.imported ? `<div class="wf-go">${button(t("workflows.each.redo"), "each-answer", { ...ids, answer: "redo" }, "link")}</div>` : "");
   return `<li class="wf-item" data-wf-item="${esc(one.id)}"><button type="button" class="wf-item__row" data-wf="item" data-step="${esc(step.step_id)}" data-item="${esc(one.id)}" aria-expanded="${opened}"><span class="wf-node"${mark ? ` data-mark="${mark}"` : ""} aria-hidden="true">${mark === "done" ? icon("check") : ""}</span>`
-    + `<span class="wf-item__title">${esc(one.title || t.text("workflows.each.nth", { position }))}</span><span class="wf-item__state"${needsPerson(one) ? " data-you" : ""}>${esc(itemWords(one))}</span></button>${inside ? `<div class="wf-item__inside">${inside}</div>` : ""}</li>`;
+    + `<span class="wf-item__title">${esc(one.title || t.text("workflows.each.nth", { position }))}${about ? `<small>${esc(about)}</small>` : ""}</span><span class="wf-item__state"${needsPerson(one) ? " data-you" : ""}>${esc(itemWords(one))}</span></button>${inside ? `<div class="wf-item__inside">${inside}</div>` : ""}</li>`;
 }
 
 /** What is done for each thing: the steps themselves, and beside a run one line for each thing, opened to see where it stands. */
@@ -191,14 +220,16 @@ function eachHtml(drawing: Drawing, step: EachStep): string {
   const what = `<div class="wf-paths">${listHtml({ ...drawing, lane: step.steps, run: undefined }, step.steps)}${locked ? "" : `<button type="button" class="wf-split" data-wf="add" data-inside="${esc(id)}" aria-haspopup="dialog">${icon("plus")}<span>${t("workflows.page.add")}</span></button>`}</div>`;
   if (!run || !stands || stands.state === "queued" || !ui.run) return unknown + what;
   if (stands.asks !== undefined && stands.state === "waiting") return `<div class="wf-card" role="group" aria-label="${t("workflows.step.each")}"><p>${t("workflows.each.ask", { count: stands.asks })}</p>${isLive(ui) ? `<div class="wf-go">${button(t("workflows.each.ask-none"), "each-answer", { step: id, answer: "none" }, "primary")}${button(t("workflows.each.ask-all"), "each-answer", { step: id, answer: "all" })}</div>` : ""}</div>`;
-  const items = ui.run.items[id] ?? [], all = ui.folds[foldKey(id, "items")] ?? false, first = new Set((all ? items : items.filter((one, index) => !isOver(one) || index < SHOWN || ui.opened?.item === one.id)).map(one => one.id)), rest = items.length - first.size;
+  const things = thingsOf(run, step), items = ui.run.items[id] ?? [], all = ui.folds[foldKey(id, "items")] ?? false, first = new Set((all ? items : items.filter((one, index) => !isOver(one) || index < SHOWN || ui.opened?.item === one.id)).map(one => one.id)), rest = items.length - first.size;
   const shown = ui.folds[foldKey(id, "what")] ?? false, fold = `<button type="button" class="wf-fold" data-wf="each-fold" data-step="${esc(id)}" data-item="what" aria-expanded="${shown}">${icon(shown ? "chevron-down" : "chevron-right")}<span>${t("workflows.each.steps")}</span></button>${shown ? what : ""}`;
   const own = stands.state === "held" || stands.state === "failed" ? problem(words(stands.problem) || t("workflows.run.step-failed"), isLive(ui) ? button(t("workflows.page.try-again"), "again", { step: id }) + button(t("workflows.page.stop"), "stop", {}, "ghost") : "") : "";
   return (stands.found ? note(stands.found.todo ? t("workflows.each.found", { total: stands.found.total, count: stands.found.todo }) : t("workflows.each.nothing")) : "") + (stands.found?.unknown ? note(t("workflows.each.left-out", { count: stands.found.unknown })) : "") + own
-    + (items.length ? `<ol class="wf-items">${items.map((one, index) => first.has(one.id) ? itemHtml(drawing, step, one, index + 1) : "").join("")}</ol>` : "")
+    + (items.length ? `<ol class="wf-items">${items.map((one, index) => first.has(one.id) ? itemHtml(drawing, step, one, index + 1, things.get(one.id)) : "").join("")}</ol>` : "")
     + (rest ? `<button type="button" class="wf-split" data-wf="each-fold" data-step="${esc(id)}" data-item="items">${t("workflows.each.more", { count: rest })}</button>` : "") + fold;
 }
 
+/** The words of steps that are only read: no press, and no stop on the way for the keyboard. */
+const still = (html: string) => html.replaceAll('<button type="button" class="wf-word', '<button type="button" tabindex="-1" aria-disabled="true" class="wf-word');
 const listHtml = (drawing: Drawing, list: readonly WorkflowStep[], first = ""): string => list.length ? `<ol class="wf-steps"${drawing.locked ? " data-locked" : ""}>${first}${list.map((_, index) => stepHtml(drawing, list, index)).join("")}</ol>` : "";
 
 function stepHtml(drawing: Drawing, list: readonly WorkflowStep[], at: number): string {
@@ -209,7 +240,7 @@ function stepHtml(drawing: Drawing, list: readonly WorkflowStep[], at: number): 
   const asks = step.type === "ai" ? `<div class="wf-ask" role="textbox" aria-multiline="true" aria-label="${t("workflows.ai.ask")}" data-wf-ask="${esc(step.step_id)}" data-placeholder="${t("workflows.ai.placeholder")}"${locked ? "" : ' contenteditable="plaintext-only"'}>${esc(step.instructions)}</div>` : "";
   const missing = lacks && !(locked && state && state !== "queued") && (ui.asked || !isBlank(step)) ? problem(esc(lacks), ui.undo && !locked ? button(t("workflows.page.undo"), "undo", {}, "link") : "") : "";
   const model = step.type === "ai" && !ui.ai && !(locked && state && state !== "queued") ? noModel() : "";
-  return `<li class="wf-step" data-wf-step="${esc(step.step_id)}"${skipped ? " data-skipped" : ""}${state === "done" ? " data-done" : ""}>${node}<div class="wf-body"><div class="wf-say">${stepSentence(ui, steps, step)}</div>${asks}${missing}${model}${run && step.type !== "each" ? result(page, run, index) : ""}${step.type === "judge" ? pathsHtml(drawing, step) : step.type === "each" ? eachHtml(drawing, step) : ""}</div>`
+  return `<li class="wf-step" data-wf-step="${esc(step.step_id)}"${skipped ? " data-skipped" : ""}${state === "done" ? " data-done" : ""}>${node}<div class="wf-body"><div class="wf-say">${locked ? still(stepSentence(ui, steps, step)) : stepSentence(ui, steps, step)}</div>${asks}${missing}${model}${run && step.type !== "each" ? result(page, run, index) : ""}${step.type === "judge" ? pathsHtml(drawing, step) : step.type === "each" ? eachHtml(drawing, step) : ""}</div>`
     + (locked ? "" : `<button type="button" class="wf-dots" data-wf="step-menu" data-step="${esc(step.step_id)}" aria-haspopup="menu" aria-label="${t("workflows.page.step-menu", { step: number })}">${icon("more")}</button>`
       + (at < list.length - 1 ? `<button type="button" class="wf-between" data-wf="add" data-after="${esc(step.step_id)}" aria-label="${t("workflows.page.add-after", { step: number })}">${icon("plus")}</button>` : "")) + "</li>";
 }

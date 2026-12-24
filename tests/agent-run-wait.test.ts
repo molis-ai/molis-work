@@ -78,7 +78,7 @@ test("a cancelled wait lets go at once: following a round ends when the call's s
     async readCommandOutput() { throw new Error("unused"); },
     collaboration: {
       async read() { return []; }, async control() { throw new Error("unused"); }, async revise() { throw new Error("unused"); },
-      serveStarts: () => () => {}, ownerRuns() {},
+      async lastStarted() { return undefined; }, serveStarts: () => () => {}, ownerRuns() {},
     },
   };
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);

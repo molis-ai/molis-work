@@ -299,6 +299,17 @@ export function codingModels(context: PluginStartContext) {
     ({ provider_id, model_id, label, reasoning_effort, ...(vision === undefined ? {} : { vision }) }));
   return {
     list,
+    /**
+     * The model a new session starts with: the first listed, and none when a call that names none has no model now. While the platform's models
+     * are in use and cannot be, the person's own are listed to be picked, never taken by themselves.
+     */
+    starting: (): CodingModelChoice | null => service()?.availability().available ? list()[0] ?? null : null,
+    /** A round that names no model goes by the person's default. While there is none, the platform's own reason is kept: which connection to restore, or that none is set up. */
+    requireDefault(): void {
+      const state = service()?.availability();
+      if (!state) throw new ActionError("actions.model_required", "No model available for the round", { text_key: "common.error.model-required" });
+      if (!state.available) throw actionErrorFromAvailability(state);
+    },
     /** A queued round and a round starting now use the same choice and keep the platform's refusal intact. */
     requireChoice(providerId: unknown, modelId: unknown): CodingModelChoice {
       const model = list().find(entry => entry.provider_id === providerId && entry.model_id === modelId);

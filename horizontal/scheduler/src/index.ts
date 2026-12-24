@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS due_watches (
   subject_id TEXT NOT NULL,
   quiet_ms INTEGER NOT NULL CHECK (quiet_ms > 0),
   most_ms INTEGER NOT NULL CHECK (most_ms >= quiet_ms),
+  seen TEXT,
   PRIMARY KEY (install_id, partition_id, entry_key)
 );
 CREATE INDEX IF NOT EXISTS due_watches_subject ON due_watches (partition_id, subject_plugin, subject_kind, subject_id);
@@ -156,10 +157,13 @@ export class DueRegistry {
     const now = this.now();
     this.write(() => {
       const move = this.db.prepare("UPDATE due_entries SET due_at = ? WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?");
+      const drop = this.db.prepare("DELETE FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?");
       for (const raw of this.db.prepare("SELECT * FROM due_entries WHERE repeat_json IS NOT NULL AND due_at > ?").all(now.toISOString())) {
         const row = rowOf(raw);
-        const next = followsClock(row.repeat!) ? nextTime(row.repeat, now.getTime()) : null;
-        if (next !== null && next !== row.due_at) move.run(next, row.install_id, row.partition_id, row.source, row.entry_key);
+        if (!followsClock(row.repeat!)) continue;
+        const next = nextTime(row.repeat, now.getTime());
+        if (next === null) drop.run(row.install_id, row.partition_id, row.source, row.entry_key);
+        else if (next !== row.due_at) move.run(next, row.install_id, row.partition_id, row.source, row.entry_key);
       }
     });
   }
@@ -177,16 +181,21 @@ export class DueRegistry {
       this.forget(owner, entryKey);
       // A time kept under this name before is not one of the object's.
       this.db.prepare("DELETE FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = 'plugin' AND entry_key = ?").run(owner.install_id, owner.partition_id, entryKey);
-      this.db.prepare("INSERT INTO due_watches VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(owner.install_id, owner.plugin_id, owner.partition_id, entryKey, subject.plugin_uuid, subject.kind, subject.id, quiet_ms, most_ms);
+      this.db.prepare("INSERT INTO due_watches VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)").run(owner.install_id, owner.plugin_id, owner.partition_id, entryKey, subject.plugin_uuid, subject.kind, subject.id, quiet_ms, most_ms);
     });
   }
 
-  /** An object of a partition changed, or was deleted (`gone`); `by` names the pieces of work it was done for. Answers whether an entry waits for that. */
-  changed(partitionId: string, subject: DueWatch["subject"], by: readonly { readonly plugin_uuid: string; readonly work: string }[] = [], gone = false): boolean {
-    const watches = this.db.prepare("SELECT * FROM due_watches WHERE partition_id = ? AND subject_plugin = ? AND subject_kind = ? AND subject_id = ?").all(partitionId, subject.plugin_uuid, subject.kind, subject.id);
+  /**
+   * An object of a partition changed, or was deleted (`gone`); `by` names the pieces of work it was done for. `revision`: the version it is at now, where
+   * whoever tells knows it: one that was told before is the same object saved again as it was. Answers whether an entry waits for that.
+   */
+  changed(partitionId: string, subject: DueWatch["subject"], by: readonly { readonly plugin_uuid: string; readonly work: string }[] = [], { gone = false, revision }: { readonly gone?: boolean; readonly revision?: string } = {}): boolean {
+    const watches = this.db.prepare("SELECT * FROM due_watches WHERE partition_id = ? AND subject_plugin = ? AND subject_kind = ? AND subject_id = ?").all(partitionId, subject.plugin_uuid, subject.kind, subject.id)
+      .filter(row => gone || revision === undefined || row.seen !== revision);
     if (!watches.length) return false;
     this.write(() => {
       for (const row of watches) {
+        this.db.prepare("UPDATE due_watches SET seen = ? WHERE install_id = ? AND partition_id = ? AND entry_key = ?").run(revision ?? null, String(row.install_id), partitionId, String(row.entry_key));
         const owner = { install_id: String(row.install_id), plugin_id: String(row.plugin_id), partition_id: partitionId }, entryKey = String(row.entry_key);
         this.db.prepare("INSERT INTO due_watch_changes (install_id, partition_id, entry_key, at, work, gone) VALUES (?, ?, ?, ?, ?, ?)")
           .run(owner.install_id, partitionId, entryKey, this.now().toISOString(), by.find(piece => piece.plugin_uuid === owner.plugin_id)?.work ?? null, gone ? 1 : 0);
@@ -210,8 +219,10 @@ export class DueRegistry {
   /** What a watching entry has to hand over now, with the last change of it, so that only those are let go of once its wake succeeded. */
   private changeOf(entry: DueEntryRecord): DueEntryRecord["change"] {
     const rows = this.db.prepare("SELECT work, gone, MAX(seq) AS upto FROM due_watch_changes WHERE install_id = ? AND partition_id = ? AND entry_key = ? GROUP BY work, gone ORDER BY upto").all(entry.install_id, entry.partition_id, entry.entry_key) as { work: string | null; gone: number; upto: number }[], last = rows.at(-1);
-    return { works: [...new Set(rows.flatMap(row => row.work ?? []))], others: rows.some(row => row.work === null), ...(last?.gone ? { gone: true as const } : {}), upto: last?.upto ?? 0 };
+    return { of: this.watchOf(entry)?.subject_plugin ?? entry.plugin_id, works: [...new Set(rows.flatMap(row => row.work ?? []))], others: rows.some(row => row.work === null), ...(last?.gone ? { gone: true as const } : {}), upto: last?.upto ?? 0 };
   }
+  /** A watching entry with all that changed until now. */
+  asItStands(entry: DueEntryRecord): DueEntryRecord { return { ...entry, change: this.changeOf(entry)! }; }
   private forget(owner: Pick<DueEntryOwner, "install_id" | "partition_id">, entryKey: string): boolean {
     const key = [owner.install_id, owner.partition_id, entryKey] as const;
     this.db.prepare("DELETE FROM due_watch_changes WHERE install_id = ? AND partition_id = ? AND entry_key = ?").run(...key);
@@ -562,6 +573,8 @@ export class DueTimer {
     if (!entry.change && entry.entry_key !== OVERVIEW_REFRESH_ENTRY_KEY && runIsMissed(entry.due_at, Math.max(now.getTime(), this.now()))) return;
     let woken = false;
     try {
+      // What changed while it waited its turn goes with it.
+      if (entry.change) entry = this.registry.asItStands(entry);
       await this.options.wake(entry);
       woken = true;
       this.putOff.delete(key);

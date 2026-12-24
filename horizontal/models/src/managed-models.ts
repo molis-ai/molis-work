@@ -594,7 +594,9 @@ export async function managedSettingsView(home: string, options: ManagedSettings
 export function managedChoiceList(home: string, selectedModelId: ManagedModelId = DEFAULT_MANAGED_MODEL_ID): { provider_id: string; model_id: string; label: string; vision?: boolean; reasoning_effort: boolean }[] {
   const selected = managedModelRecord(home, selectedModelId);
   if (!selected) return [];
-  return MANAGED_MODEL_DEFINITIONS.flatMap(definition => {
+  // The one the person set as the default comes first: a list is started from its first.
+  const others = MANAGED_MODEL_DEFINITIONS.filter(definition => definition.model_id !== selectedModelId);
+  return [...MANAGED_MODEL_DEFINITIONS.filter(definition => definition.model_id === selectedModelId), ...others].flatMap(definition => {
     const record = managedModelRecord(home, definition.model_id);
     if (!record) return [];
     return [{

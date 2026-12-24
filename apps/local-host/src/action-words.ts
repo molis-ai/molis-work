@@ -72,6 +72,26 @@ function declaredRuleWords(project: ActionLocaleReaders | undefined, home: strin
 /** A destination's words in the reader's language: its name, its button, what it needs first, and what dropping a file on it does. */
 interface DestinationWords { readonly title?: string; readonly intake?: string; readonly attach?: string; readonly needs?: readonly IntakeNeed[]; readonly file?: string }
 
+type FieldNames = (title: string, title_text: { readonly key: string }) => string;
+const NAMED = new WeakMap<object, boolean>();
+/** Whether a schema names any of its fields in its owner's dictionary; asked once for each declaration. */
+function namesFields(schema: unknown): boolean {
+  if (!schema || typeof schema !== "object") return false;
+  const known = NAMED.get(schema);
+  if (known !== undefined) return known;
+  NAMED.set(schema, false);
+  const found = "title_text" in schema && typeof (schema as { title?: unknown }).title === "string" || Object.values(schema).some(namesFields);
+  NAMED.set(schema, found);
+  return found;
+}
+/** The schema with those names as its owner says them now; the very same object where nothing in it has one. */
+function namedFields<T>(schema: T, say: FieldNames): T {
+  if (!namesFields(schema)) return schema;
+  if (Array.isArray(schema)) return schema.map(part => namedFields(part, say)) as T;
+  const { title, title_text } = schema as { title?: unknown; title_text?: { readonly key: string } }, parts = Object.fromEntries(Object.entries(schema as object).map(([name, part]) => [name, name === "title_text" ? part : namedFields(part, say)]));
+  return (typeof title === "string" && title_text ? { ...parts, title: say(title, title_text) } : parts) as T;
+}
+
 /** People read the action's declared display words, including those owned by the system library. */
 export function resolveActionLibraryWords<T extends Omit<ActionView, "availability">>(
   actions: readonly T[],
@@ -80,8 +100,11 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     readonly homeDirectory?: string;
     readonly projectReaders?: ActionLocaleReaders;
     readonly locale?: string | null;
+    /** Also what a person reads of the blanks an action takes and hands on. */
+    readonly fields?: true;
   } = {},
 ): {
+  readonly fields: ReadonlyMap<T, Partial<Pick<ActionView["action"], "input_schema" | "output_schema">>>;
   readonly titles: ReadonlyMap<T, string>;
   readonly descriptions: ReadonlyMap<T, string>;
   readonly providers: ReadonlyMap<T, string>;
@@ -93,6 +116,7 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
   const providers = new Map<T, string>();
   const fragments = new Map<string, { title: string; hint: string }>();
   const verbs = new Map<T, DestinationWords>();
+  const fields = new Map<T, Partial<Pick<ActionView["action"], "input_schema" | "output_schema">>>();
   const readers = new Map<string, PluginTextReader | null>();
   const locale = options.locale ?? activeLocale() ?? currentLocale();
   let ruleWords: ReturnType<typeof declaredRuleWords> | undefined;
@@ -117,6 +141,11 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     const system = kind === "system" ? SYSTEM_LIBRARY_WORDS[`${provider_id}/${view.capability_id}`] : undefined;
     const title = view.action.title_text ?? system?.title;
     const description = view.action.description_text ?? system?.description;
+    const { input_schema, output_schema } = view.action;
+    if (options.fields && (namesFields(input_schema) || namesFields(output_schema))) {
+      const say: FieldNames = (given, text) => resolveManifestText(owner, given, text, resolve);
+      fields.set(view, { ...(input_schema ? { input_schema: namedFields(input_schema, say) } : {}), ...(output_schema ? { output_schema: namedFields(output_schema, say) } : {}) });
+    }
     if (title) titles.set(view, resolveManifestText(owner, view.action.title, title, resolve));
     if (description) descriptions.set(view, resolveManifestText(owner, view.action.description, description, resolve));
     const rule = ruleFunctionKey({ provider_id, capability_id: view.capability_id });
@@ -148,7 +177,7 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     const file = intakeMaterial(intake, "file"), fileHint = file?.hint_text ? resolveManifestText(owner, file.hint, file.hint_text, resolve) : undefined;
     if (intakeTitle !== undefined || intakeVerb !== undefined || attachVerb !== undefined || needs || fileHint !== undefined) verbs.set(view, { ...(intakeTitle === undefined ? {} : { title: intakeTitle }), ...(fileHint === undefined ? {} : { file: fileHint }), ...(intakeVerb === undefined ? {} : { intake: intakeVerb }), ...(attachVerb === undefined ? {} : { attach: attachVerb }), ...(needs ? { needs } : {}) });
   }
-  return { titles, descriptions, providers, verbs, fragments };
+  return { titles, descriptions, providers, verbs, fragments, fields };
 }
 
 /** An action as a record kept it, for reading its titles the way the capability library reads the live action. */

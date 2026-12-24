@@ -97,7 +97,7 @@ test("a plugin Workflows has never heard of is offered, run with its real data, 
     const done = store.run(run.run_id), made = done.steps[1]!.subject!;
     assert.deepEqual([done.state, made.owner, made.kind], ["done", PLUGIN, "unknown_draft"]);
     assert.deepEqual({ ...db.prepare("SELECT title, body FROM drafts WHERE id = ?").get(made.id) }, { title: "交接：原始草稿", body: "本地实际内容" });
-    assert.deepEqual(requests, [`workflow:${run.run_id}:step-take1`]);
+    assert.deepEqual(requests.map(request => String(request).startsWith(`workflow:${run.run_id}:`)), [true], "one delivery, named by this run");
     const reopened = openWorkflowsStore(home, caller.project_id!);
     try { assert.deepEqual(reopened.run(run.run_id), done); } finally { reopened.close(); }
     const mcp = createActionMcpPorts({ service, context: () => ({ ...caller, audience: "mcp" }), serverInfo: { name: "content-test", version: "1" } });

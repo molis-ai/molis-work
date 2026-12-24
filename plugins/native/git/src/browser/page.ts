@@ -134,6 +134,8 @@ export interface GitPage {
   draft: string;
   busy: boolean;
   lastPrepared: Prepared | null;
+  /** What waits for the folder to be read: a refresh that takes another's place does it in its stead. */
+  afterRead: (() => void) | null;
   /** What this page asked for as it was asked, to ask again with another signature. Not kept over a reload. */
   asked: { readonly reviewId: string; readonly operation: { action: string } & Record<string, unknown>; readonly title: string } | null;
   waiting: { readonly reviewId: string; readonly title: string; readonly outcome: string } | null;
@@ -156,7 +158,7 @@ export function createPage(host: GitHost, lifetime: GitLifetime): GitPage {
     drafts: null, formDraft: null, conflictDraft: null, viewSignal: undefined, initialRead: true, working: 0, whenIdle: () => {}, opener: null,
     folder: undefined, elsewhere: false, workspace: "", workspaceName: "", generation: 0, resultSelection: { kind: "list" }, reopen: null, view: null,
     changeRows: [], changesCursor: null, picks: { staged: new Set(), changes: new Set() }, landed: new Set(), unshown: new Set(), nextStep: null,
-    records: [], operationsCursor: null, operationsTicket: 0, summary: null, draft: "", busy: false, lastPrepared: null, asked: null, waiting: null, inPlace: null, indexAttempt: null,
+    records: [], operationsCursor: null, operationsTicket: 0, summary: null, draft: "", busy: false, lastPrepared: null, afterRead: null, asked: null, waiting: null, inPlace: null, indexAttempt: null,
     comparison: null, layout: "unified", conflictSides: { ours: ":ours", theirs: ":theirs" },
   };
 }
@@ -379,7 +381,8 @@ export function placeOf(page: GitPage): Place {
 
 /** One selection owns the open item. Refreshing the list does not change it. */
 export function selectResult<T extends ResultContent>(page: GitPage, content: T, options: ShowOptions = {}): T & ResultContext {
-  page.directoryItem = undefined;
+  // What is opened takes the place of what was picked or was to be opened again.
+  page.directoryItem = undefined; page.reopen = null;
   page.host.root.removeAttribute("data-assistant-context");
   const held = document.activeElement, selected = { ...content, workspace: page.workspace, signal: page.viewSignal, opened: {} };
   page.resultSelection = selected;

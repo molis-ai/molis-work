@@ -15,6 +15,7 @@ const card = (readText: Say, view: GrantCardView, width: number): string =>
 export function renderGrantCardSection(readText: Say): string {
   const mail = "Gmail", list = uiText.text("workbench.grant-card-specimens.list");
   const content: GrantCardContent = { title: uiText.text("workbench.grant-card-specimens.work"), lines: [
+    { group: "reads", project: true, by: [uiText.text("workbench.grant-card-specimens.look-up")], except: ["Coding"] },
     { group: "reads", provider: mail, title: uiText.text("workbench.grant-card-specimens.search"), account: "me@example.com" },
     { group: "changes", provider: list, title: uiText.text("workbench.grant-card-specimens.add-row"), about: uiText.text("workbench.grant-card-specimens.subscribers") },
     { group: "changes", provider: list, title: uiText.text("workbench.grant-card-specimens.change-row"), later: true },

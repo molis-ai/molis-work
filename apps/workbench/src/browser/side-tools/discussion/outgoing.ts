@@ -3,7 +3,7 @@ import type { ImMessage, ImThread } from "@molis-ai/molis-work-contracts/service
 import { DRAFTS, createStore, isExcerpt, isNote, type Draft, type Drafts, type NoteDraft, type TopicDraft } from "./drafts.js";
 import type { Reading } from "./reading.js";
 import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { accessEnded, errorText, imApi, projectId, titleOf, type DiscussionState, type Room } from "./room.js";
+import { accessEnded, errorText, imApi, projectId, titleOf, writeHint, type DiscussionState, type Room } from "./room.js";
 import { askName, focusBox, inView, showMessages } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 
@@ -345,7 +345,7 @@ export function createSender(
       { quote } = state,
       { excerpts } = state,
       subjects = state.subjects.slice();
-    if (!text.trim() && !subjects.length && !excerpts.length) return failed(globalThis.t.text("workbench.discussion.write-placeholder"));
+    if (!text.trim() && !subjects.length && !excerpts.length) return failed(writeHint(state));
     if (!(await opening) || !state.room) {
       if (await askName(state, view.setError)) return { ...failed(globalThis.t.text("workbench.discussion.name-first")), feedback: "page" };
       return failed(

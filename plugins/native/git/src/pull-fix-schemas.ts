@@ -1,9 +1,9 @@
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { arraySchema, nullableSchema, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 
-/** What the person can have fixed from a pull request of theirs: a check that failed, a thread on a line, or a plain comment. */
+/** What the person can have fixed from a pull request of theirs: a check that failed, a thread on a line, a plain comment, or what they wrote there themselves for Molis to do (`note`, by the comment it is in). */
 const text = { type: "string" } as const, id = { type: "string", minLength: 1 } as const, number = { type: "integer", minimum: 1 } as const, flag = { type: "boolean" } as const;
-const kind = { enum: ["check", "thread", "comment"] } as const;
+const kind = { enum: ["check", "thread", "comment", "note"] } as const;
 
 export const pullFixInput = objectSchema({ workspace_id: id, number, kind, target: id }, ["number", "kind", "target"]);
 export const pullFixesInput = objectSchema({ workspace_id: id, number }, ["number"]);
@@ -21,6 +21,8 @@ const fix = objectSchema({ id, kind, target: id, head_sha: text, executor: text,
 /** Who would do it, or `null` when no plugin here can; and the folder as it is, for `fixBlock`. `remote`: where a push for the pull request goes. */
 const taker = nullableSchema(objectSchema({ title: text, problem: nullableSchema(text), here: flag }));
 const local = objectSchema({ head: nullableSchema(text), upstream: nullableSchema(text), behind: flag, merging: flag, remote: nullableSchema(text) });
-export const pullFixOutput = objectSchema({ fix }), pullFixesOutput = objectSchema({ taker, local, fixes: arraySchema(fix) }), pullFixStopOutput = objectSchema({ stopped: { const: true } });
+/** Whether the person's own notes are gone by without a press here, those written since when, and which were: `refused` says why nothing was begun for one. */
+const notes = objectSchema({ on: flag, since: nullableSchema(text), taken: arraySchema(objectSchema({ id, refused: nullableSchema(text) })) });
+export const pullFixOutput = objectSchema({ fix }), pullFixesOutput = objectSchema({ taker, local, fixes: arraySchema(fix), notes }), pullFixStopOutput = objectSchema({ stopped: { const: true } });
 export type PullFixes = InferActionInput<typeof pullFixesOutput>;
 export type PullFix = PullFixes["fixes"][number];

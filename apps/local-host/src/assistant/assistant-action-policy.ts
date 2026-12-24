@@ -200,6 +200,8 @@ export async function purgeAssistantProject(home: string, projectId: string, liv
 /** What one Assistant dispatch hands the executor beyond the action input: original text, named Skills or scheduled origin. */
 export interface ExecutorHanded {
   scheduled?: true;
+  /** Work the person let run with nobody there begins it (S-unattended-work): nobody watches what its round does. */
+  alone?: true;
   roles?: { start(): TaskPromptDelivery | undefined; uses: readonly PromptUse[] };
   original?: Omit<HostOfferedOriginalInput, "action">;
   /** Words a page wrote for the person, for the executor's steer: what its round shows instead of the text the model gets. */
@@ -216,6 +218,7 @@ interface ExecutorDelivery {
   capability_id: string;
   role: "run.start" | "run.control";
   scheduled?: typeof SCHEDULED_REQUEST;
+  alone?: true;
   task?: TaskPromptDelivery;
   supplement?: { text: string; roles: readonly PromptUse[] };
   relayed?: RelayedWords;
@@ -255,14 +258,14 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
     discoverOne: async reference => client.discoverOne(await current, reference),
     invoke: async (definition, input, control, transport) => {
       const caller = await current, role = workExecutorRoleOf(definition.action);
-      if (role === "run.start" && (skills || handed.scheduled || handed.roles) && !used.start) {
+      if (role === "run.start" && (skills || handed.scheduled || handed.alone || handed.roles) && !used.start) {
         const install_id = await installOf(definition, "Round executor installation mismatch");
         if (used.start) throw new ActionError("actions.forbidden", "Executor already received this round", { text_key: "common.error.forbidden" });
         used.start = true;
         const named: ActionNamedSkills | undefined = skills && { install_id, action: exact(definition), from: "host", refs: skills };
         const context: ExecutorCaller = { ...caller, ...(named ? { named_skills: named } : {}),
           [delivery]: { install_id, role, capability_id: definition.capability_id, task: handed.roles?.start(),
-            ...(handed.scheduled ? { scheduled: SCHEDULED_REQUEST } : {}) } };
+            ...(handed.scheduled ? { scheduled: SCHEDULED_REQUEST } : {}), ...(handed.alone ? { alone: true as const } : {}) } };
         return bindActionClient(client, () => context).invoke(definition, input, control, transport);
       }
       if (role !== "run.control" || (input as { kind?: string })?.kind !== "steer") return bindActionClient(client, () => caller).invoke(definition, input, control, transport);

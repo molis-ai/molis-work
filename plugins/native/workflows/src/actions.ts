@@ -16,9 +16,10 @@ import { asCodedError, refusalReason, WORKFLOWS_PLUGIN_ID, workflowsErrors } fro
 import { agreedKeys, type AbilityNow } from "./auto.js";
 import { autoCommands, autoSchemas, createAuto, type AutoLook, type AutoPorts, type AutoView } from "./auto-actions.js";
 import { assertReady, createExecutor, type ActionReach, type ExecutionPorts } from "./execute.js";
-import { beganAgain, currentStep, endedAt, goesByItself, goesOn, interruptedRun, isSettled, jobSteps, OPEN_RUN_STATES, runOf, stepToAnswer, withStep, type RunItem, type RunStep, type Workflow, type WorkflowRun, stoppedRun, stoppedItem } from "./run.js";
+import { beganAgain, currentStep, endedAt, goesByItself, goesOn, interruptedRun, isSettled, jobSteps, leftOut, OPEN_RUN_STATES, runOf, stepToAnswer, withStep, type RunItem, type RunStep, type Workflow, type WorkflowRun, stoppedRun, stoppedItem } from "./run.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
 import { choicePage, pageFields, pageOutput, type RunSummary, type WorkflowSummary, type WorkflowsStore } from "./store.js";
+import { asksForPress } from "./shape.js";
 import { definitionAt, flatSteps, numberOf, parseStart, parseSteps, withFreshIds, type EachStep, type WorkflowStep } from "./steps.js";
 
 /** Where the handlers read and write, and how they reach the rest of the directory: always as the running call, never as the plugin itself. */
@@ -63,7 +64,7 @@ const carries: Declared = { invalidates: ["self"], result_subject: { id: "run.wo
 /** What the page needs beside a workflow: why a step cannot run as it stands. A step that can has no entry. */
 export type StepGaps = Readonly<Record<string, string>>;
 /** One thing of a step done for each, as a list shows it: what waits for the person is whole, of any other only where its steps stand (`workflows.runs.item` has the rest). */
-export type ItemView = Pick<RunItem, "id" | "title" | "state" | "steps"> & { readonly whole?: true };
+export type ItemView = Pick<RunItem, "id" | "title" | "state" | "steps"> & { readonly whole?: true; /** What became of the letter it had. */ readonly letter?: "sent" | "left" };
 export interface RunView { readonly run: WorkflowRun; readonly steps: readonly BackgroundJobStep[]; readonly imported: boolean; /** By the step that is done for each of them. */ readonly items: Readonly<Record<string, readonly ItemView[]>> }
 
 const sendReview = define<TrustedReviewOffer>()("runs.send-review", "发出前看一眼",
@@ -138,6 +139,8 @@ export const WORKFLOWS_ACTIONS: readonly ActionDefinition[] = [...Object.values(
 export const WORKFLOWS_ACTION_PERMISSIONS = [...new Set(WORKFLOWS_ACTIONS.flatMap(definition => definition.action.permissions))];
 
 const decoded = (text: string): string => { try { return decodeURIComponent(text); } catch { return movedOn(); } };
+/** What a conversation itself answered: nothing more comes of it. */
+const WORK_ENDED: readonly string[] = ["workflows.work.gone", "workflows.work.failed"];
 const movedOn = (): never => { throw workflowsErrors.conflict("Workflow run moved on", { key: "workflows.error.run-changed" }); };
 
 /** A step as a list names it: what it does, or for an AI step the first words it was asked with. */
@@ -171,7 +174,17 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
 
   /** What is being carried on or sent here just now, as `active` names it. */
   const keyOf = (runId: string, stepId?: string, itemId?: string) => [runId, stepId, itemId].filter(part => part !== undefined).join("\n");
-  const executor = createExecutor({ ...ports, titleOf: stepTitle, sending: (...one) => active.has(keyOf(...one)) });
+  /**
+   * Whether a step of a run that goes by itself, or of one thing in it, was handed over on the person's own press and is not through. Only they can read
+   * that conversation (C-11): once nothing follows it for them any more, it is left for their next press.
+   */
+  const leftToPerson = (runId: string, stepId: string, itemId?: string): boolean => ports.read(store => {
+    const run = store.run(runId);
+    if (!goesByItself(run) || !flatSteps(run.definition).some(step => step.type === "ai" && step.how === "work")) return false;
+    const steps = itemId === undefined ? run.steps.filter(step => step.step_id === stepId) : store.item(runId, stepId, itemId).steps, at = steps[currentStep({ steps })];
+    return !!at?.conversation && at.state !== "done";
+  });
+  const executor = createExecutor({ ...ports, titleOf: stepTitle, sending: (...one) => active.has(keyOf(...one)) || leftToPerson(...one) });
 
   /** Whether the person's own press is seeing to a step of this run just now: a letter on its way, work with tools. */
   const pressed = (runId: string): boolean => [...active.keys()].some(key => key.startsWith(runId + "\n"));
@@ -204,8 +217,9 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   };
   const view = (stored: WorkflowRun): RunView => ports.read(store => ({ run: stored, steps: jobSteps(stored, stepTitle), imported: store.isImported(stored.run_id),
     items: Object.fromEntries(stored.definition.flatMap(step => step.type !== "each" ? [] : [[step.step_id, store.items(stored.run_id, step.step_id).map((one): ItemView => {
-      const small = standingItem(store, stored, step, one), { id, title } = one, state = one.state === "queued" || one.state === "skipped" ? one.state : small.state;
-      return state === "waiting" || state === "checking" || state === "held" ? { id, title, state, steps: small.steps, whole: true } : { id, title, state, steps: small.steps.map(({ step_id, state }) => ({ step_id, state })) };
+      const small = standingItem(store, stored, step, one), { id, title } = one, letter = one.steps.some(step => step.sent) ? "sent" as const : one.steps.some(step => step.send && step.state === "skipped") ? "left" as const : undefined;
+      const line = { id, title, ...(letter ? { letter } : {}) }, state = one.state === "queued" || one.state === "skipped" ? one.state : small.state;
+      return state === "waiting" || state === "checking" || state === "held" ? { ...line, state, steps: small.steps, whole: true } : { ...line, state, steps: small.steps.map(({ step_id, state }) => ({ step_id, state })) };
     })]])) }));
   /** Goes on in the background with this call's own authority. A run is carried on once at a time. */
   const carryOn = async (stored: WorkflowRun, rested?: () => Promise<void>): Promise<void> => {
@@ -327,7 +341,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     if (executor.more(run_id)) { mark(run_id); await goesOnAfter(ports.read(store => store.run(run_id))); }
   });
   /**
-   * Work with tools in a run that began by itself is done for whoever presses, as them (C-11), and that step alone: what comes after it, and what
+   * Work with tools in a run that began by itself, or a step refused with nobody there, is done for whoever presses, as them (C-11), and that step alone: what comes after it, and what
    * else the run has to do meanwhile, is the workflow's.
    */
   const doneByPerson = async (place: WorkflowRun, stepId: string): Promise<void> => {
@@ -377,8 +391,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     await change(step => {
       if (step.undone_at) throw workflowsErrors.conflict("Step was already undone", { key: "workflows.error.undo-none" });
       if (step.undo_sent_at && !input.again) throw workflowsErrors.uncertain("An earlier undo has no known outcome", { key: "workflows.error.undo-unconfirmed" });
-      const { undo_problem: _problem, ...rest } = step;
-      return { ...rest, undo_sent_at: new Date().toISOString() };
+      return { ...step, undo_sent_at: new Date().toISOString() };
     });
     await reach.invoke(declared.reference as Required<ActionReference>, declared.input);
     await change(({ undo_sent_at: _sent, ...step }) => ({ ...step, undone_at: new Date().toISOString() }));
@@ -396,7 +409,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     }),
     bind(workflowsActions.list, async input => ports.read(store => {
       const page = store.listPage(input);
-      return { ...page, items: page.items.map(item => ({ ...item, ...(item.start ? { on: auto.starts(item.workflow_id) } : {}), ...(item.last_run ? { last_run: { ...item.last_run, state: standing(store, item.last_run.run_id).state } } : {}) })) };
+      return { ...page, items: page.items.map(item => ({ ...item, ...(item.start ? { on: auto.starts(item.workflow_id), ...(auto.turnedOff(item.workflow_id) ? { turned_off: true as const } : {}) } : {}), ...(item.last_run ? { last_run: { ...item.last_run, state: standing(store, item.last_run.run_id).state } } : {}) })) };
     })),
     bind(workflowsActions.get, async (input, _caller, reach) => {
       const found = ports.read(store => store.get(input.id));
@@ -421,23 +434,28 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     }),
     bind(workflowsActions.update, async (input, caller, reach) => {
       const definition = input.steps === undefined ? undefined : parseSteps(input.steps), start = input.start === undefined ? undefined : input.start && parseStart(input.start);
-      const { before, record } = ports.read(store => ({ before: store.get(input.id), record: store.auto(input.id) })), steps = definition ?? before.steps;
-      // Another name adds nothing, whatever can be asked about its steps just now.
-      const keys = record && (definition || start !== undefined ? agreedKeys(steps, start === undefined ? before.start : start ?? undefined, await abilityNow(reach, steps)) : record.now);
-      const answer = await ports.write(store => {
-        const previous = input.revision === undefined ? undefined : store.get(input.id);
-        const saved = store.update(input.id, { ...(input.title === undefined ? {} : { title: input.title }), ...(definition ? { steps: definition } : {}), ...(start === undefined ? {} : { start }) });
-        if (keys) auto.edited(store, input.id, caller, keys, before.start);
-        return { workflow: saved, ...(previous && input.revision !== previous.revision ? { previous } : {}) };
-      });
-      // More to do than the person agreed to, or changed by someone else: what it was doing by itself stops with it.
-      if (keys) { await auto.keep(input.id); if (!auto.starts(input.id)) await auto.stopOwn(input.id); }
-      return answer;
+      for (;;) {
+        const { before, record } = ports.read(store => ({ before: store.get(input.id), record: store.auto(input.id) })), steps = definition ?? before.steps;
+        // Another name adds nothing, whatever can be asked about its steps just now.
+        const keys = record && (definition || start !== undefined ? agreedKeys(steps, start === undefined ? before.start : start ?? undefined, await abilityNow(reach, steps)) : record.now);
+        const answer = await ports.write(store => {
+          // Saved from elsewhere since it was weighed: what this makes of it is weighed again.
+          if (keys && store.get(input.id).revision !== before.revision) return undefined;
+          const previous = input.revision === undefined ? undefined : store.get(input.id);
+          const saved = store.update(input.id, { ...(input.title === undefined ? {} : { title: input.title }), ...(definition ? { steps: definition } : {}), ...(start === undefined ? {} : { start }) });
+          if (keys) auto.edited(store, input.id, caller, keys, before.start);
+          return { workflow: saved, ...(previous && input.revision !== previous.revision ? { previous } : {}) };
+        });
+        // More to do than the person agreed to, or changed by someone else: what it was doing by itself stops with it.
+        if (!answer) continue;
+        if (keys) { await auto.keep(input.id); if (!auto.starts(input.id)) await auto.stopOwn(input.id); }
+        return answer;
+      }
     }),
     bind(workflowsActions.delete, async input => { await ports.write(store => store.delete(input.id)); await auto.keep(input.id); await auto.stopOwn(input.id); await auto.dealt(input.id); return { ok: true as const }; }),
     bind(workflowsActions.runs, async input => ports.read(store => {
       const page = store.runsPage(input.id, input);
-      return { ...page, items: page.items.map(item => item.state === "running" ? { ...item, state: standing(store, item.run_id).state } : item) };
+      return { ...page, items: page.items.map(item => OPEN_RUN_STATES.includes(item.state) ? { ...item, state: standing(store, item.run_id).state } : item) };
     })),
     bind(workflowsActions.run, async input => view(ports.read(store => standing(store, input.id)))),
     bind(workflowsActions.start, async (input, _caller, reach) => {
@@ -462,7 +480,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
           const { run, step, item: one } = stored.outer ?? movedOn(), over = isSettled(one), stands = stored.steps[currentStep(stored)]?.state;
           // What may have been sent is looked into first, and what goes on just now is let be.
           if (input.answer === "redo" ? !over : over || !["waiting", "held", "failed"].includes(stands ?? "")) return movedOn();
-          store.saveItem(run, step, one, input.answer === "redo" ? beganAgain(step, one) : { ...one, state: "skipped", steps: stored.steps });
+          store.saveItem(run, step, one, input.answer === "redo" ? beganAgain(step, one) : leftOut({ ...one, steps: stored.steps }, at));
           return stored;
         }
         if (input.answer === "all" || input.answer === "none") {
@@ -479,15 +497,16 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         }
         // It is still being sent: what came of it is told by the send itself.
         if (active.has(keyOf(input.id, stored.outer?.step.step_id ?? input.step, stored.outer?.item.id))) throw workflowsErrors.conflict("It is still being sent", { key: "workflows.error.still-sending" });
-        if (input.answer === "done") return store.mergeRun(stored, withStep(stored, stepToAnswer(stored, input.step, ["checking"]), { state: "done", ended_at: at, output: null }, ["attempted_at", "problem", "send"]));
+        const checked = input.answer === "done" ? stepToAnswer(stored, input.step, ["checking"]) : -1;
+        if (checked >= 0) return store.mergeRun(stored, withStep(stored, checked, { ...(stored.steps[checked]!.send ? { sent: true as const } : {}), state: "done", ended_at: at, output: null }, ["attempted_at", "problem", "send"]));
         const index = stepToAnswer(stored, input.step, ["checking", "held", "failed"]), step = stored.steps[index]!;
         // A send is never repeated from here: it waits for the person's nod again, over what it would send.
         return store.mergeRun(stored, step.send ? withStep(stored, index, { state: "waiting", send: { ...step.send, version: step.send.version + 1 } }, ["attempted_at", "problem"])
-          // Work that ended without an answer is handed over anew; work only lost from sight is followed on.
-          : withStep(stored, index, { state: "queued" }, ["attempted_at", "problem", "started_at", ...(step.state === "failed" ? ["conversation"] as const : [])]));
+          // Work that ended without an answer is handed over anew; work only lost from sight, or not to be read just then, is followed on.
+          : withStep(stored, index, { state: "queued" }, ["attempted_at", "problem", "started_at", ...(step.problem && "key" in step.problem && WORK_ENDED.includes(step.problem.key) ? ["conversation"] as const : [])]));
       };
       return moves(async mark => {
-        const { answered, on, left, working } = await ports.write(store => {
+        const { answered, on, left, working, theirs } = await ports.write(store => {
           store.assertOwnRun(input.id);
           // Off by now: what it had begun by itself is over, and what the person takes up of it is theirs from here on.
           const before = store.run(input.id), working = goesByItself(before) && !auto.startsIn(store, before.workflow_id) ? lapses(store, input.id) : undefined;
@@ -496,11 +515,9 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
           // The run goes on with this one, whatever it stood at: it waited, was stopped, or was over. One that is being carried on takes it up by itself.
           const on = stored.outer && (working || !active.has(input.id)) ? store.saveRun(run, goesOn(standing(store, input.id), stored.outer.step.step_id)) : undefined;
           mark(input.id);
-          return { answered, on, working, left: input.answer === "skip" ? stored.steps[currentStep(stored)]?.conversation : undefined };
+          return { answered, on, working, theirs: goesByItself(run) && byPerson(stored, input), left: input.answer === "skip" ? stored.steps[currentStep(stored)]?.conversation : undefined };
         });
         if (working) await lets(input.id, working);
-        // Work with tools is done as the person who presses (C-11), that step alone; anything else of a run of the workflow's own goes on as the workflow.
-        const theirs = goesByItself(answered) && byPerson(answered, input);
         executor.answered(input.id);
         // Left out, it needs no answer any more. A stop that does not reach the conversation changes nothing here.
         if (left) await ports.release(left).catch(() => undefined);
@@ -561,7 +578,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.undoStep, (input, caller) => undo(input, ports.reach({ ...controlOf(caller), work: input.id }))),
     bind(workflowsActions.autoLook, (input, caller, reach) => auto.look(input.id, controlOf(caller), reach)),
     bind(workflowsActions.autoReview, (input, _caller, reach) => auto.review(input.request_id, reach)),
-    bind(workflowsActions.autoOpen, (input, caller, reach) => auto.open(input, controlOf(caller), reach)),
+    bind(workflowsActions.autoOpen, async (input, caller, reach) => { const was = auto.turnedOff(input.id), opened = await auto.open(input, controlOf(caller), reach); if (was) await auto.dealt(input.id); return opened; }),
     bind(workflowsActions.autoClose, async input => { await auto.close(input.id); return { on: false as const }; }),
     bind(workflowsActions.autoWake, async (input, caller) => {
       if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== WORKFLOWS_PLUGIN_ID) throw new ActionError("actions.forbidden", "Only Workflows takes its own times", { text_key: "common.error.forbidden" });
@@ -575,8 +592,14 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   ];
 }
 
-/** Whether trying this step again is work with tools, which is done for whoever pressed. */
-const byPerson = (stored: WorkflowRun, input: { readonly step: string; readonly answer: string }): boolean => { const step = flatSteps(stored.definition).find(one => one.step_id === input.step); return input.answer === "again" && step?.type === "ai" && step.how === "work"; };
+/**
+ * Whether trying this step again in a run of the workflow's own is done as whoever presses, that step alone: work with tools (C-11), and what it was
+ * refused for want of a person. Anything else goes on as the workflow.
+ */
+const byPerson = (stored: WorkflowRun, input: { readonly step: string; readonly answer: string }): boolean => {
+  const step = flatSteps(stored.definition).find(one => one.step_id === input.step), stands = stored.steps.find(one => one.step_id === input.step);
+  return input.answer === "again" && (step?.type === "ai" && step.how === "work" || !!stands && asksForPress(stands));
+};
 
 /** Where a workflow names an action: a step that runs it, or a judge step that decides by it. */
 function usagesOf(flow: Workflow, action: ActionReference): ActionUsage[] {

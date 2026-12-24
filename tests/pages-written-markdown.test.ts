@@ -48,3 +48,29 @@ test("the Markdown file a person downloads holds the pictures kept in the docume
   const text = nodesToMarkdown(doc.content.content);
   assert.equal(text, "![封面]\n\n> ![封面]\n\n- 甲\n  ![封面]");
 });
+
+test("toMarkdown strips internal links, comment marks and internal attributes while keeping external links and pictures", () => {
+  const src = "data:image/png;base64,iVBORw0KGgo=";
+  const body = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        attrs: { note: "PRIVATE-note", id: "PRIVATE-block", copy_of: "PRIVATE-copy" },
+        content: [
+          { type: "text", text: "正文", marks: [{ type: "comment", attrs: { id: "PRIVATE-mark", text: "PRIVATE-comment" } }] },
+          { type: "text", text: " 内部", marks: [{ type: "link", attrs: { href: "/projects/PRIVATE-project/?openPlugin=x" } }] },
+          { type: "text", text: " 锚点", marks: [{ type: "link", attrs: { href: "#PRIVATE-section" } }] },
+          { type: "text", text: " " },
+          { type: "text", text: "外链", marks: [{ type: "link", attrs: { href: "https://example.com/public" } }] },
+          { type: "text", text: " " },
+          { type: "page_mention", attrs: { page_id: "PRIVATE-page", title: "Venue" } },
+        ],
+      },
+      { type: "image", attrs: { src, alt: "封面" } },
+    ],
+  };
+  const exported = toMarkdown(body);
+  assert.equal(exported, `正文 内部 锚点 [外链](https://example.com/public) @Venue\n\n![封面](${src})\n`);
+  assert.doesNotMatch(exported, /PRIVATE|openPlugin/u);
+});

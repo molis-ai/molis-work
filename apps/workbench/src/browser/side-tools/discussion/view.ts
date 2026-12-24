@@ -15,8 +15,11 @@ import {
   replaceChanged,
   saidIn,
   sharedLine,
+  emptyWords,
+  headOf,
   showError,
   smallButton,
+  writeHint,
   titleOf,
   today,
   wordsOf,
@@ -501,16 +504,13 @@ export function createView(
   };
   const emitState = () => {
     markLists();
-    const unreadCount = totalUnreadCount();
-    const visibleAnywhere = state.bottomActive || visibleInSide();
     document.dispatchEvent(
       new CustomEvent("molis:discussion-state", {
         detail: {
           room: state.room,
           threads: sortTopics(state.threads, state.unread),
           unread: state.unread,
-          unreadCount,
-          showUnreadDot: unreadCount > 0 && !visibleAnywhere,
+          unreadCount: totalUnreadCount(),
           target: state.target,
           dockedRight: state.dockedRight,
           bottomActive: state.bottomActive,
@@ -573,6 +573,19 @@ export function createView(
     paintAttached();
     paintNotices();
   };
+  /** What the right side is headed with, and the words that stand where nothing is written yet. The bottom's head is the assistant panel's (`head.ts`). */
+  const paintPlace = () => {
+    const { title, note } = headOf(state),
+      hint = writeHint(state);
+    for (const [selector, words] of [["title", title], ["meta", note]] as const) {
+      const node = document.querySelector<HTMLElement>("[data-discussion-dock-" + selector + "]");
+      if (node) node.title = node.textContent = words;
+    }
+    const input = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
+    if (input) input.placeholder = input.ariaLabel = hint;
+    for (const empty of document.querySelectorAll<HTMLElement>("[data-discussion-empty], [data-discussion-dock-empty]"))
+      empty.textContent = emptyWords();
+  };
   const paintAll = () => {
     const needsName = Boolean(state.booted && !state.member);
     for (const gate of document.querySelectorAll<HTMLElement>(
@@ -596,13 +609,7 @@ export function createView(
     paintTopics();
     const membersEl = document.querySelector<HTMLElement>("[data-discussion-members]");
     if (membersEl) membersEl.replaceChildren(...state.members.map((m) => el("li", "", m.display_name)));
-    const dockTitle = document.querySelector<HTMLElement>("[data-discussion-dock-title]"),
-      dockMeta = document.querySelector<HTMLElement>("[data-discussion-dock-meta]");
-    if (dockTitle) dockTitle.title = dockTitle.textContent = activeTitle();
-    if (dockMeta)
-      dockMeta.textContent = state.members.length
-        ? globalThis.t.text("workbench.discussion.member-count", { count: state.members.length })
-        : "";
+    paintPlace();
     paintStream(
       state,
       actions,
@@ -640,6 +647,7 @@ export function createView(
   window.addEventListener("focus", turnDay);
   return {
     paintAll,
+    paintPlace,
     paintDraft,
     paintNotices,
     checkAttached,

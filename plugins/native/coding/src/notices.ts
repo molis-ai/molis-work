@@ -13,8 +13,10 @@ export const CODING_TELL_JOB = "tell";
 type Run = Pick<AgentRunView, "ref" | "phase" | "awaiting_input" | "stop_reason_code">;
 type Host = Pick<PluginStartContext, "services">;
 
-const about = (session: CodingSessionRecord, key: `coding.notice.${string}`) =>
-  ({ title: { key, args: textArgs({ title: sessionTitleFor(session) }) }, open: { surface: CODING_PLUGIN_ID, id: session.session_id } });
+const about = (session: CodingSessionRecord, key: `coding.notice.${string}`) => {
+  const title = sessionTitleFor(session);
+  return { title: { key, args: textArgs({ title }) }, open: { surface: CODING_PLUGIN_ID, id: session.session_id, title } };
+};
 
 /** The question a round is stopped on, while the session itself is marked as waiting for an answer. */
 function question(session: CodingSessionRecord, run: Run): PluginNotificationPost | undefined {
@@ -47,15 +49,15 @@ export function sessionNotices(context: Host, sessionId: string, read: () => Cod
   const tell = (post: PluginNotificationPost) => quietly(() =>
     context.services!.background!.keep(CODING_TELL_JOB, async () => { await context.services!.notifications!.send(post); }).done);
   // A round another handed over through the executor protocol (the Assistant, or a plugin through it), and what goes on from it, is told by
-  // whoever handed it over. A round the person starts in that session is theirs, and told here.
-  const handed = (run: Run) => readStart(context.services?.storage, run.ref)?.handed_over === true;
+  // whoever handed it over, but for a question they said they do not hear (`asks_person`). A round the person starts in that session is theirs, and told here.
+  const start = (run: Run) => readStart(context.services?.storage, run.ref), handed = (run: Run) => start(run)?.handed_over === true;
   /** What was said of the session is over: it was answered, stopped or put away, or another round began. */
   const over = async () => { asking = undefined; await quietly(() => context.services?.notifications?.settle({ id: sessionId })); };
   return {
     over,
     /** Asked again each time the round changes: a new question is told, an answered one taken down. */
     async asks(run: Run): Promise<void> {
-      if (handed(run)) return;
+      if (handed(run) && start(run)?.asks_person !== true) return;
       const post = question(read(), run);
       if (post?.key === asking) return;
       if (asking !== undefined) await over();

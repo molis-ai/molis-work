@@ -1,14 +1,21 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineSearchEntriesAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
+import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
-import { workflowsActions as w, workflowsCollection, WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
+import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
+import { workflowsActions as w, workflowsCollection, workflowsManifest, WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { pluginNotificationsFor } from "../apps/local-host/dist/notifications/plugins.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { autoPlatform, memoryWorkflowsStore, workflowsTestService } from "./fixtures/workflows-actions.js";
 
@@ -121,7 +128,7 @@ test("a run that stops for the person tells them once and how much waits; what t
   const { workflow_id: id } = await made(s, flow(letter, add()));
   await s.open(id); s.people("1", "2"); await s.due(id);
   const stands = await s.last(id);
-  assert.deepEqual([stands.run.state, s.sent, s.platform.notices.map(notice => [notice.channel_id, notice.open?.id, notice.body])], ["waiting", [], [["waits", id, { key: "workflows.auto.notice.count", args: [{ name: "count", kind: "number", number: 2 }] }]]]);
+  assert.deepEqual([stands.run.state, s.sent, s.platform.notices.map(notice => [notice.channel_id, notice.open?.id, notice.open?.title, notice.body])], ["waiting", [], [["waits", id, stands.run.title, { key: "workflows.auto.notice.count", args: [{ name: "count", kind: "number", number: 2 }] }]]]);
   const send = stands.items[EACH]![0]!.steps[0]!.send!;
   await s.decide(w.send as never, { id: stands.run.run_id, step: LETTER, item: "1", version: send.version, action: send.action, input: send.input }); await s.settled();
   assert.deepEqual([s.sent, s.added, s.as, s.platform.notices.length, s.platform.settled], [["人1"], ["人1"], ["workflow"], 1, []], "one more still waits: what was said stands");
@@ -129,6 +136,17 @@ test("a run that stops for the person tells them once and how much waits; what t
   assert.deepEqual([(await s.runs(id)).length, (await s.get(id)).auto?.note?.kind], [1, "busy"], "while it is not over the next time is let go");
   await s.call(w.stop, { id: stands.run.run_id });
   assert.deepEqual(s.platform.settled, [id], "stopped: it waits for nobody");
+});
+
+test("what comes in while a run still waits for the person is neither done twice nor left out: the next run takes it", async () => {
+  const s = world(), { workflow_id: id } = await made(s, flow(letter, add()));
+  await s.open(id); s.people("1"); await s.due(id);
+  const waits = await s.last(id), of = async () => (await s.last(id)).items[EACH]!.map(one => [one.id, one.state]);
+  s.people("1", "2"); await s.due(id);
+  assert.deepEqual([(await s.runs(id)).length, await of()], [1, [["1", "waiting"]]]);
+  await s.call(w.answer, { id: waits.run.run_id, step: EACH, item: "1", answer: "skip" } as never); await s.settled();
+  await s.due(id);
+  assert.deepEqual([(await s.runs(id)).length, await of()], [2, [["2", "waiting"]]]);
 });
 
 test("what was said is taken down once the last thing that waited is dealt with, sent or read, and not while another run of its own still waits", async () => {
@@ -155,6 +173,42 @@ test("what comes to wait after they dealt with something is told again", async (
   assert.equal(s.platform.notices.length, 1);
   await s.decide(w.send as never, { id: stands.run.run_id, step: LETTER, item: "1", version: send.version, action: send.action, input: send.input }); await s.settled();
   assert.deepEqual([s.sent, (await s.last(id)).items[EACH]!.map(one => one.state), s.platform.notices.length], [["人1"], ["waiting"], 2]);
+});
+
+/** The Host's own notifications of a Home. Each call waits for its caller's check, which `holds` makes last: `asked` says it has come to it. */
+function noticesOf(t: TestContext) {
+  const home = mkdtempSync(join(tmpdir(), "workflows-notices-")), at = { install_id: "workflows-install", installation_generation: "1" };
+  ensureStorageSpace(home); t.after(() => rmSync(home, { recursive: true, force: true }));
+  const context = { ...at, plugin_id: WORKFLOWS_PLUGIN_ID, requireGrant() {} }, record = { ...at, plugin_id: WORKFLOWS_PLUGIN_ID, state: "running" };
+  const client = pluginNotificationsFor(workflowsManifest, context as never, home, PROJECT, () => undefined, () => record as never)!, holds: { [call in "send" | "settle"]?: { asked: () => void; until: Promise<void> } } = {};
+  const as = <T>(call: "send" | "settle", run: () => Promise<T>) => runInPluginAction({ ...at, definition: w.begin as never, caller: { ...person, beforeEffect: async () => { holds[call]?.asked(); await holds[call]?.until; } } as never }, run);
+  const hold = (call: "send" | "settle") => { const asked = Promise.withResolvers<void>(), go = Promise.withResolvers<void>(); holds[call] = { asked: asked.resolve, until: go.promise }; return { asked: asked.promise, go: go.resolve }; };
+  const platform = { ...autoPlatform(), notifications: { send: input => as("send", () => client.send(input)), settle: target => as("settle", () => client.settle(target)) } } satisfies ReturnType<typeof autoPlatform>;
+  return { platform, hold, told: () => (withPersonNotices(home, false, ({ all }) => all.current()) ?? []).map(({ notification_id, channel_id, object_id }) => ({ notification_id, channel_id, object_id })) };
+}
+
+test("a run the person stops while it is being told that it waits leaves no notice", { timeout: 20_000 }, async t => {
+  const notices = noticesOf(t), s = world({ platform: notices.platform }), { workflow_id: id } = await made(s, flow(letter)), send = notices.hold("send");
+  await s.open(id); s.people("1");
+  await s.call(w.autoWake, { entry_key: `start:${id}`, due_at: new Date().toISOString() }, plugin); await send.asked;
+  assert.equal((await s.last(id)).run.state, "waiting");
+  await s.call(w.stop, { id: (await s.last(id)).run.run_id });
+  send.go(); await s.settled();
+  assert.deepEqual(notices.told(), []);
+});
+
+test("what a run comes to wait for while the last notice is being taken down is told, and stays", { timeout: 20_000 }, async t => {
+  const adding = Promise.withResolvers<void>(), notices = noticesOf(t), s = world({ platform: notices.platform, add: () => adding.promise });
+  const { workflow_id: id } = await made(s, flow(letter, add(), { step_id: "step-look1", type: "review", uses: [{ step: EACH, path: "item.name" }] }));
+  await s.open(id); s.people("1"); await s.due(id);
+  const [first] = notices.told(), stands = await s.last(id), sends = stands.items[EACH]![0]!.steps[0]!.send!, settle = notices.hold("settle");
+  assert.deepEqual([first?.channel_id, first?.object_id], ["waits", id]);
+  const press = s.decide(w.send as never, { id: stands.run.run_id, step: LETTER, item: "1", version: sends.version, action: sends.action, input: sends.input });
+  await settle.asked;
+  adding.resolve(); await s.settled();
+  assert.deepEqual([(await s.last(id)).run.state, notices.told().length], ["waiting", 2]);
+  settle.go(); await press;
+  assert.deepEqual(notices.told().map(one => [one.channel_id, one.notification_id === first!.notification_id]), [["waits", false]], "only the one it had dealt with is gone");
 });
 
 test("C-11 work with tools in a run that began by itself is done for the person who presses, and that step alone; what comes after goes on as the workflow", async () => {
@@ -210,6 +264,9 @@ test("what counts as doing more: a step like one that is there, an answer let th
     ["a step on another answer", [paths({ when: ["yes"], steps: [add()] }, { when: ["no"], steps: [] })], [paths({ when: ["yes"], steps: [] }, { when: ["no"], steps: [add()] })], false],
     ["what the person was to read first, no longer shown", [look, add()], [add()], false],
     ["something to read first", [add()], [look, add()], true],
+    // What was to be read, or could end the run, inside a step holds back what comes after the whole of that step.
+    ["something to read on a path, no longer shown", [paths({ when: ["yes"], steps: [look] }), add()], [paths({ when: ["yes"], steps: [] }), add()], false],
+    ["a judge on a path that could end the run, taken out", [paths({ when: ["yes"], steps: [{ ...rule("要回"), step_id: "step-inner" }] }), add()], [paths({ when: ["yes"], steps: [] }), add()], false],
     ["another place to put it, whatever the blank is called", [given({ folder: { value: "甲" } })], [given({ folder: { value: "乙" } })], false],
     ["another object, by its id", [given({ row_id: { value: "row-1" } })], [given({ row_id: { value: "row-2" } })], false],
     ["another result", [given({ note: { step: EACH, path: "item.name" } })], [given({ note: { step: EACH, path: "item.id" } })], false],
@@ -364,6 +421,40 @@ test("a run cut off by this computer stopping is found when it starts again, tol
   assert.deepEqual([(await s.get(id)).auto?.note?.kind, new Set(platform.notices.map(notice => notice.key)).size, (await s.last(id)).items[EACH]![0]!.state, s.added], ["cut", 1, "checking", []]);
 });
 
+test("work with tools that the person had begun when this computer stopped is left for their next press, which goes on in the same conversation", async () => {
+  for (const stood of ["running", "waiting"] as const) {
+    const store = memoryWorkflowsStore(), platform = autoPlatform(), work = { step_id: "step-work1", type: "ai", how: "work", instructions: "去问问", uses: [{ step: EACH, path: "item.name" }] };
+    const begun = Promise.withResolvers<void>(); let looks = 0, state: "waiting" | "succeeded" = "waiting";
+    // As the Host has it: a conversation is opened and read by the person alone.
+    const conversations = (s: ReturnType<typeof world>, opened: string[], read: () => Promise<{ state: "running" | "waiting" | "succeeded"; reply: string | null }>) => s.service.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "助理", kind: "system" },
+      definitions: [assistantHandedActions.run, assistantHandedActions.read], handlers: [[assistantHandedActions.run, async () => { opened.push("work"); return { work_id: `work-${opened.length}` }; }] as const, [assistantHandedActions.read, read] as const]
+        .map(([action, handle]) => bindActionHandler(action as never, handle as never, { availability: caller => caller.principal?.kind === "human" ? { available: true } : { available: false, code: "actions.person_required", reason: "press", text_key: "" } })) });
+    const cut = world({ store, platform }), before: string[] = [];
+    conversations(cut, before, async () => { if (looks++ || stood === "running") { begun.resolve(); await new Promise<void>(() => {}); } return { state: "waiting", reply: null }; });
+    const { workflow_id: id } = await made(cut, flow(work, letter)); await cut.open(id); cut.people("1", "2"); await cut.due(id);
+    const { run_id } = (await cut.last(id)).run;
+    await cut.call(w.answer, { id: run_id, step: "step-work1", item: "1", answer: "again" } as never);
+    await begun.promise;
+
+    const s = world({ store, platform }), after: string[] = [];
+    conversations(s, after, async () => ({ state, reply: state === "succeeded" ? "问好了" : null }));
+    // The rest goes on as the workflow, which can neither read that conversation nor take it for failed.
+    await s.call(w.answer, { id: run_id, step: "step-work1", item: "2", answer: "skip" } as never); await s.settled();
+    const one = async () => (await s.last(id)).items[EACH]![0]!.steps[0]!;
+    assert.deepEqual([(await one()).state, (await one()).conversation], ["held", "work-1"], stood);
+    state = "succeeded";
+    await s.call(w.answer, { id: run_id, step: "step-work1", item: "1", answer: "again" } as never); await s.settled();
+    assert.deepEqual([before, after, (await one()).state, (await s.last(id)).items[EACH]![0]!.steps[1]!.state], [["work"], [], "done", "waiting"], `${stood}: the same conversation, and what comes after it`);
+  }
+});
+
+test("two windows save at once, one more thing to do and another time: what is saved last is weighed with what the other left", async () => {
+  const s = world(), { workflow_id: id } = await made(s); await s.open(id);
+  await Promise.all([s.call(w.update, { id, steps: flow(add(), letter) } as never), s.call(w.update, { id, start: { time: { ...time.time, time: "10:00" } } } as never)]);
+  const { workflow, auto } = await s.get(id);
+  assert.deepEqual([(workflow.steps[1] as { steps: readonly unknown[] }).steps.length, workflow.start?.time?.time, auto?.on, auto?.added?.length], [2, "10:00", false, 1]);
+});
+
 test("S-unattended-work the commands a workflow starts and carries on with by itself answer nobody else", async () => {
   const s = world(); s.people("1");
   const { workflow_id: id } = await made(s); await s.open(id);
@@ -388,6 +479,7 @@ test("a run that began by itself stops with another computer's change, and with 
     // The plugin is woken, or starts again: nothing stays registered or granted.
     await s.call(w.autoWake, { entry_key: "overview:refresh", due_at: new Date().toISOString() }, plugin); await s.settled();
     assert.deepEqual([s.platform.times.has(`start:${id}`), s.upcoming(), s.platform.grants.has(id), s.store.openRuns(id)], [false, [], false, []], how);
+    assert.ok(s.platform.settled.includes(id), `${how}: nothing waits any more, and nothing says that it does`);
     await s.open(id); s.people("1", "2"); await s.due(id);
     assert.deepEqual([(await s.runs(id)).length, (await s.last(id)).items[EACH]!.map(one => one.id)], [2, ["1", "2"]], `${how}: turned on again it begins anew`);
   }
@@ -433,6 +525,11 @@ test("two workflows that set each other off stop at the second turn and say so; 
   await changed(s, a, { works: [second.run.run_id] });
   const stopped = (await s.get(a)).auto!;
   assert.deepEqual([(await s.runs(a)).length, stopped.on, stopped.note?.kind, (stopped.note as { workflow_id?: string }).workflow_id], [1, false, "loop", b]);
+  const listed = (await s.call(w.list, {})).items;
+  assert.deepEqual([listed.find(one => one.workflow_id === a)!.turned_off, listed.find(one => one.workflow_id === b)!.turned_off], [true, undefined], "its line in the list says so");
+  assert.deepEqual(s.platform.notices.map(notice => [notice.channel_id, notice.open?.id, (notice.body as { key: string }).key]), [["off", a, "workflows.start.loop"]], "and the person is told once");
+  await s.open(a);
+  assert.deepEqual([(await s.call(w.list, {})).items.find(one => one.workflow_id === a)!.turned_off, s.platform.settled.includes(a)], [undefined, true]);
 
   const own = world(), { workflow_id: id } = await made(own, flow(letter), { watch: SIGNUPS });
   await own.open(id); own.people("1");

@@ -97,8 +97,9 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "composer-drafts", handle: ({ request, response, url, localHost, serverOptions, composition }) => handleComposerDraftsHttp(request, response, url, {
     // Both read at once and here: a project restored meanwhile is never in neither, and the request's own list is empty when the catalog was refused.
     standing: ids => composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => {
-      const live = catalog.existingPartitionIds(ids);
-      return new Map(ids.flatMap(id => live.has(id) ? [[id, "live"] as const] : catalog.recycle.isRecycled(id) ? [[id, "recycled"] as const] : []));
+      const live = catalog.existingPartitionIds(ids), standing = new Map<string, "live" | "recycled">();
+      for (const id of ids) if (live.has(id)) standing.set(id, "live"); else if (catalog.recycle.isRecycled(id)) standing.set(id, "recycled");
+      return standing;
     }),
     reach: project => localHost.projectPluginReach(project),
   }) },

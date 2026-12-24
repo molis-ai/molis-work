@@ -987,7 +987,7 @@ for (const unread of ["", "were still being read", "could not be read"]) test(`w
     // Back at the assistant: the box is empty until its words are in.
     here = draft; const arrives = Promise.withResolvers<void>(); slow = arrives.promise;
     const reading = draft.read();
-    if (unread === "could not be read") { arrives.reject(new Error("offline")); await assert.rejects(reading); }
+    if (unread === "could not be read") { arrives.reject(new Error("offline")); await assert.rejects(reading, { message: "offline" }); }
     else queueMicrotask(() => arrives.resolve());
   }
   works.push(work as AssistantWork);

@@ -32,9 +32,11 @@ test("SKC-05 SKC-06 SKC-08 SKC-09: installed Skills use scoped settings, frozen 
     assert.deepEqual(await list(), []);
     await h.install(contentBundle(publisher));
     let skill = (await list())[0]!;
-    assert.equal(skill.state, "off");
+    assert.deepEqual([skill.state, skill.settings_revision, skill.enabled], ["auto", 0, undefined], "installed is in use, with no choice of the person's written");
     assert.equal("body" in skill, false);
     assert.equal(skill.excerpt, MEETING_NOTES.body);
+    assert.equal((await read(skill)).ok, true);
+    skill = await set(skill, "off");
     assert.deepEqual(await read(skill), { ref: skill.ref, ok: false, reason: "off" });
     skill = await set(skill, "auto");
     assert.equal(skill.state, "auto");
@@ -75,7 +77,7 @@ test("SKC-05 SKC-06 SKC-08 SKC-09: installed Skills use scoped settings, frozen 
     assert.equal(homeAgentDefinitions(h.home).skills.setting(person.project_id!, skill.ref.install_id, skill.ref.skill_id), undefined);
     assert.deepEqual(await read(skill), { ref: skill.ref, ok: false, reason: "not_current" });
     await h.install(contentBundle(publisher, { version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "Updated method" }] }));
-    assert.equal((await list())[0]!.state, "off");
+    assert.equal((await list())[0]!.state, "auto");
   } finally { await h.close(); }
 });
 

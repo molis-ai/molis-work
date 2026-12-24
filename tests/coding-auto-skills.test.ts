@@ -20,9 +20,9 @@ import { packageAuthor } from "./fixtures/code-package.js";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-// SKP-10 (specs/skill-packs/spec.md §7, specs/capability-pack/contract-design.md §2.3/§3.1): the platform lists the Skills set to 「自动」 that
-// apply to Coding in the round's `methods` directory, each by a handle of that round; the model reads one through the gateway — where the Host
-// writes `skill_round` — and an unnamed `manual` Skill stays `not_named`. SKP-03: a plugin that is no round lists only directory metadata, never a body.
+// SKP-10 (specs/skill-packs/spec.md §7, specs/capability-pack/contract-design.md §2.3/§3.1): the platform lists the automatic Skills in the
+// round's `methods` directory, each by a handle of that round; the model reads one through the gateway — where the Host writes `skill_round` —
+// and an unnamed `manual` Skill stays `not_named`. SKP-03: who a Skill was written for only orders the list; one nobody chose about is automatic.
 
 /** An instruction prompt the installation declares, for the Host's own handling of `instruction_prompt_id`. */
 const CATALOG_PROMPT = "coding.fixture-catalog";
@@ -37,7 +37,7 @@ const catalogSkill = (id: string, appliesTo: "assistant" | "coding" | "both", bo
   body, pack: { plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", publisher_label: "Example", scope: "project" },
   availability: { available: true }, assertCurrent: () => undefined });
 
-test("SKP-03 SKP-10: a plugin that is no round lists the class it asks for; bodies still need the Host's frozen round", async () => {
+test("SKP-03 SKP-10: the Skills written for the caller come first and none is kept from it; a manual one still needs the Host's frozen round", async () => {
   const home = await mkdtemp(join(tmpdir(), "coding-auto-catalog-"));
   try {
     const definitions = homeAgentDefinitions(home);
@@ -46,26 +46,24 @@ test("SKP-03 SKP-10: a plugin that is no round lists the class it asks for; bodi
     const offCoding = catalogSkill("off-coding", "coding", "off body");
     const catalog = new SkillCatalog({ definitions, withSkills: async (_caller, use) => use([codingAuto, bothAuto, codingManual, assistantAuto, offCoding]),
       resource: () => new Uint8Array() });
-    for (const skill of [codingAuto, bothAuto, assistantAuto]) definitions.skills.set("project-a", "notes-install", skill.ref.skill_id, "auto", "person");
+    // Nobody chose about the automatic ones: installed is in use.
     definitions.skills.set("project-a", "notes-install", "coding-manual", "manual", "person");
+    definitions.skills.set("project-a", "notes-install", "off-coding", "off", "person");
     const plugin: ActionCallContext = { actor_id: `plugin:${builtinPluginUuid("coding")}`, project_id: "project-a", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [SKILLS_READ_PERMISSION] };
     const ids = (skills: readonly SkillCatalogEntry[]) => skills.map(skill => skill.ref.skill_id);
 
-    // The page's own menu read: the class it asked for, including coding-only Skills (before SKP-03 the second filter dropped them).
-    assert.deepEqual(ids((await catalog.list(plugin, { applies_to: "coding", states: ["auto", "manual"] })).skills), ["coding-auto", "both-auto", "coding-manual"]);
-    // Without a class named it keeps the round's rule: a plugin that is no round sees "both" only.
-    assert.deepEqual(ids((await catalog.list(plugin, {})).skills), ["both-auto"]);
-    // Directory metadata alone: a body read without the Host's round is still refused for the round's reason.
-    assert.deepEqual((await catalog.readBodies(plugin, [codingAuto.ref])).results.map(row => row.ok ? "ok" : row.reason), ["not_applicable"]);
+    // The page's own menu read: the ones written for it first, whoever the rest were written for after them.
+    assert.deepEqual(ids((await catalog.list(plugin, { applies_to: "assistant", states: ["auto", "manual"] })).skills), ["both-auto", "assistant-auto", "coding-auto", "coding-manual"]);
+    assert.deepEqual(ids((await catalog.list(plugin, {})).skills), ["coding-auto", "both-auto", "coding-manual", "assistant-auto"]);
+    assert.deepEqual((await catalog.readBodies(plugin, [codingAuto.ref, codingManual.ref])).results.map(row => row.ok ? "ok" : row.reason), ["ok", "not_named"]);
 
     // The Host's round carries the consumer and the frozen named list; only these make a body readable.
     const round: ActionCallContext = { ...plugin, skill_round: { consumer: "coding", named: [] } };
-    assert.deepEqual(ids((await catalog.list(round, { applies_to: "coding", states: ["auto"] })).skills), ["coding-auto", "both-auto"]);
+    assert.deepEqual(ids((await catalog.list(round, { applies_to: "coding", states: ["auto"] })).skills), ["coding-auto", "both-auto", "assistant-auto"]);
     const read = async (caller: ActionCallContext, refs: readonly SkillSelection[]) => (await catalog.readBodies(caller, refs)).results.map(row => row.ok ? "ok" : row.reason);
     assert.deepEqual(await read(round, [codingAuto.ref, codingManual.ref]), ["ok", "not_named"], "an automatic Skill reads; an unnamed manual one does not");
     assert.deepEqual(await read({ ...plugin, skill_round: { consumer: "coding", named: [codingManual.ref] } }, [codingManual.ref]), ["ok"], "named manual Skill opens in its round");
-    // What the list showed is no grant: the assistant-only Skill still does not apply to a Coding round.
-    assert.deepEqual(await read(round, [assistantAuto.ref, offCoding.ref]), ["not_applicable", "off"]);
+    assert.deepEqual(await read(round, [assistantAuto.ref, offCoding.ref]), ["ok", "off"], "one written for the Assistant reads here too; what the person turned off does not");
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
@@ -122,8 +120,12 @@ function toolResult(request: CodingProviderRequest): string | undefined {
   return found && (typeof found.content === "string" ? found.content : found.content?.[0]?.text ?? "").split("\n", 1)[0];
 }
 type Row = { handle: string; name: string };
-/** The round's `methods` directory as the model reads it: how to read one, then the rows. */
-const methodRows = (result: string): Row[] => JSON.parse((JSON.parse(result) as { text: string }).text.split("\n").at(-1)!) as Row[];
+/** The round's `methods` directory as the model reads it: how to read one and every name, then the rows. */
+const methodRows = (result: string): Row[] => {
+  const [head, rows] = (JSON.parse(result) as { text: string }).text.split("\n").slice(-2).map(line => JSON.parse(line)) as [{ names: unknown }, Row[]];
+  assert.deepEqual(head.names, { skills: Object.fromEntries(rows.map(row => [row.handle, row.name])), roles: [] }, "a model that reads only the start learns them all");
+  return rows;
+};
 const readBody = (ref: unknown) => ({ name: "read-capability", input: { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID, input: { refs: [ref] } } });
 const hasMethods = (run: AgentRunView) => run.frozen.text_materials.some(item => item.material_id === "methods");
 
@@ -148,8 +150,9 @@ test("SKP-10: a Coding round lists the automatic Skills by handle, reads the one
   const setState = (ref: SkillSelection, state: "auto" | "manual" | "off") => client.invoke(person, action(skillCatalogActions.setState),
     { scope: "project", install_id: ref.install_id, skill_id: ref.skill_id, state });
   const codingAuto = refOf("auto-coding"), codingManual = refOf("manual-coding"), bothAuto = refOf("auto-both");
-  for (const ref of [codingAuto, bothAuto, refOf("auto-assistant")]) await setState(ref, "auto");
+  // The person only says which one waits for its name and which one is off: the rest are in use since the install.
   await setState(codingManual, "manual");
+  await setState(refOf("off-coding"), "off");
   const round = async (steps: typeof script, extra: object = {}, locale?: "en" | "zh" | "ja") => {
     script = steps;
     const session = await f.call<{ session: { session_id: string } }>(projectId, `/api/plugins/${CODING}/sessions`, {});
@@ -165,7 +168,7 @@ test("SKP-10: a Coding round lists the automatic Skills by handle, reads the one
   let rows: Row[] = [], body = "", refused = "";
   const read = await round([openMethods, result => { rows = methodRows(result!); return readBody(rows.find(row => row.name === "自动纪要")?.handle); },
     result => { body = result!; return readBody(codingManual); }, result => { refused = result!; return undefined; }]);
-  assert.deepEqual(rows.map(row => row.name).sort(), ["自动纪要", "通用纪要"].sort(), "Auto Skills that apply to Coding, and no others");
+  assert.deepEqual(rows.map(row => row.name).filter(name => name.endsWith("纪要")), ["自动纪要", "通用纪要", "助理纪要"], "installed is in use, the ones written for Coding first; the manual one and the one turned off are not listed");
   assert.match(body, /先读模板，再整理。/);
   assert.match(refused, /not_named/, "an unnamed manual Skill stays closed");
   assert.deepEqual(read.skill_reads?.map(item => item.ref), [codingAuto]);
@@ -180,10 +183,11 @@ test("SKP-10: a Coding round lists the automatic Skills by handle, reads the one
   let others: Row[] = [];
   const picked = await round([openMethods, result => { others = methodRows(result!); return undefined; }], { skills: [codingAuto] });
   assert.deepEqual(picked.frozen.skills.map(skill => skill.ref), [codingAuto]);
-  assert.deepEqual(others.map(row => row.name), ["通用纪要"]);
+  assert.deepEqual(others.map(row => row.name).filter(name => name.endsWith("纪要")), ["通用纪要", "助理纪要"]);
   assert.equal(hasMethods(await round([], { auto_skills: false })), false, "「这次不用技能」 lists none");
   for (const ref of [codingAuto, bothAuto]) await setState(ref, "off");
-  assert.equal(hasMethods(await round([])), false, "nothing on Auto, no directory");
+  await round([openMethods, result => { others = methodRows(result!); return undefined; }]);
+  assert.deepEqual(others.map(row => row.name).filter(name => name.endsWith("纪要")), ["助理纪要"], "what the person turned off is gone from the next round");
 });
 
 test("AgentHost.start sends the person's instruction_prompt_id override and the material whole, in whole-character parts past one material, and refuses a missing instruction resolver", async () => {

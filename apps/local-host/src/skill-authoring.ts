@@ -376,7 +376,7 @@ function previewSkill(skill: Skill, change?: SkillInstallPreview["change"]): Ski
     resources: resources.map(item => ({ path: item.path, role: item.role, bytes: item.bytes })), runs_scripts: resources.some(item => item.role === "script"),
     connector_categories: [...declaration.connector_categories ?? []], excerpt: cutCharacters(skill.written ? skill.body : stripSkillFrontmatter(skill.body), SKILL_EXCERPT_CHARS),
     ...(change ? { change } : {}),
-    state: "off" };
+    state: "auto" };
 }
 
 export function skillInstallPreviews(next: PackagedSkillSet, installed?: PackagedSkillSet): SkillInstallPreview[] {

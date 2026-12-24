@@ -999,3 +999,113 @@ for (const unread of ["", "were still being read", "could not be read"]) test(`w
   assert.deepEqual(held, [], "what was delivered does not wait there");
   assert.deepEqual([...stored], [], "the next new conversation starts empty");
 });
+
+for (const kept of ["on this machine", "in a team space"] as const) {
+  /** One browser window: its own memory over the draft every window shares, and the conversation its first message founds. */
+  const windows = () => {
+    const stored = new Map<string, string>();
+    const place = { offline: false, slow: undefined as Promise<void> | undefined, open(name: string, listed = true) {
+      const input = Object.assign(new EventTarget(), { value: "" }), works: AssistantWork[] = [], saved: string[] = [], held: Array<{ keep?: { id: string }; drop?: string }> = [];
+      const work = { ...assistantWorkFixture, work_id: "work-" + name, draft: "" };
+      let here: unknown;
+      const drafts = assistantModule("drafts", { crypto }).createDrafts({
+        newDraftKey: () => "new-draft", session: { works, signal: new AbortController().signal }, input, getDraft: () => here, workAddress: String,
+        store: { get: (key: string) => stored.get(key) ?? null, set: (key: string, value: string | null) => { if (value === null) stored.delete(key); else stored.set(key, value); } },
+        host: { translate: String, teamComposerDrafts: kept === "in a team space", route: String },
+        api: async (_path: string, _method: string, body: { key?: string; value?: string | null; expected?: string | null; draft?: string; held?: typeof held[number] }) => {
+          if (!body.key) {
+            await place.slow;
+            if (body.held) held.push(body.held); else saved.push(body.draft!);
+            return { work: { ...work, draft: body.draft ?? "" } };
+          }
+          if (place.offline) throw new Error("offline");
+          const now = stored.get(body.key) ?? null;
+          if (body.value === undefined) return { value: now };
+          const swapped = body.expected === undefined || body.expected === now;
+          if (swapped) { if (body.value === null) stored.delete(body.key); else stored.set(body.key, body.value); }
+          return { value: swapped ? body.value : now, swapped };
+        },
+      });
+      if (listed) drafts.worksArrived();
+      const draft = here = drafts.draftFor(null);
+      return { drafts, draft, saved, held,
+        async type(text: string) { input.value = text; input.dispatchEvent(new Event("input")); await draft.write(text); },
+        async submit(text: string) { await this.type(text); input.value = ""; return drafts.sending(draft) as () => void; },
+        leave() { drafts.noteLeft(); here = drafts.draftFor("elsewhere"); input.value = ""; },
+        async back() { here = draft; return input.value = await draft.read(); },
+        async founded(submission: string) { works.push(work as AssistantWork); drafts.promote(work.work_id, submission, assert.fail); await draft.held.read(); await new Promise<void>(resolve => setImmediate(resolve)); },
+      };
+    } };
+    return place;
+  };
+
+  for (const later of ["", "later words"]) test(`another window's new draft ${kept} stays its own while a first message is under way${later && ", and so do the words written after it"}`, async () => {
+    const place = windows();
+    const a = place.open("a"), b = place.open("b");
+    await a.submit("first words");
+    assert.equal(await a.draft.read(), "", "what was sent is not waiting to be written");
+    await a.type("a word taken back");
+    a.leave(); await a.back(); await a.type("");
+    assert.equal(await a.draft.read(), "", "nor is a word taken back");
+    if (later) await a.type(later);
+    await b.type("B words");
+    a.leave();
+    // Coming back asks nothing of the shared draft, so one that cannot be read leaves no empty box over words that are there.
+    place.offline = true;
+    assert.equal(await a.back(), later);
+    place.offline = false;
+    await a.founded("send-a");
+    assert.equal(await a.draft.read(), later);
+    assert.deepEqual(a.saved, later ? [later] : []);
+    assert.equal(await place.open("b, loaded again").draft.read(), "B words");
+  });
+
+  test(`a first message that founded no conversation takes only itself out of the draft ${kept}`, async () => {
+    const place = windows();
+    const a = place.open("a"), b = place.open("b"), answered = await a.submit("first words");
+    await b.type("B words");
+    a.leave(); await a.back();
+    answered();
+    await a.draft.sent();
+    assert.equal(await a.draft.read(), "B words", "the answer is in: this is the draft now");
+  });
+
+  test(`words written while a refused first message was under way stay in the box, whatever another window writes ${kept}`, async () => {
+    const place = windows();
+    const a = place.open("a"), b = place.open("b"), answered = await a.submit("first words");
+    await a.type("later words");
+    a.leave();
+    await b.type("B words");
+    answered();
+    for (const _ of ["the first return", "the next"]) { assert.equal(await a.back(), "later words"); a.leave(); }
+  });
+
+  test(`a new conversation opened right after a delivery does not show the words that just left ${kept}`, async () => {
+    // The list of conversations has not come in: what just left does not wait for it.
+    const place = windows(), a = place.open("a", false);
+    await a.submit("first words"); await a.type("later words");
+    await a.draft.held.keep({ id: "send-0", text: "未送达的一条" });
+    const saving = Promise.withResolvers<void>(); place.slow = saving.promise;
+    void a.founded("send-a"); const next = a.drafts.draftFor(null);
+    const read = Promise.all([next.read(), next.held.read()]);
+    saving.resolve();
+    assert.deepEqual(structuredClone(await read), ["", []]);
+    assert.deepEqual(a.saved, ["later words"]);
+  });
+
+  test(`a new conversation takes along the held messages its window has, not one another window is still sending, ${kept}`, async () => {
+    const place = windows();
+    const older = { id: "send-0", text: "未送达的一条" };
+    await place.open("earlier").draft.held.keep(older);
+    const a = place.open("a"), b = place.open("b");
+    await a.draft.held.read();
+    await b.draft.held.keep({ id: "send-b", text: "B first" });
+    await a.draft.held.keep({ id: "send-a", text: "A first" });
+    await a.founded("send-a");
+    assert.deepEqual(structuredClone(a.held), [{ keep: older }]);
+    assert.deepEqual(structuredClone(await b.draft.held.read()), [{ id: "send-b", text: "B first" }], "it still waits where its window looks for it");
+    await b.founded("send-b");
+    assert.deepEqual(b.held, [], "delivered, it waits nowhere");
+    assert.deepEqual(structuredClone(await place.open("later").draft.held.read()), []);
+  });
+}

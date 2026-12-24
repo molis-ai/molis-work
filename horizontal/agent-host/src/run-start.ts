@@ -3,17 +3,18 @@ import { agentErrors } from "./errors.js";
 import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { assertChildRoleTools, childRoleToolsFit, type ChildParent, agentTool, isAgentTool, runtimeCapabilitiesFor, worksInFolder } from "./tool-catalog.js";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionErrorFromAvailability, actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { currentCharacterMatches } from "./run-prompts.js";
 import { characterMatchesSelection, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentManifest, type AgentPromptText, type AgentRoleDeclaration, type AgentRoleExecution, SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
-import type { AgentActionClient, AgentActionOffer, AgentFrozenCharacter, AgentFrozenRole, AgentFrozenSubagentRole, AgentMcpLibrary, AgentRunHandle, AgentRuntimeAdapter, AgentRoundSkill, AgentSessionView, AgentSkillOwner, AgentStartRequest, AgentSubagentWorkspace, AgentWorkingDirectory, AgentStartExecution, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentActionOffer, AgentFrozenCharacter, AgentFrozenRole, AgentFrozenSubagentRole, AgentMcpLibrary, AgentRunHandle, AgentRunView, AgentRuntimeAdapter, AgentRoundSkill, AgentSessionView, AgentSkillOwner, AgentStartRequest, AgentSubagentWorkspace, AgentWorkingDirectory, AgentStartExecution, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { declaredCompactionLine, effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
 import { SUGGEST_HOST_TOOL } from "./adapters/prologue-action-tools.js";
 import type { AgentHost, AgentRoundCalls, AgentStartAuthority } from "./index.js";
 import { withinCharacter } from "./rounds/character-scope.js";
+import { roundMemory } from "./rounds/memory.js";
 import { randomUUID } from "node:crypto";
 
 /**
@@ -574,7 +575,7 @@ export async function backgroundReturnGuard(adapter: AgentRuntimeAdapter, sessio
   const view = (await adapter.collaboration?.read(session.owner.project_id, id, waitId))?.[0];
   const parts = view?.wait?.background_subtasks;
   if (!slot || !port?.assertCurrent || !port.admission || !parts?.length || view?.wait?.wait_id !== waitId
-    || view.continuation?.state !== "eligible" || !view.continuation.auto || view.session_id !== id) throw stale();
+    || view.continuation?.state !== "eligible" && !view.continuation?.starting || !view.continuation!.auto || view.session_id !== id) throw stale();
   const checks = await Promise.all(parts.map(async ({ parent_run, child_run, subagent_id }) => {
     if (parent_run.session_id !== id) throw stale();
     const proof = await slot(child_run.session_id);
@@ -590,10 +591,13 @@ export async function backgroundReturnGuard(adapter: AgentRuntimeAdapter, sessio
   return { check, parts, origin: view.wait.run_id ? { session_id: id, run_id: view.wait.run_id } : undefined };
 }
 
-export function sessionSubagentExecution(host: AgentHost, authority: AgentStartAuthority, session: AgentSessionView, parent: AgentFrozenStart): AgentStartExecution {
+/** A child of an earlier round goes on under what that round was given, its memory recipe included. */
+export function sessionSubagentExecution(host: AgentHost, authority: AgentStartAuthority, session: AgentSessionView,
+  { frozen, memory_scene, class_restrictions }: Pick<AgentRunView, "frozen" | "memory_scene" | "class_restrictions">): AgentStartExecution {
   return {
-    ...subagentExecution(authority, session.session.runtime_id, parent, session.owner),
-    ...sessionBinding(host, authority, session, parent.role_id),
+    ...subagentExecution(authority, session.session.runtime_id, frozen, session.owner, undefined,
+      memory_scene && class_restrictions ? { current_scene: memory_scene, class_restrictions } : undefined),
+    ...sessionBinding(host, authority, session, frozen.role_id),
     revocationSignal: authority.revocationSignal,
   };
 }
@@ -601,7 +605,7 @@ export function sessionSubagentExecution(host: AgentHost, authority: AgentStartA
 /** Current Host authority, never the parent's Work-specific tool closures. `context`: the parent turn's, which a child started in it works on too. */
 export function subagentExecution(authority: AgentStartAuthority, runtimeId: string,
   parent: Pick<AgentFrozenStart, "role_id" | "execution" | "host_tools" | "character">, owner: { actor_id: string; project_id: string },
-  context?: PluginContextReader): AgentStartExecution {
+  context?: PluginContextReader, memory?: AgentRoundCalls["memory"]): AgentStartExecution {
   const assertParent = () => {
     const role = authority.manifest.roles.find(one => one.role_id === parent.role_id);
     if (!role || (role.execution ?? "read-only") !== parent.execution || parent.host_tools.some(tool => !role.host_tools?.includes(tool))) {
@@ -641,9 +645,12 @@ export function subagentExecution(authority: AgentStartAuthority, runtimeId: str
       }
       const granted = withinCharacter(await authority.actions(runtimeId, { session, skillRound: { consumer: "agent", named: structuredClone(authority.skillCatalog?.named ?? []), round: randomUUID() }, context }), parent.character);
       // The child has its own session context and may use ordinary authorized actions/reviews. The parent's delegation,
-      // delivery and memory tools are bound to its Work and cannot become a child's authority by object inheritance.
+      // delivery and other memory tools are bound to its Work and cannot become a child's authority by object inheritance.
       // `budgetSkills` stays: the child's round gets its own text budget for Skills it picks (D-15), set by the adapter that binds it.
       const { discover, invoke, check, offer, direct, prepareReview, budgetSkills } = granted;
+      // It looks up what is kept as its parent does and keeps nothing: the Assistant gives its own look-up, a plugin's is the memory action under
+      // the parent's recipe. A child that goes on after that is gone still has the tool, which then refuses.
+      const kept = granted.memory ?? (authority.space && memory ? await roundMemory(withinCharacter(await authority.actions(runtimeId, { session, memory, context }), parent.character)) : undefined);
       // A child's gateway requests changes only where both it and its parent may (C-11: narrowing only, its own folder notwithstanding).
       return { operate: role.execution === "operate" && parent.execution === "operate", client: {
         discover: () => discover.call(granted), invoke: (...args) => invoke.call(granted, ...args),
@@ -652,6 +659,10 @@ export function subagentExecution(authority: AgentStartAuthority, runtimeId: str
         ...(prepareReview ? { prepareReview: (...args: Parameters<NonNullable<typeof prepareReview>>) => prepareReview.call(granted, ...args) } : {}),
         ...(direct ? { direct: (...args: Parameters<NonNullable<typeof direct>>) => direct.call(granted, ...args) } : {}),
         ...(budgetSkills ? { budgetSkills: (autoChars: number) => budgetSkills.call(granted, autoChars) } : {}),
+        memory: { list: async call => {
+          if (!kept) throw new ActionError("memory.unavailable", "The look-up of this child's parent is gone", { text_key: "common.error.unavailable" });
+          return kept.list(call);
+        } },
       } };
     },
   };

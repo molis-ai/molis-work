@@ -1,9 +1,9 @@
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { SESSION_HANDOFF, PLAN_UPDATE } from "../run-prompts.js";
+import { SESSION_HANDOFF, PLAN_UPDATE, SURFACE_HANDED_BACK, hostNote } from "../run-prompts.js";
 import { createHash } from "node:crypto";
 import { type Runtime, createPrologueError, isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
-import { createConversationBoards, type ConversationBoards, registerStepPause } from "./prologue-conversation-board.js";
+import { createConversationBoards, type ConversationBoards, registerStepPause, registerStepResume } from "./prologue-conversation-board.js";
 import { prepareInferenceCredential, PrologueCredentialBridge, withDispatchControl, createCommandDispatchGuard, prepareDispatchFence } from "./prologue-approvals.js";
 import { createPrologueInference, type TrackTextRun } from "./prologue-inference.js";
 import { createSessionMessages, sessionsReach } from "./prologue-messages.js";
@@ -12,7 +12,7 @@ import { restorePrologueRun, matchCommandReceipts, readCommandReceipt } from "./
 import { readSdkRunEvents } from "./prologue-refusals.js";
 import { createPrologueWaits, createWorkGraphs, registerWorkSteps } from "./prologue-work-graphs.js";
 import { unexecutedApprovalCallOf, type DispatchGuards, type NodeHost, type PrologueNodeAdapterOptions, type RoundState, readResource, readResourceText, createRoundState } from "./prologue-node-kit.js";
-import { type SessionIndexStore, createSessionIndexStore } from "./prologue-session-index.js";
+import { claimsRun, type SessionIndexStore, createSessionIndexStore } from "./prologue-session-index.js";
 import { commandEndOf, acquirePrologueStorageOwner } from "./prologue-common.js";
 import { TOOL_PROMPTS, toolReply, GATEWAY_FEEDBACK } from "../gateway-prompts.js";
 import { unconstrainedTextQuestions, answerPending, questionReader } from "./prologue-questions.js";
@@ -39,7 +39,7 @@ import { createMcpRequestGuard } from "./prologue-mcp-dispatch.js";
 import { createPrologueMemory } from "./prologue-memory.js";
 import { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import { goalVerifier } from "./prologue-board-view.js";
-import { createContinuationStarts } from "./prologue-collaboration.js";
+import { type ContinuationStarts, createContinuationStarts, roundsAlone } from "./prologue-collaboration.js";
 import { createRoundResourceExpiry } from "./prologue-round-setup.js";
 import { createNodePluginOperations, createNodePort, createNodeRuntime, directoriesIdle, nodeMemoryConfig } from "./prologue-node-port.js";
 import { createApprovals, createPendingPort, restoreReviewHistory } from "./prologue-review-documents.js";
@@ -79,7 +79,7 @@ function createNodeConversationBoards(options: PrologueNodeAdapterOptions, host:
 }
 
 /** Messages between sessions, waits and background commands, and the rounds' step boards. */
-function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, state: RoundState, boards: ConversationBoards, leavesOffline: RoundNetwork["leavesOffline"]) {
+function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, state: RoundState, boards: ConversationBoards, leavesOffline: RoundNetwork["leavesOffline"], starts: ContinuationStarts) {
   /** Tell a session's main round that is running now; false when it has none. */
   const steerSession = async (sessionId: string, text: string, from: string | undefined) => {
     const run = state.liveSessions.get(sessionId), active = run ? state.activeRuns.get(run) : undefined;
@@ -127,7 +127,8 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       const owner = boards.owner(boardId);
       return owner?.kind === "project" ? boards.project.title(owner.project, sessionId) : undefined;
     },
-  });
+  }, starts);
+  starts.reads(waitsPort.due, waitsPort.queuedByPerson);
   const stepBoards = createConfirmedPlanBoards(runtime, boards, async run => {
     const saved = await index.read(run.session_id), attempt = saved?.attempts.find(item => item.run_id === run.run_id);
     if (!attempt || !saved) return undefined;
@@ -261,7 +262,7 @@ export function createPrologueNodeAdapter(
   options: PrologueNodeAdapterOptions,
 ): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; pluginOperations?: ProloguePluginOperationPort; writeCheckers: AgentWriteCheckerStore; delegations: WorkDelegationStore;
   bindChildPromptDispatch(dispatch: ChildPromptDispatch): void;
-  surfaces?: { decide(decision: Parameters<PrologueSurfaces["decide"]>[0]): void }; activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void>;
+  surfaces?: { decide(decision: Parameters<PrologueSurfaces["decide"]>[0]): void; handedBack(sessionId: string): Promise<void> }; activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void>;
   setCommandSandboxConsent(approved: boolean): Promise<void> }> & { close(): Promise<void> } {
   let release: (() => void) | undefined, closeAdapter: (() => Promise<void>) | undefined, closing: Promise<void> | undefined;
   let storageCleanup: (() => Promise<void>) | undefined;
@@ -346,6 +347,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     ...networkCommands.host,
     async prepareModelNetwork(request) {
       const isModelCall = request.channel === "model" && !request.imageDownloadOf;
+      if (isModelCall) await dispatchGuards.getStore()?.beforeModel?.();
       const idleMs = isModelCall
         ? (request.idleTimeoutMs ?? (request.timeoutMs < MAX_TIMER_MS ? undefined : dispatchGuards.getStore()?.modelIdleMs))
         : undefined;
@@ -459,7 +461,9 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const checks = createPrologueConditionCheckers({ selectPrompt, runtime: () => runtime, online: id => network?.open(id) === true, ports: options.checks, project: async id => (await index.read(id).catch(() => undefined))?.owner.project_id,
     owner: async id => (await index.read(id).catch(() => undefined))?.owner });
   // Who starts a continuation that may go on by itself: the starter the composition root serves, asked per session owner.
-  const starts = createContinuationStarts(async id => (await index.read(id))?.owner);
+  const starts = createContinuationStarts(async id => (await index.read(id))?.owner, async id => roundsAlone((await index.read(id))?.attempts ?? []),
+    async (id, run) => { const saved = await index.read(id); return !!saved && claimsRun(saved, run); });
+  const closeStarts = onFailureClose(() => starts.close());
   // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.
   let checkGoal: ReturnType<typeof goalVerifier> | undefined;
   let boardRule: ((who: { session: import("@prologue/sdk").ExactRef<"session"> }, board: string, action: "read" | "write") => boolean) | undefined;
@@ -553,11 +557,12 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const stopFollowing = conversationBoards.follow((board, error) => { boardFailures.push({ board, error: error instanceof Error ? error.message : String(error) }); });
   const closeBoardFollowing = onFailureClose(async () => stopFollowing());
   if (options.reviewQueue) registerStepPause({ runtime, index, conversationBoards, state, queue: options.reviewQueue });
-  const workGraphs = createWorkGraphs(runtime, index, conversationBoards);
+  registerStepResume({ runtime, index, conversationBoards, state });
+  const workGraphs = createWorkGraphs(runtime, index, conversationBoards, starts.again);
   registerWorkSteps({ runtime, conversationBoards, state });
   // Recover the owner’s own steps now. Cross-session work waits for its owner to recheck the assignment (§6.0n).
   await workGraphs.reconcile();
-  const { messages, waitsPort, stepBoards } = createNodeCoordination(runtime, index, state, conversationBoards, roundNetwork.leavesOffline);
+  const { messages, waitsPort, stepBoards } = createNodeCoordination(runtime, index, state, conversationBoards, roundNetwork.leavesOffline, starts);
   const closeMessages = onFailureClose(() => messages.close());
   const closeStepBoards = onFailureClose(() => stepBoards.close());
   const reviews = { runtime, host, state, index, options, surfaces, conversationBoards, decisions };
@@ -586,7 +591,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       state.childActionControllers.clear(); state.childAdmissions.clear(); state.subagentListeners.clear();
       state.actionControllers.clear();
       await closeNodeResources(closeSurfaces, [closeMemoryAuthority, closeEffects, closeMcp, closeInference, closeStepBoards, closeBoardFollowing, closeMessages, closeChecks, closeNetwork,
-        closeReviews, closeCheckpoints, closePluginOperations, closeDelegations, closeRoundResources, closeRuntime]);
+        closeReviews, closeCheckpoints, closePluginOperations, closeDelegations, closeStarts, closeRoundResources, closeRuntime]);
       for (const slot of state.childSlots.values()) slot.release();
       state.childSlots.clear();
     } });
@@ -621,8 +626,15 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     // The Host's own report, read as the command reviews read it (prologue-review-documents): only `present` is a working sandbox.
     commandSandbox: () => runtime.capabilities.sandbox === "present",
     setCommandSandboxConsent: (approved: boolean) => node.setSandboxUnavailableConsent(approved),
-    /** The person's standing site decisions for the side panel's browser, applied to the running runtime. */
-    surfaces: surfaceHost ? { decide: (decision: Parameters<PrologueSurfaces["decide"]>[0]) => surfaceHost!.decide(decision) } : undefined,
+    surfaces: surfaceHost ? {
+      /** The person's standing site decisions for the side panel's browser, applied to the running runtime. */
+      decide: (decision: Parameters<PrologueSurfaces["decide"]>[0]) => surfaceHost!.decide(decision),
+      /** The person gave the page back: the round that was using it hears so. One that ended is left alone, and nothing starts. */
+      async handedBack(sessionId: string) {
+        const run = surfaceHost!.runOf(sessionId), active = run ? state.activeRuns.get(run) : undefined;
+        if (active?.live()) await active.steer(hostNote(SURFACE_HANDED_BACK, { source: "browser-handback" }), SURFACE_HANDED_BACK, { note: { notice: "browser-returned" } });
+      },
+    } : undefined,
     /** Synchronous count of currently live AI runs in this runtime (for bounded `/health.active_work`). */
     activeRunCount: () => {
       let count = 0;

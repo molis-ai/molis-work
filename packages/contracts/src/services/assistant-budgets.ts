@@ -1,9 +1,6 @@
 /** R8 product presets (hardcoding remediation §9 Q1). The person's budget starts at the previous operating values. */
 export const DEFAULT_ASSISTANT_BUDGETS = {
-  roundTurns: 60,
   childTurns: 20,
-  planBaseTurns: 8,
-  planTurnsPerStep: 3,
   activeDelegations: 999,
   followUps: 2,
   autoRounds: 8,
@@ -28,7 +25,7 @@ export const ASSISTANT_BUDGET_SETTING = "assistant.budgets";
 export const assistantBudgetFields = Object.keys(DEFAULT_ASSISTANT_BUDGETS) as (keyof AssistantBudgets)[];
 
 export function budgetMinimum(field: keyof AssistantBudgets): number {
-  return field === "followUps" || field === "autoRounds" || field === "activeDelegations" || field === "planTurnsPerStep" ? 0 : 1;
+  return field === "followUps" || field === "autoRounds" || field === "activeDelegations" ? 0 : 1;
 }
 
 export const assistantBudgetSchema = {

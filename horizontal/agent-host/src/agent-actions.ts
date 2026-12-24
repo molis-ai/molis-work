@@ -60,7 +60,7 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       if (input.session_id && !await ports.ownsSession(call, { runtime_id: input.runtime_id, session_id: input.session_id })) throw agentErrors.session_unknown("Session not found in this project", { key: "workbench.agent-host.error.session-missing" });
       if (!adapter.collaboration) return { sessions: [] };
       const sessions = [];
-      for (const view of await adapter.collaboration.read(ports.projectId(call), input.session_id))
+      for (const view of await adapter.collaboration.read(ports.projectId(call), input.session_id, input.wait_id))
         if (await ports.ownsSession(call, { runtime_id: input.runtime_id, session_id: view.session_id })) sessions.push(view);
       await fresh(call);
       return { sessions };

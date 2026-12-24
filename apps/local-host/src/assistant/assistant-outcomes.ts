@@ -14,11 +14,10 @@ import { randomUUID } from "node:crypto";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { exactRevision } from "./assistant-inputs.js";
-import { activityLocale, activityTitles, titleIn, type CapabilityTitles } from "./assistant-present.js";
+import { titleIn } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
-import type { AssistantStepGate } from "./assistant-continuations.js";
 import { isAccountQuestionId } from "../agent-definitions/skill-catalog.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
@@ -42,7 +41,7 @@ async function finishedFolderQuestion(adapter: AgentRuntimeAdapter, ref: AgentRu
   } finally { off?.(); if (stop) signal.removeEventListener("abort", stop); }
 }
 
-export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { signal: AbortSignal; read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow">; stepGate?: Pick<AssistantStepGate, "answer"> };
+export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { signal: AbortSignal; read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow"> };
 
 export interface AssistantAnswerExecution {
   beforeEffect(): Promise<void>; assertCurrent(): void; handed(): void; accepted(): void;
@@ -65,7 +64,7 @@ function changeOf(action: ActionView["action"], { subject, revision }: { subject
  * `link`.
  */
 export class AssistantOutcomes {
-  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "madeInRound" | "permissionTransitions" | "notices" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "madeInRound" | "permissionTransitions" | "notices" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantOutcomesLinks) {}
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string; workspace_id?: string;
     answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<AssistantWorkView> {
@@ -198,12 +197,9 @@ export class AssistantOutcomes {
     return afterParkedAnswer(queuedAnswerFor(view.queued_inputs, runId, pendingId) ? refused : undefined, view);
   }
 
-  async decide(workId: string, input: ReviewDecision & { remember?: "permanent" }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef, assertSubtaskCurrent?: () => void): Promise<AssistantWorkView> {
+  async decide(workId: string, input: ReviewDecision & { remember?: "permanent" }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
-    if (subtaskRun && work.step_gate?.id === input.review_id && work.step_gate.run_id !== subtaskRun.run_id) throw assistantErrors.stale("Step confirmation has a different run", { key: "common.error.conflict" });
     await boundary?.beforeEffect?.();
-    // 「接着做下一步？」 is the Host's own confirmation (PWA-156), answered here the same as through the task's row.
-    if (!input.remember && work.step_gate?.id === input.review_id && await this.link.stepGate?.answer(workId, input.review_id, input.version, input.decision, assertSubtaskCurrent)) return this.link.read(workId);
     const host = await this.ports.host();
     const review = host.reviews.get(String(input.review_id));
     // A plugin-carried work's confirmations are the plugin's own, in the same queue its page decides from.
@@ -229,23 +225,6 @@ export class AssistantOutcomes {
     }
     this.store.workChanged(workId);
     return this.link.read(workId);
-  }
-
-  /**
-   * How the scope's capabilities are called, for showing a round's steps by name. Kept from the last dispatch; after a
-   * restart it is read again from the current catalog rather than showing internal identifiers.
-   */
-  async capabilityTitles(work: StoredWork): Promise<CapabilityTitles | undefined> {
-    const known = this.titles.get(activityLocale(work));
-    if (known) return known;
-    try {
-      const authority = await this.ports.authority(work);
-      if (!authority.actions) return undefined;
-      const views = await (await authority.actions(RUNTIME)).discover();
-      const titles = await activityTitles(this.ports, work, views);
-      this.titles.set(activityLocale(work), titles);
-      return titles;
-    } catch { return undefined; }
   }
 
   /**

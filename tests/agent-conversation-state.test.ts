@@ -46,9 +46,11 @@ async function conversation(t: TestContext, script: Turn[], manifest = codingAge
     const body = init.body, text = JSON.stringify(JSON.parse(body));
     seen.push(text);
     const at = [...text.matchAll(/board ([\w-]+) at version (\d+)/g)].sort((a, b) => Number(a[2]) - Number(b[2])).at(-1);
+    // A round that has not touched its board yet knows only which one it is; it was made empty.
+    const own = /Conversation board: ([\w-]+)/.exec(text)?.[1];
     const turn = script.shift();
     assert.ok(turn, "the model was asked more often than the script answers");
-    return response(await turn(text, { board: at?.[1] ?? "", version: Number(at?.[2] ?? 0) }));
+    return response(await turn(text, { board: at?.[1] ?? own ?? "", version: Number(at?.[2] ?? 0) }));
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const open = () => createPrologueNodeAdapter({
@@ -79,12 +81,149 @@ const ended = (adapter: Adapter, run: AgentRunRef) => until(async () => {
   return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) ? view : undefined;
 });
 const openTask = (id: string, title: string): Call => ({ name: "board-open", input: { id, title, onFailure: "block-for-human" } });
-const finish = (node: string): Turn => (_seen, at) => ({ name: "board-report", input: { ...at, node, state: "succeeded", note: "核对过" } });
+const take = (node: string): Call => ({ name: "board-open", input: { node } });
+const report = (node: string, state: string, note: string): Turn => (_seen, at) => ({ name: "board-report", input: { ...at, node, state, note } });
+const finish = (node: string): Turn => report(node, "succeeded", "核对过");
+/** Steps the AI lists ahead of itself, without taking one up. */
+const list = (nodes: ReadonlyArray<{ id: string; title: string; dependsOn?: string[] }>): Turn => (_seen, at) =>
+  ({ name: "board-plan", input: { ...at, nodes: nodes.map(node => ({ dependsOn: [], ...node })) } });
+const states = async (adapter: Adapter, session: AgentSessionRef) =>
+  Object.fromEntries((await adapter.conversationBoard!.read(session)).tasks.map(task => [task.id, task.state]));
+
+test("2A-2 with no goal set, the AI works its own list to the end instead of stopping at a half-way reply", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [
+    list([{ id: "draft", title: "写提醒" }, { id: "send", title: "发出去", dependsOn: ["draft"] }]), () => "我先列了两步。",
+    () => take("draft"), finish("draft"), () => "写好了，接下来发。", () => take("send"), finish("send"), () => "都发好了。",
+  ]);
+  const { adapter } = c.at;
+  const done = await ended(adapter, await c.start("把提醒写好发出去"));
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.deepEqual(await states(adapter, c.session), { draft: "done", send: "done" });
+  assert.match(c.seen[2]!, /Not done yet\. The objective still needs: your own steps/, "it is told what is still open");
+  assert.equal((await adapter.conversation!.read(c.session)).goal, undefined, "nobody set a goal, so none is shown");
+  assert.deepEqual(done.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text), ["我先列了两步。", "写好了，接下来发。", "都发好了。"]);
+});
+
+test("2A-2 a round that lists nothing ends with its reply, and a step waiting for the person lets the round end", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [() => "你好。", () => openTask("ask", "定发送名单"), report("ask", "blocked", "要你定名单"), () => "等你定名单。",
+    () => take("ask"), finish("ask"), () => "名单记下了。"]);
+  const { adapter } = c.at;
+  assert.equal((await ended(adapter, await c.start("你好"))).phase, "completed");
+  assert.equal(c.seen.length, 1, "a plain answer is one model call");
+  assert.equal((await ended(adapter, await c.start("开始吧"))).phase, "completed");
+  assert.equal(c.seen.length, 4);
+  assert.deepEqual(await states(adapter, c.session), { ask: "waiting" });
+  // Answered, the same step is taken up again: no second one is opened beside it.
+  assert.equal((await ended(adapter, await c.start("就发给上次那批人"))).phase, "completed");
+  assert.deepEqual(await states(adapter, c.session), { ask: "done" });
+});
+
+test("2A-2 a step that waits for the person ends the round though another could be done, and each one answered is taken up again", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [
+    list([{ id: "names", title: "定名单" }, { id: "tone", title: "定语气" }]), () => take("names"), report("names", "blocked", "要你定名单"), () => "等你定名单。",
+    () => take("tone"), report("tone", "blocked", "要你定语气"), () => "语气也要你定。",
+    () => take("names"), finish("names"), () => take("tone"), finish("tone"), () => "都定好了。",
+  ]);
+  const { adapter } = c.at;
+  // The board lets a round that holds a blocked step take up no other one, so pressing it on would only be refused.
+  assert.equal((await ended(adapter, await c.start("开始吧"))).phase, "completed");
+  assert.deepEqual([c.seen.length, await states(adapter, c.session)], [4, { names: "waiting", tone: "queued" }]);
+  assert.equal((await ended(adapter, await c.start("先看语气"))).phase, "completed");
+  assert.deepEqual([c.seen.length, await states(adapter, c.session)], [7, { names: "waiting", tone: "waiting" }]);
+  const done = await ended(adapter, await c.start("名单用上次的，语气轻松一点"));
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.deepEqual(await states(adapter, c.session), { names: "done", tone: "done" });
+});
+
+test("2A-2 what the person says to a conversation that waits is read once: as the wait starts, during the last reply, or left for the next turn", { timeout: 60_000 }, async t => {
+  const starting = Promise.withResolvers<void>(), waits = Promise.withResolvers<void>(), replying = Promise.withResolvers<void>(), sent = Promise.withResolvers<void>();
+  const c = await conversation(t, [
+    () => openTask("cmd", "跑命令"), () => ({ name: "start-command", input: { executable: "sh", argv: ["-c", "sleep 30"] } }),
+    async seen => { starting.resolve(); await waits.promise; return { name: "await-commands", input: { handles: [seen.match(/started (\S+) in the background/)![1]], park: true, reason: "等命令" } }; },
+    async () => { replying.resolve(); await sent.promise; return "在等命令。"; }, () => "好，换一种做法。", () => "还在等。", () => "嗯。",
+  ]);
+  const { adapter } = c.at, run = await c.start("开始吧"), say = (key: string, text: string, more: object = {}) => adapter.inputs!.send(run, { text, key, ...more });
+  const heard = (view: { turns: readonly { text: string; steer?: { state: string } }[] }) => view.turns.flatMap(turn => turn.steer ? [[turn.text, turn.steer.state]] : []);
+  await until(async () => { for (const review of c.queue.list("project", "pending")) await c.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }); return c.seen.length >= 3; });
+  await starting.promise;
+  await say("table", "结果用表格"); waits.resolve();
+  await replying.promise;
+  await say("instead", "别等了，换一种做法"); await say("tell", "做完告诉我", { mode: "after-run" }); sent.resolve();
+  const done = await ended(adapter, run);
+  assert.deepEqual([done.phase, c.seen.length], ["completed", 5], done.stop_reason);
+  assert.deepEqual(heard(done), [["结果用表格", "read"], ["别等了，换一种做法", "read"]]);
+  // The command still runs: a round that starts meanwhile is not pressed either, and hands nothing on to the one after it.
+  assert.deepEqual(heard(await ended(adapter, await c.start("到哪了", c.session, { queued: "carry" }))), [["做完告诉我", "read"]]);
+  assert.deepEqual(heard(await ended(adapter, await c.start("好", c.session, { queued: "carry" }))), []);
+});
+
+test("2A-2 a question asked after the person stopped the work is answered without taking the work up again", { timeout: 60_000 }, async t => {
+  const reached = Promise.withResolvers<void>();
+  const c = await conversation(t, [
+    list([{ id: "draft", title: "写提醒" }, { id: "print", title: "打印" }]), () => take("draft"),
+    async () => { reached.resolve(); return new Promise<never>(() => {}); },
+    () => "刚写到一半。",
+    // A small thing asked for beside it is a step of its own, and is all this round is kept to.
+    () => openTask("typo", "改错别字"), finish("typo"), () => "错别字改好了。",
+    // Taken up again at the person's word, the whole list counts again.
+    () => take("print"), finish("print"), () => "打印好了。", () => take("draft"), finish("draft"), () => "都好了。",
+  ]);
+  const { adapter } = c.at, run = await c.start("开始吧");
+  await reached.promise;
+  await adapter.control(run, { kind: "stop" });
+  assert.equal((await ended(adapter, run)).phase, "stopped");
+  assert.equal((await ended(adapter, await c.start("刚才做到哪了？"))).phase, "completed");
+  assert.equal(c.seen.length, 4, "the round was not sent back to the stopped work");
+  assert.equal((await ended(adapter, await c.start("先改个错别字"))).phase, "completed");
+  assert.equal(c.seen.length, 7, "nor was the one that did something else");
+  const done = await ended(adapter, await c.start("接着做吧"));
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.deepEqual(await states(adapter, c.session), { draft: "done", print: "done", typo: "done" });
+});
+
+test("2A-2 replies that move nothing forward stop the round with its reason, and the next round starts afresh", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [
+    () => openTask("draft", "写提醒"), () => "快好了。", () => "马上就好。", () => "再等等。", () => "还差一点。",
+    () => take("draft"), () => "这次能写完。", finish("draft"), () => "写好了。",
+  ]);
+  const { adapter } = c.at;
+  const stuck = await ended(adapter, await c.start("写提醒"));
+  assert.deepEqual([stuck.phase, stuck.stop_category], ["failed", "no-progress"]);
+  assert.equal(c.seen.length, 5, "opening the step was progress; the three replies after it were not");
+  assert.equal(stuck.turns.filter(turn => turn.kind === "assistant").at(-1)?.text, "还差一点。", "its last words stay");
+  const done = await ended(adapter, await c.start("换一种写法"));
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.deepEqual(await states(adapter, c.session), { draft: "done" });
+});
+
+test("2A-2 a round has no turn limit unless its caller gives one", { timeout: 60_000 }, async t => {
+  const look: Turn = (_seen, at) => ({ name: "board-read", input: { board: at.board } });
+  const c = await conversation(t, [() => openTask("draft", "写提醒"), ...Array.from({ length: 24 }, () => look), finish("draft"), () => "写好了。"]);
+  const done = await ended(c.at.adapter, await c.start("写提醒"));
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.equal(done.frozen.budget, null);
+  assert.equal(c.seen.length, 27, "past the 20 the runtime would stop at by itself");
+});
+
+test("2A-2 a goal that stalled is taken up again when the person goes on", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [
+    () => openTask("draft", "写提醒"), () => "快好了。", () => "马上就好。", () => "再等等。", () => "还差一点。",
+    () => take("draft"), finish("draft"), () => "写好了。",
+  ]);
+  const { adapter } = c.at, goal = () => adapter.conversation!.read(c.session).then(state => state.goal?.state);
+  await adapter.conversation!.setGoal(c.session, { description: "写好提醒" });
+  assert.equal((await ended(adapter, await c.start("开始吧"))).stop_category, "no-progress");
+  assert.equal(await goal(), "stalled");
+  const done = await ended(adapter, await c.start("接着写"));
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.match(c.seen[5]!, /The person set a goal for this conversation/);
+  assert.equal(await goal(), "met");
+});
 
 test("a goal keeps the round going until the tasks opened for it are finished, whatever the model says and whatever else is on the board", { timeout: 60_000 }, async t => {
   const c = await conversation(t, [
     // A task from before the goal stays unfinished: it must not hold the goal back.
-    () => openTask("old", "以前没做完的事"), () => "先放着。",
+    () => openTask("old", "以前没做完的事"), report("old", "blocked", "本人说先放着"), () => "先放着。",
     () => openTask("draft", "写提醒"), () => "已经全部完成！", finish("draft"), () => "写好了。",
   ]);
   await ended(c.at.adapter, await c.start("先开个头"));
@@ -93,10 +232,10 @@ test("a goal keeps the round going until the tasks opened for it are finished, w
 
   const done = await ended(c.at.adapter, await c.start("开始吧"));
   assert.equal(done.phase, "completed", done.stop_reason);
-  assert.match(c.seen[2]!, /写好志愿者提醒\\+n发给全部人/, "the round is told the goal in the person's words");
-  assert.match(c.seen[4]!, /Not done yet/, "saying it is finished does not end the round while its task is open");
+  assert.match(c.seen[3]!, /写好志愿者提醒\\+n发给全部人/, "the round is told the goal in the person's words");
+  assert.match(c.seen[5]!, /Not done yet/, "saying it is finished does not end the round while its task is open");
   assert.equal((await c.at.adapter.conversation!.read(c.session)).goal?.state, "met");
-  assert.equal((await c.at.adapter.conversationBoard!.read(c.session)).tasks.find(task => task.id === "old")?.state, "running");
+  assert.equal((await c.at.adapter.conversationBoard!.read(c.session)).tasks.find(task => task.id === "old")?.state, "waiting");
 });
 
 test("tasks that wait for the person let the round end while the goal stays open, and ending the conversation puts it down", { timeout: 60_000 }, async t => {
@@ -135,11 +274,29 @@ const plan = { source: { version_uuid: randomUUID() }, title: "写志愿者提�
   steps: [{ id: "step-1", title: "写提醒", acceptance: "提醒写好" }, { id: "step-2", title: "发出去", acceptance: "发给全部志愿者" }] };
 const withPlan = { execution_plan: plan, text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }] };
 
+test("2A-2 a confirmed plan is worked to its end in the round that executes it, and another round leaves it to the person", { timeout: 60_000 }, async t => {
+  const reached = Promise.withResolvers<void>();
+  const c = await conversation(t, [
+    () => take("plan-1.step-1"), finish("plan-1.step-1"), () => "第一步写好了。",
+    async () => { reached.resolve(); return new Promise<never>(() => {}); },
+    () => openTask("typo", "改错别字"), finish("typo"), () => "错别字改好了。",
+  ]);
+  const { adapter } = c.at, run = await c.start("开始吧", c.session, withPlan);
+  await reached.promise;
+  assert.match(c.seen[3]!, /Not done yet/, "one step done does not end the plan's round");
+  await adapter.control(run, { kind: "stop" });
+  await ended(adapter, run);
+  const done = await ended(adapter, await c.start("先改个错别字"));
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.equal(c.seen.length, 7, "the rest of the plan waits for the person to choose it");
+  assert.equal((await states(adapter, c.session))["plan-1.step-2"], "queued");
+});
+
 test("a conversation goes on in a fresh session with its board, goal, pause and history, and keeps them across a restart", { timeout: 90_000 }, async t => {
   const c = await conversation(t, [
     () => ({ name: "board-open", input: { node: "plan-1.step-1" } }), finish("plan-1.step-1"), () => ({ name: "board-open", input: { node: "plan-1.step-2" } }),
     (_seen, at) => ({ name: "board-report", input: { ...at, node: "plan-1.step-2", state: "blocked", note: "等名单" } }), () => "第一步好了，第二步等名单。",
-    () => "接着看。",
+    () => take("plan-2.step-1"), finish("plan-2.step-1"), () => "第一步写好了。", () => take("plan-2.step-2"), finish("plan-2.step-2"), () => "都好了。",
   ]);
   const { adapter } = c.at;
   await adapter.conversation!.setGoal(c.session, { description: "发出提醒" });
@@ -167,6 +324,7 @@ test("a conversation goes on in a fresh session with its board, goal, pause and 
   assert.deepEqual((await c.at.adapter.conversationBoard!.read(next)).tasks, board.tasks);
   await assert.rejects(lifecycle.unarchive(c.session), { code: "agent.session_busy", text_key: "workbench.handoff.closed" });
   await c.at.adapter.conversation!.closeGoal(next);
+  await c.at.adapter.conversation!.setStepPause(next, "auto");
   // The next plan is numbered after the one the earlier session left on the same board.
   const run = await ended(c.at.adapter, await c.start("名单有了，重新列一下", next, withPlan));
   assert.equal(run.phase, "completed", run.stop_reason);
@@ -192,6 +350,7 @@ test("a conversation set to ask before each next step starts it only after the p
   const review = await until(() => c.queue.list("project", "pending")[0]);
   assert.deepEqual(review.document, { kind: "step-continuation", finished: { cell_id: "plan-1.step-1", title: "写提醒" }, next: { cell_id: "plan-1.step-2", title: "发出去" } });
   assert.equal((await adapter.conversationBoard!.read(c.session)).tasks[1]!.state, "queued", "nothing started while it asks");
+  assert.equal((await adapter.read(run)).phase, "awaiting-review", "the round waits for approval, as at any other question to the person");
   await c.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "reject", actor_id: "user" });
   const held = await ended(adapter, run);
   assert.equal(held.phase, "completed", held.stop_reason);
@@ -204,7 +363,8 @@ test("a conversation set to ask before each next step starts it only after the p
 });
 
 test("one yes covers what the round takes up after that finished step: it is not asked again for the same one", { timeout: 60_000 }, async t => {
-  const c = await conversation(t, [() => openTask("draft", "写提醒"), finish("draft"), () => openTask("send", "发出去"), () => openTask("check", "核对名单"), () => "都开好了。"]);
+  const c = await conversation(t, [() => openTask("draft", "写提醒"), finish("draft"), () => openTask("send", "发出去"), report("send", "blocked", "等名单"),
+    () => openTask("check", "核对名单"), report("check", "blocked", "等名单"), () => "都等名单。"]);
   await c.at.adapter.conversation!.setStepPause(c.session, "ask_before_next_step");
   const run = await c.start("开始吧");
   const review = await until(() => c.queue.list("project", "pending")[0]);
@@ -400,7 +560,7 @@ test("P1-3: continue, handoff, and non-queued start strip unread platform execut
 test("2A-2: conversation end cancels S1..Sk waits synchronously and remove keeps sessions until removeProject purges them", { timeout: 90_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-conv-end-remove-")), home = await mkdtemp(join(tmpdir(), "molis-conv-end-remove-home-"));
   const appId = "0f5d2b0e-6f0c-4c53-9c0b-7d2f5c0a4a12", storageRoot = join(root, "runtime");
-  const script: Turn[] = [() => openTask("hold", "还在办"), () => "还在办。"];
+  const script: Turn[] = [() => openTask("hold", "还在办"), report("hold", "blocked", "等资料"), () => "等资料。"];
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body = JSON.stringify(JSON.parse(init.body));
     const at = [...body.matchAll(/board ([\w-]+) at version (\d+)/g)].sort((a, b) => Number(a[2]) - Number(b[2])).at(-1);
@@ -496,7 +656,7 @@ test("2A-2: conversation end cancels S1..Sk waits synchronously and remove keeps
 test("P2-2a: a failed run start after stageMaterials and roundFocus revokes every staged textResource", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-conv-revoke-")), home = await mkdtemp(join(tmpdir(), "molis-conv-revoke-home-"));
   const appId = "0f5d2b0e-6f0c-4c53-9c0b-7d2f5c0a4a13", storageRoot = join(root, "runtime");
-  const script: Turn[] = [() => openTask("step-1", "先开一个任务"), () => "开好了。"];
+  const script: Turn[] = [() => openTask("step-1", "先开一个任务"), report("step-1", "blocked", "等资料"), () => "开好了。"];
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body = JSON.stringify(JSON.parse(init.body));
     const at = [...body.matchAll(/board ([\w-]+) at version (\d+)/g)].sort((a, b) => Number(a[2]) - Number(b[2])).at(-1);
@@ -554,7 +714,7 @@ test("R-2B: parallel board-open/dispatch-subagent calls after the same finished 
   const { registerStepPause } = await import("../horizontal/agent-host/dist/adapters/prologue-conversation-board.js");
   type Hook = (context: { origin?: { session?: string; run?: string }; input?: unknown }) => Promise<{ kind: string; why?: string }>;
   let hook!: Hook;
-  const runtime = { hooks: { register(reg: { handler: Hook }) { hook = reg.handler; } } } as never;
+  const runtime = { boards: { attemptOf: () => undefined }, hooks: { register(reg: { handler: Hook }) { hook = reg.handler; } } } as never;
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i" };
   const startedAt = new Date(1_000).toISOString();
   const savedSession = {
@@ -566,7 +726,7 @@ test("R-2B: parallel board-open/dispatch-subagent calls after the same finished 
   let nodes = [{ id: "draft", title: "写提醒", state: "succeeded", endedAtMs: 2_000, assignee: { kind: "session", id: "session-1" } }];
   const conversationBoards = { read: async () => ({ nodes }) } as never;
   const index = { read: async (id: string) => (id === "session-1" ? savedSession : undefined) } as never;
-  const state = { heldSteps: new Set<string>(), activeRuns: new Map<string, { signal: AbortSignal; assertAuthority(): void; steer(): Promise<void> }>() };
+  const state = { heldSteps: new Set<string>(), stepAsks: new Set(), stepLets: new Map(), activeRuns: new Map<string, { signal: AbortSignal; assertAuthority(): void; steer(): Promise<void> }>() };
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   try {
     registerStepPause({ runtime, index, conversationBoards, state: state as never, queue });

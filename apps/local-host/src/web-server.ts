@@ -4,7 +4,7 @@ import path from "node:path";
 import { renderAccountSameOriginEntry, renderPersonalAccountEntry } from "@molis-ai/molis-work-app-workbench";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { hostErrors, runWithLocale, webPageToken, webRequestAuthenticated, WebSessions, withWebSessionRequest, type UpgradeHandler } from "@molis-ai/molis-work-host-base";
+import { hostErrors, hostLog, runWithLocale, webPageToken, webRequestAuthenticated, WebSessions, withWebSessionRequest, type UpgradeHandler } from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -284,7 +284,8 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
       closed.abort();
       await cleanup();
     })().catch(error => { disposal = undefined; throw error; });
-    attachMolisWorkBrowserSocket(attachments, controlToken, storageResources.browserHost, { projectExists: storageResources.projectExists });
+    attachMolisWorkBrowserSocket(attachments, controlToken, storageResources.browserHost, { projectExists: storageResources.projectExists,
+      onHandback: sessionId => { void agents.browserHandedBack(sessionId).catch(error => hostLog.warn("browser", "handback_not_told", error)); } });
     storageResources.computer.attach(attachments, controlToken);
     storageResources.voice.attach(attachments, controlToken);
     pty.host = attachMolisWorkPtySocket(attachments, controlToken, storageHome);

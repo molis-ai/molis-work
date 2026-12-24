@@ -9,11 +9,11 @@ import type { SkillCatalogEntry, SkillPick, SkillBodyReadResult, SkillReadRefusa
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { pickScopedRole, pluginTitleOf, type ScopedRole } from "../plugin-local-tools-service.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { type AssistantContinuations, stepReview } from "./assistant-continuations.js";
+import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { type AgentRunView, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, type ActionSubjectContext, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
-import { describeReview, projectAssistantReview, stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity, type CapabilityTitles } from "./assistant-present.js";
+import { describeReview, projectAssistantReview, stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity } from "./assistant-present.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { identity } from "./assistant-relations.js";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
@@ -22,7 +22,7 @@ import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.
 import type { PersonActions } from "./assistant-executor.js";
 import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
-import type { AssistantOutcomes } from "./assistant-outcomes.js";
+import type { CapabilityStepReader } from "../action-words.js";
 import type { AssistantMaterialAccess } from "./assistant-attachments.js";
 import type { MemoryChange } from "@molis-ai/molis-work-contracts/services/memory";
 import { assistantWorkEnding, assistantSessionLifecycleProblem } from "./assistant-work-permissions.js";
@@ -46,7 +46,7 @@ export interface AssistantRunSource {
   project(view: AgentRunView): AssistantRound;
 }
 
-export type AssistantWorkReadsLinks = Pick<AssistantOutcomes, "capabilityTitles"> & Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
+export type AssistantWorkReadsLinks = Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
 
 /** R8, §7 C2: initial display size only. Earlier rounds and the remaining objects have continuation cursors. */
 const WORK_VIEW_PAGE = 30;
@@ -368,16 +368,16 @@ async function readAssistantPart(
   const { session, views } = await readAssistantInputs(adapter, sessionRef(work), page.map(round => round.run_id));
   const recovery = session?.recovery;
   const hasMethods = page.some(round => round.materials.some(item => item.method) || views.get(round.run_id)?.skill_reads?.length);
-  const [titles, methods] = await Promise.all([link.capabilityTitles(work),
+  const [stepWords, methods] = await Promise.all([ports.stepWords?.(work),
     hasMethods ? readMethods(work.project_ref).catch(() => [] as AssistantMethod[]) : []]);
   const labels = new Map<string, string | undefined>();
   for (const method of methods) {
     const key = methodKey(method);
     labels.set(key, labels.has(key) ? undefined : method.kind === "skill" ? method.skill.name : method.name);
   }
-  const rounds: AssistantRound[] = page.map(round => ({ ...projectRoundView(link, round, views.get(round.run_id), titles, labels), executor: "assistant" as const }));
+  const rounds: AssistantRound[] = page.map(round => ({ ...projectRoundView(link, round, views.get(round.run_id), stepWords, labels), executor: "assistant" as const }));
   const last = page.at(-1), current = last && views.get(last.run_id);
-  if (last && current) capture?.({ run: current, project: view => projectRoundView(link, last, view, titles, labels) });
+  if (last && current) capture?.({ run: current, project: view => projectRoundView(link, last, view, stepWords, labels) });
   const earlier = start > 0 ? { earlier_rounds: stored[start]!.run_id } : {};
   const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
   const memory = new Map([...views].filter(([, view]) => view.memory_recalled).map(([runId, view]) => [runId, view.memory_recalled!]));
@@ -388,11 +388,7 @@ async function readAssistantPart(
       ? [{ review_id: request.review_id, version: request.reference.version, run_id: request.run?.run_id ?? null,
         summary: describeReview(request.document).summary }] : [];
   }) : [];
-  if (work.step_answer?.handoff) {
-    const { review_id, version, run_id, summary } = stepReview({ step_gate: work.step_answer.handoff })[0]!;
-    withdrawn.push({ review_id, version, run_id, summary });
-  }
-  return { rounds, ...earlier, ...(withdrawn.length ? { withdrawn_reviews: withdrawn } : {}), sourceViews: [...views.values()], reviews: [...(await readPendingReviews(store, actorId, host, work)).filter(review => review.run_id !== null && waiting.has(review.run_id)), ...stepReview(work)], recovery: Boolean(recovery), memory,
+  return { rounds, ...earlier, ...(withdrawn.length ? { withdrawn_reviews: withdrawn } : {}), sourceViews: [...views.values()], reviews: [...(await readPendingReviews(store, actorId, host, work)).filter(review => review.run_id !== null && waiting.has(review.run_id))], recovery: Boolean(recovery), memory,
     ...queuedInputs(session),
     ...sessionProblem(recovery, rounds, session) };
 }
@@ -490,12 +486,12 @@ function projectRoundView(
   link: Pick<AssistantWorkReadsLinks, "holdsImage">,
   round: StoredRound,
   view: AgentRunView | undefined,
-  titles: CapabilityTitles | undefined,
+  stepWords: CapabilityStepReader | undefined,
   labels?: ReadonlyMap<string, string | undefined>,
 ): AssistantRound {
   const character = storedCharacter(round.character);
   const text = openingText(round);
-  const turns = spokenTurns(view?.turns ?? [], round, text);
+  const turns = spokenTurns(view?.turns ?? [], round, text), activity = view?.activity ?? [];
   return { run_id: round.run_id, ...(round.submission_id ? { submission_id: round.submission_id } : {}), ...(round.folder ? { folder: round.folder } : {}), text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
     ...(round.opening?.kind === "subtask-update" ? { trigger: round.opening.kind } : {}),
     materials: round.materials.map((material: ReadMaterial) => {
@@ -505,7 +501,7 @@ function projectRoundView(
       const name = rest.method && labels?.get(methodKey(rest.method));
       return rest.method && name ? { ...rest, title: name, method: { ...rest.method, name } } : rest;
     }),
-    phase: view?.phase ?? "unknown", turns, activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials),
+    phase: view?.phase ?? "unknown", turns, activity: presentActivity(stepWords?.(activity) ?? activity, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials),
     ...(round.made?.length ? { made: round.made.map(({ maybe_new: _kept, ...item }) => item) } : {}), awaiting_input: view?.awaiting_input ?? [],
     ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view, view.frozen?.budget?.max_turns) } : {}),
     ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
@@ -557,7 +553,6 @@ const SKILL_REFUSALS = {
   requires_unmet: "workbench.assistant.error.skill-requires",
   connection_missing: "workbench.assistant.error.skill-connection",
   native_only: "workbench.assistant.error.skill-device",
-  not_applicable: "workbench.assistant.error.skill-scope",
   not_current: "workbench.assistant.error.skill-changed",
   off: "workbench.skill-picks.now-off",
   not_named: "workbench.assistant.error.skill-not-chosen",
@@ -581,7 +576,7 @@ export function workView(work: StoredWork, state: AssistantWorkState, delegated_
   };
   const optional: { [K in OptionalOf<AssistantWork>]-?: AssistantWork[K] | undefined } = {
     pending_control: pendingAssistantControl(work, state),
-    held_drafts: work.held_drafts, reply_target: work.reply_target, scope_title: work.scope_title, delegated_by, ask_each_step: work.ask_each_step, terminal_hidden: work.terminal_hidden,
+    held_drafts: work.held_drafts, reply_target: work.reply_target, scope_title: work.scope_title, delegated_by, terminal_hidden: work.terminal_hidden,
     character: undefined, character_selection_required: undefined, ...characterSelectionView(work.character, work.executor),
     work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event, arrangement: work.arrangement,
   };
@@ -599,7 +594,7 @@ export function roundModel(run: AgentRunView | undefined): Pick<AssistantRound, 
 
 type WorkViewLinks = {
   reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "publicWork" | "workObjectPage">;
-  dispatcher: Pick<AssistantDispatch, "carried" | "settleUnsent">;
+  dispatcher: Pick<AssistantDispatch, "carried" | "settleUnsent" | "asksEachStep">;
   continuations: Pick<AssistantContinuations, "state">;
   delegations: Pick<AssistantDelegations, "parts" | "questions">;
   sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
@@ -673,8 +668,8 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const owner = !work.archived && work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by?.taken_back_at
       ? (work.session_id ? await ports.host() : await ports.hostForDraftPermissions?.()) : undefined;
     const grant = owner ? await assistantWorkEnding(owner, work)?.read().catch(() => null) : null;
-    const terminal = ports.terminals?.view(work);
-    return { ...(terminal ? { terminal } : {}), ...(grant?.lifecycle === "ended" && grant.ended_reason === "archived" ? { archived_permission_ended: true } : {}),
+    const terminal = ports.terminals?.view(work), ask_each_step = await link.dispatcher.asksEachStep(work);
+    return { ...(terminal ? { terminal } : {}), ...(ask_each_step === undefined ? {} : { ask_each_step }), ...(grant?.lifecycle === "ended" && grant.ended_reason === "archived" ? { archived_permission_ended: true } : {}),
       ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
       ...(shown.handoff ? { handoff: shown.handoff.facts,
         ...(shown.handoff.checks.length ? { handoff_checks: await handoffChecks(shown, await ports.host()) } : {}),

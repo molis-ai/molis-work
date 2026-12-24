@@ -12,7 +12,7 @@ import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent, type Prolo
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { PrologueRuntimePort } from "./prologue-node-kit.js";
-import { planPrefix } from "./prologue-confirmed-plan.js";
+import { planPrefix } from "./prologue-session-index.js";
 import { isDeepStrictEqual } from "node:util";
 import { MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { hostSupplement, supplementContext, supplementIdentity, type NoteFacts, type SupplementContext } from "../material-instructions.js";

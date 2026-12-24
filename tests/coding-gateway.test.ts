@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentReviewRequest, AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { capabilityStepName, type AgentReviewRequest, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
@@ -71,7 +71,7 @@ test("2A-2 a Coding round finds an action nobody ticked and uses it, with no tur
   assert.equal((await h.decide(review, "approve")).status, 200);
   const run = await h.ended(round.ref);
   assert.deepEqual([run.frozen.action_gateway, run.frozen.action_tools], [true, undefined]);
-  assert.equal(run.frozen.budget?.max_turns, Number.MAX_SAFE_INTEGER);
+  assert.equal(run.frozen.budget, null);
   assert.match(wholeRequest(round.requests()[0]!), new RegExp(TODO), "the round opens with what the space has");
   assert.match(h.answers[1]!, /todo\.items\.create/, "looked up by the plugin's id");
   assert.match(h.answers[3]!, /补上退款金额校验/, "the change it made is read back");
@@ -79,6 +79,13 @@ test("2A-2 a Coding round finds an action nobody ticked and uses it, with no tur
   assert.deepEqual(await h.titles(), ["补上退款金额校验"]);
   assert.deepEqual(run.activity.filter(item => item.name.endsWith("-capability")).map(item => [item.name, item.target, item.state]),
     [["change-capability", CREATE.capability_id, "completed"], ["read-capability", LIST.capability_id, "completed"]]);
+  // The person reads what was used by its name, in the language they have now, and a page already open gets the same.
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const words = { zh: ["待办", "新建待办"], en: ["Todo", "Create to-do"], ja: ["ToDo", "タスクを作成"] }[locale];
+    const read = await h.f.call<{ runs: Array<{ activity: AgentRunView["activity"] }> }>(h.projectId, round.url, undefined, locale);
+    const step = read.body.runs[0]!.activity.find(item => item.name === "change-capability");
+    assert.equal(step && capabilityStepName(step), words.join(" · "), locale);
+  }
 });
 
 test("2A-2 a project's MCP tool is there without ticking; one that sends out runs only once the person approved that call", { timeout: 120_000 }, async t => {

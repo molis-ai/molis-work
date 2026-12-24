@@ -298,8 +298,8 @@ test("surface access and notices follow this round's actual attachment on the SD
     const session = await adapter.createSession({ ...owner, title: "Surface" });
     const before = requests.length;
     const handle = await host.start("prologue", { ...owner, session, task: "Describe the available controls." }, {
-      // The Assistant's own conversation is given the side panel by its trusted Host caller; a reply in a thread is not.
-      ...(access === "off" ? {} : { sidePanel: true as const }),
+      // The Host gives the side panel to the Assistant's own conversation; a reply in a thread gets none.
+      ...(access === "off" ? {} : { sidePanel: () => true }),
       manifest, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], reply_language: replyLanguage(locale),
       actions: async () => ({ discover: async () => [], invoke: async () => assert.fail("unexpected action") }),
     });
@@ -323,8 +323,9 @@ test("surface access and notices follow this round's actual attachment on the SD
   const firstRound = run("zh", ["browser"]);
   t.signal.addEventListener("abort", () => finish.resolve(), { once: true });
   try {
-    await Promise.race([held.promise, firstRound.then(() => assert.fail("the browser was not held across requests"))]);
-    await run("en", ["browser.busy"]);
+    await Promise.race([held.promise, firstRound.then(() => assert.fail("the first round did not wait on its model"))]);
+    // Offered to every round: the first look takes it, so one that is only running keeps it from nobody.
+    await run("en", ["browser"]);
   } finally { finish.resolve(); await firstRound; }
   desk = true;
   const normal = ["browser", "desktop"];
@@ -337,10 +338,32 @@ test("surface access and notices follow this round's actual attachment on the SD
   await run("zh", ["surface.unavailable"]);
   assert.equal(requests.length, 8);
   const receipts = all.map(id => register.uses(`system:computer/${id}`).map(use => use.call_id));
-  assert.deepEqual(receipts.map(rows => rows.length), [5, 4, 1, 1, 1]);
+  assert.deepEqual(receipts.map(rows => rows.length), [6, 4, 0, 1, 1]);
   assert.ok(receipts[1]!.every(id => receipts[0]!.includes(id)));
   assert.ok(receipts[1]!.includes(receipts[3]![0]!));
-  for (const id of [...receipts[2]!, ...receipts[4]!]) assert.ok(!receipts[0]!.includes(id));
+  for (const id of receipts[4]!) assert.ok(!receipts[0]!.includes(id));
+});
+
+test("2A-2 a round with no project folder hears that the person handed the page back", { timeout: 45_000 }, async t => {
+  const page: HostSurfaceDriver = { kind: "browser", project_id: "policy", async identity() { return "page"; }, async scope() { return "about:blank"; },
+    async observe() { return assert.fail("unexpected observation"); }, async perform() { return assert.fail("unexpected action"); }, masked: () => false, async close() {} };
+  let session_id = "";
+  const { adapter, host, register, requests } = await policyRuntime(t, async () => {
+    if (requests.length > 1) return cogniaModelResponse("Complete.");
+    await adapter.surfaces!.handedBack(session_id);
+    return cogniaScriptedResponse({ name: "surface-list", input: {} });
+  }, { driverFor: () => page, siteDecisions: () => [] });
+  const owner = { project_id: "policy", plugin_id: ASSISTANT_PLUGIN_ID, install_id: "fixture", actor_id: "owner", role_id: ASSISTANT_ROLE_ID };
+  const session = await adapter.createSession({ ...owner, title: "Handed back" });
+  session_id = session.session_id;
+  const handle = await host.start("prologue", { ...owner, session, task: "Read the page." }, {
+    sidePanel: () => true, manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], reply_language: replyLanguage("en"),
+    actions: async () => ({ discover: async () => [], invoke: async () => assert.fail("unexpected action") }),
+  });
+  const view = await completed(adapter, handle.ref);
+  assert.equal(view.phase, "completed", view.stop_reason);
+  const told = register.definition("system:computer", "browser.handed-back").body;
+  assert.deepEqual(requests.map(request => JSON.stringify(request).includes(JSON.stringify(told).slice(1, -1))), [false, true]);
 });
 
 for (const outcome of ["identity", "scope", "observation", "denied", "failure", "refused", "partial"] as const)
@@ -396,7 +419,7 @@ test(`desktop ${outcome} keeps the original outcome and no diagnostic in the SDK
   const pending = Promise.withResolvers<AgentReviewRequest>();
   t.after(queue.observe(review => pending.resolve(review)));
   const handle = await host.start("prologue", { ...owner, session, task: "Use the Save As menu item in this app." }, {
-    sidePanel: true, manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], reply_language: replyLanguage("ja"),
+    sidePanel: () => true, manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], reply_language: replyLanguage("ja"),
   });
   const terminal = completed(adapter, handle.ref);
   const review = await Promise.race([pending.promise, terminal.then(() => null)]);

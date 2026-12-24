@@ -18,12 +18,15 @@ test("a fixed plan is read, changed, judged and carried on from its own tab, wha
       return cogniaScriptedResponse({ name: "submit-result", input: { title: planned === 1 ? "Keep quotes" : "Another idea", steps: titles.map(([title, acceptance]) => ({ title, acceptance })), blockers: [] } });
     }
     place = place.board ? place : { board: /Confirmed plan on conversation board (\S+?):/.exec(body)![1]!, prefix: /cells (plan-\d+)\./.exec(body)![1]! };
-    const node = `${place.prefix}.step-1`, version = Number([...body.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
+    const node = `${place.prefix}.step-1`, next = `${place.prefix}.step-2`, version = Number([...body.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
     switch (++at) {
       case 1: return cogniaScriptedResponse({ name: "board-open", input: { node } });
       case 2: return cogniaScriptedResponse({ name: "board-read", input: { board: place.board } });
       case 3: return cogniaScriptedResponse({ name: "board-report", input: { board: place.board, node, state: "succeeded", note: "Three token kinds.", version } });
-      default: await held; return cogniaModelResponse("The first step is done.");
+      // The round is kept to its plan: it leaves the next step unfinished by saying what that step waits for.
+      case 4: await held; return cogniaScriptedResponse({ name: "board-open", input: { node: next } });
+      case 5: return cogniaScriptedResponse({ name: "board-report", input: { board: place.board, node: next, state: "blocked", note: "Waiting for a go-ahead on the change.", version } });
+      default: return cogniaModelResponse("The first step is done.");
     }
   });
   const first = await start("Plan how to keep quotes.", "plan");

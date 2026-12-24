@@ -11,6 +11,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, savedAgentHisto
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { visibleRun } from "../plugins/native/coding/dist/rounds.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { boardReport } from "./fixtures/board-report.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { hostNotes } from "./fixtures/host-notes.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
@@ -26,7 +27,8 @@ for (const reason of ["先别加这个文件", undefined]) test(`CUI-25: in Codi
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { messages: unknown };
     heard.push(JSON.stringify(body.messages));
     if (heard.length === 1) return reply({ name: "board-open", input: { id: "label", title: "label", onFailure: "block-for-human" } });
-    return heard.length === 2 ? reply({ name: "write", input: { path: "label.ts", text: "export const label = 1;\n" } }) : reply(undefined, "没有新建这个文件。");
+    if (heard.length === 2) return reply({ name: "write", input: { path: "label.ts", text: "export const label = 1;\n" } });
+    return heard.length === 3 ? reply(boardReport(heard[2]!, "label", "blocked", "你没有同意新建这个文件")) : reply(undefined, "没有新建这个文件。");
   });
   const prompts = await registeredCodingPrompts(home, owner.plugin_id);
   const open = async () => {
@@ -47,7 +49,7 @@ for (const reason of ["先别加这个文件", undefined]) test(`CUI-25: in Codi
   assert.equal(existsSync(join(root, "label.ts")), false, "nothing was written");
   const note = hostNotes(heard.at(-1)!).find(item => item.source === "review-rejected");
   assert.deepEqual([note?.review_id, note?.target, note?.reason], [review.review_id, "label.ts", reason ?? null], "the model hears whose decision it is, on what, and the reason");
-  assert.equal(heard.length, 3, "and answers once: no other call is made for it");
+  assert.equal(heard.length, 4, "it puts its step aside and answers once: no other call is made for it");
   const check = async (from: string) => {
     const run = visibleRun(await at.adapter.read(ref)), shown = JSON.stringify([run.turns, run.activity.map(step => step.output)]);
     for (const internal of ["The person declined this action", "BEGIN_HOST_", "review-rejected", "This effect is denied", review.review_id]) assert.ok(!shown.includes(internal), `${from}: ${internal}`);

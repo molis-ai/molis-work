@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { boardWait, externalChecks, openStep, pause, toolTitled, until } from "./fixtures/external-checks.js";
+import { boardWait, externalChecks, openStep, pause, setAside, toolTitled, until } from "./fixtures/external-checks.js";
 
 /**
  * S-27 (docs/system/SECURITY-INVARIANTS.md): a step's wait on something outside only looks. A query is one the round may
@@ -17,7 +17,7 @@ const statusParams = (tool: string) => ({ tool, input: { job: "j-1" }, status: {
 
 test("S-27 PA-16 a wait may not rest on a write, a judgment, an action the round was not given, an unknown checker or a path outside", { timeout: 60_000 }, async t => {
   let roundTurn = 0;
-  const f = await externalChecks(t, (_turn, _messages, tools) => {
+  const f = await externalChecks(t, (_turn, messages, tools) => {
     assert.ok(tools.length, "the builder has tools in every turn");
     const waitFor = (title: string) => {
       const name = toolTitled(tools, title);
@@ -30,9 +30,11 @@ test("S-27 PA-16 a wait may not rest on a write, a judgment, an action the round
       boardWait("molis.file-present", { path: "../outside.txt" }),
       waitFor("Cancel job"),
       waitFor("Judge job"),
+      setAside(messages),
       { text: "没有可以等的。" },
       openStep("again"),
       boardWait("molis.action-query", statusParams("act__not_in_this_round__000000000000")),
+      setAside(messages, "again"),
     ][roundTurn++] ?? { text: "没有可以等的。" };
   });
   const completedActivity = async (ref: AgentRunRef) => {
@@ -44,7 +46,7 @@ test("S-27 PA-16 a wait may not rest on a write, a judgment, an action the round
   };
 
   const first = await f.start("等作业 j-1", { action_tools: [f.refs.cancel, f.refs.judge] });
-  assert.equal(roundTurn, 6, "the first round answers after its four refusals");
+  assert.equal(roundTurn, 7, "the first round puts its step aside and answers after its four refusals");
   assert.deepEqual(await completedActivity(first.ref), [
     ["board-open", "completed", undefined],
     ["board-wait", "failed", "WAIT_CHECKER_UNKNOWN"],
@@ -54,7 +56,7 @@ test("S-27 PA-16 a wait may not rest on a write, a judgment, an action the round
   ]);
 
   const second = await f.start("再等作业 j-1", { action_tools: [f.refs.cancel, f.refs.judge] });
-  assert.equal(roundTurn, 9, "the second round opens its own step and answers after the remaining refusal");
+  assert.equal(roundTurn, 11, "the second round opens its own step and answers after the remaining refusal");
   assert.deepEqual(await completedActivity(second.ref), [
     ["board-open", "completed", undefined],
     ["board-wait", "failed", "EFFECT_NOT_AUTHORIZED"],
@@ -66,13 +68,15 @@ test("S-27 PA-16 a wait may not rest on a write, a judgment, an action the round
 test("S-27 PA-16 a gateway round waits on a read it may make now, never on a write, and that form is refused to a round with its own actions", { timeout: 60_000 }, async t => {
   const through = (ref: object) => ({ tool: "read-capability", input: { ...ref, input: { job: "j-1" } }, status: { path: ["state"], satisfied: ["done"], pending: ["running"] } });
   let turn = 0;
-  const f = await externalChecks(t, () => [
+  const f = await externalChecks(t, (_turn, messages) => [
     openStep(),
     boardWait("molis.action-query", through(f.refs.cancel)),
     boardWait("molis.action-query", through({ ...f.refs.status, capability_id: "fixture.jobs.elsewhere" })),
+    setAside(messages),
     { text: "没有可以等的。" },
     openStep("again"),
     boardWait("molis.action-query", through(f.refs.status)),
+    setAside(messages, "again"),
     { text: "没有可以等的。" },
     openStep("third"),
     boardWait("molis.action-query", through(f.refs.status)),
@@ -96,7 +100,7 @@ test("S-27 PA-16 a gateway round waits on a read it may make now, never on a wri
 test("S-27 S-agent-network with the network off a wait on something outside is not registered, and one already waiting sends nothing until it is on again", { timeout: 60_000 }, async t => {
   const outside = (f: { refs: { status: object } }) => boardWait("molis.action-query", { tool: "read-capability", input: { ...f.refs.status, input: { job: "j-1" } }, status: { path: ["state"], satisfied: ["done"], pending: ["running"] } });
   let turn = 0;
-  const f = await externalChecks(t, () => [openStep(), outside(f), { text: "没有可以等的。" }, openStep("again"), outside(f)][turn++] ?? { text: "在等那个作业。" }, undefined, { statusExternal: true });
+  const f = await externalChecks(t, (_turn, messages) => [openStep(), outside(f), setAside(messages), { text: "没有可以等的。" }, openStep("again"), outside(f)][turn++] ?? { text: "在等那个作业。" }, undefined, { statusExternal: true });
   const network = (state: "on" | "off") => f.adapter.conversation!.setNetwork(f.session, state);
   await network("off");
   await f.start("等作业 j-1", { action_gateway: true });
@@ -119,9 +123,9 @@ test("S-27 S-agent-network with the network off a wait on something outside is n
 // specs/prologue-adoption §6.0o: the Host names a followed job's query by its exact reference, in a form a round's tool table never has.
 test("S-27 JOB-01 a round's wait may not name the query of a job a work follows", { timeout: 60_000 }, async t => {
   const tool = `molis-job-query:${JSON.stringify(["fixture.jobs", "fixture.jobs.status", 1])}`;
-  const f = await externalChecks(t, turn => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.action-query", statusParams(tool)) : { text: "没有可以等的。" });
+  const f = await externalChecks(t, (turn, messages) => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.action-query", statusParams(tool)) : turn === 3 ? setAside(messages) : { text: "没有可以等的。" });
   await f.start("等作业 j-1", { action_tools: [f.refs.status] });
-  assert.equal(f.requests.length, 3);
+  assert.equal(f.requests.length, 4);
   assert.match(f.requests[2]!, /EFFECT_NOT_AUTHORIZED.*not an action tool offered to this run/s, "the Host's name for a job query is not a tool of the round");
   assert.equal(await f.wait(), undefined, "no wait was registered");
   assert.equal(f.calls.status, 0, "registering called nothing");
@@ -148,9 +152,9 @@ test("S-27 JOB-02 a Host wait on a job a work follows is checked against the wor
 });
 
 test("S-27 PA-16 a wait may not rest on a read-only query that asks a model (model:invoke), even one the round holds", { timeout: 60_000 }, async t => {
-  const f = await externalChecks(t, (turn, _messages, tools) => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.action-query", statusParams(toolTitled(tools, "Summarize job"))) : { text: "没有可以等的。" });
+  const f = await externalChecks(t, (turn, messages, tools) => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.action-query", statusParams(toolTitled(tools, "Summarize job"))) : turn === 3 ? setAside(messages) : { text: "没有可以等的。" });
   await f.start("等作业 j-1 的总结", { action_tools: [f.refs.summary] });
-  assert.equal(f.requests.length, 3);
+  assert.equal(f.requests.length, 4);
   assert.match(f.requests[2]!, /EFFECT_NOT_AUTHORIZED.*queries that invoke a model/s, "a query that declares model:invoke is refused");
   assert.match(f.requests[2]!, /Nothing was run\./);
   assert.equal(f.prompts.uses("system:agent-host/tool.wait.model-query").length, 1);

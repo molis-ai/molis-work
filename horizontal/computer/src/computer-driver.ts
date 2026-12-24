@@ -295,6 +295,8 @@ function createDesktopSurfaceDriver(baseCtx: DeskContext): HostSurfaceDriver {
   const checked = async <T>(context: HostSurfaceContext, operation: (driver: ComputerDriver) => Promise<T>, assertOriginal?: () => void,
     afterCompleted?: () => T): Promise<T> => {
     const round = roundFor(context);
+    // Before the target and the takeovers are noted for this call: giving the computer up changes both.
+    baseCtx.makeRoom?.(context);
     const bound = scopedDeskContext(baseCtx, context, () => {
       if (closed || rounds.get(context) !== round || !round.live) throw refused("driver-unavailable", "Computer lease released", { key: "workbench.computer.error.release" });
       requireSynchronous(assertOriginal?.());
@@ -332,7 +334,7 @@ function createDesktopSurfaceDriver(baseCtx: DeskContext): HostSurfaceDriver {
     observe: (kind, context, expected) => withOriginal(context, expected, driver => driver.observe(kind, context, expected)),
     perform: (action, context, expected) => withOriginal(context, expected, driver => driver.perform(action, context, expected), noViewReceipt),
     describeRound: (context, metadata) => { const round = roundFor(context); round.state.progress.reset(); baseCtx.describeRound(context, metadata); },
-    noteRun: (context, runId) => { roundFor(context); baseCtx.noteRun(context, runId); },
+    noteRun: (context, runId) => baseCtx.noteRun(context, runId),
     release,
     close: async () => { closed = true; for (const context of rounds.keys()) await release(context, "stopped"); },
     focusedField: (context, expected) => checkedWindow(context, expected, (driver, state) => {
@@ -354,6 +356,8 @@ export interface DeskContext {
   setTarget(target: Target | null): void;
   takeovers(): number;
   assertCurrent(context: HostSurfaceContext): void;
+  /** A round that has the computer and is no longer allowed to use it gives it up to the one asking. */
+  makeRoom?(context: HostSurfaceContext): void;
   assertReady(context: HostSurfaceContext): void;
   ready(context: HostSurfaceContext): Promise<void>;
   readiness(context: HostSurfaceContext): Promise<{ refusal: HostSurfaceRefusal; detail: string } | null>;

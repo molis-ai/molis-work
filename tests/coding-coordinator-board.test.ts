@@ -10,6 +10,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentExecutionPlan, AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { boardReport } from "./fixtures/board-report.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -52,9 +53,12 @@ test("PA-11 (slice): a coordinator's yielded child reports the step it was hande
     const who = body.messages.filter(message => message.role === "user").map(opening).reverse().map((text: string) => text.match(/^(OTHER|PEER|COORD|NEXT|CHILD)_/)?.[1]).find(Boolean);
     if (!who) return response("其他。");
     const turn = (seen[who] ??= []).push(messages);
-    if (who === "OTHER") { if (turn === 1) other = placeIn(system); return response("隔壁先停在这里。"); }
-    // Another session of the same project, with a plan on its own conversation board.
-    if (who === "PEER") { if (turn === 1) peer = placeIn(system); return response("同项目的会话先停在这里。"); }
+    // A session of another project, and another of the same one, each with a plan on its own conversation board that it puts aside.
+    if (who === "OTHER" || who === "PEER") {
+      if (turn === 1) { const place = placeIn(system); if (who === "OTHER") other = place; else peer = place; }
+      const { prefix } = who === "OTHER" ? other : peer, held = `${prefix}.step-1`;
+      return turn === 1 ? response("", { name: "board-open", input: { node: held } }) : turn === 2 ? response("", boardReport(messages, held, "blocked", "等本人说接着做")) : response("先停在这里。");
+    }
     if (who === "COORD") {
       // Another project's board: not its to read.
       if (turn === 1) {
@@ -92,7 +96,8 @@ test("PA-11 (slice): a coordinator's yielded child reports the step it was hande
     // The next round, the continuation: the child's step ended as the child reported it, and stays so.
     if (turn === 1) return response("", { name: "board-read", input: { board } });
     if (turn === 2) return response("", { name: "board-report", input: { board, node: step, state: "failed", note: "替它改成失败", version: versionIn(messages) } });
-    endedReport = lastResult(body);
+    // Its own step, which waited on the child's, is this round's to finish.
+    if (turn === 3) { endedReport = lastResult(body); return response("", boardReport(messages, "look", "succeeded", "README 一共三节")); }
     return response("子任务读完了 README。");
   });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };

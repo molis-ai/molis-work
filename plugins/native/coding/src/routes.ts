@@ -1,6 +1,6 @@
 import { type ActionHandlerBinding, type ActionLocale, ActionError, actionErrorFromAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse, isCodedFailure, cardInputValues, dismissActionCard, isTimeZone, runActionCard, mergePromptCommands } from "@molis-ai/molis-work-plugin-sdk";
-import type { HostAgentContinuationReadyPayload, PluginRouteBinding, PluginStartContext, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginRouteBinding, PluginStartContext, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingMemoryLearning } from "./start-round.js";
 import { codingCharacters, type CodingCharacters } from "./characters.js";
 import { codingGoalTitles, type CodingGoalTitles } from "./goal-titles.js";
@@ -72,8 +72,8 @@ const failure = (error: unknown) => {
  */
 export function codingSurface(context: PluginStartContext, sessions: CodingSessionStore, goalTitles: CodingGoalTitles = codingGoalTitles(context)): {
   routes: PluginRouteBinding[]; actions: ActionHandlerBinding[];
-  /** `host.agent.continuation.ready@1`: one of this installation's sessions may go on; the runtime's wake loop reads again. */
-  continuationReady(payload: HostAgentContinuationReadyPayload): void;
+  /** `onContinue`: one of this installation's sessions may go on, and its next round starts here. */
+  goOnByItself: CodingActivation["waits"]["goOnByItself"];
 } {
   const actions: ActionHandlerBinding[] = [];
   const execution: CodingExecution = { sessions, models: codingModels(context), goalTitles, characters: codingCharacters(context), savedHistoryView: context.services?.savedHistory?.view };
@@ -85,7 +85,7 @@ export function codingSurface(context: PluginStartContext, sessions: CodingSessi
   codingOnboarding(activation);
   codingMemoryLearning(activation);
   startCodingObservation(activation);
-  return { routes, actions, continuationReady: payload => activation.waits.continuationReady(execution, payload.runtime_id, payload.request_key) };
+  return { routes, actions, goOnByItself: activation.waits.goOnByItself };
 }
 
 // Merged from routes-cards.ts
@@ -253,9 +253,6 @@ export function startCodingObservation(a: CodingActivation): void {
       await setTimeout(5_000, undefined, { signal: control.signal, ref: false });
       try {
         await readCodingSessions(a, execution, beforeWrite, true);
-        for (const runtimeId of new Set(execution.sessions.list(projectId).filter(record => record.runtime_session_id).map(record => record.runtime_id))) {
-          a.waits.wakeLoop(api, execution, runtimeId);
-        }
       } catch {
         // Leave the last recorded facts intact; a later observation can recover without a page reopening.
         if (control.signal.aborted) return;

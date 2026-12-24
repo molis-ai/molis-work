@@ -1,3 +1,4 @@
+import { boardReport } from "./board-report.js";
 import { compactionAnswer } from "./compaction.js";
 import { codingPrompts, registeredCodingPrompts } from "./shipped-prompts.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -110,7 +111,9 @@ export const LOOKUPS = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot",
 export async function externalChecks(t: TestContext, script: (turn: number, messages: string, tools: readonly OfferedTool[]) => ModelReply, live?: LiveModel,
   more: { readonly lookups?: number; readonly eagerToolSchemas?: number; readonly cancelEffect?: "external_send"; /** The status query reaches an outside service. */ readonly statusExternal?: true; readonly owned?: NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"];
     /** The Home's Skill catalog for the Skills Coding's roles carry, as the product lists and reads them (the 127-3 eval). */
-    readonly roleSkills?: boolean } = {}) {
+    readonly roleSkills?: boolean;
+    /** The side panel, for the rounds `authority.sidePanel` gives it to. */
+    readonly surfaces?: PrologueNodeAdapterOptions["surfaces"] } = {}) {
   const root = await mkdtemp(join(tmpdir(), "molis-external-checks-"));
   await writeFile(join(root, "README.md"), "sandbox\n");
   // A writers round needs one authorized directory per write subtask, apart from the main one.
@@ -203,7 +206,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   });
   const open = () => createPrologueNodeAdapter({ budgets: { ...DEFAULT_ASSISTANT_BUDGETS, ...(more.eagerToolSchemas ? { eagerToolSchemas: more.eagerToolSchemas } : {}) }, permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "2c342280-e644-4e4d-b4bb-45dd2c676308", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: live?.model ?? "fixture", credential_ref: live ? "live:minimax" : "fixture" }),
-    resolveCredential: () => live ? live.key() : "test-only", checks: { owned: more.owned, directoryAuthorized: async (projectId, directory) => switches.directoryAuthorized && projectId === "p" && directory === root,
+    resolveCredential: () => live ? live.key() : "test-only", ...(more.surfaces ? { surfaces: more.surfaces } : {}), checks: { owned: more.owned, directoryAuthorized: async (projectId, directory) => switches.directoryAuthorized && projectId === "p" && directory === root,
       // A job a work follows (§6.0o) is looked at with that work's own action client, taken back with the same switch.
       workAuthority: async () => ({ actions: { client: await authority.actions!("prologue") } }) } });
   const adapter = await open();
@@ -232,8 +235,8 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     return { runs: runs.length, input, output };
   };
   /**
-   * What Coding's wake loop does (plugins/native/coding/src/wake-loop.ts): told by the Host, without polling, which of the
-   * project's sessions may go on, it starts each one's next round, which takes the continuation up. Returns the rounds it started.
+   * What the platform has a session's plugin do once a wait is over (`onContinue`): the session's next round starts, which takes the
+   * continuation up. Returns the rounds it started.
    */
   const wake = async (task: string, extra: object = {}, ms = 10_000) => {
     const ready = (await readyWithin(adapter.collaboration!, "p", ms)).filter(view => view.session_id === session.session_id);
@@ -241,7 +244,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     while (started.length < ready.length) started.push(await start(task, extra));
     return started;
   };
-  return { root, prompts, requests, replies, said, usage, reviewed, switches, calls, adapter, session, start, wait, continuation, spent, wake, refs: { status: ref(status), cancel: ref(cancel), judge: ref(judge), summary: ref(summary), lookups: lookups.map(ref) }, reopen: open,
+  return { root, authority, prompts, requests, replies, said, usage, reviewed, switches, calls, adapter, session, start, wait, continuation, spent, wake, refs: { status: ref(status), cancel: ref(cancel), judge: ref(judge), summary: ref(summary), lookups: lookups.map(ref) }, reopen: open,
     writerWorkspaces: [{ worktree_id: "writer-0", directory: { canonical_path: writer, realpath_verified: true } }] };
 }
 
@@ -250,5 +253,13 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
  * holds none, so it first takes one up with `board-open`, as the taskboard prompt tells it.
  */
 export const openStep = (id = "wait") => ({ tool: "board-open", input: { id, title: "等外面的结果", onFailure: "block-for-human" } });
+const reported = (messages: string, node: string, state: string, note: string) => { const { name: tool, input } = boardReport(messages, node, state, note); return { tool, input }; };
+/** The step it holds put down again: blocked, so that the round may end with it unfinished. `messages` is what the model was sent. */
+export const setAside = (messages: string, node = "wait") => reported(messages, node, "blocked", "没有可以等的");
+/** The round that goes on once the wait is over: from its turn `from` it reads where the board stands, then reports its step done. */
+export const finishStep = (turn: number, messages: string, from = 4, node = "wait") => {
+  const { input: { board } } = reported(messages, node, "", "");
+  return turn === from ? { tool: "board-read", input: { board } } : turn === from + 1 ? reported(messages, node, "succeeded", "等到了") : undefined;
+};
 /** The model's call that registers the wait, as `board-wait` takes it. */
 export const boardWait = (checker: string, params: unknown) => ({ tool: "board-wait", input: { on: [{ kind: "external", checker, params }], reason: "等外面的结果" } });

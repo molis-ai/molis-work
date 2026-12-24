@@ -295,7 +295,7 @@ function resolveComputerHelperApp(): string | null {
   } catch { return null; }
 }
 
-/** Everything the web server needs for the Assistant's desktop (specs/computer-use). */
+/** Everything the web server needs for AI's use of the desktop (specs/computer-use). */
 export function installComputerDesk(localHost: object, homeDirectory: string, periodic: PeriodicTasks, shelf: () => ComputerShelf,
   endRound: ComputerHttpPorts["endRound"]): InstalledComputerDesk {
   const settings = new ComputerSettings(homeDirectory);

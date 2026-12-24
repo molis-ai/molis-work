@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { delegationStateOf, delegationViewOf, isDelegation, letterBody } from "../plugins/native/coding/src/delegation-view.js";
-import { holdReason, openWait, waitViewOf, wakeBodyOf, waitingFor, type CodingWaitView } from "../plugins/native/coding/src/waits.js";
+import { delegationStateOf, delegationViewOf, isDelegation, letterBody } from "../plugins/native/coding/dist/delegation-view.js";
+import { holdReason, openWait, waitViewOf, wakeBodyOf, waitingFor, type CodingWaitView } from "../plugins/native/coding/dist/waits.js";
 import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 const letter = (overrides: Partial<AgentSessionMessage>): AgentSessionMessage => ({
@@ -77,6 +77,9 @@ test("a wait that did not succeed, or needs checking after a restart, is held fo
   assert.match(holdReason(view({ state: "expired", conditions: [{ ...command, kind: "envelope", label: "会话「A」的答复" }] }, { state: "blocked" })) ?? "", /会话「A」的答复等到期限也没有结果/);
   assert.match(holdReason(view({ state: "needs-reconciliation" }, { state: "needs-reconciliation" })) ?? "", /重启后结果需要核对/);
   assert.match(holdReason(view({}, { auto: false })) ?? "", /等你决定/);
+  // It may go on by itself, but its start was refused: the person decides, and is told when it stopped for having gone on alone too long.
+  assert.match(holdReason(view({}, { reason: { code: "agent.session_unknown" } })) ?? "", /自动开始没有成功/);
+  assert.match(holdReason(view({}, { reason: { code: "agent.auto_round_cap" } })) ?? "", /连着自动做了 50 轮/);
   assert.equal(holdReason(view({}, {})), undefined);
   assert.equal(waitingFor(view({ conditions: [{ ...command, kind: "envelope" }] }).wait), "reply");
   assert.equal(waitingFor(view({ by: "app" }).wait), "work");

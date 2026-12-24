@@ -107,15 +107,20 @@ test("R14 batch 108 a chord-summoned plugin the personal space has not enabled o
   let confirm!: () => Promise<void>;
   let returned = "";
   let running = false;
+  // What lies over the page is read from a real layout (tests/security-invariants-cards-covered.e2e.test.ts); there is none here, only the time.
+  let now = 0, look = () => {}, down = (_event: { timeStamp: number }) => {};
+  const press = () => { down({ timeStamp: now }); return confirm(); };
   const button = { addEventListener(type: string, fn: typeof confirm) { if (type === "click") confirm = fn; } };
   runInNewContext(entry, {
-    window: {}, addEventListener() {}, t: { text: readText },
+    window: {}, addEventListener() {}, performance: { now: () => now }, t: { text: readText },
     async molisBusy(target: unknown, work: () => Promise<void>) {
       assert.equal(target, button);
       running = true;
       try { await work(); } finally { running = false; }
     },
-    document: { querySelector: (selector: string) => selector === "[data-side-enable-confirm]" ? button : {} },
+    document: { querySelector: (selector: string) => selector === "[data-side-enable-confirm]" ? button : { hidden: true },
+      querySelectorAll: () => [], addEventListener(type: string, fn: typeof down) { if (type === "pointerdown") down = fn; },
+      defaultView: { setInterval(fn: typeof look) { look = fn; } } },
     location: { pathname: "/side", search: "?capture", replace(path: string) { returned = path; } },
     async molisWorkRequest(path: string, options?: { method: string; body: unknown }) {
       assert.equal(running, true, "the action stays busy through both calls");
@@ -124,7 +129,10 @@ test("R14 batch 108 a chord-summoned plugin the personal space has not enabled o
     },
   });
   assert.deepEqual(calls, [], "no write before confirmation");
-  await confirm();
+  await press();
+  assert.deepEqual(calls, [], "a press just as the page comes up is not one on what it says");
+  for (; now < 600; now += 100) look();
+  await press();
   assert.deepEqual(structuredClone(calls), [
     ["/api/settings/project-plugins", undefined, undefined],
     ["/api/settings/projects/personal/plugins", "POST", { plugin_id: builtinPluginUuid("issues"), expected_revision: "r1" }],

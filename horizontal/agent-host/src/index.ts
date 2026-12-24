@@ -82,8 +82,9 @@ export { reviewText } from "./review-decisions.js";
 export { pickedTextMaterial, readPickedMaterials, type AgentMaterialReaders, type AgentPickFailure, type AgentPickRead, type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
 export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "./start-materials.js";
 export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
-export { agentActions, capabilityDirectory, ROUND_CATALOGUE, roundDirectory, SKILL_READING, skillRow, spaceText, subjectReaderDirectory, type RoundDirectoryId, type SpacePlugin, type SpacePlugins } from "./rounds/catalogue.js";
+export { agentActions, capabilityDirectory, ROUND_CATALOGUE, roundCapabilities, roundDirectory, roundMethods, spaceText, subjectReaderDirectory, type RoundDirectoryId, type SpacePlugin, type SpacePlugins } from "./rounds/catalogue.js";
 import { ROUND_CATALOGUE, roundCatalogue, type SpacePlugins } from "./rounds/catalogue.js";
+import { roundMemory } from "./rounds/memory.js";
 import { WORK_POLICIES } from "./run-prompts.js";
 export { WORK_POLICIES };
 export { TASKBOARD_PROMPT } from "./run-prompts.js";
@@ -122,7 +123,7 @@ export interface AgentRoundCalls {
    */
   skillRound?: ActionSkillRound;
   /** The round's memory recipe: its scene and class restrictions travel with its tool calls, so a memory action inside it is held to the same scene. */
-  memory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null;
+  memory?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "current_scene" | "class_restrictions"> | null;
   /** How a plugin reads what the turn knows of the person's work (`ActionCallContext.context_reader`); a child started in the turn is given the same. */
   context?: import("@molis-ai/molis-work-contracts/platform/plugin-context").PluginContextReader;
 }
@@ -137,11 +138,12 @@ function assertSessionCreation(input: import("@molis-ai/molis-work-contracts/ser
 export interface AgentStartAuthority {
   childSlot?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["childSlot"];
   /**
-   * In-process Host callers only: the round may use the project's side panel (browser, desktop), under the person's own switches for it.
-   * A plugin's start (`agent.run.start`, `services.agents.run`) can never ask for it: who may drive the person's screen is not yet a grant
-   * a plugin can hold.
+   * The Host's word that the round may use the side panel's browser and the computer, under the person's own switches for them; no start
+   * request can ask for it. It is asked again before each look and act (`AgentFrozenRole.side_panel`).
    */
-  sidePanel?: true;
+  sidePanel?: () => boolean;
+  /** A job of the plugin starts this round, no action of the person's: it gets the side panel only as it goes on from a round that had it. */
+  startedByJob?: true;
   /** A declared child whose tools and reviews also govern this owner's own roleless subtasks. */
   rolelessSubagent?: string;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
@@ -545,7 +547,8 @@ export class AgentHost implements AgentHostApi {
     const catalogue = gateway && authority.space && resolve ? await roundCatalogue(gateway.client, { space: authority.space, connectedServices: () => authority.connectedServices?.() ?? new Set(), autoSkills: request.auto_skills !== false, operate: gateway.operate,
       known: [...authority.skillCatalog?.named ?? [], ...request.skills ?? []], instruction: resolve.inForce(ROUND_CATALOGUE.owner_id, ROUND_CATALOGUE.prompt_id, ROUND_CATALOGUE), tag: dispatch.tagMaterial }) : undefined;
     if (gateway && catalogue) {
-      gateway = { ...gateway, client: withRoundSkillHandles(gateway.client, catalogue.handles) };
+      const kept = memory ? await roundMemory(gateway.client) : undefined;
+      gateway = { ...gateway, client: { ...withRoundSkillHandles(gateway.client, catalogue.handles), ...(kept ? { memory: kept } : {}) } };
       resolvedTextMaterials.unshift(...catalogue.materials);
     }
     const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
@@ -624,7 +627,7 @@ export class AgentHost implements AgentHostApi {
           && (directories.execution.kind === "worktree" || directories.execution.workspace_id === directories.default) ? { instructions_trusted: true as const } : {}),
         ...(character ? { character, character_instructions: importedCharacterInstructions(character, request.directory?.canonical_path, characterSkillIds) } : {}),
         ...(characterSkillIds === undefined ? {} : { character_skill_ids: characterSkillIds }),
-        ...(authority.sidePanel ? { side_panel: true as const } : {}),
+        ...(authority.sidePanel ? { side_panel: authority.sidePanel } : {}), ...(authority.startedByJob ? { started_by_job: true as const } : {}),
         prompts: prompts.map((prompt) => ({ ...prompt })),
         ...(memory ? { memory: structuredClone(memory) } : {}),
         skills,
@@ -641,7 +644,7 @@ export class AgentHost implements AgentHostApi {
     }), assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(authority.readHeldText ? { readHeldText: authority.readHeldText } : {}),
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
-        { role_id: role.role_id, execution, host_tools: hostTools, character }, request, context).subagentGateway } : {}),
+        { role_id: role.role_id, execution, host_tools: hostTools, character }, request, context, memory).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),
       ...(checkGoal ? { checkGoal } : {}),
       ...(callId ? { call_id: callId } : {}), ...(images.length ? { images } : {}) });

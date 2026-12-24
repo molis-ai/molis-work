@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import type { AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewText } from "@molis-ai/molis-work-service-agent-host";
 import { reviewField } from "@molis-ai/molis-work-service-agent-host/testing";
@@ -17,7 +18,7 @@ test("a computer review asks once per request, keeps rejection first and withdra
     fields: [reviewField("app", { value: "Calculator" }), reviewField("action", { value_text: [click] })],
     round_allow: { app: "test.calculator", label: "Calculator" },
   };
-  const document = new EventTarget();
+  const document = Object.assign(new EventTarget(), { querySelector: () => ({ textContent: JSON.stringify({ coding: "Coding" }) }) });
   const approval = { hidden: true, innerHTML: "", contains: () => false, querySelectorAll: () => [] };
   let mode = "assistant", id = "first", asks = 0;
   const { bindComputerReviews } = browserModule("side-tools/computer/reviews", {
@@ -27,7 +28,7 @@ test("a computer review asks once per request, keeps rejection first and withdra
     say: createTextReader({ locale: "en", packs }),
     molisWorkRequest: async () => ({
       reviews: [{
-        request: { review_id: id, reference: { version: "1" }, document: card },
+        request: { review_id: id, plugin_id: id === "first" ? "coding" : ASSISTANT_PLUGIN_ID, reference: { version: "1" }, document: card },
         decisions: { approve: { available: true }, reject: { available: true } },
       }],
     }),
@@ -37,6 +38,7 @@ test("a computer review asks once per request, keeps rejection first and withdra
   panel.follow();
   await setImmediate();
   assert.equal(approval.hidden, false);
+  assert.match(approval.innerHTML, /Coding asks you to confirm/u);
   assert.match(approval.innerHTML, /In app Calculator · Click/u);
   assert.match(approval.innerHTML, /<dt>App<\/dt><dd>Calculator<\/dd>/u);
   assert.deepEqual(actions(), ["reject", "approve", "approve-permanent"]);
@@ -50,5 +52,6 @@ test("a computer review asks once per request, keeps rejection first and withdra
   document.dispatchEvent(new Event("molis-work:attention"));
   await setImmediate();
   assert.equal(asks, 2);
+  assert.match(approval.innerHTML, /Assistant asks you to confirm/u);
   assert.deepEqual(actions(), ["reject"], "takeover still holds when the next request arrives");
 });

@@ -132,7 +132,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(request.background_wait_id ? { background_wait_id: request.background_wait_id } : {}),
     ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}),
     ...(request.session_title ? { session_title: request.session_title } : {}),
-    ...(role.side_panel ? { side_panel: true as const } : {}),
+    ...(role.side_panel ? { side_panel: role.side_panel } : {}), ...(role.started_by_job ? { started_by_job: true as const } : {}),
   };
 }
 
@@ -167,7 +167,7 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
   const original = await runtime.sessions.originalInput?.(request.session.session_id, request);
   const { textMaterials, imageMaterials, taskMaterialId, model, role, mode } = await checkRoundStartable(context, request);
   const at = store.now().toISOString();
-  const frozen = { ...freezeRunStart({ budgets: runtime.budgets, request, role, model, textMaterials, imageMaterials, defaultWindow: runtime.defaultContextWindowTokens, callId: execution?.call_id }),
+  const frozen = { ...freezeRunStart({ request, role, model, textMaterials, imageMaterials, defaultWindow: runtime.defaultContextWindowTokens, callId: execution?.call_id }),
     ...(original ? { original_input: original.ref } : {}), ...(request.continued_from ? { continued_from: request.continued_from } : {}) };
 
   // The pictures are taken in for this Run only and let go when it is over (or refused): their own copy is the caller's attachment.

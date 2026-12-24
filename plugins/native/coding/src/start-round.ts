@@ -26,6 +26,7 @@ import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation.js";
 import { checkRoundNotices, chosenEffort, text } from "./run-inputs.js";
 import { continuedBody } from "./waits.js";
+import { sessionNotices } from "./notices.js";
 import { codingWriterAssignments } from "./writers.js";
 import english from "../locales/en.json" with { type: "json" };
 import { KNOWLEDGE_CATALOG_RELATED, KNOWLEDGE_CATALOG_WHOLE_PIECES, KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText, knowledgeCatalogWhole } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -51,8 +52,12 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
     try { await followRound(control, round); } finally { await naming; }
   });
   async function followRound(control: PluginJobControl, round: NonNullable<Parameters<typeof begin>[0]>) {
-    const api = context.services!.actions!, { run } = round;
+    const { run } = round;
     let since: string | null = null, shape = "";
+    // A call refused after its Run was accepted has nothing told in its name.
+    const notices = round.receipted ? sessionNotices(context, sessionId, () => execution.sessions.get(projectId, sessionId)) : undefined;
+    // The last round's end is old news once another starts.
+    await notices?.over();
     for (;;) {
       // As the installation (R8): the job's signal ends the wait, and its check drops an answer that arrives after the job lost its authority.
       const waited: { version: string; view: AgentRunView } = await context.services!.actions!.invoke(agent.waitRun, [session, run, since, 25_000],
@@ -72,6 +77,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
           && current.runtime_session_id === session.session_id && current.state !== "queued"
           && (terminal || (!current.archived && current.updated_at === record.updated_at)));
       }
+      await notices?.asks(view);
       if (!isTerminalOrReconcilingAgentPhase(view.phase)) continue;
       // Notification only: terminal does not mean every tool succeeded or that a file changed.
       // The activation-owned events client rejects publication after stop/revocation.
@@ -82,10 +88,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       if (view.phase !== "reconcile-required" && await a.waits.openWaitOf(execution.sessions.get(projectId, sessionId)).catch(() => undefined)) {
         const latest = execution.sessions.get(projectId, sessionId);
         await execution.sessions.setState(control.beforeEffect, projectId, sessionId, "queued", nextUpdatedAt(latest.updated_at));
-        // A call refused after its Run was accepted has that Run's result recorded, and nothing set off in its name: the loop that
-        // would start the next round is not asked for here (§12.10).
-        if (round.receipted) a.waits.roundOver(api, execution, session.runtime_id);
-      }
+      } else await notices?.ended(view);
       if (round.receipted && view.phase === "completed") {
         const beforeWrite = codingJobWrite(control);
         await codingActions(context, beforeWrite).invoke(memoryLearningActions.enqueue, run,
@@ -192,7 +195,7 @@ const PLAN_STARTING = "starting";
  * done. The same checks run either way; nothing about a queued round is decided at the moment it starts.
  */
 export const startRound = async (a: CodingActivation, record: CodingSessionRecord, body: Record<string, unknown>,
-  // A round woken by the activation's own loop (an answer arrived, a wait ended) answers to that loop's job (wake-loop.ts).
+  // A round that goes on by itself (an answer arrived, a wait ended) answers to the job the platform runs it as (`onContinue`, waits.ts).
   api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite) => {
   const { context, projectId } = a;
   checkRoundNotices(body);
@@ -344,8 +347,6 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     queued, ...(answer ? { resume_answer: answer } : {}),
     // What the space has reaches the round through the platform's gateway; the role and its Character narrow it (decision 118).
     action_gateway: true,
-    // No turn limit of Coding's own. Left out, the Runtime would stop the round at its default of 20.
-    budget: { max_turns: Number.MAX_SAFE_INTEGER },
     model_selection: { provider_id: model.provider_id, model_id: model.model_id }, ...(effort ? { reasoning_effort: effort } : {}), skills: chosenSkills, ...(body.auto_skills === false ? { auto_skills: false as const } : {}), mcp_sources: chosenMcpSources }]);
   if (planStartKey) { await beforeWrite(); beforeWrite.assert_current(); context.services!.storage!.set(planStartKey, PLAN_STARTING); }
   const follower = follow(a, execution, record.session_id, session, workspace.workspace_id, { provider_id: model.provider_id, model_id: model.model_id });
@@ -377,6 +378,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       ...(chosenSkills.length ? { skills: chosenSkills } : {}),
       ...(chosenMcpSources.length ? { mcp_sources: chosenMcpSources } : {}),
       ...(body.auto_skills === false ? { auto_skills: false } : {}),
+      ...(body.handed_over === true ? { handed_over: true } : {}),
       ...savedOrigin, origin_run_id: run.ref.run_id });
     receipted = true;
     return { run, ...(cleared_input_revision===undefined?{}:{cleared_input_revision}) };

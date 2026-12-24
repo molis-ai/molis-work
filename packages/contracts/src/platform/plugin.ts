@@ -45,7 +45,7 @@ export type { PluginProjectsClient } from "./plugin-core-specs.js";
 export type { PluginPrivateStorage, PluginUiClient, PluginActionDirectory, PluginActionClient, PluginHostServices, PluginPredecessorClient, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel, PluginTerminalProgram } from "./plugin-host-specs.js";
 export { declaresOnly } from "./plugin-core-specs.js";
 export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginFileHandlerDeclaration, PluginLimitsDeclaration, PluginLocalAccessDeclaration, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-core-specs.js";
-export { PLATFORM_ID_PREFIX, pluginRouteBase, stageOpeningView, contributionPolicies, type PluginContributionPolicy, SUBJECT_CONTEXT_PATH, SURFACE_BROWSER_PERMISSION, UI_SUBJECT_CONTEXT_KIND_PATTERN, isUiSubjectContextKind, browserSiteDeclarations } from "./plugin-core-specs.js";
+export { PLATFORM_ID_PREFIX, pluginRouteBase, stageOpeningView, contributionPolicies, type PluginContributionPolicy, SUBJECT_CONTEXT_PATH, SURFACE_BROWSER_PERMISSION, AGENT_SIDE_PANEL_PERMISSION, UI_SUBJECT_CONTEXT_KIND_PATTERN, isUiSubjectContextKind, browserSiteDeclarations } from "./plugin-core-specs.js";
 export type { PluginRouteRequest, PluginRouteStreamLine, PluginExecutionControl, PluginRouteResponse, PluginRouteBinding } from "./plugin-capability-specs.js";
 export { pluginErrors, type PluginDeclarationProblem } from "./plugin-core-specs.js";
 export type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult } from "./plugin-capability-specs.js";
@@ -156,7 +156,20 @@ export interface PluginContribution {
    */
   onDue?(entry: import("./plugin-capability-specs.js").PluginDueDelivery, context: import("./plugin-capability-specs.js").PluginDueContext):
     void | import("./plugin-capability-specs.js").PluginDueOutcome | Promise<void | import("./plugin-capability-specs.js").PluginDueOutcome>;
+  /**
+   * A wait one of this installation's Agent sessions was waiting on is over and the session may go on by itself: start its next round and
+   * answer with it, or say why not (`AgentContinuationStartAnswer`). The platform decides when to ask, wakes the plugin for it, asks one
+   * session once at a time, stops after so many rounds in a row without a person, and asks again (S-continuation-start). It runs as the
+   * declared job `continue`, with that job's permissions, so it may keep the round's follower. An error is a refusal the person sees.
+   */
+  onContinue?(session: PluginContinuation, control: import("./plugin-capability-specs.js").PluginJobControl): Promise<import("../services/agent-collaboration.js").AgentContinuationStartAnswer>;
 }
+
+/** The session that may go on, and the wait of it that is over. */
+export type PluginContinuation = Pick<import("../services/agent-collaboration.js").AgentContinuationStartRequest, "runtime_id" | "session_id" | "request_key" | "wait_id">;
+
+/** The job a plugin with `onContinue` declares (Manifest `background.jobs`): what it may use when it starts a session's next round. */
+export const CONTINUE_JOB = "continue";
 
 export interface PluginStartContext {
   install_id: string;

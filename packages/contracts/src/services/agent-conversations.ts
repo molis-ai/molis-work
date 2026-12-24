@@ -16,7 +16,10 @@ export interface AgentGoalInput {
   task_id?: string;
 }
 
-/** `met`: reached. `stalled`: several replies in a row changed nothing, so it waits for the person. Stopping a round leaves it `open`. */
+/**
+ * `met`: reached; it is put away as the next round starts. `stalled`: several replies in a row changed nothing, so it waits for the person,
+ * and the next round takes it up again. Stopping a round leaves it `open`.
+ */
 export interface AgentGoal extends AgentGoalInput { state: "open" | "met" | "stalled" }
 
 /** `ask_before_next_step`: once a task of the board is finished, the person approves before the round takes up the next one. */

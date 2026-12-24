@@ -35,7 +35,7 @@ const PROJECT_NAME = "Project 1";
  * The kinds of confirmation given on the person's behalf: an action, a plugin's operation, the next step. A command, a file edit or an MCP
  * server works on this computer, outside the room, and is refused. An action that would reach outside is stopped where it is called (`RoomHost`).
  */
-const IN_THE_ROOM: ReadonlySet<string> = new Set(["tool-operation", "operation", "step-continuation", "next-step"]);
+const IN_THE_ROOM: ReadonlySet<string> = new Set(["tool-operation", "operation", "step-continuation"]);
 
 const capabilityKey = (providerId: string, capabilityId: string): string => `${providerId}:${capabilityId}`;
 

@@ -26,6 +26,7 @@ import {
   type JudgmentUseDefaultRule,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, mcpActionReference, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { providerTextOwner, resolveManifestText, textArgs, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -150,17 +151,41 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
   return { titles, descriptions, providers, verbs, fragments };
 }
 
+/** An action as a record kept it, for reading its titles the way the capability library reads the live action. */
+const recordedAction = (capability_id: string, provider: Pick<ActionView["provider"], "provider_id" | "title">, { title, title_text }: Pick<ActionView["action"], "title" | "title_text">) =>
+  ({ capability_id, provider, action: { title, description: "", ...(title_text ? { title_text } : {}) } }) as Omit<ActionView, "availability">;
+
 /**
  * Call records as a person reads them: each action's and provider's title in the reader's language, from the keys the record kept
  * (`ActionCallRecord.words`), read the way the capability library reads the live action. A record with no words keeps the title it was given.
  */
 export function localizeCallRecords<R extends ActionCallRecord>(rows: readonly R[], options: Parameters<typeof resolveActionLibraryWords>[1] = {}): R[] {
-  const views = rows.map(row => ({ capability_id: row.capability_id,
-    provider: { provider_id: row.provider_id, title: row.provider_title, ...row.words?.provider },
-    action: { title: row.title, description: "", ...(row.words?.title_text ? { title_text: row.words.title_text } : {}) } }) as Omit<ActionView, "availability">);
+  const views = rows.map(row => recordedAction(row.capability_id, { provider_id: row.provider_id, title: row.provider_title, ...row.words?.provider },
+    { title: row.title, title_text: row.words?.title_text }));
   const words = resolveActionLibraryWords(views, options);
   return rows.map((row, index) => row.words
     ? { ...row, title: words.titles.get(views[index]!) ?? row.title, provider_title: words.providers.get(views[index]!) ?? row.provider_title } : row);
+}
+
+export type CapabilityStepReader = (activity: readonly AgentToolActivity[]) => readonly AgentToolActivity[];
+
+/**
+ * A run's capability steps as a person reads them: both titles in the reader's language, from the keys kept with the step
+ * (`AgentToolActivity.capability`). For one reader following one page's runs: a step read again unchanged is the same entry (`agentRunPatch`).
+ */
+export function capabilityStepReader(options: Parameters<typeof resolveActionLibraryWords>[1]): CapabilityStepReader {
+  const read = new WeakMap<AgentToolActivity, AgentToolActivity>();
+  return activity => activity.map(item => {
+    const { capability } = item;
+    if (!capability) return item;
+    let named = read.get(item);
+    if (!named) {
+      const view = recordedAction(item.target, capability.provider, capability), words = resolveActionLibraryWords([view], options);
+      read.set(item, named = { ...item, capability: { ...capability, title: words.titles.get(view) ?? capability.title,
+        provider: { ...capability.provider, title: words.providers.get(view) ?? capability.provider.title } } });
+    }
+    return named;
+  });
 }
 
 // ── Action usages provider ───────────────────────────────────────────────────────────────────────────────────────────

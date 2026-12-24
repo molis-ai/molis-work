@@ -91,7 +91,7 @@ export function createTurnActs(options: Options) {
   };
   const openMenu = async (button: HTMLElement, subject: Subject, run: string) => {
     if (from === button) { menu.hidePopover(); return; }
-    const turn = ++menuTurn, object = objectOf(subject), made = session.view?.rounds.find(round => round.run_id === run)?.made?.find(one => sameSubject(one.subject, subject));
+    const turn = ++menuTurn, object = objectOf(subject);
     button.setAttribute("aria-busy", "true");
     const offers = await listed?.offers(subject).catch(() => []) ?? [];
     button.removeAttribute("aria-busy");
@@ -100,8 +100,9 @@ export function createTurnActs(options: Options) {
     if (object?.open && !direct) rows.push([readText("workbench.assistant-reading.open-now"), "external", () => showObject(object)]);
     if (offers.includes("peek") && direct) rows.push([readText("workbench.assistant-reading.look"), "eye", () => peek(subject, button)]);
     for (const kind of ["place", "hand_off"] as const) if (offers.includes(kind)) rows.push([presentationWord(kind), kind === "place" ? "folder" : "arrow", () => listed?.act(kind, subject, button).catch(error => host.showToast?.(error, true))]);
+    // The latest is taken back first: the words are of that one, not of how the round came to the object.
     const undo = undoOf(run, subject);
-    if (undo) rows.push([readText(made?.change === "created" ? "workbench.assistant-reading.undo-created" : "workbench.assistant-reading.undo-updated"), "undo", () => takeBack(undo.undo_id)]);
+    if (undo) rows.push([readText(undo.made?.change === "created" ? "workbench.assistant-reading.undo-created" : "workbench.assistant-reading.undo-updated"), "undo", () => takeBack(undo.undo_id)]);
     if (!rows.length) { host.showToast?.(readText("workbench.assistant-reading.no-more")); return; }
     menu.innerHTML = rows.map(([label, glyph], index) => renderMenuItem({ label, iconName: glyph, attrs: { "data-act": String(index) } })).join("");
     menu.onclick = event => { const at = (event.target as Element).closest<HTMLElement>("[data-act]")?.dataset.act; if (at === undefined) return; menu.hidePopover(); void rows[Number(at)]![2](); };

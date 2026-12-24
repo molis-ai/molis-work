@@ -192,27 +192,50 @@ pub(crate) async fn personal_account_request(
     login_nonce: Option<String>,
 ) -> Result<AccountResponse, String> {
     let url = account_url(&path, &method)?;
-    let target = format_request_target(&url);
     tauri::async_runtime::spawn_blocking(move || {
-        let native = native_session()?;
-        let control = read_token("web-control-token")?;
-        let host = crate::host_port::host();
-        let origin = crate::host_port::origin();
-        let req = PersonalHttpRequest {
-            address: crate::host_port::address(),
-            host: &host,
-            origin: &origin,
-            method: &method,
-            target: &target,
-            login_nonce: login_nonce.as_deref(),
-            native: &native,
-            control: &control,
-            timeout: REQUEST_TIMEOUT,
-        };
-        send_authenticated_request(&req)
+        request_account(&url, &method, login_nonce.as_deref())
     })
     .await
     .map_err(|_| unreachable_message())?
+}
+
+fn request_account(
+    url: &Url,
+    method: &str,
+    login_nonce: Option<&str>,
+) -> Result<AccountResponse, String> {
+    let native = native_session()?;
+    let control = read_token("web-control-token")?;
+    send_authenticated_request(&PersonalHttpRequest {
+        address: crate::host_port::address(),
+        host: &crate::host_port::host(),
+        origin: &crate::host_port::origin(),
+        method,
+        target: &format_request_target(url),
+        login_nonce,
+        native: &native,
+        control: &control,
+        timeout: REQUEST_TIMEOUT,
+    })
+}
+
+/// Whether somebody is signed in. A Host that has just started takes up the kept sign-in with this question, and refuses the shell's other
+/// calls until somebody has asked it.
+#[cfg(target_os = "macos")]
+pub(crate) fn signed_in() -> Result<bool, String> {
+    let url = account_url("/api/personal/status", "GET")?;
+    let answer = request_account(&url, "GET", None)?;
+    says_who(&answer).ok_or_else(invalid_format_message)
+}
+
+/// None when the answer says nothing about the person.
+#[cfg(target_os = "macos")]
+fn says_who(answer: &AccountResponse) -> Option<bool> {
+    let identity = answer
+        .body
+        .get("identity")
+        .filter(|_| answer.status == 200)?;
+    Some(!identity.is_null())
 }
 
 #[cfg(test)]
@@ -224,6 +247,22 @@ mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::thread;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_an_answer_without_a_person_says_that_nobody_is_signed_in() {
+        let said = |status, body| says_who(&AccountResponse { status, body });
+        assert_eq!(
+            said(200, serde_json::json!({ "identity": null })),
+            Some(false)
+        );
+        assert_eq!(
+            said(200, serde_json::json!({ "identity": { "userId": "a" } })),
+            Some(true)
+        );
+        assert_eq!(said(503, serde_json::json!({ "identity": null })), None);
+        assert_eq!(said(200, serde_json::json!({})), None);
+    }
 
     const TEST_CONTROL: &str = "personal-session-test-control-key-0123456789";
     const TEST_NONCE: &str = "abcdefghijklmnopqrstuvwxyz0123456789_-ABCDE";

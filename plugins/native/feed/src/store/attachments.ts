@@ -64,11 +64,16 @@ export function askForAttachment(db: Pick<FeedSql, "run">, itemId: string, attac
     ON CONFLICT (item_id, attachment_id) DO UPDATE SET state = 'waiting', asked_at = ''`, itemId, attachmentId);
 }
 
-/** The next file to fetch, oldest first; what failed waits for the person. A message gone meanwhile has none. */
-export function nextAskedAttachment(db: Pick<FeedSql, "get">): { item_id: string; attachment_id: string } | null {
+/** The next file to fetch, oldest first, without those named (`item/attachment`). A message gone meanwhile has none. */
+export function nextAskedAttachment(db: Pick<FeedSql, "get">, except: readonly string[] = []): { item_id: string; attachment_id: string } | null {
   return db.get<{ item_id: string; attachment_id: string }>(`SELECT f.item_id AS item_id, f.attachment_id AS attachment_id FROM feed_attachment_fetches f
     JOIN feed_attachments a ON a.item_id = f.item_id AND a.attachment_id = f.attachment_id
-    WHERE f.state = 'waiting' ORDER BY f.asked_at, f.item_id, a.position LIMIT 1`) ?? null;
+    WHERE f.state = 'waiting' AND f.item_id || '/' || f.attachment_id NOT IN (SELECT value FROM json_each(?)) ORDER BY f.asked_at, f.item_id, a.position LIMIT 1`, JSON.stringify(except)) ?? null;
+}
+
+/** What could not be fetched for a reason that may have passed, oldest first. */
+export function failedAttachments(db: Pick<FeedSql, "all">): { item_id: string; attachment_id: string }[] {
+  return db.all<{ item_id: string; attachment_id: string }>("SELECT item_id, attachment_id FROM feed_attachment_fetches WHERE state = 'failed' ORDER BY asked_at, item_id, attachment_id");
 }
 
 export function settleAttachment(db: Pick<FeedSql, "run">, itemId: string, attachmentId: string, state: "here" | FeedAttachmentFailure, at: string): void {

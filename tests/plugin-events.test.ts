@@ -14,12 +14,13 @@ import type {
   PluginEventDeliveryContext,
   PluginEventDeliveryFailure,
   PluginEventRecord,
+  PluginEventsRepository,
   PluginManifest,
   PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginEventError } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import { buildEventContract, MemoryPluginEventsRepository, PluginEventBus, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { buildEventContract, ledBy, MemoryPluginEventsRepository, PLUGIN_EVENTS_SCHEMA_SQL, PluginEventBus, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository, workBehind } from "@molis-ai/molis-work-plugin-runtime";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const BOARD = "board-events";
@@ -109,7 +110,7 @@ function eventPlugin(input: {
   return { definition, starts: () => starts };
 }
 
-function harness(definitions: PluginDefinition[], repository = new MemoryPluginEventsRepository(), board = BOARD) {
+function harness(definitions: PluginDefinition[], repository: PluginEventsRepository = new MemoryPluginEventsRepository(), board = BOARD) {
   const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
   const supervisor = new PluginSupervisor(runtime);
   const bus = new PluginEventBus({ projectId: board, lifecycle: supervisor, repository });
@@ -709,3 +710,22 @@ test("P1-10 PluginEventBus.close() waits for an active onEvent callback to settl
   assert.equal(closeResolved, true);
   assert.equal(handlerFinished, true);
 });
+
+for (const [kind, open] of [["memory", () => new MemoryPluginEventsRepository()], ["stored", () => { const db = openTestSqlite(":memory:"); db.exec(PLUGIN_EVENTS_SCHEMA_SQL); return new SqlitePluginEventsRepository(db); }]] as const) {
+  test(`PEV-X03 (${kind}): what an event came of goes on with what its subscriber does about it, also when that starts late, and the event itself does not say so`, async () => {
+    const heard: unknown[] = [], told: string[] = [], [JOB, OTHER] = [{ plugin_uuid: BYSTANDER, work: "job-1" }, { plugin_uuid: FILES, work: "job-2" }];
+    const coding = eventPlugin({ id: CODING, publishes: [{ type: CHANGED, version: 1 }] });
+    const files = eventPlugin({ id: FILES, subscribes: [{ type: CHANGED, version: 1, from: [CODING] }], failUntil: 1, onEvent: async event => {
+      await new Promise(resolve => setTimeout(resolve, 1));
+      heard.push(workBehind(undefined).pieces_of_work); told.push(JSON.stringify(event));
+    } });
+    const rig = harness([coding.definition, files.definition], open());
+    await rig.start();
+    const change = (index: number) => rig.publish(CODING, CHANGED, 1, { index });
+    ledBy([JOB, OTHER], () => change(1)); change(2); ledBy([JOB], () => change(3));
+    await rig.bus.drain();
+    assert.deepEqual(heard, [[{ ...JOB, led: true }, { ...OTHER, led: true }], undefined, [{ ...JOB, led: true }]]);
+    assert.doesNotMatch(told.join("\n"), /job-/u);
+    assert.doesNotMatch(JSON.stringify(rig.bus.log(BOARD)), /job-/u);
+  });
+}

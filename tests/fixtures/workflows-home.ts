@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
 import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import { openTestHome } from "./test-home.js";
@@ -20,8 +21,8 @@ export const deskAction = (name: string, permissions: string[], more: Partial<Ac
 export interface DeskCall { readonly capability_id: string; readonly actor_id: string; readonly audience: string; readonly delegated_by: string | undefined; readonly title: string | undefined }
 
 /** A real Home with one project that runs Workflows, a provider whose actions a step can do, and the page's own routes: the production path of a request. */
-export async function openWorkflowsHome(t: TestContext, options: { targets?: readonly ActionDefinition[]; plugins?: readonly string[]; handle?: (capabilityId: string, input: unknown, caller: ActionExecutionContext) => unknown; /** The text model the Home is set up with answers, instead of none. */ model?: true } = {}) {
-  const served = await openTestHome(t, { catalogPolicy: false, ...(options.model ? { host: { completeText: undefined } } : {}) });
+export async function openWorkflowsHome(t: TestContext, options: { targets?: readonly ActionDefinition[]; plugins?: readonly string[]; handle?: (capabilityId: string, input: unknown, caller: ActionExecutionContext) => unknown; /** The text model the Home is set up with answers, instead of none. */ model?: true; /** Plugins of the test's own, in every project. */ fixtures?: PluginDefinition[] } = {}) {
+  const served = await openTestHome(t, { catalogPolicy: false, ...(options.model || options.fixtures ? { host: { ...(options.model ? { completeText: undefined } : {}), ...(options.fixtures ? { pluginFixtures: { project: options.fixtures } } : {}) } } : {}) });
   const project = await served.createProject("工作流", ["workflows", ...options.plugins ?? []].map(builtinPluginUuid)), projectId = project.project_id;
   const reached: DeskCall[] = [];
   const offer = (definitions: readonly ActionDefinition[]) => served.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: DESK_PROVIDER, title: "台面", kind: "system" }, definitions: [...definitions],

@@ -3047,6 +3047,7 @@
     "workbench.catalog.notifications.menu": "1 件のメニュー",
     "workbench.catalog.notifications.banner": "バナー",
     "workbench.catalog.notifications.later": "「後で」で後回しにしたもの",
+    "workbench.catalog.notifications.system": "デスクトップ版：システムでオフ・おやすみモードに連動",
     "workbench.catalog.notifications.settings": "設定 › 通知"
   }
 }

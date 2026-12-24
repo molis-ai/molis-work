@@ -36,15 +36,15 @@ test("124-5 new mail is kept with its files and mail from before is only listed;
   const message = (id: string, at: number) => ({ id, labelIds: ["INBOX", "UNREAD"], snippet: "Please confirm by Thursday.", internalDate: String(at),
     payload: { partId: "", mimeType: "multipart/mixed", filename: "", headers: [{ name: "Subject", value: id }, { name: "From", value: "chen@example.com" }, { name: "To", value: "me@example.com" }], body: { size: 0 }, parts } });
   const mail = new Map([["old", Date.parse("2020-01-01T00:00:00Z")]]), downloads: string[] = [];
-  let history = 100;
+  let history = 100, latest = "new", limited = false;
   oauthNetwork(t, input => {
     const url = new URL(input), path = url.pathname.replace("/gmail/v1/users/me", "");
     assert.equal(url.hostname, "gmail.googleapis.com");
     if (path === "/profile") return Response.json({ emailAddress: "me@example.com", historyId: String(history) });
     if (path === "/messages") return Response.json({ messages: [...mail.keys()].map(id => ({ id })) });
-    if (path === "/history") return Response.json({ historyId: String(++history), history: [{ id: String(history), messagesAdded: [{ message: { id: "new", labelIds: ["INBOX", "UNREAD"] } }] }] });
+    if (path === "/history") return Response.json({ historyId: String(++history), history: [{ id: String(history), messagesAdded: [{ message: { id: latest, labelIds: ["INBOX", "UNREAD"] } }] }] });
     const file = /^\/messages\/(\w+)\/attachments\/(A\d)$/u.exec(path);
-    if (file) { downloads.push(`${file[1]}/${file[2]}`); return Response.json({ size: 1, data: base64url(file[2] === "A1" ? plan : ledger) }); }
+    if (file) { downloads.push(`${file[1]}/${file[2]}`); if (limited) return new Response("", { status: 429 }); return Response.json({ size: 1, data: base64url(file[2] === "A1" ? plan : ledger) }); }
     const id = /^\/messages\/(\w+)$/u.exec(path)?.[1];
     return id && mail.has(id) ? Response.json(message(id, mail.get(id)!)) : new Response("", { status: 404 });
   });
@@ -89,6 +89,16 @@ test("124-5 new mail is kept with its files and mail from before is only listed;
   await assert.rejects(client.invoke(agent, feedAttachmentActions.save, { item_id: old.item.item_id, attachment_id: "1" }), { code: "actions.forbidden" }, "only the person fetches one by hand");
   await client.invoke(await person(), feedAttachmentActions.save, { item_id: old.item.item_id, attachment_id: "1" });
   assert.match((await read(old.attachments[0]!)).content, /six metres/u);
+
+  // A service that asks to be left alone is: later pulls, which bring nothing new, do not end the pause before the next try.
+  latest = "limited"; limited = true; mail.set(latest, Date.now() + 1_000); downloads.length = 0;
+  await sync();
+  for (let waited = 0; waited < 10_000 && !downloads.length; waited += 20) await new Promise(resolve => setTimeout(resolve, 20));
+  const refusedAt = performance.now();
+  for (let pulls = 0; pulls < 3; pulls++) await sync();
+  const tries = downloads.length, passed = performance.now() - refusedAt;
+  assert.equal(downloads[0], "limited/A1");
+  assert.ok(tries <= 1 + Number(passed > 4_500) + Number(passed > 34_000), `${tries} tries in ${Math.round(passed)} ms`);
 
   await client.invoke(await person(), feedSourceActions.delete, { source_id: source.source_id, history_decision: "delete_local_history" });
   const left = () => existsSync(join(folder, "attachments")) ? readdirSync(join(folder, "attachments")) : [];

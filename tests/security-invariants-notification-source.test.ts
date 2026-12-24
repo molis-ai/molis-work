@@ -28,6 +28,9 @@ test("S-notification-source a plugin page reads no notification and changes neit
   const read = await h.homeRequest("/api/notifications", { headers });
   assert.equal(read.status, 403);
   assert.doesNotMatch(await read.text(), /Private/);
+  const system = await h.homeRequest("/api/notifications/system", { headers });
+  assert.equal(system.status, 403, "nor what the system shows of them");
+  assert.doesNotMatch(await system.text(), /Private|standing/);
   for (const body of [{ levels }, { quiet: { kind: "pause", until } }, { state: "removed", notification_id: id }, { until, notification_id: id }, { banners: [id] }]) {
     const refused = await h.homeRequest("/api/notifications", { method: "POST", body, headers });
     assert.deepEqual([refused.status, (await refused.json()).code], [403, "actions.forbidden"], JSON.stringify(body));

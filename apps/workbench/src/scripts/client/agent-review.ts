@@ -328,7 +328,8 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         if(!current(state,control))return;
         if(deck.isConnected)hydrateDeck(deck);
         await show(container,state.refs,state.sessionId,state.workspaceId,state.scope,state.control);
-        if(!hadFocus || !current(state,control) || scopeKey!==state.key)return;
+        // Someone who has gone on to something else meanwhile, as to write a message, is not called back.
+        if(!hadFocus || !keyboardIn(container) || !current(state,control) || scopeKey!==state.key)return;
         // The keyboard lands on what the submission left: the first card handed back, else the first answer's result.
         let target=null;
         if(returned.length){const card=[...container.querySelectorAll('[data-deck-card]')].find(item=>cardId(item)===returned[0]);target=card && !card.hidden?card.querySelector('.agent-review-op.is-default:not([disabled])') || card:null;}

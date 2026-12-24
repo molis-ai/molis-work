@@ -32,7 +32,7 @@ import { resolveConfiguredHome } from "../product-home.js";
 import { PRODUCT_VERSION } from "../product-version.js";
 import { WORK_RECORDS_PRIORITY, projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import type { HostPersonEntry } from "../project-host-ports.js";
-import { homeBinding } from "@molis-ai/molis-work-host-base";
+import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
 import type { RoomModel } from "./room.js";
 
 export const evaluationHostErrors = defineErrorCodes("evaluation_host", {
@@ -63,9 +63,12 @@ export function recordedFailure(failure: ObservationFailureClass): ActionError {
 }
 
 export interface BenchOrder { readonly sample: EvaluationSampleView; readonly model: RoomModel }
-export type BenchReply =
+/** What went wrong in a question's process, for the Host log: never the error's words, which can hold what the question said. */
+export interface BenchError { readonly name: string; readonly code?: string }
+/** `unclosed`: the question's Home would not close. What it answered, or why it did not, stands. */
+export type BenchReply = { readonly unclosed?: BenchError } & (
   | { readonly t: "done"; readonly result: EvaluationBenchResult }
-  | { readonly t: "failed"; readonly reason: EvaluationBenchFailure["reason"]; readonly message: string };
+  | { readonly t: "failed"; readonly reason: EvaluationBenchFailure["reason"]; readonly message: string; readonly error: BenchError });
 
 /** How long a question that was told to stop has to close its Host before its process is ended. A Host gives its own steps 10 s. */
 const LEAVE_MS = 12_000;
@@ -83,7 +86,7 @@ async function runBenchProcess(order: BenchOrder, signal?: AbortSignal): Promise
   const room = isolatedEvalHome(mkdtempSync(join(tmpdir(), ROOM_PREFIX))), own = mkdtempSync(join(tmpdir(), OWN_PREFIX));
   const child = spawn(process.execPath, [fileURLToPath(new URL("./bench-process.js", import.meta.url))],
     { cwd: own, stdio: ["ignore", "ignore", "pipe", "ipc"], serialization: "advanced", env: { ...benchEnvironment(own), ...room.env } });
-  let said = "", force: ReturnType<typeof setTimeout> | undefined;
+  let said = "", ended: { code: number | null; signal: string | null } | undefined, force: ReturnType<typeof setTimeout> | undefined;
   child.stderr!.setEncoding("utf8").on("data", (text: string) => { said = (said + text).slice(-2_000); });
   const stop = () => { child.kill("SIGTERM"); force ??= setTimeout(() => child.kill("SIGKILL"), LEAVE_MS); };
   signal?.addEventListener("abort", stop, { once: true });
@@ -93,11 +96,16 @@ async function runBenchProcess(order: BenchOrder, signal?: AbortSignal): Promise
       child.once("error", reject);
       child.on("message", (message: BenchReply) => { given = message; });
       // Its Home can be deleted only once the process is gone.
-      child.once("exit", () => resolve(given));
+      child.once("exit", (code, signal) => { ended = { code, signal }; resolve(given); });
       child.send(order, error => { if (error) reject(error); });
     });
     signal?.throwIfAborted();
+    // The process writes its own log to a stream nobody keeps, and the round only says the question was not done: what went wrong is written here.
+    const { sample_id } = order.sample;
+    if (reply?.unclosed) hostLog.warn("evaluation", "room_close_failed", undefined, { sample_id, error: reply.unclosed.name, code: reply.unclosed.code ?? null });
     if (reply?.t === "done") return reply.result;
+    hostLog.warn("evaluation", "question_not_done", undefined, { sample_id, reason: reply?.reason ?? "no_answer", error: reply?.error.name ?? null, code: reply?.error.code ?? null,
+      exit_code: ended?.code ?? null, exit_signal: ended?.signal ?? null });
     throw new EvaluationBenchFailure(reply?.reason ?? "failed", reply?.message ?? `The question's process ended without an answer: ${said}`);
   } finally {
     clearTimeout(force);

@@ -654,7 +654,21 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
   };
 }
 
-/** Before a workspace is merged: no unfinished run may still write to, wait on, or hold an unknown outcome in those directories. */
+/**
+ * The round is stopped on a question to the person and has no change of its own under way: none waiting for approval, and none approved
+ * that has not settled yet (such a change is no longer an open wait, and the SDK lists it only once its outcome is unknown).
+ */
+async function onlyAsksThePerson(runtime: Runtime, session: string, run: string): Promise<boolean> {
+  const waits = await runtime.effects.pendings.readByOrigin({ session, run });
+  const asks = (wait: typeof waits[number]) => wait.kind === "text" || wait.kind === "questionnaire";
+  return waits.some(wait => wait.state === "open" && asks(wait)) && waits.every(wait => asks(wait) || wait.state !== "open"
+    && !(wait.effectRef && ["authorized", "dispatching"].includes(runtime.effects.get(wait.effectRef)?.state ?? "")));
+}
+
+/**
+ * Before a workspace is merged: no unfinished run may still write to, wait on, or hold an unknown outcome in those directories. A round whose
+ * every file change waits for the person does not hold one while it only waits for their answer to a question.
+ */
 export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
   // The SDK lists live runs before it finishes reading waits and effects. Keep the exact starts overlapping
   // each scan, including a text call that both starts and ends during it. Never wait for the model's reply.
@@ -689,6 +703,9 @@ export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
       }
       if (!saved) throw agentErrors.directory_busy("Open run lacks a directory owner", { key: "workbench.prologue.error.folder-unknown" });
       const attempts = saved.attempts.filter(attempt => !item.origin.run || attempt.run_id === item.origin.run || saved!.ref.id !== session);
+      const run = item.kind === "run" ? item.id : item.kind === "pending" ? item.origin.run : undefined;
+      if (run && session === saved.ref.id && attempts.find(attempt => attempt.run_id === run)?.frozen.directories?.review_each_change
+        && await onlyAsksThePerson(runtime, session, run)) continue;
       if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path)
         || attempt.subagent_roots?.some(root => paths.includes(root.path)))) throw agentErrors.directory_busy("Directory still has pending writes or unverified effects", { key: "workbench.prologue.error.folder-busy", args: { title: saved.title } });
     }

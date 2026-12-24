@@ -49,8 +49,7 @@
     "schedule.detail.with-model": "選んだモデルで",
     "schedule.detail.after": "終わったら",
     "schedule.detail.after-task": "毎回新しい会話に結果を置きます。その回は読み取りだけです。変更してほしいときは、その会話で続けてください。",
-    "schedule.detail.after-inbox": "結果は受信箱に入ります。失敗したときも知らせます。",
-    "schedule.detail.after-quiet": "失敗したときだけ受信箱に入ります。成功した回は下に残ります。",
+    "schedule.detail.after-quiet": "失敗したときだけ通知します。成功した実行は下に記録されます。",
     "schedule.detail.runs": "最近の実行",
     "schedule.action.new": "追加",
     "schedule.action.change": "変更",
@@ -102,7 +101,6 @@
     "schedule.error.sync-task-active": "このコンピューターで有効になっています。停止してから同期してください",
     "schedule.notification.operation-succeeded": "{plugin}：{title}",
     "schedule.notification.operation-failed": "{plugin}：{title}は完了しませんでした",
-    "schedule.notification.operation-short": "{plugin} の定時実行に結果があります",
     "schedule.notification.operation-ended": "終了しました。説明は残されていません",
     "schedule.read-group.tasks.title": "スケジュール実行",
     "schedule.read-group.tasks.description": "このプロジェクトのスケジュール、アシスタントへの指示、ほかのプラグインが定時に行うこととその内容",
@@ -122,7 +120,7 @@
     "schedule.permission.model-read.reason": "使えるモデルが選ばれているか確認します",
     "schedule.permission.plugins-read.reason": "実行するプラグインがあるか確認します",
     "schedule.permission.actions-invoke.reason": "プラグインが登録した機能をこのプロジェクトで実行します",
-    "schedule.permission.notifications-write.reason": "プラグインの定時実行の結果を受信箱に入れます",
+    "schedule.permission.notifications-write.reason": "定時の実行が完了、失敗、または時刻を過ぎたことを知らせます",
     "schedule.actions.tasks-list.title": "スケジュールの一覧",
     "schedule.actions.tasks-list.description": "このプロジェクトのスケジュールを近い順に、前回の結果とともに一覧します。対象を指定すると、それに関するものだけを最近の実行と最後の返信とともに返します。",
     "schedule.actions.tasks-get.title": "スケジュールを見る",
@@ -152,6 +150,14 @@
     "schedule.actions.runs-overview.title": "スケジュール実行の概要",
     "schedule.actions.runs-overview.description": "次に自動で実行されるものを確認します。逃した回は後から実行しません。",
     "schedule.actions.runs-decide.title": "逃した回を処理",
-    "schedule.actions.runs-decide.description": "逃した回は後から実行しないため、処理するものはありません。"
+    "schedule.actions.runs-decide.description": "逃した回は後から実行しないため、処理するものはありません。",
+    "schedule.detail.after-told": "完了したときも失敗したときも通知します。",
+    "schedule.notification.kind-done": "完了",
+    "schedule.notification.kind-done-about": "定時の作業が終わったとき",
+    "schedule.notification.kind-failed": "実行できなかった",
+    "schedule.notification.kind-failed-about": "時刻に失敗したとき、または時刻を過ぎたとき",
+    "schedule.notification.task-failed": "「{title}」を実行できませんでした",
+    "schedule.notification.missed": "「{title}」の時刻を過ぎました",
+    "schedule.notification.missed-last": "{count} 回過ぎました。最後は {at}"
   }
 }

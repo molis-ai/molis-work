@@ -216,7 +216,8 @@ const actions = localizeManifestActions([
     description: "Have the sample's helper write a note from what you ask for.",
     scheduling: "concurrent",
     audiences: ["user"],
-    permissions: ["storage:private", "agent:run"],
+    // It also tells the person once the note is there, so it lists that permission and runs concurrently.
+    permissions: ["storage:private", "agent:run", "notifications:write"],
     subject_kinds: [NOTE_KIND],
     input_schema: objectSchema({ request: nonEmptyText }),
     output_schema: objectSchema({ session: { type: "object" }, phase: text }),
@@ -280,13 +281,33 @@ const manifest = parsePluginManifest({
     { permission: "artifact:read", reason: "Read previously saved versions of sample results" },
     { permission: "agent:run", reason: "Let the sample's helper write a note for you" },
     { permission: "materials:read", reason: "Read the text of a file you turn into a note" },
+    { permission: "notifications:write", reason: "Tell you when the sample's helper has written a note" },
   ], {
     "storage:private": { reason: "Save private counter data for this sample plugin", key: "notes.permission.storage-private.reason" },
     "artifact:write": { reason: "Save sample results into the artifact library", key: "notes.permission.artifact-write.reason" },
     "artifact:read": { reason: "Read previously saved versions of sample results", key: "notes.permission.artifact-read.reason" },
     "agent:run": { reason: "Let the sample's helper write a note for you", key: "notes.permission.agent-run.reason" },
     "materials:read": { reason: "Read the text of a file you turn into a note", key: "notes.permission.materials-read.reason" },
+    "notifications:write": { reason: "Tell you when the sample's helper has written a note", key: "notes.permission.notifications-write.reason" },
   }),
+  // The kinds of notification this plugin has. The person chooses how each one reaches them; `recommended` holds until they do.
+  notifications: {
+    channels: [{
+      channel_id: "helper-done",
+      name: "Written by the helper",
+      name_text: { key: "notes.notification.helper-done" },
+      description: "The helper has written a note you asked for",
+      description_text: { key: "notes.notification.helper-done-about" },
+      recommended: "gentle",
+    }, {
+      channel_id: "time-came",
+      name: "A time came",
+      name_text: { key: "notes.notification.time-came" },
+      description: "A time the sample set has come",
+      description_text: { key: "notes.notification.time-came-about" },
+      recommended: "strong",
+    }],
+  },
   prompts: [{
     prompt_id: "notes-helper",
     kind: "agent",

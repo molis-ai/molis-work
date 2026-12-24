@@ -48,7 +48,6 @@ export const ACTION_TEXT = {
   "feed.items.content": ["feed.actions.items-content.title", "feed.actions.items-content.description"],
   "feed.briefs.read": ["feed.actions.briefs-read.title", "feed.actions.briefs-read.description"],
   "feed.items.admit": ["feed.actions.items-admit.title", "feed.actions.items-admit.description"],
-  "feed.notifications.receive": ["feed.actions.notifications-receive.title", "feed.actions.notifications-receive.description"],
   "feed.subject.read": ["feed.actions.subject-read.title", "feed.actions.subject-read.description"],
   "feed.source.subject.read": ["feed.actions.source-subject-read.title", "feed.actions.source-subject-read.description"],
   "feed.search.entries": ["feed.actions.search-entries.title", "feed.actions.search-entries.description"],

@@ -49,8 +49,7 @@
     "schedule.detail.with-model": "用你选的模型",
     "schedule.detail.after": "办完以后",
     "schedule.detail.after-task": "每次新开一段对话放结果。没人看着的那一轮只读不改；要它动手，在那段对话里接着说。",
-    "schedule.detail.after-inbox": "结果放进收件箱，没办成也会告诉你。",
-    "schedule.detail.after-quiet": "没办成才放进收件箱；办好了记在下面。",
+    "schedule.detail.after-quiet": "没办成才通知你；办好了记在下面。",
     "schedule.detail.runs": "最近几次",
     "schedule.action.new": "加一个",
     "schedule.action.change": "改",
@@ -102,7 +101,6 @@
     "schedule.error.sync-task-active": "这台电脑正开着它，先停用再同步",
     "schedule.notification.operation-succeeded": "{plugin}：{title}",
     "schedule.notification.operation-failed": "{plugin}：{title}没有办成",
-    "schedule.notification.operation-short": "{plugin} 的一次定时有结果了",
     "schedule.notification.operation-ended": "跑完了，它没有留下说明",
     "schedule.read-group.tasks.title": "定时",
     "schedule.read-group.tasks.description": "本项目定好要办的事、写给助理的原话，以及其他插件定时要做的和交给它们的内容",
@@ -122,7 +120,7 @@
     "schedule.permission.model-read.reason": "看看有没有选好能用的模型",
     "schedule.permission.plugins-read.reason": "核对要运行的插件还在不在",
     "schedule.permission.actions-invoke.reason": "在当前项目里运行插件登记好的定时功能",
-    "schedule.permission.notifications-write.reason": "把插件定时运行的结果放进收件箱",
+    "schedule.permission.notifications-write.reason": "告诉你定时办完了、没办成或错过了",
     "schedule.actions.tasks-list.title": "定时列表",
     "schedule.actions.tasks-list.description": "列出这个项目定好要办的事和其他插件定时要做的，最近的在前，各带上一次的结果。指定对象时只列和它有关的，并带最近几次和最后的回复。",
     "schedule.actions.tasks-get.title": "看一个定时",
@@ -152,6 +150,14 @@
     "schedule.actions.runs-overview.title": "定时的运行概况",
     "schedule.actions.runs-overview.description": "看接下来要自动跑的。错过的不补跑。",
     "schedule.actions.runs-decide.title": "处理错过的定时",
-    "schedule.actions.runs-decide.description": "错过的不补跑，所以这里没有要处理的。"
+    "schedule.actions.runs-decide.description": "错过的不补跑，所以这里没有要处理的。",
+    "schedule.detail.after-told": "办好了和没办成都会通知你。",
+    "schedule.notification.kind-done": "跑完了",
+    "schedule.notification.kind-done-about": "定时办的事办完了",
+    "schedule.notification.kind-failed": "没跑成",
+    "schedule.notification.kind-failed-about": "到点没办成，或者错过了时间",
+    "schedule.notification.task-failed": "「{title}」没有办成",
+    "schedule.notification.missed": "「{title}」错过了",
+    "schedule.notification.missed-last": "错过 {count} 次，最近一次是 {at}"
   }
 }

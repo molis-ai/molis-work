@@ -6,7 +6,8 @@ import { assertJsonMatches, definePluginSyncErrors, isIsoTimestamp, isRecord, me
 import { storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoDate, isTodoInstant, isTodoTime, linkKind, outcome, relation, repeat as repeatSchema, todoErrors, waiting as waitingSchema } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_STATUSES, TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoRepeat, type TodoWaiting } from "./contract.js";
-import { EDITABLE, changeFromRow, fromRow, isTodoMarks, removeTodoOverview, text, toRow, writeTodoOverview, type ChangeRow, type ItemRow } from "./store-support.js";
+import { noteFollowUp, type FollowUpChanges } from "./reminders.js";
+import { EDITABLE, changeFromRow, findTodo, fromRow, isTodoMarks, removeTodoOverview, text, toRow, writeTodoOverview, type ChangeRow, type ItemRow } from "./store-support.js";
 
 const syncError = definePluginSyncErrors("todo", {
   "todo.error.sync_key_scope": "todo.error.sync-key-scope",
@@ -157,8 +158,8 @@ export function carriedTodo(recordValue: PlacementRecord, id: string | null): { 
 const todoTracking: PluginSyncCollectionDefinition["tracking"] = [{ table: "todo_items", key: [{ scope: "projectId" }, { literal: "todo" }, { column: "id" }],
   revision: { table: "todo_editor_versions", key: [{ column: "id", rowColumn: "id" }], column: "revision", rowColumn: "revision" } }];
 
-/** Todo's one collection in one partition (batch 108); every key names `[partition, "todo", id]`. */
-export function todoCollection(projectId: string): PluginSyncCollectionDefinition {
+/** Todo's one collection in one partition (batch 108); every key names `[partition, "todo", id]`. `followUps` takes what the received rows did to follow-ups. */
+export function todoCollection(projectId: string, followUps: FollowUpChanges = new Map()): PluginSyncCollectionDefinition {
   return {
     statusScope: "library",
     tracking: todoTracking,
@@ -196,19 +197,19 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
         extractExtras: (key, value) => validate(value, decode(key), context.spaceId).extras as Record<string, unknown> | undefined,
         mergeExtras: (_key, value, extras) => withExtras(value as SyncWireValue, extras as TodoExtras),
         apply(key, value) {
-          const id = decode(key);
+          const id = decode(key), before = findTodo(overview, id);
           if (value === null) {
             db.prepare("DELETE FROM todo_changes WHERE item_id=?").run(id);
             db.prepare("DELETE FROM todo_requests WHERE item_id=?").run(id);
             db.prepare("DELETE FROM todo_items WHERE id=?").run(id);
             removeTodoOverview(overview, id);
+            if (before) noteFollowUp(followUps, before, null);
             return;
           }
           const wire = validate(value, id, context.spaceId);
-          const old = db.prepare("SELECT revision FROM todo_items WHERE id=?").get(id) as { revision: number } | undefined;
           const high = db.prepare("SELECT revision FROM todo_editor_versions WHERE id=?").get(id) as { revision: number } | undefined;
           const sourceRevision = Number(wire.item.revision);
-          const revision = Math.max(sourceRevision, old?.revision ?? 0, high?.revision ?? 0) + 1;
+          const revision = Math.max(sourceRevision, before?.revision ?? 0, high?.revision ?? 0) + 1;
           if (!Number.isSafeInteger(revision)) invalid("todo.error.sync_revision_limit");
           const offset = revision - sourceRevision;
           db.prepare("DELETE FROM todo_changes WHERE item_id=?").run(id);
@@ -217,7 +218,9 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
           for (const change of wire.changes) insert(db, "todo_changes", changeColumns, { ...change, revision_after: Number(change.revision_after) + offset });
           const insertRequest = db.prepare("INSERT OR IGNORE INTO todo_requests (" + requestColumns.join(",") + ") VALUES (" + sqlPlaceholders(requestColumns.length) + ")");
           for (const request of wire.requests) insertRequest.run(...requestColumns.map(column => request[column] as string | number | null));
-          writeTodoOverview(overview, { ...wire.decoded, revision });
+          const after = { ...wire.decoded, revision };
+          writeTodoOverview(overview, before, after, new Date());
+          noteFollowUp(followUps, before, after);
         },
       };
     },

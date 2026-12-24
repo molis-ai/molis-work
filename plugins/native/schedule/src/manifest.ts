@@ -26,7 +26,7 @@ export const scheduleManifest: PluginManifest = {
     { permission: "model:read", reason: "检查有没有选好能用的模型", reason_text: { key: "schedule.permission.model-read.reason" } },
     { permission: "plugins:read", reason: "核对定时操作所属的插件还在不在", reason_text: { key: "schedule.permission.plugins-read.reason" } },
     { permission: "actions:invoke", reason: "在当前项目里运行插件登记好的定时操作", reason_text: { key: "schedule.permission.actions-invoke.reason" } },
-    { permission: "notifications:write", reason: "把定时操作的结果放进收件箱", reason_text: { key: "schedule.permission.notifications-write.reason" } },
+    { permission: "notifications:write", reason: "告诉你定时办完了、没办成或错过了", reason_text: { key: "schedule.permission.notifications-write.reason" } },
   ],
   capabilities: {
     provides: [],
@@ -47,6 +47,10 @@ export const scheduleManifest: PluginManifest = {
   databases: { partition: SCHEDULE_DATABASE },
   // Its upcoming runs, written to `molis_overview_rows` inside Schedule's own WAL partition DB.
   overview_projection: { kinds: ["scheduled_run"] },
+  notifications: { channels: [
+    { channel_id: "done", name: "跑完了", name_text: { key: "schedule.notification.kind-done" }, description: "定时办的事办完了", description_text: { key: "schedule.notification.kind-done-about" }, recommended: "gentle" },
+    { channel_id: "failed", name: "没跑成", name_text: { key: "schedule.notification.kind-failed" }, description: "到点没办成，或者错过了时间", description_text: { key: "schedule.notification.kind-failed-about" }, recommended: "gentle" },
+  ] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "schedule" },
     help: {
       default_topic: "page",

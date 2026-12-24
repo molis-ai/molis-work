@@ -223,6 +223,8 @@
     "images.service.delete-action": "删除服务",
     "images.connection.model-detail": "生图模型：{model}",
     "images.search.record-title": "生成记录",
-    "images.files.default-folder": "生成的图片"
+    "images.files.default-folder": "生成的图片",
+    "images.notification.unfinished": "没生成完",
+    "images.notification.unfinished-about": "生成到一半停了，图片没有出来"
   }
 }

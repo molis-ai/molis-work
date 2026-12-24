@@ -1,20 +1,16 @@
 import {
   ActionError, assertRunsWindow, bindActionHandler, defineRunsOverviewAction, objectOrMissing,
-  PERSONAL_SPACE_PROJECT_ID, retainActionAuthority, withinRunsWindow,
-  type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject,
-  type InferActionInput, type RunsOverview, type RunsWindow, type ScheduledRun,
+  PERSONAL_SPACE_PROJECT_ID, withinRunsWindow,
+  type ActionHandlerBinding, type ActionSubject, type RunsOverview, type RunsWindow, type ScheduledRun,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import {
-  PLUGIN_NOTIFICATION_DELIVERY_ACTOR, PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA, PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA,
-  type PluginNotificationDeliveryReceipt, type PluginOverviewRows,
-} from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import {
   bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationHeldIn, type PresentationValueItem,
 } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { bindPresentationOverviewHandler, definePublishedKind } from "@molis-ai/molis-work-plugin-sdk";
-import { t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FeedApplication } from "./application.js";
 import { FEED_PLUGIN_ID, isHandInSource } from "./constants.js";
 import { nextPullAt } from "./source-plan.js";
@@ -178,60 +174,4 @@ export function writeFeedRunRows(rows: PluginOverviewRows, feed: FeedApplication
   for (const entry of [...upcoming].sort((a, b) => distance(a.due_at) - distance(b.due_at) || a.row_id.localeCompare(b.row_id))) {
     rows.upsert("scheduled_run", { ...entry, needs: ["network"] });
   }
-}
-
-// --- Notifications ---
-export const feedNotificationActions = {
-  receive: {
-    capability_id: "feed.notifications.receive", operation: "command",
-    action: {
-      title: "接收平台通知",
-      description: "把插件发给平台的通知收进 Feed 的「插件发送的通知」来源，并按当前规则判断；判断失败时消息照样留下，回执只带失败的码；只由平台的通知服务调用",
-      kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["workflow"],
-      permissions: ["feed:read", "feed:write", "inbox:write"], subject_kinds: [], execution: { cost: "metered" },
-      input_schema: PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA, output_schema: PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA,
-      intake: { intake_id: "notification", item_kind: "feed_item", accepts: [{ kind: "notification" }] },
-    },
-  } as ActionDefinition<InferActionInput<typeof PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA>, PluginNotificationDeliveryReceipt>,
-} as const;
-export const FEED_NOTIFICATION_ACTIONS: readonly ActionDefinition[] = Object.values(feedNotificationActions);
-
-export interface FeedNotificationPorts {
-  feed(caller: ActionExecutionContext): FeedApplication;
-}
-
-export function createFeedNotificationHandlers(projectId: string, ports: FeedNotificationPorts): ActionHandlerBinding[] {
-  return [bindActionHandler(feedNotificationActions.receive, (input, caller) => {
-    if (caller.actor_id !== PLUGIN_NOTIFICATION_DELIVERY_ACTOR || caller.audience !== "workflow") {
-      throw new ActionError("actions.forbidden", "Only the platform notification service may deliver to Feed", { text_key: "common.error.forbidden" });
-    }
-    const feed = ports.feed(caller);
-    const sourceId = `plugin-notifications:${input.sender_plugin_id}`;
-    const source = feed.sources.list(projectId).find(item => item.source_id === sourceId) ?? feed.sources.upsert({
-      project_id: projectId, source_id: sourceId, kind: "plugin", definition_id: null, sync_kind: "manual", name: input.sender_name,
-      description: tryUiText("feed.notification.source-description") ?? "Notifications sent by plugins", status: "active", enabled: true,
-      origin: "molis_work", config: {}, schedule: { mode: "manual" }, credential_ref: null, account_label: null,
-      last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: input.created_at, updated_at: input.created_at, item_count: 0, cursor: null,
-    });
-    let receipt!: PluginNotificationDeliveryReceipt;
-    const deliveryCaller = retainActionAuthority(caller, feedNotificationActions.receive);
-    const judged = feed.ingestItemJudged(
-      {
-        source, externalId: JSON.stringify([input.sender_install_id, input.sender_generation, input.key]),
-        title: input.title, summary: input.summary, body: input.body,
-        url: `/projects/${encodeURIComponent(projectId)}/plugins/${encodeURIComponent(input.open_plugin_id)}`,
-        occurredAt: input.created_at,
-        attention: { reason: "source_rule", detail: { plugin: input.sender_plugin_id, installation: input.sender_install_id } },
-      },
-      deliveryCaller,
-      result => {
-        caller.signal?.throwIfAborted();
-        receipt = { item_id: result.item.item_id, created: result.created };
-      },
-    );
-    return judged.then(() => receipt, (error: unknown): PluginNotificationDeliveryReceipt => {
-      caller.assert_authority_current?.();
-      return { ...receipt, judgment_error_code: error instanceof ActionError ? error.code : "actions.judgment_failed" };
-    });
-  })];
 }

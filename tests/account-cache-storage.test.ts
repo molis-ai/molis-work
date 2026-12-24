@@ -164,19 +164,23 @@ test("C-11 an unsent reply is there again after a restart gave the same account 
   const { local } = installFakeBrowserStorage(t), openPage = pageOpener();
   const before = installAccountCache("scope-1", "alice");
   local.setItem(REPLY, TYPED);
-  local.setItem("molis.discussion.draft:proj-1:thread-1", "hello");
+  // What is written in a project's discussion: the words, a topic or a conclusion begun, a send whose outcome is not known.
+  const discussion = ["main", "thread-1:notes", "main:topic:m-1", "main:sent:message:member-1"].map(part => "molis.discussion.draft:proj-1:" + part);
+  for (const key of discussion) local.setItem(key, "hello");
+  local.setItem("molis.discussion.place:proj-1:main", "42");
   await before.clear(false);
   assert.equal(local.getItem(REPLY), null, "the page that was left reads and writes nothing more");
   openPage();
   const bob = installAccountCache("scope-2", "bob");
-  assert.deepEqual([local.getItem(REPLY), await bob.hasDrafts()], [null, false]);
+  assert.deepEqual([local.getItem(REPLY), ...discussion.map(key => local.getItem(key)), await bob.hasDrafts()], [null, null, null, null, null, false]);
   openPage();
   const after = installAccountCache("scope-3", "alice");
-  assert.deepEqual([local.getItem(REPLY), local.getItem("molis.discussion.draft:proj-1:thread-1"), await after.hasDrafts()], [TYPED, null, true]);
+  assert.deepEqual([local.getItem(REPLY), ...discussion.map(key => local.getItem(key)), await after.hasDrafts()], [TYPED, "hello", "hello", "hello", "hello", true]);
+  assert.equal(local.getItem("molis.discussion.place:proj-1:main"), null, "where the person had read to is the page's, not a draft");
   await after.clear(true);
   openPage();
   installAccountCache("scope-4", "alice");
-  assert.equal(local.getItem(REPLY), null);
+  assert.deepEqual([REPLY, ...discussion].map(key => local.getItem(key)), [null, null, null, null, null]);
 });
 
 test("ui-02 C-11 installAccountCache partitions and clears SSE cursor keys and onboarding IndexedDB uploads on account leave", async t => {

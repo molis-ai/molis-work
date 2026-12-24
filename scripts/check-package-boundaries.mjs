@@ -425,7 +425,7 @@ export function checkPackageBoundaries(repositoryRoot) {
     ...checkPluginBuiltinImports(repositoryRoot).map((message) => `[plugin-builtin-import] ${message}`),
     ...dependencyGraph.errors,
     ...actionContractCycleProblems(repositoryRoot),
-    // The package whose parts are still to become packages of their own (62-4B-2).
+    // No circle of files in any of these directories (62-4B-2b).
     ...HOST_SOURCE_DIRECTORIES.flatMap(directory => sourceImportCycleProblems(repositoryRoot, directory)),
     ...checkLayerExceptionsInUse(sourceImports.edges, dependencyGraph.edges),
     ...rootSource.map((message) => `[root-source] ${message}`),

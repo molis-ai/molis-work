@@ -1,3 +1,5 @@
+import type { PluginIntegrationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import type { PartitionPluginHost } from "./partition-plugin-host.js";
 import { homeBinding, homeTablesKey, hostLog } from "@molis-ai/molis-work-host-base";
 
@@ -31,6 +33,22 @@ export async function startPartitionPeer(home: string | undefined, partitionId: 
   // An open partition already runs what it enables. Reading its membership here would wait for the very action that makes this call.
   if (!host || held || host.isPartitionOpen(partitionId) || !host.plugins().includes(pluginId)) return held;
   return host.assembly.acquire(pluginId, partitionId, "call");
+}
+
+/**
+ * Runs `work` with the plugins up that it goes through without calling them: the one a source, a web search, or the reader of a site or a document is
+ * from. A plugin woken alone, and work that runs with the project closed, would find them asleep (S-partition-wake-scope). Only plugins enabled in this
+ * partition start; an open one runs them already, or is starting them. They stay up a while after, so what is still checked of them when the answer is kept stands.
+ */
+export async function withDeclaringPlugins<T>(home: string | undefined, partitionId: string, declares: (integration: PluginIntegrationDeclaration) => boolean, work: () => Promise<T>): Promise<T> {
+  const host = existingPartitionPluginHost(home);
+  if (!host) return work();
+  const held: ({ release(): void } | undefined)[] = [];
+  try {
+    // One that cannot be started is not there: what needs it says so.
+    for (const owner of host.declaring(declares)) held.push(await outsidePluginAction(() => startPartitionPeer(home, partitionId, owner)).catch(() => undefined));
+    return await work();
+  } finally { for (const lease of held) lease?.release(); }
 }
 
 /** The host `partitionPluginHostFor` just made, in place of a closed one. */

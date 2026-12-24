@@ -18,6 +18,7 @@ import {
 } from "@molis-ai/molis-work-service-connectors";
 import { hostErrors, readErrorWord } from "@molis-ai/molis-work-host-base";
 import { homeIntegrationRegistry } from "./integration-registry.js";
+import { withDeclaringPlugins } from "./partition-plugin-hosts.js";
 import { extractHomeMaterial, extractMaterial, isMaterialFailure, readMaterialHtml, runMaterialWorker } from "@molis-ai/molis-work-service-materials";
 import { resolveConfiguredHome } from "./product-home.js";
 
@@ -200,7 +201,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
   const offered = ports.offeredPath ? await offeredOriginal(ports.offeredPath, ports.signal) : undefined;
   let cachedImports: ReturnType<typeof documentImports> | undefined;
   const loadImports = () => (cachedImports ??= documentImports(home, ports.projectId));
-  return importArtifactDocument(input, {
+  return withDeclaringPlugins(home, ports.projectId, one => one.kind === "document_import" && one.document_source === input.source, () => importArtifactDocument(input, {
     ...ports,
     externalSources: ports.externalSources ?? (async () => Object.keys(await loadImports())),
     ...offered ? { offered } : {},
@@ -283,7 +284,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
         throw error;
       }
     },
-  });
+  }));
 }
 
 /** The offered file as the import reads it: its size now, its bytes, or, streamed and never whole in memory, its digest and its bytes in order. */

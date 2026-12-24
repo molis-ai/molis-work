@@ -499,7 +499,7 @@ for (const later of [0, 7]) test(`the round that carries out a plan is seen when
   await page.wait(TASK_COLUMN_SHOWN, { timeoutMs: 30_000 });
   beside.resolve();
   assert.equal((await home.ended(ref)).phase, "completed");
-  await frame.waitFor(`document.querySelector('[data-coding-turns] > [data-run="${ref.run_id}"] [data-coding-report-open]')`, 60_000);
+  await frame.waitFor(`document.querySelector('[data-coding-turns] > [data-run="${ref.run_id}"]:not([data-live])')`, 60_000);
   if (later) {
     // Opened again after more rounds than a conversation opens with, the round is only known by its summary.
     chatting = true;

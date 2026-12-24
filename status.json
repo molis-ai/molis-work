@@ -1,6 +1,6 @@
 {
-  "revision": "ed9b9b7fc88bbecb5e142183dbeeb33b16c0c2b2",
-  "generatedAt": "2026-12-24T19:09:48Z",
+  "revision": "39e69402d4af35f3af1979c307df53835114de22",
+  "generatedAt": "2026-12-24T19:24:06Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -6819,8 +6819,8 @@
       "batch": "118",
       "title": "通用任务引导与场景复用",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -8993,7 +8993,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ed9b9b7fc88bbecb5e142183dbeeb33b16c0c2b2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/39e69402d4af35f3af1979c307df53835114de22/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10152,10 +10152,6 @@
     {
       "number": 4009,
       "title": "登录页：眼睛按钮回到密码框里，其他登录方式不再列正在用的"
-    },
-    {
-      "number": 4010,
-      "title": "Git 页点暂存、提交、推送，批准卡不再等上三四秒"
     },
     {
       "number": 4011,

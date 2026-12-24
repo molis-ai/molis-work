@@ -231,7 +231,8 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     const over = ![control, surface.querySelector("[data-framed-area-head]"), surface.querySelector("[data-framed-area-foot]")].every(part => geom.onTop(surface, part)) || covered(holder, surface, shown, true);
     // The close look is the longest: it has only ended now.
     entry.looked = performance.now();
-    if (over) { entry.movedAt = entry.looked; readiness(); return { reason: "covered" }; }
+    // On its way in the area hangs out of its own place, which cuts that edge off: nothing lies over it, it has not come to stand yet.
+    if (over) { entry.movedAt = entry.looked; readiness(); return { reason: within(shown, rect(holder.getBoundingClientRect())) ? "covered" : "moved" }; }
     if (!same(shown, entry.shown) || !same(rect(geometry.owner), lastOwner)) { entry.movedAt = now; schedule(); return { reason: "moved" }; }
     return moving || unplaced || entry.box?.pending ? { reason: "moved" } : shown;
   };

@@ -185,6 +185,13 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await browser.evaluate("void (window.requestAnimationFrame = window.realFrame)");
   assert.equal(await press("letter"), "written", "the first press on a card that came in late");
 
+  // On its way in its lower edge is cut off, and nothing lies over it: the card says that it moves, not that it does not show whole.
+  await browser.evaluate("void (() => { const held = new CSSStyleSheet(); held.replaceSync('[data-framed-area] * { animation-play-state: paused !important }'); document.adoptedStyleSheets.push(held); })()");
+  await ask("letter", undefined, false);
+  assert.equal(await press("letter"), JUST_MOVED, "a press on a card that is still coming in");
+  await browser.evaluate("void document.adoptedStyleSheets.pop()"); await ready("letter");
+  assert.equal(await press("letter"), "written");
+
   // How long those looks take on a slow computer is no time in which nobody looked: one press still counts.
   await ask("send");
   await browser.evaluate(`void (() => { const real = Document.prototype.elementFromPoint, sheets = document.adoptedStyleSheets.length, slow = window.slowLooks = { wide: 0, close: 0 };

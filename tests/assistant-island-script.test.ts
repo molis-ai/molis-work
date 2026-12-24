@@ -1035,7 +1035,7 @@ for (const kept of ["on this machine", "in a team space"] as const) {
         async submit(text: string) { await this.type(text); input.value = ""; return drafts.sending(draft) as () => void; },
         leave() { drafts.noteLeft(); here = drafts.draftFor("elsewhere"); input.value = ""; },
         async back() { here = draft; return input.value = await draft.read(); },
-        async founded(submission: string, failed: (error: unknown) => void = assert.fail) { works.push(work as AssistantWork); drafts.promote(work.work_id, submission, failed); await draft.held.read(); await new Promise<void>(resolve => setImmediate(resolve)); },
+        async founded(submission: string, failed: (error: unknown) => void = error => { throw error; }) { works.push(work as AssistantWork); drafts.promote(work.work_id, submission, failed); await draft.held.read(); await new Promise<void>(resolve => setImmediate(resolve)); },
       };
     } };
     return place;

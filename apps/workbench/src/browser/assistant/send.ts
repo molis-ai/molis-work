@@ -172,8 +172,13 @@ export function createSend(options: Options) {
     paintList(); heading.drawHead();
   };
   const recoveredWork = (work: AssistantWork) => { if (!session.works.some(one => one.work_id === work.work_id)) retainSent(work); };
-  const enterWork = (intent: Intent, work: AssistantWork) => {
-    if (!intent.work) { if (intent.drafted) drafts.promote(work.work_id, error => { if (session.curId === work.work_id) showError(error); }); editorState.handedOver = true; session.askedIn = work.work_id; }
+  const enterWork = (intent: Intent, work: AssistantWork, delivered?: string) => {
+    if (!intent.work) {
+      // A box that is a discussion's or a page's was not handed over: it is mounted anew when the person comes back.
+      editorState.handedOver = drafts.newInBox();
+      if (intent.drafted) drafts.promote(work.work_id, delivered, error => { if (session.curId === work.work_id) showError(error); });
+      session.askedIn = work.work_id;
+    }
     session.curId = work.work_id; conversation.pending.draw(); remember();
   };
   const acceptSent = async (res: AssistantSendResult, intent: Intent) => {
@@ -184,7 +189,7 @@ export function createSend(options: Options) {
     if (!intent.body.written_by) materials.takeMaterials(intent, visible);
     if (visible && !intent.projectOnce) {
       session.justSent = { work: res.work.work_id, run: res.run_id, request: intent.body.request_id };
-      enterWork(intent, res.work); said();
+      enterWork(intent, res.work, intent.body.submission_id); said();
       if (targeting.pendingChar === intent.character) targeting.pendingChar = undefined;
       if (targeting.nextChar === intent.character) targeting.nextChar = undefined;
       await reload().catch(showError);

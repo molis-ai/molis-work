@@ -953,8 +953,49 @@ test("messages displaced from a new conversation's draft stay whole beside it, a
   assert.deepEqual(structuredClone(await draft.held.read()), [refused], "sending the draft keeps what was held beside it");
 
   works.push(work as AssistantWork); input.value = "";
-  drafts.promote("work-1", assert.fail);
+  drafts.promote("work-1", undefined, assert.fail);
   await draft.held.drop(refused.id);
   assert.deepEqual(structuredClone(posted), [{ keep: refused }, { drop: refused.id }], "the work keeps it before the answer lets it go");
   assert.equal(kept.size, 0, "the next new conversation starts empty");
+});
+
+for (const unread of ["", "were still being read", "could not be read"]) test(`words written while a first message was under way follow it from a team space's draft${unread && `, though they ${unread} when it arrived`}`, async () => {
+  const stored = new Map<string, string>(), input = Object.assign(new EventTarget(), { value: "" }), works: AssistantWork[] = [];
+  const work = { ...assistantWorkFixture, work_id: "work-1", draft: "" }, saved: string[] = [], held: unknown[] = [];
+  let here: unknown, slow: Promise<void> | undefined;
+  const drafts = assistantModule("drafts", { crypto }).createDrafts({
+    newDraftKey: () => "new-draft", store: {}, session: { works, signal: new AbortController().signal }, input, getDraft: () => here,
+    host: { translate: String, teamComposerDrafts: true, route: String }, workAddress: String,
+    api: async (_path: string, _method: string, body: { key?: string; value?: string | null; expected?: string | null; draft?: string; held?: unknown }) => {
+      if (!body.key) {
+        if (body.held) held.push(body.held); else saved.push(body.draft!);
+        return { work: { ...work, draft: body.draft ?? "" } };
+      }
+      const now = stored.get(body.key) ?? null;
+      if (body.value === undefined) { if (body.key === "new-draft") await slow; return { value: now }; }
+      const swapped = body.expected === undefined || body.expected === now;
+      if (swapped) { if (body.value === null) stored.delete(body.key); else stored.set(body.key, body.value); }
+      return { value: swapped ? body.value : now, swapped };
+    },
+  });
+  drafts.worksArrived();
+  const draft = here = drafts.draftFor(null);
+  await draft.held.keep({ id: "send-1", text: "first words" });
+  input.value = "later words"; await draft.write("later words");
+  drafts.noteLeft(); here = drafts.draftFor("discussion"); input.value = "";
+  if (unread) {
+    // Back at the assistant: the box is empty until its words are in.
+    here = draft; const arrives = Promise.withResolvers<void>(); slow = arrives.promise;
+    const reading = draft.read();
+    if (unread === "could not be read") { arrives.reject(new Error("offline")); await assert.rejects(reading, { message: "offline" }); }
+    else queueMicrotask(() => arrives.resolve());
+  }
+  works.push(work as AssistantWork);
+  drafts.promote("work-1", "send-1", assert.fail);
+  assert.equal(await draft.read(), "later words");
+  await draft.held.read();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(saved, ["later words"], "saved once, in the conversation they belong to");
+  assert.deepEqual(held, [], "what was delivered does not wait there");
+  assert.deepEqual([...stored], [], "the next new conversation starts empty");
 });

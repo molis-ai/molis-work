@@ -34,7 +34,7 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
   const you = new Node_(), count = new Node_(), tile = new Node_(), panel = new Node_(), plugins = new Node_(), discussion = new Node_(), settings = new Node_(), card = new Node_(), lifetime = new AbortController();
   discussion.dataset = { sideTool: "discussion" }; card.hidden = true; card.dataset = { agentReviewItem: "r1" };
   tile.dataset = { pluginId: TODO, workSurfaceOpen: TODO }; panel.hidden = true; count.hidden = true;
-  const place = { front: options.front ?? "home", settings: "" }, sent: Record<string, unknown>[] = [];
+  const place = { front: options.front ?? "home", settings: "", object: undefined as string | undefined }, sent: Record<string, unknown>[] = [];
   const document = Object.assign(new EventTarget(), {
     hidden: false,
     querySelector: (selector: string) => selector === "[data-bar-you]" ? you : selector === "[data-bar-notices-count]" ? count : selector === "[data-bar-menu=plugins]" ? plugins : selector.startsWith(".mw-menu__item") ? settings
@@ -48,7 +48,7 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
     document, CustomEvent, performance, location: { hash: "" }, URL, setTimeout, Element: Node_, t: { text: pageText("zh") },
     molisWorkRequest: async (_path: string, { body }: { body: Record<string, unknown> }) => { sent.push(structuredClone(body)); return options.answer?.(body) ?? {}; },
   });
-  const page = createNotifications({ host: { openItem() {} }, session, display: { discussionMode: false }, panel, openWork() {}, openDiscussion() {}, openOnItsPage() {}, changed() {}, putAway: () => undefined });
+  const page = createNotifications({ host: { openItem() {} }, session, display: { discussionMode: false }, panel, openWork() {}, openDiscussion() {}, openObject: () => place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
   t.after(() => lifetime.abort());
   const read = (items: PersonNotification[] | null, started = performance.now()) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { started, notifications: items && { items, put_off: [] } } }));
   return { page, read, you, count, tile, plugins, discussion, settings, card, panel, session, sent, place, document, lifetime, settingsPathOf, get refreshes() { return refreshes; } };
@@ -111,6 +111,11 @@ test("what happens in front of the person is seen there: the open conversation, 
   const mark = reminder({ level: "silent" }), narrow = reminder();
   home.read([narrow, mark]);
   assert.deepEqual(home.sent.slice(1), [{ state: "seen", notification_id: mark.notification_id }], "an object not opened yet stays unseen");
+  await settled();
+  home.place.object = "another"; home.page.look();
+  assert.equal(home.sent.length, 2);
+  home.place.object = narrow.open!.id; home.page.look();
+  assert.deepEqual(home.sent.slice(2), [{ state: "seen", notification_id: narrow.notification_id }], "opened on its own page, not from the notification");
 });
 
 test("a seen mark that cannot be kept is not asked again at once", async t => {

@@ -3,9 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { directEligible } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { notificationActions, notificationsProvider } from "../apps/local-host/dist/notifications/http.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { QUIET_ACTIONS } from "../apps/local-host/dist/notifications/quiet.js";
 import { homeProbe } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 
@@ -31,9 +34,21 @@ test("S-notification-source a plugin page reads no notification and changes neit
   }
   assert.deepEqual(kept(), before, "nothing was written");
   assert.equal((await h.request("/api/attention", { headers })).status, 403);
+  // In a plugin page's name, as the outer document sends for one of its cards, is no better.
+  const named = { "x-molis-context-page": page_id };
+  assert.equal((await h.homeRequest("/api/notifications", { headers: named })).status, 403);
+  assert.equal((await h.homeRequest("/api/notifications", { method: "POST", body: { levels }, headers: named })).status, 403);
+  assert.deepEqual(kept(), before);
 
   assert.equal((await h.homeRequest("/api/notifications", { method: "POST", body: { levels } })).status, 200);
   assert.deepEqual(kept().choices, levels, "the person's own page does it");
+});
+
+test("S-notification-source a quiet time the Assistant adds or takes away waits for the person's confirmation each time", async () => {
+  const offered = Object.values(QUIET_ACTIONS).filter(({ operation }) => operation === "command").map(definition => ({ ...definition, provider: { provider_id: definition.provider_id }, availability: { available: true } }) as unknown as ActionView);
+  assert.deepEqual(offered.map(view => view.capability_id).sort(), ["notifications.quiet.add", "notifications.quiet.remove"]);
+  // What the Assistant's round does without asking is only what says how it is undone; neither of these does.
+  for (const view of offered) assert.equal(directEligible(view, offered, new Set()), false, view.capability_id);
 });
 
 test("S-notification-source no Agent, plugin or outside client finds or calls what sets a level or what was seen", async t => {

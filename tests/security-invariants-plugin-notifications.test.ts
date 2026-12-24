@@ -161,6 +161,7 @@ test("SYS-15-N2: notification clients reject foreign targets, borrowed clients a
   });
   await a.stop();
   await assert.rejects(b.invoke(async () => { await a.notifications!.send({ ...notice, key: "after-stop" }); }), { code: "actions.forbidden" });
+  await assert.rejects(b.invoke(async () => { await a.notifications!.settle({ id: "1" }); }), { code: "actions.forbidden" });
   void a.notifications!.send({ ...notice, key: "after-stop-stray" });
   assert.equal(f.told().length, 1, "only the foreign, borrowed and stopped calls were refused");
 });

@@ -1,14 +1,25 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import test from "node:test";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { LocalSqliteStorage, ensureStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  ModelProviderStore, bindManagedAccount, clearManagedStatusCache, configuredModelChoices, hostCompleteText, managedSettingsView,
-  saveManagedPreferences, type HostTextOptions,
+  ModelProviderStore,
+  bindManagedAccount,
+  clearManagedStatusCache,
+  configuredModelChoices,
+  hostCompleteText,
+  managedModelRecord,
+  managedSettingsView,
+  readManagedPreferences,
+  saveManagedPreferences,
+  type HostTextOptions,
 } from "@molis-ai/molis-work-service-models";
 import { MolisWorkLocalHost, ensureSystemAgentService, initializeCatalog } from "@molis-ai/molis-work-app-local-host";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
@@ -302,4 +313,123 @@ test("system agent service uses managed track when selected and never silently f
   bindLease(home, t, "alice");
   const signedInHealth = await adapter.health();
   assert.equal(signedInHealth.ok, true, "managed track with signed-in lease configures the system agent");
+});
+
+test("signed-in settings view matches runtime active_track before and after explicit opt-in", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  addKeylessByokProvider(home);
+  bindLease(home, t, "alice-default-track");
+  const fetchImpl = (async () => Response.json({
+    available_credits: "50000000000",
+    reserved_credits: "0",
+    monthly_used_credits: "0",
+    monthly_request_count: 0,
+    cache_hit_ratio: 0,
+    models: [],
+  })) as unknown as typeof fetch;
+
+  // Before the person enables managed models, both UI and runtime agree on BYOK even with positive balance.
+  const before = await managedSettingsView(home, { fetchImpl });
+  assert.equal(before.available_credits, "50000000000");
+  assert.equal(before.active_track, "byok");
+  assert.ok(configuredModelChoices(home).every(choice => choice.provider_id !== "molis-managed"));
+
+  saveManagedPreferences(home, { active_track: "managed" });
+  const after = await managedSettingsView(home, { fetchImpl });
+  assert.equal(after.active_track, "managed");
+  assert.ok(configuredModelChoices(home).some(choice => choice.provider_id === "molis-managed"));
+});
+
+test("fresh catalog baseline includes model_preferences and readManagedPreferences never mutates the catalog", t => {
+  const home = makeHome(t);
+  const catalogPath = join(home, "projects", "catalog.db");
+  const readonlyDb = new LocalSqliteStorage(catalogPath, { readonly: true, fileMustExist: true });
+  try {
+    const table = readonlyDb.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'model_preferences'").get() as { name?: string } | undefined;
+    assert.equal(table?.name, "model_preferences");
+  } finally {
+    readonlyDb.close();
+  }
+  assert.equal(readManagedPreferences(home).active_track, undefined);
+});
+
+test("managed provider display name follows the active workbench locale", t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  bindLease(home, t, "alice-locale");
+  saveManagedPreferences(home, { active_track: "managed" });
+  const en = runWithLocale("en", () => ({
+    record: managedModelRecord(home),
+    choices: configuredModelChoices(home),
+  }));
+  assert.equal(en.record?.provider.display_name, "Molis platform credits");
+  assert.match(en.choices[0]?.label ?? "", /^Molis platform credits · /u);
+
+  const zh = runWithLocale("zh", () => ({
+    record: managedModelRecord(home),
+    choices: configuredModelChoices(home),
+  }));
+  assert.equal(zh.record?.provider.display_name, "Molis 平台积分");
+  assert.match(zh.choices[0]?.label ?? "", /^Molis 平台积分 · /u);
+});
+
+test("saving a non-text model provider keeps managed active_track while saving a text provider switches to BYOK", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  saveManagedPreferences(home, { active_track: "managed" });
+  const { handleModelSettingsHttp } = await import("../apps/local-host/dist/web-model-settings.js");
+  const withCatalog = async <T>(_opts: unknown, fn: (catalog: { models: ModelProviderStore }) => T | Promise<T>) => {
+    const storage = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
+    try {
+      const models = new ModelProviderStore({ db: storage.db, secrets: { get: () => null } });
+      return await fn({ models });
+    } finally {
+      storage.close();
+    }
+  };
+  const postProvider = async (providerId: string, body: unknown) => {
+    const urlPath = `/api/settings/models/${providerId}`;
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
+      method: "POST",
+      url: urlPath,
+      headers: { "content-type": "application/json" },
+      aborted: false,
+    }) as unknown as InstanceType<typeof IncomingMessage>;
+    const res = new ServerResponse(req);
+    const chunks: Buffer[] = [];
+    const origWrite = res.write.bind(res);
+    res.write = ((chunk: unknown, ...rest: unknown[]) => {
+      chunks.push(Buffer.from(chunk as string | Buffer));
+      return (origWrite as (...args: unknown[]) => boolean)(chunk, ...rest);
+    }) as typeof res.write;
+    const origEnd = res.end.bind(res);
+    res.end = ((chunk?: unknown, ...rest: unknown[]) => {
+      if (chunk) chunks.push(Buffer.from(chunk as string | Buffer));
+      return (origEnd as (...args: unknown[]) => InstanceType<typeof ServerResponse>)(chunk, ...rest);
+    }) as typeof res.end;
+    const handled = await handleModelSettingsHttp(req, res, new URL(`http://127.0.0.1${urlPath}`), withCatalog as never, home, {});
+    assert.equal(handled, true);
+    assert.equal(res.statusCode, 200, Buffer.concat(chunks).toString("utf8"));
+  };
+
+  await postProvider("local-images", {
+    display_name: "Local Images",
+    base_url: "http://127.0.0.1:11435/v1",
+    api_format: "openai-images",
+    auth_mode: "none",
+    enabled: true,
+    models: [{ model_id: "img-1", enabled: true }],
+  });
+  assert.equal(readManagedPreferences(home).active_track, "managed", "saving an image provider must not disable managed text models");
+
+  await postProvider("local-text", {
+    display_name: "Local Text",
+    base_url: "http://127.0.0.1:11434/v1",
+    api_format: "openai-chat-completions",
+    auth_mode: "none",
+    enabled: true,
+    models: [{ model_id: "llama-local", enabled: true }],
+  });
+  assert.equal(readManagedPreferences(home).active_track, "byok", "saving a text provider switches the text track to BYOK");
 });

@@ -52,8 +52,8 @@ const NOTIFICATION_FRESH_MS = 48 * 60 * 60 * 1000;
 const CONTENT_KEPT_MS = 30 * 86_400_000;
 /** A banner says something is happening now: what arrived longer ago than this is only in the list. */
 const BANNER_MS = 60_000;
-/** The kind of the rows that only say something was put off where it waits. They are in no list. */
-const PUT_OFF = "later";
+/** The kind of the rows that only say something was put off where it waits. They are in no list, and no owner can declare a kind of this name. */
+const PUT_OFF = "(later)";
 interface PutOffContent { readonly mark: string; readonly also: readonly string[] }
 /** `?` is a JSON list of ids. */
 const OBJECTS = "object_id IN (SELECT value FROM json_each(?))";
@@ -88,8 +88,8 @@ export class Notifications<Content extends object> {
 
   /**
    * Says something happened. The same key with the same words changes nothing, whatever the person did with it; with other words it has
-   * arrived again: unseen, at the level its kind has now, also when it was put off, and without another banner. One that waits for the person
-   * brings back what they put off about the same thing.
+   * arrived again: unseen, at the level its kind has now, also when it was put off, and without another banner. So has one that waits for the
+   * person when its owner had said it was over: it still waits. One that waits brings back what they put off about the same thing.
    */
   post(input: NotificationOccurrence<Content>): NotificationReceipt {
     const id = randomUUID(), partition = input.partition_id ?? NOWHERE;
@@ -99,7 +99,7 @@ export class Notifications<Content extends object> {
       ON CONFLICT (owner_id, partition_id, key) DO UPDATE SET install_id = excluded.install_id, channel_id = excluded.channel_id, level = excluded.level,
         waits = excluded.waits, work_id = excluded.work_id, object_id = excluded.object_id, state = 'new', content_json = excluded.content_json,
         words = excluded.words, arrived_at = excluded.arrived_at, later_until = NULL, banner_at = excluded.arrived_at
-      WHERE notifications.words <> excluded.words
+      WHERE notifications.words <> excluded.words OR excluded.waits = 1 AND notifications.state = 'over'
       RETURNING notification_id`)
       .get(id, input.owner_id, input.install_id ?? null, partition, input.channel_id, input.key, this.#chosen().get(kindId(input)) ?? input.recommended,
         input.waits ? 1 : 0, input.work_id ?? null, input.object_id ?? null, JSON.stringify(input.content), sha256Json(input.content), this.#now().toISOString());
@@ -143,7 +143,8 @@ export class Notifications<Content extends object> {
   close(target: NotificationTarget, state: Exclude<NotificationState, "new">): number {
     const [where, values] = condition(target);
     const from = state === "seen" ? "state = 'new'" : "state IN ('new', 'seen')";
-    const changed = Number(this.db.prepare(`UPDATE notifications SET state = ? WHERE ${from} AND ${where}`).run(state, ...values).changes);
+    // One that is over or put away comes back at no time, and its words go when they are old.
+    const changed = Number(this.db.prepare(`UPDATE notifications SET state = ?${state === "seen" ? "" : ", later_until = NULL"} WHERE ${from} AND ${where}`).run(state, ...values).changes);
     if (changed) this.options.changed?.();
     return changed;
   }

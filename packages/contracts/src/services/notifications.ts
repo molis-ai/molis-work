@@ -1,4 +1,4 @@
-import type { NotificationLevel } from "../platform/notifications.js";
+import type { NotificationLevel, PluginNotificationReceipt } from "../platform/notifications.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
 
 /**
@@ -89,11 +89,8 @@ export interface NotificationPage<Content extends object> {
   readonly next_cursor: string | null;
 }
 
-/** `new`: first said; `changed`: said again in other words, so unseen again; `same`: said before, nothing changed. */
-export interface NotificationReceipt {
-  readonly notification_id: string;
-  readonly outcome: "new" | "changed" | "same";
-}
+/** The same answer a plugin gets. */
+export type NotificationReceipt = PluginNotificationReceipt;
 
 /** Which notifications an owner or the person means. A space left out means every space. */
 export type NotificationTarget =

@@ -6,6 +6,7 @@ import {
   type ActionProviderRegistration,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
+  CONTINUE_JOB,
   STATE_MACHINES_PROVIDER_ID,
   pluginErrors,
   stateMachineActions,
@@ -140,6 +141,7 @@ function assertHandlers(manifest: PluginManifest, contribution: PluginContributi
   }
   // Due entries only reach a plugin the per-partition assembly runs (batch 108).
   if (contribution.onDue && !manifest.databases?.partition) problems.push("onDue requires databases.partition");
+  if (contribution.onContinue && !manifest.background?.jobs?.some(job => job.job_id === CONTINUE_JOB)) problems.push(`onContinue requires the declared job ${CONTINUE_JOB}`);
 
   const inputs = manifest.ports?.inputs ?? [];
   if ((contribution.onUpstreamReady || contribution.onUpstreamUnavailable) && inputs.length === 0) {

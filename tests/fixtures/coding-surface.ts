@@ -48,8 +48,8 @@ export function codingFixtureRoutes(context: PluginStartContext, sessions: Codin
 const kept = new Map<string, Set<() => void>>();
 
 /**
- * Coding's followers and wake loop are jobs the Runtime keeps (PG-038). Without one, each job runs at once with its own signal, and
- * stops when cancelled; `done` settles then even if the work ignores the signal, as the Runtime's does.
+ * What Coding runs on after a call (its followers and its observation) are jobs the Runtime keeps (PG-038). Without one, each job
+ * runs at once with its own signal, and stops when cancelled; `done` settles then even if the work ignores the signal, as the Runtime's does.
  */
 function fixtureBackground(jobs: Set<() => void>): PluginBackgroundClient {
   return {

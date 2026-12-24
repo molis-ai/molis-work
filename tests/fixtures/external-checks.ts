@@ -232,8 +232,8 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     return { runs: runs.length, input, output };
   };
   /**
-   * What Coding's wake loop does (plugins/native/coding/src/wake-loop.ts): told by the Host, without polling, which of the
-   * project's sessions may go on, it starts each one's next round, which takes the continuation up. Returns the rounds it started.
+   * What the platform has a session's plugin do once a wait is over (`onContinue`): the session's next round starts, which takes the
+   * continuation up. Returns the rounds it started.
    */
   const wake = async (task: string, extra: object = {}, ms = 10_000) => {
     const ready = (await readyWithin(adapter.collaboration!, "p", ms)).filter(view => view.session_id === session.session_id);

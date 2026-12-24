@@ -73,7 +73,10 @@ export interface AgentContinuationView {
   auto: boolean;
   /** The round that took it up. */
   run_id?: string;
+  /** Why it did not go on by itself: the wait's end, or the refusal of the start. The person decides then. */
   reason?: { code: string; note?: string };
+  /** The runtime is asking for its start right now. */
+  starting?: true;
 }
 
 /** One session's wait (the open one, or the last one whose continuation was not taken up yet) and its continuation. */
@@ -108,18 +111,23 @@ export interface AgentContinuationStartRequest {
   wait_id: string;
   taskboard_id: string;
   node_id: string;
+  /** Rounds in a row the session went on in by itself since a person last started one. */
+  rounds_alone: number;
 }
 
 /**
  * The starter's answer. `run`: a round of the session was started under the request key. `refused`: it should not go on by
  * itself (no authority, out of budget, the work stopped); the continuation is held for the person with the code. `later`:
- * not now (a person's round is being sent, or the owner starts it itself); it stays eligible, is asked again once the
- * session's next round ends, and the owner may start it under the key at any time.
+ * not now (a person's round is being sent, the owner does not run); it stays eligible and is asked again once the session's next
+ * round ends or its owner comes back, and shortly when nothing will say that it can (`again`).
  */
 export type AgentContinuationStartAnswer =
   | { run: AgentRunRef }
   | { refused: { code: string } }
-  | { later: { code: string } };
+  | { later: { code: string; again?: true } };
+
+/** Rounds in a row a plugin's session goes on in by itself; then it stops and says so (`agent.auto_round_cap`), and the person's next word starts the count again. */
+export const AGENT_ROUNDS_ALONE = 50;
 
 export type AgentContinuationStarter = (request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>;
 
@@ -133,6 +141,8 @@ export interface AgentCollaborationPort {
    * function withdraws it. Without one, every ask is answered `later` and the continuation stays eligible.
    */
   serveStarts(starter: AgentContinuationStarter): () => void;
+  /** An installation runs again: what may go on in its sessions is asked for once more, a refused start included. */
+  ownerRuns(owner: { project_id: string; plugin_id: string; install_id: string }): void;
   control(project: string, control: AgentCollaborationControl, actorId: string): Promise<AgentCollaborationSessionView>;
   /** A person changes a round's plan on the board. It applies to the graph as it is now; the step's own state guards it (decision 88 D6). */
   revise(run: AgentRunRef, amendment: AgentStepAmendment, actorId: string): Promise<AgentStepBoard>;
@@ -240,7 +250,8 @@ const SESSION_VIEWS_OUTPUT = {
   properties: { sessions: { type: "array", items: { type: "object", required: ["session_id"], properties: { session_id: { type: "string" }, wait: { type: "object" }, continuation: { type: "object" } } } } },
 } as const;
 
-export interface AgentCollaborationReadInput { runtime_id: string; session_id?: string }
+/** `wait_id` with a session: that session as this one of its waits stands (it may have another). */
+export interface AgentCollaborationReadInput { runtime_id: string; session_id?: string; wait_id?: string }
 export type AgentCollaborationControlInput = AgentCollaborationControl & { runtime_id: string };
 export interface AgentCollaborationReviseInput { runtime_id: string; session_id: string; run_id: string; amendment: AgentStepAmendment }
 
@@ -268,13 +279,13 @@ const AMENDMENT = { oneOf: [
     properties: { kind: { const: "reconcile" }, node: STEP, action: { enum: ["confirm-done", "rerun"] }, note: WORDS } },
 ] } as const;
 
-/** Read and control the project's waits. A plugin hears that one of its sessions may go on as the host event `host.agent.continuation.ready@1`. */
+/** Read and control the project's waits. A plugin is given a session that may go on through its `onContinue`. */
 export const agentCollaborationActions = {
   read: {
     capability_id: "agent.collaboration.read", operation: "query",
     action: { title: "Read session waits and continuations", description: "Read what the calling plugin's own sessions in this project are waiting for, their progress and how they will resume. Do not disclose another plugin's sessions.", kind: "query", effect: "read", scope: "project", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
-      input_schema: inputSchemaFor<AgentCollaborationReadInput>()({ type: "object", required: ["runtime_id"], properties: { runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 } } }),
+      input_schema: inputSchemaFor<AgentCollaborationReadInput>()({ type: "object", required: ["runtime_id"], properties: { runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 }, wait_id: { type: "string", minLength: 1 } } }),
       output_schema: SESSION_VIEWS_OUTPUT },
   } as ActionDefinition<AgentCollaborationReadInput, { sessions: AgentCollaborationSessionView[] }>,
   control: {

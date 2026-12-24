@@ -163,7 +163,7 @@ Coding 原来由宿主递进四样东西（`CodingExecutionPorts` 的 `ready`、
 6. **W5-01-CODING-28** 角色列表与「能不能选」经 `characters.roles.list`，以插件受众、Coding 的身份调用；不能选的角色带 Characters 给的原因（`availability.available: false` 与 `reason`，不是失败的调用）。测试：`tests/coding-input-ports.test.ts`、`tests/coding-characters-http.test.ts`（真实 Characters 的整条链）。
 7. **W5-01-CODING-29** S-15（第 113 批 P 0a 改，PW-6 / PW-4）：同一空间里已启用的插件读 `characters.roles.list`／`resolve`，列没列进 `consumes` 都放行（`scope_default`）；本人对这个插件显式拒绝后得 `actions.plugin_permission`，Characters 不被问到。只给本人的 `characters.execution` 与各版全文，插件列不列、持有什么都够不到（`actions.dependency_missing`：这个动作不对插件开放，在插件看来它不存在）。测试：`tests/coding-input-ports.test.ts`。
 8. **W5-01-CODING-30** S-15（第 36 批按 role-service-design §5 改，第 113 批 P 0a 再改）：角色读取不需要安装授权；人撤回插件的授权（停用后收回再启动）不打开也不关上 `characters.roles.list`／`resolve`；关上它们的是本人的显式拒绝（`actions.plugin_permission`）。测试：`tests/coding-input-ports.test.ts`。
-9. **W5-01-CODING-31** 重启后第一次 Agent 读就失败的恢复循环只试一次就结束，不每 5 秒重试；之后的 `coding.state` 读会再起一个。测试：`tests/coding-input-ports.test.ts`；启动时 Agent 服务未接上、没有 `ready` 可等：`tests/project-plugin-startup.test.ts`（第一次能力调用得「能力未注册」，之后同一实例读到 Home 里新配的模型）。
+9. **W5-01-CODING-31** 启动 Coding 不去看任何等待；独立的观察作业读 Agent 失败后，下一次照样再读，不靠页面。测试：`tests/coding-input-ports.test.ts`；启动时 Agent 服务未接上、没有 `ready` 可等：`tests/project-plugin-startup.test.ts`（第一次能力调用得「能力未注册」，之后同一实例读到 Home 里新配的模型）。
 
 说明：助理（`assistant-http.ts`）读角色的那半原是 C2b（2026-10-24，[slices/pg086-c2b-assistant-characters.md](../archive/repository-anti-corruption/slices/pg086-c2b-assistant-characters.md)）。第 36 批起助理与 Coding 一样以本人身份读 `characters.roles.list@1`／`characters.roles.resolve@1`，`characters.list@1` 与 `characters.runnable@1` 已删除。
 
@@ -196,11 +196,11 @@ Coding 原来由宿主递进四样东西（`CodingExecutionPorts` 的 `ready`、
 首页标题栏的后台任务列表原来由宿主打开每个项目库、读 Coding 的 `coding_sessions`（`apps/local-host/src/coding-background-tasks.ts`，Coding 导出的 `listCodingBackgroundSessions`、`holdsCodingSessions`），页面脚本里还写着 `coding` 的名字、会话地址和状态词。项目面板与首页现在分别走通用查询与分区总览。
 
 - **项目面板查询** 使用 `coding.background.tasks`，由 `plugins/native/coding/src/home-background.ts` 按 `defineBackgroundTasksAction` 声明。它只读本项目的会话、待处理步骤和后台命令，排除归档会话。
-- **Home 进程之前就记着在跑的**：一轮只在 Home 进程重启时被切断——停/起 Coding（改授权、升级、关掉项目再打开）只停激活的后台作业（跟随者与唤醒循环，见 L 节），轮本身在 Home 级 Agent 宿主里继续；只有进程重启才打断它（产品实操「服务强杀重启 → 核对并继续」）。所以更新时间早于 Home 进程启动时间、状态是进行中的会话，答案里写成「需要核对」，说「服务重启前没有结束，打开后核对」，不算等人；停/起 Coding 不是重启，在跑的会话照旧显示「进行中」。排队中的会话还没开始，不受影响。
+- **Home 进程之前就记着在跑的**：一轮只在 Home 进程重启时被切断——停/起 Coding（改授权、升级、关掉项目再打开）只停激活的后台作业（跟随者，见 L 节；等到结果后接着开下一轮由平台来叫），轮本身在 Home 级 Agent 宿主里继续；只有进程重启才打断它（产品实操「服务强杀重启 → 核对并继续」）。所以更新时间早于 Home 进程启动时间、状态是进行中的会话，答案里写成「需要核对」，说「服务重启前没有结束，打开后核对」，不算等人；停/起 Coding 不是重启，在跑的会话照旧显示「进行中」。排队中的会话还没开始，不受影响。
 - **首页读取** 通过 `apps/local-host/src/home-overview.ts` 的 `homeBackgroundTasks` 读取各分区可见的 `background_task` 行。`collectBackgroundTasks` 另行合并已打开项目里平台自己的任务来源，读取失败保留对应问题。
 - **第 108 批（V17，用户 2026-11-26 定）改为读总览**：首页跨项目列表不再调这个查询，宿主的 `home-background-tasks.ts`、`home-aggregate.ts` 与 `home_aggregate` 标记一并删除。Coding 每次写会话都在同一事务里经 `services.overview` 写一行 `background_task` 摘要（`codingOverviewRow`），首页经 `apps/local-host/src/home-overview.ts` 只读分区主库的 `plugin_overview_rows`，休眠分区不唤醒（S-49）。查询本身留给项目里的后台任务面板（项目范围只读，`isProjectReadQuery`）。下面 32–39 按这一形状验收；49（读不了按项目记日志）随首页聚合删除，首页读总览不调插件、没有「读不了的提供方」。
 - **页面**：`apps/workbench/src/scripts/client/attention.ts` 只按行里的 `surface`、`id`、`state`、`waiting`、`standing`、`commands` 画，不含 `coding`。
-- 后台跟随者与唤醒循环原来写在这里「不迁」，2026-10-22 已迁到 `services.background.keep`，见 L 节。
+- 后台跟随者原来写在这里「不迁」，2026-10-22 已迁到 `services.background.keep`，见 L 节；唤醒循环 2026-12-23 随 115-2A 删掉，改由平台来叫。
 
 1. **W5-01-CODING-32** `coding.background.tasks` 是满足 `isProjectReadQuery` 的项目只读查询，无 `home_aggregate`、无模型调用权限。Manifest 另声明 `overview_projection.kinds` 包含 `background_task`。宿主不直读 Coding 私表。以下断言见 `tests/coding-background-tasks.test.ts`。
 2. **W5-01-CODING-33** 首页从各可见分区的总览列出进行中、待处理或需核对的任务，按更新时间倒序，带项目名。休眠分区已有的摘要仍可见，读取不唤醒分区。结束且无待办事项的会话不列。
@@ -236,19 +236,19 @@ Coding 原来由宿主递进四样东西（`CodingExecutionPorts` 的 `ready`、
 
 原有断言不动，只改成从 SDK 导入：富文本的在 `tests/feed-rich-content.test.ts`，着色的在 `tests/code-incremental-colour.test.ts`、`tests/code-diff-scale.e2e.test.ts`。插件一半（Diff、Text Stats、Coding 的路由结果自己带 html，删 `decorateRuntimeResult`、`decorateCodingResult`）归 ③；它不只动 Coding，验收号改用 `PG062-01` 起的编号，进度记在 `specs/archive/repository-anti-corruption/privileges.md` 的 PG-062 行。
 
-### L. 后台跟随者与唤醒循环是激活的后台作业（2026-10-22，PG-038 的 Coding 一半）
+### L. 后台跟随者是激活的后台作业，接着开下一轮由平台来叫（2026-10-22，PG-038 的 Coding 一半；2026-12-23 随 115-2A 改）
 
 Coding 跟住已经开始的一轮、接起等待结束的下一轮，原来靠模块级的 `activations` 表（按安装与项目记一个 `AbortController`）、`setTimeout` 写的暂停和 `AsyncResource` 绑定的分离执行；插件停止时由 `stop()` 调 `stopCodingSurface` 打断。现在两件事都是这次激活的后台作业（`services.background.keep`，PG038-P，S-52），由平台在激活、项目、Home 关闭或撤权时停，`stop()` 只做插件自己的收尾：
 
-- **Manifest**：`background.jobs` 声明两项。`follow`（跟住已经开始的这一轮，不要权限：它只读 Agent 的 Run、写自己的库）和 `wake`（等待结束后接着开始下一轮，要 `artifact:read`、`storage:private`，与开始一轮的动作相同）。
+- **Manifest**：`background.jobs` 声明两项。`follow`（跟住已经开始的这一轮，不要权限：它只读 Agent 的 Run、写自己的库）和 `continue`（等待结束后接着开始下一轮，由平台来运行，要 `artifact:read`、`storage:private`，与开始一轮的动作相同）。
 - **跟随者**（`start-round.ts` 的 `follow`）：开始一轮之前，在开始这一轮的命令里登记 `follow`，作业等到 Run 被受理才开始跟。每次写会话状态之前过作业自己的 `beforeEffect`，`waitRun` 带作业的 `signal`。发起调用在 Run 受理之后被拒、被取消、被撤权（R-CODING-RECEIPT-01/02），跟随者照旧把这一轮的结果与回执收敛到底（§12.10 的窄例外），但这一轮停在等待上时只把会话记成「排队」，不再替被拒的调用叫醒下一轮。
-- **唤醒循环**（`wake-loop.ts`）：激活的 `start()` 里登记 `wake`，它空闲着，直到某次读 `coding.state`、一轮停在等待上、或恢复时要看某个运行时；一个运行时同一时间只有一个循环。暂停是 `node:timers/promises` 的 `setTimeout`，带作业的 `signal`、不挂住进程，作业一停计时器就清掉（BL-411）；循环读一遍可以接着做的接续，之后等宿主事件 `host.agent.continuation.ready@1`（第 32 批结果回流，不再用 25 秒的 `awaitContinuations`），等待也带这个 `signal`。接起的下一轮以激活的 `context.actor_id` 开始（原来按排队便条或上一轮 `last-start` 里记下的 actor 取人的 `actorOf` 删掉，这两处也不再记 actor；宿主的 `assertInputOwner` 本来就以会话记下的主人为准），每次写入之前过作业的检查；被拒、撤权、取消就把这个继续记成「不再接」，不写便条。
+- **接着开下一轮**（`waits.ts` 的 `goOnByItself`，2026-12-23 第 115 批 2A-2 改）：Coding 不再自己看等待，原来的唤醒循环和 `wake` 作业删掉。等待一结束，由平台决定这个会话能不能接着做，把它作为 Coding 声明的 `continue` 作业交过来（`onContinue`，S-continuation-start）；Coding 在这个项目里没在运行，平台先把它启动。Coding 读一次这条等待，按停下的那一轮开下一轮，答开起来的那一轮、「晚点再来」或拒绝。开始失败时把原因记在等待上（`wait-note:<等待>`）给人看；撤权、停用、取消时什么都不写，会话留在可以接着做的状态。每次写入之前过作业的检查，作业停止时等待着的读取一起取消。
 - **人从页面接起排队的一轮**（`/sessions/:sessionId/queued`）：现在是 Coding 的动作 `coding.runs.queued@1`（只给本人、`command`、`concurrent`、计费，权限与开始一轮相同，输入 `{ session_id, action: "start" | "cancel" | "stop-subtasks" }`），因为开始的这一轮要登记跟随者，而 `keep` 只在通过了最后一次授权检查的命令里登记。页面仍走原来的路径。
 - 删掉的：`activations` 表、`stopCodingSurface`、`pause`、`detach`、`coding.server.instance-stopped`。
 
-1. **W5-01-CODING-82** 发起调用在 Run 受理之后被拒：这一轮的结果照旧记下，会话停在「排队」；等待结束时唤醒作业不以被拒的调用开始任何一轮，也不去问 Agent 有没有可接的继续（Run 与会话各只有一个）。没被拒的同一条路径，唤醒作业接起下一轮。测试：`tests/coding-session-follow.test.ts`。
-2. **W5-01-CODING-83** 唤醒作业在退避中（读不了 Agent 的运行时，等 5 秒再问），插件撤权并停止之后，计时器随作业清掉：之后再也不问 Agent，进程里没有抛出的错误（BL-411）。测试：同上。
-3. **W5-01-CODING-84** 唤醒作业把就绪的继续接过来的那一刻安装被撤权：不开新的 Run、不建新的会话、不写便条，私有存储一字不改，会话仍是「排队」。测试：同上。
+1. **W5-01-CODING-82** 发起调用在 Run 受理之后被拒：这一轮的结果照旧记下，会话停在「排队」；等待结束时平台来叫，Coding 没有那一轮的记录，答拒绝，不以被拒的调用开始任何一轮（Run 与会话各只有一个）。没被拒的同一条路径，平台的作业接起下一轮。测试：`tests/coding-session-follow.test.ts`。
+2. **W5-01-CODING-83** 正在接着开下一轮时，插件撤权并停止：这次开始随之结束，晚到的回答不开任何一轮，之后再也不问 Agent，进程里没有抛出的错误（BL-411）。测试：同上。
+3. **W5-01-CODING-84** 就绪的继续交过来的那一刻安装被撤权：不开新的 Run、不建新的会话、不写便条，私有存储一字不改，会话仍是「排队」。测试：同上。
 
 
 ## 5–6. 阶段与早期缺口

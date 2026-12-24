@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AgentContinuationStartAnswer, AgentContinuationStartRequest, AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { AGENT_ROUNDS_ALONE, type AgentContinuationStartAnswer, type AgentContinuationStartRequest, type AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { HOST_AGENT_CONTINUATION_READY_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentContinuationStarts, continuationForwarder, type ContinuationStartHost } from "@molis-ai/molis-work-app-local-host";
-import { createCollaborationHost, createContinuationStarts } from "@molis-ai/molis-work-service-agent-host/testing";
+import { agentContinuationStarts, type ContinuationStartHost } from "@molis-ai/molis-work-app-local-host";
+import { createCollaborationHost, createContinuationStarts, roundsAlone } from "@molis-ai/molis-work-service-agent-host/testing";
 
-// specs/work-line/spec.md, result return (user decisions 2026-11-15): the runtime asks the Home's one starter to start a continuation
-// that may go on by itself; the Assistant starts its own sessions, a plugin's are told to the installation that owns them.
+// S-continuation-start (specs/work-line/spec.md, result return; decision 118): a session whose wait is over goes on by itself through one
+// starter of the Home. The Assistant starts its own sessions; a plugin's are started by the installation that owns them.
 
 const OWNER = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install-coding" };
 const asked = (session = "s1", key = "k1") => ({ continuation: { target: { session: { kind: "session", id: session } }, requestKey: key, wait: { ref: { kind: "wait", id: "w1" } } },
@@ -15,14 +14,16 @@ const asked = (session = "s1", key = "k1") => ({ continuation: { target: { sessi
 const checks = { forRun: () => undefined } as never;
 /** The installation a session belongs to, as a start request names it. */
 const PLUGIN = { plugin_id: OWNER.plugin_id, install_id: OWNER.install_id };
+const due = (session_id = "s1", request_key = "k1") => ({ session_id, request_key, wait_id: "w1", taskboard_id: "g1", node_id: "n1" });
+const settled = async () => { for (let turn = 0; turn < 10; turn++) await new Promise(resolve => setImmediate(resolve)); };
 
-test("S-continuation-start the runtime's start ask names the owner the session index holds, and no owner is asked for a session the index does not know (PWA-155)", async () => {
+test("S-continuation-start the start ask names the owner the session index holds, no owner is asked for a session the index does not know, and a refusal leaves the continuation to the person (PWA-155)", async () => {
   const owners = new Map([["s1", OWNER]]);
   let unavailable = true;
   const starts = createContinuationStarts(async id => {
     if (unavailable) throw new Error("session index temporarily unavailable");
     return owners.get(id);
-  });
+  }, async () => 3, async (_session, run) => run === "r9");
   const host = createCollaborationHost(checks, starts);
   // Nothing served yet: the continuation stays eligible for the next round.
   assert.deepEqual(await host.startContinuation!(asked()), { later: { code: "agent.continuation_no_starter" } });
@@ -33,17 +34,123 @@ test("S-continuation-start the runtime's start ask names the owner the session i
   assert.equal(starts.starting.size, 0);
   unavailable = false;
   // A session nobody owns on the record is refused before any starter is asked.
-  assert.deepEqual(await host.startContinuation!(asked("gone")), { refused: { code: "agent.continuation_unknown" } });
+  assert.deepEqual(await host.startContinuation!(asked("gone", "k0")), { later: { code: "agent.continuation_unknown" } });
+  assert.deepEqual(starts.refusal("k0"), { code: "agent.continuation_unknown" });
   assert.equal(heard.length, 0, "the starter was not asked for a session the index does not know");
   assert.deepEqual(await host.startContinuation!(asked()), { run: { kind: "run", id: "r9", revision: 1 } });
   assert.deepEqual(heard, [{ runtime_id: "prologue", project_id: "p", session_id: "s1", owner: { plugin_id: OWNER.plugin_id, install_id: OWNER.install_id },
-    request_key: "k1", wait_id: "w1", taskboard_id: "g1", node_id: "n1" }], "the owner comes from the session index");
+    request_key: "k1", wait_id: "w1", taskboard_id: "g1", node_id: "n1", rounds_alone: 3 }], "the owner comes from the session index");
   assert.equal(during, true, "while the Host starts it, the next round of that session binds to the continuation");
   assert.equal(starts.starting.has("k1"), false, "and once answered it is no longer marked");
-  // A starter's answer is recorded as its code alone, cut to the runtime's 64 characters: words are read from the code where it is shown.
+  // The runtime's own word for a refusal would close the continuation; it is told "later", and the reason is read here, as its code alone,
+  // cut to the runtime's 64 characters: words are read from the code where it is shown.
   starts.serve(async () => ({ refused: { code: "x".repeat(100) } }));
-  assert.deepEqual(await host.startContinuation!(asked()), { refused: { code: "x".repeat(64) } });
-  withdraw();
+  assert.deepEqual(await host.startContinuation!(asked()), { later: { code: "x".repeat(64) } });
+  assert.deepEqual(starts.refusal("k1"), { code: "x".repeat(64) });
+  // A round this session never had is no round: the runtime would let go of the wait on that word alone.
+  starts.serve(async request => ({ run: { run_id: "never-was", session_id: request.session_id } }));
+  assert.deepEqual(await host.startContinuation!(asked()), { later: { code: "agent.continuation_failed" } });
+  assert.deepEqual(starts.refusal("k1"), { code: "agent.continuation_failed" });
+  withdraw(); starts.close();
+});
+
+test("S-continuation-start what waited for the starter or for its owner is asked for once they are there, one session at a time, and never twice at once", async () => {
+  const open = new Map([["k1", due()], ["k2", due("s2", "k2")]]), owners = new Map([["s1", OWNER], ["s2", { ...OWNER, install_id: "another" }]]);
+  const starts = createContinuationStarts(async id => owners.get(id), async () => 0, async () => true);
+  starts.reads(session => [...open.values()].filter(one => session === undefined || one.session_id === session), () => false);
+  const heard: string[] = [], release = Promise.withResolvers<void>();
+  let answer: AgentContinuationStartAnswer = { later: { code: "agent.continuation_owner_not_running" } };
+  starts.serve(async request => { heard.push(request.request_key); await release.promise; if ("run" in answer) open.delete(request.request_key); return answer; });
+  await settled();
+  assert.deepEqual(heard, ["k1"], "the next session waits its turn");
+  // The runtime asks for the same one meanwhile: it is answered after, and a round already being started binds to its claim.
+  const host = createCollaborationHost(checks, starts), claimed = host.startContinuation!(asked());
+  await settled();
+  assert.equal(starts.starting.has("k1"), true);
+  assert.deepEqual(heard, ["k1"]);
+  release.resolve(); await claimed; await settled();
+  assert.deepEqual(heard.sort(), ["k1", "k1", "k2"]);
+  heard.length = 0; answer = { run: { run_id: "r1", session_id: "s1" } };
+  starts.ownerRuns(OWNER); await settled();
+  assert.deepEqual(heard, ["k1"], "only the sessions of the installation that came back");
+  starts.ownerRuns(OWNER); await settled();
+  assert.deepEqual(heard, ["k1"], "a session that went on is not asked for again");
+  starts.close();
+});
+
+test("S-continuation-start a start that can only be tried again later is asked for again, and nothing is after the runtime closes", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const starts = createContinuationStarts(async () => OWNER, async () => 0, async () => true);
+  starts.reads(() => [due()], () => false);
+  let asks = 0;
+  starts.serve(async () => { asks++; return { later: { code: "coding.session_busy", again: true } }; });
+  await settled();
+  assert.equal(asks, 1);
+  t.mock.timers.tick(2_000); await settled();
+  assert.equal(asks, 2);
+  t.mock.timers.tick(2_000); await settled();
+  assert.equal(asks, 2, "each pause is longer than the one before");
+  t.mock.timers.tick(2_000); await settled();
+  assert.equal(asks, 3);
+  starts.close();
+  t.mock.timers.tick(60_000); await settled();
+  assert.equal(asks, 3);
+});
+
+test("S-continuation-start a session whose record cannot be read is asked about again until it can, and a refusal of waits taken together is kept for each", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let busy = true, asks = 0;
+  const starts = createContinuationStarts(async () => { if (busy) throw new Error("busy"); return OWNER; }, async () => 0, async () => true);
+  starts.reads(() => [due()], () => false);
+  starts.serve(async () => { asks++; return { refused: { code: "coding.workspace_gone" } }; });
+  await settled();
+  for (let pause = 0; pause < 4; pause++) { t.mock.timers.tick(30_000); await settled(); }
+  assert.equal(asks, 0);
+  busy = false;
+  t.mock.timers.tick(30_000); await settled();
+  assert.equal(asks, 1, "storage was busy for longer than one pause");
+  await createCollaborationHost(checks, starts).startContinuation!({ ...(asked() as object), coalesced: [asked("s1", "k2")] } as never);
+  assert.deepEqual([starts.refusal("k1"), starts.refusal("k2")], [{ code: "coding.workspace_gone" }, { code: "coding.workspace_gone" }]);
+  starts.close();
+});
+
+test("S-continuation-start an owner that comes back while the runtime asks is asked once that is answered, and a refused neighbour is left to the person", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const starts = createContinuationStarts(async () => OWNER, async () => 0, async () => true), open = new Map([["k2", due("s1", "k2")]]), heard: string[] = [];
+  starts.reads(() => [...open.values()], () => false);
+  const release = Promise.withResolvers<void>();
+  starts.serve(async ({ request_key }) => {
+    heard.push(request_key);
+    if (request_key === "k2") return { refused: { code: "coding.workspace_gone" } };
+    await release.promise;
+    return { later: { code: "agent.continuation_owner_not_running" } };
+  });
+  await settled();
+  // The runtime holds k1 while it asks, so it is not among what may go on: the owner's return finds nothing of it to ask about yet.
+  const asking = createCollaborationHost(checks, starts).startContinuation!(asked());
+  await settled();
+  open.delete("k2"); starts.ownerRuns(OWNER); await settled(); open.set("k2", due("s1", "k2"));
+  release.resolve(); await asking; open.set("k1", due()); await settled();
+  assert.deepEqual(heard, ["k2", "k1"]);
+  t.mock.timers.tick(2_000); await settled();
+  assert.deepEqual(heard, ["k2", "k1", "k1"], "asked again, and only what was not refused");
+  starts.close();
+});
+
+test("S-continuation-start a round the person queued is theirs, however many went before it alone", async () => {
+  const starts = createContinuationStarts(async () => OWNER, async () => AGENT_ROUNDS_ALONE, async () => true), heard: number[] = [];
+  starts.reads(() => [due("s1", "k1"), due("s2", "k2")], next => next.request_key === "k2");
+  starts.serve(async request => { heard.push(request.rounds_alone); return { run: { run_id: "r1", session_id: request.session_id } }; });
+  await settled();
+  assert.deepEqual(heard, [AGENT_ROUNDS_ALONE, 0]);
+  starts.close();
+});
+
+test("a session's rounds in a row are counted from the person's last one", () => {
+  const ran = (by_itself?: true) => ({ run_id: "r", ...(by_itself ? { by_itself } : {}) });
+  assert.equal(roundsAlone([ran(), ran(true), {}, ran(true)]), 2, "one that never got a run is none");
+  assert.equal(roundsAlone([ran(true), ran()]), 0);
+  assert.equal(roundsAlone([]), 0);
 });
 
 /** An Agent Host as the hub sees it: which runtimes are registered, and the one starter each serves. */
@@ -56,7 +163,7 @@ function fakeHost() {
   return { host, runtimes, served, ask: (request: AgentContinuationStartRequest) => served.at(-1)!(request) };
 }
 const request = (owner: { plugin_id: string; install_id: string }, project_id = "p"): AgentContinuationStartRequest => ({ runtime_id: "prologue", project_id, session_id: "s1", owner,
-  request_key: "k1", wait_id: "w1", taskboard_id: "g1", node_id: "n1" });
+  request_key: "k1", wait_id: "w1", taskboard_id: "g1", node_id: "n1", rounds_alone: 0 });
 
 test("PWA-155 the Home serves its starter once the runtime is there, however many times it is asked for", () => {
   const { host, runtimes, served } = fakeHost();
@@ -69,45 +176,26 @@ test("PWA-155 the Home serves its starter once the runtime is there, however man
   assert.equal(served.length, 1, "and only once");
 });
 
-test("S-continuation-start a plugin's continuation is told only to the projects that own it, and an owner's own start hears only its own sessions (PWA-155)", async () => {
+test("S-continuation-start an owner's own start hears only its own sessions, any other session goes to its plugin, and what shows one that was refused is told (PWA-155)", async () => {
   const { host, runtimes, ask } = fakeHost();
   runtimes.push("prologue");
   const hub = agentContinuationStarts(host);
   const assistant = { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" };
   assert.deepEqual(await ask(request(assistant, "assistant-personal")), { later: { code: "agent.continuation_owner_not_running" } });
-  const asked: AgentContinuationStartRequest[] = [];
-  const withdraw = hub.serve(assistant, async heard => { asked.push(heard); return { run: { run_id: "r1", session_id: "s1" } } satisfies AgentContinuationStartAnswer; });
+  const own: AgentContinuationStartRequest[] = [], plugins: AgentContinuationStartRequest[] = [], held: string[] = [];
+  let answer: AgentContinuationStartAnswer = { later: { code: "plugin" } };
+  hub.servePlugins(async heard => { plugins.push(heard); return answer; }, heard => held.push(heard.session_id));
+  const withdraw = hub.serve(assistant, async heard => { own.push(heard); return { run: { run_id: "r1", session_id: "s1" } } satisfies AgentContinuationStartAnswer; });
   assert.deepEqual(await ask(request(assistant, "assistant-personal")), { run: { run_id: "r1", session_id: "s1" } });
   // The same plugin under another installation, and another plugin, are not this owner: its start is never asked for them.
-  assert.deepEqual(await ask(request({ ...assistant, install_id: "other-install" }, "assistant-personal")), { later: { code: "agent.continuation_owner_not_running" } });
-  assert.deepEqual(await ask(request(PLUGIN, "assistant-personal")), { later: { code: "agent.continuation_owner_not_running" } });
-  assert.equal(asked.length, 1, "an owner's start hears only its own sessions");
+  await ask(request({ ...assistant, install_id: "other-install" }, "assistant-personal"));
+  assert.deepEqual(await ask(request(PLUGIN)), { later: { code: "plugin" } });
+  assert.deepEqual([own.length, plugins.length], [1, 2]);
+  await settled(); assert.deepEqual(held, [], "one that only waits is shown as it was");
+  answer = { refused: { code: "agent.auto_round_cap" } };
+  assert.deepEqual(await ask(request(PLUGIN)), answer);
+  await settled(); assert.deepEqual(held, ["s1"]);
+  answer = { later: { code: "plugin" } };
   withdraw();
-  assert.deepEqual(await ask(request(assistant, "assistant-personal")), { later: { code: "agent.continuation_owner_not_running" } }, "withdrawn, the owner starts nothing");
-  // A plugin's session: its project is told, another project is not, and the answer is `later` (the plugin starts its round itself).
-  assert.deepEqual(await ask(request(PLUGIN)), { later: { code: "agent.continuation_owner_not_running" } });
-  const inP: AgentContinuationStartRequest[] = [], inQ: AgentContinuationStartRequest[] = [];
-  const stopP = hub.observeProject("p", heard => inP.push(heard)); hub.observeProject("q", heard => inQ.push(heard));
-  assert.deepEqual(await ask(request(PLUGIN)), { later: { code: "agent.continuation_app_starts" } });
-  assert.deepEqual([inP.length, inQ.length], [1, 0], "another project's plugins hear nothing of it");
-  // A project's fault stays its own.
-  hub.observeProject("p", () => { throw new Error("broken listener"); });
-  assert.deepEqual(await ask(request(PLUGIN)), { later: { code: "agent.continuation_app_starts" } });
-  stopP();
-  await ask(request(PLUGIN));
-  assert.equal(inP.length, 2, "a stopped listener hears nothing more");
-});
-
-test("S-continuation-start the forwarder addresses host.agent.continuation.ready@1 to the installation that owns the session, and nothing after it stops (PWA-155)", () => {
-  const sent: Array<{ recipient: unknown; input: { event_type_id: string; payload: unknown; correlation_id: unknown } }> = [];
-  const forwarder = continuationForwarder({ notify: (recipient, input) => { sent.push({ recipient, input: input as never }); return true; } });
-  let listener: ((request: AgentContinuationStartRequest) => void) | undefined;
-  const observe = (next: (request: AgentContinuationStartRequest) => void) => { listener = next; return () => { listener = undefined; }; };
-  forwarder.update(observe);
-  listener!(request(PLUGIN));
-  assert.deepEqual(sent, [{ recipient: { plugin_id: OWNER.plugin_id, install_id: OWNER.install_id },
-    input: { event_type_id: HOST_AGENT_CONTINUATION_READY_EVENT, type_version: 1, payload: { runtime_id: "prologue", session_id: "s1", request_key: "k1", wait_id: "w1" }, correlation_id: "k1" } }],
-    "addressed to the owner alone; the payload names no project, owner or other session");
-  forwarder.stop();
-  assert.equal(listener, undefined, "stopping lets go of the port");
+  assert.deepEqual(await ask(request(assistant, "assistant-personal")), { later: { code: "plugin" } }, "withdrawn, the owner starts nothing");
 });

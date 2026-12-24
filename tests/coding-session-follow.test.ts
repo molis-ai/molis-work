@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { agentCollaborationActions as collaboration, type AgentCollaborationWait, type AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { AGENT_ROUNDS_ALONE, agentCollaborationActions as collaboration, type AgentCollaborationWait, type AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -169,8 +169,8 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
 });
 
 /**
- * PG-038: a round's follower and the wake loop are the activation's jobs, with the installation's own authority. Once the call that
- * asked for a round is refused, or the plugin is turned off, all they may still do is record that accepted Run's own result
+ * PG-038: a round's follower, and the `continue` job the platform runs to have a session go on, are the activation's jobs, with the
+ * installation's own authority. Once the call that asked for a round is refused, or the plugin is turned off, all they may still do is record that accepted Run's own result
  * (specs/archive/repository-anti-corruption §12.10): no new Run, no new session, nothing set off in anyone's name.
  */
 type HeldWait = { session_id: string; wait: AgentCollaborationWait; continuation: AgentContinuationView };
@@ -178,18 +178,17 @@ async function codingJobs() {
   const root = mkdtempSync(join(tmpdir(), "coding-jobs-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const sessions = codingSessions(root, DEMO_PROJECT_ID), now = () => new Date().toISOString();
-  // No Agent session yet: the activation has nothing to recover, so the only loop is one a round asks for.
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "s", title: "会话", runtime_id: "prologue", at: now() });
-  // `reads` counts the wake loop's reads of the project's waits (no session named); `on.read` answers one in place of the table.
+  // `reads` counts the looks a start takes at the wait it was asked about (`wait_id`); `on.read` answers one in place of the table.
   const calls = { createSession: 0, startRun: 0, reads: 0, tasks: [] as string[] };
   const on: { readMessages?(): void; read?(signal?: AbortSignal): Promise<HeldWait[]> } = {};
-  // The first round ends waiting on an answer, as the task graph keeps it; `fire` lets its step go on.
+  // The first round ends waiting on an answer, as the task graph keeps it; `settle` lets its step go on.
   let held: HeldWait | undefined;
-  const fire = () => { held!.wait.state = "satisfied"; held!.wait.conditions[0]!.last = { status: "satisfied", at: now() }; held!.continuation.state = "eligible"; };
+  const settle = () => { held!.wait.state = "satisfied"; held!.wait.conditions[0]!.last = { status: "satisfied", at: now() }; held!.continuation.state = "eligible"; };
   const actions = pluginActions(store, DEMO_PROJECT_ID), events = continuationEvents(store, DEMO_PROJECT_ID);
   actions.registry.registerProvider({ provider: { provider_id: "fe35184e-25e4-431f-b521-881725439ead", title: "fixture", kind: "system" }, definitions: [collaboration.read], handlers: [
     { ...collaboration.read, handle: async (caller, input) => {
-      if ((input as { session_id?: string }).session_id === undefined) { calls.reads++; if (on.read) return { sessions: await on.read(caller.signal) }; }
+      if ((input as { wait_id?: string }).wait_id !== undefined) { calls.reads++; if (on.read) return { sessions: await on.read(caller.signal) }; }
       return { sessions: held ? [structuredClone(held)] : [] };
     } }] });
   // Coding's observation job is a writer of its own (it records a parked session as queued 5 s after it starts). Its status read is held
@@ -221,7 +220,7 @@ async function codingJobs() {
     throw new Error(`Unexpected capability ${id}`);
   } };
   const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
-    escapeHtml: (value: unknown) => String(value), translate: (value: string) => value, observeContinuations: events.observeContinuations, agentHost,
+    escapeHtml: (value: unknown) => String(value), translate: (value: string) => value, agentHost,
   });
   const platform = projectPluginPlatform(await ensureProjectPlugins(host()), "4195638c-0ef3-4d89-9f95-e97baad5e8c8")!, install = platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!;
   const send = (execution: { signal: AbortSignal; beforeEffect(): Promise<void>; assert_authority_current(): void }) => platform.router().dispatch({ method: "POST",
@@ -232,12 +231,18 @@ async function codingJobs() {
     for (const deadline = Date.now() + ms; !check();) { if (Date.now() > deadline) throw new Error(`timed out: ${what}`); await new Promise(resolve => setTimeout(resolve, 20)); }
   };
   const close = async () => { observationHeld.resolve(); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); };
-  // What the runtime's start request does once the step may go on: the Host tells Coding (host.agent.continuation.ready@1).
-  const tell = async () => { assert.ok(await events.tell(held!), "Coding heard the continuation"); };
-  return { root, store, sessions, platform, install, calls, on, fire, tell, held: () => held!, send, accepted, until, close };
+  // Once the step may go on, the platform has Coding start the next round (`continueRound`): the plugin's own answer, or the Home's of it.
+  const fire = () => { settle(); return events.tell(held!); }, asHome = (alone = 0) => events.asHome(root, held!, alone);
+  /** Holds the start's look at its wait until `release`; `entered` settles with that look's signal. */
+  const holdRead = () => {
+    const entered = Promise.withResolvers<AbortSignal>(), released = Promise.withResolvers<void>();
+    on.read = async signal => { entered.resolve(signal!); await released.promise; return [structuredClone(held!)]; };
+    return { entered: entered.promise, release: () => released.resolve() };
+  };
+  return { root, store, sessions, platform, install, calls, on, settle, fire, asHome, holdRead, held: () => held!, send, accepted, until, close };
 }
 
-for (const refused of [false, true]) test(`a caller ${refused ? "refused after its Run was accepted aborts its follower with zero writes and starts nothing in its name (A2 C-09)" : "whose round ends waiting has the wake job take the next round up"} (W5-01-CODING-82)`, { timeout: 30_000 }, async () => {
+for (const refused of [false, true]) test(`a caller ${refused ? "refused after its Run was accepted aborts its follower with zero writes and starts nothing in its name (A2 C-09)" : "whose round ends waiting has the platform's job start the next round"} (W5-01-CODING-82)`, { timeout: 30_000 }, async () => {
   const jobs = await codingJobs();
   try {
     let valid = true;
@@ -249,87 +254,93 @@ for (const refused of [false, true]) test(`a caller ${refused ? "refused after i
       assert.ok(result && result.status >= 400, "the original caller is refused");
       await new Promise(resolve => setTimeout(resolve, 300));
       assert.equal(jobs.sessions.get(DEMO_PROJECT_ID, "s").state, "idle", "A2 C-09: refused call's follower writes no queued state");
-      assert.deepEqual(jobs.calls, { createSession: 1, startRun: 1, reads: 0, tasks: ["改一个文件"] }, "the follower asked for no loop, and no round was started on the refused call's account");
+      // Its wait may still end: with no record of the refused call's round there is nothing to go on with.
+      assert.ok("refused" in await jobs.fire());
+      assert.deepEqual(jobs.calls, { createSession: 1, startRun: 1, reads: 1, tasks: ["改一个文件"] }, "no round was started on the refused call's account");
       return;
     }
     assert.equal(result?.status, 200, JSON.stringify(result?.body));
     await jobs.until("the follower records that the round ended waiting", () => jobs.sessions.get(DEMO_PROJECT_ID, "s").state === "queued");
-    jobs.fire();
-    await jobs.tell();
-    await jobs.until("the wake job takes the continuation up", () => jobs.calls.startRun === 2);
+    assert.equal(jobs.calls.reads, 0, "Coding looks at no wait by itself");
+    assert.deepEqual(await jobs.fire(), { run: { session_id: "sdk", run_id: "r2" } });
+    assert.equal(jobs.calls.startRun, 2);
     assert.equal(requestData(jobs.calls.tasks[1]!, "resume_event").event, "wait");
-    const receipt = () => readPartitionPrivateValues(partitionRoot(jobs.root, DEMO_PROJECT_ID), jobs.install, jobs.root).find(row => row.item_key === "round:sdk:r2");
-    await jobs.until("the wake receipt is saved", () => !!receipt());
-    const { replay, ...visible } = JSON.parse(receipt()!.item_value);
+    const receipt = readPartitionPrivateValues(partitionRoot(jobs.root, DEMO_PROJECT_ID), jobs.install, jobs.root).find(row => row.item_key === "round:sdk:r2");
+    const { replay, ...visible } = JSON.parse(receipt!.item_value);
     assert.deepEqual(visible, { request: "改一个文件", origin_task: "改一个文件", resumes: "wait" });
     assert.equal(replay.opening.text, jobs.calls.tasks[1]);
     assert.deepEqual(replay.opening.material_notice_offsets, ["改一个文件\n\n".length]);
-    assert.ok(jobs.calls.reads > 0);
+    // The next round is followed too, by a job the `continue` job kept: it runs on after that one ended.
+    await jobs.until("the round that went on is followed to its end", () => jobs.sessions.get(DEMO_PROJECT_ID, "s").state === "done");
   } finally { await jobs.close(); }
 });
 
-test("the wake job's back-off ends when the plugin stops: no Agent call after, nothing thrown to the process (W5-01-CODING-83, BL-411)", { timeout: 30_000 }, async () => {
+test("a plugin stopped while it starts a session's next round: no Agent call after, nothing thrown to the process (W5-01-CODING-83, BL-411)", { timeout: 30_000 }, async () => {
   const jobs = await codingJobs();
   const stray: unknown[] = [], keep = (error: unknown) => { stray.push(error); };
   process.on("uncaughtException", keep); process.on("unhandledRejection", keep);
   try {
-    // The Agent runtime cannot be read for now: the loop a request asked for backs off 5 s before it asks again.
-    jobs.on.read = async () => { throw new Error("暂时读不了"); };
     assert.equal((await jobs.send(jobs.accepted()))?.status, 200);
-    await jobs.until("the loop asked once and backs off", () => jobs.calls.reads === 1);
+    const read = jobs.holdRead(), told = jobs.fire().then(answer => ({ answer }), (error: unknown) => ({ error }));
+    await read.entered;
     jobs.platform.supervisor.revoke("4195638c-0ef3-4d89-9f95-e97baad5e8c8"); await jobs.platform.runtime.stop(jobs.install);
-    await new Promise(resolve => setTimeout(resolve, 5_500));
-    assert.equal(jobs.calls.reads, 1, "the back-off's timer went with the job: the loop never asked again");
-    assert.deepEqual([jobs.calls.startRun, jobs.calls.createSession], [1, 1]);
+    assert.ok("error" in await told, "the start ended with the plugin");
+    read.release();
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.deepEqual([jobs.calls.reads, jobs.calls.startRun, jobs.calls.createSession], [1, 1, 1], "the late answer started nothing");
     assert.deepEqual(stray, [], "nothing the stopped plugin left behind threw outside a call");
   } finally { process.off("uncaughtException", keep); process.off("unhandledRejection", keep); await jobs.close(); }
 });
 
-test("revoked as a continuation is handed over: the wake job starts no Run, opens no session and keeps no note (W5-01-CODING-84)", { timeout: 30_000 }, async () => {
+test("revoked as a continuation is handed over: its job starts no Run, opens no session and keeps no note (W5-01-CODING-84)", { timeout: 30_000 }, async () => {
   const jobs = await codingJobs();
   try {
     assert.equal((await jobs.send(jobs.accepted()))?.status, 200);
-    await jobs.until("the round waits and the loop asks", () => jobs.sessions.get(DEMO_PROJECT_ID, "s").state === "queued" && jobs.calls.reads > 0);
-    const before = readPartitionPrivateValues(partitionRoot(jobs.root, DEMO_PROJECT_ID), jobs.install, jobs.root), asked = jobs.calls.reads;
+    await jobs.until("the round waits", () => jobs.sessions.get(DEMO_PROJECT_ID, "s").state === "queued");
+    const before = readPartitionPrivateValues(partitionRoot(jobs.root, DEMO_PROJECT_ID), jobs.install, jobs.root);
     // The installation is withdrawn just as the continuation is handed over. The activation has not stopped yet: only the job's own
     // check before each write stands between the ready continuation and a new round.
-    jobs.on.read = async () => { jobs.platform.supervisor.revoke("4195638c-0ef3-4d89-9f95-e97baad5e8c8"); jobs.fire(); return [structuredClone(jobs.held())]; };
-    await jobs.tell();
-    await jobs.until("the continuation is handed over", () => jobs.calls.reads > asked);
-    await new Promise(resolve => setTimeout(resolve, 500));
-    assert.deepEqual([jobs.calls.startRun, jobs.calls.createSession], [1, 1], "no new Run and no new session");
+    jobs.on.read = async () => { jobs.platform.supervisor.revoke("4195638c-0ef3-4d89-9f95-e97baad5e8c8"); return [structuredClone(jobs.held())]; };
+    jobs.settle();
+    assert.ok("later" in await jobs.asHome(), "the platform keeps no refusal: the session is asked about again once the plugin runs");
+    assert.deepEqual([jobs.calls.reads, jobs.calls.startRun, jobs.calls.createSession], [1, 1, 1], "no new Run and no new session");
     assert.deepEqual(readPartitionPrivateValues(partitionRoot(jobs.root, DEMO_PROJECT_ID), jobs.install, jobs.root), before, "no note was kept for the person, nothing queued was dropped");
     assert.equal(jobs.sessions.get(DEMO_PROJECT_ID, "s").state, "queued");
   } finally { await jobs.close(); }
 });
 
-test("P2-04: wake job passes control.signal to readyOf and supervise waits for in-flight loop completion before resolving", { timeout: 30_000 }, async () => {
+test("a session that went on by itself too often in a row is left to the person without asking its plugin", { timeout: 30_000 }, async () => {
   const jobs = await codingJobs();
   try {
-    let observedSignal: AbortSignal | undefined;
-    const readEntered = Promise.withResolvers<void>();
-    const readRelease = Promise.withResolvers<HeldWait[]>();
-    jobs.on.read = signal => {
-      observedSignal = signal;
-      readEntered.resolve();
-      return readRelease.promise;
-    };
     assert.equal((await jobs.send(jobs.accepted()))?.status, 200);
-    await readEntered.promise;
-    assert.ok(observedSignal, "readyOf receives an AbortSignal from the wake job control");
-    assert.equal(observedSignal.aborted, false);
+    await jobs.until("the round waits", () => jobs.sessions.get(DEMO_PROJECT_ID, "s").state === "queued");
+    jobs.settle();
+    assert.deepEqual(await jobs.asHome(AGENT_ROUNDS_ALONE), { refused: { code: "agent.auto_round_cap" } });
+    assert.deepEqual([jobs.calls.reads, jobs.calls.startRun], [0, 1]);
+    assert.ok("run" in await jobs.asHome(AGENT_ROUNDS_ALONE - 1));
+  } finally { await jobs.close(); }
+});
+
+test("P2-04: stopping a project's jobs aborts a session's start under way and waits for it to end before resolving", { timeout: 30_000 }, async () => {
+  const jobs = await codingJobs();
+  try {
+    assert.equal((await jobs.send(jobs.accepted()))?.status, 200);
+    await jobs.until("the round waits", () => jobs.sessions.get(DEMO_PROJECT_ID, "s").state === "queued");
+    const read = jobs.holdRead(), told = jobs.fire().then(answer => ({ answer }), (error: { code?: unknown }) => ({ error }));
+    const signal = await read.entered;
+    assert.equal(signal.aborted, false);
 
     let drained = false;
     const stopping = jobs.platform.stopProjectJobs(DEMO_PROJECT_ID).then(() => { drained = true; });
+    const ended = await told;
+    assert.equal("error" in ended && ended.error.code, "actions.cancelled", "whoever asked hears at once that the project closed");
+    assert.equal(signal.aborted, true, "what the start was waiting for is aborted");
     for (let turn = 0; turn < 6; turn++) await new Promise(resolve => setImmediate(resolve));
-    assert.equal(observedSignal.aborted, true, "stopping the wake job aborts the in-flight readyOf signal");
-    assert.equal(drained, false, "supervise does not resolve while an in-flight loop is still unwinding");
+    assert.equal(drained, false, "the project's jobs are not over while the start is still unwinding");
 
-    readRelease.resolve([]);
+    read.release();
     await stopping;
-    assert.equal(drained, true, "supervise resolves once all in-flight loops settle");
-    assert.equal(jobs.calls.reads, 1, "no further readyOf reads start after abort");
-    assert.equal(jobs.calls.startRun, 1, "no new round starts after abort");
+    assert.deepEqual([jobs.calls.reads, jobs.calls.startRun], [1, 1], "no new round starts after the abort");
   } finally { await jobs.close(); }
 });
 

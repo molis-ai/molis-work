@@ -64,6 +64,8 @@ import {
   workAuthorityCheck,
   type RoundSkillReaders,
 } from "./agent-continuation-starts.js";
+import { continuePluginRound } from "./partition-plugin-hosts.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { projectPluginRoles } from "./plugin-local-tools-service.js";
 import { servicePermission } from "./permission-host.js";
@@ -117,7 +119,8 @@ export interface AgentHostComposition {
    * command of the launching installation for the lifetime of its call (2026-12-10).
    */
   preparePlugin(caller: HostPluginCaller, reads?: boolean, report?: PluginRoundReport): Promise<{ authority: AgentStartAuthority; workspaces: readonly ProjectWorkspaceRef[]; output: ProjectWorkspaceRef | null }>;
-  recoverSubagents(caller: HostPluginCaller): void;
+  /** A plugin runs: the children its rounds queued and the sessions of its that may go on are taken up, once the runtime has started. */
+  resumeAgents(caller: HostPluginCaller): void;
   readonly inference: PrologueInferenceClient;
   readonly savedHistory: Awaited<ReturnType<typeof createPrologueNodeAdapter>>["savedHistory"];
   mcpLibrary(): Promise<AgentMcpLibrary | undefined>;
@@ -226,7 +229,12 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       prologue = adapter; agentHost.register(adapter);
       // A decision made while the Runtime was starting reaches it now: a withdrawal then had no Runtime to stop. From here on every
       // hand-over reads the store, so the last one leaves the Runtime as the store says.
-      await adapter.setCommandSandboxConsent(consentToRunUnsandboxed()); agentContinuationStarts(agentHost); markStarted();
+      await adapter.setCommandSandboxConsent(consentToRunUnsandboxed());
+      // A plugin's session that may go on is its plugin's to start, woken for it (S-continuation-start).
+      const home = options.homeDirectory ?? resolveConfiguredHome();
+      agentContinuationStarts(agentHost).servePlugins(request => continuePluginRound(home, request), ({ owner, project_id }) =>
+        pluginPagesFor(home).events.invalidate({ plugin_uuid: owner.plugin_id, provider_id: owner.plugin_id, partition_id: project_id, current: () => true }, { topics: ["self"] }));
+      markStarted();
     })
       .catch(error => { ready = undefined; throw error; });
   };
@@ -265,12 +273,15 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     const reference = await options.projectReference(owner.project_id); await initialize();
     if (prologue?.mcpLibrary) await externalMcp.refresh(reference, "prologue", prologue.mcpLibrary, owner);
   };
-  const recoverSubagents = (caller: HostPluginCaller) => {
-    if (!caller.project_id || !options.localHost.assistantStore || !options.prologue) return;
+  const resumeAgents = (caller: HostPluginCaller) => {
+    const { project_id, plugin_id, install_id } = caller;
+    if (!project_id || !options.prologue) return;
+    void started.then(() => { if (!disposed) agentHost.adapter("prologue").collaboration?.ownerRuns({ project_id, plugin_id, install_id }); });
+    if (!options.localHost.assistantStore || !caller.declaration.manifest.agent?.subagents) return;
     inHostContext(() => recoverPluginSubagents(caller, agentHost, started, options.localHost.assistantStore!,
       async () => (await preparePluginAgent(options, caller)).authority));
   };
-  return { recoverSubagents, preparePlugin: (caller, reads, report) => preparePluginAgent(options, caller, reads, report), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory: { async read(id, owner, authorize) { authorize(); await initialize(); authorize(); if (!prologue) throw hostErrors.agent_runtime_unavailable("Session history service not configured", { key: "common.error.unavailable" }); return prologue.savedHistory.read(id, owner, authorize); } }, restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
+  return { resumeAgents, preparePlugin: (caller, reads, report) => preparePluginAgent(options, caller, reads, report), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory: { async read(id, owner, authorize) { authorize(); await initialize(); authorize(); if (!prologue) throw hostErrors.agent_runtime_unavailable("Session history service not configured", { key: "common.error.unavailable" }); return prologue.savedHistory.read(id, owner, authorize); } }, restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;
     offSiteRevoked?.();

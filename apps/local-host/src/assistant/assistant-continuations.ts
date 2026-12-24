@@ -162,9 +162,9 @@ export class AssistantContinuations {
   /** Start the work's continuation if it may go on now (after the Host attached, or once the person said yes to it). */
   async takeUp(work: StoredWork): Promise<AgentContinuationStartAnswer | undefined> {
     const view = await this.view(work), next = view?.continuation;
-    if (!view?.wait || !next || next.state !== "eligible" || !next.auto) return undefined;
+    if (!view?.wait || !next || next.state !== "eligible" || !next.auto || next.reason) return undefined;
     return this.startFor({ runtime_id: RUNTIME, project_id: owner(work), session_id: work.session_id!, owner: ASSISTANT_OWNER,
-      request_key: next.request_key, wait_id: view.wait.wait_id, taskboard_id: next.taskboard_id, node_id: next.node_id });
+      request_key: next.request_key, wait_id: view.wait.wait_id, taskboard_id: next.taskboard_id, node_id: next.node_id, rounds_alone: roundsOnItsOwn(this.ports.store.rounds(work.work_id)) });
   }
 
   /**
@@ -287,7 +287,7 @@ async function readContinuationState(
   try {
     const view = await readView(), next = view?.continuation;
     let state: AssistantWorkState = fallback;
-    if (next?.state === "blocked" || next?.state === "needs-reconciliation") state = "needs-check";
+    if (next?.state === "blocked" || next?.state === "needs-reconciliation" || next?.reason) state = "needs-check";
     else if (view?.wait?.state === "waiting" || next?.state === "eligible") {
       state = hold === "paused" ? "paused" : "waiting-input";
       if (state !== "paused" && view?.wait?.background_subtasks && (next?.state !== "eligible" || next.auto)) {

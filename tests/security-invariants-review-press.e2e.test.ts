@@ -140,6 +140,7 @@ test("S-47 a card in a side view is always asked about", { timeout: 300_000 }, a
   await stage.waitFor("document.querySelector('[data-rk-act=edit]')?.checkVisibility()", 30_000); await stage.click("[data-rk-act=back]"); await stage.waitFor("!!document.querySelector('[data-risk-id]')", 30_000);
   await open(url + "&openItem=" + encodeURIComponent(await stage.evaluate<string>("document.querySelector('[data-risk-id]').dataset.riskId")));
   await side.waitFor("document.querySelector('[data-risk-side] .rk-compact')?.checkVisibility()", 60_000);
+  await side.click("[data-rk-act=expand]"); await stage.waitFor("window.toHost && document.querySelector('.rk-two')?.checkVisibility()", 60_000);
   // The Host's own card script draws a card here; the review and what becomes of it are the test's.
   const card = `<section class="agent-review" data-agent-review><article class="agent-review-row" data-agent-review-item="r:one" data-agent-review-version="v1" data-agent-review-phase="pending"><div class="agent-review-doc"><p>Remove the folder</p></div><footer class="agent-review-actions"><button type="button" class="mw-btn mw-btn--primary" data-agent-review-approve="r:one">Approve</button></footer></article></section>`;
   const inside = `document.querySelector(${JSON.stringify(frame)})`, asked = `document.querySelector('${ASKED}')`;
@@ -156,7 +157,7 @@ test("S-47 a card in a side view is always asked about", { timeout: 300_000 }, a
   };
   await approve();
   // The Host asks in the workbench's own window: nothing of the main page's words lies over the question there, whatever they say and however long they are.
-  await stage.waitFor("window.toHost"); await stage.evaluate(`window.toHost({ type: "ui", name: "showToast", args: ["To continue reading, press here. ".repeat(110), { duration: 30000 }] })`);
+  await stage.evaluate(`window.toHost({ type: "ui", name: "showToast", args: ["To continue reading, press here. ".repeat(110), { duration: 30000 }] })`);
   const TOAST = "document.querySelector(':is([data-toast], [data-molis-host-toast]).is-visible')";
   await browser.waitFor(TOAST);
   for (let height = 860; height > 300 && !await browser.evaluate<boolean>(`(() => { const at = ${TOAST}.getBoundingClientRect(), box = ${asked}.getBoundingClientRect(); return at.top < box.bottom - 60 && at.left < box.left && at.right > box.right; })()`); height -= 40) { await browser.setViewport(1440, height); await wait(150); }

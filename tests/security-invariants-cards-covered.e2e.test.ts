@@ -75,10 +75,11 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
       assert.equal(await browser.evaluate(`(() => { const at = ${point}, frame = ${view}.frameElement, box = frame?.getBoundingClientRect() ?? { x: 0, y: 0 };
         return (!frame || document.elementFromPoint(at.x, at.y) === frame) && ${button(kind)}.contains(${view}.document.elementFromPoint(at.x - box.x, at.y - box.y)); })()`), true, `${kind}: the pointer goes through the toast to the button`);
     },
-    /** When the toast had gone, since the epoch. */
+    /** Until the toast is out of sight, a short one in place of the long: when that was, since the epoch. */
     uncover: async () => {
       await main.evaluate("pageHost.showToast('好了', { duration: 1200 })");
-      return browser.evaluate<number>(`new Promise(resolve => { const look = () => ${toast} && ${toast}.textContent.length > 20 ? requestAnimationFrame(look) : resolve(performance.timeOrigin + performance.now()); look(); })`);
+      return browser.evaluate<number>(`new Promise(resolve => { const seen = () => [...document.querySelectorAll("[data-toast], [data-molis-host-toast]")].some(toast => toast.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+        const look = () => seen() ? requestAnimationFrame(look) : resolve(performance.timeOrigin + performance.now()); look(); })`);
     },
     /** A layer of the workbench's that lets the pointer through, over one line of the card and not its button. */
     line: (kind: Kind) => browser.evaluate(`void (() => { const box = ${find(kind)}.getBoundingClientRect(), around = ${view}.frameElement?.getBoundingClientRect() ?? { x: 0, y: 0 }, over = document.body.appendChild(document.createElement("div"));
@@ -141,7 +142,9 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await go(url + "&openItem=" + encodeURIComponent(await stage.evaluate<string>("document.querySelector('[data-risk-id]').dataset.riskId")));
   const side = await pluginFrameBrowser(t, browser, RISK, frame);
   await side.waitFor("window.pageHost && document.querySelector('[data-risk-side] .rk-compact')?.checkVisibility()", 60_000);
-  await stage.waitFor("window.pageHost");
+  // The same plugin's main page stands beside it, and says what it likes in the toast of the window around both.
+  await side.click("[data-rk-act=expand]");
+  await stage.waitFor("window.pageHost && document.querySelector('.rk-two')?.checkVisibility()", 60_000);
   const drawn = await cards(browser, side, stage, `document.querySelector(${JSON.stringify(frame)}).contentWindow`, "left:6px;bottom:6px;width:calc(100vw - 12px)");
   for (const kind of KINDS) await pressedUncovered(drawn, kind);
 
@@ -158,7 +161,7 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await turn();
   await browser.waitFor(`${offer}.querySelector("[data-side-enable-error]").textContent === ${JSON.stringify(SHOW_WHOLE)}`);
   assert.equal(await browser.evaluate("window.written"), 0);
-  await drawn.uncover(); await browser.waitFor("!document.querySelector('.is-visible:is([data-toast], [data-molis-host-toast])')");
+  await drawn.uncover();
   await turn();
   await browser.waitFor("window.written > 0");
 });

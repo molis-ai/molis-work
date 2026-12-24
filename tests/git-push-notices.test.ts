@@ -151,6 +151,9 @@ test("a push that may have arrived is told as unconfirmed", { timeout: 180_000 }
   assert.equal(await s.push(), "unknown", "one address took it, the other did not");
   const [notice] = await s.listed(1);
   assert.deepEqual([notice!.text.literal, notice!.detail.literal], ["没能确认「main」推上去了没有", "无法确认推送结果。请先到各个远端核对提交。"]);
+  // The address that took it moved what this folder knows of the remote: that is no word of the other one.
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal((await s.listed(1))[0]!.notification_id, notice!.notification_id);
 });
 
 test("why a push was refused is sorted from what Git prints; anything else stays unconfirmed", () => {

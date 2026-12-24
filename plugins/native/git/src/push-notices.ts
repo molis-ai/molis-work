@@ -67,6 +67,8 @@ interface Told {
   readonly operation_id: string;
   /** Where the branch was when no commit was made to push: until it moves, there is nothing whose push could be looked for. */
   readonly uncommitted_at?: string | null;
+  /** Where this folder had the branch on its remote as it was told. One of several addresses may have taken it: only what moves after this says more. */
+  readonly remote_at: string | null;
 }
 const TOLD_KEY = "git-pushes-told";
 
@@ -80,7 +82,7 @@ export function gitPushNotices(platform: GitPlatform) {
   const told = () => platform.readJson<Told>(TOLD_KEY);
 
   /** Whether the branch is gone, or everything on it is on its remote as this folder knows it. What cannot be read now is left as it is. */
-  async function over({ workspace_id, remote, branch, uncommitted_at }: Told): Promise<boolean> {
+  async function over({ workspace_id, remote, branch, uncommitted_at, remote_at }: Told): Promise<boolean> {
     try {
       const row = await platform.folderOf(workspace_id), client = platform.vcs();
       if (!row) return true;
@@ -90,7 +92,7 @@ export function gitPushNotices(platform: GitPlatform) {
       if (!tip) return uncommitted_at !== null;
       if (tip === uncommitted_at) return false;
       const there = await remoteBranch(client, workspace_id, remote, branch);
-      if (there === null) return false;
+      if (there === null || there === remote_at) return false;
       const apart = await apartFrom(client, workspace_id, tip, there);
       return apart ? apart.ahead === 0 : await reaches(client, workspace_id, there, tip);
     } catch { return false; }
@@ -111,8 +113,9 @@ export function gitPushNotices(platform: GitPlatform) {
     // Pushed, or a newer try at it: what was said of an earlier one no longer stands.
     await takeDown(id);
     if (attempt.state === "landed") return id;
+    const client = platform.vcs(), remote_at = client ? await remoteBranch(client, workspace_id, remote, branch).catch(() => null) : null;
     // Kept first: one that was not told after all is taken down without anybody noticing.
-    platform.remember(TOLD_KEY, id, { workspace_id, remote, branch, operation_id, ...(attempt.commit ? {} : { uncommitted_at: attempt.head }) } satisfies Told);
+    platform.remember(TOLD_KEY, id, { workspace_id, remote, branch, operation_id, remote_at, ...(attempt.commit ? {} : { uncommitted_at: attempt.head }) } satisfies Told);
     const sure = attempt.state === "not-sent" || attempt.problem !== null;
     await services.notifications!.send({
       channel_id: PUSH_FAILED_CHANNEL, key: JSON.stringify([id, attempt.commit, operation_id]),

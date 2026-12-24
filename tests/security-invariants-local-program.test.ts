@@ -119,7 +119,8 @@ test("C-09 P2-1c(b) runProgram awaits endProgram before settling on close when a
   let pid = 0;
   t.after(async () => { if (pid && alive(pid)) try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } await rm(dir, { recursive: true, force: true }); });
   // Direct child dies immediately on SIGTERM (closing pipes so `close` fires at once), while grandchild ignores SIGTERM with closed stdio.
-  const script = `(trap '' TERM; exec sleep 60) </dev/null >/dev/null 2>&1 & echo $! > ${pidFile}; sleep 60`;
+  // The grandchild writes its own pid after `trap`: once the pid is there, SIGTERM is already ignored (`echo $!` outside could come first).
+  const script = `/bin/sh -c 'trap "" TERM; echo $$ > ${pidFile}; exec sleep 60' </dev/null >/dev/null 2>&1 & sleep 60`;
   const stop = new AbortController();
   const run = runProgram({ program: "/bin/sh", argv: ["-c", script], cwd: dir, env, output_limit: 1024, signal: stop.signal });
   for (;;) {

@@ -129,8 +129,6 @@ export interface Editor {
   boundPage: BarReceiver | null; declined: BarReceiver | null;
   mountedEditor: string | null; draftRestoredMount: string | null;
   itemScopeDismissed: boolean; sending: number;
-  /** The conversation the box went along to when its first message founded it, until the box is mounted for that one. */
-  handedOver: string | null;
 }
 export type Put = (child: HTMLElement) => void;
 

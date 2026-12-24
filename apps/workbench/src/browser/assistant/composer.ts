@@ -231,10 +231,10 @@ export function createComposer(options: Options) {
   function syncComposer() {
     if (session.signal.aborted || !window.molisComposer) return;
     const page = display.discussionMode ? null : pageInFront(), desiredMount = composerKey();
-    if (!page && !display.discussionMode && draftHere && mountedFor !== desiredMount && draftHere === drafts.draftAdapters.get(desiredMount)) { editorState.mountedEditor = mountedFor = desiredMount; editorState.handedOver = null; painted = ""; }
-    if ((page ? editorState.boundPage !== page : mountedFor !== desiredMount) && !(editorState.sending && editorState.handedOver === desiredMount && !page)) {
+    if (!page && !display.discussionMode && draftHere && mountedFor !== desiredMount && draftHere === drafts.draftAdapters.get(desiredMount)) { editorState.mountedEditor = mountedFor = desiredMount; painted = ""; }
+    if (page ? editorState.boundPage !== page : mountedFor !== desiredMount) {
       if (composer && draftHere) { if (composer.files().length || composer.materials().length) withFiles.add(draftHere); else withFiles.delete(draftHere); drafts.noteLeft(); }
-      folders.clear(); composer?.destroy(); editorState.boundPage?.bind(null); editorState.boundPage = null; editorState.handedOver = null; closeSendTo(false);
+      folders.clear(); composer?.destroy(); editorState.boundPage?.bind(null); editorState.boundPage = null; closeSendTo(false);
       return page ? mountPage(page) : mountComposer();
     }
     if (page || editorState.sending) return;
@@ -251,7 +251,10 @@ export function createComposer(options: Options) {
     return input.value || kept;
   };
   const hasMaterials = () => Boolean(composer?.files().length || composer?.materials().length || materials.includedSelection() || materials.sendMaterials().length);
-  const say = (text: string, extra: Extra) => { const mount = editorState.mountedEditor; editorState.sending += 1; return sender.post(text, extra).catch(error => { if (mount !== editorState.mountedEditor || session.signal.aborted) return; if (!extra.written_by && !input.value.trim()) starters.setWords(text); showError(error); }).finally(() => { editorState.sending -= 1; syncComposer(); if (!session.signal.aborted && mount === editorState.mountedEditor) composer?.refresh("lines"); }); };
+  const say = (text: string, extra: Extra) => { const mount = editorState.mountedEditor, asked = session.askedIn; editorState.sending += 1;
+    // Its own conversation may have been founded for it, and has the box then.
+    const here = () => !session.signal.aborted && (mount === editorState.mountedEditor || session.askedIn !== asked && session.askedIn === editorState.mountedEditor);
+    return sender.post(text, extra).catch(error => { if (!here()) return; if (!extra.written_by && !input.value.trim()) starters.setWords(text); showError(error); }).finally(() => { editorState.sending -= 1; syncComposer(); if (here()) composer?.refresh("lines"); }); };
   /** False when nothing took them. */
   const addFiles = (chosen: File[]): boolean => { toAssistant(); if (island.dataset.receiver === "discussion") return false; if (editorState.boundPage) { host.showToast?.(readText("workbench.side-panel-browser.files-were-not-given-page"), true); return false; } composer?.attach(chosen); return !!composer; };
   globalThis.molisBarReceiverChanged = syncComposer; session.signal.addEventListener("abort", () => { if (globalThis.molisBarReceiverChanged === syncComposer) globalThis.molisBarReceiverChanged = undefined; }, { once: true });

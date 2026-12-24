@@ -29,7 +29,7 @@ export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   savedEdit?: string;
   /** What the box last held for this draft: words not sent yet, without those of a send on its way. */
   left?: string;
-  /** Set while the stored words are still being read, so an empty box does not yet mean that there are none. */
+  /** Set until the stored words have been read or the person writes here: an empty box does not yet mean that there are none. */
   reading?: object;
   capture?(text: string, before?: string): Promise<unknown> | void;
   prepare?(text: string): Promise<number>;
@@ -156,7 +156,8 @@ function createTeamNewDraft(key: string, route: string, api: Api): Draft {
     async read() {
       const loading = current, reading = this.reading = {};
       await pending?.catch(() => undefined);
-      const { value } = await change({}).finally(() => { if (this.reading === reading) delete this.reading; });
+      const { value } = await change({});
+      if (this.reading === reading) delete this.reading;
       if (current === loading && value !== current?.value) {
         current = { value };
         typed = undefined;
@@ -283,7 +284,7 @@ export function createDrafts(options: Options) {
     const base = event.isTrusted && beforeEdit?.draft === getDraft() ? beforeEdit?.value : undefined;
     beforeEdit = undefined;
     const owner = getDraft();
-    if (owner) delete owner.savedEdit;
+    if (owner) { delete owner.savedEdit; delete owner.reading; }
     void owner?.capture?.(input.value, base)?.catch(() => undefined);
   }, { signal: session.signal });
   /** Before the box turns to another receiver, or its new conversation gets a name. */

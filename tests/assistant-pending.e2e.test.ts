@@ -270,7 +270,7 @@ for (const later of ["", "later words"]) test(`CUI-18: a first message delivered
     if (later) await newWords(browser, later);
     await toDiscussion(browser); await newWords(browser, "for the others");
     await barrier.release(post);
-    // The new conversation is still being read when the person comes back: the box is the assistant's at once, not the discussion's.
+    // Nothing about the new conversation has been answered yet when the person comes back: the box is the assistant's at once, not the discussion's.
     await barrier.next();
     await toAssistant(browser);
     await browser.waitFor(`${field}.value === ${JSON.stringify(later)}`, 3_000);

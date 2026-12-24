@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { CODING_BOX, CODING_COMPOSER, CODING_SEND, CODING_STOP, codingType } from "./fixtures/coding-composer.js";
@@ -217,6 +217,74 @@ test("a task that waits for the person leads to the question itself, and answeri
   assert.equal((await home.ended(ref)).phase, "completed");
   assert.ok(said.at(-1)!.includes("Volunteers"));
   await side.waitFor(`!document.querySelector(${JSON.stringify(waiting)})`, 30_000);
+});
+
+/** A conversation whose round opens a task and then waits to `ask` the person about it; what reaches the page can be held (`hold`) and let go (`release`). */
+async function askingConversation(t: TestContext) {
+  const asked = Promise.withResolvers<void>();
+  t.after(() => asked.resolve());
+  let turn = 0;
+  // The board comes over a stream of its own to each page: here only the conversation's is held, the column's goes on.
+  const opened = await openConversation(t, async () => {
+    if (++turn === 1) return cogniaScriptedResponse({ name: "board-open", input: { id: "reminder", title: "Write the reminder", onFailure: "block-for-human" } });
+    if (turn > 2) return cogniaModelResponse("The reminder is written.");
+    await asked.promise;
+    return cogniaScriptedResponse({ name: "ask-user", input: { why: "Who gets it", questions: [{ prompt: "Send it to whom?", options: [{ label: "Volunteers" }, { label: "Everyone" }] }] } });
+  }, `(()=>{if(window!==window.top)return;let gate=null,go=()=>{};window.hold=()=>{gate=new Promise(done=>{go=done;});};window.release=()=>{gate=null;go();};const inner=window.fetch;
+    window.fetch=async(input,init)=>{const answer=await inner(input,init);if(!answer.body||!String(input?.url||input).includes('/plugin-board-stream'))return answer;
+      return new Response(answer.body.pipeThrough(new TransformStream({async transform(chunk,to){await gate;to.enqueue(chunk);}})),{status:answer.status,headers:answer.headers});};})()`);
+  const { side } = await opened.work("Write a reminder.");
+  await side.waitFor("document.querySelector('[data-coding-tasks] button[data-task][data-state=running]')", 30_000);
+  return { ...opened, side, ask: asked.resolve };
+}
+const question = "document.querySelector('[data-coding-question]')", waitingTask = "[data-coding-tasks] button[data-task][data-state=waiting]";
+const inQuestion = `document.hasFocus() && ${question}?.contains(document.activeElement)`, recordTabs = "document.querySelectorAll('[data-coding-records] [role=tab]').length";
+
+test("a press on a waiting task leads to the question while the conversation's own board is still behind", { timeout: 120_000 }, async t => {
+  const { page, frame, side, ask } = await askingConversation(t);
+  await page.evaluate("window.hold()");
+  ask();
+  await frame.waitFor(question + "?.checkVisibility()", 30_000);
+  await side.click(waitingTask, 1, "center", 30_000);
+  await frame.waitFor(inQuestion, 10_000);
+  await page.evaluate("window.release()");
+  assert.equal(await frame.evaluate(recordTabs), 0, "no record of the round was opened instead");
+});
+
+for (const goesOn of [false, true]) test("a press on a waiting task leads to the question once it is read, and leaves the keyboard with a person who went on to write, goes on=" + goesOn, { timeout: 120_000 }, async t => {
+  const { page, frame, side, ask } = await askingConversation(t);
+  // The question's card comes with a read of the session, which the board does not wait for.
+  await frame.evaluate(`(()=>{let go;const gate=new Promise(done=>{go=done;}),inner=window.fetch;window.letRead=go;window.fetch=async(input,init)=>{if(String(input?.url||input).includes('?window='))await gate;return inner(input,init);};})()`);
+  ask();
+  await side.click(waitingTask, 1, "center", 30_000);
+  await frame.waitFor("document.hasFocus()", 10_000);
+  assert.equal(await frame.evaluate(`Boolean(${question})`), false, "the card is not there yet");
+  if (goesOn) { await page.click(CODING_BOX); await page.fill(CODING_BOX, "Meanwhile"); }
+  await frame.evaluate("window.letRead()");
+  await frame.waitFor(goesOn ? question + "?.checkVisibility()" : inQuestion, 30_000);
+  assert.equal(await frame.evaluate(recordTabs), 0, "the question is answered in the conversation, not in a record of the round");
+  if (goesOn) assert.deepEqual(await page.evaluate(`[document.activeElement === document.querySelector(${JSON.stringify(CODING_BOX)}), ${box}]`), [true, "Meanwhile"]);
+});
+
+test("the keyboard reaches the question at every press, however late the browser brings it, and stays on its control when the card is drawn again", { timeout: 120_000 }, async t => {
+  const { page, frame, side, ask } = await askingConversation(t);
+  ask();
+  await frame.waitFor(question + "?.checkVisibility()", 30_000);
+  // The press is told to the conversation at once; the keyboard follows as late as a busy machine brings it.
+  await page.evaluate("(()=>{const focus=HTMLIFrameElement.prototype.focus;window.late=0;HTMLIFrameElement.prototype.focus=function(...given){setTimeout(()=>focus.apply(this,given),window.late);};})()");
+  for (const late of [0, 0, 150, 0]) {
+    await page.evaluate(`void(window.late=${late})`);
+    await side.click(waitingTask, 1, "center", 30_000);
+    await frame.waitFor(inQuestion, 10_000);
+    await frame.evaluate("new Promise(done=>setTimeout(done,250))");
+    assert.equal(await frame.evaluate(inQuestion), true, "nothing that comes later takes the keyboard from it");
+  }
+  await frame.evaluate(`${question}.querySelector('[data-ix-option="1"]').focus()`);
+  await frame.evaluate(`(()=>{window.before=${question};const inner=window.fetch;window.fetch=async(input,init)=>{const path=String(input?.url||input);if(!path.includes('?window='))return inner(input,init);
+    const answer=await inner(path.replace(/&known=[^&]*/,''),init),read=await answer.json();for(const run of read.runs)for(const item of run.awaiting_input||[])if(item.view)item.view.title='Who gets it, in other words';return new Response(JSON.stringify(read),{status:answer.status,headers:answer.headers});};})()`);
+  await page.evaluate("window.dispatchEvent(new Event('focus'))");
+  await frame.waitFor(`${question} !== window.before && ${question}.textContent.includes('in other words')`, 30_000);
+  assert.equal(await frame.evaluate(`document.activeElement === ${question}.querySelector('[data-ix-option="1"]')`), true);
 });
 
 const pictures = `document.querySelectorAll(${JSON.stringify(CODING_COMPOSER + " [data-composer-remove]")}).length`;

@@ -170,7 +170,7 @@ test('ASR-02/03 real Web routing isolates A/B, retains root data behind login, r
   };
   try {
     const verifySignedOut = async () => {
-      for (const held of [{}, {'x-molis-work-control-token':rootToken}]) for (const route of ['/api/settings/projects', '/api/settings/diagnostics', '/api/spaces', '/projects/'+localProject.project_id+'/api/events']) {
+      for (const held of [{}, {'x-molis-work-control-token':rootToken}] as Record<string, string>[]) for (const route of ['/api/settings/projects', '/api/settings/diagnostics', '/api/spaces', '/projects/'+localProject.project_id+'/api/events']) {
         const refused = await fetch(origin+route, {headers:{Origin:origin,...held}});
         assert.equal(refused.status,401,route+': an installation nobody is signed in to never opens root business data or installation facts');
       }

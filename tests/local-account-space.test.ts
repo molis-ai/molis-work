@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {existsSync, readFileSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import test, {type TestContext} from 'node:test';
 import {NATIVE_SESSION_FILE, NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host';

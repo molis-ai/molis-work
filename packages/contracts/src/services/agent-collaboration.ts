@@ -69,7 +69,7 @@ export interface AgentContinuationView {
   run_id?: string;
   /** Why it did not go on by itself: the wait's end, or the refusal of the start. The person decides then. */
   reason?: { code: string; note?: string };
-  /** The runtime is asking for its start right now. */
+  /** Its round is being started right now: it can no longer be given up. */
   starting?: true;
 }
 
@@ -107,6 +107,10 @@ export interface AgentContinuationStartRequest {
   node_id: string;
   /** Rounds in a row the session went on in by itself since a person last started one. */
   rounds_alone: number;
+  /** The person queued this round behind another conversation: it is theirs, and neither of the other two holds it. */
+  queued?: true;
+  /** The person stopped the session's latest round: what it waits for stays for them until a round of theirs has run. The Assistant keeps its own word of that (a work's hold). */
+  stopped?: true;
 }
 
 /**
@@ -120,7 +124,7 @@ export type AgentContinuationStartAnswer =
   | { refused: { code: string } }
   | { later: { code: string; again?: true } };
 
-/** Rounds in a row a plugin's session goes on in by itself; then it stops and says so (`agent.auto_round_cap`), and the person's next word starts the count again. */
+/** The most rounds in a row a plugin's session goes on in by itself, whatever it declares (`agent.conversation.rounds_alone`); then it stops and says so (`agent.auto_round_cap`), and the person's next word starts the count again. */
 export const AGENT_ROUNDS_ALONE = 50;
 
 export type AgentContinuationStarter = (request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>;

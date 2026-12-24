@@ -225,6 +225,21 @@ test("S-continuation-start a parked session whose model is gone when its wait en
   assert.equal(parked.requests.length, 4, "no model was asked");
 });
 
+// The person cannot write to a Coding session while it waits for a command, so its stopped round is told to the platform here as the runtime's side would
+// (`stoppedByPerson`; the whole way is in security-invariants-plugin-conversation.test.ts): from there on everything is Coding's own.
+test("S-continuation-start a parked session whose latest round the person stopped says so when its wait ends, and goes on when they start it", { timeout: 120_000 }, async t => {
+  const parked = await parkedSession(t), f = await parked.open(t), { project, session_id, page } = await park(f, parked.folder), plugins = f.plugins(), continueRound = plugins.continueRound.bind(plugins);
+  t.mock.method(plugins, "continueRound", (request: Parameters<typeof continueRound>[0]) => continueRound({ ...request, stopped: true }));
+  await parked.finish();
+  const held = async () => (await f.adapter.collaboration!.read(project.project_id))[0];
+  await until("nothing says why it waits", async () => (await held())?.continuation?.reason?.code === "agent.stopped_by_person", 30_000);
+  const { session } = await f.web.get<{ session: { queued: { note?: string } } }>(page);
+  assert.match(session.queued.note ?? "", /你停下过这个对话/);
+  assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id })).runs.length, 1, "nothing started by itself");
+  await f.web.post(page + "/queued", { action: "start", wait_id: (await held())!.wait!.wait_id });
+  await wentOn(f, project.project_id, session_id, parked.requests);
+});
+
 for (const asks of ["runtime", "Host"]) test(`S-continuation-start a wait whose round is being started, asked for by the ${asks}, can no longer be given up, and the person is told so`, { timeout: 120_000 }, async t => {
   const parked = await parkedSession(t), f = await parked.open(t), { project, session_id, page } = await park(f, parked.folder);
   const { wait } = (await f.adapter.collaboration!.read(project.project_id))[0]!, entered = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();

@@ -53,7 +53,7 @@ export { createCommandDispatchGuard } from "./adapters/prologue-approvals.js";
 export { observeRun, type RunObservationStart } from "./adapters/prologue-effects.js";
 export { RUN_EVENT_RECORDING, type RecordedRunEvent } from "./adapters/prologue-effects.js";
 export { createPrologueSurfaces, surfaceRules } from "./adapters/prologue-surfaces.js";
-export { createCollaborationHost, createContinuationStarts, roundsAlone } from "./adapters/prologue-collaboration.js";
+export { createCollaborationHost, createContinuationStarts, roundsAlone, stoppedByPerson } from "./adapters/prologue-collaboration.js";
 export { deliverDesktopAct } from "./adapters/prologue-surface-review-words.js";
 export { projectQuestion, answerProblems } from "./adapters/prologue-questions.js";
 export { REFERENCE_KIND_LIMITS } from "./adapters/prologue-model-switch.js";

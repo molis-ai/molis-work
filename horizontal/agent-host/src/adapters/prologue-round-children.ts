@@ -383,6 +383,14 @@ export function limitRolelessTools(runtime: Runtime, session: string, tools: rea
   done.addEventListener("abort", () => runtime.hooks.unregister(id), { once: true });
 }
 
+/** A round of one call ends with it (`frozen.one_call`): it may wait for its commands while it runs, never leave its step waiting for them (S-15). */
+export function keepWithinCall(runtime: Runtime, session: string, why: string, done: AbortSignal) {
+  const id = `molis-one-call-${session}`;
+  runtime.hooks.register({ id, event: "tool-before", blocking: true, forSession: session, handler: context =>
+    context.toolName === "await-commands" && (context.input as { park?: unknown } | undefined)?.park ? { kind: "deny", why } : { kind: "allow" } });
+  done.addEventListener("abort", () => runtime.hooks.unregister(id), { once: true });
+}
+
 /** Bind a gateway round's child Session to a gateway of its own before its first model dispatch. */
 export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" | "options" | "index" | "network">, ref: ExactRef<"session">,
   role: NonNullable<PrologueStartInput["subagents"]>[number], gateway: NonNullable<PrologueStartInput["action_gateway"]>, requested: readonly string[], authority: { assertCurrent(): void; stopping(): boolean; parentRun: string; work?: PrologueWorkDelegation; windowTokens?: number; selectPrompt?: PrologueStartInput["selectPrompt"] }, promptReader?: DynamicTool) {

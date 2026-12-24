@@ -153,21 +153,21 @@ test("CHO-08, CHO-09: context window scaling and the proportional compaction lin
   assert.deepEqual(effectiveContextWindow(64_000, 200_000), { window_tokens: 64_000 });
   assert.deepEqual(effectiveContextWindow(1_000_000, 200_000, 128_000), { window_tokens: 128_000, stated_window_tokens: 1_000_000 });
   assert.deepEqual(effectiveContextWindow(undefined, 200_000), { window_tokens: 200_000, window_unknown: true });
-  assert.equal(effectiveCompactionAboveTokens({ above_tokens: 150_000, window_ratio: 0.75 }, { window_tokens: 1_000_000 }), 750_000);
-  assert.equal(effectiveCompactionAboveTokens({ above_tokens: 150_000, window_ratio: 0.75 }, { window_tokens: 64_000 }), 48_000);
+  assert.equal(effectiveCompactionAboveTokens({ window_ratio: 0.75 }, { window_tokens: 1_000_000 }), 750_000);
+  assert.equal(effectiveCompactionAboveTokens({ window_ratio: 0.75 }, { window_tokens: 64_000 }), 48_000);
   // Coding's and the assistant's line: nine tenths of the window, sooner when the reply needs more than what is left.
-  const late = { above_tokens: 108_000, window_ratio: 0.9 };
+  const late = { window_ratio: 0.9 };
   assert.equal(effectiveCompactionAboveTokens(late, { window_tokens: 1_000_000 }), 900_000);
   assert.equal(effectiveCompactionAboveTokens(late, { window_tokens: 128_000 }, { max_output_tokens: 32_000 }), 96_000);
-  assert.equal(effectiveCompactionAboveTokens({ above_tokens: 150_000 }, { window_tokens: 1_000_000 }), 150_000);
+  assert.equal(effectiveCompactionAboveTokens(late, undefined), 108_000, "of the window the runtime assumes, where none is known");
   // The person's rate for the model wins over the Agent's line, whether or not its window is known, and leaves the reply its room.
-  const declared = { above_tokens: 48_000, window_ratio: 0.4 };
+  const declared = { window_ratio: 0.4 };
   assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 1_000_000, compact_at_percent: 80 }), 800_000);
   // Lookups stay until the run's own compaction wherever the window is at least the default one.
   for (const [window, keeps] of [[1_000_000, true], [120_000, true], [119_999, false], [undefined, true]] as const)
     assert.equal(observationRetention(window).microCompaction !== undefined, keeps, `a window of ${window}`);
-  assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 120_000, window_unknown: true, compact_at_percent: 80 }), 96_000);
-  assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 120_000, window_unknown: true }), 48_000);
+  assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 120_000, compact_at_percent: 80 }), 96_000);
+  assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 120_000 }), 48_000);
   assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 64_000, compact_at_percent: 95 }, { thinking: "adaptive" }), 32_000);
   assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 64_000, compact_at_percent: 95 }, { max_output_tokens: 16_000 }), 48_000);
   assert.equal(ASSUMED_MODEL_WINDOW_TOKENS, 120_000, "the settings name the window the runtime assumes");

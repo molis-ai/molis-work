@@ -1,4 +1,7 @@
-import type { Runtime } from "@prologue/sdk";
+import { isDeepStrictEqual } from "node:util";
+import type { ExactRef, Runtime } from "@prologue/sdk";
+import type { AgentRoleExecution } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { AGENT_TOOLS } from "../tool-catalog.js";
 import type { AgentBoardHolder, AgentBoardTask, AgentBoardTaskState, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
@@ -7,8 +10,10 @@ import { followedSessionsPort } from "./prologue-followed-sessions.js";
 import { addedByPerson, boardOrder, followedJobOf, handedOver, hasPartOut, isWorkPart, isWorkRoot, neverStood, openToPerson } from "./prologue-work-graphs.js";
 import { stepWorkReader } from "./prologue-step-work.js";
 import { planOfCell, type SessionIndexStore } from "./prologue-session-index.js";
-import type { AgentConversationState, AgentGoal, AgentGoalCheckInput, AgentGoalCheckResult, AgentGoalInput } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { GOAL_CHECK, OWN_STEPS, OWN_STEPS_CHECK } from "../run-prompts.js";
+import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import type { AgentDoneCheck } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { AgentConversationState, AgentGoal, AgentGoalCheckInput, AgentGoalCheckResult, AgentGoalInput, AgentGoalRules } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import { GOAL_ANY_FILE, GOAL_CHECK, GOAL_COMMANDS, GOAL_FILES, OWN_STEPS, OWN_STEPS_CHECK } from "../run-prompts.js";
 
 type Board = ReturnType<Runtime["boards"]["get"]>;
 
@@ -166,14 +171,16 @@ type Verifier = NonNullable<NonNullable<Parameters<typeof import("@prologue/sdk"
 /** The one check every conversation goal closes on; the runtime finds it by this id again after a restart. */
 export const GOAL_VERIFIER = "molis.conversation-goal";
 
-/** A round's own check of its goal: the plugin's `goal_verifier_action`, called with the round's grant. */
+/** A round's own check of its goal: the plugin's `done_action`, called with the round's grant. */
 export type GoalCheck = (input: AgentGoalCheckInput, signal: AbortSignal) => Promise<AgentGoalCheckResult>;
 
 /**
- * Kept with the runtime's objective: the task that measures the goal, or the tasks already on the board when it was set, which do not.
+ * Kept with the runtime's objective: the task that measures the goal, or the tasks already on the board when it was set, which do not, and
+ * what else the plugin holds its goals to: `files` written since `set_at` (an empty list: any), `checks` run in the round that reaches it.
  * `own`: nobody set a goal, and the objective only keeps the AI at the steps it listed itself; `plan` names the plan this round executes.
  */
-interface GoalScope { readonly task?: string; readonly before?: readonly string[]; readonly own?: true; readonly plan?: string }
+interface GoalScope { readonly task?: string; readonly before?: readonly string[]; readonly set_at?: string; readonly files?: readonly string[]; readonly checks?: readonly AgentDoneCheck[];
+  readonly own?: true; readonly plan?: string }
 
 const scopeOf = (objective: Objective): GoalScope => {
   const condition = objective.conditions.find(one => one.kind === "verifier" && one.verifierId === GOAL_VERIFIER);
@@ -188,11 +195,18 @@ export function goalOf(objective: Objective | undefined): AgentGoal | undefined 
   return { description: objective.description, ...(task ? { task_id: task } : {}), state: objective.state };
 }
 
-/** Set again in the same words, the goal is taken up where it stands: the tasks already opened for it still count. */
-export function goalObjective(goal: AgentGoalInput, board: Board, held: Objective | undefined): Parameters<Session["setObjective"]>[0] {
-  const before = held?.description === goal.description && goalOf(held) ? scopeOf(held).before : undefined;
-  return { description: goal.description, conditions: [{ kind: "verifier", verifierId: GOAL_VERIFIER, label: GOAL_CHECK.body,
-    params: goal.task_id ? { task: goal.task_id } : { before: before ?? board.nodes.map(node => node.id) } }] };
+const commandLine = ({ command, args = [] }: AgentDoneCheck) => [command, ...args].join(" ");
+
+/** Set again in the same words, the goal is taken up where it stands: the tasks already opened and the files already written for it still count. */
+export function goalObjective(goal: AgentGoalInput, board: Board, held: Objective | undefined, { changed_files, checks_passed: checks, stuck_after }: AgentGoalRules = {}): Parameters<Session["setObjective"]>[0] {
+  const { before, set_at = new Date().toISOString() } = held?.description === goal.description && goalOf(held) ? scopeOf(held) : {};
+  const files = changed_files && (changed_files.paths ?? []);
+  // What the runtime tells the round is still missing names everything it is held to.
+  const label = [GOAL_CHECK.body, ...(files ? [files.length ? fillPrompt(GOAL_FILES.body, { paths: files.join(", ") }) : GOAL_ANY_FILE.body] : []),
+    ...(checks ? [fillPrompt(GOAL_COMMANDS.body, { commands: checks.map(commandLine).join(", ") })] : [])].join("; ");
+  return { description: goal.description, ...(stuck_after === undefined ? {} : { maxStalledTurns: stuck_after }), conditions: [{ kind: "verifier", verifierId: GOAL_VERIFIER, label,
+    params: { ...(goal.task_id ? { task: goal.task_id } : { before: [...before ?? board.nodes.map(node => node.id)] }), ...(files ? { set_at, files: [...files] } : {}),
+      ...(checks ? { checks: checks.map(({ command, args }) => ({ command, args: [...args ?? []] })) } : {}) } }] };
 }
 
 /**
@@ -200,13 +214,13 @@ export function goalObjective(goal: AgentGoalInput, board: Board, held: Objectiv
  * steps the AI lists itself. `undefined`: the session holds that already, with nothing counted against it. A round that cannot report on
  * a step now (`reports`) could never finish one, so it is kept to none, and what an earlier round left held is closed.
  */
-export function roundObjective(held: Objective | undefined, plan: string | undefined, reports: boolean): Parameters<Session["setObjective"]>[0] | "close" | undefined {
+export function roundObjective(held: Objective | undefined, plan: string | undefined, reports: boolean, stuckAfter?: number): Parameters<Session["setObjective"]>[0] | "close" | undefined {
   const { own, plan: at } = held ? scopeOf(held) : {};
   if (held && !own && held.state === "open") return undefined;
-  if (held && !own && held.state === "stalled") return { description: held.description, conditions: held.conditions };
+  if (held && !own && held.state === "stalled") return { description: held.description, conditions: held.conditions, maxStalledTurns: held.maxStalledTurns };
   if (!reports) return held?.state === "open" ? "close" : undefined;
   if (held?.state === "open" && at === plan && held.stalledTurns === 0) return undefined;
-  return { description: OWN_STEPS.body, conditions: [{ kind: "verifier", verifierId: GOAL_VERIFIER, label: OWN_STEPS_CHECK.body,
+  return { description: OWN_STEPS.body, ...(stuckAfter === undefined ? {} : { maxStalledTurns: stuckAfter }), conditions: [{ kind: "verifier", verifierId: GOAL_VERIFIER, label: OWN_STEPS_CHECK.body,
     params: { own: true, ...(plan ? { plan } : {}) } }] };
 }
 
@@ -218,16 +232,16 @@ const CHILD_ENDED: readonly string[] = ["completed", "failed", "cancelled", "tri
  * handed out or a question of its session is open it is kept to no steps: the runtime presses nobody who waits, and would end the round without looking
  * at what the person said during its last reply, or without marking what they said before as read, so they would say it twice (SDK).
  */
-export function stepKeeper(runtime: Runtime, session: Session, board: () => Promise<Board>, plan: string | undefined, reports: boolean): () => Promise<void> {
+export function stepKeeper(runtime: Runtime, session: Session, board: () => Promise<Board>, plan: string | undefined, reports: boolean, stuckAfter?: number): () => Promise<void> {
   const id = session.ref.id;
   const waits = async () => runtime.waits.list({ session: id, states: ["waiting"] }).some(wait => wait.scope.kind === "board-step") || runtime.effects.pendings.openOf(id).length > 0
     || runtime.subagents.list().some(child => child.parentSession.id === id && (child.queued !== undefined || !CHILD_ENDED.includes(child.state)))
     || hasPartOut((await board()).nodes, id);
   let waited: boolean | undefined;
   return async () => {
-    const now = await waits();
+    const now = reports && await waits();
     if (now === waited) return;
-    const objective = roundObjective(await session.objective(), plan, reports && !now);
+    const objective = roundObjective(await session.objective(), plan, reports && !now, stuckAfter);
     if (objective === "close") await session.closeObjective();
     else if (objective) await session.setObjective(objective);
     waited = now;
@@ -292,27 +306,61 @@ function goalStanding(board: Board, scope: GoalScope, session: string, run: stri
   return open.some(node => node.state === "failed" || isMine(node, session) && (node.state === "ready" || node.state === "running")) ? "continue" : "park";
 }
 
+type Evidence = Parameters<Verifier>[0]["evidence"];
+type Subject = NonNullable<ReturnType<Runtime["effects"]["get"]>>["proposal"]["subject"];
+
+/** What a plugin may hold its goals to besides their tasks: files written, commands passed. */
+export type GoalAsk = "files" | "commands";
+const WRITING = new Set(AGENT_TOOLS.filter(tool => tool.needs === "text-edit").map(tool => tool.name));
+/** Which of the two a round can do itself, by how far its role may act and the tools it holds. One that only hands them out does neither: what a sub-task does is not its own receipt. */
+export const goalAbles = (execution: AgentRoleExecution, tools: readonly string[]): GoalAsk[] => [
+  ...(execution !== "read-only" && tools.some(tool => WRITING.has(tool)) ? ["files" as const] : []),
+  ...(execution === "operate" && tools.includes("run-command") ? ["commands" as const] : [])];
+
+/** What of it is not shown yet: by this round's receipts, and for files by those of the goal's earlier rounds too. `done`: what this round changed or ran, in order. */
+async function unshown({ files, checks, set_at }: GoalScope, evidence: Evidence, done: readonly (Subject | undefined)[], writtenBefore: (since: string) => Promise<readonly string[]>): Promise<GoalAsk[]> {
+  // The last time it ran decides, and it says nothing of a file written after it. The checks the runtime runs by itself after a write are not the round's.
+  const passed = ({ command, args = [] }: AgentDoneCheck) => {
+    const last = evidence.checks.filter(one => one.executable === command && args.every((arg, at) => one.argv[at] === arg)).at(-1);
+    if (last?.exitCode !== 0 || last.timedOut || last.cancelled) return false;
+    const ran = done.map(one => one?.what === "command" && !one.afterWrite && one.executable === last.executable && isDeepStrictEqual([...one.argv], [...last.argv])).lastIndexOf(true);
+    return ran >= 0 && !done.slice(ran).some(one => one?.what === "path");
+  };
+  const written = files && new Set([...evidence.changes.map(change => change.path), ...await writtenBefore(set_at ?? "")]);
+  return [...(written && !(files.length ? files.every(path => written.has(path)) : written.size) ? ["files" as const] : []), ...(checks && !checks.every(passed) ? ["commands" as const] : [])];
+}
+
 export function goalVerifier(deps: {
   readBoard(session: string): Promise<Board>;
   readView(session: string): Promise<AgentGoalCheckInput["board"]>;
   readGoal(session: string): Promise<AgentConversationState["goal"]>;
   check(run: string): GoalCheck | undefined;
+  /** The files the conversation's rounds before this one wrote at that time or later, as their round's folder names them. */
+  writtenBefore(session: string, run: string, since: string): Promise<readonly string[]>;
+  /** What the runtime recorded a change of a round to be of. */
+  subjectOf(effect: ExactRef<"effect">): Subject | undefined;
+  /** What this round can do itself of what a goal may ask for (`goalAbles`). */
+  ables(run: string): readonly GoalAsk[];
   /** The person did not let this round start its next step. */
   held(run: string): boolean;
   runtimeId: string;
 }): Verifier {
-  return async ({ session, run, params, signal, board }) => {
+  return async ({ session, run, params, signal, board, evidence }) => {
     if (deps.held(run.id)) return { status: "park" };
     const scope = (params ?? {}) as GoalScope;
     // With nothing left to go on with it is met, not parked: the round ends the ordinary way, and the next one is kept to its steps anew.
     if (scope.own) return { status: board ? ownStanding(board, scope, session.id, run.id) : "met" };
-    const check = deps.check(run.id);
-    // A round off the board opens no task for the goal: only the plugin's own check can say more, and without one the goal waits.
-    if (!board && !check) return { status: "park" };
+    const check = deps.check(run.id), asks = Boolean(scope.files || scope.checks);
+    // A round off the board opens no task for the goal: only what the plugin declares can say more, and without any of it the goal waits.
+    if (!board && !check && !asks) return { status: "park" };
     const standing = board ? goalStanding(await deps.readBoard(session.id), scope, session.id, run.id) : undefined;
-    // The plugin is asked last: only once nothing of the goal is left to do on the board. With no task to go by and no check to ask, the
-    // round ends and the goal waits.
-    if (!check || standing === "continue" || standing === "park") return { status: standing ?? "park" };
+    // What the plugin declares comes last: only once nothing of the goal is left to do on the board. With no task to go by and nothing
+    // declared, the round ends and the goal waits.
+    if (standing === "continue" || standing === "park") return { status: standing };
+    const left = asks ? await unshown(scope, evidence, evidence.writes.map(({ ref }) => deps.subjectOf(ref)), since => deps.writtenBefore(session.id, run.id, since)) : [];
+    // A round that cannot do what is left is not pressed for it: it ends with its reply, and the goal waits for one that can.
+    if (left.length) return { status: left.some(ask => deps.ables(run.id).includes(ask)) ? "continue" : "park" };
+    if (!check) return { status: standing ?? (asks ? "met" : "park") };
     const goal = await deps.readGoal(session.id);
     if (!goal) return { status: "park" };
     const { state: _state, ...input } = goal;

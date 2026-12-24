@@ -3,7 +3,7 @@ import test from "node:test";
 import { AGENT_ROUNDS_ALONE, type AgentContinuationStartAnswer, type AgentContinuationStartRequest, type AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { agentContinuationStarts, type ContinuationStartHost } from "@molis-ai/molis-work-app-local-host";
-import { createCollaborationHost, createContinuationStarts, roundsAlone } from "@molis-ai/molis-work-service-agent-host/testing";
+import { createCollaborationHost, createContinuationStarts, roundsAlone, stoppedByPerson } from "@molis-ai/molis-work-service-agent-host/testing";
 
 // S-continuation-start (specs/work-line/spec.md, result return; decision 118): a session whose wait is over goes on by itself through one
 // starter of the Home. The Assistant starts its own sessions; a plugin's are started by the installation that owns them.
@@ -15,6 +15,10 @@ const checks = { forRun: () => undefined } as never;
 /** The installation a session belongs to, as a start request names it. */
 const PLUGIN = { plugin_id: OWNER.plugin_id, install_id: OWNER.install_id };
 const due = (session_id = "s1", request_key = "k1") => ({ session_id, request_key, wait_id: "w1", taskboard_id: "g1", node_id: "n1" });
+type Known = Parameters<ReturnType<typeof createContinuationStarts>["reads"]>[1];
+/** What the boards say of a continuation: nothing special, unless a test says otherwise. */
+const known = (more: Partial<Known> = {}): Known => ({ queued: () => false, subtasks: () => false, claimed: () => false, ...more });
+const standing = async () => ({ alone: 0, stopped: false });
 const settled = async () => { for (let turn = 0; turn < 10; turn++) await new Promise(resolve => setImmediate(resolve)); };
 
 test("S-continuation-start the start ask names the owner the session index holds, no owner is asked for a session the index does not know, and a refusal leaves the continuation to the person (PWA-155)", async () => {
@@ -23,7 +27,7 @@ test("S-continuation-start the start ask names the owner the session index holds
   const starts = createContinuationStarts(async id => {
     if (unavailable) throw new Error("session index temporarily unavailable");
     return owners.get(id);
-  }, async () => 3, async (_session, run) => run === "r9");
+  }, async () => ({ alone: 3, stopped: false }), async (_session, run) => run === "r9");
   const host = createCollaborationHost(checks, starts);
   // Nothing served yet: the continuation stays eligible for the next round.
   assert.deepEqual(await host.startContinuation!(asked()), { later: { code: "agent.continuation_no_starter" } });
@@ -56,8 +60,8 @@ test("S-continuation-start the start ask names the owner the session index holds
 
 test("S-continuation-start what waited for the starter or for its owner is asked for once they are there, one session at a time, and never twice at once", async () => {
   const open = new Map([["k1", due()], ["k2", due("s2", "k2")]]), owners = new Map([["s1", OWNER], ["s2", { ...OWNER, install_id: "another" }]]);
-  const starts = createContinuationStarts(async id => owners.get(id), async () => 0, async () => true);
-  starts.reads(session => [...open.values()].filter(one => session === undefined || one.session_id === session), () => false);
+  const starts = createContinuationStarts(async id => owners.get(id), standing, async () => true);
+  starts.reads(session => [...open.values()].filter(one => session === undefined || one.session_id === session), known());
   const heard: string[] = [], release = Promise.withResolvers<void>();
   let answer: AgentContinuationStartAnswer = { later: { code: "agent.continuation_owner_not_running" } };
   starts.serve(async request => { heard.push(request.request_key); await release.promise; if ("run" in answer) open.delete(request.request_key); return answer; });
@@ -88,8 +92,8 @@ test("S-continuation-start what waited for the starter or for its owner is asked
 
 test("S-continuation-start a start that can only be tried again later is asked for again, and nothing is after the runtime closes", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const starts = createContinuationStarts(async () => OWNER, async () => 0, async () => true);
-  starts.reads(() => [due()], () => false);
+  const starts = createContinuationStarts(async () => OWNER, standing, async () => true);
+  starts.reads(() => [due()], known());
   let asks = 0;
   starts.serve(async () => { asks++; return { later: { code: "coding.session_busy", again: true } }; });
   await settled();
@@ -108,8 +112,8 @@ test("S-continuation-start a start that can only be tried again later is asked f
 test("S-continuation-start a session whose record cannot be read is asked about again until it can, and a refusal of waits taken together is kept for each", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let busy = true, asks = 0;
-  const starts = createContinuationStarts(async () => { if (busy) throw new Error("busy"); return OWNER; }, async () => 0, async () => true);
-  starts.reads(() => [due()], () => false);
+  const starts = createContinuationStarts(async () => { if (busy) throw new Error("busy"); return OWNER; }, standing, async () => true);
+  starts.reads(() => [due()], known());
   starts.serve(async () => { asks++; return { refused: { code: "coding.workspace_gone" } }; });
   await settled();
   for (let pause = 0; pause < 4; pause++) { t.mock.timers.tick(30_000); await settled(); }
@@ -124,8 +128,8 @@ test("S-continuation-start a session whose record cannot be read is asked about 
 
 test("S-continuation-start a start that breaks closes nothing: the runtime is told later and it is asked for again, one a round took up untold included", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const starts = createContinuationStarts(async () => OWNER, async () => 0, async () => true), open = new Map<string, ReturnType<typeof due>>(), heard: string[] = [];
-  starts.reads(() => [...open.values()], () => false);
+  const starts = createContinuationStarts(async () => OWNER, standing, async () => true), open = new Map<string, ReturnType<typeof due>>(), heard: string[] = [];
+  starts.reads(() => [...open.values()], known());
   let broken = true;
   const answers: AgentContinuationStartAnswer[] = [];
   starts.serve(async ({ request_key, session_id }) => {
@@ -153,8 +157,8 @@ test("S-continuation-start a start that breaks closes nothing: the runtime is to
 
 test("S-continuation-start an owner that comes back while the runtime asks is asked once that is answered, and a refused neighbour is left to the person", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const starts = createContinuationStarts(async () => OWNER, async () => 0, async () => true), open = new Map([["k2", due("s1", "k2")]]), heard: string[] = [];
-  starts.reads(() => [...open.values()], () => false);
+  const starts = createContinuationStarts(async () => OWNER, standing, async () => true), open = new Map([["k2", due("s1", "k2")]]), heard: string[] = [];
+  starts.reads(() => [...open.values()], known());
   const release = Promise.withResolvers<void>();
   starts.serve(async ({ request_key }) => {
     heard.push(request_key);
@@ -175,12 +179,31 @@ test("S-continuation-start an owner that comes back while the runtime asks is as
 });
 
 test("S-continuation-start a round the person queued is theirs, however many went before it alone", async () => {
-  const starts = createContinuationStarts(async () => OWNER, async () => AGENT_ROUNDS_ALONE, async () => true), heard: number[] = [];
-  starts.reads(() => [due("s1", "k1"), due("s2", "k2")], next => next.request_key === "k2");
+  const starts = createContinuationStarts(async () => OWNER, async () => ({ alone: AGENT_ROUNDS_ALONE, stopped: false }), async () => true), heard: number[] = [];
+  starts.reads(() => [due("s1", "k1"), due("s2", "k2")], known({ queued: next => next.request_key === "k2" }));
   starts.serve(async request => { heard.push(request.rounds_alone); return { run: { run_id: "r1", session_id: request.session_id } }; });
   await settled();
   assert.deepEqual(heard, [AGENT_ROUNDS_ALONE, 0]);
   starts.close();
+});
+
+test("S-continuation-start after the person stopped the latest round the start is told so, but not for what they queued, nor for what sub-tasks bring", async () => {
+  const starts = createContinuationStarts(async () => OWNER, async () => ({ alone: 0, stopped: true }), async () => true), heard: Array<[string, true | undefined, true | undefined]> = [];
+  starts.reads(() => [due("s1", "k1"), due("s2", "k2"), due("s3", "k3")], known({ queued: next => next.request_key === "k2", subtasks: next => next.request_key === "k3" }));
+  starts.serve(async ({ request_key, stopped, queued, session_id }) => { heard.push([request_key, stopped, queued]); return { run: { run_id: "r1", session_id } }; });
+  await settled();
+  assert.deepEqual(heard, [["k1", true, undefined], ["k2", undefined, true], ["k3", undefined, undefined]]);
+  starts.close();
+});
+
+test("the person stopped a session's latest round when the round keeps their stop and no reason of the Host's", () => {
+  const stop = { run_id: "r", stop_intent: "stopped" };
+  assert.equal(stoppedByPerson([{ run_id: "r" }, stop, {}]), true, "a start that never got a run is none");
+  assert.equal(stoppedByPerson([stop, { run_id: "r" }]), false, "a round of theirs has run since");
+  assert.equal(stoppedByPerson([stop, { run_id: "r", by_itself: true }]), true, "what sub-tasks brought ran a round, not the person");
+  assert.equal(stoppedByPerson([{ run_id: "r" }, { ...stop, by_itself: true }]), true, "nor does it matter who started the one they stopped");
+  assert.equal(stoppedByPerson([{ ...stop, stop_category: "guardrail" }]), false, "the Host's own stop");
+  assert.equal(stoppedByPerson([]), false);
 });
 
 test("a session's rounds in a row are counted from the person's last one", () => {

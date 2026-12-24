@@ -118,8 +118,8 @@ function defaultRunOutputTokens(protocol: string | undefined, windowTokens = DEF
 }
 
 /**
- * The round budget wins over the person's per-model limit. Otherwise thinking and the answer share the raised
- * thinking ceiling, or an ordinary call uses the protocol default for the round's window.
+ * The person's own limit for the model comes first, then the round's budget (what the plugin sends, or its declaration). With neither,
+ * thinking and the answer share the raised thinking ceiling, or an ordinary call uses the protocol default for the round's window.
  * Protocols that support native `thinking` receive it directly; protocols that express reasoning via `reasoningEffort`
  * (such as OpenAI-compatible reasoning models) degrade `thinking` cleanly to `reasoningEffort` (D-53).
  * An effort chosen for the round asks the model to think, so it goes out without the explicit "off".
@@ -130,7 +130,7 @@ export function runModelParams(
   effort?: AgentReasoningEffort,
   windowTokens?: number,
 ): { thinking?: "adaptive" | "disabled" | { type: "enabled"; budgetTokens: number }; maxOutputTokens?: number; reasoningEffort?: AgentReasoningEffort } {
-  const output = budget?.max_output_tokens ?? model.max_output_tokens, thinking = model.thinking;
+  const output = model.max_output_tokens ?? budget?.max_output_tokens, thinking = model.thinking;
   // A budget the person set (BLIND-19) keeps the answer's room above it: the ceiling is the budget plus that room when it is larger.
   const ceiling = typeof thinking === "object" ? Math.max(THINKING_OUTPUT_TOKENS, thinking.budget_tokens + ANSWER_TOKENS) : THINKING_OUTPUT_TOKENS;
   const nativeThinking = thinking !== undefined && (!model.protocol || protocolSupportsKnob(model.protocol, "thinking"));

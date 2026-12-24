@@ -42,7 +42,7 @@ import { createMcpRequestGuard } from "./prologue-mcp-dispatch.js";
 import { createPrologueMemory } from "./prologue-memory.js";
 import { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import { goalVerifier } from "./prologue-board-view.js";
-import { type ContinuationStarts, createContinuationStarts, roundsAlone } from "./prologue-collaboration.js";
+import { type ContinuationStarts, createContinuationStarts, roundsAlone, stoppedByPerson } from "./prologue-collaboration.js";
 import { createRoundResourceExpiry } from "./prologue-round-setup.js";
 import { createNodePluginOperations, createNodePort, createNodeRuntime, directoriesIdle, nodeMemoryConfig } from "./prologue-node-port.js";
 import { createApprovals, createPendingPort, restoreReviewHistory } from "./prologue-review-documents.js";
@@ -131,7 +131,7 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       return owner?.kind === "project" ? boards.project.title(owner.project, sessionId) : undefined;
     },
   }, starts);
-  starts.reads(waitsPort.due, waitsPort.queuedByPerson);
+  starts.reads(waitsPort.due, waitsPort.kinds);
   const recordFact = (run: { readonly session_id: string; readonly run_id: string }, entry: () => { stepId: string; fact: StepFact }) => index.update(run.session_id, saved => {
     const attempt = saved.attempts.find(item => item.run_id === run.run_id);
     if (!attempt) throw agentErrors.run_unknown("Plan run not found", { key: "workbench.prologue.error.run-missing" });
@@ -473,7 +473,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const checks = createPrologueConditionCheckers({ selectPrompt, runtime: () => runtime, online: id => network?.open(id) === true, ports: options.checks, project: async id => (await index.read(id).catch(() => undefined))?.owner.project_id,
     owner: async id => (await index.read(id).catch(() => undefined))?.owner });
   // Who starts a continuation that may go on by itself: the starter the composition root serves, asked per session owner.
-  const starts = createContinuationStarts(async id => (await index.read(id))?.owner, async id => roundsAlone((await index.read(id))?.attempts ?? []),
+  const starts = createContinuationStarts(async id => (await index.read(id))?.owner,
+    async id => { const attempts = (await index.read(id))?.attempts ?? []; return { alone: roundsAlone(attempts), stopped: stoppedByPerson(attempts) }; },
     async (id, run) => { const saved = await index.read(id); return !!saved && claimsRun(saved, run); });
   const closeStarts = onFailureClose(() => starts.close());
   // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.
@@ -608,10 +609,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       state.childSlots.clear();
     } });
 
-  checkGoal = goalVerifier({ runtimeId: PROLOGUE_RUNTIME_ID, readBoard: session => conversationBoards.read(session), readView: session => port.conversationBoard!.read(session),
-    readGoal: async session_id => (await port.conversation!.read({ runtime_id: PROLOGUE_RUNTIME_ID, session_id })).goal, check: run => state.activeRuns.get(run)?.checkGoal, held: run => state.heldSteps.has(run) });
-
-  return Object.assign(new PrologueAgentAdapter({
+  const adapter = new PrologueAgentAdapter({
     runtime: { ...port, startAgentRun: input => effects.start(input, async () => {
       const started = await port.startAgentRun(input);
       // What the waits this round registers are checked against, look after look.
@@ -629,7 +627,26 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     sanitizeReply: (runId, sessionId, text) => sanitizeRoundReply(state, runId, sessionId, text),
     approvals,
     answerPending: answerPending({ runtime, host, state, readQuestion, index, options, effects }),
-  }), { inference, savedHistory:createPrologueSavedHistory(runtime,index), pluginOperations, delegations, writeCheckers: createPrologueWriteCheckers(runtime), diagnostics: () => {
+  });
+
+  checkGoal = goalVerifier({ runtimeId: PROLOGUE_RUNTIME_ID, readBoard: session => conversationBoards.read(session), readView: session => port.conversationBoard!.read(session),
+    readGoal: async session_id => (await port.conversation!.read({ runtime_id: PROLOGUE_RUNTIME_ID, session_id })).goal, check: run => state.activeRuns.get(run)?.checkGoal, held: run => state.heldSteps.has(run),
+    subjectOf: effect => runtime.effects.get(effect)?.proposal.subject, ables: run => state.activeRuns.get(run)?.ables ?? [],
+    async writtenBefore(session_id, run, since) {
+      const written: string[] = [];
+      // A goal taken on into a new session keeps what the conversation's earlier ones wrote for it.
+      for (let at: string | undefined = session_id; at;) {
+        const saved = await index.read(at);
+        for (const { run_id } of saved?.attempts ?? []) if (run_id && run_id !== run) {
+          const { turn_changes = [] } = await adapter.read({ session_id: at, run_id });
+          for (const turn of turn_changes) if (turn.at !== null && turn.at >= since) written.push(...turn.files.map(file => file.path));
+        }
+        at = saved?.continues;
+      }
+      return written;
+    } });
+
+  return Object.assign(adapter, { inference, savedHistory:createPrologueSavedHistory(runtime,index), pluginOperations, delegations, writeCheckers: createPrologueWriteCheckers(runtime), diagnostics: () => {
     const seen = runtimeDiagnostics(runtime);
     const ours = [...boardFailures.map(entry => ({ kind: "conversation-board-resync-failed", code: null, detail: `board ${entry.board}: ${entry.error}` })), ...workGraphs.failures()];
     return { ...seen, ledger_failures: [...seen.ledger_failures, ...ours.map((entry, at) => ({ ...entry, seq: seen.ledger_failures.length + at + 1 }))] };

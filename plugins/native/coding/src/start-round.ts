@@ -24,7 +24,7 @@ import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { checkCarried, checkPicks, codingMaterialKey, leftOutMentions, worktreeReads, worktreeSplit } from "./materials.js";
 import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation.js";
-import { checkRoundNotices, chosenEffort, text } from "./run-inputs.js";
+import { checkRoundNotices, chosenEffort, chosenModel, text } from "./run-inputs.js";
 import { continuedBody } from "./waits.js";
 import { sessionNotices } from "./notices.js";
 import { codingWriterAssignments } from "./writers.js";
@@ -38,7 +38,7 @@ import { KNOWLEDGE_CATALOG_RELATED, KNOWLEDGE_CATALOG_WHOLE_PIECES, KNOWLEDGE_PR
 // its Run was accepted still has that Run followed (R-CODING-RECEIPT-02). One follower per session; a newer round's replaces
 // it, and the plugin stopping ends it (its signal ends the wait under way, and each write asks the job first).
 const follow = (a: CodingActivation, execution: CodingExecution, sessionId: string, session: { runtime_id: string; session_id: string }, workspaceId: string,
-  model: { provider_id: string; model_id: string }) => {
+  model: { provider_id: string; model_id: string } | null) => {
   const { context, projectId, following } = a;
   if (!context.services?.background) throw new ActionError("actions.unredeemed", "Background jobs are required to follow the round", { text_key: "common.error.unavailable" });
   let begin!: (accepted: { run: { session_id: string; run_id: string }; receipted: boolean } | null) => void;
@@ -287,8 +287,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     writers = tasks.map(row => ({ directory: row.directory, task: row.task, branch: row.branch, base_commit: row.base_commit }));
   } else if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingErrors.invalid("Writer assignments require parallel mode", { key: "coding.server.parallel-only" });
   // The one model list the platform keeps (`services.model`, PG-047): the chosen model must be on it and able to run now.
-  const model = execution.models.requireChoice(body.provider_id, body.model_id);
-  const effort = chosenEffort(body, model);
+  const chosen = chosenModel(execution.models, body), model = chosen && { provider_id: chosen.provider_id, model_id: chosen.model_id };
+  const effort = chosenEffort(body, chosen);
   const roles = await codingActions(context, beforeWrite).invoke(agent.availableRoles, [record.runtime_id]);
   const availability = roles.find((entry) => entry.role_id === role);
   if (!availability?.available) throw availability?.reason ? new ActionError("actions.input_invalid", "Selected role is unavailable", { text_key: "coding.server.role-unavailable" }) : codingErrors.invalid("Selected role is unavailable", { key: "coding.server.role-unavailable" });
@@ -347,9 +347,9 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     queued, ...(answer ? { resume_answer: answer } : {}),
     // What the space has reaches the round through the platform's gateway; the role and its Character narrow it (decision 118).
     action_gateway: true,
-    model_selection: { provider_id: model.provider_id, model_id: model.model_id }, ...(effort ? { reasoning_effort: effort } : {}), skills: chosenSkills, ...(body.auto_skills === false ? { auto_skills: false as const } : {}), mcp_sources: chosenMcpSources }]);
+    ...(model ? { model_selection: model } : {}), ...(effort ? { reasoning_effort: effort } : {}), skills: chosenSkills, ...(body.auto_skills === false ? { auto_skills: false as const } : {}), mcp_sources: chosenMcpSources }]);
   if (planStartKey) { await beforeWrite(); beforeWrite.assert_current(); context.services!.storage!.set(planStartKey, PLAN_STARTING); }
-  const follower = follow(a, execution, record.session_id, session, workspace.workspace_id, { provider_id: model.provider_id, model_id: model.model_id });
+  const follower = follow(a, execution, record.session_id, session, workspace.workspace_id, model);
   let run, receipted = false;
   try { run = await start(); } catch (error) { follower.cancel(); throw error; }
   try {

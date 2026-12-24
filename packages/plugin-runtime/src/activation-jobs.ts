@@ -178,10 +178,11 @@ export function createActivationJobs(gate: ActivationJobGate) {
     // job: what it reaches later is asked of them too, as it would have been in that call (C-11, 统筹 12-05 security review).
     return { project: scope.caller.project_id, begun: scope.begun, called: true, enclosing: enclosingPluginsOf(scope.caller, gate.plugin_uuid), originAuth };
   };
-  const keep = (job: string, work: (control: PluginJobControl) => Promise<void>): PluginKeptJob => {
+  /** `platform`: work the platform gives the activation, which needs no declaration; without one it holds no permission of the plugin's. */
+  const keep = (job: string, work: (control: PluginJobControl) => Promise<void>, platform?: true): PluginKeptJob => {
     if (closed) throw platformRefusal(new ActionError("actions.plugin_unavailable", "Plugin background execution is closed", { text_key: "common.error.plugin-unavailable" }));
     gate.assertActive();
-    const declaration = gate.declarations.find(item => item.job_id === job);
+    const declaration = gate.declarations.find(item => item.job_id === job) ?? (platform && { permissions: [] });
     if (!declaration) throw backgroundErrors.background_undeclared(`Background job ${job} is not declared`, { key: "common.error.forbidden" });
     const { project, begun, called, enclosing, originAuth } = origin();
     const stop = project === null ? undefined : stoppedUpTo.get(project);
@@ -305,12 +306,12 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
   subscribeGrantChanges?(check: () => void): () => void;
   /** Supplies the Home's language when retained work begins. */
   withLocale?<T>(run: (locale: ActionLocale) => T): T;
-  /** Present when the Manifest declares jobs (`background.jobs`). */
+  /** Present when the Manifest declares jobs (`background.jobs`), or when the platform has work of its own for the activation (`runJob`). */
   jobs?: Omit<ActivationJobGate, keyof PluginInstance | "assertActive" | "requireGrant">;
 }): { client: PluginBackgroundClient; starting<T>(run: () => T): T; runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T>; stopProject(projectId: string): Promise<void> | undefined; stopProjectJobs(projectId: string): Promise<void> | undefined; hasProjectWork(projectId: string): boolean; activeWorkCount(): number; close(): void } {
   let closed = false;
   const active = new Map<AbortController, string | null>();
-  const jobs = gate.jobs?.declarations.length
+  const jobs = gate.jobs
     ? createActivationJobs({ ...gate.jobs, install_id: gate.install_id, installation_generation: gate.installation_generation, assertActive: gate.assertActive, requireGrant: gate.requireGrant }) : undefined;
   const assertActive = () => {
     if (closed) throw platformRefusal(new ActionError("actions.plugin_unavailable", "Plugin background execution is closed", { text_key: "common.error.plugin-unavailable" }));
@@ -400,13 +401,13 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
     },
   }), starting: run => jobs ? jobs.starting(run) : run(),
   /**
-   * Work the platform gives this activation (a session that may go on), as one of its declared jobs: kept from no call, the one it happens
-   * to be asked for in included, and stopped as any other.
+   * Work the platform gives this activation (a session that may go on), as the job the plugin declares for it or, with none declared, with no
+   * permission of the plugin's: kept from no call, the one it happens to be asked for in included, and stopped as any other.
    */
   async runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T> {
     if (!jobs) throw backgroundErrors.background_undeclared("The plugin has no declared background jobs", { key: "common.error.forbidden" });
     let result!: T;
-    await outsidePluginAction(() => jobs.starting(() => jobs.keep(job, async control => { result = await work(control); }))).done;
+    await outsidePluginAction(() => jobs.starting(() => jobs.keep(job, async control => { result = await work(control); }, true))).done;
     return result;
   }, stopProject(projectId) {
     for (const [controller, project] of active) {

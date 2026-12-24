@@ -22,7 +22,7 @@ test("Manifest 通过解析，且端口与产出类型逐项对应", () => {
   assert.equal(parsed.plugin_uuid, "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
   // ROLE-07: Coding reads the person's roles through Characters' role actions, never a role's 成果 version.
   assert.ok(!parsed.artifacts.consumes.some(entry => entry.artifact_type_id === "character.definition.v1"));
-  assert.deepEqual(parsed.agent?.characters, { selection: "optional-role", scope: "owner", role_ids: ["reader", "planner", "reviewer", "writer", "builder"] });
+  assert.deepEqual(parsed.agent?.conversation?.own_role_only, ["coordinator", "writers"]);
 
   // Only the run report is a 成果; plans, goal context, change sets, diagrams and passages from elsewhere are process items (artifact-positioning A2).
   assert.deepEqual(parsed.artifacts.produces.map((entry) => entry.artifact_type_id), ["coding.report.v1"]);

@@ -2371,6 +2371,7 @@
     "coding.wait.hold-reconcile": "{on}：サービス再起動後の結果を確認し、今すぐ開始するか、待機を取り消すか決めてください。",
     "coding.wait.hold-manual": "{on}の結果が出ました。今すぐ開始するか、待機を取り消すか決めてください。",
     "coding.wait.hold-rounds": "自動で {count} 回続けて進めたため、ここで止まっています。今すぐ開始するか、待機を取り消してください。",
+    "coding.wait.hold-stopped": "{on}の結果が出ました。この会話はあなたが停止したため、自動では続けていません。今すぐ開始するか、待機を取り消してください。",
     "coding.wait.hold-start": "自動で開始できませんでした。今すぐ開始するか、待機を取り消してください。",
     "coding.wait.auto-start-failed": "自動開始に失敗しました：{reason}",
     "coding.server.character-not-in-project": "このキャラクターはこのプロジェクトに含まれていません。別のキャラクターを選んでください。",

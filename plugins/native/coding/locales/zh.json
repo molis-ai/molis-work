@@ -2196,6 +2196,7 @@
     "coding.wait.hold-reconcile": "{on}：服务重启后结果需要核对，这一轮还在等你决定：现在开始，或取消等待。",
     "coding.wait.hold-manual": "{on}已经有结果，这一轮等你决定：现在开始，或取消等待。",
     "coding.wait.hold-rounds": "已经连着自动做了 {count} 轮，先停下等你：现在开始，或取消等待。",
+    "coding.wait.hold-stopped": "{on}已经有结果。你停下过这个对话，所以没有自动接着做：现在开始，或取消等待。",
     "coding.wait.hold-start": "自动开始没有成功，这一轮等你决定：现在开始，或取消等待。",
     "coding.wait.auto-start-failed": "自动开始没有成功：{reason}",
     "coding.server.character-not-in-project": "这个角色不在本项目里，请另选",

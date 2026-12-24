@@ -223,6 +223,8 @@ function remember(map: WeakMap<PrologueStreamState, Set<string>>, state: Prologu
 export interface RoundDesk {
   readonly skill_read_pages?: SkillReadPages;
   readonly capability_words?: CapabilityWords;
+  /** The model the person last switched the round to, with its provider: asked for until the round's own events say it was taken. */
+  readonly switched_to?: { readonly provider_id: string; readonly model_id: string };
   readonly desktop_target?: string;
   readonly desktop_targets?: readonly string[];
 }
@@ -237,6 +239,7 @@ export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, fr
   state.methods = frozen?.skills;
   if (desk.skill_read_pages) state.skill_read_pages = desk.skill_read_pages;
   if (desk.capability_words) state.capability_words = desk.capability_words;
+  if (desk.switched_to) { state.model_requested = desk.switched_to.model_id; state.model_requested_provider = desk.switched_to.provider_id; }
   if (frozen?.text_materials.length) state.material_reads = roundMaterialReads(frozen);
   if (desk.desktop_target) remember(desktopSurfaces, state, desk.desktop_target);
   for (const id of desk.desktop_targets ?? []) remember(desktopSurfaces, state, id);
@@ -427,11 +430,12 @@ function applyModelSwitched(state: PrologueStreamState, event: PrologueEvent, at
   const switched = event as Extract<PrologueEvent, { type: "model-switched" }>;
   if (typeof switched.to?.model !== "string") return false;
   closeStreaming(state);
+  if (state.model_requested === switched.to.model) {
+    state.model_now_provider = state.model_requested_provider;
+    delete state.model_requested;
+    delete state.model_requested_provider;
+  } else if (state.model_now !== switched.to.model) delete state.model_now_provider;
   state.model_now = switched.to.model;
-  if (state.model_requested === switched.to.model && state.model_requested_provider) state.model_now_provider = state.model_requested_provider;
-  else delete state.model_now_provider;
-  delete state.model_requested;
-  delete state.model_requested_provider;
   const sequence = state.next_sequence++;
   state.activity.push({ call_id: `model-switch-${sequence}`, name: "model-switch", target: `${switched.from?.model ?? ""} → ${switched.to.model}`,
     state: "completed", summary: "model-switch", at, sequence });

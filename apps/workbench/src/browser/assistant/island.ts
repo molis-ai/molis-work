@@ -221,7 +221,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const { island, panel, compose, input, thread, side, sideToggle, sideDot, blocks, titleEl, stateEl, nowEl, metaEl, empty, eventHint, usageBox, nextRow, workNav, worksToggle } = nodes;
   const targeting: Selection = { nextScope: session.project ? "project" : "personal", nextExec: "assistant", nextMode: "", talkDraft: "" };
   const display: Display = { drawerOpen: false, discussionMode: false, discussionThreadId: "" };
-  const editorState: Editor = { boundPage: null, declined: null, mountedEditor: null, draftRestoredMount: null, itemScopeDismissed: false, handedOver: null, sending: 0 };
+  const editorState: Editor = { boundPage: null, declined: null, mountedEditor: null, draftRestoredMount: null, itemScopeDismissed: false, sending: 0 };
   const tray: Tray = { files: [], sel: null, background: null, materialRevision: 0, joined: new Set(), removed: new Set(), delegatedMaterials: new WeakSet() };
   const keyless = window.matchMedia ? window.matchMedia("(hover: none), (max-width: 600px)") : null;
   const { inPartition, workAddress, request, api, claimOrder } = createIslandApi(host, session, readText);
@@ -319,7 +319,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input });
   const catalog = createCatalog({ choices, compose, tray, materials, starters, input, session, readText });
   const drafts = createDrafts({ newDraftKey, store, host, api: request, session, workAddress, getDraft: () => composer.getDraft(), input });
-  const sender = createSend({ said: () => terminal.said(layout.spacious()), inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });
+  const sender = createSend({ entered: () => composer.syncComposer(), said: () => terminal.said(layout.spacious()), inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });
   const control = async (kind: string, extra?: object) => { const id = session.curId; if (!id) return; try { adoptView(id, await api(workApiPath(id, "/control"), "POST", { kind, ...extra })); } catch (error) { showWorkError(id, error); } finally { if (session.curId === id) poll(); } };
   const composer = createComposer({ api, permissions, refreshDiscussion: () => recipients.refreshDiscussion(), switchTo, scopeLabel, info, targeting, choices, openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo: (...args) => recipients.closeSendTo(...args), isLive, paintItemPill: () => workItem.paintItemPill(), sender, starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, workNav, setWorks, worksToggle, materials, attention, layout, sideToggle, panel, display, island, setPanel, input });
   const workItem = createWorkItem({ display, readText, compose, choices, targeting, store, scoped, showWork, session, editorState, heading, input });

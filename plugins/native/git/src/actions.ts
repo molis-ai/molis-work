@@ -298,6 +298,10 @@ export function gitActionHandlers(context: PluginStartContext, platform: GitPlat
   const services = context.services!;
   const scope = createActionScope(platform), pulls = gitPulls(platform), signing = gitSigning(platform), sends = gitPullSends(platform, pulls), fixes = gitPullFixes(platform, pulls), notes = gitPullNotes(platform, pulls, fixes, () => scope.workspace());
   const browsing = [projectDirectoryActions.get], reading = [...browsing, workspaceReadActions.file];
+  // What Git's page and its list read, and the person waits for, names no dependencies here. The platform would ask this plugin about them again
+  // at every step, several times for each run of git, and everything else in the Host waits for each answer: that was two thirds of a refresh.
+  // Nothing goes unchecked: the project's folders are asked for before and after each read, every run of git finds its folder anew, and the Host
+  // holds the caller to the owner and to the permissions by itself.
   let selectionSequence = 0;
   return [
     bindOwnerPluginAction(context, gitActions.inspect, async input => inspectRepository(platform, input), reading),
@@ -315,7 +319,7 @@ export function gitActionHandlers(context: PluginStartContext, platform: GitPlat
           }
         }),
       };
-    }, browsing),
+    }),
     bindOwnerPluginAction(context, gitActions.saveResult, async (input, beforeWrite) => {
       const result = (await scope.results({ workspace_id: input.workspace_id, review_id: input.review_id })).items[0];
       if (!result) throw gitRefusal("No settled index result for this review", { key: "git.error.result-not-settled" });
@@ -340,8 +344,8 @@ export function gitActionHandlers(context: PluginStartContext, platform: GitPlat
       const current = await scope.workspace(input.workspace_id), value = await scope.read({ workspace_id: current.workspace_id, kind: "summary" });
       if (value.result.outcome !== "summary") return { workspace: current, summary: null, message: "message" in value.result ? value.result.message : gitSays("git.error.status-unreadable") };
       return { workspace: current, summary: value.result, draft: commitDraft(value.result) };
-    }, reading),
-    bindOwnerPluginAction(context, gitActions.conflict, async input => (await scope.read({ workspace_id: (await scope.workspace(input.workspace_id)).workspace_id, kind: "conflict", path: input.path })).result, reading),
+    }),
+    bindOwnerPluginAction(context, gitActions.conflict, async input => (await scope.read({ workspace_id: (await scope.workspace(input.workspace_id)).workspace_id, kind: "conflict", path: input.path })).result),
     bindOwnerPluginAction(context, gitActions.signingRead, async input => signing.view((await scope.workspace(input.workspace_id)).workspace_id)),
     bindOwnerPluginAction(context, gitActions.signingSet, async (input, beforeWrite) => {
       const { workspace_id } = await scope.workspace(input.workspace_id), { client } = await platform.writableFolder(workspace_id);
@@ -356,8 +360,7 @@ export function gitActionHandlers(context: PluginStartContext, platform: GitPlat
       const { workspace_id } = await scope.workspace(input.workspace_id);
       return { pull: (await scope.findWorkspace())?.workspace_id === workspace_id ? await pulls.here(workspace_id) : null };
     }),
-    // These wait on GitHub, and what they call is checked as it is called. An availability of their own would be asked of this plugin again at every
-    // step of that wait, for half a second a read.
+    // These wait on GitHub, and name no dependencies either: what they call is checked as it is called.
     bindOwnerPluginAction(context, gitActions.pullsList, async input => pulls.list((await scope.workspace(input.workspace_id)).workspace_id)),
     bindOwnerPluginAction(context, gitActions.pullsRead, async input => pulls.read((await scope.workspace(input.workspace_id)).workspace_id, input.number)),
     bindOwnerPluginAction(context, gitActions.pullsDiscussion, async input => pulls.talk((await scope.workspace(input.workspace_id)).workspace_id, input.number)),
@@ -402,7 +405,7 @@ export function gitActionHandlers(context: PluginStartContext, platform: GitPlat
           return saved ? { ...record, saved_version: saved.version } : record;
         }),
       };
-    }, browsing),
+    }),
     bindOwnerPluginAction(context, gitActions.prepareOperation, async (input, beforeWrite) => {
       const current = await scope.workspace(input.workspace_id);
       return prepareOperationReview(platform, pushes, { workspace_id: current.workspace_id, operation_id: input.operation_id, revision: input.revision, operation: gitOperation(input.operation) }, beforeWrite);
@@ -418,14 +421,14 @@ export function gitActionHandlers(context: PluginStartContext, platform: GitPlat
       const view = await scope.readStatus(current.workspace_id);
       if (view.phase === "error") throw gitRefusal("Git status could not be read", { key: "git.error.status-unreadable" }, gitErrors.read_failed);
       return directoryList([...pulls.directory(current.workspace_id), ...gitDirectorySections(view)], limit);
-    }, browsing),
+    }),
     bindOwnerPluginAction(context, gitActions.state, async input => {
       const current = await scope.workspace(input.workspace_id, true), view = await scope.readStatus(current.workspace_id);
       const elsewhere = input.workspace_id !== undefined && (await scope.findWorkspace())?.workspace_id !== current.workspace_id;
       const saved = services.storage?.get("git-selection");
       const selected = typeof saved === "string" ? JSON.parse(saved) as GitSelected : null;
       return { workspace: current, ...(elsewhere ? { elsewhere: true as const } : {}), ...pageGitChanges(view, input), selected: view.phase === "ready" && selected?.workspace_id === current.workspace_id ? selected : null };
-    }, reading),
+    }),
     bindOwnerPluginAction(context, gitActions.selectDiff, async (input, beforeWrite) => {
       const sequence = ++selectionSequence, path = parseFilePath(input.path);
       const { workspace: current, result } = await scope.read({ kind: "diff", workspace_id: input.workspace_id, path, side: input.side });
@@ -447,7 +450,7 @@ export function gitActionHandlers(context: PluginStartContext, platform: GitPlat
       };
       services.storage?.set("git-selection", JSON.stringify(selected));
       return { result, selected };
-    }, reading),
+    }),
     bindOwnerPluginAction(context, gitActions.writersList, async input => listWriters(platform, input.workspace_id), browsing),
     bindOwnerPluginAction(context, gitActions.writersRemoved, (input, _beforeWrite, caller) => removedWriters(platform, input.workspace_id, caller)),
     bindOwnerPluginAction(context, gitActions.writersRemove, (input, beforeWrite, caller) => prepareWriterRemoval(platform, input, beforeWrite, caller), browsing),

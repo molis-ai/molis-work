@@ -315,6 +315,8 @@ test("a press on a waiting task puts away the report read over the conversation 
 });
 
 const talk = "document.querySelector('[data-coding-dialogue]').checkVisibility()", talkTurns = "document.querySelector('[data-coding-turns]')", pageWidth = "document.querySelector('[data-coding-workbench]').clientWidth";
+/** The directory and the conversation side by side, with no room for a panel beside them. */
+const noRoomBeside = `${pageWidth} > 760 && ${pageWidth} <= 1100`;
 /** What can take the conversation's place on a page 1100px wide or less: how it is opened, and whether it is on show. */
 const PANELS = {
   "results panel": { open: "document.querySelector('[data-coding-results-open]').click()", shown: "document.querySelector('[data-coding-results-close]').checkVisibility()" },
@@ -324,15 +326,15 @@ const doneTask = "[data-coding-tasks] button[data-task=alpha]";
 const inRecord = `document.hasFocus() && document.activeElement.matches('[data-coding-records] [role=tab][aria-selected=true]') && document.activeElement.textContent.includes('first') && ${talkTurns}.checkVisibility()`;
 
 for (const [name, { open, shown }] of Object.entries(PANELS)) for (const waits of [true, false]) test(`where the ${name} takes the conversation's place, a press on a ${waits ? "waiting" : "finished"} task puts it away and shows ${waits ? "the question" : "the record"}`, { timeout: 120_000 }, async t => {
-  const { frame, side } = await asksInSecondRound(t);
+  const { page, frame, side } = await asksInSecondRound(t);
+  await page.viewport(1200, 900);
+  await frame.waitFor(noRoomBeside, 30_000);
   await frame.waitFor(question + "?.checkVisibility()", 30_000);
   await frame.evaluate(`(()=>{${talkTurns}.dispatchEvent(new WheelEvent('wheel',{deltaY:-10}));${talkTurns}.scrollTop=700;})()`);
   const place = await frame.evaluate<number>(talkTurns + ".scrollTop");
   assert.ok(place > 300, "the reader is in the middle of the conversation");
   await frame.evaluate(open);
   await frame.waitFor(`${shown} && !${talk}`, 30_000);
-  const width = await frame.evaluate<number>(pageWidth);
-  assert.ok(width <= 1100, `the page has no room for both: ${width}`);
   await side.click(waits ? waitingTask : doneTask, 1, "center", 30_000);
   await frame.waitFor(`${waits ? inQuestion : inRecord} && !${shown}`, 10_000);
   if (waits) return;
@@ -357,7 +359,9 @@ test("a wide page keeps the results panel and the change reader beside what a pr
 });
 
 test("a remark half written in the change reader is still there after a press on a task put the reader away", { timeout: 120_000 }, async t => {
-  const { frame, side } = await asksInSecondRound(t), { open, shown } = PANELS["change reader"], remark = "document.querySelector('[data-coding-feedback-list] textarea')";
+  const { page, frame, side } = await asksInSecondRound(t), { open, shown } = PANELS["change reader"], remark = "document.querySelector('[data-coding-feedback-list] textarea')";
+  await page.viewport(1200, 900);
+  await frame.waitFor(noRoomBeside, 30_000);
   const review = { review_id: "review", before_text: "old\n", after_text: "new\n", decision: "approved", execution: "applied" };
   const changes = { change: { scope: "run-frozen", run_id: "run", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "work" },
     files: [{ path: "guide.md", kind: "modified", added_lines: 1, removed_lines: 1, review }] }, version: 1, reference: { version_uuid: "saved" }, output: null, saved_at: "2026-12-24T00:00:00.000Z" };

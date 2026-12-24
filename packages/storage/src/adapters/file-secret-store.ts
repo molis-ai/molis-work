@@ -112,8 +112,8 @@ function preferKeychain(): boolean {
   if (backend === "file") return false;
   if (backend === "keychain") return true;
   if (backend === "env") return false;
-  // Tests and CI stay out of the person's Keychain unless they ask for it. `node --test <file>` sets only NODE_TEST_CONTEXT, which the
-  // processes a test starts inherit.
+  // Tests and CI stay out of the person's Keychain unless they ask for it. `node --test <file>` sets only NODE_TEST_CONTEXT; a
+  // process the test starts has it when it is given the test's environment.
   if (process.env.NODE_ENV === "test" || process.env.NODE_TEST_CONTEXT || process.env.CI === "true") return false;
   return process.platform === "darwin";
 }

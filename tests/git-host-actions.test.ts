@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { gitActions, GIT_ACTIONS } from "@molis-ai/molis-work-plugin-git";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
@@ -57,13 +59,14 @@ test("Git's actions keep fixed ownership and reject impersonation", { timeout: 3
 
 // Asked of Git again, everything else in the Host waits until Git's own process answers. The page waited longer for that than for git itself.
 test("what Git's page reads is answered without asking Git again and again what it depends on", { timeout: 60_000 }, async t => {
+  // Counted from before the Home opens: its plugins keep the client they are started with.
+  const asked: string[] = [], client = MolisWorkLocalHost.prototype.client;
+  t.mock.method(MolisWorkLocalHost.prototype, "client", function (this: MolisWorkLocalHost, project: Parameters<typeof client>[0]): ReturnType<typeof client> {
+    const own = client.call(this, project);
+    return { ...own, availability: (capability, options) => { if (options?.consumer === "plugin") asked.push(capability.capability_id); return own.availability(capability, options); } };
+  });
   const f = await gitHomeHost(t), { host, reference, workspaceId: workspace_id } = f;
   await writeFile(join(f.repo, "README.md"), "changed\n");
-  const asked: string[] = [], client = host.client.bind(host);
-  t.mock.method(host, "client", ((project: Parameters<typeof client>[0]) => {
-    const own = client(project);
-    return { ...own, availability: ((capability, options) => { if (options?.consumer === "plugin") asked.push(capability.capability_id); return own.availability(capability, options); }) as typeof own.availability };
-  }) as typeof host.client);
   await startProjectPlugins(host, reference);
   const caller: ActionCallContext = { actor_id: "web-user", project_id: f.projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read", "vcs:run"] };
   const page = bindActionClient(host.actionClient(reference), () => caller);
@@ -83,12 +86,11 @@ test("what Git's page reads is answered without asking Git again and again what 
   assert.equal(conflict.value.outcome, "error", "nothing is in conflict here");
   const list = await during(() => page.invoke(gitActions.directoryList, { limit: 20 }));
   assert.ok(JSON.stringify(list.value).includes("README.md"));
-  for (const [name, read] of Object.entries({ state, summary, operations, results, diff, conflict, list })) assert.deepEqual(read.asked, [], name);
-
-  // A staging still names what it needs, so the count above is one that sees it.
-  const staging = await during(() => page.invoke(gitActions.prepareIndex, { workspace_id, action: "stage", operation_id: "stage-1" }));
+  // A staging still names what it needs: this count sees it, so nothing counted below is nothing asked.
+  const staging = await during(() => page.invoke(gitActions.prepareIndex, { workspace_id, action: "stage", operation_id: randomUUID() }));
   assert.ok(staging.value.review_id);
   assert.ok(staging.asked.includes("projects.directories.get"), "a staging is held to its dependencies as it goes");
+  for (const [name, read] of Object.entries({ state, summary, operations, results, diff, conflict, list })) assert.deepEqual(read.asked, [], name);
 
   // And none of them reads a folder that has left the project.
   for (const read of [() => page.invoke(gitActions.summary, { workspace_id: "gone" }), () => page.invoke(gitActions.operations, { workspace_id: "gone" }),

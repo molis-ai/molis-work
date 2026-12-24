@@ -15,6 +15,23 @@ import { conversationPort } from "../horizontal/agent-host/dist/adapters/prologu
 import { originalRunEvents } from "../horizontal/agent-host/dist/adapters/prologue-model-switch.js";
 import { guardConnectorMcpFetch, trackMcpDispatch } from "@molis-ai/molis-work-service-connectors/testing";
 
+test("a round whose every change waits for the person holds a folder unless it only waits for their answer: a change asked for, approved or being written still does", async () => {
+  const dir = "/tmp/project", session = "talk", run = "run-2", reviewed = { directory: { canonical_path: dir }, directories: { review_each_change: true } };
+  const attempts = [{ run_id: "run-1", frozen: { execution: "operate" } }, { run_id: run, frozen: { execution: "operate", ...reviewed } }], effect = { kind: "effect", id: "e", revision: 1 };
+  let waits: object[] = [], state = "authorized", items = [{ kind: "run", id: run, origin: { session } }];
+  const { assertDirectoriesIdle } = directoriesIdle({ listOpenWork: async () => ({ items, unavailable: [] }), subagents: { list: () => [] },
+    effects: { pendings: { readByOrigin: async () => waits }, get: () => ({ state }) } } as never, { read: async () => ({ ref: { id: session }, title: "Talk", attempts }) } as never);
+  const busy = () => assert.rejects(assertDirectoriesIdle([dir]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-busy" });
+  const question = { kind: "questionnaire", state: "open" }, change = (state: string) => ({ kind: "effect-approval", state, effectRef: effect });
+  await busy(); // still thinking: it may ask for a change at any moment
+  waits = [question]; await assertDirectoriesIdle([dir]);
+  items = [...items, { kind: "pending", id: "q", origin: { session, run } } as never]; await assertDirectoriesIdle([dir]);
+  waits = [question, change("open")]; await busy();
+  for (state of ["authorized", "dispatching"]) { waits = [question, change("settled")]; await busy(); }
+  state = "completed"; await assertDirectoriesIdle([dir]);
+  Object.assign(attempts[1]!.frozen, { directories: {} }); await busy(); // a round that writes without asking
+});
+
 test("P1-14: assertDirectoriesIdle resolves unindexed read-only subagents via parent session and tracks compaction runs", async () => {
   const dirA = "/tmp/project-a", dirB = "/tmp/project-b";
   const indexRows = new Map<string, { ref: { id: string }; title: string; attempts: Array<{ run_id: string; frozen: { execution: string; directory?: { canonical_path: string } } }> }>([

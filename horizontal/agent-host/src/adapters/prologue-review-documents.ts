@@ -138,7 +138,9 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
     const permission = permit && index ? commandPermission(index.owner, { ...plan, timeoutMs: review.timeoutMs, escalate: review.escalate,
       ...(review.grants !== undefined ? { grants: review.grants } : {}) },
     // No lasting allow is offered for a command that runs without a working sandbox: none would ever answer it (D-28).
-    Boolean(directory && attempt?.frozen.directory?.realpath_verified && run?.stop && run.usePolicy && !run.workSelection && deps.runtime.capabilities.sandbox === "present"),
+    // Nor for one in a round whose every change is the person's to see: its after-write check is asked each time too, whatever the tier
+    // (S-assistant-round-folder, user 2026-12-23).
+    Boolean(directory && attempt?.frozen.directory?.realpath_verified && !directories?.review_each_change && run?.stop && run.usePolicy && !run.workSelection && deps.runtime.capabilities.sandbox === "present"),
     check ? undefined : await commandFile(plan)) : undefined;
     if (permission) permit!(permission);
     const sameFiles = permission?.files?.[0]?.slot;

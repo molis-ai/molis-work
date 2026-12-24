@@ -1,6 +1,6 @@
 {
-  "revision": "6ba6122bb5d74f8e6fac32be862394e083aaff4d",
-  "generatedAt": "2026-12-24T01:39:43Z",
+  "revision": "19caa9000d00589ffdfbf9d0f8d0387bbb4306ff",
+  "generatedAt": "2026-12-24T01:46:16Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -6907,12 +6907,10 @@
         "3853",
         "3878"
       ],
-      "openPrs": [
-        "3878"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "补上页面里的链接本身和右栏内置浏览器里的文字、链接、图片都能拖；119-4 原范围到此交齐 另有对应的开放 PR。",
+      "note": "补上页面里的链接本身和右栏内置浏览器里的文字、链接、图片都能拖；119-4 原范围到此交齐；#3878 整批评审查出的十一处修正：旧拖动位置误报、嵌入文档抢答、右栏键盘、重复放入没反应、文件落在空隙等",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8978,7 +8976,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/6ba6122bb5d74f8e6fac32be862394e083aaff4d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/19caa9000d00589ffdfbf9d0f8d0387bbb4306ff/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10121,14 +10119,6 @@
       "title": "修复：刚启动时首页偶尔整页打不开"
     },
     {
-      "number": 3885,
-      "title": "fix(assistant): 终端里跑同名 shell 脚本时，结束前也先问"
-    },
-    {
-      "number": 3886,
-      "title": "Asana 搜索不再漏掉同一时刻创建、正好跨页的任务"
-    },
-    {
       "number": 3888,
       "title": "115-9 同类修复 · 插件页上平台画的卡，被提示条盖住时按了不算"
     },
@@ -10171,6 +10161,10 @@
     {
       "number": 3901,
       "title": "产品介绍和场景稿：外部会话的控制与交接按现状写"
+    },
+    {
+      "number": 3902,
+      "title": "记忆设置页照实说：没记住、没读到、恢复了几条都不再说错"
     }
   ]
 }

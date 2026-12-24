@@ -46,7 +46,7 @@ const lies = (layer: Element, card: Rect, hollow?: (layer: Element) => boolean):
 };
 type Every = { readonly x: number; readonly y: number };
 
-/** The ways to look at a card in one window. `past` names layers that are looked through; with it, the card's corners may be round. */
+/** The ways to look at a card in one window. `past` names layers that are looked through; `round` allows for corners that a style rounds. */
 export function cardCover(page: Document) {
   const view = page.defaultView as Window & typeof globalThis;
   /**
@@ -63,7 +63,7 @@ export function cardCover(page: Document) {
       }
     return found;
   };
-  const uncovered = (card: Element, box: Rect, every: Every, past?: (layer: Element) => boolean): boolean => {
+  const uncovered = (card: Element, box: Rect, every: Every, past?: (layer: Element) => boolean, round = false): boolean => {
     const from = { x: box.left + LOOK_INSET, y: box.top + LOOK_INSET }, to = { x: box.right - LOOK_INSET, y: box.bottom - LOOK_INSET };
     const across = Math.ceil((to.x - from.x) / every.x), down = Math.ceil((to.y - from.y) / every.y);
     for (let row = 0; row <= down; row++) for (let column = 0; column <= across; column++) {
@@ -72,17 +72,17 @@ export function cardCover(page: Document) {
       if (hit && card.contains(hit)) continue;
       if (!past || !hit) return false;
       if (past(hit)) hit = page.elementsFromPoint(x, y).find(layer => !past(layer));
-      if (!(hit && card.contains(hit)) && !cutOff(x, y, box)) return false;
+      if (!(hit && card.contains(hit)) && !(round && cutOff(x, y, box))) return false;
     }
     return true;
   };
   /** Every layer is met, also one that lets the pointer through and stands where `crossing` does not look. */
-  const bare = (card: Element, box: Rect, every: Every = LOOK_EVERY.press, past?: (layer: Element) => boolean): boolean => {
+  const bare = (card: Element, box: Rect, every: Every, past: (layer: Element) => boolean, round = false): boolean => {
     const met = new view.CSSStyleSheet();
     met.replaceSync(`:not(${STAGE}), :not(${STAGE})::before, :not(${STAGE})::after { pointer-events: auto !important }`);
     page.adoptedStyleSheets = [...page.adoptedStyleSheets, met];
     // The list is the document's own, live: this sheet alone is taken out again.
-    try { return uncovered(card, box, every, past); } finally { page.adoptedStyleSheets = page.adoptedStyleSheets.filter(sheet => sheet !== met); }
+    try { return uncovered(card, box, every, past, round); } finally { page.adoptedStyleSheets = page.adoptedStyleSheets.filter(sheet => sheet !== met); }
   };
   return { crossing, uncovered, bare };
 }
@@ -105,7 +105,7 @@ export function covered(holder: Element, card: Element, shown: Rect, closely: bo
     // An inert layer is met by nothing, so where it is has to do: a page can have the toast made inert, with a dialog of its own.
     if (across.some(layer => layer.closest("[inert]"))) return true;
     const every = closely ? LOOK_EVERY.press : LOOK_EVERY.waiting;
-    if (!(closely || across.length ? cover.bare(part, box, every, past) : cover.uncovered(part, box, every, past))) return true;
+    if (!(closely || across.length ? cover.bare(part, box, every, past, true) : cover.uncovered(part, box, every, past, true))) return true;
     if (view.parent === view) return false;
     const frame = view.frameElement;
     if (!frame) return true;

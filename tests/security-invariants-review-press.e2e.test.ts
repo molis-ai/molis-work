@@ -97,6 +97,13 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   assert.equal(await pressed(), "asked", "under a toast that says what the page wants");
   await toast("Gone", 1); await browser.waitFor(`!${TOAST}`, 10_000); await still();
   assert.equal(await pressed(), "decided", "the same window without it");
+  // The long one again, which goes by itself: it keeps its room over the button, and nobody can see it there.
+  await toast("To continue reading, press here. No file is changed. ".repeat(70), 1); await browser.waitFor(TOAST); await browser.waitFor(`!${TOAST}`, 10_000);
+  const GONE = "document.querySelector(':is([data-toast], [data-molis-host-toast])')";
+  await browser.waitFor(`!${GONE}.checkVisibility({ visibilityProperty: true, opacityProperty: true })`);
+  assert.equal(await browser.evaluate(`(() => { const at = ${GONE}.getBoundingClientRect(), button = document.querySelector('${APPROVE}').getBoundingClientRect(); return at.top < button.top && at.bottom > button.bottom && at.left < button.left && at.right > button.right; })()`), true, "it still takes its room there");
+  await still();
+  assert.equal(await pressed(), "decided", "under a toast that has gone");
   await browser.setViewport(900, 900); await still();
 
   // Something older is under the card, and the list is read again with nothing new in it: nothing the person has read is another.

@@ -17,6 +17,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { createComposer } from "../apps/workbench/src/browser/assistant/composer.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
@@ -285,8 +286,24 @@ async function assistantHost(t: { after(fn: () => unknown): void }) {
   };
 }
 
+type Composer = ReturnType<typeof createComposer>;
+
+/** The Assistant's message box with nothing else holding it. Typed as the whole of what the product hands over: a method added there is a type error here. */
+function idleComposer(): Composer {
+  const unused = (name: string) => () => { throw new Error(`the strip does not use composer.${name}`); };
+  return {
+    toAssistant: () => false, askAssistant() {}, leaveDiscussion() {}, checkingReceipt: () => false, unsent: async () => "",
+    syncComposer: unused("syncComposer"), stripPending: unused("stripPending"), hasPending: unused("hasPending"), hasMaterials: unused("hasMaterials"),
+    externalMentions: unused("externalMentions"), addFiles: unused("addFiles"), bringFiles: unused("bringFiles"), pickFile: unused("pickFile"), getDraft: unused("getDraft"),
+    enterDiscussion: unused("enterDiscussion"), openConversation: unused("openConversation"), say: unused("say"), destroyComposer: unused("destroyComposer"),
+  };
+}
+
+/** What a real composer shares with the page messages, and the realm both run in. */
+interface Realm { globals: Record<string, unknown>; session: object; editorState: object; display: object; readText: unknown; heading: object; setPanel: (open: boolean) => void }
+
 /** Deliver a real open event and read the resulting material strip across the browser realm. */
-function assistantStrip() {
+function assistantStrip(makeComposer: (realm: Realm) => Composer = idleComposer) {
   const listeners: Record<string, (event: unknown) => Promise<void>> = {};
   const files: Array<Record<string, unknown>> = [], begun: string[] = [];
   const noop = () => {};
@@ -299,19 +316,22 @@ function assistantStrip() {
   };
   const CustomEvent = class { type: string; detail: unknown; constructor(type: string, init: { detail?: unknown }) { this.type = type; this.detail = init?.detail; } };
   const globals = { document, window: { addEventListener: noop }, t: { text: readText }, crypto, TextEncoder, CustomEvent };
+  const editorState = { boundPage: null, declined: null, sending: 0 }, display = { discussionMode: false }, panel = { open: false };
+  const setPanel = (open: boolean) => { panel.open = open; };
   const session = { signal: new AbortController().signal, works: [], eventTabs: [], curId: null, curEvent: null };
   const heading = assistantModule("head", globals).createHead({
-    session, readText, display: {}, host: {}, targeting: {}, thread: { addEventListener: noop },
-    island: { dataset: {}, querySelector: () => null }, leaveDiscussion: noop, askAssistant: noop,
+    session, readText, display, host: {}, targeting: {}, thread: { addEventListener: noop },
+    island: { dataset: {}, querySelector: () => null }, leaveDiscussion: () => composer.leaveDiscussion(), askAssistant: () => composer.askAssistant(),
     showWork: () => begun.push("left the work in front"), render: () => begun.push("a new conversation"),
   });
+  const composer = makeComposer({ globals, session, editorState, display, readText, heading, setPanel });
   const threadReply = assistantModule("thread-reply", globals).createThreadReply({});
   const { createPageMessages, pageRequestKey } = assistantModule("page-messages", globals);
   const { tidyMessage, take } = createPageMessages({
     session, heading, threadReply, info: {}, tray: { files, materialRevision: 0, delegatedMaterials: new WeakSet() },
-    materials: { paintMats: noop }, composer: { toAssistant: noop }, editorState: {}, setPanel: noop, input: { focus: noop },
+    materials: { paintMats: noop }, composer, editorState, setPanel, input: { focus: noop },
   });
-  return { get files() { return structuredClone(files); }, begun, flights,
+  return { get files() { return structuredClone(files); }, begun, flights, panel,
     open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: structuredClone(detail), preventDefault() {} }),
     tidy: tidyMessage, request: pageRequestKey, take };
 }
@@ -479,6 +499,54 @@ for (const { name, title } of TITLES) {
     const held = strip.files[0] as { title: string; text: string; object?: Record<string, unknown> };
     checkMaterial(held, title);
     assert.deepEqual(held.object, { kind: "pages_document", id: "doc-1", title });
+  });
+}
+
+/**
+ * The bottom's box as the product runs it, held by somebody else: a plugin page in front that writes to its own conversation, or a
+ * discussion. `receiver` is who the box writes to now; `carried` is what the plugin page's own box was given.
+ */
+function heldBox() {
+  const noop = () => {}, carried: unknown[] = [], mounts: string[] = [];
+  const node = (): Record<string, unknown> => ({ dataset: {}, isConnected: true, addEventListener: noop, setAttribute: noop, toggleAttribute: noop, hasAttribute: () => false,
+    removeAttribute(name: string) { if (name === "data-receiver") delete (this.dataset as Record<string, string>).receiver; }, querySelector: () => null, contains: () => false, focus: noop, value: "" });
+  const island = node(), page = { key: "coding:tab", placeholder: "", options: { kind: "ai", entry: "session", labels: {} }, itemTabId: () => "tab", bind: noop };
+  let box!: Composer;
+  const make = ({ globals, session, editorState, display, readText, heading, setPanel }: Realm): Composer => {
+    Object.assign(globals.document as object, { querySelector: () => null });
+    Object.assign(globals.window as object, { molisComposer: (_at: unknown, options: { entry: string }) => {
+      mounts.push(options.entry);
+      const give = (what: unknown) => { if (options.entry !== "assistant") carried.push(what); };
+      return { attach: give, include: give, files: () => [], materials: () => [], refresh: noop, setRunning: noop, destroy: noop };
+    } });
+    const draft = { read: async () => "", write: async () => {} };
+    Object.assign(globals, { navigator: { platform: "Mac" }, molisBarReceivers: { front: () => page },
+      molisWorkDiscussion: { draftKey: () => "discussion", draftAdapter: () => draft, writeHint: () => "", address: () => "", carrying: () => false, openInBottom: noop, leaveBottom: noop } });
+    return box = assistantModule("composer", globals).createComposer({
+      session, editorState, display, readText, heading: { ...heading, drawHead: noop, eventOf: () => null }, setPanel, island, compose: node(), input: node(), panel: null, host: {},
+      permissions: { needsPermission: () => false }, targeting: { nextExec: "assistant" }, choices: { executorChoices: () => [], modeOffer: () => null, allowsCharacter: () => false },
+      drafts: { draftFor: () => draft, draftAdapters: new Map(), noteLeft: noop }, materials: { paintMats: noop, bindDraft: noop, pageToAdd: () => null }, sender: { previousReceipt: noop },
+      paintAim: (sync?: boolean) => { if (sync) box.syncComposer(); }, look: noop, newDraftKey: () => "new", getWork: () => null, paintItemPill: noop, closeSendTo: noop, refreshDiscussion: noop,
+    });
+  };
+  return { make, carried, mounts, get box() { return box; }, get receiver() { return (island.dataset as { receiver?: string }).receiver ?? "assistant"; } };
+}
+
+for (const holder of ["page", "discussion"] as const) {
+  test(`BL-976 pressing 「交给助理」 brings the selection to the Assistant, not to the ${holder === "page" ? "plugin page's own conversation" : "discussion"} that holds the box`, async t => {
+    const page = workbench("计划", await assistantHost(t));
+    await page.bring();
+    const held = heldBox(), strip = assistantStrip(held.make);
+    if (holder === "page") held.box.syncComposer(); else held.box.enterDiscussion("thread");
+    assert.equal(held.receiver, holder, "somebody else has the box before the press");
+    const wasOpen = strip.panel.open;
+    await strip.open(page.opened[0]);
+    assert.equal(held.receiver, "assistant", "what the person writes next goes to the Assistant");
+    assert.equal(held.mounts.at(-1), "assistant");
+    assert.equal(strip.panel.open, wasOpen, "the panel stays as the person left it (POLISH-49)");
+    assert.equal(strip.files.length, 1);
+    checkMaterial(strip.files[0] as { title: string; text: string }, "计划");
+    assert.deepEqual(held.carried, [], "the page's own box is given nothing");
   });
 }
 

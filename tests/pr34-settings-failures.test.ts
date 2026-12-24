@@ -1134,6 +1134,7 @@ test("project-position shows error with retry on failure and keeps last good row
     navigationFrom: () => () => true,
     changed: () => {},
     receipt: () => {},
+    words: async () => {},
   });
   const view = positions.mount(
     root as unknown as HTMLElement,

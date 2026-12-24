@@ -36,10 +36,13 @@ export interface RecentMailReader {
   read(input: { days: 7 | 30 }, control: ConnectorCallControl): Promise<MailFile[]>;
 }
 
-/** A provider returns a structured refusal across the ExtensionHost boundary. */
+/**
+ * A provider returns a structured refusal across the ExtensionHost boundary. `rate_limited` passes by itself after a while;
+ * `quota_exhausted` means nothing is left to search with, so the same search is refused until the person does something about it.
+ */
 export type WebSearchReaderResult =
   | { readonly ok: true; readonly results: WebSearchResult[] }
-  | { readonly ok: false; readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "configuration"; readonly status?: number; readonly retryAfterAt?: string };
+  | { readonly ok: false; readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "quota_exhausted" | "configuration"; readonly status?: number; readonly retryAfterAt?: string };
 
 export interface WebSearchReader {
   search(input: { readonly query: string; readonly count: number }, control: ConnectorCallControl): Promise<WebSearchReaderResult>;

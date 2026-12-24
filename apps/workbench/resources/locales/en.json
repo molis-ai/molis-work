@@ -9968,6 +9968,7 @@
     "workbench.settings-models.save-configuration-before-testing-model": "Save the configuration before testing this model.",
     "workbench.settings-models.save-discard-changes-before-switching": "Save or discard your changes before switching.",
     "workbench.settings-models.saved-next-run-test-model-verify-its-response": "Saved for the next run. Test the model to verify its response.",
+    "workbench.settings-models.saved-platform-credits-on": "Saved. Platform credits are on, so places where you have not picked a model still use the platform’s. To use your own there, turn off “Enable platform credit models”.",
     "workbench.settings-models.service-listed-no-models-type-model-name-instead": "The service listed no models. Type the model name instead.",
     "workbench.settings-models.service-offers-count-count-pick-one-add": {
       "plural_arg": "count",

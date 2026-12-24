@@ -9352,6 +9352,7 @@
     "workbench.settings-models.save-configuration-before-testing-model": "请先保存配置，再测试这个模型。",
     "workbench.settings-models.save-discard-changes-before-switching": "切换前，请先保存或放弃当前修改。",
     "workbench.settings-models.saved-next-run-test-model-verify-its-response": "已保存。配置会用于下一轮执行；可以测试模型是否实际响应。",
+    "workbench.settings-models.saved-platform-credits-on": "已保存。平台积分开着，没单独选过模型的地方仍用平台的；要都改用自己的，关掉「启用平台积分模型」。",
     "workbench.settings-models.service-listed-no-models-type-model-name-instead": "服务没有列出模型，请手填模型名。",
     "workbench.settings-models.service-offers-count-count-pick-one-add": "服务提供 {count} 个模型，选一个加进列表",
     "workbench.settings-models.services-api-address-change-here-when-switch-proxy": "这个服务的接口地址；换代理或自己部署的服务时改这里。",

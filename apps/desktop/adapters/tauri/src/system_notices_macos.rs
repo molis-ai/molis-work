@@ -93,6 +93,12 @@ pub(crate) fn install(app: AppHandle) {
     center.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&*delegate)));
     // The center does not keep it, and it is needed until the app ends.
     std::mem::forget(delegate);
+    register_buttons(&center);
+}
+
+/// The system takes this in its own time: one posted right after the first time may come without the button.
+fn register_buttons(center: &UNUserNotificationCenter) {
+    center.setNotificationCategories(&NSSet::from_retained_slice(&[category()]));
 }
 
 pub(crate) fn delivery() -> Delivery {
@@ -166,7 +172,7 @@ fn add(id: &str, [title, subtitle, body]: [&str; 3], space: Option<&str>) {
         content.setThreadIdentifier(&NSString::from_str(space));
         content.setCategoryIdentifier(&NSString::from_str(CATEGORY));
         // Said again with each one: the button follows the interface language.
-        center.setNotificationCategories(&NSSet::from_retained_slice(&[category()]));
+        register_buttons(&center);
     }
     let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
         &NSString::from_str(id),

@@ -25,7 +25,7 @@ interface Page {
 
 /**
  * The framed area's steady time, `FRAMED_AREA_STEADY_MS` in `apps/workbench/src/browser/plugin-frame/framed-area.ts` (a browser module
- * the browser tests cannot import; `tests/plugin-frame-browser-diagnostics.test.ts` checks these numbers agree). Waits in tests that hinge on
+ * the browser tests cannot import; `tests/plugin-frame-browser-diagnostics.test.ts` checks the two agree). Waits in tests that hinge on
  * it are worked out from this one number.
  */
 export const STEADY_MS = 500;
@@ -34,8 +34,6 @@ export const STEADY_MS = 500;
  * (or less than all it holds) and the area is cramped. Tests work out the heights around the floor from this and what they measure.
  */
 export const BODY_LEAST = 80;
-/** How often the platform looks at a card that stands there, and how long without a look starts the steady time again (`plugin-frame/card-cover.ts`). */
-export const LOOK_MS = 100, UNSEEN_MS = 500;
 /** How soon after the area was seen to appear or move the press is stamped: well inside the steady time. */
 const LEAD_MS = STEADY_MS * 0.1;
 /** The most the pointerdown's stamp may be from the one asked for (the page's clock and the browser's differ by rounding only). */

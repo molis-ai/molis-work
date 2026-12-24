@@ -2,6 +2,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import type {
   PlacedObject,
   PlacementConvertResponse,
+  PlacementConvertTarget,
   PlacementDescription,
   PlacementOpen,
   PlacementSpaceView,
@@ -11,6 +12,7 @@ import { platformSearchRows } from "../../client-directory.js";
 import {
   addTargetInput,
   bindToTarget,
+  chooseConversion,
   domNode,
   keepPersonally,
   moveOrCopy,
@@ -159,7 +161,7 @@ export function goesStraightToPersonal(
 }
 
 function bindPlacementWindowEvents(env: PlacementCtx) {
-  const { t: readText, here, api, desc: describe, dirty: invalidate, draw: repaint, open: openObject, card } = env;
+  const { t: readText, here, desc: describe, card } = env;
   window.addEventListener("molis:placement-result", (event) => {
     void handlePlacementResult(env, (event as CustomEvent).detail || {});
   });
@@ -187,66 +189,85 @@ function bindPlacementWindowEvents(env: PlacementCtx) {
   });
   window.addEventListener("molis:placement-convert", async (event) => {
     const detail = (event as CustomEvent).detail || {};
-    if (!detail.source || !detail.source.id || !(detail.station || detail.attach_kind)) return;
-    const source = { kind: detail.source.kind, id: detail.source.id, project_id: detail.source.project_id || here() };
-    const to = detail.to_project_id || source.project_id || here();
-    if (!to) {
-      card(
-        readText("workbench.placement.nowhere-save"),
-        readText("workbench.placement.do-personal-space-project"),
-        [],
-        "error",
-      );
-      return;
-    }
+    if (!detail.source || !detail.source.id) return;
     try {
-      const result = await api<PlacementConvertResponse>(
-        "convert",
-        {
-          source,
-          to: detail.attach_kind ? { attach_kind: String(detail.attach_kind) } : { station: detail.station },
-          to_project_id: to,
-          request_id: detail.request_id || crypto.randomUUID(),
-          ...(detail.payload ? { payload: detail.payload } : {}),
-        },
-        detail.page_id,
-      );
-      invalidate();
-      repaint();
-      card(
-        namedVerb(
-          readText,
-          result.noun
-            ? readText("workbench.placement.made-into-noun", { noun: result.noun })
-            : readText("workbench.placement.turned-into"),
-          result.title,
-        ),
-        [
-          readText("workbench.placement.saved-place", { place: result.location.title }),
-          detail.note || readText("workbench.placement.original-stays-new-item-records-where-came"),
-        ]
-          .filter(Boolean)
-          .join(" · "),
-        result.open
-          ? [
-              {
-                label: readText("common.control.open"),
-                primary: true,
-                run: () => openObject(result.open!, result.title),
-              },
-            ]
-          : [],
-        "done",
-      );
-      window.dispatchEvent(
-        new CustomEvent("molis:placement-changed", { detail: { mode: "convert", from: source, to: result.object } }),
-      );
-      const went = placeOfObject(result.open ?? result.location, here());
-      if (went) requestTransfer({ to: went });
+      if (detail.attach_kind) await convertPlaced(env, detail, { attach_kind: String(detail.attach_kind) });
+      else if (detail.station) await convertPlaced(env, detail, { station: detail.station });
+      else
+        await chooseConversion(env, Array.isArray(detail.except) ? detail.except : [], (target) =>
+          convertPlaced(env, detail, target),
+        );
     } catch (error) {
       card(readText("workbench.placement.couldn-t-convert"), error, [], "error");
     }
   });
+}
+
+interface PlacementConvertDetail {
+  source: { kind: string; id: string; project_id?: string };
+  to_project_id?: string;
+  request_id?: string;
+  payload?: unknown;
+  note?: string;
+  page_id?: string;
+}
+
+async function convertPlaced(env: PlacementCtx, detail: PlacementConvertDetail, target: PlacementConvertTarget) {
+  const { t: readText, here, api, dirty: invalidate, draw: repaint, open: openObject, card } = env;
+  const source = { kind: detail.source.kind, id: detail.source.id, project_id: detail.source.project_id || here() };
+  const to = detail.to_project_id || source.project_id || here();
+  if (!to) {
+    card(
+      readText("workbench.placement.nowhere-save"),
+      readText("workbench.placement.do-personal-space-project"),
+      [],
+      "error",
+    );
+    return;
+  }
+  const result = await api<PlacementConvertResponse>(
+    "convert",
+    {
+      source,
+      to: target,
+      to_project_id: to,
+      request_id: detail.request_id || crypto.randomUUID(),
+      ...(detail.payload ? { payload: detail.payload } : {}),
+    },
+    detail.page_id,
+  );
+  invalidate();
+  repaint();
+  card(
+    namedVerb(
+      readText,
+      result.noun
+        ? readText("workbench.placement.made-into-noun", { noun: result.noun })
+        : readText("workbench.placement.turned-into"),
+      result.title,
+    ),
+    [
+      readText("workbench.placement.saved-place", { place: result.location.title }),
+      detail.note || readText("workbench.placement.original-stays-new-item-records-where-came"),
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    result.open
+      ? [
+          {
+            label: readText("common.control.open"),
+            primary: true,
+            run: () => openObject(result.open!, result.title),
+          },
+        ]
+      : [],
+    "done",
+  );
+  window.dispatchEvent(
+    new CustomEvent("molis:placement-changed", { detail: { mode: "convert", from: source, to: result.object } }),
+  );
+  const went = placeOfObject(result.open ?? result.location, here());
+  if (went) requestTransfer({ to: went });
 }
 
 function bindPlacementObservers(c: PlacementCtx) {

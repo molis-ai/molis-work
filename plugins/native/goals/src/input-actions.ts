@@ -13,9 +13,8 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import { MATERIAL_REF_SCHEMA, type MaterialRef, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { GOAL_MATERIAL_SNAPSHOT_SOURCE, GOAL_PLUGIN_OBJECT_SOURCE, goalMaterialSnapshotRef, goalPluginObjectRef, parseGoalMaterialSnapshotRef, parseGoalPluginObjectRef,
   type GoalAcceptanceReading, type GoalInputBindingRecord, type GoalInputBindingsApi } from "./contract/goals.js";
-import { CONTEXT_LEDGER_WRITE_PERMISSION, goalActor, isDirectGoalHuman, personAsked, usingServices } from "./action-schema.js";
-import { text, identifier, boolean, object, enumeration, goalConfirmedInputSchema, goalEntryActions, type GoalConfirmedInput } from "./contract/goal-actions.js";
-export type { GoalConfirmedInput } from "./contract/goal-actions.js";
+import { goalActor, isDirectGoalHuman, personAsked, usingServices } from "./action-schema.js";
+import { text, identifier, boolean, object, enumeration, goalEntryActions } from "./contract/goal-actions.js";
 
 /**
  * A Plugin object bound to a Goal, as callers see it: the owner's subject, the name it was bound under, and state. A live object may carry
@@ -39,30 +38,17 @@ const bound = object({ binding_id: text, goal_id: text, subject, title: text, st
   snapshot_digest: nullable(text), ref: MATERIAL_REF_SCHEMA, readable: boolean }, ["binding_id", "goal_id", "subject", "title", "state", "created_at"]);
 /** Bind a live object (with what was read of it, when known), or a version the platform's materials service fixed, by its exact reference. */
 const bindInput = { oneOf: [
-  object({ goal_id: identifier, subject, title: identifier, read_revision: { ...identifier, maxLength: 200 } }, ["goal_id", "subject", "title"]),
+  object({ goal_id: identifier, subject, title: identifier, read_revision: { ...identifier, maxLength: 200 }, propose: { ...boolean, description: "Leave it for the person to accept. A person's own call links it at once." } }, ["goal_id", "subject", "title"]),
   object({ goal_id: identifier, ref: MATERIAL_REF_SCHEMA, title: identifier }, ["goal_id", "ref"]),
 ] } as const;
 type MaterialBinding = Extract<InferActionInput<typeof bindInput>, { ref: unknown }>;
 /** What was read of a live object, kept as a digest only when it is the sha256 of its content; a size or nothing is not a check. */
 const digestOf = (revision: string | undefined) => revision && /^[0-9a-f]{64}$/u.test(revision) ? `sha256:${revision}` : null;
 
-const confirmed = goalConfirmedInputSchema;
-/** How a confirmed source is kept in the Goal's input receipts: the receipt type, the prefix of the locator, the prefix of the receipt id. */
-const CONFIRMED_SOURCES = { feed_item: { source_type: "feed_item", locator: "feed-item:", receipt: "binding-feed-" } } as const;
-
 /** An action only the person can call: the other audiences never see it. */
 function userOnly<Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> {
   return { ...definition, action: { ...definition.action, audiences: ["user"] } };
 }
-
-/** The kept source a receipt records, read back from its locator; null for a receipt of any other kind of source. */
-function keptSource(record: GoalInputBindingRecord): GoalConfirmedInput["source"] | null {
-  const kind = (Object.keys(CONFIRMED_SOURCES) as Array<keyof typeof CONFIRMED_SOURCES>)
-    .find(key => record.source_type === CONFIRMED_SOURCES[key].source_type && record.source_ref.startsWith(CONFIRMED_SOURCES[key].locator));
-  return kind ? { kind, id: record.source_ref.slice(CONFIRMED_SOURCES[kind].locator.length) } : null;
-}
-const confirmedView = (record: GoalInputBindingRecord, source: GoalConfirmedInput["source"]): GoalConfirmedInput => ({ binding_id: record.binding_id, goal_id: record.goal_id,
-  source, name: record.input_name, snapshot_digest: record.snapshot_digest, state: record.state, created_at: record.created_at });
 
 /**
  * Goals owns which materials a Goal is bound to (its input receipts). Binding a Plugin object records the owner's
@@ -71,10 +57,9 @@ const confirmedView = (record: GoalInputBindingRecord, source: GoalConfirmedInpu
 export const goalsInputActions = {
   bind: usingServices(goalAction<{ binding: GoalBoundObject; replayed: boolean }>()("goals.inputs.bind", "把资料关联到目标", "Link a material or pinned snapshot or selection to a goal without copying or moving it. Goals checks pinned references and stores the ID and version. Rebinding returns the same record.", "local_write",
     bindInput, object({ binding: bound, replayed: boolean })), []),
-  confirm: usingServices(goalEntryActions.inputsConfirm, [CONTEXT_LEDGER_WRITE_PERMISSION]),
-  accept: userOnly(goalAction<{ binding: GoalConfirmedInput; replayed: boolean }>()("goals.inputs.accept", "认可待确认的输入", "Only the person can accept a proposed input. Preserve its digest and reason. A confirmed input returns the same record and a removed one cannot be accepted.", "local_write",
-    object({ goal_id: identifier, binding_id: identifier }), object({ binding: confirmed, replayed: boolean }))),
-  release: goalAction<{ released: boolean }>()("goals.inputs.release", "移除目标的输入", "End an input link without modifying the source or deleting its history. Only the person can remove a confirmed source input. Other callers may withdraw a pending proposal.", "local_write",
+  accept: userOnly(goalAction<{ binding: GoalBoundObject; replayed: boolean }>()("goals.inputs.accept", "认可待确认的输入", "Only the person can accept a proposed input. A confirmed input returns the same record and a removed one cannot be accepted.", "local_write",
+    object({ goal_id: identifier, binding_id: identifier }), object({ binding: bound, replayed: boolean }))),
+  release: goalAction<{ released: boolean }>()("goals.inputs.release", "移除目标的输入", "End an input link without modifying the source or deleting its history. Only the person can remove an input they linked or accepted. Other callers may remove their own and withdraw a pending proposal.", "local_write",
     object({ goal_id: identifier, binding_id: identifier }), object({ released: boolean })),
   list: withResultItems(usingServices(goalAction<Page<GoalBoundObject>>()("goals.inputs.list", "目标的绑定资料", "Lists active materials bound to a goal, or goals bound to a material, resolving details within your access.", "query",
     object({ goal_id: nullable(identifier), subject: nullable(subject), ...pageFields }, []), pageSchema(bound)), []), { list: "items", id: "binding_id", title: "title" }),
@@ -173,55 +158,41 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       return ports.write(caller, () => {
         requireGoal(value.goal_id);
         const existing = active().find(item => item.goal_id === value.goal_id && item.subject.kind === value.subject.kind && item.subject.id === value.subject.id);
+        const person = personAsked(caller, value.subject.kind);
+        // The person linking what was only proposed to them accepts it.
+        if (existing?.state === "proposed" && person) { inputs.accept(existing.binding_id, goalActor(caller).actor_id); return { binding: { ...existing, state: "confirmed" }, replayed: false }; }
         if (existing) return { binding: existing, replayed: true };
+        const proposed = value.propose === true && !person;
         const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: value.title,
-          source_type: GOAL_PLUGIN_OBJECT_SOURCE, source_ref: goalPluginObjectRef(value.subject), snapshot_digest: digestOf(value.read_revision), state: "confirmed",
-          reason: tryUiText("goals.input.reason-linked-material") ?? "Material linked by user", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
+          source_type: GOAL_PLUGIN_OBJECT_SOURCE, source_ref: goalPluginObjectRef(value.subject), snapshot_digest: digestOf(value.read_revision), state: proposed ? "proposed" : "confirmed",
+          reason: proposed ? tryUiText("goals.input.reason-proposed") ?? "Proposed for the person to accept" : tryUiText("goals.input.reason-linked-material") ?? "Material linked by user", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
         inputs.register(record);
         return { binding: view(record)!, replayed: false };
       });
     }),
-    bindActionHandler(goalsInputActions.confirm, (value, caller) => {
-      if (!goalExists(value.goal_id)) throw new ActionError("goals.not_found", "Goal not found", { text_key: "goals.error.not-found" });
-      const kept = CONFIRMED_SOURCES[value.source.kind];
-      const locator = `${kept.locator}${value.source.id}`;
-      const view = (record: GoalInputBindingRecord) => confirmedView(record, { kind: value.source.kind, id: value.source.id });
-      const existing = inputs.list().find(record => record.goal_id === value.goal_id && record.source_type === kept.source_type
-        && record.source_ref === locator && record.state !== "inactive");
-      const person = personAsked(caller, value.source.kind);
-      // The person's confirmation is not answered with someone else's proposal as if it were settled: accepting it is its own step.
-      if (existing?.state === "proposed" && person) throw new ActionError("goals.input_proposed", "Source is already proposed as an input", { text_key: "goals.error.input-proposed" });
-      if (existing) return { binding: view(existing), replayed: true };
-      // The person decides what a Goal took as input, also through the source owner's action they called (`personAsked`); everyone else proposes.
-      const record: GoalInputBindingRecord = { binding_id: `${kept.receipt}${crypto.randomUUID()}`, project_id: projectId, goal_id: value.goal_id,
-        input_name: value.name, source_type: kept.source_type, source_ref: locator, snapshot_digest: value.snapshot_digest,
-        state: person ? "confirmed" : "proposed",
-        reason: value.reason?.trim() ?? "", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
-      inputs.register(record);
-      return { binding: view(record), replayed: false };
-    }),
     bindActionHandler(goalsInputActions.accept, (value, caller) => {
       if (!isDirectGoalHuman(caller)) throw new ActionError("actions.forbidden", "Input acceptance requires a direct user action", { text_key: "goals.error.input-person-only" });
       if (!goalExists(value.goal_id)) throw new ActionError("goals.not_found", "Goal not found", { text_key: "goals.error.not-found" });
-      const find = () => inputs.list().find(item => item.binding_id === value.binding_id && item.goal_id === value.goal_id);
-      const found = find(), source = found && keptSource(found);
-      if (!found || !source) throw new ActionError("goals.not_found", "Goal input not found", { text_key: "goals.error.input-missing" });
+      const find = () => { const record = inputs.list().find(item => item.binding_id === value.binding_id && item.goal_id === value.goal_id); return record && view(record); };
+      const found = find();
+      if (!found) throw new ActionError("goals.not_found", "Goal input not found", { text_key: "goals.error.input-missing" });
       if (found.state === "inactive") throw new ActionError("goals.input_released", "Removed input cannot be accepted", { text_key: "goals.error.input-removed" });
       if (found.state === "proposed") {
-        if (!inputs.accept) throw new ActionError("actions.unavailable", "Input acceptance is unavailable", { text_key: "common.error.unavailable" });
-        inputs.accept(found.binding_id);
+        inputs.accept(found.binding_id, goalActor(caller).actor_id);
       }
       // Read again: a call that came in between may have settled it the other way.
       const settled = find();
       if (!settled || settled.state === "inactive") throw new ActionError("goals.input_released", "Removed input cannot be accepted", { text_key: "goals.error.input-removed" });
-      return { binding: confirmedView(settled, source), replayed: found.state !== "proposed" };
+      return { binding: settled, replayed: found.state !== "proposed" };
     }),
     bindActionHandler(goalsInputActions.release, (value, caller) => {
       const found = inputs.list().find(item => item.binding_id === value.binding_id && item.goal_id === value.goal_id);
       const bound = found?.source_type === GOAL_PLUGIN_OBJECT_SOURCE || found?.source_type === GOAL_MATERIAL_SNAPSHOT_SOURCE;
-      if (!found || (!bound && !keptSource(found))) throw new ActionError("goals.not_found", "Goal input not found", { text_key: "goals.error.input-missing" });
-      // The person decides what a Goal took as input: others withdraw what they proposed, and only the person takes off a confirmed one.
-      if (!bound && found.state === "confirmed" && !isDirectGoalHuman(caller)) throw new ActionError("goals.input_confirmed", "Only a direct user action may remove a confirmed input", { text_key: "goals.error.input-confirmed" });
+      if (!found || !bound) throw new ActionError("goals.not_found", "Goal input not found", { text_key: "goals.error.input-missing" });
+      // The person decides what a Goal took as input: others take off what they linked and withdraw what was proposed, never what the person
+      // confirmed. A call handed in for the person carries their name without being theirs, so the name proves nothing there.
+      const theirOwn = caller.principal.kind !== "human" && found.created_by === goalActor(caller).actor_id;
+      if (found.state === "confirmed" && !isDirectGoalHuman(caller) && !theirOwn) throw new ActionError("goals.input_confirmed", "Only a direct user action may remove a confirmed input", { text_key: "goals.error.input-confirmed" });
       if (!inputs.deactivate) throw new ActionError("actions.unavailable", "Input removal is unavailable", { text_key: "common.error.unavailable" });
       return { released: inputs.deactivate(value.binding_id) };
     }),

@@ -63,12 +63,6 @@ export function validateGoalSections(facts: Readonly<Record<string, ProjectRepli
   const parseJson = (value: unknown): unknown => {
     try { return JSON.parse(String(value)); } catch { throw replicaError("Synced reference JSON is unreadable"); }
   };
-  const edges = new Map(context.context_edges!.map(r => [r.edge_key, r]));
-  for (const row of goals.input_bindings!) if (row.source_edge_key) {
-    const edge = edges.get(`${GOALS_PLUGIN_ID}:${row.source_edge_key}`);
-    const source = edge ? parseJson(edge.source_json) as { id?: unknown } : null;
-    if (!source || source.id !== row.goal_id) throw replicaError("Synced input does not match its reference");
-  }
   for (const row of context.context_edges!) for (const json of [row.source_json, row.target_json]) {
     const raw = parseJson(json);
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw replicaError("Synced reference JSON is invalid");
@@ -100,8 +94,8 @@ export const goalPublication = definePublishedKind<ReturnType<typeof publishedGo
 });
 
 /** The plugin whose items a Goal's confirmed inputs come from (`goal.input` edges), through its public contract. */
-import { FEED_ITEMS_PLUGIN_ID, goalRef, feedItemRef, isGoalRef, isFeedItemRef } from "./action-schema.js";
-export { FEED_ITEMS_PLUGIN_ID, goalRef, feedItemRef, isGoalRef, isFeedItemRef };
+import { goalRef, isGoalRef } from "./action-schema.js";
+export { goalRef, isGoalRef };
 
 
 /**

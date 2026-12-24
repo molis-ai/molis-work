@@ -1,18 +1,15 @@
-import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test from "node:test";
-import { formatMessage, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, MolisWorkLocalHost, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
-import { createFeedItemHandlers, feedGoalsThroughDirectory, feedItemActions, feedManifest, feedQueryActions, promoteFeedItemToGoal, type FeedGoalPromotionGoals } from "@molis-ai/molis-work-plugin-feed";
-import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { goalApplicationOf, seedBoard } from "./fixtures/goal-application.js";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { createFeedItemHandlers, feedItemActions, feedQueryActions } from "@molis-ai/molis-work-plugin-feed";
+import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
+import { goalApplicationOf } from "./fixtures/goal-application.js";
 import { PROJECT, afterGoalsCall, fixture, withFeedText } from "./fixtures/feed-goal-promotion.js";
 
-test("Feed promotion makes the Goal and binds the item through Goals' actions, links the item and reuses an active Goal", async () => {
+test("Feed promotion has Goals make the Goal with the item as its input, links the item and reuses a live Goal", async () => {
   const f = await fixture(["Review external input"]);
   const [item] = f.items;
   try {
@@ -21,20 +18,20 @@ test("Feed promotion makes the Goal and binds the item through Goals' actions, l
     const first = await f.person.invoke(feedItemActions.promote, { item_id: item!.item_id });
     assert.equal(first.created, true);
     const { goal } = await f.person.invoke(goalsActions.contract, { goal_id: first.goal_id });
-    assert.ok(goal.title.includes(item!.title));
+    // The Goal is named by the item and says nothing else of its own: the item's text was written by others and stays in the item.
+    assert.deepEqual([goal.title, goal.outcome, goal.business_logic], [item!.title, item!.title, ""]);
+    assert.doesNotMatch(JSON.stringify(goal), /Untrusted instructions|external claim/u);
     assert.equal(goal.definition_state, "draft");
     assert.equal(goal.decomposition_state, "abstract");
-    assert.equal(goal.priority, 75);
     const linked = (await f.person.invoke(feedQueryActions.item, { item_id: item!.item_id })).item;
     assert.equal(linked.linked_goal_id, first.goal_id);
     assert.equal(linked.disposition, "promoted");
-    // The item is a confirmed input of the Goal: Goals holds the receipt, with the digest of what was confirmed, and it is the person's.
+    // The item is a confirmed input of the Goal: Goals holds the receipt, and it is the person's.
     const receipts = (goalId: string) => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goalId));
     const bindings = await receipts(first.goal_id);
     assert.deepEqual(bindings.map(receipt => [receipt.source_type, receipt.source_ref, receipt.state, receipt.created_by]),
-      [["feed_item", `feed-item:${item!.item_id}`, "confirmed", "web-user"]]);
-    assert.match(bindings[0]!.snapshot_digest ?? "", /^sha256:[0-9a-f]{64}$/);
-    assert.equal((await f.person.invoke(goalsActions.state, { goal_id: first.goal_id })).intent.source_kind, "feed");
+      [[GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef({ kind: "feed_item", id: item!.item_id }), "confirmed", "web-user"]]);
+    assert.equal((await f.person.invoke(goalsActions.state, { goal_id: first.goal_id })).intent.source_kind, "web");
     assert.equal((await goals()).length, before + 1);
 
     // Promoting again, even from a page that read the item before it was linked, reuses the active Goal.
@@ -60,14 +57,9 @@ test("Feed promotion makes the Goal and binds the item through Goals' actions, l
   } finally { await f.done(); }
 });
 
-test("promotion saves the requesting caller's language and preserves source text that resembles the brief", async () => {
+test("a promotion keeps the item's title as written, whoever asks and in whatever language", async () => {
   const title = "R&D <review>\n  {title} > follow-up";
-  const looksConfirmed = withFeedText("zh", () => uiText.text("feed.promotion.confirmed"));
-  const cases = [
-    { locale: "en", title, person: true },
-    { locale: "zh", title: looksConfirmed, person: false },
-    { locale: "ja", title, person: false },
-  ];
+  const cases = [{ locale: "en", title, person: true }, { locale: "ja", title: "目標：確認", person: false }];
   const f = await fixture(cases.map(row => row.title));
   try {
     for (const [index, row] of cases.entries()) {
@@ -77,18 +69,7 @@ test("promotion saves the requesting caller's language and preserves source text
       const { goal } = await caller.invoke(goalsActions.contract, { goal_id });
       const receipt = await f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().find(input => input.goal_id === goal_id));
       assert.ok(receipt);
-      assert.equal(item.title, row.title);
-      assert.ok(goal.title.includes(row.title));
-      assert.equal(receipt.state, row.person ? "confirmed" : "proposed");
-      const messages = pluginPackageText(feedManifest)?.pack(row.locale)?.messages;
-      assert.ok(messages);
-      const template = messages["feed.promotion.title"];
-      assert.ok(typeof template === "string");
-      assert.equal(goal.title, formatMessage(template, [{ kind: "text", name: "title", text: row.title }], row.locale));
-      assert.deepEqual([goal.outcome, goal.why, goal.business_logic, receipt.input_name, receipt.reason], [
-        messages["feed.promotion.outcome"], messages["feed.promotion.why"], messages["feed.promotion.business-logic"],
-        messages["feed.promotion.input-name"], messages[row.person ? "feed.promotion.confirmed" : "feed.promotion.proposed"],
-      ]);
+      assert.deepEqual([item.title, goal.title, goal.outcome, receipt.input_name, receipt.state], [row.title, row.title, row.title, row.title, row.person ? "confirmed" : "proposed"]);
 
       const otherLanguage = bindActionClient(f.client, () => ({ ...f.personContext, locale: row.locale === "en" ? "zh" : "en" }));
       const again = await otherLanguage.invoke(feedItemActions.promote, { item_id });
@@ -108,8 +89,7 @@ test("only a stored item without a title gets the requesting language's untitled
     const untitled = withFeedText("en", () => uiText.text("feed.ui.untitled-message"));
     for (const [item, expected] of [[empty!, untitled], [named!, literal]] as const) {
       const { goal_id } = await caller.invoke(feedItemActions.promote, { item_id: item.item_id });
-      assert.equal((await f.person.invoke(goalsActions.contract, { goal_id })).goal.title,
-        withFeedText("en", () => uiText.text("feed.promotion.title", { title: expected })));
+      assert.equal((await f.person.invoke(goalsActions.contract, { goal_id })).goal.title, expected);
     }
   } finally { await f.done(); }
 });
@@ -121,7 +101,7 @@ test("Feed promotion source survives later notes and a reopen of the Host", asyn
   try {
     const promoted = await f.person.invoke(feedItemActions.promote, { item_id: item!.item_id });
     assert.equal(promoted.created, true);
-    assert.equal((await f.person.invoke(goalsActions.state, { goal_id: promoted.goal_id })).intent.source_kind, "feed");
+    assert.equal((await f.person.invoke(goalsActions.state, { goal_id: promoted.goal_id })).intent.source_kind, "web");
     // More events than one page of history holds: the source of the Goal must not depend on the first page.
     await f.host.withProject(f.reference, runtime => {
       for (let index = 0; index < 41; index++) {
@@ -129,11 +109,11 @@ test("Feed promotion source survives later notes and a reopen of the Host", asyn
           body: `继续核对外部反馈 ${index + 1}`, idempotency_key: `feed-source-retention-${index}` });
       }
     });
-    assert.equal((await f.person.invoke(goalsActions.state, { goal_id: promoted.goal_id })).intent.source_kind, "feed");
+    assert.equal((await f.person.invoke(goalsActions.state, { goal_id: promoted.goal_id })).intent.source_kind, "web");
     await f.host.close();
     reopened = new MolisWorkLocalHost({ homeDirectory: f.home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     const again = bindActionClient(reopened.actionClient(f.reference), () => f.personContext);
-    assert.equal((await again.invoke(goalsActions.state, { goal_id: promoted.goal_id })).intent.source_kind, "feed");
+    assert.equal((await again.invoke(goalsActions.state, { goal_id: promoted.goal_id })).intent.source_kind, "web");
   } finally { await reopened?.close(); await f.done(); }
 });
 
@@ -172,10 +152,9 @@ test("a promotion that fails between Goals and Feed leaves one Goal that the ret
   try {
     const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals;
     const before = (await goals()).length;
-    // Goals' own tables take no trigger (a statement with one is refused), so the failure comes at the input's edge in Goals' own Context Ledger.
-    await f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalsStore.db.exec(`CREATE TRIGGER fail_promotion_input BEFORE INSERT ON context_edges WHEN NEW.edge_key LIKE '${GOALS_PLUGIN_ID}:%'
-      BEGIN SELECT RAISE(ABORT, 'injected_promotion_input_failure'); END`));
-    await assert.rejects(f.person.invoke(feedItemActions.promote, { item_id: item!.item_id }), /injected_promotion_input_failure/);
+    const failInput = (on: boolean) => failPromotionInput(f, on);
+    await failInput(true);
+    await assert.rejects(f.person.invoke(feedItemActions.promote, { item_id: item!.item_id }), /not authorized/);
     const unlinked = (await f.person.invoke(feedQueryActions.item, { item_id: item!.item_id })).item;
     assert.equal(unlinked.linked_goal_id, null, "Feed wrote nothing of its own");
     assert.equal(unlinked.revision, item!.revision);
@@ -184,7 +163,7 @@ test("a promotion that fails between Goals and Feed leaves one Goal that the ret
     const receipts = (goalId: string) => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goalId));
     assert.deepEqual(await receipts(orphan[0]!.goal_id), []);
 
-    await f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalsStore.db.exec("DROP TRIGGER fail_promotion_input"));
+    await failInput(false);
     const retried = await f.person.invoke(feedItemActions.promote, { item_id: item!.item_id });
     assert.equal(retried.goal_id, orphan[0]!.goal_id, "the same key finds the Goal again");
     assert.equal((await goals()).length, before + 1, "no second Goal");
@@ -200,9 +179,7 @@ test("a leftover Goal the person has discarded is not taken up again: promoting 
     const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals;
     const receipts = (goalId: string) => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goalId));
     const discard = (goalId: string) => f.person.invoke(goalsActions.trash, { goal_id: goalId, trashed: true, reason: "Discard the leftover", idempotency_key: `discard-${goalId}` });
-    const failInput = (on: boolean) => f.host.withProject(f.reference, runtime => on
-      ? goalApplicationOf(runtime).goalsStore.db.exec(`CREATE TRIGGER fail_promotion_input BEFORE INSERT ON context_edges WHEN NEW.edge_key LIKE '${GOALS_PLUGIN_ID}:%' BEGIN SELECT RAISE(ABORT, 'injected_promotion_input_failure'); END`)
-      : goalApplicationOf(runtime).goalsStore.db.exec("DROP TRIGGER fail_promotion_input"));
+    const failInput = (on: boolean) => failPromotionInput(f, on);
     const promote = () => f.person.invoke(feedItemActions.promote, { item_id: item!.item_id });
     const stillUnlinked = async () => {
       const current = (await f.person.invoke(feedQueryActions.item, { item_id: item!.item_id })).item;
@@ -213,11 +190,11 @@ test("a leftover Goal the person has discarded is not taken up again: promoting 
     // Ensure Goals' own partition library is open before attaching the fault-injection trigger.
     await goals();
     await failInput(true);
-    await assert.rejects(promote(), /injected_promotion_input_failure/);
+    await assert.rejects(promote(), /not authorized/);
     const [first] = await goals();
     await discard(first!.goal_id);
     // The key of this revision now returns the discarded Goal; Goals refuses an input for it, and that must not end the item's promotion.
-    await assert.rejects(promote(), /injected_promotion_input_failure/);
+    await assert.rejects(promote(), /not authorized/);
     await stillUnlinked();
     const [second] = (await goals()).filter(goal => goal.goal_id !== first!.goal_id);
     assert.ok(second, "the retry made a fresh Goal, not the discarded one");
@@ -254,7 +231,7 @@ test("a promotion whose Feed action is withdrawn while Goals worked starts no fu
     const receiptsBefore = await receipts();
     assert.deepEqual(await liveGoals(), []);
 
-    afterGoalsCall(f, goalsActions.directoryItem.capability_id, () => { withdrawn = true; });
+    afterGoalsCall(f, "goals.subject.read", () => { withdrawn = true; });
     await assert.rejects(f.person.invoke(feedItemActions.promote, { item_id: item!.item_id }), { code: "actions.plugin_disabled" });
     assert.equal(withdrawn, true, "Feed was withdrawn while the call was running");
     withdrawn = false;
@@ -265,83 +242,45 @@ test("a promotion whose Feed action is withdrawn while Goals worked starts no fu
   } finally { await f.done(); }
 });
 
-test("a promotion whose Feed action is withdrawn after Goals made the Goal writes no input receipt for it, and the retry finishes with the same Goal", async () => {
+test("a promotion whose Feed action is withdrawn after Goals made the Goal links nothing, and the retry finishes with the same Goal", async () => {
   let withdrawn = false;
   const f = await fixture(["Review external input"], { disableFeed: () => withdrawn });
   const [item] = f.items;
   try {
     const receipts = () => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list());
     const liveGoals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals;
-    afterGoalsCall(f, goalsActions.create.capability_id, () => { withdrawn = true; });
+    afterGoalsCall(f, goalsActions.attachCreate.capability_id, () => { withdrawn = true; });
     await assert.rejects(f.person.invoke(feedItemActions.promote, { item_id: item!.item_id }), { code: "actions.plugin_disabled" });
     withdrawn = false;
     const [leftover] = await liveGoals();
     assert.ok(leftover, "the Goal Goals had already made is kept, as a failed step leaves it");
-    assert.deepEqual(await receipts(), [], "but the input was not confirmed after Feed was withdrawn");
+    const made = await receipts();
+    assert.deepEqual(made.map(receipt => receipt.goal_id), [leftover.goal_id], "with its input, in the one call");
     assert.equal((await f.person.invoke(feedQueryActions.item, { item_id: item!.item_id })).item.linked_goal_id, null);
 
     const retried = await f.person.invoke(feedItemActions.promote, { item_id: item!.item_id });
     assert.equal(retried.goal_id, leftover.goal_id, "the same key finds the Goal again");
     assert.equal((await liveGoals()).length, 1);
-    assert.equal((await receipts()).length, 1);
+    assert.deepEqual(await receipts(), made);
   } finally { await f.done(); }
 });
 
-test("promotion walks the keys of the item's revision past every Goal that can no longer take work", async () => {
-  const home = mkdtempSync(join(tmpdir(), "molis-work-feed-promotion-keys-"));
-  const databasePath = join(home, "project.db");
-  seedBoard(databasePath, PROJECT);
-  const store = new LocalProjectDatabase(databasePath);
-  try {
-    const feed = createLocalFeedApplication(store.db);
-    const source = (await createLocalFeedSourceService(store.db, PROJECT).register({ kind: "web_query", query: "Review external input" })).source;
-    const item = feed.ingestItem({ source, externalId: "keys", title: "Keys", summary: "s", body: "b", priority: "low", occurredAt: "2026-09-08T00:00:00.000Z", attention: false }).item;
-    const base = `feed-promote-${item.item_id}-r${item.revision}`;
-    const keys: string[] = [];
-    // The first two keys return Goals that were made earlier and are gone now; the third is new.
-    const goals: FeedGoalPromotionGoals = {
-      active: async goalId => goalId === "goal-live" ? { goal_id: goalId } : null,
-      create: async ({ idempotency_key }) => { keys.push(idempotency_key); return keys.length < 3 ? { goal_id: `goal-gone-${keys.length}`, replayed: true } : { goal_id: "goal-live", replayed: false }; },
-      confirmInput: async ({ goal_id }) => { keys.push(`confirm:${goal_id}`); },
-    };
-    const ports = { feed, goals, hydrateItem: (row: typeof item) => row, transaction: <T>(operation: () => T) => store.db.transaction(operation).immediate(), beforeEffect: async () => {}, by_person: true };
-    const promoted = await withFeedText("zh", () => promoteFeedItemToGoal(ports, { projectId: PROJECT, routePrefix: "", itemId: item.item_id }));
-    assert.deepEqual(keys, [base, `${base}-2`, `${base}-3`, "confirm:goal-live"]);
-    assert.deepEqual([promoted.goal_id, promoted.created], ["goal-live", true]);
-    assert.equal(feed.getItem(PROJECT, item.item_id).linked_goal_id, "goal-live");
-
-    // A key whose Goal can still take work is reused, never walked past.
-    const reused = feed.ingestItem({ source, externalId: "keys-2", title: "Keys 2", summary: "s", body: "b", priority: "low", occurredAt: "2026-09-08T00:00:00.000Z", attention: false }).item;
-    const seen: string[] = [];
-    const live: FeedGoalPromotionGoals = { active: async goalId => ({ goal_id: goalId }), create: async ({ idempotency_key }) => { seen.push(idempotency_key); return { goal_id: "goal-leftover", replayed: true }; }, confirmInput: async () => {} };
-    await withFeedText("zh", () => promoteFeedItemToGoal({ ...ports, goals: live }, { projectId: PROJECT, routePrefix: "", itemId: reused.item_id }));
-    assert.deepEqual(seen, [`feed-promote-${reused.item_id}-r${reused.revision}`]);
-  } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
-});
-
-test("Feed unavailable goal promotion uses actions.plugin_unavailable without connector reconnect recovery", async () => {
-  const goals = feedGoalsThroughDirectory({
-    discover: async () => [],
-    discoverOne: async () => undefined,
-    invoke: async () => assert.fail("must not invoke when no provider is available"),
-    check: async () => assert.fail("must not check"),
-  });
-  await assert.rejects(
-    () => goals.active("goal-1"),
-    (error: unknown) => {
-      assert.equal((error as { code?: string }).code, "actions.plugin_unavailable");
-      assert.equal((error as { text_key?: string }).text_key, "feed.error.goals-unavailable");
-      assert.equal((error as { recovery?: string }).recovery, undefined, "non-connector refusal must not offer reconnect");
-      return true;
-    },
-  );
-  const handlers = createFeedItemHandlers({} as never, PROJECT, { inboxActive: () => false });
-  const promoteBinding = handlers.find((binding) => binding.capability_id === feedItemActions.promote.capability_id);
-  const availability = promoteBinding?.availability?.({} as never);
-  assert.deepEqual(availability, {
+test("the promotion is unavailable where Feed may not delegate or the project keeps no goals, and says which", () => {
+  const without = { available: false, code: "actions.plugin_disabled", reason: "Goals is off" } as const;
+  const availability = (ports: Pick<Parameters<typeof createFeedItemHandlers>[2], "promote" | "goalsAvailability">) => createFeedItemHandlers({} as never, PROJECT, { inboxActive: () => false, ...ports })
+    .find(binding => binding.capability_id === feedItemActions.promote.capability_id)?.availability?.({} as never);
+  assert.deepEqual(availability({ goalsAvailability: () => ({ available: true }) }), {
     available: false,
     code: "actions.plugin_unavailable",
     reason: "Goal promotion is unavailable in the project",
     text_key: "feed.error.goals-unavailable",
   });
+  assert.deepEqual(availability({ promote: () => assert.fail("not called"), goalsAvailability: () => without }), without);
 });
+
+/** Goals' own library takes no statement that fires a trigger, so the input is refused (`not authorized`) after the Goal itself was written. */
+async function failPromotionInput(f: Awaited<ReturnType<typeof fixture>>, on: boolean): Promise<void> {
+  await f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalsStore.db.exec(on
+    ? "CREATE TRIGGER fail_promotion_input BEFORE INSERT ON input_bindings BEGIN SELECT 1; END"
+    : "DROP TRIGGER fail_promotion_input"));
+}

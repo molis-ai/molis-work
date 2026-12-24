@@ -75,7 +75,6 @@ interface GoalInputsItem {
 interface GoalInputsPrimitives {
   readText: (text: string, values?: Record<string, string | number>) => string;
   escapeHtml: (value: unknown) => string;
-  renderReference: (value: string, label?: string) => string;
 }
 
 /** A kind the project can make new for a Goal: a station of a plugin it shows, with the title that plugin's view declares (`creates`). */
@@ -87,7 +86,7 @@ export interface GoalInputsCreatableKind {
   readonly plugin_id: string;
 }
 
-export function renderGoalInputsHtml(item: GoalInputsItem, { escapeHtml, renderReference }: GoalInputsPrimitives, creatable: readonly GoalInputsCreatableKind[]): string {
+export function renderGoalInputsHtml(item: GoalInputsItem, { escapeHtml }: GoalInputsPrimitives, creatable: readonly GoalInputsCreatableKind[]): string {
   const goalId = escapeHtml(item.goal.goal_id);
   const goalRoute = escapeHtml(`/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(item.goal.goal_id)}`);
   const follows = `<span class="goal-input-mode" data-placement-input-mode="live">${uiText("goals.inputs.follow-original")}</span>`;
@@ -105,11 +104,11 @@ export function renderGoalInputsHtml(item: GoalInputsItem, { escapeHtml, renderR
       if (!subject) return "";
       const review = subject[0] === WORKSPACE_FILE_SUBJECT_KIND && binding.state === "confirmed" && binding.snapshot_digest
         ? ` data-placement-source-review-action="${escapeHtml(JSON.stringify({ capability_id: GOAL_INPUT_REVIEW_CHANGE, provider_id: GOALS_PLUGIN_ID }))}" data-placement-source-review-draft="${escapeHtml(JSON.stringify({ goal_id: goalId }))}"` : "";
-      return `<article class="placement-linked-material" data-placement-material data-placement-kind="${escapeHtml(subject[0])}" data-placement-id="${escapeHtml(subject[1])}" data-placement-target-kind="goal" data-placement-target-id="${goalId}" data-placement-input-binding="${escapeHtml(binding.binding_id)}" data-placement-input-digest="${escapeHtml(binding.snapshot_digest ?? "")}"${review} data-goal-id="${goalId}"><div><strong>${escapeHtml(binding.input_name)}</strong>${follows}<small data-placement-material-state>${escapeHtml(uiText.text("goals.inputs.loading"))}</small></div><span class="placement-linked-material-actions"></span></article>`;
+      const mode = binding.state === "proposed" ? `<span class="goal-input-mode" data-placement-input-state="proposed">${uiText("goals.inputs.pending-confirmation")}</span>` : follows;
+      const answer = binding.state === "proposed" ? `<span class="placement-linked-material-answer">${decide("accept", uiText.text("goals.inputs.accept-input"), uiText.text("goals.inputs.couldn-t-accept"), uiText.text("goals.inputs.confirmed"))}${decide("remove", uiText.text("goals.inputs.remove"), uiText.text("goals.inputs.couldn-t-remove"))}</span>` : "";
+      return `<article class="placement-linked-material" data-placement-material data-placement-kind="${escapeHtml(subject[0])}" data-placement-id="${escapeHtml(subject[1])}" data-placement-target-kind="goal" data-placement-target-id="${goalId}" data-placement-input-binding="${escapeHtml(binding.binding_id)}" data-placement-input-digest="${escapeHtml(binding.snapshot_digest ?? "")}"${review} data-goal-id="${goalId}"><div><strong>${escapeHtml(binding.input_name)}</strong>${mode}<small data-placement-material-state>${escapeHtml(uiText.text("goals.inputs.loading"))}</small></div>${answer}<span class="placement-linked-material-actions"></span></article>`;
     }
-    const pending = binding.source_type === "feed_item" && binding.state === "proposed";
-    const stated = { proposed: uiText.text("goals.inputs.pending-confirmation"), confirmed: uiText.text("goals.inputs.confirmed") }[binding.state] ?? binding.state;
-    return `<article class="placement-linked-material" data-placement-input-binding="${escapeHtml(binding.binding_id)}"><div>${renderReference(binding.source_ref, binding.input_name)}<span class="goal-input-mode" data-placement-input-state="${escapeHtml(binding.state)}">${escapeHtml(stated)}</span><small>${escapeHtml(binding.reason)}${binding.snapshot_digest ? ` · ${escapeHtml(binding.snapshot_digest)}` : ""}</small></div>${pending ? `<span class="placement-linked-material-actions">${decide("accept", uiText.text("goals.inputs.accept-input"), uiText.text("goals.inputs.couldn-t-accept"), uiText.text("goals.inputs.confirmed"))}${decide("remove", uiText.text("goals.inputs.remove"), uiText.text("goals.inputs.couldn-t-remove"))}</span>` : ""}</article>`;
+    return "";
   });
   const fixed = (item.artifact_inputs ?? []).map((input) => {
     const path = `/artifacts/versions/${encodeURIComponent(input.version_uuid)}`, title = input.title ?? uiText.text("goals.inputs.fixed-this-version");
@@ -292,7 +291,7 @@ export function createGoalsDocuments<TView extends GoalsPageView>(
 ) {
   const { readText, formatDate, prefixLocalLinks, goals, creatableKinds } = ports;
   const {
-    renderFocusSectionDeck, renderGoalTreeProposalDecision, renderReference,
+    renderFocusSectionDeck, renderGoalTreeProposalDecision,
     renderStatus, renderVisibleGoalStatus, visibleGoalStatusIcon,
     renderGoalMomentum, renderGoalKanban, renderRelations, renderChildProgress, renderContractCoverage, renderPolicyEditor,
   } = goals;
@@ -333,7 +332,7 @@ export function createGoalsDocuments<TView extends GoalsPageView>(
 
   /** The Goal's inputs, followed and fixed, in one list with one 「加输入」 (goal-inputs-html.ts). */
   function renderInputBindingsHtml(item: WebGoalView, view: TView): string {
-    return renderGoalInputsHtml(item, { readText, escapeHtml, renderReference }, creatableKinds(view));
+    return renderGoalInputsHtml(item, { readText, escapeHtml }, creatableKinds(view));
   }
 
   function renderGoalDecisionHtml(item: WebGoalView, view: TView): string {

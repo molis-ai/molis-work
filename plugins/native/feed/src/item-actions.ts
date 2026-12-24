@@ -1,9 +1,9 @@
 import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { FEED_PLUGIN_ID } from "./constants.js";
-import { modelReadsAction, bindActionHandler, retainActionAuthority, ActionError, WORK_ITEM_PROMOTION_PROTOCOL, defineSubjectOffersAction, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type InferActionInput, type ActionSchema, type ActionView, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
+import { modelReadsAction, bindActionHandler, retainActionAuthority, ActionError, defineSubjectOffersAction, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type InferActionInput, type ActionSchema, type ActionView, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
-import { findGoalPromotionProvider, type FeedGoalPromotionInput, type promoteFeedItemToGoal } from "./goal-promotion.js";
+import { findGoalCreation, GOAL_CREATION_ROLE, type promoteFeedItemToGoal } from "./goal-promotion.js";
 import { admitToInbox } from "./application-support.js";
 import type { FeedItemRecord } from "./projection.js";
 
@@ -42,21 +42,23 @@ export const feedItemActions = {
   promote: define<FeedPromoteResult>()("promote", "转为目标", "Create a goal with this item as reference input or reuse a valid linked goal. Only direct action by the person confirms a new goal. Requests by assistants, AI, workflows or external tools await that person's confirmation.",
     closed({ item_id: id }, ["item_id"]),
     { type: "object", properties: { item, goal_id: { type: "string" }, created: { type: "boolean" } }, required: ["item", "goal_id", "created"] },
-    ["feed:read", "feed:write", "goals:read", "goals:write"], { authorship: "session", required_roles: Object.values(WORK_ITEM_PROMOTION_PROTOCOL) }),
+    ["feed:read", "feed:write", "goals:read", "goals:write"], { authorship: "session", required_roles: [GOAL_CREATION_ROLE] }),
 } as const;
 export const FEED_ITEM_ACTIONS: readonly ActionDefinition[] = Object.values(feedItemActions);
 
-/** Whether a directory listing offers Feed's promotion as runnable now (requires both Feed's promote action and an available goal-promotion provider, Audit #10, PEQ-01). */
+/** Whether a directory listing offers Feed's promotion as runnable now (Feed's own promote action, and an available plugin that makes goals from an object). */
 export function promoteOffered(views: readonly ActionView[]): boolean {
   return views.some(view => view.capability_id === feedItemActions.promote.capability_id
-    && view.provider.plugin_id === FEED_PLUGIN_ID && view.availability.available) && findGoalPromotionProvider(views) !== null;
+    && view.provider.plugin_id === FEED_PLUGIN_ID && view.availability.available) && findGoalCreation(views) !== null;
 }
 
 export interface FeedItemActionPorts {
   inboxActive(itemId: string): boolean;
-  /** Wired by the Host with the Goals actions; absent where the project has no Goal service. */
-  promote?(input: FeedGoalPromotionInput, caller: ActionExecutionContext): ReturnType<typeof promoteFeedItemToGoal>;
-  /** Whether the promotion can run for this caller now (the Goals actions it writes through are there and granted); the offer follows it. */
+  /** Makes the goal through the caller's action directory; absent where this installation may not delegate. */
+  promote?(itemId: string, caller: ActionExecutionContext): ReturnType<typeof promoteFeedItemToGoal>;
+  /** Whether the project keeps goals now, asked without a call: the action itself is unavailable where it does not. */
+  goalsAvailability(): ActionAvailability;
+  /** Whether the promotion can run for this caller now (the action that makes the goal is there and granted); the offer follows it. */
   promoteAvailable?(caller: ActionCallContext): Promise<boolean>;
 }
 
@@ -91,9 +93,7 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
     bindActionHandler(feedItemActions.disposition, input => ({ item: feed.setDisposition(board, input.item_id, input.disposition) })),
     bindActionHandler(feedItemActions.restore, input => ({ item: feed.restoreToFeed(board, input.item_id) })),
     bindActionHandler(feedItemActions.undoIgnore, input => ({ item: feed.undoIgnore(board, input.item_id) })),
-    bindActionHandler(feedItemActions.promote, async (input, caller) => {
-      const { item, goal_id, created } = await ports.promote!({ projectId: board, routePrefix: "", itemId: input.item_id }, caller);
-      return { item, goal_id, created };
-    }, ports.promote ? undefined : { availability: () => ({ available: false, code: "actions.plugin_unavailable", reason: "Goal promotion is unavailable in the project", text_key: "feed.error.goals-unavailable" }) }),
+    bindActionHandler(feedItemActions.promote, (input, caller) => ports.promote!(input.item_id, caller), { availability: () => ports.promote ? ports.goalsAvailability()
+      : { available: false, code: "actions.plugin_unavailable", reason: "Goal promotion is unavailable in the project", text_key: "feed.error.goals-unavailable" } }),
   ];
 }

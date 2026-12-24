@@ -11,7 +11,7 @@ import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { listArg, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  PUSH_REFERENCE_KIND, type PlacedObject, type PlacementAssociation, type PlacementAttachKindView, type PlacementConvertRequest,
+  PUSH_REFERENCE_KIND, type PlacedObject, type PlacementAssociation, type PlacementAttachKindView, type PlacementConvertRequest, type PlacementConvertTargetView,
   type PlacementConvertResponse, type PlacementDescription, type PlacementLocation, type PlacementMoveResponse,
   type PlacementObjectState, type PlacementOpen, type PlacementSpaceView, type PlacementTargetPage,
 } from "@molis-ai/molis-work-contracts/services/placement";
@@ -536,14 +536,6 @@ export async function convertPlacement(ports: PlacementPorts, access: PlacementI
   const createdRead = actual ?? await access.read(created);
   const open = actual ? actual.context?.open && { ...actual.context.open, project_id: created.project_id } || null : await access.openOf(created);
   return { object: created, title: createdRead.context?.title ?? title, location: placementLocation(ports, created.project_id, spaces), open, ...(noun ? { noun } : {}) };
-}
-
-/** One convert destination offered to the workbench: a content station (`receive`) or an unambiguous creatable attach kind. */
-export interface PlacementConvertTargetView {
-  kind: "station" | "attach";
-  id: string;
-  title: string;
-  icon?: string;
 }
 
 /**

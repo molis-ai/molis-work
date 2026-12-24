@@ -49,7 +49,7 @@ const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map
   [feedContentActions.receive, [EVIDENCE, ...JUDGE, CAPTURE]], [feedRuleActions.evaluate, [EVIDENCE, ...JUDGE, CAPTURE]],
   [feedInboxActions.admit, ["attention:write"]], [feedItemActions.inbox, ["attention:write"]],
   [feedItemActions.disposition, ["attention:write"]], [feedItemActions.restore, ["attention:write"]], [feedItemActions.undoIgnore, ["attention:write"]],
-  [feedItemActions.promote, ["attention:write", "context-ledger:write", EVIDENCE]],
+  [feedItemActions.promote, ["attention:write", "context-ledger:write"]],
 ]);
 
 export const SELF_COMMITTING: ReadonlySet<ActionDefinition> = new Set<ActionDefinition>([

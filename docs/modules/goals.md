@@ -4,7 +4,7 @@ Goals 保存 Goal 身份、当前结果约定、要求、工作事件和父子�
 
 ## 当前工作路径
 
-所有新建入口使用 `GoalEventApplication.createIntent`：网页新建、首次引导、Feed/Inbox 升格（经 `goals.create` 动作，Feed 不直接写 Goals）、Runtime 和已批准的树提案。普通笔记无需类型、规划模板或验收要求。类型配置、普通事实和进展可逐步补充；一批报告与其进展说明共同提交，任何非法事实都会使本批次回滚。
+所有新建入口使用 `GoalEventApplication.createIntent`：网页新建、首次引导、Feed/Inbox 转为目标和别的对象转成目标（都经 `goals.attach.create`，来源方不直接写 Goals）、Runtime 和已批准的树提案。普通笔记无需类型、规划模板或验收要求。类型配置、普通事实和进展可逐步补充；一批报告与其进展说明共同提交，任何非法事实都会使本批次回滚。
 
 当前约定独立于历史 Draft/accepted 字段。要求可以新增、修订、退休；退休保留原要求和报告。要求的核验与本人认可由平台 [Acceptance](../../modules/acceptance/README.md) 持有：**验收证据不分档**（无三档证据等级门槛），平台如实记录并展示报告方、执行的检查与客观结果，由人结合上下文认可；执行者的单方「支持」不能自动替代本人认可。实质承诺变化须引用对具体变化的有效授权（平台 `horizontal/permissions`），不能通过改类型绑定或自填操作者绕过。
 

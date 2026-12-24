@@ -75,6 +75,8 @@ export interface PlacementRelatedItem {
 }
 /** A plugin's station that receives content, or a new target of a 「挂到…」 relation (its subject kind: a Goal is `goal`). */
 export type PlacementConvertTarget = { station: string } | { attach_kind: string };
+/** One place offered to convert into: a content station (`receive`), or an unambiguous attach kind that can be made new. */
+export interface PlacementConvertTargetView { kind: "station" | "attach"; id: string; title: string; icon?: string }
 export interface PlacementConvertRequest {
   source: PlacedObject;
   to: PlacementConvertTarget;

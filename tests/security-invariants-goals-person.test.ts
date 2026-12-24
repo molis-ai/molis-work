@@ -17,10 +17,10 @@ import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 
 /**
  * S-99 (provisional number: the table's next free one is taken when this merges, and the text, the test names and the spec follow it).
- * Goals reads who asked only from the trusted caller: the person's own call, or the call of the plugin that owns the source (Feed, for
- * `source_kind: "feed"` and a `feed_item` input) made through its action directory for the person's own direct call. Any other plugin
- * handing in for the person — Workflows running a step after the person pressed Start, a third party holding `actions:delegate` — proposes:
- * it cannot name the creation channel, an unnamed one is the Runtime's, and an input it confirms waits for the person.
+ * Goals reads who asked only from the trusted caller: the person's own call, or the call Feed's own promotion made through its action directory
+ * for the person's own direct call, about a `feed_item`. Any other plugin handing in for the person — Workflows running a step after the person
+ * pressed Start, a third party holding `actions:delegate` — proposes: it cannot name the creation channel, an unnamed one is the Runtime's, and
+ * the input of a Goal it makes from an object waits for the person.
  */
 
 const PROJECT = "project-goals-person";
@@ -52,8 +52,12 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
     const handedInBy = (plugin: string, delegated_action?: ActionCallContext["delegated_action"]): ActionCallContext =>
       ({ ...person, audience: "workflow", delegated_by: plugin, delegated_audience: "user", ...(delegated_action ? { delegated_action } : {}) });
     const intent = (key: string, source_kind?: string) => ({ title: "Who asked", idempotency_key: key, ...(source_kind ? { source_kind } : {}) });
-    const confirm = (goal_id: string) => ({ goal_id, source: { kind: "feed_item" as const, id: item.item_id }, name: "Feed Item 输入",
-      snapshot_digest: `sha256:${"0".repeat(64)}`, reason: "who asked" });
+    /** The Goal a caller makes from an object, as the state of its input and the channel it is recorded under. */
+    const makeFrom = async (caller: ActionCallContext, key: string, kind = "feed_item") => {
+      const { targets } = await client.invoke(caller, goalsActions.attachCreate, { subject: { kind, id: item.item_id }, name: "Who asked", request_id: key, read: { title: "Who asked" } }) as { targets: Array<{ id: string }> };
+      const state = await host.withProject(reference, runtime => goalApplicationOf(runtime).goalInputs.list().find(receipt => receipt.goal_id === targets[0]!.id)?.state);
+      return [state, await channel(targets[0]!.id)];
+    };
     const channel = async (goal_id: string) => (await client.invoke(person, goalsActions.state, { goal_id }) as { intent: { source_kind: string } }).intent.source_kind;
     const create = (caller: ActionCallContext, key: string, kind?: string) => client.invoke(caller, goalsActions.create, intent(key, kind))
       .then(async created => channel((created as { goal: { goal_id: string } }).goal.goal_id), (error: unknown) => {
@@ -81,29 +85,28 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
         ["feed, other provider", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, provider_id: THIRD_PARTY })],
         ["third party's same-named promotion", handedInBy(THIRD_PARTY, { ...PROMOTE, provider_id: THIRD_PARTY })]];
       for (const [name, caller] of cases) {
-        const named = await create(caller, `named-${name}`, "feed");
+        const named = await create(caller, `named-${name}`, "web");
         const other = await create(caller, `other-${name}`, "onboarding");
         const plain = await create(caller, `plain-${name}`);
-        const { goal } = await client.invoke(person, goalsActions.create, intent(`target-${name}`)) as { goal: { goal_id: string } };
-        await client.invoke(caller, goalsActions.inputsConfirm, confirm(goal.goal_id));
-        const state = await host.withProject(reference, runtime => goalApplicationOf(runtime).goalInputs.list().find(receipt => receipt.goal_id === goal.goal_id)?.state);
-        outcomes.push([name, named, other, plain, state]);
+        outcomes.push([name, named, other, plain, await makeFrom(caller, `item-${name}`), await makeFrom(caller, `page-${name}`, "page")]);
       }
       assert.deepEqual(outcomes, [
-        // Feed owns the `feed` channel and the `feed_item` input; a delegation that names no channel, or another one, is not the person.
-        ["feed", "feed", REFUSED, "runtime", "confirmed"],
-        ["workflows", REFUSED, REFUSED, "runtime", "proposed"],
-        ["third party", REFUSED, REFUSED, "runtime", "proposed"],
-        ["feed, no action", REFUSED, REFUSED, "runtime", "proposed"],
-        ["feed, other action", REFUSED, REFUSED, "runtime", "proposed"],
-        ["feed, not entered", REFUSED, REFUSED, "runtime", "proposed"],
-        ["feed, other provider", REFUSED, REFUSED, "runtime", "proposed"],
-        ["third party's same-named promotion", REFUSED, REFUSED, "runtime", "proposed"],
+        // Only Feed's promotion entered by the person speaks for them, about a `feed_item` and as handed in from its page (`web`): no other
+        // channel, and no object of another kind.
+        ["feed", "web", REFUSED, "runtime", ["confirmed", "web"], ["proposed", "runtime"]],
+        ["workflows", REFUSED, REFUSED, "runtime", ["proposed", "runtime"], ["proposed", "runtime"]],
+        ["third party", REFUSED, REFUSED, "runtime", ["proposed", "runtime"], ["proposed", "runtime"]],
+        ["feed, no action", REFUSED, REFUSED, "runtime", ["proposed", "runtime"], ["proposed", "runtime"]],
+        ["feed, other action", REFUSED, REFUSED, "runtime", ["proposed", "runtime"], ["proposed", "runtime"]],
+        ["feed, not entered", REFUSED, REFUSED, "runtime", ["proposed", "runtime"], ["proposed", "runtime"]],
+        ["feed, other provider", REFUSED, REFUSED, "runtime", ["proposed", "runtime"], ["proposed", "runtime"]],
+        ["third party's same-named promotion", REFUSED, REFUSED, "runtime", ["proposed", "runtime"], ["proposed", "runtime"]],
       ]);
     } finally { stopSameName(); }
     // The person's own call still names any channel, and an unnamed one is theirs.
     assert.equal(await create(person, "person-onboarding", "onboarding"), "onboarding");
     assert.equal(await create(person, "person-plain"), "web");
+    assert.deepEqual(await makeFrom(person, "person-page", "page"), ["confirmed", "web"]);
   } finally {
     await host.close();
     rmSync(home, { recursive: true, force: true });
@@ -117,7 +120,7 @@ test("S-99 a Workflows step that runs goals.create after the person pressed Star
   const run = async (key: string, fixed: Record<string, string>) => s.settled(await s.start((await s.save(`到 Goals ${key}`, [{ step_id: "step-goal1", type: "ability", title: goalsActions.create.action.title, group: "Goals",
     action: { capability_id: goalsActions.create.capability_id, provider_id: GOALS_PLUGIN_ID }, input: Object.fromEntries(Object.entries({ title: "导出失败", idempotency_key: key, ...fixed }).map(([name, value]) => [name, { value }])) }])).workflow_id));
   // The person pressed Start (`user`); Workflows hands the step in through its action directory, so Goals sees `delegated_by` Workflows.
-  const refused = await run("wf-named", { source_kind: "feed" });
+  const refused = await run("wf-named", { source_kind: "web" });
   assert.equal(refused.run.state, "held");
   const denied = s.log(goalsActions.create.capability_id).filter(row => !row.ok);
   assert.deepEqual(denied.map(row => [row.provider_id, row.audience, row.delegated_by, row.refused, row.code]),
@@ -170,13 +173,10 @@ test("P0-03: Goals refuses delegated and scene-bound human callers even when aud
       outcome: "Ship milestone",
       requirements: [{ requirement_id: "req-1", title: "Sign-off required", completion_effect: true }],
     });
-    const confirmedInput = await client.invoke(basePerson, goalsActions.inputsConfirm, {
-      goal_id: g1, source: { kind: "feed_item", id: item.item_id }, name: "Confirmed feed", snapshot_digest: `sha256:${"a".repeat(64)}`, reason: "direct",
-    }) as { binding: { binding_id: string; state: string } };
+    const linking = { subject: { kind: "feed_item", id: item.item_id }, title: "A message", propose: true };
+    const confirmedInput = await client.invoke(basePerson, goalsActions.inputsBind, { goal_id: g1, ...linking }) as { binding: { binding_id: string; state: string } };
     assert.equal(confirmedInput.binding.state, "confirmed");
-    const proposedInput = await client.invoke({ ...basePerson, audience: "agent", principal: { kind: "assistant" } }, goalsActions.inputsConfirm, {
-      goal_id: g2, source: { kind: "feed_item", id: item.item_id }, name: "Proposed feed", snapshot_digest: `sha256:${"b".repeat(64)}`, reason: "agent",
-    }) as { binding: { binding_id: string; state: string } };
+    const proposedInput = await client.invoke({ ...basePerson, audience: "agent", principal: { kind: "assistant" } }, goalsActions.inputsBind, { goal_id: g2, ...linking }) as { binding: { binding_id: string; state: string } };
     assert.equal(proposedInput.binding.state, "proposed");
 
     const imposters: Array<[string, ActionCallContext, ActionCallContext]> = [
@@ -219,10 +219,11 @@ test("P0-03: Goals refuses delegated and scene-bound human callers even when aud
       const unnamed = await client.invoke(caller, goalsActions.create, { title: `Plain ${label}`, idempotency_key: `plain-${label}` }) as { goal: { goal_id: string } };
       const unnamedState = await client.invoke(basePerson, goalsActions.state, { goal_id: unnamed.goal.goal_id }) as { intent: { source_kind: string } };
       assert.equal(unnamedState.intent.source_kind, "runtime", `${label} unnamed create must record runtime channel`);
-      const confirmed = await client.invoke(caller, goalsActions.inputsConfirm, {
-        goal_id: unnamed.goal.goal_id, source: { kind: "feed_item", id: item.item_id }, name: "Feed", snapshot_digest: `sha256:${"c".repeat(64)}`, reason: label,
-      }) as { binding: { state: string } };
-      assert.equal(confirmed.binding.state, "proposed", `${label} inputsConfirm must stay proposed`);
+      const confirmed = await client.invoke(caller, goalsActions.inputsBind, { goal_id: unnamed.goal.goal_id, ...linking }) as { binding: { state: string } };
+      assert.equal(confirmed.binding.state, "proposed", `${label} a proposed input must stay proposed`);
+      const { targets } = await client.invoke(caller, goalsActions.attachCreate, { subject: linking.subject, name: "Made", request_id: `made-${label}`, read: { title: "A message" } }) as { targets: Array<{ id: string }> };
+      const madeInput = await host.withProject(reference, runtime => goalApplicationOf(runtime).goalInputs.list().find(receipt => receipt.goal_id === targets[0]!.id)?.state);
+      assert.equal(madeInput, "proposed", `${label} the input of a Goal made from an object must stay proposed`);
       // Closure with an unmet requirement must NOT get direct-human person_entry bypass.
       const closure = await client.invoke(caller, goalsActions.close, {
         goal_id: g1, kind: "complete", reason: "attempt", idempotency_key: `close-${label}`,

@@ -5,7 +5,7 @@ import { createFeedInformationPlanHandler } from "./information-plan.js";
 import { createFeedRunsHandlers, writeFeedRunRows, createFeedPresentationHandlers, feedPublicationHandlers } from "./platform-actions.js";
 import { promptBodies } from "./native-markdown.js";
 import { releaseHeldHistory, releaseHistoryPages } from "./source-history.js";
-import { ActionError, bindActionHandler, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { feedPresentationRecords } from "./store/presentation.js";
 import { SourcesModule } from "./store/sources.js";
@@ -18,7 +18,7 @@ import { createFeedInboxHandlers } from "./inbox-actions.js";
 import type { LinkedContextInput } from "./page-schema.js";
 import { connectorSlotOf, feedSourcePresentationId, type FeedHydrate } from "./helpers.js";
 import { createFeedItemHandlers, promoteOffered } from "./item-actions.js";
-import { feedGoalsThroughDirectory, promoteFeedItemToGoal } from "./goal-promotion.js";
+import { createGoalThroughDirectory, promoteFeedItemToGoal } from "./goal-promotion.js";
 import { feedManifest } from "./manifest.js";
 import { NewMail } from "./new-mail.js";
 import { FeedOutRuleStore } from "./out-rules.js";
@@ -163,6 +163,12 @@ export function createFeedPlugin(): PluginDefinition {
     };
     const delegation = services?.actions?.directory;
     const subjects: ActionClient | undefined = delegation && { discover: () => delegation.discover(), discoverOne: (_caller, reference) => delegation.discoverOne(reference), invoke: (_caller, reference, input) => delegation.invoke(reference, input) };
+    const readSubject = subjects ? async (subject: ActionSubject, caller: ActionCallContext) => (await resolveActionSubject(subjects, caller, subject)).context : undefined;
+    /** Its owner answers for a goal that can still take work, and refuses one that is gone, archived or in the trash. */
+    const goalLive = async (caller: ActionCallContext, id: string) => {
+      try { await resolveActionSubject(subjects!, caller, { kind: "goal", id }, undefined, undefined, "header"); return true; }
+      catch (error) { if (error instanceof ActionError && error.code === "actions.subject_unavailable") return false; throw error; }
+    };
     // Inbox's open entries, through its public read; without Inbox (removed or turned off) there are none to show or plan for.
     const stageInboxEntries = async (): Promise<readonly AttentionEntryRecord[]> => {
       const actions = services.actions!;
@@ -182,7 +188,7 @@ export function createFeedPlugin(): PluginDefinition {
     const bindings: ActionHandlerBinding[] = [
       ...createFeedPresentationHandlers(projectId, presentationRecords, new SourcesModule(ports.sql).query),
       feedArtifactPreviewHandler(versionUuid => fixedVersions.readJson(versionUuid, FEED_CAPTURE_ARTIFACT_TYPE_ID)),
-      ...createFeedContentHandlers(feed, projectId, hydrate, subjects ? async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context : undefined, sourceCategories),
+      ...createFeedContentHandlers(feed, projectId, hydrate, readSubject, sourceCategories),
       ...createFeedRunsHandlers(projectId, { feed: () => feed }), ...createFeedQueryHandlers(feed, projectId, { hydrate, authStatus: connector ? () => runtimeConnectorStatus(connector) : later("connection status"), linkedContext, pulling: sourceId => lease.held(projectId, sourceId),
         stage: { sourceCatalog: connector ? () => feedSourceCatalog(connector) : noVocabulary, recommendations: judging.selection.recommendations,
           sourcePresentations: async (sources, catalog) => Object.fromEntries(await Promise.all(sources.flatMap(source => {
@@ -222,11 +228,11 @@ export function createFeedPlugin(): PluginDefinition {
       }),
       ...createFeedItemHandlers(feed, projectId, { inboxActive: itemId => feed.listInboxEntries(projectId)
         .some(entry => entry.subject_type === "feed_item" && entry.subject_id === itemId && (entry.status === "open" || entry.status === "in_progress")),
-        // Goals is asked through the caller's directory; without it (`actions:delegate` not given) there is no Goal service to ask, and the promotion stays unavailable.
-        promote: delegation ? (input, caller) => promoteFeedItemToGoal({ feed, goals: feedGoalsThroughDirectory(delegation), hydrateItem: hydrate,
-          transaction: operation => writer.commit(caller, operation), beforeEffect: () => caller.beforeEffect(),
-          // The fact Goals reads from the delegated call (S-43, BL-803): the Runtime saw this promotion entered as the person's own call.
-          by_person: caller.direct_person_entry === true }, input) : undefined,
+        // The goal is made through the caller's directory; without it (`actions:delegate` not given) there is nobody to ask, and the promotion stays unavailable.
+        promote: delegation ? (itemId, caller) => promoteFeedItemToGoal({ feed, goalLive: goalId => goalLive(caller, goalId),
+          createGoal: input => createGoalThroughDirectory(delegation, input),
+          transaction: operation => writer.commit(caller, operation), beforeEffect: () => caller.beforeEffect() }, projectId, itemId) : undefined,
+        goalsAvailability: () => services!.actions!.availability(GOAL_CONTRACT),
         promoteAvailable: delegation ? async () => promoteOffered(await delegation.discover()) : undefined }),
     ];
     const declared = new Set(FEED_PROJECT_ACTIONS.map(idOf)), own = new Set([...SELF_COMMITTING].map(idOf));

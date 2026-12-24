@@ -194,7 +194,7 @@ export interface ReportGoalEventsResult extends ReportGoalEventsRecordedResult {
 
 export type ConfigureGoalEventsApplicationInput = ConfigureGoalEventsInput;
 
-export const goalIntentSourceKinds = ["web", "onboarding", "feed", "runtime", "tree"] as const;
+export const goalIntentSourceKinds = ["web", "onboarding", "runtime", "tree"] as const;
 export type GoalIntentSourceKind = (typeof goalIntentSourceKinds)[number];
 
 export type CreateGoalIntentRequirementInput = NonNullable<GoalCreateActionInput["requirements"]>[number];

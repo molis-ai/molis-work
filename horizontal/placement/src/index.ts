@@ -11,7 +11,7 @@ import {
 
 export {
   carryObjectKeptVersions, discoverConvertTargets, listConvertTargets, prepareCarriedKeptVersions,
-  type KeptVersionCarryPorts, type KeptVersionLibraryPort, type PlacementConvertTargetView, type PlacementPorts, type PlacementScope,
+  type KeptVersionCarryPorts, type KeptVersionLibraryPort, type PlacementPorts, type PlacementScope,
 } from "./operations.js";
 export { previewProjectCopy, executeProjectCopy, projectCopyIdentities, createProjectCopyJournal, type ProjectCopyPreviewInput, type ProjectCopySource, type ProjectCopyPreview, type ProjectCopyPreviewView, type ProjectCopyPreviewEntry, type ProjectCopyBlocker, type ProjectCopyIdentityInput, type ProjectCopyJournal, type ProjectCopyPlan, type ProjectCopyReceipt, type ProjectCopyExecution } from "./project-copy.js";
 export { PublishingService, publishingErrors, PUBLISHING_SCHEMA_SQL, publishedVersionUuids, publishingReferences, publishingRows, publishingTargets, PUSH_REFERENCE_COLUMNS, PUSH_TARGET_COLUMNS, PUSH_VERSION_COLUMNS, lineageIdOf, referenceIdOf, type OpenedPublication, type PublishedVersionFacts, type PublishingPlugin, type PublishingPorts, type PublishingDatabase, type PublishingRow } from "./publishing.js";

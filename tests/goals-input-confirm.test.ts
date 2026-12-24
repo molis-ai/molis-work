@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { issuePluginCaller, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { GOALS_PLUGIN_ID, goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -16,102 +17,72 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
+const PERMISSIONS = ["goals:read", "goals:write", "context-ledger:write"];
+const message = (id: string) => ({ kind: "feed_item", id });
+
 /**
- * `goals.inputs.confirm` is how a plugin that owns a source (today Feed, when a person promotes an item) has Goals record that the
- * source was confirmed as an input of a Goal, as it was then. Goals writes its own receipt; the caller writes nothing of Goals'.
+ * `goals.attach.create` is the one way an object becomes a Goal: the platform's conversion calls it for the person, and an object's own plugin
+ * (today Feed, when an item is promoted) for whoever asked. Goals makes the Goal and its input in that call; the caller writes nothing of Goals'.
  */
-test("a confirmed source becomes the Goal's input receipt, once, under the caller's identity and under Goals' own policy", async () => {
-  const home = await mkdtemp(join(tmpdir(), "goals-input-confirm-"));
+test("a Goal made from an object takes it as its input, once per request, under the caller's identity and under Goals' own policy", async () => {
+  const home = await mkdtemp(join(tmpdir(), "goals-attach-create-"));
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Inputs", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   let denied = false;
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, view) =>
-    denied && view.capability_id === goalsActions.inputsConfirm.capability_id ? { available: false, code: "actions.plugin_disabled", reason: "Goals 已停用" } : { available: true } });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
+    denied && view.capability_id === goalsActions.attachCreate.capability_id ? { available: false, code: "actions.plugin_disabled", reason: "Goals 已停用" } : { available: true } });
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PERMISSIONS };
   const actions = host.actionClient(ref), bound = bindActionClient(actions, () => caller);
   const receipts = (goal_id: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goal_id));
-  const digest = `sha256:${"a".repeat(64)}`;
-  const input = { goal_id: "INPUT-GOAL", source: { kind: "feed_item" as const, id: "item-1" }, name: "Feed Item 输入", snapshot_digest: digest, reason: "用户确认该输入" };
+  const goals = async () => (await bound.invoke(goalsActions.list, { limit: 100 })).goals.map(goal => goal.goal_id);
+  const input = { subject: message("item-1"), name: "接收输入", request_id: "one", read: { title: "一条消息", revision: "3" } };
+  const goalOf = (result: { targets: Array<{ kind: string; id: string }> }) => { assert.equal(result.targets[0]?.kind, "goal"); return result.targets[0]!.id; };
   try {
-    await bound.invoke(goalsActions.create, { goal_id: "INPUT-GOAL", title: "接收输入", idempotency_key: "create" });
-    await bound.invoke(goalsActions.create, { goal_id: "OTHER-GOAL", title: "另一个目标", idempotency_key: "create-other" });
+    const first = goalOf(await bound.invoke(goalsActions.attachCreate, input));
+    const made = await bound.invoke(goalsActions.contract, { goal_id: first });
+    assert.deepEqual([made.goal.title, made.goal.outcome, (await bound.invoke(goalsActions.state, { goal_id: first })).intent.source_kind], ["接收输入", "接收输入", "web"]);
+    assert.ok(made.goal.why.includes("一条消息"), "the Goal says what it came from");
+    const [receipt] = await receipts(first);
+    assert.deepEqual([receipt!.source_type, receipt!.source_ref, receipt!.input_name, receipt!.state, receipt!.created_by],
+      [GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef(message("item-1")), "一条消息", "confirmed", "web-user"]);
 
-    const first = await bound.invoke(goalsActions.inputsConfirm, input);
-    assert.equal(first.replayed, false);
-    assert.deepEqual([first.binding.goal_id, first.binding.source, first.binding.name, first.binding.snapshot_digest, first.binding.state],
-      ["INPUT-GOAL", { kind: "feed_item", id: "item-1" }, "Feed Item 输入", digest, "confirmed"]);
-    const [receipt] = await receipts("INPUT-GOAL");
-    assert.deepEqual([receipt!.source_type, receipt!.source_ref, receipt!.snapshot_digest, receipt!.state, receipt!.created_by, receipt!.reason],
-      ["feed_item", "feed-item:item-1", digest, "confirmed", "web-user", "用户确认该输入"]);
+    // The same request gives the same Goal and adds no receipt; another request makes another Goal.
+    assert.equal(goalOf(await bound.invoke(goalsActions.attachCreate, input)), first);
+    assert.equal((await receipts(first)).length, 1);
+    const second = goalOf(await bound.invoke(goalsActions.attachCreate, { ...input, request_id: "two" }));
+    assert.notEqual(second, first);
 
-    // Confirming the same source again returns the receipt that is there; another source or another Goal gets its own.
-    assert.deepEqual(await bound.invoke(goalsActions.inputsConfirm, input), { binding: first.binding, replayed: true });
-    await bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-2" } });
-    await bound.invoke(goalsActions.inputsConfirm, { ...input, goal_id: "OTHER-GOAL" });
-    assert.deepEqual((await receipts("INPUT-GOAL")).map(item => item.source_ref), ["feed-item:item-1", "feed-item:item-2"]);
-    assert.equal((await receipts("OTHER-GOAL")).length, 1);
+    // A Goal the person has put away is not handed out again: the same request makes a fresh one, and keeps to it.
+    await bound.invoke(goalsActions.trash, { goal_id: first, trashed: true, reason: "Not needed", idempotency_key: "trash-first" });
+    const fresh = goalOf(await bound.invoke(goalsActions.attachCreate, input));
+    assert.ok(![first, second].includes(fresh));
+    assert.equal(goalOf(await bound.invoke(goalsActions.attachCreate, input)), fresh);
+    assert.equal((await receipts(fresh)).length, 1);
 
-    // The caller's identity, project and authority come from its context, never from the input: a claimed actor or project is
-    // dropped before Goals sees the call, so the same source replays the caller's receipt and a new one is written as the caller's.
-    for (const claim of [{ actor_id: "forged" }, { project_id: "foreign" }])
-      assert.deepEqual(await bound.invoke(goalsActions.inputsConfirm, { ...input, ...claim } as never), { binding: first.binding, replayed: true });
-    const claimed = await bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-claimed" }, actor_id: "forged", project_id: "foreign" } as never);
-    assert.equal(claimed.binding.state, "confirmed");
-    const claimedReceipt = (await receipts("INPUT-GOAL")).find(item => item.binding_id === claimed.binding.binding_id);
-    assert.equal(claimedReceipt?.created_by, "web-user");
-    assert.doesNotMatch(JSON.stringify(await receipts("INPUT-GOAL")), /forged|foreign/);
-    await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "pages_document", id: "doc" } } as never), { code: "actions.input_invalid" });
-    await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, goal_id: "MISSING" }), { code: "goals.not_found" });
-    await assert.rejects(actions.invoke({ ...caller, project_id: "foreign" }, goalsActions.inputsConfirm, input), { code: "actions.scope_mismatch" });
-    await assert.rejects(actions.invoke({ ...caller, permissions: ["goals:read"] }, goalsActions.inputsConfirm, input), { code: "actions.forbidden" });
-    const runtime = await actions.invoke({ actor_id: "runtime:confirmer", audit_actor_id: "runtime:confirmer:session", runtime_session_id: "session",
-      audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write", "context-ledger:write"] }, goalsActions.inputsConfirm,
-      { ...input, source: { kind: "feed_item", id: "item-3" } }) as { binding: { binding_id: string } };
-    assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === runtime.binding.binding_id)?.created_by, "runtime:confirmer:session");
-
-    // Only the person's call records the input confirmed; the assistant, an Agent, a workflow and an MCP client propose it for the person to accept.
-    assert.equal(first.binding.state, "confirmed");
-    const asRuntime = { actor_id: "runtime:confirmer", audit_actor_id: "runtime:confirmer:session", runtime_session_id: "session",
-      project_id: project.project_id, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
-    const proposals = await Promise.all((["agent", "workflow", "mcp"] as const).map(async audience =>
-      (await actions.invoke({ ...asRuntime, audience, principal: simulatedPrincipal(audience, asRuntime.actor_id) }, goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: `item-by-${audience}` } }) as { binding: { binding_id: string; state: string } }).binding));
-    assert.deepEqual(proposals.map(binding => binding.state), ["proposed", "proposed", "proposed"]);
-    assert.deepEqual((await receipts("INPUT-GOAL")).filter(item => item.source_ref.startsWith("feed-item:item-by-")).map(item => [item.state, item.created_by]),
-      [["proposed", "runtime:confirmer:session"], ["proposed", "runtime:confirmer:session"], ["proposed", "runtime:confirmer:session"]]);
-    assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === runtime.binding.binding_id)?.state, "proposed", "the Agent's earlier call proposed too");
-
-    // A malformed source digest is refused before the receipt is written.
-    const kept = (await receipts("INPUT-GOAL")).length;
-    const refused = { code: "actions.input_invalid" };
-    for (const snapshot_digest of ["", "anything", "a".repeat(64), `sha256:${"a".repeat(63)}`, `sha256:${"a".repeat(65)}`, `sha256:${"A".repeat(64)}`, `sha256:${"g".repeat(64)}`, `sha256:${"a".repeat(64)}\n`, `md5:${"a".repeat(64)}`])
-      await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-bad-digest" }, snapshot_digest }), refused, `digest ${JSON.stringify(snapshot_digest)}`);
-    assert.equal((await receipts("INPUT-GOAL")).length, kept);
-    // P1-07: an omitted or empty reason stays empty; a supplied reason is kept whole.
-    const blankReason = await bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-blank-reason" }, reason: "" });
-    assert.equal(blankReason.replayed, false);
-    assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === blankReason.binding.binding_id)?.reason, "");
-    const omittedReason = await bound.invoke(goalsActions.inputsConfirm, { goal_id: input.goal_id, source: { kind: "feed_item", id: "item-no-reason" }, name: input.name, snapshot_digest: input.snapshot_digest });
-    assert.equal(omittedReason.replayed, false);
-    assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === omittedReason.binding.binding_id)?.reason, "");
-    const reason = "因".repeat(301) + "\n确认理由的结尾📝";
-    const withReason = await bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-long-reason" }, reason });
-    assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === withReason.binding.binding_id)?.reason, reason);
-    const keptAfterOptional = (await receipts("INPUT-GOAL")).length;
-    await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "i".repeat(201) } }), refused);
-    assert.equal((await receipts("INPUT-GOAL")).length, keptAfterOptional);
-    const longest = await bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "i".repeat(200) }, name: "名".repeat(200), reason: "因".repeat(300) });
-    assert.equal(longest.replayed, false);
-
-    // A project that no longer has Goals refuses it like any other Goals action, and writes nothing.
-    const before = (await receipts("INPUT-GOAL")).length;
+    // The caller's identity, project and authority come from its context, never from the input.
+    const claimed = goalOf(await bound.invoke(goalsActions.attachCreate, { ...input, request_id: "claimed", actor_id: "forged", project_id: "foreign" } as never));
+    assert.equal((await receipts(claimed))[0]?.created_by, "web-user");
+    assert.doesNotMatch(JSON.stringify(await receipts(claimed)), /forged|foreign/);
+    const before = await goals();
+    await assert.rejects(actions.invoke({ ...caller, project_id: "foreign" }, goalsActions.attachCreate, { ...input, request_id: "foreign" }), { code: "actions.scope_mismatch" });
+    await assert.rejects(actions.invoke({ ...caller, permissions: ["goals:read"] }, goalsActions.attachCreate, { ...input, request_id: "read-only" }), { code: "actions.forbidden" });
     denied = true;
-    await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-4" } }), { code: "actions.plugin_disabled" });
-    assert.equal((await receipts("INPUT-GOAL")).length, before);
+    await assert.rejects(bound.invoke(goalsActions.attachCreate, { ...input, request_id: "denied" }), { code: "actions.plugin_disabled" });
+    denied = false;
+    assert.deepEqual(await goals(), before, "a refused call made nothing");
+
+    // Only the person's call confirms the input; the assistant, an Agent, a workflow and an MCP client propose it, and the Goal is the Runtime's.
+    const asRuntime = { actor_id: "runtime:maker", audit_actor_id: "runtime:maker:session", runtime_session_id: "session", project_id: project.project_id, permissions: PERMISSIONS };
+    for (const audience of ["agent", "workflow", "mcp"] as const) {
+      const other = goalOf(await actions.invoke({ ...asRuntime, audience, principal: simulatedPrincipal(audience, asRuntime.actor_id) }, goalsActions.attachCreate, { ...input, request_id: `by-${audience}` }) as never);
+      assert.deepEqual((await receipts(other)).map(item => [item.state, item.created_by]), [["proposed", "runtime:maker:session"]], audience);
+      assert.equal((await bound.invoke(goalsActions.state, { goal_id: other })).intent.source_kind, "runtime", audience);
+    }
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
 /**
- * An input the assistant, an Agent, a workflow or an MCP client recorded stays `proposed` until the person says so in Goals
+ * An input the assistant, an Agent, a workflow or an MCP client proposed stays `proposed` until the person says so in Goals
  * (specs/archive/repository-anti-corruption §1, 2026-10-10): `goals.inputs.accept` is the person's alone, and the person can also take the
  * proposal off the Goal with `goals.inputs.release`.
  */
@@ -120,25 +91,19 @@ test("an input an Agent proposed waits for the person, who alone accepts it, and
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Accept", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
-  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
+  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PERMISSIONS };
   const agent: ActionCallContext = { actor_id: "runtime:proposer", audit_actor_id: "runtime:proposer:session", runtime_session_id: "session",
-    audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
-  const actions = host.actionClient(ref), asPerson = bindActionClient(actions, () => person);
+    audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: PERMISSIONS };
+  const actions = host.actionClient(ref), asPerson = bindActionClient(actions, () => person), asAgent = bindActionClient(actions, () => agent);
   const receipts = (goal_id: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goal_id));
-  const digest = `sha256:${"b".repeat(64)}`;
-  const input = (id: string) => ({ goal_id: "ACCEPT-GOAL", source: { kind: "feed_item" as const, id }, name: "Feed Item 输入", snapshot_digest: digest, reason: "从 Feed Item 提议该输入" });
-  const propose = async (id: string, by: ActionCallContext = agent) =>
-    (await actions.invoke(by, goalsActions.inputsConfirm, input(id)) as { binding: { binding_id: string; state: string } }).binding;
+  const input = (id: string) => ({ goal_id: "ACCEPT-GOAL", subject: message(id), title: "一条消息", propose: true });
+  const sourceOf = (id: string) => goalPluginObjectRef(message(id));
   try {
     await asPerson.invoke(goalsActions.create, { goal_id: "ACCEPT-GOAL", title: "接收提议", idempotency_key: "create" });
     await asPerson.invoke(goalsActions.create, { goal_id: "OTHER-GOAL", title: "另一个目标", idempotency_key: "create-other" });
-    const proposed = await propose("item-a");
+    const { binding: proposed } = await asAgent.invoke(goalsActions.inputsBind, input("item-a"));
     assert.equal(proposed.state, "proposed");
-    assert.deepEqual(await actions.invoke(agent, goalsActions.inputsConfirm, input("item-a")), { binding: proposed, replayed: true });
-
-    // The person's own confirmation of a source that is only proposed is not met with the proposal as if it were settled.
-    await assert.rejects(asPerson.invoke(goalsActions.inputsConfirm, input("item-a")), { code: "goals.input_proposed" });
-    assert.deepEqual((await receipts("ACCEPT-GOAL")).map(receipt => receipt.state), ["proposed"]);
+    assert.deepEqual(await asAgent.invoke(goalsActions.inputsBind, input("item-a")), { binding: proposed, replayed: true });
 
     // Accepting is the person's alone, whoever else holds the Goals grants.
     for (const audience of ["agent", "workflow", "mcp"] as const)
@@ -146,39 +111,40 @@ test("an input an Agent proposed waits for the person, who alone accepts it, and
     await assert.rejects(actions.invoke({ ...person, permissions: ["goals:read"] }, goalsActions.inputsAccept, { goal_id: "ACCEPT-GOAL", binding_id: proposed.binding_id }), { code: "actions.forbidden" });
     assert.deepEqual((await receipts("ACCEPT-GOAL")).map(receipt => receipt.state), ["proposed"]);
 
-    // The receipt is found under its own Goal and is a confirmable source.
+    // The receipt is found under its own Goal.
     await assert.rejects(asPerson.invoke(goalsActions.inputsAccept, { goal_id: "OTHER-GOAL", binding_id: proposed.binding_id }), { code: "goals.not_found" });
     await assert.rejects(asPerson.invoke(goalsActions.inputsAccept, { goal_id: "ACCEPT-GOAL", binding_id: "no-such-binding" }), { code: "goals.not_found" });
     await assert.rejects(asPerson.invoke(goalsActions.inputsAccept, { goal_id: "MISSING", binding_id: proposed.binding_id }), { code: "goals.not_found" });
 
-    // The person accepts it: the receipt is confirmed, with the digest and the proposer's own words kept, and it is the same receipt.
-    // An actor claimed in the input is dropped before Goals sees the call: the acceptance is the person's own, and the claim is kept nowhere.
+    // The person accepts it: the same receipt, confirmed and theirs from now on. An actor claimed in the input is dropped before Goals sees the call.
     const accepted = await asPerson.invoke(goalsActions.inputsAccept, { goal_id: "ACCEPT-GOAL", binding_id: proposed.binding_id, actor_id: "forged" } as never);
     assert.doesNotMatch(JSON.stringify([accepted, await receipts("ACCEPT-GOAL")]), /forged/);
-    assert.deepEqual([accepted.replayed, accepted.binding.binding_id, accepted.binding.state, accepted.binding.snapshot_digest, accepted.binding.source],
-      [false, proposed.binding_id, "confirmed", digest, { kind: "feed_item", id: "item-a" }]);
-    const [receipt] = await receipts("ACCEPT-GOAL");
-    assert.deepEqual([receipt!.state, receipt!.created_by, receipt!.reason, receipt!.source_ref], ["confirmed", "runtime:proposer:session", "从 Feed Item 提议该输入", "feed-item:item-a"]);
-    // Accepting again changes nothing; confirming again, by anyone, returns the confirmed receipt.
+    assert.deepEqual([accepted.replayed, accepted.binding.binding_id, accepted.binding.state, accepted.binding.subject], [false, proposed.binding_id, "confirmed", message("item-a")]);
+    assert.deepEqual((await receipts("ACCEPT-GOAL")).map(receipt => [receipt.state, receipt.created_by, receipt.source_ref]), [["confirmed", "web-user", sourceOf("item-a")]]);
+    // Accepting again changes nothing; proposing it again, by anyone, returns the confirmed receipt.
     assert.deepEqual(await asPerson.invoke(goalsActions.inputsAccept, { goal_id: "ACCEPT-GOAL", binding_id: proposed.binding_id }), { binding: accepted.binding, replayed: true });
-    assert.deepEqual(await actions.invoke(agent, goalsActions.inputsConfirm, input("item-a")), { binding: accepted.binding, replayed: true });
-    assert.deepEqual(await asPerson.invoke(goalsActions.inputsConfirm, input("item-a")), { binding: accepted.binding, replayed: true });
+    assert.deepEqual(await asAgent.invoke(goalsActions.inputsBind, input("item-a")), { binding: accepted.binding, replayed: true });
+
+    // The person linking what was only proposed to them accepts it, too.
+    const { binding: waiting } = await asAgent.invoke(goalsActions.inputsBind, { ...input("item-c"), goal_id: "OTHER-GOAL" });
+    const linked = await asPerson.invoke(goalsActions.inputsBind, { goal_id: "OTHER-GOAL", subject: message("item-c"), title: "一条消息" });
+    assert.deepEqual([linked.binding.binding_id, linked.binding.state, linked.replayed], [waiting.binding_id, "confirmed", false]);
 
     // The person can turn a proposal down: the receipt stays as history and no longer counts, and it cannot be accepted afterwards.
-    const declined = await propose("item-b");
+    const { binding: declined } = await asAgent.invoke(goalsActions.inputsBind, input("item-b"));
     assert.deepEqual(await asPerson.invoke(goalsActions.inputsRelease, { goal_id: "ACCEPT-GOAL", binding_id: declined.binding_id }), { released: true });
-    assert.deepEqual((await receipts("ACCEPT-GOAL")).map(item => [item.source_ref, item.state]), [["feed-item:item-a", "confirmed"], ["feed-item:item-b", "inactive"]]);
+    assert.deepEqual((await receipts("ACCEPT-GOAL")).map(item => [item.source_ref, item.state]), [[sourceOf("item-a"), "confirmed"], [sourceOf("item-b"), "inactive"]]);
     await assert.rejects(asPerson.invoke(goalsActions.inputsAccept, { goal_id: "ACCEPT-GOAL", binding_id: declined.binding_id }), { code: "goals.input_released" });
     assert.deepEqual(await asPerson.invoke(goalsActions.inputsRelease, { goal_id: "ACCEPT-GOAL", binding_id: declined.binding_id }), { released: false });
-    // A source whose proposal was turned down can be proposed or confirmed afresh, as a new receipt.
-    const again = await propose("item-b");
+    // What was turned down can be proposed afresh, as a new receipt.
+    const { binding: again } = await asAgent.invoke(goalsActions.inputsBind, input("item-b"));
     assert.notEqual(again.binding_id, declined.binding_id);
     assert.equal(again.state, "proposed");
 
-    // Others withdraw what they proposed; a confirmed input is taken off only by the person.
-    assert.deepEqual(await actions.invoke(agent, goalsActions.inputsRelease, { goal_id: "ACCEPT-GOAL", binding_id: again.binding_id }), { released: true });
-    await assert.rejects(actions.invoke(agent, goalsActions.inputsRelease, { goal_id: "ACCEPT-GOAL", binding_id: proposed.binding_id }), { code: "goals.input_confirmed" });
-    assert.deepEqual((await receipts("ACCEPT-GOAL")).filter(item => item.state !== "inactive").map(item => item.source_ref), ["feed-item:item-a"]);
+    // Others withdraw what they proposed; what the person confirmed is taken off only by the person.
+    assert.deepEqual(await asAgent.invoke(goalsActions.inputsRelease, { goal_id: "ACCEPT-GOAL", binding_id: again.binding_id }), { released: true });
+    await assert.rejects(asAgent.invoke(goalsActions.inputsRelease, { goal_id: "ACCEPT-GOAL", binding_id: proposed.binding_id }), { code: "goals.input_confirmed" });
+    assert.deepEqual((await receipts("ACCEPT-GOAL")).filter(item => item.state !== "inactive").map(item => item.source_ref), [sourceOf("item-a")]);
     assert.deepEqual(await asPerson.invoke(goalsActions.inputsRelease, { goal_id: "ACCEPT-GOAL", binding_id: proposed.binding_id }), { released: true });
     assert.deepEqual((await receipts("ACCEPT-GOAL")).filter(item => item.state !== "inactive"), []);
     await assert.rejects(asPerson.invoke(goalsActions.inputsRelease, { goal_id: "OTHER-GOAL", binding_id: again.binding_id }), { code: "goals.not_found" });
@@ -192,7 +158,7 @@ const NAMES = [
   { name: "short", given: "名字" },
 ];
 
-test("RAC-1888 a bound name and a confirmed name are stored whole, as given", { timeout: 60_000 }, async t => {
+test("RAC-1888 a bound name and the name of a Goal made from an object are stored whole, as given", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "goals-input-names-"));
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Names", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
@@ -208,10 +174,11 @@ test("RAC-1888 a bound name and a confirmed name are stored whole, as given", { 
         assert.equal(made.binding.title, c.given);
         assert.equal(await stored(made.binding.binding_id), c.given);
       });
-      await t.test(`confirm: ${c.name}`, async () => {
-        const made = await bound.invoke(goalsActions.inputsConfirm, { goal_id: "NAME-GOAL", source: { kind: "feed_item", id: `item-${index}` }, name: c.given, snapshot_digest: `sha256:${"c".repeat(64)}`, reason: "用户确认该输入" });
-        assert.equal(made.binding.name, c.given);
-        assert.equal(await stored(made.binding.binding_id), c.given);
+      await t.test(`create: ${c.name}`, async () => {
+        const { targets } = await bound.invoke(goalsActions.attachCreate, { subject: { kind: "feed_item", id: `item-${index}` }, name: c.given, request_id: `name-${index}`, read: { title: c.given } });
+        assert.equal((await bound.invoke(goalsActions.contract, { goal_id: targets[0]!.id })).goal.title, c.given);
+        const kept = await host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list().find(item => item.goal_id === targets[0]!.id));
+        assert.equal(kept?.input_name, c.given);
       });
     }
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }

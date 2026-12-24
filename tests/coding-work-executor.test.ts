@@ -139,7 +139,7 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     await assert.rejects(invoke("session.update", { session_id: plain.session_id, mode: "together" }), (error: { code?: string }) => error.code === "coding.executor_mode_unknown");
     assert.equal((await invoke<Session>("session.read", { session_id: plain.session_id })).mode, "review");
     await assert.rejects(invoke("session.read", { session_id: "missing" }), { code: "coding.session_unknown", text_key: "coding.error.session-missing" });
-    await assert.rejects(invoke("run.control", { session_id: plain.session_id, run_id: "run-1", kind: "stop" }), { code: "coding.never_run", text_key: "coding.server.session-no-run" });
+    await assert.rejects(invoke("run.control", { session_id: plain.session_id, run_id: "run-1", kind: "stop" }), { code: "coding.run_not_found", text_key: "coding.server.run-not-found" }, "it is a conversation of the runtime from the start, and has no such round");
   } finally {
     await host.close();
     await rm(home, { recursive: true, force: true });

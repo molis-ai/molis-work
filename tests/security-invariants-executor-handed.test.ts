@@ -17,7 +17,7 @@ const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69", OTHER = "c0e291ad-8f48-464e-
 async function bench(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "executor-handed-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const called: { role: string; input: Record<string, any> }[] = [], world = { workspace_id: FOLDER as string | null, runs: [] as Record<string, unknown>[], refuse: null as Error | null, views: roleViews(CODER, "Coder", "coder_session"), gate: null as Promise<void> | null };
+  const called: { role: string; input: Record<string, any> }[] = [], world = { workspace_id: FOLDER as string | null, runs: [] as (Record<string, unknown> & { phase: string })[], refuse: null as Error | null, views: roleViews(CODER, "Coder", "coder_session"), gate: null as Promise<void> | null };
   const client = { discover: async () => world.views, discoverOne: async () => undefined, invoke: async ({ capability_id }: { capability_id: string }, input: Record<string, unknown>) => {
     const role = roleOfCapability(CODER, capability_id);
     called.push({ role, input });

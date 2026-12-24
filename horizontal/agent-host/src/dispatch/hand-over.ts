@@ -1,12 +1,12 @@
 import type { WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentHandoutPermit, AgentRunPhase, AgentRunRef, AgentRuntimeAdapter, AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentHandoutPermit, type AgentRunPhase, type AgentRunRef, type AgentRuntimeAdapter, type AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { mayHandWork, reviewField, reviewText } from "../review-decisions.js";
 import { boardsOf } from "./parts.js";
-import type { DispatchConversation, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker } from "./port.js";
+import type { DispatchConversation, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers } from "./port.js";
 import { dispatchRole, type DispatchRole, type RolePlaces } from "./roles.js";
 
 /**
@@ -140,17 +140,28 @@ export async function replyIn(adapter: Pick<AgentRuntimeAdapter, "read">, run: A
 }
 
 /**
- * Hear each round of a conversation another plugin runs, whoever starts it there: it holds a step of `board`, which changes whenever a round
- * of it takes that up. The round it has now is told at once.
+ * Hear each round of a part another plugin runs, whoever starts it there: it holds a step of the board it was handed out on, which changes
+ * whenever a round of it takes that up. The round it has now is told at once. That plugin stays up until the round is over: with the project
+ * closed nobody else keeps it, and one that stands idle is stopped with what it does.
  */
-export function eachRound(adapter: Pick<AgentRuntimeAdapter, "readSession">, boards: Pick<AgentConversationBoardPort, "watch">, board: string, session_id: string, began: (run: AgentRunRef) => void, failed: (error: unknown) => void): () => void {
-  let seen: string | undefined, over = false;
-  const look = () => void adapter.readSession({ runtime_id: "prologue", session_id }).then(({ latest_run }) => {
+export function eachRound({ adapter, boards, takers }: { readonly adapter: Pick<AgentRuntimeAdapter, "observe" | "readSession">; readonly boards: Pick<AgentConversationBoardPort, "watch">; readonly takers: Pick<DispatchTakers, "awake"> },
+  { space, handed_on, session_id, taken }: Pick<DispatchConversation, "space" | "handed_on" | "session_id" | "taken">, began: (run: AgentRunRef) => void, failed: (error: unknown) => void): () => void {
+  let seen: string | undefined, over = false, letGo = () => {};
+  const hold = (run: AgentRunRef) => {
+    letGo();
+    const held = takers.awake(space, taken!.plugin_id).catch(error => { if (!over) failed(error); return undefined; });
+    let done = false, off = () => {};
+    const release = letGo = () => { if (done) return; done = true; off(); void held.then(lease => lease?.release()); };
+    off = adapter.observe(run, ({ phase }) => { if (isTerminalAgentPhase(phase)) release(); });
+    if (done) off();
+  };
+  const look = () => void adapter.readSession({ runtime_id: "prologue", session_id: session_id! }).then(({ latest_run }) => {
     if (over || !latest_run || latest_run.ref.run_id === seen) return;
     seen = latest_run.ref.run_id;
+    if (!isTerminalAgentPhase(latest_run.phase)) hold(latest_run.ref);
     began(latest_run.ref);
   }).catch(error => { if (!over) failed(error); });
-  const off = boards.watch(board, look);
+  const off = boards.watch(handed_on!, look);
   look();
-  return () => { over = true; off(); };
+  return () => { over = true; off(); letGo(); };
 }

@@ -227,13 +227,14 @@ export class AssistantDelegations {
   }
 
   /** Each round of a part in another plugin, also those that plugin goes on with by itself, is followed like one of the Assistant's own. */
-  async #hear({ id, session_id, handed_on }: DispatchConversation): Promise<void> {
-    if (this.#heard.has(id) || !session_id || !handed_on) return;
+  async #hear(part: DispatchConversation): Promise<void> {
+    const { id } = part, { takers } = this.ports;
+    if (this.#heard.has(id) || !part.session_id || !part.handed_on || !takers) return;
     this.#heard.set(id, () => {});
     try {
       const adapter = (await this.ports.host()).adapter(RUNTIME), boards = adapter.collaboration?.boards;
       if (!boards || !this.#heard.has(id)) return;
-      this.#heard.set(id, eachRound(adapter, boards, handed_on, session_id, run => { const work = whenThere(() => this.ports.store.get(this.ports.actorId, id)); if (work) this.ports.watch(work, run); }, error => failures.failed(id, error)));
+      this.#heard.set(id, eachRound({ adapter, boards, takers }, part, run => { const work = whenThere(() => this.ports.store.get(this.ports.actorId, id)); if (work) this.ports.watch(work, run); }, error => failures.failed(id, error)));
     } catch (error) { this.#heard.delete(id); failures.failed(id, error); }
   }
 

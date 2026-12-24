@@ -326,7 +326,7 @@ export class PluginDispatches {
   /** Each round of a part in another plugin is followed like one started here, also those that plugin goes on with by itself. */
   #hear(part: DispatchConversation): void {
     if (this.#taken.has(part.id) || !part.handed_on || this.dispatches.returns.over) return;
-    this.#taken.set(part.id, eachRound(this.#adapter, this.#boards, part.handed_on, part.id, run => this.#follow(part.id, run), error => this.ports.failures.failed(part.id, error)));
+    this.#taken.set(part.id, eachRound({ adapter: this.#adapter, boards: this.#boards, takers: this.ports.takers! }, part, run => this.#follow(part.id, run), error => this.ports.failures.failed(part.id, error)));
   }
 
   /** Every change of a part's round is heard here: its place in line, what it asks, and that it is over. */

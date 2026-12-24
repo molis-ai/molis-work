@@ -55,7 +55,7 @@ async function chain(t: TestContext, script: { assistant: Reply[]; coding: Reply
   const api = async <T>(path: string, body?: unknown, method?: string) => { const { status, body: answer } = await f.call<T>(project_id, path, body, "zh", method); assert.equal(status, 200, JSON.stringify(answer)); return answer; };
   const read = (work_id: string) => api<AssistantWorkView>(`/api/assistant/works/${work_id}`);
   const service = f.host.permissions!.service;
-  const person = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id };
+  const person = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id, actor_id: "web-user", audience: "user" as const, permissions: [] };
   const grants = async () => (await service.listGrants(person, { capabilityPrefix: "hand:" })).items;
   const pending = async (work_id: string) => (await read(work_id)).reviews;
   return { f, seen, api, read, grants, project_id,
@@ -151,7 +151,7 @@ test("S-agent-handover C-11 S-51 the six actions are closed to every Agent, and 
   assert.deepEqual([await h.sessions(), (await h.read(first)).reviews], [[], []]);
   const client = h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.project_id }));
   for (const audience of ["agent", "mcp", "plugin", "workflow"] as const) for (const role of executorRoles)
-    await assert.rejects(client.invoke({ actor_id: "web-user", project_id: h.project_id, audience, principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] }, role, {}), { code: "actions.audience" }, `${audience} ${role.capability_id}`);
+    await assert.rejects(client.invoke({ actor_id: "web-user", project_id: h.project_id, audience, principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] }, role, {}), { code: "actions.forbidden" }, `${audience} ${role.capability_id}`);
   await client.invoke({ actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS], user_action: { source: "management", conversation_ref: "off", message_ref: "off" } }, { capability_id: pluginControlActions.disable.capability_id }, { plugin_id: CODING });
   const second = await h.say("把登录页按钮改成蓝色");
   await h.settled(second, 1);
@@ -161,7 +161,7 @@ test("S-agent-handover C-11 S-51 the six actions are closed to every Agent, and 
 // The rest is the platform's own, whichever plugin hands out and whichever takes: here neither is the Assistant nor Coding.
 const card = async (w: Awaited<ReturnType<typeof world>>) => until(async () => w.queue.list(OWNER.project_id, "pending")[0]);
 const answer = async (w: Awaited<ReturnType<typeof world>>, decision: "approve" | "reject", more: object = {}) => { const { review_id, reference } = await card(w); await w.queue.respond({ review_id, version: reference.version, decision, actor_id: OWNER.actor_id, ...more }); };
-const person = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: OWNER.project_id };
+const person = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: OWNER.project_id, actor_id: OWNER.actor_id, audience: "user" as const, permissions: [] };
 const lasting = async (w: Awaited<ReturnType<typeof world>>) => (await w.queue.permissions.listGrants(person, { capabilityPrefix: "hand:" })).items;
 const takeBack = async (w: Awaited<ReturnType<typeof world>>) => { for (const { grantId } of await lasting(w)) await w.queue.permissions.revoke(person, grantId); };
 const last = (body: Body) => JSON.stringify(body.messages.at(-1));
@@ -207,7 +207,7 @@ for (const tier of ["cautious", "workspace-auto"] as const) test(`S-agent-handov
   w.script.parent.splice(0, Infinity, () => ({ name: "board-open", input: { id: "again", title: "Again", onFailure: "block-for-human" } }), () => handOut(MAKER), () => "Handed over.", ...Array.from({ length: 6 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready."));
   await w.start("WRITE_THE_REPORT again");
   await answer(w, "approve", { remember: "permanent" });
-  await until(() => w.seen.part.length);
+  await until(async () => w.seen.part.length);
   assert.deepEqual([w.taker.opened.length, (await lasting(w)).length], [1, 1]);
 });
 
@@ -224,6 +224,7 @@ for (const how of ["works", "asks", "waits for its turn", "waits for something o
   if (how === "works") await until(async () => w.seen.part.length);
   if (how === "asks") await until(async () => await there() === "waiting-person");
   if (own) await until(async () => await there() === "waiting");
+  assert.equal(w.taker.up, how === "works" || how === "asks" ? 1 : 0, "it is kept up for as long as a round of the part is on there");
   await w.dispatches.end(w.session.session_id, { beforeEffect: async () => {}, assertCurrent: () => {} });
   const { boards } = w.adapter.collaboration!;
   await until(async () => (await boards!.read(boards!.handouts.session(w.session.session_id)!.board!)).find(node => node.node_id === node_id)!.state === "cancelled" && ["idle", "ended"].includes(await there()));
@@ -231,7 +232,7 @@ for (const how of ["works", "asks", "waits for its turn", "waits for something o
   w.allow(3);
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.deepEqual((await w.rounds(part_id)).map(round => round.phase), how === "waits for its turn" ? [] : [own ? "completed" : "stopped"]);
-  assert.deepEqual([(await w.rounds()).length, w.slots.reserved(part_id), w.slots.waiting(part_id), w.failures], [1, false, false, []]);
+  assert.deepEqual([(await w.rounds()).length, w.slots.reserved(part_id), w.slots.waiting(part_id), w.taker.up, w.failures], [1, false, false, 0, []]);
 });
 
 test("S-agent-handover C-09 「以后都行」 taken back between the yes and the opening, or before the start, lets nothing more out", { timeout: 120_000 }, async t => {

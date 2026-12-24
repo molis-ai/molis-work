@@ -15,7 +15,7 @@ type Start = Parameters<DispatchTakers["start"]>[2];
 
 export function workTaker(at: () => { readonly host: AgentHost; readonly adapter: AgentRuntimeAdapter }, home: string, person: { readonly project_id: string; readonly actor_id: string }) {
   const owner = { ...person, plugin_id: TAKER, install_id: "taker" }, runtimeOf = (id: string) => ({ runtime_id: "prologue" as const, session_id: id.slice("made:".length) });
-  const taker = { on: true, folders: [{ workspace_id: "main", name: "main" }], opened: [] as Array<{ place: Omit<DispatchPlace, "plugin_id" | "title">; given: { title: string; done_when: string } }>, started: [] as string[],
+  const taker = { on: true, folders: [{ workspace_id: "main", name: "main" }], opened: [] as Array<{ place: Omit<DispatchPlace, "plugin_id" | "title">; given: { title: string; done_when: string } }>, started: [] as string[], /** How many times it is held up now. */ up: 0,
     /** Told right before it opens or starts anything: a test changes the world there. */
     before: async (_what: "open" | "start"): Promise<void> => {} };
   const standing = () => { if (!taker.on) throw new ActionError("actions.unavailable", "It takes no work now", { text_key: "common.error.unavailable" }); };
@@ -62,6 +62,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     standing: async () => { standing(); return { title: "Workshop", session_kind: "made_thing", version: "taker", stoppedByPerson: () => false, assertCurrent: standing }; },
     open: async (_space, { role_id, workspace_id }, given, check) => open({ role_id, workspace_id }, given, check),
     start: async (_space, { session_id }, given, check) => start(session_id, given, check),
+    awake: async () => { taker.up++; return { release: () => { taker.up--; } }; },
     read: async (_space, { session_id }) => read(session_id),
     control: async (_space, { session_id }, run_id, given, check) => control(session_id, run_id, given, check),
   };

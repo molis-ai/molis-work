@@ -1,9 +1,11 @@
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { bindActionClient, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import type { DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
+import { startPartitionPeer } from "./partition-plugin-hosts.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { knownExecutors, WorkExecutor } from "./work-executor.js";
 
@@ -52,6 +54,7 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
       return { run_id: await new WorkExecutor(client(as), taker, { beforeEffect: async () => check(), assert_authority_current: check }).start(session_id, { text: task }, [], resume_answer,
         brought && { material_id: "handed-over", title: only!.title, ...fencedMaterialText(brought) }) };
     },
+    awake: (space, plugin_id) => outsidePluginAction(() => startPartitionPeer(homeDirectory, space, plugin_id)),
     read: async (space, { plugin_id, session_id }) => (await executor(space, plugin_id, () => {})).read(session_id, 1),
     control: async (space, { plugin_id, session_id }, run_id, control, check) => { await (await executor(space, plugin_id, check)).control(session_id, run_id, control); },
   };

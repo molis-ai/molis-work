@@ -73,12 +73,12 @@ function standing(path: WorkPath): Map<string, Pick<MatterRowView, "state" | "no
   return found;
 }
 
-export function listGroups(view: MainlineViewResponse, path: WorkPath, by: Arranged, ui: { open: string; editing: string; selected?: ReadonlySet<string>; under(id: string): string | undefined }): MatterGroupView[] {
+export function listGroups(view: MainlineViewResponse, path: WorkPath, by: Arranged, ui: { open: string; editing: string; selected?: ReadonlySet<string>; plugin(surface: string): string; under(id: string): string | undefined }): MatterGroupView[] {
   const stands = standing(path);
   const row = (id: string, pinned: boolean): MatterRowView => {
     const item = view.resolved[id], stand = stands.get(id), gone = (item?.state ?? "ok") !== "ok", under = ui.under(id);
     return { id, title: itemName(view, id), gone, pinned, state: gone ? "" : stand?.state ?? "", note: stand && stand.note !== itemName(view, id) ? stand.note : "", meta: stand?.meta ?? "",
-      kind: item?.plugin_title ?? "", open: ui.open === id, ...(ui.selected ? { selected: ui.selected.has(id) } : {}), ...(under ? { under } : {}) };
+      kind: item?.open && ui.plugin(item.open.surface) || item?.plugin_title || "", open: ui.open === id, ...(ui.selected ? { selected: ui.selected.has(id) } : {}), ...(under ? { under } : {}) };
   };
   if (by === "group") return view.mainline.groups.map(group => ({ id: group.group_id, name: groupDisplayName(group), own: true, editing: ui.editing === group.group_id, rows: group.items.map(entry => row(entry.item_id, entry.pinned)) }));
   const all = view.mainline.groups.flatMap(group => group.items), buckets = new Map<string, MatterRowView[]>();

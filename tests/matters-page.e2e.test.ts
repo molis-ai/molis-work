@@ -75,7 +75,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await new Promise(resolve => setTimeout(resolve, 600));
     await click(".mt-face [data-stop=now] .mt-acts [data-mt-go]");
     await browser.surfaceReady(builtinPluginUuid("todo"));
-    await waitFor(`${rail("now")} === 'Finish the reminder' && document.querySelector('[data-directory-list]').hidden`);
+    await waitFor(`${rail("now")} === 'Finish the reminder' && !document.querySelector('[data-directory-list]').checkVisibility()`);
     await new Promise(resolve => setTimeout(resolve, 900));
     await shot("2-rail");
     const done = '[data-matters-rail] [data-stop="now"] [data-mt-finish]';
@@ -85,7 +85,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await shot("3-rail-clear");
     await click("[data-matters-rail] [data-mt-wide]");
     await waitFor(`${title("clear")} !== undefined && !document.querySelector('[data-matters-rail]')`);
-    assert.equal(await evaluate("document.querySelector('[data-directory-list]').hidden"), false, "the directory has its place back");
+    assert.equal(await evaluate("document.querySelector('[data-workspace]').dataset.directory"), "closed", "the place was only lent: the directory is closed, as the person has it");
     await click('.mt-face [data-stop="done"]:last-of-type [data-mt-undo], .mt-face [data-mt-undo]');
     await waitFor(`${title("now")} === 'Finish the reminder'`);
   });
@@ -96,7 +96,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await browser.reloadPage();
     await waitFor(`${rail("now")} === 'Finish the reminder'`);
     await click('[data-mt-side="directory"]');
-    await waitFor("!document.querySelector('[data-directory-list]').hidden && !document.querySelector('[data-matters-rail] .mt-line')");
+    await waitFor("document.querySelector('[data-directory-list]').checkVisibility() && !document.querySelector('[data-matters-rail] .mt-line')");
     await click('[data-mt-side="line"]');
     await waitFor(`${rail("now")} === 'Finish the reminder'`);
     await browser.setViewport(700, 860);

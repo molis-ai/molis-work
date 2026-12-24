@@ -377,11 +377,9 @@ function mountMainlineWidgets(
             putIn: (itemId) => workItemContentsHandle?.openPickObject?.(itemId),
             column: {
               list: document.querySelector<HTMLElement>("[data-directory-list]"),
-              isOpen: () => page.workspace.dataset.directory !== "closed" && page.treePane.dataset.desktopDirectory === "root",
-              open: (on) => {
-                if (on) page.immersiveNavigation?.showDirectory();
-                else page.immersiveNavigation?.hideDirectory();
-              },
+              isOpen: () => page.workspace.dataset.directory === "open" && page.treePane.dataset.desktopDirectory === "root",
+              lend: (on) => page.immersiveNavigation?.lendDirectory(on),
+              changed: (run) => new MutationObserver(run).observe(page.workspace, { attributeFilter: ["data-directory"] }),
             },
           },
         }

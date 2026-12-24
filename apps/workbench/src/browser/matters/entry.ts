@@ -22,8 +22,8 @@ function addStyles(): void {
   style.dataset.mattersStyles = ""; style.textContent = MATTERS_STYLES; document.head.append(style);
 }
 
-/** The line stands beside another page: what the column shows, and whether it was open before. */
-interface Beside { side: "line" | "directory"; was: boolean }
+/** The line stands beside another page: what the column shows. */
+interface Beside { side: "line" | "directory" }
 /** The step that was just answered: kept as it stood, since the line no longer has it. */
 interface Just { readonly step: WorkPathNow; readonly title: string; readonly undo?: () => void }
 
@@ -42,7 +42,7 @@ export function createMatters(host: MattersHost) {
   const completes = (step: WorkPathNow) => view().sources.some(source => source.complete && source.kind === step.subject.kind);
   const isHere = (step: WorkPathNow | undefined) => { const at = step && placeOf(step), front = host.front(); return Boolean(at && front && at.surface === front.surface && (!at.id || at.id === front.id)); };
   const thingViews = (id: string): MatterThingView[] | undefined => things.get(id)?.map(entry => ({ key: subjectId(entry.subject), title: entry.state === "ok" ? entry.title : t.text(entry.state === "denied" ? "workbench.mainline.item-denied" : "workbench.mainline.item-missing"),
-    plugin: entry.plugin_title ?? "", gone: entry.state !== "ok", removable: entry.removable }));
+    plugin: entry.subject.kind === "assistant_work" ? t.text("workbench.assistant-line.assistant") : entry.open && host.pluginTitle(entry.open.surface) || entry.plugin_title || "", gone: entry.state !== "ok", removable: entry.removable }));
   const inside = (id: string) => renderMatterThings(id, thingViews(id));
 
   /* ---- what the line says ---- */
@@ -92,7 +92,7 @@ export function createMatters(host: MattersHost) {
     if (!all.mainline.items.length && !read.now.length && !read.ahead.length) return renderMattersEmpty();
     if (face === "line") return `<div class="mt-face">${renderPath(pathView(read))}</div>`;
     const under = (id: string) => (list.renaming === id ? renderMatterRename(id, itemName(all, id)) : dayAsk(list.asking, id)) || (open === id ? inside(id) : undefined);
-    return `<div class="mt-face">${renderMatterList(listGroups(all, read, list.by, { open, editing: list.editing, ...(list.selected ? { selected: list.selected } : {}), under }),
+    return `<div class="mt-face">${renderMatterList(listGroups(all, read, list.by, { open, plugin: host.pluginTitle, editing: list.editing, ...(list.selected ? { selected: list.selected } : {}), under }),
       { count: all.mainline.completed_total, open: list.doneOpen, rows: all.mainline.completed.map(id => ({ id, title: itemName(all, id) })) }, { movable: list.by === "group" && !list.selected, adding: list.adding, ...(list.selected ? { selected: list.selected.size } : {}) })}</div>`;
   };
   const drawPage = (focus?: string) => {
@@ -112,16 +112,16 @@ export function createMatters(host: MattersHost) {
   const focusKey = (node: HTMLElement) => { const key = [...node.attributes].find(one => one.name.startsWith("data-mt-")); return key ? `[${key.name}="${CSS.escape(key.value)}"]` : ""; };
   const drawBeside = () => {
     const { list: column } = host.column;
-    if (!beside) { rail?.remove(); strip?.remove(); rail = strip = null; if (column) column.hidden = false; return; }
+    if (!beside) { rail?.remove(); strip?.remove(); rail = strip = null; return; }
     const read = path(), said = pathView(read), here = !starting && isHere(read.now[0]), wide = Boolean(column && host.column.isOpen() && column.parentElement!.getClientRects().length);
     if (wide) {
       strip?.remove(); strip = null;
       if (!rail) { rail = document.createElement("div"); rail.dataset.mattersRail = ""; rail.addEventListener("click", press); column!.before(rail); }
       const from = marksOf(rail), html = renderPathRail(said, here, beside.side);
-      column!.hidden = beside.side === "line";
+      rail.dataset.side = beside.side;
       if (rail.dataset.drawn !== html) { rail.innerHTML = html; rail.dataset.drawn = html; fly(from, rail, 380); }
     } else {
-      rail?.remove(); rail = null; if (column) column.hidden = false;
+      rail?.remove(); rail = null;
       if (!strip) { strip = document.createElement("div"); strip.dataset.mattersStrip = ""; strip.addEventListener("click", press); document.querySelector("[data-tab-panes]")?.before(strip); }
       strip.innerHTML = renderPathStrip(said.now, here);
     }
@@ -158,12 +158,12 @@ export function createMatters(host: MattersHost) {
   const keep = () => { try { if (beside) sessionStorage.setItem(RIDE, JSON.stringify(beside)); else sessionStorage.removeItem(RIDE); } catch { /* this window only */ } };
   const goTo = (step: WorkPathNow) => {
     const place = placeOf(step), from: Marks = marksOf(rail ?? page);
-    if (!beside) { beside = { side: "line", was: host.column.isOpen() }; keep(); host.column.open(true); }
+    if (!beside) { beside = { side: "line" }; keep(); host.column.lend(true); }
     if (place) host.openPlace(place); else void host.openObject(step.subject);
     if (path().now[0]?.key !== step.key) void change("/api/mainline/first", { subject: step.subject });
     requestAnimationFrame(() => { drawBeside(); (rail ?? strip)?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true }); if (rail) fly(from, rail, 720); });
   };
-  const leave = () => { if (!beside) return; const { was } = beside; beside = null; keep(); drawBeside(); if (!was) host.column.open(false); };
+  const leave = () => { if (!beside) return; beside = null; keep(); drawBeside(); host.column.lend(false); };
   const wide = () => { const from = marksOf(rail); leave(); face = "line"; host.openPage(); requestAnimationFrame(() => { draw(); park(); if (page) fly(from, page, 720); }); };
 
   /* ---- a matter and what is in it ---- */
@@ -272,7 +272,8 @@ export function createMatters(host: MattersHost) {
   host.line.changed(changed); host.view.changed(changed);
   document.addEventListener("molis-work:place-changed", () => { if (beside) requestAnimationFrame(drawBeside); });
   addEventListener("resize", () => { if (beside) drawBeside(); });
-  try { const kept = JSON.parse(sessionStorage.getItem(RIDE) ?? "null") as Beside | null; if (kept?.side) { beside = kept; host.line.whole(true); } } catch { /* starts closed */ }
+  host.column.changed(() => { if (beside) drawBeside(); });
+  try { const kept = JSON.parse(sessionStorage.getItem(RIDE) ?? "null") as Beside | null; if (kept?.side) { beside = kept; host.line.whole(true); host.column.lend(true); } } catch { /* starts closed */ }
 
   return {
     /** The page's own tab is open: `root` is where it is drawn, null once it is closed. */

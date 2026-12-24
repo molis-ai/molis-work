@@ -43,7 +43,7 @@ export function openMatterMenu(ports: ListPorts, from: HTMLElement, id: string):
   const turn: Choice[] = item?.light ? view.sources.filter(source => source.create).map(source => ({ label: source.create_title ?? t.text("workbench.mainline.convert-to", { kind: source.label }), note: "", pick: () => {
     if (source.date) { state.asking = { id, kind: source.kind }; draw(`[data-mt-item="${CSS.escape(id)}"] .mt-day button`); }
     else void change("/api/mainline/items/convert", { item_id: id, kind: source.kind, request_id: crypto.randomUUID() }, focus); } }))
-    : item?.state === "ok" ? [{ label: t.text("workbench.matters.back-to-light"), note: t.text("workbench.matters.source-stays", { kind: item.plugin_title ?? "" }), pick: () => void change("/api/mainline/items/detach", { item_id: id }, focus) }] : [];
+    : item?.state === "ok" ? [{ label: t.text("workbench.matters.back-to-light"), note: t.text("workbench.matters.source-stays", { kind: item.open && host.pluginTitle(item.open.surface) || item.plugin_title || "" }), pick: () => void change("/api/mainline/items/detach", { item_id: id }, focus) }] : [];
   openChoices({ from, within: root, title: itemName(view, id), groups: [turn,
     view.mainline.groups.filter(group => group !== home).map(group => ({ label: t.text("workbench.matters.move-to", { name: groupDisplayName(group) }), note: "", pick: () => void change("/api/mainline/items/move", { item_id: id, group_id: group.group_id, index: group.items.length }, focus) })),
     [...(item?.light ? [{ label: t.text("workbench.mainline.rename-item"), note: "", pick: () => { state.renaming = id; draw(`[data-mt-name="rename:${CSS.escape(id)}"] input`); } }] : []),

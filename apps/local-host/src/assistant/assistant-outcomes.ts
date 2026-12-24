@@ -248,8 +248,8 @@ export class AssistantOutcomes {
     if (showCard) recordAssistantResultCard(this.store, work, view, output, this.now(), step?.run_id);
     void this.link.jobs.follow(work, view, output).catch(() => undefined);
     this.spendUndos(work, view, input);
-    const result = actionResultSubject(view.action, input, output);
-    this.recordUndo(work, view, output, result && step?.run_id ? { run_id: step.run_id, ...result.subject } : undefined);
+    const result = actionResultSubject(view.action, input, output), came = result ? changeOf(view.action, result, input) : {};
+    this.recordUndo(work, view, output, result && step?.run_id ? { run_id: step.run_id, ...result.subject, ...(came.change ? { change: came.change } : {}) } : undefined);
     if (!result) return;
     const { kind, id } = result.subject;
     // An action that declares its result and tells no version left the object as the work last recorded it: that version tells a later edit by the
@@ -265,7 +265,7 @@ export class AssistantOutcomes {
     if (!step?.run_id) return;
     const seen = declaredChangeView(view, output);
     this.store.madeInRound(work.work_id, step.run_id, { subject: result.subject, revision: result.revision, call_ids: [step.call_id],
-      ...(title ? { title } : {}), ...changeOf(view.action, result, input), ...(seen ? { views: [{ ...seen, call_id: step.call_id }] } : {}) });
+      ...(title ? { title } : {}), ...came, ...(seen ? { views: [{ ...seen, call_id: step.call_id }] } : {}) });
   }
 
   /**

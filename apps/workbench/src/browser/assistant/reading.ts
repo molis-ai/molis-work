@@ -87,13 +87,15 @@ function nextStep(round: Round, item: AssistantActivity, context: ReadingContext
 }
 
 /**
- * What makes a later step the same thing done again. A call that names no object (it creates one) is told apart from the next one by nothing on
+ * What makes a later step the same thing done again. A file edited or a command run is told by its path or its line, where the record
+ * holds it whole (it keeps 200 characters). A call that names no object (it creates one) is told apart from the next one by nothing on
  * record, so its failure stands, with one exception: a call the platform turned away before its owner heard of it, because its input was not in the
  * action's form. The AI writes that call again at once; when one of that action goes through afterwards, the slip was its own and not the person's to
  * read about. What an owner itself refuses is a failure, whatever kind it gives it.
  */
 const MISWRITTEN = new Set(["TOOL_ARGUMENTS_INVALID", "actions.input_invalid"]);
 function sameThing(item: AssistantActivity, outcome: ReadingOutcome): string | undefined {
+  if (item.verb === "file-change" || item.verb === "command") return item.target && item.target.length < 200 ? JSON.stringify([item.verb, item.target]) : undefined;
   if (!item.capability_id) return undefined;
   if (item.subject) return JSON.stringify([item.capability_id, subjectKey(item.subject)]);
   return outcome === "done" || outcome === "failed" && MISWRITTEN.has(item.error_code ?? "") ? JSON.stringify([item.capability_id]) : undefined;

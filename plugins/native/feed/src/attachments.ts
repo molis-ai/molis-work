@@ -14,7 +14,7 @@ import { connectorSlotOf, feedDisplayTitle, integrationKeyOf } from "./helpers.j
 import { cursorPair } from "./page-schema.js";
 import type { FeedItemRecord } from "./projection.js";
 import {
-  askForAttachment, attachmentFetches, dropLeftFetches, findFeedAttachment, hasFeedAttachments, nextAskedAttachment, pageFeedAttachments, settleAttachment, type FeedAttachmentFailure,
+  askForAttachment, attachmentFetches, dropLeftFetches, failedAttachments, findFeedAttachment, hasFeedAttachments, nextAskedAttachment, pageFeedAttachments, settleAttachment, type FeedAttachmentFailure,
 } from "./store/attachments.js";
 import type { FeedSql } from "./store/index.js";
 
@@ -58,12 +58,17 @@ function parseSubject(id: string): { item_id: string; attachment_id: string } {
 const attachmentMissing = () => feedErrors.attachment_not_found("Attachment not found", { key: "feed.error.attachment-missing" });
 
 /**
+ * The Office kinds that by their own rule hold no program. `.doc`, `.xls`, `.ppt` and OpenDocument carry macros under their ordinary names, and
+ * Word runs those of a `.doc` that was only renamed to `.rtf`: their text can be asked about, and none is handed to the computer's program.
+ */
+const OFFICE_WITHOUT_PROGRAMS: ReadonlySet<string> = new Set(["docx", "xlsx", "pptx", "epub"]);
+/**
  * What may be opened from here, as its type: a document, a picture or a recording the platform knows. A program, a script, an archive or an
- * Office file with a program in it never is (C-06), and neither is a web page, which could be made to look like a sign-in.
+ * Office file that may have a program in it never is (C-06), and neither is a web page, which could be made to look like a sign-in.
  */
 function openableType(name: string): string | null {
   const format = materialFormatOf(name), type = format?.mime;
-  if (!type || type === "image/svg+xml") return null;
+  if (!type || type === "image/svg+xml" || format.office && !OFFICE_WITHOUT_PROGRAMS.has(format.office)) return null;
   return format.office || format.extractor && format.extractor !== "html" || /^(?:image|audio|video)\//u.test(type) ? type : null;
 }
 
@@ -79,7 +84,9 @@ const mediaTypeOf = (attachment: FeedAttachmentRecord): string => materialFormat
 function opensOf(attachment: FeedAttachmentRecord): FeedAttachmentView["opens"] {
   const type = openableType(attachment.name);
   if (!type) return null;
-  return SHOWN_BESIDE.has(type) && (attachment.byte_length ?? 0) <= BESIDE_BYTES ? "beside" : "program";
+  if (SHOWN_BESIDE.has(type) && (attachment.byte_length ?? 0) <= BESIDE_BYTES) return "beside";
+  // A program goes by what is in the file: an old workbook named `.csv` would be opened as the workbook it is, with its macros.
+  return type.startsWith("text/") || type === "application/json" ? null : "program";
 }
 const asksOf = (attachment: FeedAttachmentRecord): boolean => { const format = materialFormatOf(attachment.name); return Boolean(format?.extractor || format?.office); };
 
@@ -90,6 +97,20 @@ const failureOf = (error: unknown): FeedAttachmentFailure => {
   if (code === "connector.source_pull.account_unavailable" || code === "connector.plugin_requests.connection_unavailable") return "account";
   return "failed";
 };
+/**
+ * How long the background rests after a download that failed and may work later: longer each time in a row, and the last over and over. A new
+ * mail or a press ends the rest.
+ */
+const RETRY_AFTER_MS: readonly number[] = [5_000, 30_000, 120_000, 600_000, 3_600_000];
+/** What would be answered the next time too. Everything else may pass: the network, a service out of order, a limit, an integration being changed. */
+const LASTING = new Set(["connector.source_pull.provider_invalid", "connector.plugin_requests.content_refused", "connector.plugin_requests.origin_refused", "connector.plugin_requests.private_address"]);
+/** Of the refusals, those that ask to come back later. Google gives its limits as 403 too. */
+const LATER_STATUS = new Set([403, 408, 425, 429]);
+function mayPass(error: unknown): boolean {
+  const { code, details } = (error ?? {}) as { code?: unknown; details?: { status?: unknown } };
+  const status = code === "connector.source_pull.attachment_refused" ? Number(details?.status) : 500;
+  return !LASTING.has(String(code)) && (status >= 500 || LATER_STATUS.has(status));
+}
 const FAILURE_ERRORS = {
   gone: () => feedErrors.attachment_gone("Attachment is gone at the service", { key: "feed.attachment.gone" }),
   no_space: () => feedErrors.attachment_no_space("No space for the attachment", { key: "feed.attachment.no-space" }),
@@ -136,17 +157,19 @@ async function wholeText(extract: NonNullable<PluginMaterialsClient["extract"]>,
 export class FeedAttachments {
   /** Downloads under way, so that the person's press, the background and a question wait for the same one. */
   private readonly saving = new Map<string, Promise<void>>();
+  /** Files whose last download failed in a way that may pass, the one that waited longest first. The background tries them after all others. */
+  private readonly again = new Set<string>();
   private wakeJob: (() => void) | undefined;
-  /** Whether the background fetches files here at all: without the person's leave each is fetched by the press that asks, and by nothing else. */
+  /** Whether the background fetches files here now: without the person's leave each is fetched by the press that asks, and by nothing else. */
   private kept = false;
   private asked = false;
   private untidy = true;
   /** The text last asked for: a question about a long file comes back for it part by part. A saved file never changes. */
   private lastRead: { file: string; text: string; truncated: boolean } | null = null;
 
-  constructor(private readonly ports: FeedAttachmentPorts) {}
+  constructor(private readonly ports: FeedAttachmentPorts, private readonly retryAfterMs: readonly number[] = RETRY_AFTER_MS) {}
 
-  /** New mail may have files to fetch. */
+  /** New mail has files to fetch, or the person asks for one. It ends the background's rest, so nothing else calls it. */
   wake(): void { this.asked = true; this.wakeJob?.(); }
   /** Messages may be gone, and their files with them. */
   tidy(): void { this.untidy = true; this.wake(); }
@@ -155,7 +178,7 @@ export class FeedAttachments {
     const fetches = attachmentFetches(this.ports.sql, item.item_id);
     return item.attachments.map(attachment => {
       const file = fileOf(item.item_id, attachment), subject_id = subjectId(item.item_id, attachment.attachment_id), fetch = fetches.get(attachment.attachment_id);
-      const state = this.saving.has(subject_id) || fetch === "waiting" ? "coming" : fetch ?? "listed";
+      const state = this.saving.has(subject_id) || fetch === "waiting" && this.kept ? "coming" : !fetch || fetch === "waiting" ? "listed" : fetch;
       return { ...attachment, state, opens: opensOf(attachment), asks: asksOf(attachment), file, subject_id };
     });
   }
@@ -166,8 +189,8 @@ export class FeedAttachments {
     return { item, attachment, file: fileOf(itemId, attachment) };
   }
 
-  /** Puts the file into Feed's folder when it is not there. Several asks at once share one download. */
-  async save(itemId: string, attachmentId: string, commit: Commit, signal?: AbortSignal): Promise<void> {
+  /** Puts the file into Feed's folder when it is not there. Several asks at once share one download. `pressed`: the person asks, on a page they may leave. */
+  async save(itemId: string, attachmentId: string, commit: Commit, signal?: AbortSignal, pressed = false): Promise<void> {
     const { files, sql } = this.ports, { item, file } = this.located(itemId, attachmentId), key = subjectId(itemId, attachmentId);
     for (;;) {
       if (files?.stat(file)?.kind === "file") {
@@ -181,13 +204,15 @@ export class FeedAttachments {
       try { return await waitFor(running, signal); }
       catch (error) { if (signal?.aborted || isFetchFailure(error)) throw error; }
     }
-    const download = this.download(item, attachmentId, file, commit, signal).finally(() => this.saving.delete(key));
+    const download = this.download(item, attachmentId, file, commit, signal, pressed).finally(() => this.saving.delete(key));
     this.saving.set(key, download);
     return download;
   }
 
-  private settle(itemId: string, attachmentId: string, state: "here" | FeedAttachmentFailure, commit: Commit): Promise<void> {
-    const { sql } = this.ports;
+  private settle(itemId: string, attachmentId: string, state: "here" | FeedAttachmentFailure, commit: Commit, again = false): Promise<void> {
+    const { sql } = this.ports, key = subjectId(itemId, attachmentId);
+    this.again.delete(key);
+    if (again) this.again.add(key);
     return commit(() => {
       settleAttachment(sql, itemId, attachmentId, state, new Date().toISOString());
       // The message itself is as it was; what is shown beside it is not.
@@ -195,15 +220,16 @@ export class FeedAttachments {
     });
   }
 
-  private async download(item: FeedItemRecord, attachmentId: string, file: string, commit: Commit, signal: AbortSignal | undefined): Promise<void> {
-    const { connector, feed, projectId } = this.ports;
+  private async download(item: FeedItemRecord, attachmentId: string, file: string, commit: Commit, signal: AbortSignal | undefined, pressed: boolean): Promise<void> {
+    const { connector, feed, projectId, sql } = this.ports;
     const source = item.source_id === null ? null : feed.sources.get(projectId, item.source_id);
     const slot_id = source && connectorSlotOf(source), integration_id = source && integrationKeyOf(source);
     try {
       if (!connector?.saveAttachment || !source || !slot_id || !integration_id || !item.external_id) throw FAILURE_ERRORS.account();
       // Noted before it begins: when whoever pressed leaves the page, the background goes on with it.
-      if (this.kept && attachmentFetches(this.ports.sql, item.item_id).get(attachmentId) !== "waiting") {
-        await commit(() => askForAttachment(this.ports.sql, item.item_id, attachmentId));
+      if (pressed && this.kept) {
+        if (attachmentFetches(sql, item.item_id).get(attachmentId) !== "waiting") await commit(() => askForAttachment(sql, item.item_id, attachmentId));
+        this.again.delete(subjectId(item.item_id, attachmentId));
         this.wake();
       }
       const scope = source.sync_kind === "gmail" && typeof source.config.scope === "string" ? { scope: source.config.scope } : undefined;
@@ -213,47 +239,80 @@ export class FeedAttachments {
       // The call that asked is over: nothing is known of the file, so nothing is written of it.
       if (signal?.aborted || actionErrorKind(error) === "cancelled") throw error;
       const failure = error instanceof ActionError && error.code === "feed.attachment_account" ? "account" : failureOf(error);
-      await this.settle(item.item_id, attachmentId, failure, commit);
+      await this.settle(item.item_id, attachmentId, failure, commit, failure === "failed" && mayPass(error));
       throw FAILURE_ERRORS[failure]();
     }
     await this.settle(item.item_id, attachmentId, "here", commit);
   }
 
-  /** Fetches what new mail came with, one file at a time, and clears away the files of messages that are gone. */
+  /** The next file the background fetches, or null when there is none. */
+  private next(): string | null {
+    const { sql } = this.ports, waiting = nextAskedAttachment(sql, [...this.again]);
+    if (waiting) return subjectId(waiting.item_id, waiting.attachment_id);
+    for (const key of this.again) {
+      const { item_id, attachment_id } = parseSubject(key);
+      if (findFeedAttachment(sql, item_id, attachment_id)) return key;
+      this.again.delete(key);
+    }
+    return null;
+  }
+
+  /** Until there is something new to do, or for this long. */
+  private async rest(signal: AbortSignal, ms?: number): Promise<void> {
+    if (!this.asked && !signal.aborted) await new Promise<void>(resolve => {
+      const done = () => { clearTimeout(timer); signal.removeEventListener("abort", done); this.wakeJob = undefined; resolve(); };
+      const timer = ms === undefined ? undefined : setTimeout(done, ms);
+      this.wakeJob = done; signal.addEventListener("abort", done, { once: true });
+    });
+    this.asked = false;
+    signal.throwIfAborted();
+  }
+
+  /** Fetches what new mail came with, one file at a time, and clears away the files of messages that are gone. Nothing but a stop ends it. */
+  private async work(control: PluginJobControl, commit: <T>(control: PluginJobControl, body: () => T) => Promise<T>): Promise<never> {
+    const { sql } = this.ports, own: Commit = body => commit(control, body);
+    await pause(0, undefined, { signal: control.signal });
+    for (let faults = 0, begun = false; ;) {
+      control.assert_authority_current();
+      let key: string | null = null;
+      try {
+        // What failed before the app was last closed may work now.
+        if (!begun) { for (const row of failedAttachments(sql)) this.again.add(subjectId(row.item_id, row.attachment_id)); begun = true; }
+        if (this.untidy) { this.untidy = false; await this.clear(own); }
+        key = this.next();
+        if (key !== null) { const { item_id, attachment_id } = parseSubject(key); await this.save(item_id, attachment_id, own, control.signal); }
+        faults = 0;
+      } catch (error) {
+        control.signal.throwIfAborted(); control.assert_authority_current();
+        // Written beside the file, for the person: the next one goes on. Whatever else went wrong, the file goes to the back of the line.
+        if (key !== null && isFetchFailure(error) && !this.again.has(key)) { faults = 0; continue; }
+        if (key !== null) { this.again.delete(key); this.again.add(key); }
+        await this.rest(control.signal, this.retryAfterMs[Math.min(faults++, this.retryAfterMs.length - 1)]);
+        continue;
+      }
+      if (key === null) await this.rest(control.signal);
+    }
+  }
+
+  /** Keeps the job that fetches by itself, when the person lets Feed use the account for that. */
   keep(background: PluginBackgroundClient | undefined, commit: <T>(control: PluginJobControl, body: () => T) => Promise<T>): void {
-    if (!this.ports.files || !this.ports.connector) return;
+    if (!background || !this.ports.files || !this.ports.connector) return;
     try {
-      if (!background) return;
-      background.keep(feedAttachmentsJob.job_id, async control => {
-        await pause(0, undefined, { signal: control.signal });
-        this.asked = true;
-        while (!control.signal.aborted) {
-          if (!this.asked) await new Promise<void>(resolve => {
-            const done = () => { control.signal.removeEventListener("abort", done); this.wakeJob = undefined; resolve(); };
-            this.wakeJob = done; control.signal.addEventListener("abort", done, { once: true });
-          });
-          this.asked = false;
-          control.signal.throwIfAborted();
-          if (this.untidy) { this.untidy = false; await this.clear(control, commit); }
-          for (let next = nextAskedAttachment(this.ports.sql); next; next = nextAskedAttachment(this.ports.sql)) {
-            control.assert_authority_current();
-            // A failure is written beside the file, for the person to try again; the next one goes on.
-            await this.save(next.item_id, next.attachment_id, body => commit(control, body), control.signal).catch(error => { control.signal.throwIfAborted(); control.assert_authority_current(); if (!isFetchFailure(error)) throw error; });
-          }
-        }
-      });
+      const { done } = background.keep(feedAttachmentsJob.job_id, control => this.work(control, commit));
       this.kept = true;
+      const ended = () => { this.kept = false; };
+      done.then(ended, ended);
     } catch (error) {
       // The person does not let Feed use the account by itself: files are fetched when they are opened, each by the person's own press.
       if ((error as { code?: unknown }).code !== "plugin.grant_denied") throw error;
     }
   }
 
-  private async clear(control: PluginJobControl, commit: <T>(control: PluginJobControl, body: () => T) => Promise<T>): Promise<void> {
+  private async clear(commit: Commit): Promise<void> {
     const { files, sql } = this.ports;
     const left = files!.list(FOLDER).filter(({ name }) => !hasFeedAttachments(sql, name)).map(({ name }) => name);
     if (left.length) await files!.write(writer => { for (const name of left) writer.removeTree(`${FOLDER}/${name}`); });
-    await commit(control, () => dropLeftFetches(sql));
+    await commit(() => dropLeftFetches(sql));
   }
 
   handlers(commit: <T>(caller: ActionExecutionContext, body: () => T) => Promise<T>): ActionHandlerBinding[] {
@@ -261,19 +320,20 @@ export class FeedAttachments {
     const here = async (subject: string, signal: AbortSignal | undefined) => {
       const { item_id, attachment_id } = parseSubject(subject), found = this.located(item_id, attachment_id);
       for (let left = false; files?.stat(found.file)?.kind !== "file";) {
-        const running = this.saving.get(subject);
+        const running = this.saving.get(subject), fetch = attachmentFetches(sql, item_id).get(attachment_id);
         if (running) {
           // Whoever began it left the page; the background takes it up, and this question goes on waiting.
           try { await waitFor(running, signal); }
           catch (error) { if (signal?.aborted || isFetchFailure(error)) throw error; left = true; }
-        } else if (left && this.kept && attachmentFetches(sql, item_id).get(attachment_id) === "waiting") await pause(100, undefined, signal ? { signal } : {});
+        } else if (left && this.kept && fetch === "waiting" && !this.again.has(subject)) await pause(100, undefined, signal ? { signal } : {});
+        else if (left && fetch && fetch !== "waiting" && fetch !== "here") throw FAILURE_ERRORS[fetch]();
         else throw feedErrors.attachment_not_here("Attachment is not on this computer", { key: "feed.error.attachment-not-here" });
       }
       return { ...found, files: files! };
     };
     return [
       bindActionHandler(feedAttachmentActions.save, async (input, caller) => {
-        await this.save(input.item_id, input.attachment_id, body => commit(caller, body), caller.signal);
+        await this.save(input.item_id, input.attachment_id, body => commit(caller, body), caller.signal, true);
         return { state: "here" as const };
       }),
       bindActionHandler(feedAttachmentActions.read, async (input, caller) => {

@@ -109,6 +109,10 @@ test("119-4: a whole object goes into a document as a link back to it, once its 
       const quote = (await post("candidates", { pane_id: "p", focus: words, landing: now, request_id: "r6" })).body.plan!.candidates.find(item => item.title === "作为引用插入")!.key;
       const prepared = (await post("prepare", { pane_id: "p", focus: words, landing: now, key: quote, request_id: "r7" })).body as { input?: { source?: unknown } };
       assert.deepEqual(prepared.input?.source, { title: "报名说明", url: "https://example.com/a?b=1" });
+      // However long it is: a sign-in or a search leaves addresses of any length.
+      const long = "https://example.com/a?state=" + "x".repeat(2300);
+      assert.equal((await post("attach", { pane_id: "p", focus: { ...words, object: { ...web, id: long } }, landing: now, key: quote, request_id: "r8" })).status, 200);
+      assert.ok(JSON.stringify(await stored()).includes(long));
     } finally { server.close(); }
   });
 });

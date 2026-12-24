@@ -439,6 +439,7 @@
     "feed.run.not-rss-atom": "This URL didn’t return readable RSS or Atom. Your existing messages are safe — use the subscription URL provided by the website.",
     "feed.run.unusable-response": "This source returned a response we couldn’t read. Your existing messages are safe — check the source settings.",
     "feed.run.source-unavailable": "The source is temporarily unavailable. Your existing messages are safe — try again in a moment.",
+    "feed.run.search-quota": "The built-in search had used up its free quota at the time of this pull. Your existing items are still there. In Settings › External connections, connect a search service with your own key or choose another search source, then pull again.",
     "feed.factory.list-refresh-failed-input-kept": "Couldn’t refresh the list. What you entered is still here.",
     "feed.sources.pull-failed-reason": "Pull failed. {reason}",
     "feed.sources.source-added": "The source was added.",

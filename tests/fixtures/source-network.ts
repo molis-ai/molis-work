@@ -26,12 +26,13 @@ export function isolateProxyEnvironment(t: test.TestContext, proxy?: string): vo
  *  `https://research.example/interviews`, whose page the reader fetches (`seen.calls` records it as `page`).
  *  `hold`: the AnySearch request is sent and not answered until `seen.answer(status)` or the caller ends it; `sent` settles once a request has gone out.
  *  `status`: AnySearch answers with this HTTP status; `reset`: the connection drops after the request is sent.
+ *  `text`: AnySearch answers a search with this text in place of results, still with HTTP 200; setting `seen.text` changes it for later searches.
  *  `result`: `private` makes the one result an address on a private network (`intranet.example`, 10.0.0.5); `redirect-private` keeps the
  *  public result and has its page redirect there. Nothing answers on the private address: a connection to it fails the test. */
 export function scriptAnysearchNetwork(t: test.TestContext, input: { system: string; dnsRecord?: string; proxy: boolean; hold?: boolean; status?: number; reset?: boolean;
-  snippet?: string; result?: "private" | "redirect-private" }) {
+  snippet?: string; text?: string; result?: "private" | "redirect-private" }) {
   let markSent!: () => void;
-  const seen = { connections: 0, calls: [] as string[], arguments: [] as unknown[], recordQueries: 0, systemLookups: 0, destroyed: 0, sent: new Promise<void>(resolve => { markSent = resolve; }),
+  const seen = { text: input.text, connections: 0, calls: [] as string[], arguments: [] as unknown[], recordQueries: 0, systemLookups: 0, destroyed: 0, sent: new Promise<void>(resolve => { markSent = resolve; }),
     answer: (_status?: number): void => { throw new Error("no held request to answer"); } };
   isolateProxyEnvironment(t, input.proxy ? "http://explicit-test-proxy.invalid" : undefined);
   t.mock.method(dns, "lookup", async (host: string) => {
@@ -62,7 +63,7 @@ export function scriptAnysearchNetwork(t: test.TestContext, input: { system: str
         const payload = rpc.params.name === "extract"
           ? { markdown: "# Research source\n\nUsers review interviews by linking each conclusion to the original words." }
           : { results: [{ url: input.result === "private" ? INTRANET_PAGE : "https://research.example/interviews", title: "Interview research", snippet: input.snippet ?? "Original evidence" }] };
-        const bytes = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { content: [{ type: "text", text: JSON.stringify(payload) }] } }));
+        const bytes = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { content: [{ type: "text", text: rpc.params.name === "search" && seen.text !== undefined ? seen.text : JSON.stringify(payload) }] } }));
         const response = Object.assign(Readable.from([bytes]), { statusCode: status, complete: true, rawHeaders: [],
           headers: { "content-length": String(bytes.length) } });
         response.once("end", () => setImmediate(() => request.emit("close")));

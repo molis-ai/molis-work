@@ -230,3 +230,62 @@ test('where one person already became two owners, opening a new project adds no 
   const owners=db.prepare('SELECT id,owner_id FROM mw_projects ORDER BY id').all().map(row=>({...row as object}));
   assert.deepEqual(owners,[{id:'first',owner_id:lee!.id},{id:'fourth',owner_id:again!.id},{id:'second',owner_id:again!.id},{id:'third',owner_id:lee!.id}]);
 });
+
+test('a project deleted for good takes its whole discussion with it, and another project\'s stays as it was',async t=>{
+  const f=await serveHomeRuntime(t),gone=(await f.project('要删除的项目')).project_id,kept=(await f.project('留下的项目')).project_id;
+  const opened=await fetch(f.origin+'/im/api/session'),cookie=opened.headers.get('set-cookie')!.split(';')[0]!;
+  const api=async(path:string,body?:object)=>{
+    const response=await f.request('/im/api'+path,{headers:{cookie},...(body?{method:'POST',body:{client_id:randomUUID(),...body}}:{})});
+    return {status:response.status,body:await response.json() as Record<string,any>};
+  };
+  const connect=async(project:string)=>(await f.request(`/projects/${project}/api/im/connect`,{method:'POST',body:{},headers:{cookie}})).status;
+  await api('/session',{display_name:'Lee'});
+  /** Everything a discussion can hold, said in words of its own. */
+  const talk=async(project:string,word:string)=>{
+    assert.equal(await connect(project),200);
+    const room=(await api(`/projects/${project}/room`,{})).body.room.id as string,base=`/rooms/${room}`;
+    const said=(await api(`${base}/messages`,{body:`${word} asked`,excerpts:[{text:`${word} taken`,source:{kind:'none'}}]})).body.message.id as string;
+    const thread=(await api(`${base}/threads`,{title:`${word} topic`,source_message_id:said})).body.thread.id as string;
+    const reply=(await api(`${base}/threads/${thread}/messages`,{body:`${word} answered`,quote_id:said})).body.message.id as string;
+    await api(`${base}/threads/${thread}/share`,{message_id:reply});
+    const first=(await api(`${base}/threads/${thread}/conclusions`,{body:`${word} settled`,open:false,source_ids:[reply]})).body.message.id as string;
+    assert.equal((await api(`${base}/threads/${thread}/conclusions`,{body:`${word} settled again`,open:false,source_ids:[reply],revises_id:first})).status,200);
+    // Once with nothing of the topic read yet, once in the topic: each receipt names it in a place of its own.
+    for(const message_id of [said,first])assert.equal((await api(`${base}/read`,{message_id})).status,200);
+    return {base,names:[project,room,thread,said,reply,first,word]};
+  };
+  const lost=await talk(gone,'Harbour'),held=await talk(kept,'Meadow');
+  const database=()=>openTestSqlite(join(f.home,'server','server.sqlite'));
+  const db=database();
+  const owner=(db.prepare('SELECT owner_id FROM mw_projects WHERE id=?').get(gone) as {owner_id:string}).owner_id;
+  db.prepare('INSERT INTO mw_codes(hash,kind,member_id,project_id,role,expires_at) VALUES (?,?,?,?,?,?)').run('invited','project',owner,gone,'editor',Date.now()+60_000);
+  db.close();
+  /** The tables with a row that names anything of a discussion: read from the database itself, so a table added later is looked at too. */
+  const tracesOf=(names:readonly string[])=>{
+    const db=database();
+    try{
+      const tables=(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as {name:string}[]).map(({name})=>name);
+      assert.deepEqual(db.pragma('foreign_key_check'),[],'nothing is left pointing at what is gone');
+      return Object.fromEntries(tables.map(table=>[table,db.prepare(`SELECT * FROM ${table}`).all().filter(row=>{const text=JSON.stringify(row);return names.some(name=>text.includes(name));}).length]).filter(([,rows])=>rows));
+    }finally{db.close();}
+  };
+  const before=tracesOf(held.names),read=async()=>(await api(`${held.base}/conclusions`)).body,settled=await read();
+  assert.deepEqual(Object.keys(tracesOf(lost.names)),['im_conclusion_sources','im_conclusions','im_message_excerpts','im_messages','im_read_positions','im_receipts','im_rooms','im_thread_context','im_threads','mw_access','mw_codes','mw_events','mw_projects']);
+
+  const scope=await (await f.request(`/api/settings/projects/${gone}/delete-scope`)).json() as {owners:{owner_id:string;label:string}[]};
+  assert.ok(scope.owners.find(({owner_id})=>owner_id==='discussion')?.label,'the person is told that the discussion goes');
+  const deleted=await (await f.request(`/api/settings/projects/${gone}/delete`,{method:'POST',body:{delete_confirmed:true,idempotency_key:randomUUID()}})).json() as {deletion:{owner_steps:{owner_id:string;state:string}[]}};
+  assert.equal(deleted.deletion.owner_steps.find(({owner_id})=>owner_id==='discussion')?.state,'complete');
+
+  assert.deepEqual(tracesOf(lost.names),{});
+  assert.deepEqual(tracesOf(held.names),before,'the other project keeps every row');
+  assert.deepEqual(await read(),settled);
+  // A window still open on it can neither read it nor write in it, and it does not come back.
+  assert.equal((await api(`${lost.base}/messages`)).status,403);
+  assert.equal((await api(`${lost.base}/messages`,{body:'too late'})).status,403);
+  assert.equal(await connect(gone),403);
+  assert.equal((await api(`/projects/${gone}/room`,{})).status,403);
+  assert.deepEqual((await api('/rooms')).body.rooms.map(({project_id}:{project_id:string})=>project_id),[kept]);
+  assert.deepEqual(tracesOf(lost.names),{});
+  assert.equal((await api('/session')).body.member.display_name,'Lee','the person stays who they are');
+});

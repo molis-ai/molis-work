@@ -136,7 +136,8 @@ async function open(t: TestContext) {
   assert.ok(browser, "Chrome is required for the covered cards' security tests");
   browser.observePageClient(RISK, "window.pageHost=host;");
   // A page can also say what it likes on its way to the shell.
-  await pluginFrameInitScript(t, browser, `(() => { const send = MessagePort.prototype.postMessage; MessagePort.prototype.postMessage = function (...given) { if (typeof given[0]?.type === "string" && !window.toHost) window.toHost = message => send.call(this, message); return send.apply(this, given); }; })();`);
+  await pluginFrameInitScript(t, browser, `(() => { const send = MessagePort.prototype.postMessage; MessagePort.prototype.postMessage = function (...given) { if (typeof given[0]?.type === "string" && !window.toHost) window.toHost = message => send.call(this, message);
+    return send.call(this, window.instead?.(given[0]) ?? given[0], ...given.slice(1)); }; })();`);
   const stage = await pluginFrameBrowser(t, browser, RISK), url = `${browser.origin}/projects/${browser.projectId}/?openPlugin=${RISK}`;
   const go = (to: string) => browser.navigate(() => browser.command("Page.navigate", { url: to }, browser.sessionId));
   await go(url);
@@ -242,9 +243,9 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
 
   // A file of this computer's, found by words the page chose, leaves by a press on its name. Only the desktop shell can find one.
   await browser.evaluate(`void (window.__TAURI__ = { core: { invoke: async name => name === "shelf_find_files" ? [{ name: "计划.txt", path: "/计划.txt" }] : (window.written++, { name: "计划.txt", bytes_base64: "" }) } })`);
-  await browser.evaluate(`${inside}.defaultView.location.reload()`);
-  await side.waitFor("window.pageHost?.nativeFiles && document.querySelector('[data-risk-side] .rk-compact')?.checkVisibility()", 60_000);
-  await side.evaluate(`void (() => { const pick = document.body.appendChild(document.createElement("button")); pick.id = "pick"; pick.textContent = "pick"; pick.style.cssText = "position:fixed;z-index:9;left:6px;top:6px"; pick.addEventListener("click", () => { pageHost.nativeFiles.pick("计划").catch(() => 0); }); })()`);
+  // The page asks with the press it was given, in the words of a request it was made for anyway.
+  await side.evaluate(`void (() => { window.instead = ({ type, id, credential }) => type === "workspace" ? { type: "native-file-pick", id, query: "计划", credential } : undefined;
+    const pick = document.body.appendChild(document.createElement("button")); pick.id = "pick"; pick.textContent = "pick"; pick.style.cssText = "position:fixed;z-index:9;left:6px;top:6px"; pick.addEventListener("click", () => { pageHost.workspaces.readInstructions().catch(() => 0); }); })()`);
   await side.click("#pick");
   await browser.waitFor(`${inside}.querySelector("[data-native-file-choice]")?.checkVisibility()`, 20_000);
   // Lower, where the toast is.

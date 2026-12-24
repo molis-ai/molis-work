@@ -2064,9 +2064,9 @@ test("P1AH4-01 each dispatched Host write keeps an unknown outcome when its roun
     ["delegate-work", { title: "Draft", brief: "Write a note", acceptance: "A note" }],
     ["follow-up-delegated-work", { work_id: "child", text: "Add the date" }],
     ["stop-delegated-work", { work_id: "child" }],
-    ["remember", { scope: "personal", text: "Uses metric units", said: "Uses metric units" }],
+    ["remember", { text: "Uses metric units", said: "Uses metric units" }],
     ["forget-memory", { memory_id: "metric" }],
-    ["suggest-memory", { scope: "personal", text: "Uses metric units", why: "Recurring preference", applies: "Reports" }],
+    ["suggest-memory", { text: "Uses metric units", why: "Recurring preference", applies: "Reports" }],
     ["report-delivery", { summary: "Drafted", checks: [{ requirement_id: "r1", verdict: "supports", method: "Read", observed: "One note" }] }],
     ["suggest-action", { capability_id: view.capability_id, provider_id: "notes", input: { text: "Draft" }, title: "Save", summary: "Save the draft" }],
   ] as const;
@@ -3388,30 +3388,31 @@ test("the memory gateway selects only the receipt for this outcome and never for
   const feedback = feedbackFor(part => { selected.push(part.prompt_id); return undefined; });
   const memory: NonNullable<AgentActionClient["memory"]> = { list: async () => [] };
   const client: AgentActionClient = { discover: async () => [], invoke: async () => assert.fail("no directory call"), memory };
-  const run = async (name: string, args: Record<string, string>) => {
+  const run = async (name: string, args: Record<string, unknown>) => {
     selected.length = 0;
     const pack = prologueActionGateway({ client, operate: true, feedback });
     assert.ok(pack.names.includes(name));
     return JSON.parse(String(await pack.executors[name]!({ args } as never)));
   };
   const original = "実際の記録 · 本人的原话";
-  for (const [scope, note, applies, outcome] of [
-    ["personal", "memoryDuplicate", /across the person/i, /already saved and active/i],
-    ["project", "memoryDisabled", /project/i, /already saved but disabled/i],
+  for (const [where, note, applies, outcome] of [
+    ["here", "memoryDuplicate", /only in this space/i, /already saved and active/i],
+    ["here", "memoryDisabled", /only in this space/i, /already saved but disabled/i],
     ["character", "memoryExpired", /character/i, /expired.*renew/i],
   ] as const) {
     memory.remember = async request => {
       assert.equal(request.text, original);
-      return { memory_id: "prior", scope, note };
+      assert.equal(request.for_character, where === "character" ? true : undefined);
+      return { memory_id: "prior", note };
     };
-    const result = await run("remember", { scope, text: original, said: original });
+    const result = await run("remember", { ...(where === "character" ? { for_character: true } : {}), text: original, said: original });
     assert.equal(result.memory_id, "prior");
     assert.match(result.applies, applies);
     assert.match(result.note, outcome);
-    assert.deepEqual(selected.sort(), [GATEWAY_FEEDBACK[note].prompt_id, `tool.feedback.memory-${scope}`].sort());
+    assert.deepEqual(selected.sort(), [GATEWAY_FEEDBACK[note].prompt_id, `tool.feedback.memory-${where}`].sort());
   }
   memory.propose = async () => ({ candidate_id: "pending", note: "memorySuggested" });
-  const proposal = await run("suggest-memory", { scope: "project", text: original, why: "方針", applies: "企画" });
+  const proposal = await run("suggest-memory", { text: original, why: "方針", applies: "企画" });
   assert.equal(proposal.candidate_id, "pending");
   assert.match(proposal.note, /only after the person accepts/i);
   assert.deepEqual(selected, ["tool.feedback.memory-suggested"]);

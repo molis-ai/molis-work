@@ -569,7 +569,7 @@ export interface PrologueRestoredSession {
     task: string;
     task_opening?: string;
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
-    memory_context?: Pick<AgentRecalledMemory, "consumer" | "usage"> & Partial<Pick<AgentRecalledMemory, "class_restrictions" | "current_scene">>;
+    memory_context?: Pick<AgentRecalledMemory, "consumer" | "usage" | "spaces" | "current_scene">;
     stop_intent?: "stopped" | "cancelled";
     /** Why the Host stopped this run itself, when it did. */ stop_reason?: string;
     stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory;

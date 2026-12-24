@@ -15,12 +15,15 @@ import type {
   MemoryPair,
   MemoryPrefs,
   MemoryPrefsChange,
-  MemoryScope,
+  MemoryReader,
+  MemoryReadersView,
   MemorySessionTarget,
   MemoryUpkeepReport,
   MemoryWriteRequest,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { actionButton, element as el } from "../elements.js";
+import type { SpaceProject } from "./spaces.js";
 
 export { el };
 export const button = (text: string, variant = "mw-btn--ghost", label?: string) =>
@@ -32,15 +35,12 @@ export function showFailure(error: HTMLElement, failure: unknown) {
   window.molisToast?.(molisWorkRequest.text(failure), { tone: "error" });
 }
 
-type PreferenceValue = Omit<MemoryPrefs, "plugins"> & {
-  plugins: Array<{ plugin_id: string } & MemoryPrefs["plugins"][string]>;
-};
 export interface PreferenceSetting {
   key: string;
   revision: string;
   source: SettingSource;
-  value: PreferenceValue;
-  layers: Partial<Record<SettingSource, PreferenceValue>>;
+  value: MemoryPrefs;
+  layers: Partial<Record<SettingSource, MemoryPrefs>>;
 }
 export interface MemoryData extends MemoryPageResponse {
   labels: { objects: Record<string, { owner: string; title: string }> };
@@ -54,6 +54,7 @@ export interface MemoryData extends MemoryPageResponse {
   last_upkeep?: MemoryUpkeepReport | null;
   preference_setting?: PreferenceSetting;
   prefs?: MemoryPrefs;
+  readers?: MemoryReadersView;
 }
 export type CommandPath =
   | "/items"
@@ -77,10 +78,12 @@ export interface Command {
 }
 export type Cursor = string | undefined;
 
-export function createState(scope: SettingLayer, project: string, session?: MemorySessionTarget) {
+export function createState(scope: SettingLayer, project: string, projects: readonly SpaceProject[], session?: MemorySessionTarget) {
   return {
     scope,
     project,
+    /** The projects a memory can be used in, for the person to choose from. */
+    projects,
     session,
     data: undefined as MemoryData | undefined,
     busy: false,
@@ -100,6 +103,9 @@ export function createState(scope: SettingLayer, project: string, session?: Memo
   };
 }
 export type MemoryState = ReturnType<typeof createState>;
+/** What this page lists: a project's memories, or the person's own (used everywhere, or only in the personal space). A session's page shows that session's. */
+export const pageSpaces = ({ project, scope, session }: Pick<MemoryState, "project" | "scope" | "session">): string[] | undefined =>
+  session ? undefined : scope === "project" ? [project] : [MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID];
 
 type ButtonPart =
   | "reload" | "previous" | "next" | "selection-reset" | "add" | "clear"
@@ -179,9 +185,8 @@ export function createMemoryApi(
     base,
     overview: (scope: SettingLayer, signal: AbortSignal) => get<MemoryData>("/overview?scope=" + scope, signal),
     page: (input: MemoryPageRequest, signal: AbortSignal) => get<MemoryData>("/page?input=" + encodeURIComponent(JSON.stringify(input)), signal),
-    operations(scope: SettingLayer, cursor?: string, signal?: AbortSignal) {
+    operations(cursor?: string, signal?: AbortSignal) {
       const query = new URLSearchParams();
-      if (!session) query.set("scope", scope);
       if (cursor) query.set("cursor", cursor);
       return get<MemoryOperationsPage>("/operations" + (query.size ? "?" + query : ""), signal);
     },
@@ -189,10 +194,10 @@ export function createMemoryApi(
     history: (id: string) => get<MemoryHistoryResponse>("/items/" + encodeURIComponent(id) + "/history"),
     resolvePair: (id: string, keep: "a" | "b" | "both") => post<void>("/pairs/" + encodeURIComponent(id) + "/resolve", { keep }),
     upkeep: () => post<void>("/upkeep", {}),
-    exportPackage: (scope: SettingLayer) => post<{ package: MemoryExportPackage }>("/export", { scope }),
+    exportPackage: (spaces: string[] | undefined) => post<{ package: MemoryExportPackage }>("/export", { ...(spaces ? { spaces } : {}) }),
+    saveReader: (scope: SettingLayer, reader: MemoryReader, allowed: boolean) => post<{ readers: MemoryReadersView }>("/readers", { scope, reader, allowed }),
     savePreference(setting: PreferenceSetting, layer: SettingLayer, patch: MemoryPrefsChange | null) {
-      const current = setting.layers[layer] ?? { ...setting.value, plugins: [] };
-      const change = patch ? { set: { ...current, ...patch, consumers: { ...current.consumers, ...patch.consumers } } } : { inherit: true };
+      const change = patch ? { set: { ...(setting.layers[layer] ?? setting.value), ...patch } } : { inherit: true };
       return post<{ preference_setting: PreferenceSetting; prefs: MemoryPrefs }>("/prefs", {
         key: setting.key,
         layer,
@@ -264,7 +269,7 @@ export const CHANGE = {
   merged: "workbench.settings-memory.merged",
   edited: "workbench.settings-memory.edit",
   restored: "workbench.settings-memory.went-back-earlier-version",
-  moved: "workbench.settings-memory.moved",
+  spaces: "workbench.settings-memory.where-title",
   disabled: "workbench.settings-memory.switch-off",
   auto_disabled: "workbench.settings-memory.switched-off-automatically",
   enabled: "workbench.settings-memory.switch",
@@ -307,13 +312,14 @@ export const expiryText = (expires: string | null | undefined) =>
   expires === undefined ? readText("workbench.settings-memory.not-yet-decided") : expires ? formatExpiry(expires) : readText("workbench.settings-memory.no-fixed-expiry");
 
 type Classification = MemoryManagementItem["classification"];
-export function memoryLabels({ data, scope }: Pick<MemoryState, "data" | "scope">) {
+export function memoryLabels({ data }: Pick<MemoryState, "data">) {
   const pluginScenes = () => data?.scenes || [];
   const sceneText = (scene: string) =>
     scene === "assistant" || scene === "common" ? readText(CLASS[scene]) : pluginScenes().find((row) => row.scene === scene)?.name || scene;
   const classificationText = (classification: Classification) =>
     classification ? classification.scenes.map(sceneText).concat(lifecycleLabel(classification.lifecycle)).join(" · ") : readText("workbench.settings-memory.unclassified");
-  const appliesText = (applies: MemoryApplies, itemScope: MemoryScope, classification: Classification) => {
+  /** When it applies, beside where it is used. Nothing when it is not limited. */
+  const appliesText = (applies: MemoryApplies, classification: Classification) => {
     const parts = classification?.lifecycle === "session" ? [readText("workbench.settings-memory.within-session")] : [];
     if (applies?.plugin_ids?.length) parts.push(readText("workbench.settings-memory.plugins-count", { count: applies.plugin_ids.length }));
     if (applies?.object_kinds?.length) parts.push(readText("workbench.settings-memory.object-list", { list: globalThis.listArg(applies.object_kinds) }));
@@ -334,15 +340,7 @@ export function memoryLabels({ data, scope }: Pick<MemoryState, "data" | "scope"
       );
     if (applies?.task) parts.push(applies.task);
     if (applies?.until) parts.push(readText("workbench.settings-memory.until-date", { date: globalThis.format.date(applies.until, "date") }));
-    return parts.length
-      ? parts.join(" · ")
-      : readText(
-          itemScope === "character"
-            ? "workbench.settings-memory.work-character-does-project"
-            : scope === "project"
-              ? "workbench.settings-memory.all-work-project"
-              : "workbench.settings-memory.all-work",
-        );
+    return parts.join(" · ");
   };
   return { pluginScenes, sceneText, classificationText, appliesText };
 }
@@ -393,7 +391,7 @@ export function paintNavigation(page: MemoryPage) {
 export type Decision =
   | [path: "/change", payload: MemoryChangeRequest]
   | [path: "/items", payload: MemoryWriteRequest]
-  | [path: "/import", payload: { scope: string; package: unknown }]
+  | [path: "/import", payload: { spaces: string[]; package: unknown }]
   | [path: `/candidates/${string}/${"accept" | "discard"}`, payload: { expected_version: number; text?: string }]
   | [path: `/changes/${string}/undo`, payload: Record<string, never>];
 
@@ -404,7 +402,7 @@ const ACTION_LABELS: Record<string, string> = {
   disable: "workbench.settings-memory.switch-off",
   enable: "workbench.settings-memory.switch",
   remove: "workbench.settings-memory.delete",
-  move: "workbench.settings-memory.moved",
+  spaces: "workbench.settings-memory.where-title",
   restore: "workbench.settings-memory.went-back-earlier-version",
   items: "workbench.settings-memory.add",
   import: "workbench.settings-memory.imported",
@@ -447,7 +445,7 @@ export function restoreCommands(
   }
   for (const item of page.items) {
     const path: CommandPath = item.kind === "batch" ? "/batch" : item.kind === "remove" ? "/change" : "/clear";
-    const input = item.kind === "session-clear" ? {} : item.kind === "scope-clear" ? { scope: item.scope } : item.batch || item.request;
+    const input = item.kind === "session-clear" ? {} : item.kind === "scope-clear" ? { spaces: item.spaces } : item.batch || item.request;
     const payload = input && { ...input, operation_id: item.operation_id };
     if (item.cleanup === "needs-reconcile" || !payload) {
       fail(new Error(readText("workbench.settings-memory.original-operation-needs-reconciliation-cleanup-unfinished")));

@@ -32,7 +32,7 @@ test("MEM-35: protected Assistant input is available to the first real remember 
   const start = current.system.agentHost.start.bind(current.system.agentHost);
   t.mock.method(current.system.agentHost, "start", async (...args: Parameters<typeof start>) => { const handle = await start(...args); await gate; return handle; });
   const model = await connectorAssistantModel(t, home.home, (body, turn) => {
-    if (turn === 1) return { name: "remember", input: { text, said: text, scope: "personal" } };
+    if (turn === 1) return { name: "remember", input: { text, said: text } };
     assert.equal(current.store.list(LOCAL_PERSON_ACTOR_ID).flatMap(work => current.store.rounds(work.work_id)).length, 0, "the App has not recorded a display round yet");
     assert.equal(typeof toolField(body.messages, "memory_id"), "string", "the actual tool obtained canonical words and saved memory");
     observed = true; release(); return "已按你的原话记住。";

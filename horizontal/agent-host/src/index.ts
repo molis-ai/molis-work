@@ -128,8 +128,8 @@ export interface AgentRoundCalls {
    * (`ActionCallContext.skill_round`, specs/capability-pack/contract-design.md §2.3) and on no other action's call.
    */
   skillRound?: ActionSkillRound;
-  /** The round's memory recipe: its scene and class restrictions travel with its tool calls, so a memory action inside it is held to the same scene. */
-  memory?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "current_scene" | "class_restrictions"> | null;
+  /** The round's memory recipe: its scene and bound spaces travel with its tool calls, so a memory action inside it is held to the same scene. */
+  memory?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "current_scene" | "spaces"> | null;
   /** How a plugin reads what the turn knows of the person's work (`ActionCallContext.context_reader`); a child started in the turn is given the same. */
   context?: import("@molis-ai/molis-work-contracts/platform/plugin-context").PluginContextReader;
 }
@@ -565,7 +565,7 @@ export class AgentHost implements AgentHostApi {
     const catalogue = gateway && authority.space && resolve ? await roundCatalogue(gateway.client, { space: authority.space, connectedServices: () => authority.connectedServices?.() ?? new Set(), autoSkills: request.auto_skills !== false, operate: gateway.operate,
       known: [...authority.skillCatalog?.named ?? [], ...request.skills ?? []], instruction: resolve.inForce(ROUND_CATALOGUE.owner_id, ROUND_CATALOGUE.prompt_id, ROUND_CATALOGUE), tag: dispatch.tagMaterial }) : undefined;
     if (gateway && catalogue) {
-      const kept = memory ? await roundMemory(gateway.client) : undefined;
+      const kept = memory ? await roundMemory(gateway.client, session.owner.project_id || null) : undefined;
       gateway = { ...gateway, client: { ...withRoundSkillHandles(gateway.client, catalogue.handles), ...(kept ? { memory: kept } : {}) } };
       resolvedTextMaterials.unshift(...catalogue.materials);
     }

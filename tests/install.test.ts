@@ -475,7 +475,7 @@ test("the embedded Web launcher finishes a program-only install without reinstal
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
         await closed;
       }
-      const edited = { ...defaultPrefs("personal", "reviewed"), form: false };
+      const edited = { ...defaultPrefs("reviewed"), form: false };
       const saved = openMemoryLedger({ homeDirectory: home });
       try {
         assert.equal(saved.prefs(LOCAL_PERSON_ACTOR_ID, "personal")?.form, true);

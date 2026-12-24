@@ -25,7 +25,7 @@ import { QUIET_ACTIONS } from "../apps/local-host/dist/notifications/quiet.js";
 import { assistantSettingActions } from "../apps/local-host/dist/assistant/assistant-setting-records.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MemoryService, readerOutcome } from "@molis-ai/molis-work-service-memory";
-import { memoryServiceHome } from "./fixtures/memory-service-home.js";
+import { memoryServiceHome, openAccess } from "./fixtures/memory-service-home.js";
 
 test("P1-25: surface review localizes IRREVERSIBLE warnings and accepts negative drag/hover coordinates", async () => {
   const browser = await describeBrowserAction(
@@ -127,12 +127,12 @@ test("P1-26: memory upkeep expiry note formats expires_at using injected timeZon
   const env = await memoryServiceHome(t, { projects: ["project-a"], now: () => clock.now });
   await env.open();
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
-  const memory = new MemoryService({ backend: env.raw(person), ledger: env.ledger(), timeZone: "America/Los_Angeles", now: () => clock.now });
-  await memory.write(person, { scope: "personal", text: "Remember timezone expiry", expires_at: "2026-12-01T01:30:00.000Z" });
+  const memory = new MemoryService({ access: openAccess, backend: env.raw(person), ledger: env.ledger(), timeZone: "America/Los_Angeles", now: () => clock.now });
+  await memory.write(person, { spaces: ["*"], text: "Remember timezone expiry", expires_at: "2026-12-01T01:30:00.000Z" });
   clock.now = new Date("2026-12-01T02:00:00.000Z");
-  const report = await memory.upkeep(person, { projects: ["project-a"] });
+  const report = await memory.upkeep(person, {});
   assert.equal(report.expired, 1);
-  const changes = await memory.changes(person, { scope: "personal" });
+  const changes = await memory.changes(person, { spaces: ["*"] });
   const expiredChange = changes.find(change => change.kind === "auto_disabled");
   assert.ok(expiredChange?.reason?.includes("2026-11-30"), `expected local date 2026-11-30, got ${expiredChange?.reason}`);
 });

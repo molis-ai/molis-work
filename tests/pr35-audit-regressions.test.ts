@@ -587,9 +587,9 @@ test("PR-35 P1-41 S3-2-P1-13 guidance awaits done() and pages past page 1 for dr
     if (url.includes("/api/memory/page?")) {
       const input = JSON.parse(decodeURIComponent(new URL(url, "http://127.0.0.1:4321").searchParams.get("input")!));
       if (!input.cursor) {
-        return { items: [{ memory_id: "mem-page-1", scope: "project", version: 1, text: "first" }], exhausted: false, cursor: "cur-2" };
+        return { items: [{ memory_id: "mem-page-1", spaces: ["*"], version: 1, text: "first" }], exhausted: false, cursor: "cur-2" };
       }
-      return { items: [{ memory_id: "mem-page-2", scope: "project", version: 3, text: "  Page two rule  " }], exhausted: true };
+      return { items: [{ memory_id: "mem-page-2", spaces: ["other", "p1"], version: 3, text: "  Page two rule  " }], exhausted: true };
     }
     return { entry: { guidance_id: "g1", kind: "convention", content: "x" }, changed: true };
   }, { show: (_el: unknown, err: unknown) => shownErrors.push(err), text: (e: unknown) => String(e) }));
@@ -639,7 +639,7 @@ test("PR-35 P1-41 S3-2-P1-09 memory clear and connector disconnect/remove requir
   const memoryErrors: unknown[] = [];
   const page = {
     root: memRoot,
-    state: createMemoryState("project", "p1"),
+    state: createMemoryState("project", "p1", []),
     api: {
       send: async (cmd: { path: string }) => { sentMemory.push(cmd.path); return { complete: true, removed: 0, items: [] }; },
       overview: async () => ({ items: [], exhausted: true, stopped: "end", total: { kind: "exact", value: 0 }, scanned: 0, cost: { directory_entries: 0, directory_enumerations: 0, directory_traversal: "bounded", metadata_reads: 0, body_reads: 0 }, labels: { objects: {} } }),

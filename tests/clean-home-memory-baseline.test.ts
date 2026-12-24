@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { openAccess } from "./fixtures/memory-service-home.js";
 import { acquireStorageOwner, describeSqliteSchema, homeSqlitePath, ensureStorageSpace, personalStorageSpace, readDatabaseSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { isMemorySessionTarget } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService, MEMORY_LEDGER_STORE, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
@@ -15,8 +16,8 @@ test("RAC-2372 SLIM-05 memory ledger creates and reopens tables in unified home/
     const db = new DatabaseSync(homeSqlitePath(home, MEMORY_LEDGER_STORE), { readOnly: true });
     try {
       const schema = describeSqliteSchema(db);
-      assert.ok(schema.tables.memory_tasks);
-      assert.ok(schema.tables.memory_prefs);
+      assert.ok(schema.tables.memory_pending);
+      assert.ok(schema.tables.memory_switches);
       assert.deepEqual(readDatabaseSpace(db), ensureStorageSpace(home));
       assert.equal(db.prepare("PRAGMA integrity_check").get()!.integrity_check, "ok");
       assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
@@ -33,7 +34,7 @@ test("RAC-2373 C-11 a foreign-space home.db refuses openMemoryLedger without alt
     const db = new DatabaseSync(file);
     try {
       db.prepare("UPDATE molis_storage_space SET space_id = ?, descriptor = ? WHERE singleton = 1").run(foreign.spaceId, JSON.stringify(foreign));
-      db.exec("INSERT INTO memory_tasks(kind,id,actor_id,at,body) VALUES ('tidy','retained','owner','time','{}'); PRAGMA wal_checkpoint(TRUNCATE);");
+      db.exec("INSERT INTO memory_pending(kind,id,actor_id,at,body) VALUES ('tidy','retained','owner','time','{}'); PRAGMA wal_checkpoint(TRUNCATE);");
     } finally { db.close(); }
     const before = readFileSync(file);
     assert.throws(() => openMemoryLedger({ homeDirectory: home }), /SPACE_OWNERSHIP_MISMATCH|space_ownership_mismatch/);
@@ -52,13 +53,13 @@ test("memory ledger v1 validates exact provider-attributed session-clear plans w
     const planOf = (opId: string, scene: string, target: Record<string, unknown>) => ({
       version: 1, actor_id: "local-person", operation_id: opId,
       binding: { session: { session_id: `sess-${opId}`, runtime_id: "prologue" }, current_scene: scene, target },
-      groups: [{ scope: "project", owner: "proj-1", operation_id: `grp-${opId}`, memories: [{ memory_id: `mem-${opId}`, version: 1 }], candidates: [] }],
-      targets: [{ kind: "memory", id: `mem-${opId}`, scope: "project", owner: "proj-1", version: 1, operation_id: `tgt-${opId}`, learned: false }],
+      selection: { operation_id: `grp-${opId}`, memories: [{ memory_id: `mem-${opId}`, version: 1 }], candidates: [] },
+      targets: [{ kind: "memory", id: `mem-${opId}`, version: 1, operation_id: `tgt-${opId}`, learned: false }],
       started: true, complete: true, done: 1,
     });
     const db = new DatabaseSync(file);
     try {
-      const insert = db.prepare("INSERT INTO memory_tasks (kind, actor_id, id, at, body) VALUES ('session-clear', ?, ?, ?, ?)");
+      const insert = db.prepare("INSERT INTO memory_pending (kind, actor_id, id, at, body) VALUES ('session-clear', ?, ?, ?, ?)");
       insert.run("local-person", "coding-current", "2026-11-20T00:00:00.000Z", JSON.stringify(planOf("coding-current", "coding", { kind: "coding", id: "cs-1", project_id: "proj-1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" })));
       insert.run("local-person", "assistant-current", "2026-11-20T00:00:00.000Z", JSON.stringify(planOf("assistant-current", "assistant", { kind: "assistant", id: "w-1", project_id: "proj-1" })));
       insert.run("local-person", "unattributed-scene", "2026-11-20T00:00:00.000Z", JSON.stringify(planOf("unattributed-scene", "coding", { kind: "coding", id: "cs-2", project_id: "proj-1" })));
@@ -75,11 +76,11 @@ test("memory ledger v1 validates exact provider-attributed session-clear plans w
       for (const opId of ["coding-current", "assistant-current", "unattributed-scene"]) {
         ledger.forgetting.accept({
           selection_mode: "exact-identities", actor_id: "local-person", operation_id: `grp-${opId}`,
-          scope: "project", owner: "proj-1", memories: [{ memory_id: `mem-${opId}`, version: 1 }], candidates: [], source_event_ids: [],
+          memories: [{ memory_id: `mem-${opId}`, version: 1 }], candidates: [], source_event_ids: [],
         });
       }
-      const service = new MemoryService({ ledger, backend: { withCaller: () => { throw new Error("unused"); } } as never });
-      const page = service.listOperations({ actor_id: "local-person", project_id: "proj-1", consumer: "ui", person: true, current_scene: "common", purpose: "management" }, { scope: "project" });
+      const service = new MemoryService({ access: openAccess, ledger, backend: { withCaller: () => { throw new Error("unused"); } } as never });
+      const page = service.listOperations({ actor_id: "local-person", project_id: "proj-1", consumer: "ui", person: true, current_scene: "common", purpose: "management" }, {});
       assert.deepEqual(page.items.map(item => [item.operation_id, item.cleanup]), [["grp-unattributed-scene", "needs-reconcile"]]);
     } finally { ledger.close(); owner.release(); }
   } finally { rmSync(home, { recursive: true, force: true }); }

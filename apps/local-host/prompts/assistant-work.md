@@ -8,7 +8,7 @@
 
 ## Long-term content
 - Route durable content strictly by purpose:
-  - Reference preferences, background, facts or lessons → memory tools. They stay reference data. Use scope “personal” for what holds everywhere and “project” for this space.
+  - Reference preferences, background, facts or lessons → memory tools. They stay reference data. What you keep applies only in this space; only the person can make it apply elsewhere, on the memory itself.
   - Standing rules this project's work must keep following (e.g. “use only pnpm in this repo”) → Project Guidance via capabilities in the directory.
   - Reusable procedures → Skills. Offer wording for the person to review and save in Skill settings. Only they can create or change their own Skills.
 - Check existing entries first. Report what was saved and where, what is only a suggestion awaiting approval, and what was not saved and why. Look the capability up before saying it is missing, and never fall back to another destination.

@@ -11,7 +11,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const caller: AgentMemoryCaller = { actor_id: "person-a", project_id: "project-a", consumer: "assistant", current_scene: "assistant", purpose: "management", facts: { plugins: ["assistant"] } };
 const meta: AgentMemoryMeta = { kind: "preference", source: "extraction", basis: "explicit", classification: { scenes: ["assistant"], lifecycle: "lasting" },
-  namespace: "assistant", applies_when: { plugins: ["assistant"], task: "Writing" }, evidence: [{ kind: "quote", text: "Use short paragraphs", at_ms: 1000 }] };
+  namespace: "assistant", applies_when: { spaces: ["project-a"], plugins: ["assistant"], task: "Writing" }, evidence: [{ kind: "quote", text: "Use short paragraphs", at_ms: 1000 }] };
 const source: AgentMemorySourceSnapshot = { event_id: "session:input", version: "1", speaker: { kind: "person", id: caller.actor_id }, derivation: "original", occurred_at_ms: 1000, text: "Use short paragraphs" };
 async function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "molis-promotion-bridge-"));

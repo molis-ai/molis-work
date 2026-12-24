@@ -1,5 +1,3 @@
-import type { MemoryClassRestriction } from "./memory.js";
-
 // ── agent-host-memory-formation.ts ──
 
 /** A finite App-owned destination. The model selects its ID, never its identity or replacement version. */
@@ -16,8 +14,8 @@ export interface AgentMemoryFormationContext {
   /** Existing operation identity; only used by deterministic filtering, never sent to the model. */
   replaying?: boolean;
   work_title?: string;
-  existing: readonly { memory_id: string; version: number; scope: AgentMemoryEntry["scope"]; kind: string; text: string }[];
-  pending: readonly { candidate_id: string; version: number; scope: AgentMemoryEntry["scope"]; kind: string; text: string; work_title?: string | null;
+  existing: readonly { memory_id: string; version: number; used_in: import("./memory.js").MemoryUsedIn; kind: string; text: string }[];
+  pending: readonly { candidate_id: string; version: number; kind: string; text: string; work_title?: string | null;
     /** Current explicit extraction evidence only; these fields are not model context. */
     sources?: readonly AgentMemorySourceRef[]; applies?: AgentMemoryMeta["applies_when"] }[];
 }
@@ -93,6 +91,12 @@ export interface AgentMemoryEntry {
   updated_at_ms: number;
 }
 
+/**
+ * The one place in the runtime's store all of a person's memories and suggestions are kept. It says nothing about who may read one: that is
+ * the spaces on each (`applies_when.spaces`). What an earlier version kept under other names is never read.
+ */
+export const memoryStorePlace = (actorId: string) => ({ scope: "user" as const, owner: `memory:${actorId}` });
+
 /** What the platform memory keeps on an entry. Text is not repeated here. */
 export interface AgentMemoryMeta {
   classification?: { scenes: string[]; lifecycle: string; extra?: Record<string, string[]> };
@@ -100,7 +104,11 @@ export interface AgentMemoryMeta {
   kind?: string;
   source?: string;
   basis?: "explicit" | "repeated" | "inferred";
-  applies_when?: { plugins?: string[]; object_kinds?: string[]; objects?: Array<{ plugin_id: string; kind: string; id: string }>; task?: string; from_ms?: number; until_ms?: number };
+  /**
+   * `spaces` says where it is used and is on every memory and suggestion Work writes; a write without it is refused, because the
+   * runtime gives what names no space to every reader. `characters` is there only for a Character's own memory.
+   */
+  applies_when?: { spaces?: string[]; characters?: string[]; plugins?: string[]; object_kinds?: string[]; objects?: Array<{ plugin_id: string; kind: string; id: string }>; task?: string; from_ms?: number; until_ms?: number };
   evidence?: Array<{ kind: string; text?: string; ref?: string; at_ms?: number }>;
   expires_at_ms?: number;
   /** Who approved it: the person, or a Host policy at a version. Candidates settle this themselves. */
@@ -129,16 +137,14 @@ export interface AgentMemoryCandidateEntry {
 export interface AgentPinnedMemory { scope: "user" | "project" | "character"; owner: string; memory_id: string; version?: number }
 
 /** App-owned reading recipe. Selection, current authorization and final token accounting belong to the SDK. */
-export interface AgentMemoryClassPolicy {
-  readonly policy_version: 1;
-  readonly taxonomy_version: 1;
-  readonly personal: readonly MemoryClassRestriction[];
-  readonly project: readonly MemoryClassRestriction[];
-}
-
-/** App-owned reading recipe. Selection, current authorization and final token accounting belong to the SDK. */
 export interface AgentRecalledMemory {
-  readonly class_restrictions: AgentMemoryClassPolicy;
+  /**
+   * The spaces this Run reads memories of, fixed when it starts: a memory used in none of them is never handed over. The App asks again at
+   * every read whether each is still allowed; one that no longer is ends this Run's memory reads (C-09), and the next Run binds anew.
+   */
+  spaces: string[];
+  /** The Character carrying this Run: what is kept for that Character alone is read by it and by no other. */
+  character_id?: string;
   /** Only explicitly selected resident references; initial Molis policy keeps this empty. */
   pinned: AgentPinnedMemory[];
   consumer: string;
@@ -259,9 +265,14 @@ export interface AgentMemoryCaller {
   /** Protected person's business binding only. Never a model or plugin input. */
   readonly memory_session?: import("./memory-parts.js").MemorySessionBinding;
   /** Host write-owner use only; never Action/model/plugin input or a task/context read grant. */
-  readonly candidate_access?: { purpose: "formation-receipt"; scope: "user" | "project" | "character"; owner: string; candidate_id: string; version: number }
-    | { purpose: "proposal-check"; operation_id: string; scope: "user" | "project" | "character"; owner: string };
-  readonly class_restrictions?: AgentMemoryClassPolicy;
+  readonly candidate_access?: { purpose: "formation-receipt"; candidate_id: string; version: number } | { purpose: "proposal-check"; operation_id: string };
+  /** The spaces this call reads, bound by the App alone and asked again at every read. The person's own management has none. */
+  readonly spaces?: readonly string[];
+  /**
+   * Set only by the memory owner's own code: a management read, which no space narrows, for a decision of its own (whether something is
+   * kept already, a waiting suggestion). It hands on only what this caller's spaces allow.
+   */
+  readonly screened?: true;
   /** Original Run binding permits SDK explicit tools, without changing automatic task reads. */
   readonly run_explicit?: boolean;
   /**
@@ -339,8 +350,8 @@ export interface AgentMemoryPage {
 /** One SDK owner, with an immutable caller binding and current Host authority before effects. */
 export interface AgentMemoryCapability {
   previewSessionPurge?(input: { selection: import("./memory-parts.js").MemorySessionPurgeSelection;
-    cursor?: string; limit?: number; signal?: AbortSignal }): Promise<import("./memory-parts.js").MemorySessionPurgePage<string>>;
-  purgeSessionTarget?(input: import("./memory-parts.js").MemorySessionPurgeTarget<AgentMemoryEntry["scope"]> & { signal?: AbortSignal }): Promise<void>;
+    cursor?: string; limit?: number; signal?: AbortSignal }): Promise<Omit<import("./memory-parts.js").MemorySessionPurgePage, "items"> & { items: readonly (import("./memory-parts.js").MemorySessionPurgePage["items"][number] & { scope: string; owner: string })[] }>;
+  purgeSessionTarget?(input: import("./memory-parts.js").MemorySessionPurgeTarget & Pick<AgentMemoryEntry, "scope" | "owner"> & { signal?: AbortSignal }): Promise<void>;
   withCaller(caller: AgentMemoryCaller): AgentMemoryCapability;
   withExecution?(control: AgentMemoryExecutionControl): AgentMemoryCapability;
   /** Same Runtime write observation only, never an authorization grant or cross-Runtime transaction. */
@@ -348,7 +359,7 @@ export interface AgentMemoryCapability {
   list(scope: AgentMemoryEntry["scope"], owner: string): Promise<AgentMemoryEntry[]>;
   page(input: AgentMemoryPageQuery): Promise<AgentMemoryPage>;
   /** Append maps operation_id to SDK idempotencyKey; it has no synthetic expected version. */
-  write(input: { scope: AgentMemoryEntry["scope"]; owner: string; text: string; origin: string; tags?: string[]; meta?: AgentMemoryMeta; operation_id: string; signal?: AbortSignal }): Promise<AgentMemoryEntry>;
+  write(input: { scope: AgentMemoryEntry["scope"]; owner: string; text: string; origin: string; tags?: string[]; meta: AgentMemoryMeta; operation_id: string; signal?: AbortSignal }): Promise<AgentMemoryEntry>;
   update(input: AgentMemoryLocation & AgentMemoryMutation & { change: AgentMemoryChange }): Promise<AgentMemoryEntry>;
   /** Oldest first, strictly before the positive version, with the last limit entries (zero gives an empty page). */
   history(input: AgentMemoryLocation & { limit?: number; before_version?: number; signal?: AbortSignal }): Promise<{
@@ -391,7 +402,7 @@ export interface AgentMemoryCapability {
 
 export interface AgentMemoryCandidateCapability {
   form(input: AgentMemoryFormationInput): Promise<AgentMemoryFormationResult>;
-  propose(input: { scope: AgentMemoryEntry["scope"]; owner: string; text: string; origin: string; tags?: string[]; meta?: AgentMemoryMeta; sources?: AgentMemorySourceRef[]; expected_version: 0; operation_id: string; signal?: AbortSignal }): Promise<AgentMemoryCandidateEntry>;
+  propose(input: { scope: AgentMemoryEntry["scope"]; owner: string; text: string; origin: string; tags?: string[]; meta: AgentMemoryMeta; sources?: AgentMemorySourceRef[]; expected_version: 0; operation_id: string; signal?: AbortSignal }): Promise<AgentMemoryCandidateEntry>;
   list(scope: AgentMemoryEntry["scope"], owner: string): Promise<AgentMemoryCandidateEntry[]>;
   /** Exact current candidate: missing returns undefined; authorization, corruption and version failures remain errors. */
   get(input: AgentCandidateLocation & { signal?: AbortSignal }): Promise<AgentMemoryCandidateEntry | undefined>;

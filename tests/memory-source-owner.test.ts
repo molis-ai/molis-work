@@ -20,7 +20,7 @@ import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { titleReply } from "./fixtures/background-calls.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
-import { memoryServiceHome, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
+import { memoryServiceHome, openAccess, originalMemorySources, policyFacts, STORE, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -28,19 +28,20 @@ const actor = LOCAL_PERSON_ACTOR_ID, coding = "4195638c-0ef3-4d89-9f95-e97baad5e
 const sourceRef = (session: string, input: string, kind = "original"): AgentMemorySourceRef => ({
   event_id: "molis-input:1:" + JSON.stringify([actor, session, kind, input]), version: "1",
 });
-const meta: AgentMemoryMeta = { kind: "preference", classification: { scenes: ["coding"], lifecycle: "long-term" }, basis: "explicit" };
+const meta: AgentMemoryMeta = { kind: "preference", classification: { scenes: ["coding"], lifecycle: "long-term" }, basis: "explicit",
+  applies_when: { spaces: [project] } };
 const personDecision = (caller: AgentMemoryCaller) => ({ ...caller, consumer: "assistant" as const, current_scene: "assistant" as const,
-  person: true, purpose: "management" as const, source_use: undefined });
+  person: true, purpose: "management" as const, source_use: undefined, spaces: undefined });
 
 function formationReply(body: { messages: Array<{ content: string | Array<{ type: string; text?: string }> }> }) {
   const content = body.messages.at(-1)!.content;
   const prompt = typeof content === "string" ? content : content.filter(block => block.type === "text").map(block => block.text).join("\n");
   const data = parseFencedMaterials<{
     sources: Array<{ id: string; text: string }>;
-    destinations: Array<{ scope: string; replacement?: string; slots: Record<string, string> }>;
+    destinations: Array<{ replacement?: string; slots: Record<string, string> }>;
   }>(prompt);
-  const slot = data.destinations.find(destination => destination.scope === "user" && !destination.replacement)?.slots.preference;
-  assert.ok(slot, "Coding's current permission supplies a personal preference slot");
+  const slot = data.destinations.find(destination => !destination.replacement)?.slots.preference;
+  assert.ok(slot, "Coding's current permission supplies a preference slot");
   assert.equal(data.sources.length, 1, "continuation never manufactures a second original");
   const source = data.sources[0]!;
   return cogniaScriptedResponse(undefined, JSON.stringify({ drafts: [{ slot_id: slot, text: source.text,
@@ -74,11 +75,10 @@ async function sourceHome(t: test.TestContext, response: (turn: number) => Respo
   let afterSourceRead: (() => Promise<void>) | undefined;
   let afterSourceCheck: (() => void | Promise<void>) | undefined;
   const policy: MemorySourceOwner["policy"] = { alive: () => alive,
-    prefsFor: (scope, id) => service.prefsFor(actor, scope, id), owners: id => ledger.owners(id), candidateOwners: id => ledger.candidateOwners(id),
-    forgettingPhase: () => service.forgettingPhase(),
+    ...policyFacts(() => service),
     projectExists: async id => id === project || id === "second-project", deletingProject: () => undefined };
   const sources = memorySources(home, () => alive ? { adapter, policy, sessionAllowed: owner => installed(owner),
-    sourceAllowed: (id, scope, owner, refs) => service.sourceAllowed(id, scope, owner, refs) } : undefined);
+    sourceAllowed: (id, refs) => service.sourceAllowed(id, refs) } : undefined);
   const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference,
     env: { MOLIS_WORK_TEXT_API_KEY: "fixture-loopback-only", MOLIS_WORK_TEXT_BASE_URL: model.base + "/formation/v1", MOLIS_WORK_TEXT_MODEL: "fixture" } });
   assert.ok(generate);
@@ -89,7 +89,7 @@ async function sourceHome(t: test.TestContext, response: (turn: number) => Respo
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: model.base + "/v1/messages", model: "fixture", credential_ref: "fixture",
         ...(contextTokens === undefined ? {} : { context_tokens: contextTokens }) }),
       resolveCredential: () => "fixture-loopback-only" });
-    service = new MemoryService({ backend: prologueMemoryBackend(async () => adapter.memory!), ledger, timeZone: "UTC" });
+    service = new MemoryService({ access: openAccess, backend: prologueMemoryBackend(async () => adapter.memory!), ledger, timeZone: "UTC" });
   };
   await open();
   t.after(async () => { alive = false; await adapter.close(); ledger.close(); storageOwner.release(); await rm(home, { recursive: true, force: true }); });
@@ -102,12 +102,12 @@ async function sourceHome(t: test.TestContext, response: (turn: number) => Respo
     const memory = await service.forRun({ actor_id: actor, project_id: project, plugin_id: coding, consumer: "agent", current_scene: "coding" }, { query: text });
     const run = await adapter.start({ ...owner, directory, session, task: text, role_id: "reader", queued: "carry", ...extra,
       role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: ["read-file"], memory: memory ?? undefined } });
-    caller = { ...caller, class_restrictions: (await adapter.read(run.ref)).class_restrictions };
+    caller = { ...caller, spaces: (await adapter.read(run.ref)).memory_spaces };
     return run;
   };
-  const request = (refs: AgentMemorySourceRef[]) => ({ app_id: "io.molis.work", target: { scope: "user" as const, owner: actor }, refs });
+  const request = (refs: AgentMemorySourceRef[]) => ({ app_id: "io.molis.work", target: STORE, refs });
   const completed = (run: AgentRunRef) => untilSetup(async () => { const view = await adapter.read(run); return view.phase === "completed" ? view : undefined; }, "real source Run completion");
-  const propose = (ref: AgentMemorySourceRef, bound = caller) => adapter.memory!.withCaller(bound).candidates.propose({ scope: "user", owner: actor,
+  const propose = (ref: AgentMemorySourceRef, bound = caller) => adapter.memory!.withCaller(bound).candidates.propose({ ...STORE,
     text: "回答请保留步骤", origin: "source owner contract", meta, sources: [ref], expected_version: 0, operation_id: randomUUID() });
   return { home, session, get caller() { return caller; }, sources, request, start, completed, propose, policy,
     get service() { return service; }, get adapter() { return adapter; }, get calls() { return model.calls; },
@@ -146,13 +146,13 @@ test("MEM-35: a canonical original stays one source across continuation/restart 
   assert.equal(firstLearning.formation.outcome, "completed"); assert.equal(firstLearning.formation.extraction.calls, 1);
   assert.equal(f.formationCalls, 1, "the production extractor dispatched through the actual local HTTP model");
   assert.equal(firstLearning.recording_error, undefined); assert.equal(firstLearning.learned[0]?.outcome, "candidate");
-  const pending = await f.service.candidates(person, { scope: "personal" });
+  const pending = await f.service.candidates(person);
   assert.equal(pending.length, 1, "the direct SDK proposal has no App note; actual form records its own candidate");
   assert.equal(pending[0]!.candidate_id, firstLearning.learned[0]!.candidate_id);
   assert.notEqual(pending[0]!.candidate_id, candidate.candidate_id);
   assert.equal(pending[0]!.basis, "explicit");
   // list promises no order: within one process it follows creation, after reopen rows load by id; compare whole records by id.
-  const rawCandidates = async () => [...await f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).candidates.list("user", actor)]
+  const rawCandidates = async () => [...await f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).candidates.list(STORE.scope, STORE.owner)]
     .sort((a, b) => a.candidate_id < b.candidate_id ? -1 : a.candidate_id > b.candidate_id ? 1 : 0);
   const before = await rawCandidates(); assert.equal(before.length, 2);
   assert.deepEqual(before.find(entry => entry.candidate_id === pending[0]!.candidate_id)!.sources, candidate.sources);
@@ -163,8 +163,8 @@ test("MEM-35: a canonical original stays one source across continuation/restart 
     assert.deepEqual(result.formation.items, [], "the extractor removes the already represented original before SDK writes");
     assert.deepEqual(result.learned, [], "another Run using the same original does not add independent evidence");
     assert.deepEqual(await rawCandidates(), before, "candidate identities, versions and original sources stay unchanged");
-    assert.deepEqual(await f.service.candidates(person, { scope: "personal" }), pending);
-    assert.deepEqual(await f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).list("user", actor), []);
+    assert.deepEqual(await f.service.candidates(person), pending);
+    assert.deepEqual(await f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).list(STORE.scope, STORE.owner), []);
   };
   await unchanged("continued-learning");
   await f.reopen();
@@ -172,11 +172,11 @@ test("MEM-35: a canonical original stays one source across continuation/restart 
   assert.equal(f.formationCalls, 3, "each invocation may extract again, but the same original never adds evidence or writes");
   assert.deepEqual(await f.sources.resolve(f.caller, f.request([ref])), snapshots);
   assert.deepEqual(await f.sources.resolve({ ...f.caller, actor_id: "another-person" }, f.request([ref])), []);
-  assert.deepEqual(await f.sources.resolve(f.caller, { ...f.request([ref]), target: { scope: "project", owner: "second-project" } }), []);
+  assert.deepEqual(await f.sources.resolve(f.caller, { ...f.request([ref]), target: { scope: "user", owner: "memory:someone-else" } }), []);
   assert.deepEqual(await f.sources.resolve(f.caller, f.request([sourceRef(f.session.session_id, "unknown")])), []);
 });
 
-for (const boundary of ["project", "installation"] as const) test(`MEM-35: a personal candidate cannot borrow another Coding ${boundary}'s original`, { timeout: 60_000 }, async t => {
+for (const boundary of ["project", "installation"] as const) test(`MEM-35: a suggestion cannot borrow another Coding ${boundary}'s original`, { timeout: 60_000 }, async t => {
   const f = await sourceHome(t), text = "以后回答请保留步骤", id = randomUUID();
   const run = await f.start(text, { original_input: { input_id: id, text, written_by: "person", occurred_at: new Date().toISOString() } });
   await f.completed(run.ref);
@@ -185,14 +185,14 @@ for (const boundary of ["project", "installation"] as const) test(`MEM-35: a per
   const otherOwner = { actor_id: actor, project_id: boundary === "project" ? "second-project" : project,
     plugin_id: coding, install_id: boundary === "installation" ? "another-test-install" : "actual-test-install" };
   const other = await f.adapter.createSession({ ...otherOwner, role_id: "reader", title: "Another Coding owner" });
-  const caller = { ...f.caller, project_id: otherOwner.project_id, session_id: other.session_id };
-  await assert.rejects(f.propose(ref, caller), { code: "MEMORY_NOT_ACCEPTED" }, "personal scope is not permission to use a different Coding owner's source");
+  const caller = { ...f.caller, project_id: otherOwner.project_id, session_id: other.session_id, spaces: ["*", otherOwner.project_id] };
+  await assert.rejects(f.propose(ref, caller), { code: "MEMORY_NOT_ACCEPTED" }, "another project or installation of the plugin is no permission to use this one's source");
   assert.deepEqual(await f.sources.resolve(caller, f.request([ref])), []);
   assert.deepEqual(await f.sources.resolve({ ...f.caller, session_id: undefined }, f.request([ref])), [], "Coding source reads require the current caller's Session");
   assert.deepEqual(await f.sources.resolve({ ...caller, project_id: boundary === "project" ? project : "second-project" }, f.request([ref])), [], "the caller's project must agree with its persistent Session owner");
-  assert.deepEqual(await f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).candidates.list("user", actor), [], "denial persists no candidate");
+  assert.deepEqual(await f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).candidates.list(STORE.scope, STORE.owner), [], "denial persists no candidate");
   const person = { ...caller, consumer: "ui", person: true, session_id: undefined };
-  assert.equal((await f.sources.resolve(person, f.request([ref])))[0]?.text, text, "the person's existing personal management scope is unchanged");
+  assert.equal((await f.sources.resolve(person, f.request([ref])))[0]?.text, text, "the person manages what came from any of their projects");
 });
 
 test("MEM-35: failed originals use the latest accepted direct retry; derived completion cannot wash a failed or cancelled source", { timeout: 60_000 }, async t => {
@@ -240,10 +240,10 @@ test("MEM-35: the person accepts an existing failed-original candidate with auto
   const ref = sourceRef(f.session.session_id, id), human = personDecision(f.caller);
   assert.deepEqual(await f.sources.resolve(human, f.request([ref])), [], "the manual decision does not admit a running source");
   const candidate = await f.service.propose({ ...f.caller, consumer: "agent", source_use: "explicit", operation_id: "propose-before-source-failure" },
-    { scope: "personal", text, kind: "preference", basis: "explicit", why: "The person's persisted original", from: "gate" },
+    { text, kind: "preference", basis: "explicit", why: "The person's persisted original", from: "gate" },
     { sources: [ref], classificationMeta: meta });
   assert.equal(candidate.state, "pending");
-  const canonical = (await f.adapter.memory!.withCaller(human).candidates.list("user", actor)).find(item => item.candidate_id === candidate.candidate_id)!;
+  const canonical = (await f.adapter.memory!.withCaller(human).candidates.list(STORE.scope, STORE.owner)).find(item => item.candidate_id === candidate.candidate_id)!;
   assert.ok(canonical); assert.equal(canonical.version, candidate.version);
   assert.deepEqual(canonical.sources, [{ ...ref, speaker: { kind: "person", id: actor }, derivation: "original", occurred_at_ms: Date.parse(occurred_at) }]);
   reply.resolve();
@@ -255,37 +255,34 @@ test("MEM-35: the person accepts an existing failed-original candidate with auto
 
   for (const scope of ["personal", "project"] as const) {
     const prefs = f.service.prefs(human, scope).prefs;
-    f.service.savePrefs(human, scope, { ...prefs, form: false, auto: false, learn_from_work: false, learn_from_ui: false,
-      consumers: { ...prefs.consumers, assistant: false, agent: false, plugin: false } });
+    f.service.savePrefs(human, scope, { ...prefs, form: false, auto: false, learn_from_work: false, learn_from_ui: false });
   }
   assert.equal((await f.sources.resolve(human, f.request([ref])))[0]?.text, text, "manual acceptance remains separate from automatic and source-consumer switches");
-  for (const scope of ["personal", "project"] as const) {
-    f.service.savePrefs(human, scope, { enabled: false });
-    assert.deepEqual(await f.sources.resolve(human, f.request([ref])), [], "both the target and original project must still be enabled");
-    f.service.savePrefs(human, scope, { enabled: true });
-  }
+  f.service.savePrefs(human, "project", { enabled: false });
+  assert.deepEqual(await f.sources.resolve(human, f.request([ref])), [], "the project it came from must still have its memory on");
+  f.service.savePrefs(human, "project", { enabled: true });
   let checks = 0;
   f.installation(async () => ++checks < 2);
   await assert.rejects(f.service.accept({ ...human, operation_id: "accept-with-revoked-source-install" }, candidate.candidate_id,
     { expected_version: candidate.version }), { code: "MEMORY_NOT_ACCEPTED" });
   assert.equal(checks, 2, "the current installation refusal is reached after the initial source lookup");
   f.installation(async () => true);
-  const pending = (await f.adapter.memory!.withCaller(human).candidates.list("user", actor)).find(item => item.candidate_id === candidate.candidate_id)!;
+  const pending = (await f.adapter.memory!.withCaller(human).candidates.list(STORE.scope, STORE.owner)).find(item => item.candidate_id === candidate.candidate_id)!;
   assert.ok(pending, "still a pending suggestion"); assert.equal(pending.version, candidate.version); assert.deepEqual(pending.sources, canonical.sources);
-  assert.deepEqual((await f.service.list(human, { scope: "personal" })).items, [], "a refused candidate decision creates no formal memory");
+  assert.deepEqual((await f.service.list(human)).items, [], "a refused candidate decision creates no formal memory");
   const accepted = await f.service.accept({ ...human, operation_id: "accept-existing-failed-source" }, candidate.candidate_id,
     { expected_version: candidate.version });
   assert.equal(accepted.candidate.candidate_id, candidate.candidate_id); assert.equal(accepted.candidate.state, "accepted");
   assert.ok(accepted.memory); assert.equal(accepted.memory.text, text);
   await f.reopen();
-  const items = (await f.service.list(human, { scope: "personal" })).items;
+  const items = (await f.service.list(human)).items;
   assert.equal(items.length, 1); assert.equal(items[0]!.memory_id, accepted.memory.memory_id); assert.equal(items[0]!.text, text);
-  assert.equal((await f.adapter.memory!.withCaller(human).candidates.list("user", actor)).some(item => item.candidate_id === candidate.candidate_id), false,
+  assert.equal((await f.adapter.memory!.withCaller(human).candidates.list(STORE.scope, STORE.owner)).some(item => item.candidate_id === candidate.candidate_id), false,
     "accepted: the suggestion became the entry itself");
   assert.equal(accepted.memory.memory_id, candidate.candidate_id, "one table: the same record, under the same id");
   for (const scope of ["personal", "project"] as const) {
     const prefs = f.service.prefs(human, scope).prefs;
-    assert.equal(prefs.form, false); assert.equal(prefs.learn_from_work, false); assert.equal(prefs.consumers.agent, false); assert.equal(prefs.consumers.assistant, false);
+    assert.equal(prefs.form, false); assert.equal(prefs.learn_from_work, false);
   }
 });
 
@@ -319,7 +316,7 @@ test("MEM-35: a Run cancelled during source authorization cannot persist a candi
   await entered.promise; await f.adapter.control(run.ref, { kind: "cancel" });
   await untilSetup(async () => (await f.adapter.read(run.ref)).phase === "cancelled" ? true : undefined, "source cancellation observed");
   released.resolve(); await rejected;
-  assert.deepEqual(await f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).candidates.list("user", actor), []);
+  assert.deepEqual(await f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).candidates.list(STORE.scope, STORE.owner), []);
   const controller = new AbortController(); controller.abort(); const before = lookups;
   assert.deepEqual(await f.sources.resolve(f.caller, { ...f.request([ref]), signal: controller.signal }), []);
   assert.deepEqual(await f.sources.resolve(personDecision(f.caller), { ...f.request([ref]), signal: controller.signal }), []);
@@ -341,7 +338,7 @@ test("MEM-35: running originals are explicit-only; current grant loss and forgot
   const pending = f.sources.resolve(explicit, f.request([ref])); await checked.promise; release.resolve();
   assert.deepEqual(await pending, [], "grant revoked during the final source check is not an accepted source");
   f.installation(async () => true); held.resolve(); await f.completed(run.ref);
-  const saved = await f.service.write({ ...explicit, consumer: "agent", operation_id: "remember-original" }, { scope: "personal", text, said: text }, { originals: [text], sources: [ref] });
+  const saved = await f.service.write({ ...explicit, consumer: "agent", operation_id: "remember-original" }, { text, said: text }, { originals: [text], sources: [ref] });
   assert.ok(saved.memory);
   await f.service.change({ actor_id: actor, project_id: project, consumer: "ui", person: true, operation_id: "forget-original" }, { memory_id: saved.memory.memory_id, action: "remove", expected_version: saved.memory.version });
   assert.deepEqual(await f.sources.resolve(f.caller, f.request([ref])), [], "the existing no-body source suppression survives a new SDK command");
@@ -440,9 +437,9 @@ test("MEM-35: protected Assistant supplements keep literal material markers inta
   const known = await adapter.inputs!.read!({ session_id: ref.session_id, input_id: actualPlain.steer.id });
   assert.ok(known?.state === "run"); assert.equal(known.text, literal, "literal marker text is not a parser delimiter");
   const caller: AgentMemoryCaller = { actor_id: actor, project_id: null, consumer: "assistant", session_id: ref.session_id,
-    current_scene: "assistant", purpose: "management", source_use: "explicit", class_restrictions: view.class_restrictions };
-  const propose = (inputId: string) => adapter.memory!.withCaller(caller).candidates.propose({ scope: "user", owner: actor,
-    text: "周报先列风险", origin: "Source contract", meta: { ...meta, classification: { scenes: ["assistant"], lifecycle: "long-term" } },
+    current_scene: "assistant", purpose: "management", source_use: "explicit", spaces: view.memory_spaces };
+  const propose = (inputId: string) => adapter.memory!.withCaller(caller).candidates.propose({ ...STORE,
+    text: "周报先列风险", origin: "Source contract", meta: { ...meta, classification: { scenes: ["assistant"], lifecycle: "long-term" }, applies_when: { spaces: ["personal"] } },
     sources: [sourceRef(ref.session_id, inputId, "supplement")], expected_version: 0, operation_id: randomUUID() });
   assert.ok((await propose(actualPlain.steer.id)).candidate_id);
   assert.deepEqual(actualMixed.steer.original, { text: raw, source: "person" });
@@ -470,7 +467,7 @@ test("MEM-V0-A4-L source snapshot active then canonical archive must refuse the 
   assert.equal((await f.adapter.sessionLifecycle!.archive(f.session)).state, "archived");
   release.resolve();
   await assert.rejects(pending, { code: "agent.memory_read_changed" });
-  assert.deepEqual(await f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).candidates.list("user", actor), []);
+  assert.deepEqual(await f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).candidates.list(STORE.scope, STORE.owner), []);
   await f.reopen();
   assert.equal((await f.adapter.sessionLifecycle!.read(f.session)).view.state, "archived");
   assert.deepEqual(await f.sources.resolve(f.caller, f.request([sourceRef(f.session.session_id, id)])), []);
@@ -487,13 +484,13 @@ test("MEM-V0-A4-L canonical archive during final authority wait refuses the actu
   // The SDK asks the Host's authority once, before the sources resolve; the last wait before the actual commit is that
   // commit's own source check (the second), which is held open here, already answered, while the original is archived.
   f.afterSourceCheck(async () => { if (++checked !== 2) return; entered.resolve(); await release.promise; });
-  const pending = f.adapter.memory!.withCaller(f.caller).candidates.propose({ scope: "user", owner: actor, text, origin: "final source wait", meta,
+  const pending = f.adapter.memory!.withCaller(f.caller).candidates.propose({ ...STORE, text, origin: "final source wait", meta,
     sources: [sourceRef(f.session.session_id, id)], expected_version: 0, operation_id: randomUUID() });
   await entered.promise;
   assert.equal((await f.adapter.sessionLifecycle!.archive(f.session)).state, "archived");
   release.resolve();
   const outcome = await pending.then(candidate => ({ candidate }), error => ({ error }));
-  const inspect = () => f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).candidates.list("user", actor);
+  const inspect = () => f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).candidates.list(STORE.scope, STORE.owner);
   const beforeRestart = (await inspect()).map(({ candidate_id, version }) => ({ candidate_id, version }));
   await f.reopen();
   const afterRestart = (await inspect()).map(({ candidate_id, version }) => ({ candidate_id, version }));
@@ -515,12 +512,12 @@ test("MEM-V0-A4-L a finished source frame cannot revive when its old callback re
   let first = true;
   f.afterSourceRead(async () => { if (!first) return; first = false; entered.resolve(); await release.promise; });
   const abort = new AbortController(), bound = f.adapter.memory!.withCaller(f.caller);
-  const old = bound.candidates.propose({ scope: "user", owner: actor, text, origin: "old source frame", meta,
+  const old = bound.candidates.propose({ ...STORE, text, origin: "old source frame", meta,
     sources: [sourceRef(f.session.session_id, id)], expected_version: 0, operation_id: randomUUID(), signal: abort.signal });
   await entered.promise; abort.abort(); await assert.rejects(old, { code: "CANCELLED" });
   const fresh = await f.propose(sourceRef(f.session.session_id, id));
   release.resolve(); await new Promise<void>(resolve => setImmediate(resolve));
-  const entries = await f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).candidates.list("user", actor);
+  const entries = await f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).candidates.list(STORE.scope, STORE.owner);
   assert.deepEqual(entries.map(({ candidate_id, version }) => ({ candidate_id, version })), [{ candidate_id: fresh.candidate_id, version: fresh.version }]);
 });
 
@@ -528,22 +525,21 @@ test("MEM-V0-A4-L a finished source frame cannot revive when its old callback re
 for (const how of ["clear", "forget"] as const) test(`the same words ${how === "clear" ? "can be learned again after the conversation's memories were cleared" : "are not learned again once what they taught was forgotten"}`, async t => {
   const text = "Deploys wait for the full smoke test", plugin_id = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", sources = originalMemorySources(["project-a"]), model = scriptedMemoryExtraction();
   // As the Host's own sources do: words that were sealed are neither read nor vouched for.
-  const open = (caller: AgentMemoryCaller, target: { scope: string; owner: string }, refs: readonly AgentMemorySourceRef[]): boolean =>
-    service.sourceAllowed(caller.actor_id, target.scope === "user" ? "personal" : target.scope as "project", target.owner, refs);
+  const open = (caller: AgentMemoryCaller, refs: readonly AgentMemorySourceRef[]): boolean => service.sourceAllowed(caller.actor_id, refs);
   const f = await memoryServiceHome(t, { projects: ["project-a"], generate: model.generate, sourceSession: ref => ref.event_id.split("|")[1], sources: {
-    resolve: async (caller, request) => open(caller, request.target, request.refs) ? sources.port.resolve(caller, request) : [],
-    check: async (caller, request) => open(caller, request.target, request.identities) && sources.port.check(caller, request),
+    resolve: async (caller, request) => open(caller, request.refs) ? sources.port.resolve(caller, request) : [],
+    check: async (caller, request) => open(caller, request.identities) && sources.port.check(caller, request),
   } });
   const service: MemoryService = await f.open();
   const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id, install_id: "coding", role_id: "coding", title: "Business" });
   const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true, purpose: "management" }, said = sources.add(`said|${session.session_id}`, text);
-  model.set([{ scope: "project", text, kind: "convention", basis: "explicit", quote: text }]);
+  model.set([{ text, kind: "convention", basis: "explicit", quote: text }]);
   const learn = async (work_id: string) => (await service.learnFromWork({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", current_scene: "assistant", operation_id: work_id, work: { work_id, title: work_id } }, { said: [text], sources: [said] })).learned[0];
   const first = await learn("one"), memory_id = first!.memory_id ?? (await service.accept({ ...person, operation_id: "yes" }, first!.candidate_id!)).memory!.memory_id;
   if (how === "forget") await service.change({ ...person, operation_id: "forget" }, { action: "remove", memory_id });
   else assert.equal((await service.sessionClear.clear({ ...person, operation_id: "clear", session_id: session.session_id, current_scene: "coding",
     memory_session: { session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id, provider_id: plugin_id } } })).complete, true);
-  assert.deepEqual(await f.raw().list("project", "project-a"), [], "gone either way");
+  assert.deepEqual(await f.raw().list(), [], "gone either way");
   const again = await learn("two").catch((error: { code?: string }) => error.code);
   assert.equal(typeof again === "object" && (again.outcome === "candidate" || again.outcome === "written"), how === "clear", JSON.stringify(again));
 });

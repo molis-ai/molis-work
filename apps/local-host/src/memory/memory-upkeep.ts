@@ -13,7 +13,7 @@ import {
 import {
   memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, prepareMemoryExtraction, projectMemoryExtractionDrafts,
   queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask,
-  type MemoryCaller, type MemoryExtractionModelDraft, type MemoryService,
+  switchesOf, type MemoryCaller, type MemoryExtractionModelDraft, type MemoryService,
 } from "@molis-ai/molis-work-service-memory";
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
@@ -157,7 +157,7 @@ const PAIRS_SCHEMA = {
  * possible duplicates and contradictions (they go to the person), and each memory's object checked through its own
  * plugin's reader — never a plugin's store.
  */
-export async function runUpkeep(service: MemoryService, input: { homeDirectory: string; localHost: HostPersonEntry; caller: MemoryCaller; projects: readonly string[];
+export async function runUpkeep(service: MemoryService, input: { homeDirectory: string; localHost: HostPersonEntry; caller: MemoryCaller;
   generate?: HostTextGeneration | undefined; signal?: AbortSignal; beforeDispatch?: () => void | Promise<void> }): Promise<MemoryUpkeepReport> {
   const signal = input.signal ?? input.caller.signal;
   const caller = signal && input.caller.signal !== signal ? { ...input.caller, signal } : input.caller;
@@ -166,10 +166,11 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
   // still re-checks the person's grants through the same caller.
   const contextFor = upkeepContexts(input.localHost);
   return service.upkeep(caller, {
-    projects: input.projects,
     onUnfinished: error => hostLog.warn("memory", "deletion_unfinished", error),
     onFailed: error => hostLog.warn("memory", "upkeep_incomplete", error),
-    ...(generate ? { tidy: async (entries, project_id) => {
+    ...(generate ? { tidy: async (entries, spaces) => {
+      // Counted for the one project they are used in; what is used in several, everywhere or in the personal space belongs to none.
+      const project_id = spaces.length === 1 ? switchesOf(spaces[0]!).project_id : null;
       signal?.throwIfAborted();
       await input.beforeDispatch?.();
       signal?.throwIfAborted();

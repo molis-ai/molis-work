@@ -6,10 +6,11 @@ import { StatementSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryCaller,
+import { bindableSpaces, MemoryService, defaultPrefs, switchesOf, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryCaller,
   openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { prologueMemoryBackend, memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
+import { openAccess } from "./fixtures/memory-service-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { operationStep } from "./fixtures/memory-operation-steps.js";
@@ -17,7 +18,7 @@ import { operationStep } from "./fixtures/memory-operation-steps.js";
 const DAY = 86_400_000, START = Date.parse("2026-10-23T08:00:00Z");
 const caller = (operation_id: string, extra: Partial<MemoryCaller> = {}): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
   project_id: "project-a", consumer: "ui", person: true, current_scene: "common", purpose: "management", operation_id, ...extra });
-const proposal = (text: string) => ({ scope: "project" as const, kind: "convention" as const, text, basis: "inferred" as const,
+const proposal = (text: string) => ({ kind: "convention" as const, text, basis: "inferred" as const,
   why: "A bounded suggestion", from: "extraction" as const });
 
 async function fixture(t: TestContext) {
@@ -25,10 +26,11 @@ async function fixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-retention-"));
   let storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   let ledger = openMemoryLedger({ homeDirectory: home, storageOwner }), service!: MemoryService, beforeProject: (() => Promise<void>) | undefined;
-  for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
-  const owner: MemoryRuntimePolicyOwner = { alive: () => true, prefsFor: (scope, project) => service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project),
+  for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs("reviewed"));
+  const owner: MemoryRuntimePolicyOwner = { alive: () => true,
+    prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
+    bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access: openAccess }, automatic),
     forgettingPhase: () => service.forgettingPhase(),
-    owners: project => ledger.owners(project), candidateOwners: project => ledger.candidateOwners(project),
     projectExists: async id => { await beforeProject?.(); return id === "project-a"; }, deletingProject: () => undefined };
   let calls = 0;
   const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory: { ...memoryRuntimePolicy(() => owner),
@@ -36,11 +38,13 @@ async function fixture(t: TestContext) {
     modelConfiguration: async () => { calls++; throw new Error("No model in retention tests"); } });
   let adapter = await open();
   const backend = prologueMemoryBackend(async () => adapter.memory!);
-  service = new MemoryService({ ledger, backend });
+  service = new MemoryService({ access: openAccess, ledger, backend });
   t.after(async () => { await adapter.close(); ledger.close(); storageOwner.release(); await rm(home, { recursive: true, force: true }); assert.equal(calls, 0); });
-  return { get service() { return service; }, get ledger() { return ledger; }, get adapter() { return adapter; },
+  const inProject = async (who?: MemoryCaller) => (await backend.withCaller(who ?? caller("read")).list())
+    .filter(entry => entry.meta.applies_when?.spaces?.includes("project-a"));
+  return { inProject, get service() { return service; }, get ledger() { return ledger; }, get adapter() { return adapter; },
     raw: (who = caller("read")) => backend.withCaller(who),
-    reopen: async () => { await adapter.close(); ledger.close(); storageOwner.release(); storageOwner = acquireStorageOwner(join(home, "agent-runtime")); ledger = openMemoryLedger({ homeDirectory: home, storageOwner }); adapter = await open(); service = new MemoryService({ ledger, backend }); },
+    reopen: async () => { await adapter.close(); ledger.close(); storageOwner.release(); storageOwner = acquireStorageOwner(join(home, "agent-runtime")); ledger = openMemoryLedger({ homeDirectory: home, storageOwner }); adapter = await open(); service = new MemoryService({ access: openAccess, ledger, backend }); },
     beforeProject: (hook?: () => Promise<void>) => { beforeProject = hook; },
   };
 }
@@ -51,12 +55,12 @@ test("formal retention shorter and longer than the candidate window survives acc
     const expires = new Date(START + days * DAY).toISOString();
     const pending = await f.service.propose(caller(`propose-${days}`, { current_scene: "assistant" }), proposal(`Use afternoon appointments for ${days} days`), { formal_expires_at: expires });
     assert.equal("formal_expires_at" in pending, false, "internal retention is absent from the public candidate projection");
-    const raw = (await f.raw().candidates.list("project", "project-a")).find(item => item.candidate_id === pending.candidate_id)!;
+    const raw = (await f.raw().candidates.list()).find(item => item.candidate_id === pending.candidate_id)!;
     assert.equal(raw.meta.expires_at_ms, START + Math.min(days, 14) * DAY);
     await f.reopen();
     const accepted = await f.service.accept(caller(`accept-${days}`), pending.candidate_id, { expected_version: pending.version });
     await f.reopen();
-    const formal = (await f.raw().list("project", "project-a")).find(item => item.memory_id === accepted.memory!.memory_id)!;
+    const formal = (await f.raw().list()).find(item => item.memory_id === accepted.memory!.memory_id)!;
     assert.equal(formal.meta.expires_at_ms, Date.parse(expires));
     assert.deepEqual(formal.meta.classification, { scenes: ["assistant"], lifecycle: "short-term" });
   }
@@ -64,10 +68,10 @@ test("formal retention shorter and longer than the candidate window survives acc
 
 test("a candidate correction preserves the target's own formal expiry", async t => {
   const f = await fixture(t), expires = new Date(START + 30 * DAY).toISOString();
-  const original = await f.service.write(caller("original", { current_scene: "assistant" }), { scope: "project", text: "Meet at noon this month", expires_at: expires });
+  const original = await f.service.write(caller("original", { current_scene: "assistant" }), { text: "Meet at noon this month", expires_at: expires });
   const pending = await f.service.propose(caller("correct"), { ...proposal("Meet in the evening this month"), supersedes: original.memory!.memory_id });
   await f.service.accept(caller("accept"), pending.candidate_id, { expected_version: pending.version });
-  const formal = (await f.raw().list("project", "project-a"))[0]!;
+  const formal = (await f.raw().list())[0]!;
   assert.equal(formal.memory_id, original.memory!.memory_id); assert.equal(formal.version, 2);
   assert.equal(formal.meta.expires_at_ms, Date.parse(expires));
   assert.deepEqual(formal.meta.classification, { scenes: ["assistant"], lifecycle: "short-term" });
@@ -75,15 +79,15 @@ test("a candidate correction preserves the target's own formal expiry", async t 
 
 test("public replacement null retains the old expiry while an explicitly recorded new candidate null remains permanent", async t => {
   const f = await fixture(t), expires = new Date(START + 30 * DAY).toISOString();
-  const original = await f.service.write(caller("original"), { scope: "project", text: "Prefer concise weekly reports this month", expires_at: expires });
-  await f.service.write(caller("replace"), { scope: "project", text: "Prefer short weekly reports this month", replaces: original.memory!.memory_id, expires_at: null });
-  const replacement = (await f.raw().list("project", "project-a"))[0]!;
+  const original = await f.service.write(caller("original"), { text: "Prefer concise weekly reports this month", expires_at: expires });
+  await f.service.write(caller("replace"), { text: "Prefer short weekly reports this month", replaces: original.memory!.memory_id, expires_at: null });
+  const replacement = (await f.raw().list())[0]!;
   assert.equal(replacement.meta.expires_at_ms, Date.parse(expires));
   assert.equal(replacement.meta.classification!.lifecycle, "short-term");
   const pending = await f.service.propose(caller("proposal"), proposal("Prefer afternoon calls"), { formal_expires_at: null });
   assert.equal(f.ledger.candidates(LOCAL_PERSON_ACTOR_ID)[0]!.formal_expires_at, null);
   await f.service.accept(caller("accept"), pending.candidate_id, { expected_version: pending.version });
-  const permanent = (await f.raw().list("project", "project-a")).find(item => item.text === pending.text)!;
+  const permanent = (await f.raw().list()).find(item => item.text === pending.text)!;
   assert.equal(permanent.meta.expires_at_ms, undefined);
   assert.equal(permanent.meta.classification!.lifecycle, "long-term");
 });
@@ -96,7 +100,7 @@ test("same-operation ledger repair after the candidate deadline keeps the commit
   fail.mock.restore(); t.mock.timers.setTime(START + 15 * DAY); await f.reopen();
   const accepted = await f.service.accept(caller("accept"), pending.candidate_id, { expected_version: pending.version });
   assert.equal(accepted.memory!.expires_at, expires);
-  assert.equal((await f.raw().list("project", "project-a")).length, 1);
+  assert.equal((await f.raw().list()).length, 1);
   assert.equal(f.ledger.revisions(accepted.memory!.memory_id).length, 1);
 });
 
@@ -110,24 +114,24 @@ test("expiry while current authority waits produces no new formal write", async 
   const accept = f.service.accept(caller("accept"), pending.candidate_id, { expected_version: pending.version });
   await entered; t.mock.timers.setTime(START + 15 * DAY); release();
   await assert.rejects(accept, { code: "MEMORY_CANDIDATE_EXPIRED" }); f.beforeProject();
-  assert.deepEqual(await f.raw().list("project", "project-a"), []);
+  assert.deepEqual(await f.raw().list(), []);
 });
 
 for (const [days, elapsed] of [[1, 1], [14, 14], [14, 15]] as const) {
   test(`QEA-51 · a ${days}-day candidate at day ${elapsed} is unavailable without a query writing SDK or ledger`, async t => {
     const f = await fixture(t), expires = new Date(START + days * DAY).toISOString();
     const pending = await f.service.propose(caller("proposal"), proposal("Use a temporary afternoon schedule"), { formal_expires_at: expires });
-    const snapshot = async () => ({ canonical: await f.raw().candidates.list("project", "project-a"),
+    const snapshot = async () => ({ canonical: await f.raw().candidates.list(),
       notes: f.ledger.candidates(LOCAL_PERSON_ACTOR_ID),
       markers: f.ledger.tasks("operation", LOCAL_PERSON_ACTOR_ID) });
     const before = await snapshot();
     assert.equal(before.canonical.length, 1, "the SDK lists the pending suggestion");
-    assert.equal((await f.service.candidates(caller("before"), { scope: "project" }))[0]!.candidate_id, pending.candidate_id);
+    assert.equal((await f.service.candidates(caller("before"), { spaces: ["project-a"] }))[0]!.candidate_id, pending.candidate_id);
     t.mock.timers.setTime(START + elapsed * DAY);
-    const read = await f.service.candidates(caller("at-deadline"), { scope: "project" });
+    const read = await f.service.candidates(caller("at-deadline"), { spaces: ["project-a"] });
     assert.deepEqual(await snapshot(), before, "reading cannot settle a candidate or open a write operation");
     assert.deepEqual(read, [], "the exact deadline already ends the available decision");
-    assert.equal((await f.service.list(caller("overview"), { scope: "project" })).counts.pending, 0);
+    assert.equal((await f.service.list(caller("overview"), { spaces: ["project-a"] })).counts.pending, 0);
     assert.deepEqual(await snapshot(), before, "the overview's pending count is also read-only");
   });
 }
@@ -141,33 +145,33 @@ test("QEA-51 · expired candidates release duplicate and per-work limits without
   const repeated = await f.service.propose(caller("repeat-after", { work }), proposal(texts[0]!));
   assert.equal(repeated.text, texts[0]);
   await f.service.propose(caller("new-after", { work }), proposal("新年出游"));
-  const current = await f.service.candidates(caller("list"), { scope: "project" });
+  const current = await f.service.candidates(caller("list"), { spaces: ["project-a"] });
   assert.equal(current.length, 2);
-  const raw = await f.raw().candidates.list("project", "project-a");
+  const raw = await f.raw().candidates.list();
   assert.equal(raw.length, 5);
   assert.ok(raw.every(item => item.version === 1), "neither proposal checks nor reads settle old candidates: all five stay pending");
 });
 
 test("QEA-52 · upkeep settles candidate-only scopes with use disabled and does not report formal-memory changes", async t => {
   const f = await fixture(t);
-  await f.service.propose(caller("personal"), { ...proposal("临时个人安排"), scope: "personal" });
+  await f.service.propose(caller("personal", { project_id: null }), proposal("临时个人安排"));
   await f.service.propose(caller("project"), proposal("临时项目安排"));
   await f.service.propose(caller("character", { person: false, consumer: "assistant", character: { id: "reviewer", title: "Reviewer" } }),
-    { ...proposal("临时角色安排"), scope: "character" });
-  assert.deepEqual(f.ledger.owners("project-a"), [], "a candidate must not invent a formal owner record");
+    { ...proposal("临时角色安排"), character_id: "reviewer" });
+  assert.deepEqual(await f.raw().list(), [], "a candidate is no formal memory");
   for (const scope of ["personal", "project"] as const) f.service.savePrefs(caller(`disable-${scope}`), scope, { enabled: false });
   t.mock.timers.setTime(START + 15 * DAY);
-  const result = await f.service.upkeep(caller("upkeep"), { projects: ["project-a"] });
+  const result = await f.service.upkeep(caller("upkeep"), {});
   assert.equal(result.expired, 0, "candidate decisions are not formal memory changes");
   const notes = f.ledger.candidates(LOCAL_PERSON_ACTOR_ID);
   assert.equal(notes.length, 3);
   assert.ok(notes.every(note => note.state === "expired" && note.version === 2));
   for (const note of notes) {
-    assert.equal(await f.raw().candidates.get({ scope: note.scope, owner: note.owner, candidate_id: note.candidate_id }), undefined,
+    assert.equal(await f.raw().candidates.get({ candidate_id: note.candidate_id }), undefined,
       "the SDK closed it: no longer a pending suggestion");
   }
   await f.reopen();
-  await f.service.upkeep(caller("next-upkeep"), { projects: ["project-a"] });
+  await f.service.upkeep(caller("next-upkeep"), {});
   assert.deepEqual(f.ledger.candidates(LOCAL_PERSON_ACTOR_ID), notes, "a new maintenance run after restart cannot settle twice");
   assert.deepEqual(f.ledger.changes(LOCAL_PERSON_ACTOR_ID, 100), []);
 });
@@ -181,15 +185,15 @@ test("QEA-52 · upkeep repairs an expired canonical candidate after ledger failu
     if (note.candidate_id === pending.candidate_id && note.state === "expired") throw new Error("fixture candidate projection failure");
     return save(note);
   });
-  await assert.rejects(f.service.upkeep(caller("upkeep"), { projects: ["project-a"] }), /fixture candidate projection failure/);
+  await assert.rejects(f.service.upkeep(caller("upkeep"), {}), /fixture candidate projection failure/);
   broken.mock.restore();
-  assert.deepEqual(await f.raw().candidates.list("project", "project-a"), [], "the SDK closed it before the ledger write failed");
+  assert.deepEqual(await f.raw().candidates.list(), [], "the SDK closed it before the ledger write failed");
   assert.equal(f.ledger.candidates(LOCAL_PERSON_ACTOR_ID)[0]!.state, "pending");
   await f.reopen();
   assert.deepEqual(await f.service.candidates(caller("query")), []);
   assert.equal(f.ledger.candidates(LOCAL_PERSON_ACTOR_ID)[0]!.state, "pending", "the query does not repair a partial write");
-  await f.service.upkeep(caller("later-upkeep"), { projects: ["project-a"] });
-  assert.deepEqual(await f.raw().candidates.list("project", "project-a"), []);
+  await f.service.upkeep(caller("later-upkeep"), {});
+  assert.deepEqual(await f.raw().candidates.list(), []);
   assert.equal(f.ledger.candidates(LOCAL_PERSON_ACTOR_ID)[0]!.state, "expired");
   assert.equal(f.ledger.candidates(LOCAL_PERSON_ACTOR_ID)[0]!.version, 2);
 });
@@ -206,46 +210,46 @@ test("QEA-52 · a new upkeep pass closes the suggestion after an interrupted SDK
       && ++recordWrites === 1) throw new Error("fixture SDK write interrupted");
     return run.apply(this, values);
   });
-  await assert.rejects(f.service.upkeep(caller("first-upkeep"), { projects: ["project-a"] }), { code: "STORAGE_UNAVAILABLE" });
+  await assert.rejects(f.service.upkeep(caller("first-upkeep"), {}), { code: "STORAGE_UNAVAILABLE" });
   broken.mock.restore();
   assert.equal(recordWrites, 1);
-  const stillPending = await f.raw().candidates.list("project", "project-a");
+  const stillPending = await f.raw().candidates.list();
   assert.deepEqual(stillPending.map(one => [one.candidate_id, one.version]), [[pending.candidate_id, 1]], "an interrupted close leaves the suggestion pending");
   await f.reopen();
-  await f.service.upkeep(caller("new-upkeep-after-restart"), { projects: ["project-a"] });
-  assert.deepEqual(await f.raw().candidates.list("project", "project-a"), []);
+  await f.service.upkeep(caller("new-upkeep-after-restart"), {});
+  assert.deepEqual(await f.raw().candidates.list(), []);
   assert.equal(f.ledger.candidates(LOCAL_PERSON_ACTOR_ID)[0]!.state, "expired");
 });
 
 
 test("v2 export and import retain classification, namespace, repeated basis and the absolute deadline", async t => {
   const f = await fixture(t), expires = START + 30 * DAY;
-  await f.raw().write({ scope: "personal", owner: LOCAL_PERSON_ACTOR_ID, text: "Use concise status reports", origin: "Portable convention", operation_id: "raw-seed",
+  await f.raw().write({ text: "Use concise status reports", origin: "Portable convention", operation_id: "raw-seed",
     meta: { kind: "convention", source: "manual", basis: "repeated", approved_by: { by: "person" }, namespace: "example.plugin",
-      classification: { scenes: ["assistant"], lifecycle: "short-term" }, expires_at_ms: expires } });
-  const pack = await f.service.exportScope(caller("export"), "personal");
+      classification: { scenes: ["assistant"], lifecycle: "short-term" }, expires_at_ms: expires, applies_when: { spaces: ["personal"] } } });
+  const pack = await f.service.exportPackage(caller("export"), ["personal"]);
   assert.equal(pack.version, 1);
   assert.equal(pack.entries[0]!.basis, "repeated");
   assert.deepEqual(pack.entries[0]!.classification, { scenes: ["assistant"], lifecycle: "short-term" });
   assert.equal(pack.entries[0]!.namespace, "example.plugin");
-  await f.service.importScope(caller("import"), "project", pack); await f.reopen();
-  const formal = (await f.raw().list("project", "project-a"))[0]!;
+  await f.service.importPackage(caller("import"), ["project-a"], pack); await f.reopen();
+  const formal = (await f.inProject())[0]!;
   assert.deepEqual(formal.meta.classification, pack.entries[0]!.classification);
   assert.equal(formal.meta.namespace, "example.plugin"); assert.equal(formal.meta.basis, "repeated");
   assert.equal(formal.meta.expires_at_ms, expires);
-  assert.deepEqual(await f.service.importScope(caller("import-again"), "project", pack), { written: 0, skipped: 1, refused: 0 });
+  assert.deepEqual(await f.service.importPackage(caller("import-again"), ["project-a"], pack), { written: 0, skipped: 1, refused: 0 });
 });
 
 // MEM-29: turning short-term into long-term needs a new decision; undoing an expiry cannot do it.
 test("expiry undo cannot turn a short-term item into permanent memory", async t => {
   const f = await fixture(t), expires = new Date(START + DAY).toISOString();
-  const saved = await f.service.write(caller("save"), { scope: "project", text: "Temporary weekly routine", expires_at: expires });
+  const saved = await f.service.write(caller("save"), { text: "Temporary weekly routine", expires_at: expires });
   const disabled = await f.service.change(caller("disable", { person: false, consumer: "assistant", current_scene: "assistant" }),
     { memory_id: saved.memory!.memory_id, action: "disable", expected_version: saved.memory!.version });
   t.mock.timers.setTime(START + 2 * DAY);
   const change = disabled.change;
   await assert.rejects(f.service.undo(caller("undo"), change.change_id), { code: "memory.invalid", text_key: "workbench.memory.error.undo-expired" });
-  const formal = (await f.raw().list("project", "project-a"))[0]!;
+  const formal = (await f.raw().list())[0]!;
   assert.equal(formal.meta.expires_at_ms, Date.parse(expires));
   assert.equal(f.ledger.change(change.change_id)!.state, "active", "an unsuccessful undo is not recorded as undone");
 });
@@ -256,7 +260,7 @@ test("a proposal's original formal deadline survives ledger failure without acce
   const fail = t.mock.method(f.ledger, "saveCandidate", () => { throw new Error("candidate ledger interrupted"); });
   await assert.rejects(f.service.propose(who, input, { formal_expires_at: thirty }), /candidate ledger interrupted/);
   fail.mock.restore(); await f.reopen();
-  const held = await f.raw().candidates.list("project", "project-a");
+  const held = await f.raw().candidates.list();
   assert.equal(held.length, 1); assert.equal(held[0]!.meta.expires_at_ms, START + 14 * DAY);
   await assert.rejects(f.service.propose(who, input, { formal_expires_at: sixty }), { code: "memory.conflict" });
   await assert.rejects(f.service.propose(who, input, { formal_expires_at: null }), { code: "memory.conflict" });
@@ -264,20 +268,20 @@ test("a proposal's original formal deadline survives ledger failure without acce
   assert.equal(repaired.candidate_id, held[0]!.candidate_id);
   assert.equal(f.ledger.candidates(who.actor_id)[0]!.formal_expires_at, thirty);
   const marker = operationStep(f.ledger, who.actor_id, "proposal:propose")!;
-  assert.deepEqual(Object.keys(marker.body as object).sort(), ["at", "expected_version", "formal_expires_at", "kind", "operation_id", "owner", "phase", "result", "scope"]);
+  assert.deepEqual(Object.keys(marker.body as object).sort(), ["at", "expected_version", "formal_expires_at", "kind", "operation_id", "phase", "result"]);
   assert.equal(JSON.stringify(marker).includes(input.text), false, "the operation marker has no proposed body");
-  assert.equal((await f.raw().candidates.list("project", "project-a")).length, 1);
+  assert.equal((await f.raw().candidates.list()).length, 1);
 });
 
 test("the ordinary write gate preserves its formal expiry when an unverified statement waits for acceptance", async t => {
   const f = await fixture(t), expires = new Date(START + 30 * DAY).toISOString();
   const pending = await f.service.write(caller("write", { person: false, consumer: "assistant", current_scene: "assistant" }), {
-    scope: "project", kind: "preference", text: "Prefer an evening meeting this month", said: "Prefer an evening meeting this month", expires_at: expires,
+    kind: "preference", text: "Prefer an evening meeting this month", said: "Prefer an evening meeting this month", expires_at: expires,
   }, { originals: ["Could we discuss a schedule?"] });
   assert.equal(pending.outcome, "candidate"); assert.equal(pending.memory, null);
   const accepted = await f.service.accept(caller("accept"), pending.candidate!.candidate_id, { expected_version: pending.candidate!.version });
   await f.reopen();
-  const entry = (await f.raw().list("project", "project-a")).find(item => item.memory_id === accepted.memory!.memory_id)!;
+  const entry = (await f.raw().list()).find(item => item.memory_id === accepted.memory!.memory_id)!;
   assert.equal(entry.meta.expires_at_ms, Date.parse(expires));
   assert.deepEqual(entry.meta.classification, { scenes: ["assistant"], lifecycle: "short-term" });
   assert.equal(entry.meta.basis, "inferred", "acceptance does not rewrite an inference into explicit evidence");
@@ -285,30 +289,30 @@ test("the ordinary write gate preserves its formal expiry when an unverified sta
 
 test("missing classification and a non-current envelope are refused before any import writes", async t => {
   const f = await fixture(t);
-  await f.service.write(caller("seed"), { scope: "personal", text: "Keep reports concise" });
-  const pack = await f.service.exportScope(caller("export"), "personal");
+  await f.service.write(caller("seed"), { spaces: ["personal"], text: "Keep reports concise" });
+  const pack = await f.service.exportPackage(caller("export"), ["personal"]);
   const { classification: _classification, ...legacy } = pack.entries[0]!;
   for (const invalid of [{ ...pack, version: 2 }, { ...pack, entries: [pack.entries[0]!, legacy] }]) {
-    await assert.rejects(f.service.importScope(caller("invalid"), "project", invalid), { code: "memory.invalid" });
-    assert.deepEqual(await f.raw().list("project", "project-a"), []);
+    await assert.rejects(f.service.importPackage(caller("invalid"), ["project-a"], invalid), { code: "memory.invalid" });
+    assert.deepEqual(await f.inProject(), []);
   }
   const changed = { ...pack, entries: [pack.entries[0]!, { ...pack.entries[0]!, classification: { scenes: ["assistant"], lifecycle: "short-term" }, expires_at: new Date(START + DAY).toISOString() }] };
-  assert.deepEqual(await f.service.importScope(caller("different-constraints"), "project", changed), { written: 2, skipped: 0, refused: 0 });
-  assert.equal((await f.raw().list("project", "project-a")).length, 2, "same text with different lifecycle is not silently deduplicated");
+  assert.deepEqual(await f.service.importPackage(caller("different-constraints"), ["project-a"], changed), { written: 2, skipped: 0, refused: 0 });
+  assert.equal((await f.inProject()).length, 2, "same text with different lifecycle is not silently deduplicated");
 });
 
 test("importing an existing automatic value preserves repeated basis while the person adopts it", async t => {
   const f = await fixture(t), classification = { scenes: ["common"], lifecycle: "long-term" };
-  const entry = await f.raw().write({ scope: "project", owner: "project-a", text: "Keep the release summary concise", origin: "Repeated request", operation_id: "seed",
-    meta: { kind: "convention", source: "auto", basis: "repeated", approved_by: { by: "person" }, classification } });
-  const pack = await f.service.exportScope(caller("export"), "project");
-  assert.deepEqual(await f.service.importScope(caller("import"), "project", pack), { written: 0, skipped: 1, refused: 0 });
+  const entry = await f.raw().write({ text: "Keep the release summary concise", origin: "Repeated request", operation_id: "seed",
+    meta: { kind: "convention", source: "auto", basis: "repeated", approved_by: { by: "person" }, classification, applies_when: { spaces: ["project-a"] } } });
+  const pack = await f.service.exportPackage(caller("export"), ["project-a"]);
+  assert.deepEqual(await f.service.importPackage(caller("import"), ["project-a"], pack), { written: 0, skipped: 1, refused: 0 });
   await f.reopen();
-  const current = (await f.raw().list("project", "project-a"))[0]!;
+  const current = (await f.raw().list())[0]!;
   assert.equal(current.memory_id, entry.memory_id); assert.equal(current.meta.source, "imported");
   assert.equal(current.meta.basis, "repeated");
-  assert.deepEqual(await f.service.importScope(caller("import-again"), "project", pack), { written: 0, skipped: 1, refused: 0 });
-  assert.equal((await f.raw().list("project", "project-a"))[0]!.version, current.version, "repeated import does not rewrite the adopted value");
+  assert.deepEqual(await f.service.importPackage(caller("import-again"), ["project-a"], pack), { written: 0, skipped: 1, refused: 0 });
+  assert.equal((await f.raw().list())[0]!.version, current.version, "repeated import does not rewrite the adopted value");
 });
 
 test("a session-bound v2 entry retains its original Session and requires that trusted binding after restart", async t => {
@@ -317,16 +321,16 @@ test("a session-bound v2 entry retains its original Session and requires that tr
     install_id: "coding", role_id: "coding", title: "Session retention" });
   const who = caller("session", { session_id: session.session_id, current_scene: "coding" });
   const session_ref = { kind: "session" as const, id: session.session_id, revision: 1 };
-  await f.raw(who).write({ scope: "personal", owner: who.actor_id, text: "Use the session's working assumptions", origin: "Session note", operation_id: "session-seed",
-    meta: { kind: "convention", source: "manual", basis: "explicit", approved_by: { by: "person" }, classification: { scenes: ["coding"], lifecycle: "session" }, session_ref } });
-  const pack = await f.service.exportScope(who, "personal");
+  await f.raw(who).write({ text: "Use the session's working assumptions", origin: "Session note", operation_id: "session-seed",
+    meta: { kind: "convention", source: "manual", basis: "explicit", approved_by: { by: "person" }, classification: { scenes: ["coding"], lifecycle: "session" }, session_ref, applies_when: { spaces: ["personal"] } } });
+  const pack = await f.service.exportPackage(who, ["personal"]);
   assert.deepEqual(pack.entries[0]!.session_ref, session_ref);
   await f.reopen();
-  await assert.rejects(f.service.importScope(caller("wrong-session"), "project", pack), { code: "memory.conflict" });
-  assert.deepEqual(await f.raw().list("project", "project-a"), []);
-  assert.deepEqual(await f.service.importScope({ ...who, operation_id: "right-session" }, "project", pack), { written: 1, skipped: 0, refused: 0 });
+  await assert.rejects(f.service.importPackage(caller("wrong-session"), ["project-a"], pack), { code: "memory.conflict" });
+  assert.deepEqual(await f.inProject(who), []);
+  assert.deepEqual(await f.service.importPackage({ ...who, operation_id: "right-session" }, ["project-a"], pack), { written: 1, skipped: 0, refused: 0 });
   await f.reopen();
-  const entry = (await f.raw(who).list("project", "project-a"))[0]!;
+  const entry = (await f.inProject(who))[0]!;
   assert.deepEqual(entry.meta.session_ref, session_ref);
   assert.deepEqual(entry.meta.classification, { scenes: ["coding"], lifecycle: "session" });
 });
@@ -335,10 +339,11 @@ test("merge undo brings back the duplicate with its own classification, retentio
   const f = await fixture(t), expires = START + 30 * DAY;
   // Seed existing automatic records through the actual authorized backend; this does not test automatic promotion.
   const meta = { kind: "convention" as const, source: "auto" as const, basis: "repeated" as const, approved_by: { by: "person" as const },
-    classification: { scenes: ["assistant"], lifecycle: "short-term" }, expires_at_ms: expires, namespace: "example.plugin" };
-  const a = await f.raw().write({ scope: "project", owner: "project-a", text: "Keep release notes concise before launch", origin: "First evidence", meta, operation_id: "a" });
+    classification: { scenes: ["assistant"], lifecycle: "short-term" }, expires_at_ms: expires, namespace: "example.plugin",
+    applies_when: { spaces: ["project-a"] } };
+  const a = await f.raw().write({ text: "Keep release notes concise before launch", origin: "First evidence", meta, operation_id: "a" });
   t.mock.timers.setTime(START + 1);
-  const b = await f.raw().write({ scope: "project", owner: "project-a", text: "Keep release notes concise after launch", origin: "Second evidence", meta, operation_id: "b" });
+  const b = await f.raw().write({ text: "Keep release notes concise after launch", origin: "Second evidence", meta, operation_id: "b" });
   // A raw SDK seed has no App history. Confirm the same content through the real public edit path,
   // which validates the current version and records the safe snapshot required by merge undo.
   for (const [index, entry] of [a, b].entries()) {
@@ -346,16 +351,16 @@ test("merge undo brings back the duplicate with its own classification, retentio
       action: "update", memory_id: entry.memory_id, expected_version: entry.version, text: entry.text,
     });
     assert.ok(confirmed.memory);
-    const current = (await f.raw().list("project", "project-a")).find(item => item.memory_id === entry.memory_id)!;
+    const current = (await f.raw().list()).find(item => item.memory_id === entry.memory_id)!;
     assert.equal(current.version, confirmed.memory.version);
     assert.deepEqual(current.meta, entry.meta, "the confirmation keeps every canonical classification and retention fact");
     assert.equal(current.origin, entry.origin); assert.equal(current.text, entry.text);
   }
-  const report = await f.service.upkeep(caller("merge"), { projects: ["project-a"], tidy: async () => ({ duplicates: [[a.memory_id, b.memory_id]], conflicts: [] }) });
+  const report = await f.service.upkeep(caller("merge"), { tidy: async () => ({ duplicates: [[a.memory_id, b.memory_id]], conflicts: [] }) });
   assert.equal(report.merged, 1);
   const change = (await f.service.changes(caller("changes"))).find(item => item.kind === "merged")!;
   await f.reopen(); await f.service.undo(caller("undo-merge"), change.change_id); await f.reopen();
-  const restored = (await f.raw().list("project", "project-a")).find(item => item.text === b.text)!;
+  const restored = (await f.raw().list()).find(item => item.text === b.text)!;
   assert.equal(restored.memory_id, b.memory_id, "a merged duplicate was only switched off, so it comes back as itself");
   assert.equal(restored.disabled, undefined); assert.equal(restored.meta.source, "auto"); assert.deepEqual(restored.meta, b.meta);
   assert.deepEqual(restored.meta.classification, meta.classification);

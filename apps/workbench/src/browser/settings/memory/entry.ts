@@ -6,6 +6,7 @@ import {
   createState,
   el,
   memoryParts,
+  pageSpaces,
   readText,
   restoreCommands,
   sessionTarget,
@@ -13,6 +14,7 @@ import {
   type MemoryPage,
 } from "./model.js";
 import { bindPreferences, paint, paintPairs } from "./render.js";
+import { askSpaces, type SpaceProject } from "./spaces.js";
 
 function showInvalidTarget(root: HTMLElement) {
   const part = memoryParts(root);
@@ -58,7 +60,7 @@ function paintRetries(page: MemoryPage) {
   more.addEventListener("click", async () => {
     more.disabled = true;
     try {
-      const result = await api.operations(state.scope, operationsCursor);
+      const result = await api.operations(operationsCursor);
       if (root.isConnected) restoreCommands(page, result, false);
     } catch (failure) {
       if (root.isConnected) fail(failure);
@@ -70,29 +72,13 @@ function paintRetries(page: MemoryPage) {
 }
 
 function bindSession(page: MemoryPage) {
-  const { part, root, state } = page;
+  const { part, root } = page;
   part("title").textContent = readText("workbench.settings-memory.session-memory");
   part("intro").textContent = readText("workbench.settings-memory.session-intro");
   part("clear-title").textContent = readText("workbench.settings-memory.clear-all-memories-candidates-session");
   part("clear").textContent = readText("workbench.settings-memory.clear-3");
   root.querySelectorAll<HTMLElement>(".memory-prefs, [data-memory-pairs-section], [data-memory-changes-section], .memory-rules-note").forEach((node) => { node.hidden = true; });
   for (const name of ["upkeep-run", "export", "import"] as const) part(name).closest<HTMLElement>(".mw-setting-row")!.hidden = true;
-  if (!state.project) return;
-  const label = el("label", "memory-toolbar", readText("workbench.settings-memory.memory-scope"));
-  const choices = el("select", "mw-select");
-  choices.dataset.memoryScopeChoice = "";
-  choices.setAttribute("aria-label", readText("workbench.settings-memory.memory-scope"));
-  for (const [value, title] of [["personal", readText("workbench.settings-memory.personal")], ["project", readText("workbench.settings-memory.project")]])
-    choices.append(el("option", "", title, { value }));
-  choices.value = state.scope;
-  choices.addEventListener("change", () => {
-    state.scope = choices.value === "project" ? "project" : "personal";
-    state.selected.clear();
-    invalidateRead(page);
-    void load(page);
-  });
-  label.append(choices);
-  root.querySelector(".memory-heading")!.append(label);
 }
 
 function bindBatchAndTransfer(page: MemoryPage) {
@@ -103,7 +89,6 @@ function bindBatchAndTransfer(page: MemoryPage) {
     node.addEventListener("click", async () => {
       const action = node.dataset.memoryBatchAction as "disable" | "remove";
       const removing = action === "remove";
-      const selectedScope = state.scope;
       const items = [...selected].map(([memory_id, expected_version]) => ({ memory_id, expected_version }));
       const title = readText(removing ? "workbench.settings-memory.forget-selected-2" : "workbench.settings-memory.disable-selected-2");
       await run(page, () => {
@@ -112,14 +97,14 @@ function bindBatchAndTransfer(page: MemoryPage) {
         items.forEach((item, index) => batchPositions.set(item.memory_id, index + 1));
         selected.clear();
         page.paint();
-        return dispatch(page, { id, path: "/batch", body: JSON.stringify({ scope: selectedScope, action, items, operation_id: id }), title, removal: removing });
+        return dispatch(page, { id, path: "/batch", body: JSON.stringify({ action, items, operation_id: id }), title, removal: removing });
       });
     }),
   );
   part("export").addEventListener("click", () =>
     run(page, async () => {
       const { scope } = state;
-      const body = await api.exportPackage(scope);
+      const body = await api.exportPackage(pageSpaces(state));
       const link = el("a", "", null, {
         href: URL.createObjectURL(new Blob([JSON.stringify(body.package, null, 2)], { type: "application/json" })),
         download: "molis-memory-" + scope + "-" + localDate() + ".json",
@@ -136,11 +121,13 @@ function bindBatchAndTransfer(page: MemoryPage) {
     const file = upload.files?.[0];
     upload.value = "";
     if (!file) return;
-    run(page, async () => {
+    void (async () => {
       let pack: unknown;
-      try { pack = JSON.parse(await file.text()); } catch { throw new Error(readText("workbench.settings-memory.file-not-memory-package")); }
-      await importPackage("/import", { scope: state.scope, package: pack });
-    });
+      try { pack = JSON.parse(await file.text()); } catch { return page.fail(new Error(readText("workbench.settings-memory.file-not-memory-package"))); }
+      // A package does not say where its memories are used: the person does.
+      const spaces = await askSpaces(root, { about: readText("workbench.settings-memory.where-imported"), value: pageSpaces(state)!.slice(-1), projects: state.projects, confirm: readText("workbench.settings-memory.imported") });
+      if (spaces) await run(page, async () => { await importPackage("/import", { spaces, package: pack }); });
+    })();
   });
 }
 
@@ -166,15 +153,15 @@ export function bindControls(page: MemoryPage) {
   });
   part("upkeep-run").addEventListener("click", () => run(page, api.upkeep, "workbench.settings-memory.tidied-see-recent-changes"));
   part("clear").addEventListener("click", async () => {
-    const { scope: selectedScope, session } = state;
+    const { scope: selectedScope, session } = state, spaces = pageSpaces(state);
     const title = readText(
       session ? "workbench.settings-memory.clear-session-memory" : selectedScope === "project" ? "workbench.settings-memory.clear-project-s-memories" : "workbench.settings-memory.clear-personal-memories",
     );
-    const body = readText(session ? "workbench.settings-memory.clear-session-confirm-body" : "workbench.settings-memory.clear-confirm-body");
+    const body = readText(session ? "workbench.settings-memory.clear-session-confirm-body" : selectedScope === "project" ? "workbench.settings-memory.clear-project-confirm-body" : "workbench.settings-memory.clear-confirm-body");
     if (!(await globalThis.molisWorkPageConfirm({ title, body, confirmLabel: readText("workbench.settings-memory.clear-confirm-label"), tone: "danger" }))) return;
     await run(page, () => {
       const id = crypto.randomUUID();
-      return dispatch(page, { id, path: "/clear", body: JSON.stringify(session ? { operation_id: id } : { scope: selectedScope, operation_id: id }), title, removal: true });
+      return dispatch(page, { id, path: "/clear", body: JSON.stringify({ ...(spaces ? { spaces } : {}), operation_id: id }), title, removal: true });
     });
   });
 }
@@ -229,7 +216,7 @@ export function mount(root: HTMLElement, search: string) {
   const page: MemoryPage = {
     root,
     part,
-    state: createState(scope, project, session),
+    state: createState(scope, project, JSON.parse(root.dataset.memoryProjects ?? "[]") as SpaceProject[], session),
     api: createMemoryApi(globalThis.molisWorkRequest, project, session),
     fail: (failure) => showFailure(part("error"), failure),
     paint: () => paint(page),

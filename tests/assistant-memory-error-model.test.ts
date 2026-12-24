@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { openAccess } from "./fixtures/memory-service-home.js";
 import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MemoryService, memoryErrors, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
@@ -27,9 +28,9 @@ async function answer(home: TestHome, path: string, body?: object | string) {
 // W3-02-G3-01/02: real management routes, including the Assistant's actually reachable Memory operations.
 test("Memory's scope keeps its owner code, a stale selection applies to the live version, and Assistant management does not rewrite a missing memory", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
-  const scope = await answer(home, "/api/memory/items", { scope: "project", text: "周报先写风险" });
+  const scope = await answer(home, "/api/memory/items", { text: "周报先写风险", for_character: true });
   assert.deepEqual([scope.status, scope.body.code], [403, "memory.scope"]);
-  assert.equal(scope.body.text_key, "workbench.memory.error.no-project");
+  assert.equal(scope.body.text_key, "workbench.memory.error.no-character");
   const missing = await answer(home, "/api/assistant/memories", { action: "disable", memory_id: "not-kept", expected_version: 1 });
   assert.deepEqual([missing.status, missing.body.code], [404, "memory.not_found"]);
   // The panel names the version it saw (B9: Memory's own `memory.candidates.accept`); without one the request itself is wrong.
@@ -41,15 +42,15 @@ test("Memory's scope keeps its owner code, a stale selection applies to the live
   assert.deepEqual([invalid.status, invalid.body.code, invalid.body.text_key], [400, "assistant.invalid", "common.error.invalid"]);
   assert.deepEqual(await answer(home, "/api/assistant/related"), { status: 400, body: { error: readWorkbenchText("common.error.invalid"), code: "assistant.invalid", text_key: "common.error.invalid" } });
 
-  const saved = await answer(home, "/api/memory/items", { scope: "personal", text: "回答用编号列表" });
+  const saved = await answer(home, "/api/memory/items", { spaces: ["*"], text: "回答用编号列表" });
   assert.equal(saved.status, 200);
   const memory = saved.body.memory as { memory_id: string; version: number };
-  assert.equal((await answer(home, "/api/memory/items", { scope: "personal", text: "邮件保持正式语气" })).status, 200);
+  assert.equal((await answer(home, "/api/memory/items", { spaces: ["*"], text: "邮件保持正式语气" })).status, 200);
   const edit = await answer(home, "/api/memory/change", { action: "update", memory_id: memory.memory_id,
     expected_version: memory.version, text: "回答用简短编号列表", operation_id: randomUUID() });
   assert.equal(edit.status, 200);
   // D6 (decision 88): a local batch names the memories, not a version lock; the version it saw being older applies to the live one (last write wins).
-  const stale = await answer(home, "/api/memory/batch", { scope: "personal", action: "remove", operation_id: randomUUID(),
+  const stale = await answer(home, "/api/memory/batch", { action: "remove", operation_id: randomUUID(),
     items: [{ memory_id: memory.memory_id, expected_version: memory.version }] });
   assert.equal(stale.status, 200, JSON.stringify(stale.body));
   const overview = await answer(home, "/api/memory/overview?scope=personal");
@@ -156,19 +157,20 @@ test("Assistant memory tools keep Memory's forbidden and pending-limit kinds wit
   await agent.ready;
   const ledger = openMemoryLedger({ homeDirectory: home.home });
   try {
-    const memory = new MemoryService({ backend: prologueMemoryBackend(async () => agent.agentHost.adapter("prologue").memory!), ledger });
+    const memory = new MemoryService({ access: openAccess, backend: prologueMemoryBackend(async () => agent.agentHost.adapter("prologue").memory!), ledger });
     const { service, store } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: agent.agentHost,
       agentReady: () => agent.ready, projectTitle: async () => null, });
     const project = await home.createProject("记忆错误分类");
     const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "写周报", scope: project.project_id, origin: null, project_ref: project.reference });
     const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui" as const, person: true };
-    memory.savePrefs(person, "personal", { learn_from_work: true });
-    memory.savePrefs(person, "project", { learn_from_work: false });
+    memory.savePrefs(person, "project", { learn_from_work: true });
     await service.memory.memoryForRound(work, work.title);
     const tools = service.memory.memoryTools(work); assert.ok(tools?.propose);
-    const propose = (text: string) => tools.propose!({ scope: "project", text, applies: "", why: "工作里的偏好" }, memoryToolControl());
+    const propose = (text: string) => tools.propose!({ text, applies: "", why: "工作里的偏好" }, memoryToolControl());
+    // Switched off while the round holds the tool: the switch is asked again at the call.
+    memory.savePrefs(person, "project", { learn_from_work: false });
     await assert.rejects(propose("项目周报先列风险"), error => error instanceof ActionError && error.code === "memory.forbidden" && error.kind === "forbidden" && error.text_key === "workbench.assistant.error.project-learning-off"
-      && error.details?.reason === "suggestion-off" && error.details?.scope === "project");
+      && error.details?.reason === "suggestion-off");
     assert.deepEqual(await memory.candidates(person), []);
     memory.savePrefs(person, "project", { learn_from_work: true });
     for (const text of ["周报先列风险", "邮件保持正式语气", "表格金额保留两位小数"]) await propose(text);

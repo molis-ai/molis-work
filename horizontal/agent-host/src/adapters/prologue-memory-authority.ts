@@ -1,14 +1,13 @@
 import { prologueMemoryRecaller, type MemorySelection } from "./prologue-memory-values.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
-import type { AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryPromotion, AgentMemorySourceRequest, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentSessionView, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryMeta, AgentMemoryPromotion, AgentMemorySourceRequest, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentSessionView, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isTerminalEventType, type Run } from "@prologue/sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isMemoryClassRestrictions } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryAuthority, MemoryAuthorizationRequest, MemoryCallerContext, MemoryExtractor, MemoryPolicyConfig, MemoryReadRestriction, MemorySourcePort, MemoryPromotionPolicy } from "@prologue/sdk";
 import { prologueMemoryPromotion } from "./prologue-memory-values.js";
 import { prologueMemoryExtractor } from "./prologue-memory-values.js";
-import { dimensionTags, sourceIdentityToSdk, sourceIdentityView } from "./prologue-memory-values.js";
+import { readerFacts, sourceIdentityToSdk, sourceIdentityView } from "./prologue-memory-values.js";
 import { agentErrors } from "../errors.js";
 import type { PrologueMemoryBinding, PrologueMemoryCallFrame, PrologueMemoryWriteTarget } from "./prologue-memory.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
@@ -116,7 +115,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
   close(): void;
   authority: MemoryAuthority; binding: PrologueMemoryBinding; sources?: MemorySourcePort; promotion?: MemoryPromotionPolicy; extractor?: MemoryExtractor; recaller?: ReturnType<typeof prologueMemoryRecaller>;
 } {
-  const calls = new AsyncLocalStorage<{ caller: AgentMemoryCaller; sources: SourceObservations; answered?: boolean } & PrologueMemoryCallFrame>();
+  const calls = new AsyncLocalStorage<{ caller: AgentMemoryCaller; sources: SourceObservations; changing: AgentMemoryMeta[]; answered?: boolean } & PrologueMemoryCallFrame>();
   type RunFrame = { ref: SessionIndex["ref"]; owner: SessionIndex["owner"]; attempt: SessionIndex["attempts"][number]; caller?: AgentMemoryCaller; sources: SourceObservations; prepareDispatch: () => Promise<() => void>; taskRead?: AbortSignal; clones?: Map<string, RunFrame> };
   const runs = new AsyncLocalStorage<RunFrame>();
   const activeRuns = new Set<() => void>();
@@ -134,16 +133,13 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
     if (!caller.actor_id || !caller.consumer || !caller.current_scene) throw agentErrors.capability_unavailable("Memory call has no trusted identity or scene", { key: "common.error.invalid" });
     return { consumer: caller.consumer, currentScene: caller.current_scene, purpose: caller.purpose,
       ...(caller.session_id ? { sessionRef: { kind: "session", id: caller.session_id, revision: 1 } } : {}),
-      ...(caller.facts ? { facts: { tags: dimensionTags(caller.facts) } } : caller.plugin_id ? { facts: { tags: dimensionTags({ plugins: [caller.plugin_id] }) } } : {}) };
+      ...readerFacts(caller.facts || !caller.plugin_id ? caller : { ...caller, facts: { plugins: [caller.plugin_id] } }) };
   };
   const runCaller = (current: AgentMemoryCaller | undefined, frame: RunFrame): AgentMemoryCaller | undefined => {
-    const memory = frame.attempt.memory_context, policy = memory?.class_restrictions;
-    if (!current || !memory || !policy || policy.policy_version !== 1 || policy.taxonomy_version !== 1
-      || !isMemoryClassRestrictions(policy.personal) || !isMemoryClassRestrictions(policy.project)
-      || memory.consumer !== current.consumer || memory.current_scene !== current.current_scene) return undefined;
-    return { ...current, run_explicit: true, class_restrictions: structuredClone(policy),
-      ...(memory.facts ? { facts: structuredClone(memory.facts) } : {}),
-      ...(frame.attempt.frozen.character ? { character_id: frame.attempt.frozen.character.character_id } : {}) };
+    const memory = frame.attempt.memory_context;
+    if (!current || !memory || memory.consumer !== current.consumer || memory.current_scene !== current.current_scene) return undefined;
+    return { ...current, run_explicit: true, spaces: [...memory.spaces],
+      ...(memory.facts ? { facts: structuredClone(memory.facts) } : {}), ...(memory.character_id ? { character_id: memory.character_id } : {}) };
   };
   /** The SDK hands the context back frozen, its nested parts on its own prototypes: what matters is the same data. */
   const same = (a: unknown, b: unknown) => isDeepStrictEqual(structuredClone(a), structuredClone(b));
@@ -173,7 +169,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
   return {
     close() { closed = true; for (const release of activeRuns) release(); },
     admitClone(parent, child) {
-      // The SDK opens the child under this exact parent attempt. Only its session changes, never the scene, facts or restrictions.
+      // The SDK opens the child under this exact parent attempt. Only its session changes, never the scene, facts or spaces.
       const frame = runs.getStore();
       if (!frame?.caller || frame.ref.id !== parent) return;
       (frame.clones ??= new Map()).set(child, { ...frame, clones: undefined, ref: { ...frame.ref, id: child },
@@ -213,9 +209,9 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
     binding: { context, run: (caller, work, call = {}) => {
       const frame = { caller: Object.freeze(structuredClone(caller)), sources: createSourceObservations(sourcePort?.capture),
         ...(call.formation ? { formation: structuredClone(call.formation) } : {}), ...(call.validateContext ? { validateContext: call.validateContext } : {}),
-        ...(call.target ? { target: Object.freeze(structuredClone(call.target)) } : {}) };
+        ...(call.target ? { target: Object.freeze(structuredClone(call.target)) } : {}), changing: [] };
       return calls.run(frame, async () => { try { return await work(); } finally { frame.sources.close(); } });
-    } },
+    }, changing: meta => { calls.getStore()?.changing.push(Object.freeze(structuredClone(meta))); } },
     ...(sourcePort ? { sources: {
       async resolve(request: Parameters<MemorySourcePort["resolve"]>[0]) {
         const caller = await callerFor(request.context);
@@ -252,7 +248,8 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
           session = { owner: saved.owner };
         }
         if (request.operation !== "read" && request.operation !== "manage-read") { await effects.beforeEffect(); effects.assertCurrent(); }
-        const target = request.operation === "read" || request.operation === "manage-read" ? undefined : calls.getStore()?.target;
+        const writing = request.operation === "read" || request.operation === "manage-read" ? undefined : calls.getStore();
+        const target = writing && (writing.target || writing.changing.length) ? { ...writing.target, changing: writing.changing } : undefined;
         // The Run's own reads name the memories its model asked to expand. Its one read that names nothing is the automatic
         // recall, which reads as a task would: what is open only to explicit reads stays closed to it.
         const { run_explicit: _explicit, ...asTask } = caller;

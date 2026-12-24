@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { isTerminalEventType, type DynamicTool, type ExactRef, type ResolveCheck, type Runtime } from "@prologue/sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isSidePanelGrant, permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { askedAtEachUse, permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { agentTextMaterialContent, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
@@ -48,7 +48,7 @@ import { stopSdkRun } from "./prologue-common.js";
 import { bindWorkDelegation, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { worksOnBoard } from "../tool-catalog.js";
-import { dimensionTags } from "./prologue-memory-values.js";
+import { readerFacts } from "./prologue-memory-values.js";
 import type { RunDeps, Session, ChildRole, ChildMaterials, ChildDispatches, Started } from "./prologue-node-port.js";
 import { roundCharacter, roundChecks, hostSystemTools, roundMaterials, roundPanel, roundSurface, roundBinding, roundFocus, systemTools, stageMaterials } from "./prologue-round-setup.js";
 import { watchChild } from "./prologue-round-children.js";
@@ -95,7 +95,7 @@ function assertRound(input: PrologueStartInput, index: SessionIndex | undefined)
  */
 async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: SessionIndex["attempts"][number]) {
   const intent = structuredClone({ ...attempt, ...(input.memory ? { memory_context: {
-    class_restrictions: input.memory.class_restrictions, consumer: input.memory.consumer, current_scene: input.memory.current_scene,
+    spaces: input.memory.spaces, ...(input.memory.character_id ? { character_id: input.memory.character_id } : {}), consumer: input.memory.consumer, current_scene: input.memory.current_scene,
     ...(input.memory.facts ? { facts: input.memory.facts } : {}),
     ...(input.memory.usage ? { usage: input.memory.usage } : {}),
   } } : {}) });
@@ -237,7 +237,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       // could use (BL-1073).
       ...(input.memory ? { memory: { consumer: input.memory.consumer, currentScene: input.memory.current_scene,
         addressable: !!input.action_gateway || !!input.actions?.tools.some(tool => (tool.provider_id ?? tool.provider.provider_id) === MEMORY_PROVIDER_ID),
-        ...(input.memory.facts ? { facts: { tags: dimensionTags(input.memory.facts) } } : {}),
+        ...readerFacts(input.memory),
         scopes: input.memory.scopes, resident: parts.pinnedMemory, task: input.memory.task, skip: input.memory.skip,
         ...(input.memory.task && !input.memory.skip ? recallText(input.task, input.memory.task_text) : {}),
         ...(input.memory.namespaces ? { filter: { namespace: input.memory.namespaces } } : {}),
@@ -286,7 +286,7 @@ export function pluginRevocationSignal(
   const partitionScope = owner.project_id ? permissionScopeKey({ kind: "partition", partitionId: owner.project_id }) : undefined;
   const unsubscribe = permissions.onRevoked(event => {
     if (event.capability.startsWith("delegation:")) return;
-    if (isSidePanelGrant(event.capability)) return;
+    if (askedAtEachUse(event.capability)) return;
     // Per-action Assistant switches (`assistant:disabled:*`, `assistant:confirm:*`) are enforced per action by
     // `AssistantActionPolicies.hold()` so turning off one action rejects that action without aborting unrelated work (`APR-07`, `APR-08`).
     if (isAssistant && (event.capability.startsWith("assistant:disabled:") || event.capability.startsWith("assistant:confirm:"))) return;

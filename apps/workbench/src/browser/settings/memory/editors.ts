@@ -28,6 +28,7 @@ import {
   memoryLabels,
   newCommand,
   paintNavigation,
+  pageSpaces,
   paintSelection,
   readText,
   restoreCommands,
@@ -39,8 +40,10 @@ import {
   type MemoryPage,
   type MemoryState,
 } from "./model.js";
+import { spacesControl } from "./spaces.js";
 
-function pageInput({ filters, scope }: MemoryState, cursor?: string): MemoryPageRequest & { filter: MemoryPageFilter } {
+function pageInput(state: MemoryState, cursor?: string): MemoryPageRequest & { filter: MemoryPageFilter } {
+  const { filters } = state, spaces = pageSpaces(state);
   const filter: MemoryPageFilter = {};
   if (filters.kind) filter.kinds = [filters.kind as MemoryFormalKind];
   if (filters.source) filter.sources = [filters.source as MemorySource];
@@ -49,7 +52,7 @@ function pageInput({ filters, scope }: MemoryState, cursor?: string): MemoryPage
   if (filters.scene === "unclassified") filter.unclassified = true;
   else if (filters.scene) filter.scenes = [filters.scene];
   if (filters.expired) filter.expired = filters.expired === "true";
-  return { scope, filter, ...(filters.query.trim() ? { query: filters.query.trim() } : {}), ...(cursor ? { cursor } : {}) };
+  return { ...(spaces ? { spaces } : {}), filter, ...(filters.query.trim() ? { query: filters.query.trim() } : {}), ...(cursor ? { cursor } : {}) };
 }
 
 /**
@@ -132,7 +135,7 @@ export async function readPage(page: MemoryPage, cursor?: string, trail: Cursor[
   try {
     const first = overview ? await api.overview(state.scope, active.signal) : undefined;
     const result = first && !Object.keys(input.filter).length && !input.query && !cursor ? first : await api.page(input, active.signal);
-    const operations = await api.operations(state.scope, undefined, active.signal);
+    const operations = await api.operations(undefined, active.signal);
     if (state.reader !== active || !root.isConnected) return;
     restoreCommands(page, operations, true, first?.plugin_titles || state.data?.plugin_titles);
     if (state.removing) return invalidateRead(page);
@@ -552,7 +555,10 @@ export function itemEditor(page: MemoryPage, editor: OpenEditor, item: MemoryMan
     : state.session
       ? classificationFields(page, { classification: { scenes: [state.session.kind], lifecycle: "session" }, expires_at: null })
       : null;
+  // One written here says where it is used. Changing that later is a decision of its own, beside the words.
+  const where = item || state.session ? null : spacesControl(pageSpaces(state)!.slice(-1), state.projects);
   form.append(area, fields);
+  if (where) form.append(el("strong", "settings-muted", readText("workbench.settings-memory.where-title")), where.node);
   if (correction) form.append(correction.host);
   form.append(row);
   form.addEventListener("submit", async (event) => {
@@ -563,14 +569,15 @@ export function itemEditor(page: MemoryPage, editor: OpenEditor, item: MemoryMan
     if (task.value.trim()) applies.task = task.value.trim();
     else delete applies.task;
     try {
-      const correctionValue = correction?.read(!item || kind.value !== item.kind);
+      const correctionValue = correction?.read(!item || kind.value !== item.kind), spaces = where?.read();
+      if (where && !spaces) throw new Error(readText("workbench.settings-memory.where-choose-project"));
       const message = item || correctionValue ? "workbench.settings-memory.saved" : "workbench.settings-memory.kept";
       await run(
         page,
         () =>
           item
             ? submit("/change", { action: correctionValue ? "reclassify" : "update", ...correctionValue, text, kind: kind.value as MemoryFormalKind, applies, memory_id: item.memory_id, expected_version: item.version })
-            : submit("/items", { scope: state.scope, text, kind: kind.value as MemoryKind, applies, ...correctionValue }),
+            : submit("/items", { ...(spaces ? { spaces } : {}), text, kind: kind.value as MemoryKind, applies, ...correctionValue }),
         message,
       );
     } catch (failure) {
@@ -600,7 +607,7 @@ export function historyPanel(page: MemoryPage, item: MemoryManagementItem, host:
         entry.append(
           el("span", "memory-history-version", readText("workbench.settings-memory.version-number", { version: revision.version }) + " · " + day(revision.at) + " · " + actorText(revision.by)),
           el("span", "", revision.text),
-          el("span", "settings-muted", readText(FORMAL_KIND[revision.kind]) + " · " + appliesText(revision.applies, item.scope, revision.classification)),
+          el("span", "settings-muted", [readText(FORMAL_KIND[revision.kind]), appliesText(revision.applies, revision.classification)].filter(Boolean).join(" · ")),
           el(
             "span",
             "settings-muted",

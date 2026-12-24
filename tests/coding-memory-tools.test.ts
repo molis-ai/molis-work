@@ -41,33 +41,30 @@ async function coding(t: TestContext) {
     const run = await f.ended(started.body.run.ref);
     assert.equal(run.phase, "completed", run.stop_reason);
   };
-  return { memory, round, child };
+  return { memory, round, child, projectId };
 }
 
 test("115-2A: a Coding round looks up what is kept and asks to keep something, which waits for the person", { timeout: 180_000 }, async t => {
-  const KEPT = "回答先给结论", ASKED = "提交说明用中文写", { memory, round } = await coding(t);
-  assert.equal((await memory.invoke(memoryActions.write, { scope: "personal", text: KEPT, said: KEPT })).outcome, "written");
+  const KEPT = "回答先给结论", ASKED = "提交说明用中文写", { memory, round, projectId } = await coding(t);
+  assert.equal((await memory.invoke(memoryActions.write, { spaces: ["*"], text: KEPT, said: KEPT })).outcome, "written");
   let tools: string[] = [], listed = "", asked = "", guide = "";
   await round("discuss", [request => { tools = offered(request); guide = request.tools!.find(tool => tool.name === "remember")!.description ?? ""; return { name: "list-memories", input: {} }; },
-    request => { listed = said(request); return { name: "remember", input: { text: ASKED, scope: "project", said: ASKED } }; },
+    request => { listed = said(request); return { name: "remember", input: { text: ASKED, said: ASKED } }; },
     request => { asked = said(request); return undefined; }]);
   assert.deepEqual(tools, ["remember", "list-memories"], "it neither switches off nor erases what is kept");
   assert.match(guide, /leaves a suggestion that waits for the person/);
   assert.ok(MEMORY_TOOLS.slice(2).every(name => !guide.includes(name)), "and is told of no tool it does not have");
   assert.match(listed, new RegExp(KEPT, "u"));
   assert.match(asked, /takes effect only after they accept it/);
-  const kept = async () => (await memory.invoke(memoryActions.list, { scope: "all" })).items.map(item => item.text);
+  const kept = async () => (await memory.invoke(memoryActions.list, {})).items.map(item => item.text);
   assert.deepEqual(await kept(), [KEPT], "nothing was kept by the round");
-  const { candidates } = await memory.invoke(memoryActions.candidates, { scope: "all" });
-  assert.deepEqual(candidates.map(item => [item.text, item.scope]), [[ASKED, "project"]], "the person is asked");
+  const { candidates } = await memory.invoke(memoryActions.candidates, {});
+  assert.deepEqual(candidates.map(item => [item.text, item.spaces]), [[ASKED, [projectId]]], "the person is asked");
   await memory.invoke(memoryActions.accept, { candidate_id: candidates[0]!.candidate_id });
   assert.deepEqual((await kept()).sort(), [KEPT, ASKED].sort());
 
   // The person's switch for AI work holds for the tools as for what a round is given.
-  for (const scope of ["personal", "project"] as const) {
-    const { prefs } = await memory.invoke(memoryActions.prefs, { scope });
-    await memory.invoke(memoryActions.savePrefs, { scope, prefs: { consumers: { ...prefs.consumers, agent: false } } });
-  }
+  for (const scope of ["personal", "project"] as const) await memory.invoke(memoryActions.saveReader, { scope, reader: "plugins", allowed: false });
   let refused = "";
   await round("discuss", [() => ({ name: "list-memories", input: {} }), request => { refused = said(request); return undefined; }]);
   assert.ok(refused && !refused.includes(KEPT) && !refused.includes(ASKED), refused);
@@ -75,7 +72,7 @@ test("115-2A: a Coding round looks up what is kept and asks to keep something, w
 
 test("115-2A: a subagent of a Coding round looks up what is kept and keeps nothing", { timeout: 180_000 }, async t => {
   const KEPT = "回答先给结论", { memory, round, child } = await coding(t);
-  await memory.invoke(memoryActions.write, { scope: "personal", text: KEPT, said: KEPT });
+  await memory.invoke(memoryActions.write, { spaces: ["*"], text: KEPT, said: KEPT });
   let answer = "";
   await round("collaborate", [request => ({ name: "delegate-work", input: { subagent: { instruction: "SUBAGENT_LOOKS: 看看记着什么", idempotencyKey: "looks",
     character: /molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u.exec(JSON.stringify(request.system))![0] } } }), request => { answer = said(request); return undefined; }]);
@@ -90,7 +87,7 @@ test("115-2A: a helper of the Assistant looks up with the Assistant's own look-u
     actions: async () => ({ discover: async () => [], invoke: async () => assert.fail("not through its actions"), ...(memory ? { memory } : {}) }),
   } as never, "prologue", { role_id: "assistant", execution: "operate", host_tools: [] } as never, { actor_id: "person", project_id: "p1" });
   const given = async (memory: object | undefined) => (await execution(memory).subagentGateway!({ role_id: "helper", execution: "read-only", host_tools: [] } as never, { session_id: "child", runtime_id: "prologue" })).client.memory!;
-  const kept = [{ memory_id: "m1", scope: "personal", text: "回答先给结论" }], call = { signal: new AbortController().signal, operation_id: "op" };
+  const kept = [{ memory_id: "m1", spaces: ["*"], text: "回答先给结论" }], call = { signal: new AbortController().signal, operation_id: "op" };
   const own = await given({ list: async () => kept, remember: async () => assert.fail("a helper keeps nothing"), forget: async () => assert.fail("nor forgets") });
   assert.deepEqual(Object.keys(own), ["list"]);
   assert.deepEqual(await own.list(call), kept);

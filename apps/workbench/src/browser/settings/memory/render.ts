@@ -1,5 +1,5 @@
-import type { MemoryChangeRequest, MemoryConsumer, MemoryManagementItem, MemoryPair, MemoryPrefsChange } from "@molis-ai/molis-work-contracts/services/memory";
-import { dispatch, historyPanel, itemEditor, mutation, openEditor, placeRows, renewalEditor, run, textEditor } from "./editors.js";
+import type { MemoryChangeRequest, MemoryManagementItem, MemoryPair, MemoryPrefsChange, MemoryReadersView } from "@molis-ai/molis-work-contracts/services/memory";
+import { historyPanel, itemEditor, mutation, openEditor, placeRows, renewalEditor, run, textEditor, type Outcome } from "./editors.js";
 import {
   actorText,
   button,
@@ -9,9 +9,7 @@ import {
   expiryText,
   FORMAL_KIND,
   KIND,
-  memoryBase,
   memoryLabels,
-  newCommand,
   paintNavigation,
   paintSelection,
   PREFERENCE_SOURCE,
@@ -22,20 +20,22 @@ import {
   type MemoryData,
   type MemoryPage,
 } from "./model.js";
+import { askSpaces, spacesText } from "./spaces.js";
 
 type Toggle = "form" | "auto" | "auto_merge" | "learn_from_work" | "learn_from_ui";
-const preferencePath = (box: HTMLInputElement) => {
-  const [key, consumer] = box.dataset.memoryPref!.split(".");
-  return key === "consumers" ? { consumer: consumer as MemoryConsumer } : { toggle: key as Toggle };
-};
+/** 谁能用: the readers with a switch of their own on this page. */
+type ReaderSwitch = "assistant" | "plugins" | "mcp_clients";
 export function bindPreferences(page: MemoryPage) {
   const { state, api, root, part } = page;
   const save = (patch: MemoryPrefsChange | null) =>
     run(page, async () => { Object.assign(state.data!, await api.savePreference(state.data!.preference_setting!, state.scope, patch)); }, "workbench.settings-memory.saved");
   part("preference-inherit").addEventListener("click", () => save(null));
   root.querySelectorAll<HTMLInputElement>("[data-memory-pref]").forEach((box) => {
-    const path = preferencePath(box);
-    box.addEventListener("change", () => save(path.consumer ? { consumers: { [path.consumer]: box.checked } } : { [path.toggle!]: box.checked }));
+    box.addEventListener("change", () => save({ [box.dataset.memoryPref as Toggle]: box.checked }));
+  });
+  root.querySelectorAll<HTMLInputElement>("[data-memory-reader]").forEach((box) => {
+    box.addEventListener("change", () =>
+      run(page, async () => { Object.assign(state.data!, await api.saveReader(state.scope, box.dataset.memoryReader as ReaderSwitch, box.checked)); }, "workbench.settings-memory.saved"));
   });
 }
 function paintPrefs({ root, part, state }: MemoryPage, data: MemoryData) {
@@ -43,8 +43,11 @@ function paintPrefs({ root, part, state }: MemoryPage, data: MemoryData) {
   part("preference-source").textContent = setting ? readText("workbench.settings-memory.value-source", { source: readText(PREFERENCE_SOURCE[setting.source]) }) : "";
   part("preference-inherit").hidden = !setting || !Object.hasOwn(setting.layers, state.scope);
   root.querySelectorAll<HTMLInputElement>("[data-memory-pref]").forEach((box) => {
-    const path = preferencePath(box);
-    box.checked = Boolean(path.consumer ? prefs?.consumers[path.consumer] : prefs?.[path.toggle!]);
+    box.checked = Boolean(prefs?.[box.dataset.memoryPref as Toggle]);
+    box.disabled = false;
+  });
+  root.querySelectorAll<HTMLInputElement>("[data-memory-reader]").forEach((box) => {
+    box.checked = Boolean((data.readers as MemoryReadersView)[box.dataset.memoryReader as ReaderSwitch]);
     box.disabled = false;
   });
   const askRow = root.querySelector("[data-memory-pref-ask]");
@@ -72,64 +75,27 @@ function focusBack(page: MemoryPage, trigger: HTMLElement) {
   (shown(trigger) || page.part("add"))?.focus({ preventScroll: true });
 }
 
-type Project = { project_id: string; display_name: string };
-function moveIntoProject(page: MemoryPage, item: MemoryManagementItem, trigger: HTMLElement) {
-  const { root, fail } = page;
-  const projectChoices: Project[] = (() => {
-    try { return JSON.parse(root.dataset.memoryProjects || "[]"); } catch { return []; }
-  })();
-  if (!projectChoices.length) return fail(new Error(readText("workbench.settings-memory.no-project-to-move-into")));
-  const dialog = el("dialog", "mw-dialog memory-confirm memory-project-picker");
-  dialog.dataset.slot = "dialog";
-  const titleId = "memory-project-" + Date.now().toString(36);
-  dialog.setAttribute("aria-labelledby", titleId);
-  const form = el("form", "mw-form mw-dialog__shell", null, { method: "dialog" });
-  const header = el("header", "mw-form__header");
-  const heading = el("div");
-  heading.append(el("h2", "", readText("workbench.settings-memory.move-into-which-project"), { id: titleId }), el("p", "", readText("workbench.settings-memory.after-moving-used-only-in-that-project")));
-  header.append(heading);
-  const list = el("div", "memory-project-choices");
-  let chosen: Project | undefined;
-  projectChoices.forEach((choice) => {
-    const option = button(choice.display_name, "mw-btn--secondary");
-    option.className = "mw-btn mw-btn--secondary mw-btn--md";
-    option.addEventListener("click", () => { chosen = choice; dialog.close(); });
-    list.append(option);
-  });
-  const footer = el("footer", "mw-form__footer");
-  const cancel = button(readText("workbench.settings-memory.cancel"), "mw-btn--ghost");
-  cancel.className = "mw-btn mw-btn--ghost mw-btn--md";
-  cancel.addEventListener("click", () => dialog.close());
-  footer.append(cancel);
-  form.append(header, list, footer);
-  dialog.append(form);
-  dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
-  dialog.addEventListener("close", () => {
-    dialog.remove();
-    focusBack(page, trigger);
-    if (!chosen) return;
-    const command = newCommand(page.state.data, ["/change", { action: "move", to: "project", memory_id: item.memory_id, expected_version: item.version }], memoryBase(chosen.project_id));
-    void run(page, () => dispatch(page, command), "workbench.settings-memory.moved-2");
-  });
-  root.append(dialog);
-  dialog.showModal();
-  list.querySelector("button")?.focus();
+async function changeSpaces(page: MemoryPage, item: MemoryManagementItem, trigger: HTMLElement, change: (spaces: string[]) => Promise<Outcome>) {
+  const spaces = await askSpaces(page.root, { about: item.text, value: item.spaces, projects: page.state.projects, confirm: readText("workbench.settings-memory.save") });
+  focusBack(page, trigger);
+  if (!spaces || spaces.length === item.spaces.length && spaces.every((space) => item.spaces.includes(space))) return;
+  await run(page, () => change(spaces), "workbench.settings-memory.where-changed");
 }
 
 function paintItems(page: MemoryPage) {
   const { state, part, api, fail } = page;
-  const { data, selected, scope, session, project } = state;
+  const { data, selected, session, project, projects } = state;
   if (!data) return;
   const { classificationText, appliesText } = memoryLabels(state);
   const list = part("list");
   paintSelection(page);
-  const items = (data.items || []).filter((item) => item.scope === scope || (scope === "project" && item.scope === "character"));
+  const items = data.items || [];
   if (!items.length) {
     placeRows(list, [el("li", "memory-empty settings-muted", readText(data.exhausted ? "workbench.settings-memory.no-memories-match" : "workbench.settings-memory.search-not-finished-continue-check-more-memories"))]);
     return;
   }
   placeRows(list, items.map((item) => {
-    const row = el("li", "memory-row" + (item.state !== "active" ? " is-off" : ""));
+    const row = el("li", "memory-row" + (item.state !== "active" ? " is-off" : "")), applies = appliesText(item.applies, item.classification);
     const submit = mutation(page);
     const change = (values: Omit<MemoryChangeRequest, "memory_id" | "expected_version">) => submit("/change", { ...values, memory_id: item.memory_id, expected_version: item.version });
     row.dataset.memoryId = item.memory_id;
@@ -154,7 +120,7 @@ function paintItems(page: MemoryPage) {
       el("span", "", readText("workbench.settings-memory.valid-until-named", { value: expiryText(item.expires_at) })),
     );
     if (item.expired) meta.append(el("span", "memory-tag memory-tag--state", readText("workbench.settings-memory.expired-2")));
-    if (item.scope === "character") meta.append(el("span", "memory-tag memory-tag--character", readText("workbench.settings-memory.role-named", { title: item.character_title || readText("workbench.settings-memory.actor-agent") })));
+    if (item.character_id) meta.append(el("span", "memory-tag memory-tag--character", readText("workbench.settings-memory.role-named", { title: item.character_title || readText("workbench.settings-memory.actor-agent") })));
     if (item.plugin_id) meta.append(el("span", "memory-tag", readText("workbench.settings-memory.plugins-n", { name: readText("workbench.settings-memory.src-plugin-generic") })));
     meta.append(el("span", "memory-tag memory-tag--" + item.source, readText("workbench.settings-memory.source-at", { source: readText(SOURCE[item.source] ? SOURCE[item.source] : "common.text.unavailable"), at: day(item.created_at) })));
     if (item.state !== "active") {
@@ -163,7 +129,8 @@ function paintItems(page: MemoryPage) {
       meta.append(status);
     }
     meta.append(
-      el("span", "", readText("workbench.settings-memory.applies-named", { value: appliesText(item.applies, item.scope, item.classification) })),
+      el("span", "", readText("workbench.settings-memory.where-named", { where: spacesText(item.spaces, projects) })),
+      ...(applies ? [el("span", "", readText("workbench.settings-memory.applies-named", { value: applies }))] : []),
       el("span", "", item.last_used ? readText("workbench.settings-memory.last-referenced-turn-named", { title: item.last_used.title }) + " · " + day(item.last_used.at) : readText("workbench.settings-memory.no-confirmed-reference")),
     );
     const origin = el("details", "memory-origin");
@@ -171,8 +138,9 @@ function paintItems(page: MemoryPage) {
     copy.append(meta, origin);
     const actions = el("div", "memory-actions");
     if (session && item.classification?.lifecycle !== "session") {
-      const elsewhere = el("a", "mw-btn mw-btn--ghost mw-btn--sm", readText(item.project_id ? "workbench.settings-memory.manage-in-project" : "workbench.settings-memory.manage-in-personal"), {
-        href: (item.project_id ? "/projects/" + encodeURIComponent(item.project_id) : "") + "/settings/memory",
+      const home = item.spaces.find((space) => projects.some((one) => one.project_id === space));
+      const elsewhere = el("a", "mw-btn mw-btn--ghost mw-btn--sm", readText(home ? "workbench.settings-memory.manage-in-project" : "workbench.settings-memory.manage-in-personal"), {
+        href: (home ? "/projects/" + encodeURIComponent(home) : "") + "/settings/memory",
       });
       elsewhere.dataset.memoryManageElsewhere = "";
       actions.append(elsewhere);
@@ -193,15 +161,12 @@ function paintItems(page: MemoryPage) {
       node.addEventListener("click", () => { more.open = false; handler(); });
       menu.append(node);
     };
-    if (item.scope !== "character" && !item.plugin_id)
-      menuItem(readText(item.scope === "project" ? "workbench.settings-memory.make-personal" : "workbench.settings-memory.make-project-memory"), () => {
-        if (item.scope === "personal" && !project) return moveIntoProject(page, item, summary);
-        run(page, () => change({ action: "move", to: item.scope === "project" ? "personal" : "project" }), "workbench.settings-memory.moved-2");
-      });
+    if (item.classification?.lifecycle !== "session")
+      menuItem(readText("workbench.settings-memory.where-change"), () => void changeSpaces(page, item, summary, (spaces) => change({ action: "spaces", spaces })));
     if (item.expired && item.expires_at && item.classification?.lifecycle !== "session")
       menuItem(readText("workbench.settings-memory.renew-expiry"), () => openEditor(page, row, (editor) => renewalEditor(page, editor, item)));
     menuItem(readText("workbench.settings-memory.history"), () => historyPanel(page, item, copy));
-    if (item.scope === "project" && project)
+    if (project && item.spaces.includes(project))
       menuItem(readText("workbench.settings-memory.promote-project-guidance"), async () => {
         try { window.location.assign(await api.guidanceUrl(item.memory_id, item.version)); } catch (failure) { fail(failure); }
       });
@@ -264,15 +229,14 @@ function paintChanges(page: MemoryPage, data: MemoryData) {
         : change.text
           ? readText("workbench.settings-memory.change-named", { change: readText(CHANGE[change.kind] ? CHANGE[change.kind] : "common.text.unavailable"), text: change.text })
           : readText(CHANGE[change.kind] ? CHANGE[change.kind] : "common.text.unavailable") +
-            (change.moved_to
-              ? " · " + readText(change.moved_to === "personal" ? "workbench.settings-memory.moved-to-personal" : "workbench.settings-memory.moved-to-project")
-              : change.memory_id && change.kind !== "removed"
-                ? " · " + readText(change.text_expired ? "workbench.settings-memory.changed-since-its-text-not-kept" : change.text_unreadable ? "common.text.unavailable" : "workbench.settings-memory.since-deleted-its-text-not-kept")
-                : "");
+            (change.memory_id && change.kind !== "removed"
+              ? " · " + readText(change.text_expired ? "workbench.settings-memory.changed-since-its-text-not-kept" : change.text_unreadable ? "common.text.unavailable" : "workbench.settings-memory.since-deleted-its-text-not-kept")
+              : "");
     copy.append(el("strong", "", head));
     const meta = [
       day(change.at),
       actorText(change.by),
+      change.kind === "spaces" && change.spaces.length ? spacesText(change.spaces, page.state.projects) : "",
       change.undone_by ? readText("workbench.settings-memory.undone-by", { actor: actorText(change.undone_by) }) : "",
       change.rule,
       change.reason,

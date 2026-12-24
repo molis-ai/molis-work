@@ -1,5 +1,6 @@
 import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { AssistantRecovery, AssistantWork, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderAssistantSavedText as savedAssistantText } from "../../assistant-text-html.js";
@@ -14,7 +15,7 @@ import { el, keyed, placer, workApiPath } from "./stage.js";
 import type { createSubtaskEntry } from "./subtask-entry.js";
 import type { TerminalPane } from "./terminal.js";
 import type { Api, Host, PositionList, Problem, Put, ReadText, Round, Session, StableReply, View } from "./types.js";
-import { represented } from "./work-stream.js";
+import { represented, workRoute } from "./work-stream.js";
 
 export const problemOf = (error: unknown) => {
   const next = error as Problem;
@@ -82,22 +83,22 @@ export function createSummary({ pickable, api, adoptView, confirmMemoryRemoval, 
         if (change.undoable && !undone) actions.push(kit.sideAct(readText("workbench.assistant-island.undo"), change.text, async () => {
           if ((change.kind === "auto_kept" || change.kind === "kept") && !await confirmMemoryRemoval(readText("workbench.settings-memory.delete-memory"),
             globalThis.t.text("workbench.settings-memory.nothing-will-use-text-anywhere-once-deleted-its", { text: change.text }), readText("workbench.settings-memory.delete"))) return;
-          await molisWorkRequest(host.route("/api/memory/changes/" + encodeURIComponent(change.change_id) + "/undo"), { method: "POST", fallback: readText("workbench.assistant-island.could-not-undo") });
+          await molisWorkRequest(workRoute(work!.scope.project_id, session, host.route, "/api/memory/changes/" + encodeURIComponent(change.change_id) + "/undo"), { method: "POST", fallback: readText("workbench.assistant-island.could-not-undo") });
           await reload();
         }, false, "secondary", "undo"));
         if (!undone) actions.push(kit.sideAct(readText("workbench.assistant-island.see-settings"), change.text, async () => {
-          const scoped = change.scope === "project" ? change.project_id || session.project?.id : "";
+          const here = session.project?.id, projects = change.spaces.filter((space) => space !== MEMORY_EVERYWHERE && space !== PERSONAL_SPACE_PROJECT_ID);
+          const scoped = here && projects.includes(here) ? here : projects[0];
           const href = scoped ? "/projects/" + encodeURIComponent(scoped) + "/settings/memory" : "/settings/memory";
           const handled = scoped
             ? !document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href: new URL(href, location.origin).href }, cancelable: true }))
             : !document.dispatchEvent(new CustomEvent("molis-work:open-settings-section", { detail: { section: "memory" }, cancelable: true }));
           if (handled) setPanel(false); else location.assign(href);
         }, true));
-        const scope = kit.proc.memoryScope(change.scope);
+        const scope = kit.proc.memoryPlace(change.spaces);
         if (undone && (!UNDONE_WORD[change.kind] || !change.text && !change.text_expired && !change.text_unreadable)) return kit.card({ icon: "sparkles", title: readText("workbench.assistant-island.undone-deleted-memory"), done: true, sub: scope, actions });
         return kit.card({ icon: "sparkles", tone: undone ? "" : "suggest", done: undone,
-          title: change.text || readText(change.moved_to === "personal" ? "workbench.settings-memory.moved-to-personal" : change.moved_to ? "workbench.settings-memory.moved-to-project"
-            : change.text_expired ? "workbench.settings-memory.changed-since-its-text-not-kept" : change.text_unreadable ? "common.text.unavailable" : "workbench.settings-memory.since-deleted-its-text-not-kept"),
+          title: change.text || readText(change.text_expired ? "workbench.settings-memory.changed-since-its-text-not-kept" : change.text_unreadable ? "common.text.unavailable" : "workbench.settings-memory.since-deleted-its-text-not-kept"),
           sub: [scope, undone ? readText(UNDONE_WORD[change.kind]) : KEPT_WORD[change.kind] ? readText(KEPT_WORD[change.kind]) : ""].filter(Boolean).join(" · "), actions });
       });
       const list = (block: string, ...parts: [string, HTMLElement[]][]) => { const box = el("div", "assistant-group-list"); parts.forEach(([label, cards]) => cards.length && box.append(kit.group(label, kit.stack(cards, work!.work_id + ":" + block + ":" + label)))); return box.children.length ? box : null; };
@@ -201,7 +202,7 @@ export function createSidePath(options: SidePathOptions) {
       if (suggestionsUnavailable) cards.push(kit.card({ icon: "alert", tone: "attention", title: readText("workbench.assistant-island.memory-candidates-unavailable"), actions: [kit.sideAct(readText("common.control.retry"), readText("workbench.assistant-island.memory-candidates-unavailable"), () => reload(), false, "secondary")] }));
       suggestions.forEach((candidate) => {
         const settle = (path: string) => async () => { await api("/memory-candidates/" + encodeURIComponent(candidate.candidate_id) + path, "POST", { expected_version: candidate.version }); if (path === "/accept") requestTransfer({ to: { kind: "settings-entry", section: "memory" } }); await reload(); };
-        cards.push(kit.card({ icon: "sparkles", tone: "suggest", ask: true, title: readText(candidate.held ? "workbench.assistant-island.asked-me-remember-named" : "workbench.assistant-island.remember-named", { text: candidate.text }), detail: candidate.held, sub: (candidate.held ? "" : candidate.why + " · ") + kit.proc.memoryScope(candidate.scope), actions: [kit.sideAct(readText("workbench.assistant-island.keep"), candidate.text, settle("/accept"), false, "primary"), kit.sideAct(readText("workbench.assistant-island.no-thanks"), candidate.text, settle("/discard"), false, "secondary")] }));
+        cards.push(kit.card({ icon: "sparkles", tone: "suggest", ask: true, title: readText(candidate.held ? "workbench.assistant-island.asked-me-remember-named" : "workbench.assistant-island.remember-named", { text: candidate.text }), detail: candidate.held, sub: (candidate.held ? "" : candidate.why + " · ") + kit.proc.memoryPlace(candidate.spaces), actions: [kit.sideAct(readText("workbench.assistant-island.keep"), candidate.text, settle("/accept"), false, "primary"), kit.sideAct(readText("workbench.assistant-island.no-thanks"), candidate.text, settle("/discard"), false, "secondary")] }));
       });
       kit.paintBlock(node, readText("workbench.assistant-island.still-waiting"), "bell", cards.length ? kit.stack(cards) : null, suggestionsUnavailable ? "" : String(cards.length), true, true);
     });

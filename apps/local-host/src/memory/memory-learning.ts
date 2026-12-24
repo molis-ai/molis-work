@@ -231,11 +231,12 @@ async function pluginLearningOriginals(adapter: AgentRuntimeAdapter, payload: Pi
     || session.owner.plugin_id !== owner.plugin_id || session.owner.install_id !== owner.install_id) return null;
   const run = await adapter.read({ session_id: payload.session_id, run_id: payload.run_id });
   if (run.phase !== "completed" || run.ref.session_id !== payload.session_id || run.ref.run_id !== payload.run_id
-    || !run.class_restrictions || !run.memory_scene || run.memory_scene === "assistant" || run.frozen.continued_from) return null;
+    || !run.memory_spaces || !run.memory_scene || run.memory_scene === "assistant" || run.frozen.continued_from) return null;
   const sources = memoryInputSnapshots(owner.actor_id, [run]);
   if (!sources.length) return null;
   const caller: MemoryCaller = { actor_id: owner.actor_id, project_id: owner.project_id, plugin_id: owner.plugin_id, consumer: "agent",
-    person: false, session_id: payload.session_id, current_scene: run.memory_scene, class_restrictions: structuredClone(run.class_restrictions), purpose: "task" };
+    person: false, session_id: payload.session_id, current_scene: run.memory_scene, spaces: [...run.memory_spaces], purpose: "task",
+    ...(run.frozen.character ? { character: { id: run.frozen.character.character_id, title: run.frozen.character.title } } : {}) };
   return { caller, sources, said: sources.map(source => source.text) };
 }
 

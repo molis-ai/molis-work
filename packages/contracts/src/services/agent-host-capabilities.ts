@@ -13,7 +13,6 @@ import { MATERIAL_REF_SCHEMA } from "../platform/project-materials.js";
 import { REVIEW_REFERENCE_SCHEMA } from "../platform/placement-review-types.js";
 import { LOCALE_TAG } from "../platform/ui-surface-types.js";
 import { CHARACTER_TASK_SELECTION_SCHEMA } from "../modules/characters.js";
-import { memoryClassRestrictionsSchema } from "./memory.js";
 import { MEMORY_SCENE_SCHEMA } from "./memory-parts.js";
 import { AGENT_STOP_CATEGORIES, type AgentConversationEnded, type AgentRunRef, type AgentRuntimeDescriptor, type AgentSessionLifecycleView, type AgentSessionRef, type AgentBackgroundTask, type AgentMessageAttachment, type AgentPeopleMessageAction, type AgentPeopleMessageInput, type AgentProjectConversation, type AgentProjectConversationOverlap, type AgentSessionMessage } from "./agent-host-runtime.js";
 import type { AgentSubagentCommand, AgentSubagentConversation, AgentSubagentRequestResult, AgentMcpServerInput, AgentMcpServerView, AgentCheckpoint, AgentRecoveryReport, AgentSubagentView } from "./agent-host-ports.js";
@@ -21,9 +20,6 @@ import type { AgentReviewReceipt, AgentReviewRequest } from "./agent-host-review
 import { AGENT_PICK_CHANGED_POLICIES, type AgentCreateSessionInput, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentStartInput } from "./agent-host-start.js";
 
 /** The parts of a session-message or background-command action's input (BL-364): a runtime, a session, a message or task id. */
-/** The class-restriction snapshot a Run carries (AgentMemoryClassPolicy): its own format and the class taxonomy it refers to. */
-const CLASS_POLICY_VERSION = 1;
-const CLASS_TAXONOMY_VERSION = 1;
 const runtimeId = { type: "string", minLength: 1 } as const;
 const entryId = { type: "string", minLength: 1 } as const;
 const attachments = { type: "array", items: { type: "object", required: ["kind", "id"],
@@ -172,8 +168,7 @@ const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "tu
     phase: { enum: ["started", "receiving", "ready"] }, bytes: number, target: string })),
   command_preview: shape(["call_id", "command_id", "bytes", "tail"], { call_id: string, command_id: string, bytes: number, tail: strings }),
   command_outputs: { type: "array", items: { type: "object", required: ["call_id", "run_id"], properties: { call_id: { type: "string" }, run_id: { type: "string" } } } },
-  class_restrictions: shape(["policy_version", "taxonomy_version", "personal", "project"], { policy_version: { const: CLASS_POLICY_VERSION }, taxonomy_version: { const: CLASS_TAXONOMY_VERSION },
-    personal: memoryClassRestrictionsSchema, project: memoryClassRestrictionsSchema }), memory_scene: MEMORY_SCENE_SCHEMA,
+  memory_spaces: strings, memory_scene: MEMORY_SCENE_SCHEMA,
   usage: usageOutput, awaiting_input: list(questionOutput), stop_reason: { type: "string" }, error_code: string, stop_category: { enum: AGENT_STOP_CATEGORIES }, model_failure: { enum: Object.keys(MODEL_PROVIDER_REASONS) }, stop_reason_code: { enum: ["person", "host"] }, original_input: object,
   memory_recalled: shape(["method", "omitted", "unavailable"], { method: { enum: ["pinned", "recall"] }, omitted: list(memoryRef), unavailable: strings }),
   turn_changes: list(shape(["turn", "sequence", "at", "files"], { turn: number, sequence: number, at: { type: ["string", "null"] },

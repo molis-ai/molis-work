@@ -225,6 +225,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     },
     // The platform memory, registered with this Home's Agent service (the Assistant is one of its consumers).
     memory: (...execution) => { const memory = memoryHostFor(ports.localHost); return execution.length ? memory?.withExecution(...execution) : memory?.service; },
+    memoryProjects: async () => { await memoryHostFor(ports.localHost)?.refreshProjects(); },
     memorySources: { check: (caller, request) => memoryHostFor(ports.localHost)?.checkAssistantSources(caller, request) ?? Promise.resolve(false) },
     learnFromRound: ({ work, sources, run_id }) => {
       if (!work.session_id) return;

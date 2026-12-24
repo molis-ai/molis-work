@@ -271,8 +271,8 @@ for(const mode of ['DELETE','WAL'])test(`PCSYNC-20 frozen v22 ${mode} catalog is
   
   const memory=openMemoryLedger({homeDirectory:home});
   try{memory.transaction(()=>{
-    memory.savePrefs(LOCAL_PERSON_ACTOR_ID,'personal',defaultPrefs('personal','reviewed'));
-    memory.savePrefs(LOCAL_PERSON_ACTOR_ID,'project-default',defaultPrefs('project','reviewed'));
+    memory.savePrefs(LOCAL_PERSON_ACTOR_ID,'personal',defaultPrefs('reviewed'));
+    memory.savePrefs(LOCAL_PERSON_ACTOR_ID,'project-default',defaultPrefs('reviewed'));
   });}finally{memory.close();}
   mkdirSync(directory,{recursive:true});const file=join(directory,'catalog.db');
   const db=openTestSqlite(file);db.pragma('journal_mode='+mode);db.exec("CREATE TABLE catalog_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL); INSERT INTO catalog_meta VALUES('owner','molis-work-project-catalog-v1'),('schema_version','22'); CREATE TABLE original_fact(value TEXT); INSERT INTO original_fact VALUES('retain');");db.close();

@@ -681,7 +681,7 @@ async function startAuthority(
       catch (error) { hostLog.warn("agent-host", "connected_services_unreadable", error, { project_id: runtime.project_id }); return new Set<string>(); }
     },
     actions: async (runtimeId, { validate, session, skillRound, memory, context } = {}) => {
-      const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, class_restrictions: structuredClone(memory.class_restrictions) } : undefined;
+      const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, spaces: [...memory.spaces] } : undefined;
       // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision
       // must also allow every action. A read-only round admits project reads and registered Home MCP tools only. The session is checked by the Host,
       // never one read from the request or the tool input: it scopes what the tools write and who is recorded as author (`agent:<runtime>:<session>`).

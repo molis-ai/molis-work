@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  capability as capabilities, isDirectHuman, isExternalRuntimeClient, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
+  ALL_MCP_CLIENTS_SUBJECT_KEY, capability as capabilities, isDirectHuman, isExternalRuntimeClient, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
   type AssetPublishingGrants, type GrantLifespan, type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery,
   type PermissionCheckRequest, type PermissionDecision, type PermissionGrantRecord, type PermissionRevokedEvent,
   type PermissionScope, type PermissionScopeKey, type UnifiedPermissionService,
@@ -140,7 +140,7 @@ interface GrantState {
 
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
 const conversationKey = (key: string, conversationId: string) => `${key}\u0000${conversationId}`;
-const keptOff = (capability: string) => capability === capabilities.workspaceAuto || capability === capabilities.agentNetwork || capability.startsWith("local:") || capability.startsWith(capabilities.service("")) || capability.startsWith(capabilities.action(""));
+const keptOff = (capability: string) => capability === capabilities.workspaceAuto || capability === capabilities.memoryUse || capability === capabilities.agentNetwork || capability.startsWith("local:") || capability.startsWith(capabilities.service("")) || capability.startsWith(capabilities.action(""));
 /** Durable revocation/tombstone state (`S-work-delegations`, `S-77`): direct `revoke()` transitions `allow` in-place to `deny` and never hard-deletes a `deny`. */
 const preserveDeny = (capability: string) => capability.startsWith("delegation:") || capability.startsWith("plugin:consent:");
 const forbidden = (floor: string, message: string, text_key: string) => new ActionError("actions.forbidden", message, { text_key, details: { floor } });
@@ -622,6 +622,14 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     agentNetworkOpen: (partitionId) => {
       ensureLoaded(state);
       return !lookup.find(permissionScopeKey({ kind: "partition", partitionId }), spaceSubjectKey(partitionId), capabilities.agentNetwork).deny;
+    },
+    memoryUse: (partitionId, subjectKeys) => {
+      ensureLoaded(state);
+      const at = (scope: PermissionScope) => subjectKeys.map(key => lookup.find(permissionScopeKey(scope), key, capabilities.memoryUse));
+      const own = at({ kind: "partition", partitionId });
+      if (own.some(slot => slot.deny)) return false;
+      if (own.some(slot => slot.allow)) return true;
+      return partitionId === PERSONAL_SPACE_PROJECT_ID ? !subjectKeys.includes(ALL_MCP_CLIENTS_SUBJECT_KEY) : !at({ kind: "home" }).some(slot => slot.deny);
     },
     patchToggleSync,
     revokeSync,

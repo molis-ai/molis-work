@@ -23,8 +23,7 @@ test("an external package supplies a rule target, observation coverage and a mem
   const project = h.reference.project_id, scene = "field-notes";
   const policy = memoryRuntimePolicy(() => ({
     alive: () => true, projectExists: async id => id === project, deletingProject: () => undefined,
-    prefsFor: scope => defaultPrefs(scope, "reviewed"), forgettingPhase: () => ({ isForgotten: () => false, cleanupPending: () => false }),
-    owners: () => [], candidateOwners: () => [],
+    prefsIn: () => defaultPrefs("reviewed"), bindableSpaces: () => ["*", project], forgettingPhase: () => ({ isForgotten: () => false, cleanupPending: () => false }),
   }), undefined, h.home);
   const root = join(h.home, "scene-test-runtime"), storageOwner = acquireStorageOwner(root);
   try {
@@ -36,7 +35,7 @@ test("an external package supplies a rule target, observation coverage and a mem
       const asPerson = (current_scene: string) => backend.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project,
         person: true, consumer: "ui", purpose: "management", current_scene });
       const binding = () => policy.callerForSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, plugin_id: PACKAGE_PLUGIN_ID, install_id: PACKAGE_PLUGIN_ID }, "field-session");
-      await asPerson("common").list("project", project);
+      await asPerson("common").list();
       assert.ok(!memorySceneChoices(h.home).some(row => row.scene === scene));
       const fact = PACKAGE_PLUGIN_ID + ".checked";
       const rule = declaredRule("field_review", { options: [{ key: "field.check", description: "Check the field" }, { key: "field.defer", description: "Return later" }] });
@@ -60,18 +59,18 @@ test("an external package supplies a rule target, observation coverage and a mem
       assert.deepEqual(memorySceneChoices(h.home).find(row => row.scene === scene), { scene, name: "Field Notes" });
       assert.equal((await binding())?.current_scene, scene);
       assert.equal(pluginMemoryScene(PACKAGE_PLUGIN_ID, undefined, "unrelated-partition", h.home), "common");
-      const entry = await asPerson(scene).write({ scope: "project", owner: project, text: "Record the rain at noon", origin: "person",
-        operation_id: "field-rain", meta: { kind: "fact", source: "manual", approved_by: { by: "person" },
+      const entry = await asPerson(scene).write({ text: "Record the rain at noon", origin: "person",
+        operation_id: "field-rain", meta: { kind: "fact", source: "manual", approved_by: { by: "person" }, applies_when: { spaces: [project] },
           classification: { scenes: [scene], lifecycle: "long-term" } } });
-      assert.ok((await asPerson(scene).list("project", project)).some(row => row.memory_id === entry.memory_id && row.text === entry.text && row.meta.classification?.scenes.includes(scene)));
+      assert.ok((await asPerson(scene).list()).some(row => row.memory_id === entry.memory_id && row.text === entry.text && row.meta.classification?.scenes.includes(scene)));
 
       await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
       assert.ok(!effectivePluginManifests(project, h.home).some(manifest => manifest.plugin_uuid === PACKAGE_PLUGIN_ID));
       assert.equal((await binding())?.current_scene, "common");
-      assert.ok((await asPerson("common").list("project", project)).some(row => row.memory_id === entry.memory_id && row.text === entry.text));
+      assert.ok((await asPerson("common").list()).some(row => row.memory_id === entry.memory_id && row.text === entry.text));
       await h.control("enable", { plugin_id: PACKAGE_PLUGIN_ID });
       assert.equal((await binding())?.current_scene, scene);
-      assert.ok((await asPerson(scene).list("project", project)).some(row => row.memory_id === entry.memory_id && row.text === entry.text && row.meta.classification?.scenes.includes(scene)));
+      assert.ok((await asPerson(scene).list()).some(row => row.memory_id === entry.memory_id && row.text === entry.text && row.meta.classification?.scenes.includes(scene)));
       await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true });
       assert.ok(!memorySceneChoices(h.home).some(row => row.scene === scene));
       assert.ok(!runtimeObservationCoverage(h.home).flowOwners.has(PACKAGE_PLUGIN_ID));

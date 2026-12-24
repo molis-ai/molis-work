@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -9,13 +9,13 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
-  isMemorySessionBindingAction, MEMORY_PROVIDER_ID, memoryActions, memoryLearningActions, type MemoryListResponse, type MemoryPageResponse,
+  isMemorySessionBindingAction, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, memoryActions, memoryLearningActions, type MemoryListResponse, type MemoryPageResponse,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import {
   decodePreferenceSetting, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_SETTING_KEYS,
-  MemoryService, memoryErrors, memorySettingActions, memorySettingHandlers, openMemoryLedger,
+  MemoryService, memoryErrors, memorySettingActions, memorySettingHandlers, openMemoryLedger, switchesOf,
   type MemoryCaller, type MemoryServicePorts,
 } from "@molis-ai/molis-work-service-memory";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
@@ -32,6 +32,7 @@ import { learnFromQueuedWork, pluginMemoryLearning } from "./memory-learning.js"
 import {
   memorySceneChoices, memoryWorkEvents, memoryWorkEventsAction, pluginMemoryScene, readMemoryInputSource,
 } from "./memory-plugin-scene.js";
+import { memoryReaderAccess, readersSpace, readMemoryReaders, saveMemoryReader } from "./memory-readers.js";
 import { memoryRuntimePolicy, memorySources, type MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";
 import { bindMemorySession, type AssistantMemoryBindingReader, type MemorySessionOwnerView } from "./memory-session-binding.js";
 import { memoryExtractor, modelMemorySelection, objectTitles, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
@@ -68,6 +69,8 @@ interface MemoryHost {
    * queue so a restart does not lose it. Nothing runs when the round said nothing worth learning.
    */
   learnLater(request: AssistantMemoryLearningRequest): Promise<void>;
+  /** Reads again which projects there are, before a Run or a call in the personal space binds what it may read across to. */
+  refreshProjects(): Promise<void>;
   /** Reject new business while the original runtime drains its persisted usage. */
   stopBusiness(): void;
   close(): void;
@@ -108,7 +111,7 @@ interface MemoryHostPorts {
    * elsewhere that step waits for the executor.
    */
   executes(): boolean;
-  /** Project ids in this Home, for upkeep over every project's memories. */
+  /** Project ids in this Home: what the personal space may read across to. */
   projects?(): Promise<string[]>;
   /** Whether the project is still in this Home's catalog; null when this process has no catalog to ask. */
   projectExists?(projectId: string): Promise<boolean | null>;
@@ -123,7 +126,7 @@ function memoryBackgroundWork(input: {
   shutdownSignal: AbortSignal;
 }) {
   const { ports, service, servicePorts, store, businessAlive, assertBusiness, shutdownSignal } = input;
-  const { ledger, backend } = servicePorts;
+  const { ledger } = servicePorts;
   // Drawing out memories, and daily upkeep: tasks of the runtime's own durable queue (one runner for each kind).
   const LEARN_KIND = "memory.learn", UPKEEP_KIND = "memory.upkeep";
   let queueAttached = false;
@@ -139,14 +142,10 @@ function memoryBackgroundWork(input: {
     };
     signal.throwIfAborted();
     assertBusiness();
-    const projects = await ports.projects?.().catch(() => []) ?? [];
-    signal.throwIfAborted();
-    assertBusiness();
     return runUpkeep(current, {
       homeDirectory: ports.homeDirectory,
       localHost: ports.localHost,
       caller: { ...person, signal },
-      projects,
       signal,
       beforeDispatch,
     });
@@ -175,7 +174,7 @@ function memoryBackgroundWork(input: {
       assertBusiness();
       if (task.payload.source_kind === "plugin-run") { await pluginLearning.run(task); return; }
       const outcome = await learnFromQueuedWork(ports.homeDirectory, task, { adapter: ports.agentHost.adapter(RUNTIME), service,
-        ports: { backend, ledger, ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}) }, backend: control => prologueMemoryBackend(store, control),
+        ports: servicePorts, backend: control => prologueMemoryBackend(store, control),
         alive: businessAlive, ...(ports.projectExists ? { projectExists: ports.projectExists } : {}) });
       logMemoryLearning(outcome);
     } catch (error) {
@@ -199,7 +198,7 @@ function memoryBackgroundWork(input: {
     projectReference: ports.projectReference, projectExists: ports.projectExists });
   /** What the person decided to forget and a stop cut short is finished as soon as the store is there: until then its space is closed to reads. */
   const resumeUnfinished = async () => {
-    const { failures } = await service.resumeUnfinished({ ...person, signal: shutdownSignal }, await ports.projects?.().catch(() => []) ?? []);
+    const { failures } = await service.resumeUnfinished({ ...person, signal: shutdownSignal });
     for (const error of failures) hostLog.warn("memory", "deletion_unfinished", error);
   };
   void ports.started?.().then(() => {
@@ -241,6 +240,7 @@ export async function memoryForAgentRun(localHost: HostActionClients & HostActio
   memory_scene?: string; character?: { character_id: string; title: string } }): ReturnType<MemoryService["forRun"]> {
   const held = hosts.get(localHost);
   if (!held) return null;
+  await held.host.refreshProjects();
   return held.host.service.forRun({ actor_id: LOCAL_PERSON, project_id: input.project_id, consumer: "agent", current_scene: pluginMemoryScene(input.plugin_id, input.memory_scene, input.project_id, held.home), ...(input.plugin_id ? { plugin_id: input.plugin_id } : {}), ...(input.character ? { character: { id: input.character.character_id, title: input.character.title } } : {}) },
     { query: input.task, used_for: input.used_for, ...(input.plugin_id ? { situation: { plugin_id: input.plugin_id } } : {}) });
 }
@@ -269,15 +269,21 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     return memory;
   };
   const backend = prologueMemoryBackend(store);
+  let known: readonly string[] = [];
+  // What could not be read leaves the projects as they were known: the personal space then reads no more than it did.
+  const refreshProjects = async () => { if (ports.projects) known = await ports.projects().catch(error => { hostLog.warn("memory", "projects_unread", error); return known; }); };
+  const access = memoryReaderAccess(permissions, () => known);
   // A session's memory page and clear include what was learned from what the person said in it (the source names its Runtime session).
   const sourceSession = (ref: AgentMemorySourceRef) => readMemoryInputSource(ref)?.session_id;
-  const servicePorts = { backend, ledger, startedAt: new Date().toISOString(), sourceSession, ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}),
+  const servicePorts = { backend, ledger, access, startedAt: new Date().toISOString(), sourceSession, ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}),
     ...(ports.projectExists ? { projectExists: (id: string) => ports.projectExists!(id).catch(() => null) } : {}) };
   const projection = new MemoryService(servicePorts);
   const service = controlledMemoryService(servicePorts, control => prologueMemoryBackend(store, control),
     { beforeEffect: async () => assertBusiness(), assert_current: assertBusiness });
   const forCall = (context: ActionExecutionContext) => memoryCallService(context, servicePorts, control => prologueMemoryBackend(store, control), businessAlive,
     memoryEditCheck(permissions, context));
+  /** A call in the personal space may read across to the projects there are now. */
+  const reading = async (context: ActionExecutionContext) => { if ((context.project_id ?? PERSONAL_SPACE_PROJECT_ID) === PERSONAL_SPACE_PROJECT_ID) await refreshProjects(); return forCall(context); };
   const caller = memoryCaller;
   const { upkeepNow, learnLater, pluginLearning } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness, shutdownSignal: shutdown.signal });
   // Only words known to carry a provider's key: the store's code also stands for a changed retry and a damaged row, whose outcome is not known.
@@ -291,14 +297,14 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
       const projectId = context.project_id!;
       assertBusiness();
       if (!ports.agentHost.descriptors().some(runtime => runtime.runtime_id === RUNTIME)) return memoryWorkEvents([], projectId, input);
-      const result = await forCall(context).list(caller(context), { scope: "project", states: ["active"] });
+      const result = await forCall(context).list(caller(context), { spaces: [projectId], states: ["active"] });
       return memoryWorkEvents(result.items, projectId, input);
     }),
     bindActionHandler(memoryLearningActions.enqueue, (input, context) => pluginLearning.enqueue(context, input)),
     bindActionHandler(memoryLearningActions.form, (input, context) => pluginLearning.form(context, input)),
-    bindActionHandler(memoryActions.recall, (input, context) => forCall(context).recall(caller(context), input, { beforeEffect: () => context.beforeEffect(), readMode: context.memory_read_mode ?? "task" })), // concurrent: it changes nothing
+    bindActionHandler(memoryActions.recall, async (input, context) => (await reading(context)).recall(caller(context), input, { beforeEffect: () => context.beforeEffect(), readMode: context.memory_read_mode ?? "task" })), // concurrent: it changes nothing
     bindActionHandler(memoryActions.page, (input, context) => forCall(context).page(caller(context), input)),
-    bindActionHandler(memoryActions.list, (input, context) => forCall(context).list(caller(context), input)),
+    bindActionHandler(memoryActions.list, async (input, context) => (await reading(context)).list(caller(context), input)),
     bindActionHandler(memoryActions.write, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.write(caller(context), input); }),
     bindActionHandler(memoryActions.change, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.change(caller(context), input).catch(vendorKeyInWords); }),
@@ -317,6 +323,13 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.prefs, (input, context) => forCall(context).prefs(caller(context), input.scope)),
     bindActionHandler(memoryActions.savePrefs, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.savePrefs(caller(context), input.scope, input.preset ?? input.prefs); }),
+    bindActionHandler(memoryActions.readers, (input, context) => readMemoryReaders(permissions, readersSpace(input.scope, context.project_id), context)),
+    bindActionHandler(memoryActions.saveReader, async (input, context) => {
+      if (!isDirectPerson(context)) throw memoryErrors.forbidden("Only the person chooses who may use memories", { key: "workbench.memory.error.person-only" });
+      const where = readersSpace(input.scope, context.project_id);
+      await context.beforeEffect();
+      return saveMemoryReader(permissions, context, where, input.reader, input.allowed);
+    }),
     bindActionHandler(memoryActions.signal, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.signal(caller(context), input); }),
     bindActionHandler(memoryActions.pairs, async (input, context) => ({ pairs: await forCall(context).pairs(caller(context), input) })),
     bindActionHandler(memoryActions.resolvePair, async (input, context) => { const call = forCall(context); await context.beforeEffect();
@@ -325,10 +338,10 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.batch, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.changeBatch(caller(context), input); }),
     bindActionHandler(memoryActions.sessionClear, async (_input, context) => { const call = forCall(context); await context.beforeEffect(); return call.sessionClear.clear(caller(context)); }),
     bindActionHandler(memoryActions.operations, (input, context) => forCall(context).listOperations(caller(context), input)),
-    bindActionHandler(memoryActions.clear, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.clearScope(caller(context), input.scope); }),
-    bindActionHandler(memoryActions.export, async (input, context) => ({ package: await forCall(context).exportScope(caller(context), input.scope) })),
+    bindActionHandler(memoryActions.clear, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.clear(caller(context), input.spaces); }),
+    bindActionHandler(memoryActions.export, async (input, context) => ({ package: await forCall(context).exportPackage(caller(context), input.spaces) })),
     bindActionHandler(memoryActions.import, async (input, context) => { const call = forCall(context); await context.beforeEffect();
-      return call.importScope(caller(context), input.scope, input.package); }),
+      return call.importPackage(caller(context), input.spaces, input.package); }),
   ];
   const dispose = ports.localHost.actionRegistry().registerProvider({ provider: { provider_id: MEMORY_PROVIDER_ID, title: "记忆", title_text: { owner: "workbench", key: "workbench.provider.memory" }, kind: "system" },
     definitions: [memoryWorkEventsAction, ...Object.values(memoryActions), ...Object.values(memorySettingActions), memoryLearningActions.enqueue, memoryLearningActions.form], handlers: bindings });
@@ -350,14 +363,14 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
       alive: businessAlive,
       authorizeSessionPurge: (caller, target) => service.sessionClear.authorizePurge(caller, target),
       forgettingPhase: () => service.forgettingPhase(),
-      prefsFor: (scope, projectId) => service.prefsFor(LOCAL_PERSON, scope, projectId),
-      owners: projectId => ledger.owners(projectId),
-      candidateOwners: projectId => ledger.candidateOwners(projectId),
+      prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON, scope, project_id); },
+      bindableSpaces: (reader, automatic) => service.bindableSpaces(reader, automatic),
       projectExists: projectId => ports.projectExists?.(projectId) ?? Promise.resolve(null),
       deletingProject: deletion.deletingProject,
     },
     caller,
     learnLater,
+    refreshProjects,
     stopBusiness: () => {
       stopped = true;
       if (!shutdown.signal.aborted) {
@@ -376,7 +389,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   };
   const assistantSources = memorySources(ports.homeDirectory, () => !businessAlive() ? undefined : {
     adapter: ports.agentHost.adapter(RUNTIME), policy: host.policy,
-    sourceAllowed: (actor, scope, owner, refs) => service.sourceAllowed(actor, scope, owner, refs),
+    sourceAllowed: (actor, refs) => service.sourceAllowed(actor, refs),
     sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
   });
   hosts.set(ports.localHost, { home: ports.homeDirectory, host, settleUses: receipt => {
@@ -418,7 +431,7 @@ export function memoryRuntime(localHost: HostActionClients & HostActionDirectory
       const memory = memoryHostFor(localHost);
       if (!memory?.policy.alive()) return undefined;
       return { adapter: adapter(), policy: memory.policy,
-        sourceAllowed: (actor, scope, owner, refs) => memory.service.sourceAllowed(actor, scope, owner, refs),
+        sourceAllowed: (actor, refs) => memory.service.sourceAllowed(actor, refs),
         sessionAllowed: owner => sourceSessionAllowed(owner, home, projectPath) };
     }),
     promotion: {
@@ -507,6 +520,8 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       const call = async (definition: { capability_id: string }, input: unknown) =>
         client.invoke(await context(), { capability_id: definition.capability_id, provider_id: MEMORY_PROVIDER_ID }, input);
       const scope = (value: unknown) => value === "project" || value === "personal" ? value : undefined;
+      /** What each settings page lists: the person's own (everywhere, or only in the personal space), or a project's. */
+      const spacesOf = (page: "personal" | "project") => page === "project" && projectRef ? [projectRef.project_id] : [MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID];
       const preferenceView = (result: unknown) => {
         const setting = (result as SettingsValues).values[0];
         if (setting?.state !== "ok") throw memoryErrors.unavailable("Memory preference read returned no usable value", { key: "common.error.unavailable" });
@@ -515,9 +530,7 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       const pageLabels = async (page: MemoryPageResponse) => ({ objects: await objectTitles(ports.localHost, projectRef,
         page.items.flatMap(item => item.applies.objects ?? []), await context()).catch(() => ({})) });
       if (method === "GET" && parts.length === 1 && parts[0] === "operations") {
-        if (session && url.searchParams.has("scope")) throw memoryErrors.invalid("Session operations cannot specify another scope", { key: "common.error.invalid" });
-        const query = { ...(url.searchParams.has("scope") ? { scope: url.searchParams.get("scope")! } : {}),
-          ...(url.searchParams.has("limit") ? { limit: Number(url.searchParams.get("limit")) } : {}),
+        const query = { ...(url.searchParams.has("limit") ? { limit: Number(url.searchParams.get("limit")) } : {}),
           ...(url.searchParams.get("cursor") ? { cursor: url.searchParams.get("cursor")! } : {}) };
         return { status: 200, body: await call(memoryActions.operations, query) };
       }
@@ -533,24 +546,26 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       if (method === "GET" && parts.length === 1 && parts[0] === "overview") {
         const wanted = scope(url.searchParams.get("scope")) ?? (projectRef ? "project" : "personal");
         // Counting reads every memory: only where the numbers themselves are asked for.
-        const counting = url.searchParams.get("counts") === "1" ? call(memoryActions.list, { scope: "all" }).then(list => ({ counts: (list as MemoryListResponse).counts })) : undefined;
-        const [page, prefs, candidates, changes, counts] = await Promise.all([
-          call(memoryActions.page, { scope: wanted }), session ? call(memoryActions.prefs, { scope: wanted })
+        const counting = url.searchParams.get("counts") === "1" ? call(memoryActions.list, { spaces: spacesOf(wanted) }).then(list => ({ counts: (list as MemoryListResponse).counts })) : undefined;
+        const spaces = session ? undefined : spacesOf(wanted);
+        const [page, prefs, readers, candidates, changes, counts] = await Promise.all([
+          call(memoryActions.page, spaces ? { spaces } : {}), session ? call(memoryActions.prefs, { scope: wanted })
             : call(memorySettingActions.read, { keys: [MEMORY_SETTING_KEYS[wanted]] }).then(preferenceView),
-          call(memoryActions.candidates, { scope: wanted }).catch(error => {
+          call(memoryActions.readers, { scope: wanted }),
+          call(memoryActions.candidates, spaces ? { spaces } : {}).catch(error => {
             if (abort.signal.aborted) throw error;
             // The failed Action keeps its diagnostic; null means unread, never an empty candidate list.
             return { candidates: null };
-          }), call(memoryActions.changes, { scope: wanted, limit: 30 }), counting,
+          }), call(memoryActions.changes, { ...(spaces ? { spaces } : {}), limit: 30 }), counting,
         ]);
         const pluginTitles = projectSessionPluginTitles(ports.localHost, await context(), projectRef);
-        return { status: 200, body: { scope: wanted, ...(page as object), project_id: wanted === "project" ? projectRef?.project_id : null, ...(prefs as object), ...(candidates as object), ...(changes as object), ...counts, pairs: null,
+        return { status: 200, body: { scope: wanted, ...(page as object), project_id: wanted === "project" ? projectRef?.project_id : null, ...(prefs as object), readers, ...(candidates as object), ...(changes as object), ...counts, pairs: null,
           ...(sessionOwner ? { session_owner: sessionOwner } : {}),
           ...(pluginTitles ? { plugin_titles: pluginTitles } : {}),
           labels: await pageLabels(page as MemoryPageResponse), scenes: memorySceneChoices(hosts.get(ports.localHost)!.home), last_upkeep: memoryHostFor(ports.localHost)?.service.lastUpkeep(LOCAL_PERSON) ?? null } };
       }
       if (method === "GET" && parts.length === 1 && parts[0] === "pairs") return { status: 200,
-        body: await call(memoryActions.pairs, { scope: url.searchParams.get("scope") ?? (projectRef ? "project" : "personal") }) };
+        body: await call(memoryActions.pairs, { spaces: spacesOf(scope(url.searchParams.get("scope")) ?? (projectRef ? "project" : "personal")) }) };
       if (method === "GET" && parts.length === 3 && parts[0] === "items" && parts[2] === "history") return { status: 200, body: await call(memoryActions.history, { memory_id: parts[1] }) };
       if (method !== "POST") return null;
       if (session && parts.length === 1 && parts[0] === "clear") return { status: 200, body: await call(memoryActions.sessionClear, body) };
@@ -563,6 +578,10 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
         if (!("key" in body)) return { status: 200, body: await call(memoryActions.savePrefs, body) };
         if (session) throw memoryErrors.forbidden("Session routes cannot change memory preferences", { key: "workbench.memory.error.preferences-page" });
         return { status: 200, body: preferenceView(await call(memorySettingActions.write, body)) };
+      }
+      if (parts.length === 1 && parts[0] === "readers") {
+        if (session) throw memoryErrors.forbidden("Session routes cannot change who may use memories", { key: "workbench.memory.error.preferences-page" });
+        return { status: 200, body: { readers: await call(memoryActions.saveReader, body) } };
       }
       if (parts.length === 3 && parts[0] === "candidates" && parts[2] === "accept") return { status: 200, body: await call(memoryActions.accept, { candidate_id: parts[1], expected_version: body.expected_version, ...(typeof body.text === "string" && body.text.trim() ? { text: body.text } : {}) }) };
       if (parts.length === 3 && parts[0] === "candidates" && parts[2] === "discard") return { status: 200, body: await call(memoryActions.discard, { candidate_id: parts[1], expected_version: body.expected_version }) };

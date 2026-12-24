@@ -5,7 +5,7 @@ import type { AgentActionDelegationScope, AgentDelegationScope, AgentDelegationO
 import { agentErrors } from "./errors.js";
 import { reviewProposalVersion, type ReviewDecisionControl } from "./review-decisions.js";
 import { randomUUID } from "node:crypto";
-import { isSidePanelGrant, permissionScopeKey, subjectKeyOf, type PermissionCaller, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { askedAtEachUse, permissionScopeKey, subjectKeyOf, type PermissionCaller, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 
@@ -413,7 +413,7 @@ export class WorkDelegationStore {
   constructor(readonly storage: WorkDelegationStorage, readonly now: () => number = Date.now, readonly permissions: UnifiedPermissionService) {
     if (!permissions) throw new Error("WorkDelegationStore requires UnifiedPermissionService");
     this.#unwatchPermissions = permissions.onRevoked(event => {
-        if (this.#closed || isSidePanelGrant(event.capability)) return;
+        if (this.#closed || askedAtEachUse(event.capability)) return;
         const matchedKeys = new Set<string>();
         if (event.capability.startsWith(DELEGATION_CAPABILITY_PREFIX)) {
           matchedKeys.add(event.capability.slice(DELEGATION_CAPABILITY_PREFIX.length));

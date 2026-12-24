@@ -27,13 +27,11 @@ test("SPC-04/ONB-22/23: memory adoption preserves per-plugin inheritance and und
   }
   const initial = await read(home);
   assert.equal(initial.setting.source, "provider_default");
-  const baseRule = { plugin_id: "notes", allowed: false, kinds: ["fact"] };
-  const base = { ...initial.value, plugins: [baseRule] };
+  const base = { ...initial.value, learn_from_ui: false };
   const request = { key, layer: "personal" as const, expected_revision: initial.setting.revision, request_id: "all-projects", change: { set: base } };
   const confirmed = await home.invoke(memorySettingActions.write, request);
   assert.equal((await read(here)).setting.source, "personal");
-  const ownRule = { plugin_id: "writing", allowed: true, kinds: ["convention"] };
-  const value = { ...base, auto: true, plugins: [ownRule] };
+  const value = { ...base, auto: true, auto_merge: false };
   const title = { literal: "Writing memory" };
   const { draft } = await here.invoke(blueprintActions.draftSave, { expected_revision: null, blueprint: {
     title, purpose: { audience: title, work: title, inputs: title, outputs: title, first_result: title },
@@ -48,10 +46,9 @@ test("SPC-04/ONB-22/23: memory adoption preserves per-plugin inheritance and und
   assert.equal(applied.steps[0]?.state, "applied");
   const local = await read(here);
   assert.deepEqual(local.setting.layers?.project, value);
-  assert.deepEqual(local.value.plugins, [baseRule, ownRule]);
+  assert.deepEqual(local.value, value);
   const { prefs } = await here.invoke(memoryActions.prefs, { scope: "project" });
-  assert.deepEqual(prefs.plugins, { notes: { allowed: false, kinds: ["fact"] }, writing: { allowed: true, kinds: ["convention"] } });
-  assert.equal(prefs.auto, true);
+  assert.deepEqual([prefs.auto, prefs.auto_merge, prefs.learn_from_ui], [true, false, false]);
   assert.deepEqual((await read(there)).value, base);
   const incoming = await here.invoke(blueprintActions.preview, { source: draft.source, target: { kind: "new_project", display_name: "Editing" }, part_ids: ["rules"] });
   const candidate = incoming.parts[0]?.candidates[0];
@@ -164,8 +161,8 @@ test("SPC-04/ONB-28/30: one adoption writes both memory layers and another proje
     return { current, value: current.value };
   }
   const initial = await read(writing);
-  const personal = { ...initial.value, auto: true, plugins: [{ plugin_id: "notes", allowed: false, kinds: ["fact"] }] };
-  const local = { ...initial.value, auto: false, plugins: [{ plugin_id: "writing", allowed: true, kinds: ["convention"] }] };
+  const personal = { ...initial.value, auto: true, learn_from_ui: false };
+  const local = { ...initial.value, auto: false, auto_merge: false };
   async function adopt(client: BoundActionClient, id: string, both: boolean) {
     const { draft } = await client.invoke(blueprintActions.draftSave, { expected_revision: null, blueprint: {
       title, purpose: { audience: title, work: title, inputs: title, outputs: title, first_result: title }, parts: [
@@ -191,7 +188,7 @@ test("SPC-04/ONB-28/30: one adoption writes both memory layers and another proje
 
   // A real user edit lands after the personal write and before the project write of the same adoption.
   const normalClient = env.host.actionClient.bind(env.host);
-  const manual = { ...initial.value, plugins: [{ plugin_id: "research", allowed: false, kinds: ["fact"] }] };
+  const manual = { ...initial.value, learn_from_work: false };
   const editProject = async () => writing.invoke(memorySettingActions.write, { key, layer: "project",
     expected_revision: (await read(writing)).current.revision, request_id: "manual-between-layers", change: { set: manual } });
   let injected = false;
@@ -283,8 +280,8 @@ test("SPC-07/ONB-28/30: " + operation + " keeps a shared personal Memory layer a
     return { setting, value: setting.value };
   };
   const baseline = (await read()).value;
-  const personal = { ...baseline, auto: true, plugins: [{ plugin_id: "notes", allowed: false, kinds: ["fact"] }] };
-  const projectOverride = { ...baseline, auto: false, plugins: [{ plugin_id: "writing", allowed: true, kinds: ["convention"] }] };
+  const personal = { ...baseline, auto: true, learn_from_ui: false };
+  const projectOverride = { ...baseline, auto: false, auto_merge: false };
   const memory: BlueprintPart = { part_id: "memory", layer: "personal", required: true, proposal: { kind: "setting", key, value: personal } };
   const wheel: BlueprintPart = { part_id: "wheel", layer: "personal", required: false, proposal: { kind: "setting", key: "shelf.drop_wheel", value: false } };
   async function prepare(name: string, settings: BlueprintPart[]) {

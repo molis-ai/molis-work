@@ -106,8 +106,8 @@ function openPreferences(home: string, newHome: boolean): boolean {
     if (newHome) ledger.transaction(() => {
       // A concurrent supported entry may have initialized the same fresh Home first; never overwrite its choice.
       if (ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal") || ledger.prefs(LOCAL_PERSON_ACTOR_ID, "project-default")) return;
-      savePreferenceLayer(ledger, LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("personal", "reviewed"), false);
-      savePreferenceLayer(ledger, LOCAL_PERSON_ACTOR_ID, "project-default", defaultPrefs("project", "reviewed"), false);
+      savePreferenceLayer(ledger, LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("reviewed"), false);
+      savePreferenceLayer(ledger, LOCAL_PERSON_ACTOR_ID, "project-default", defaultPrefs("reviewed"), false);
       initialized = true;
     });
     if (!isCompletePrefs(ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal"))
@@ -198,7 +198,7 @@ export const memoryWorkEventsAction = { ...declaredWorkEvents, action: { ...decl
 
 /**
  * Use only the memory service's authorized, current reading; never its historical ledger text. Every partition, the personal
- * space included, shows its own partition memory; 本人级 memory belongs to no partition and is not a partition's event.
+ * space included, shows what is used in it by name; what is used everywhere belongs to no partition and is not a partition's event.
  */
 export function memoryWorkEvents(items: readonly MemoryItem[], projectId: string, window: WorkEventWindow): WorkEventCollection {
   assertWorkEventWindow(window);
@@ -206,7 +206,7 @@ export function memoryWorkEvents(items: readonly MemoryItem[], projectId: string
     events: items.flatMap(item => {
       const at = item.updated_at ?? item.created_at;
       if (item.state !== "active" || !at || !withinWorkEventWindow(at, window)
-        || item.scope !== "project" || item.project_id !== projectId) return [];
+        || !item.spaces.includes(projectId)) return [];
       return [{ event_id: `${item.memory_id}@${item.version}`, event_kind: "entry-written", subject: { kind: "memory", id: item.memory_id },
         title: item.text, summary: uiText.text("workbench.memory-events.written"), content: "", facts: [], category: "personal", placement: "occurred",
         occurred_at: at, needs_attention: false, open: { kind: "item", surface: "project-settings", id: "memory",

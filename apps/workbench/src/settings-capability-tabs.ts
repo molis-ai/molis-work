@@ -1,6 +1,7 @@
 import { t as uiText, renderSettingRow, renderSettingsSection, renderSwitch, escapeHtml, renderListToolbar, icon, renderButton, t, renderNote, renderObjectRow } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readFileSync } from "node:fs";
 import { CHARACTER_IMPORT_RUNTIMES } from "@molis-ai/molis-work-contracts/modules/characters";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { ANCHORED_MENU_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { scriptJson } from "./plugin-directory.js";
@@ -10,6 +11,12 @@ import type { WebSettingsProject, AgentDisplayModel } from "./settings-view.js";
 function prefRow(key: string, title: string, description: string): string {
   return renderSettingRow({ name: title, hint: description, label: true, className: "memory-pref",
     control: renderSwitch({ disabled: true, attrs: { "data-memory-pref": key, "aria-label": title } }) });
+}
+
+/** 谁能用: one reader's switch, kept by the permission service. */
+function readerRow(reader: "assistant" | "plugins" | "mcp_clients", title: string, description: string): string {
+  return renderSettingRow({ name: title, hint: description, label: true, className: "memory-pref",
+    control: renderSwitch({ disabled: true, attrs: { "data-memory-reader": reader, "aria-label": title } }) });
 }
 
 export function renderMemoryPreferences(personal: boolean): string {
@@ -22,11 +29,9 @@ export function renderMemoryPreferences(personal: boolean): string {
       ${prefRow("learn_from_work", uiText.text("workbench.settings-memory.suggest-work"), uiText.text("workbench.settings-memory.when-work-ends-suggest-what-worth-keeping-accept"))}
       ${prefRow("learn_from_ui", uiText.text("workbench.settings-memory.learn-interface"), uiText.text("workbench.settings-memory.only-counts-how-often-accept-ignore-rewrite-undo"))}` })}
     ${renderSettingsSection({ title: uiText.text("workbench.settings-memory.who-can-use-them"), id: "memory-use-title", className: "memory-prefs",
-      body: `      ${prefRow("consumers.assistant", uiText.text("workbench.settings-memory.assistant"), uiText.text("workbench.settings-memory.work-give-assistant-bottom-bar"))}
-      ${prefRow("consumers.agent", uiText.text("workbench.settings-memory.agent-work"), uiText.text("workbench.settings-memory.plugin-agents-workflows"))}
-      ${prefRow("consumers.ui", uiText.text("workbench.settings-memory.interface-suggestions"), uiText.text("workbench.settings-memory.suggestions-based-what-looking"))}
-      ${prefRow("consumers.plugin", uiText.text("workbench.settings-memory.plugins"), uiText.text("workbench.settings-memory.plugins-read-preferences-conventions-project-facts"))}
-      ${prefRow("consumers.mcp", uiText.text("workbench.settings-memory.external-ai-clients"), personal ? uiText.text("workbench.settings-memory.clients-connected-over-mcp-personal-memories-closed-them") : uiText.text("workbench.settings-memory.clients-connected-over-mcp-read-only"))}` })}`;
+      body: `      ${readerRow("assistant", uiText.text("workbench.settings-memory.assistant"), uiText.text("workbench.settings-memory.work-give-assistant-bottom-bar"))}
+      ${readerRow("plugins", uiText.text("workbench.settings-memory.plugins"), uiText.text("workbench.settings-memory.plugins-read-preferences-conventions-project-facts"))}
+      ${readerRow("mcp_clients", uiText.text("workbench.settings-memory.external-ai-clients"), personal ? uiText.text("workbench.settings-memory.clients-connected-over-mcp-personal-memories-closed-them") : uiText.text("workbench.settings-memory.clients-connected-over-mcp-read-only"))}` })}`;
 }
 
 const attributeJson = (value: unknown): string => escapeHtml(JSON.stringify(value));
@@ -35,15 +40,16 @@ const attributeJson = (value: unknown): string => escapeHtml(JSON.stringify(valu
  * settings. Both are the same page in a different scope; everything it shows and changes goes through `/api/memory/*`,
  * which invokes the shared directory's `memory.*` actions as the person.
  */
-export function renderMemorySettings({ scope, projectId, projects = [] }: { scope: "personal" | "project"; projectId: string | null;
-  /** On the personal page: the partitions a memory can be moved into, the personal space included (the move itself goes through that partition's own route). */
-  projects?: readonly { project_id: string; display_name: string }[] }): string {
+export function renderMemorySettings({ scope, projectId, projects }: { scope: "personal" | "project"; projectId: string | null;
+  /** The person's projects a memory can be used in. The personal space is a choice of its own. */
+  projects: readonly { project_id: string; display_name: string }[] }): string {
   const personal = scope === "personal";
+  const choices = projects.filter((project) => project.project_id !== PERSONAL_SPACE_PROJECT_ID).map(({ project_id, display_name }) => ({ project_id, display_name }));
   const title = personal ? uiText.text("workbench.settings-memory.memory") : uiText.text("workbench.settings-memory.project-memory");
   const lead = personal
     ? uiText.text("workbench.settings-memory.preferences-habits-used-assistant-agent-work-plugins-interface")
     : uiText.text("workbench.settings-memory.project-s-conventions-background-lessons-used-only-project");
-  return `<section class="settings-document memory-settings" aria-labelledby="memory-title" data-memory-settings data-memory-scope="${scope}" data-project="${projectId ?? ""}"${personal && projects.length ? ` data-memory-projects="${attributeJson(projects.map(({ project_id, display_name }) => ({ project_id, display_name })))}"` : ""}>
+  return `<section class="settings-document memory-settings" aria-labelledby="memory-title" data-memory-settings data-memory-scope="${scope}" data-project="${projectId ?? ""}" data-memory-projects="${attributeJson(choices)}">
     <header class="settings-page-heading memory-heading"><h1 id="memory-title" data-memory-title>${title}</h1><p data-memory-intro>${lead}</p>
       <p class="settings-muted" data-memory-session-owner hidden></p>
       <p class="memory-summary" data-memory-summary aria-live="polite">${uiText("workbench.settings-memory.loading")}</p></header>

@@ -50,8 +50,8 @@ function makeSystemAgentHome(t: test.TestContext): string {
   const memory = openMemoryLedger({ homeDirectory: home });
   try {
     memory.transaction(() => {
-      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("personal", "reviewed"));
-      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", defaultPrefs("project", "reviewed"));
+      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("reviewed"));
+      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", defaultPrefs("reviewed"));
     });
   } finally { memory.close(); }
   mkdirSync(join(home, "projects"), { recursive: true, mode: 0o700 });

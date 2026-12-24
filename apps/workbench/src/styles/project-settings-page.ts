@@ -415,8 +415,11 @@ export const MEMORY_SETTINGS_STYLES = `
   .memory-settings .memory-history-version { color: var(--muted); white-space: nowrap; }
   .memory-settings .memory-pref-static .mw-setting-row__control { color: var(--muted); }
   .memory-settings .memory-pref-static.is-off strong { color: var(--muted); }
-  .memory-settings .memory-project-choices { display: grid; gap: 8px; max-height: min(50vh, 360px); overflow: auto; }
-  .memory-settings .memory-project-choices .mw-btn { justify-content: flex-start; overflow-wrap: anywhere; }
+  .memory-settings .memory-spaces { gap: 2px; min-width: 0; margin: 0; }
+  .memory-settings .memory-spaces .mw-check-row { align-items: center; min-height: 32px; overflow-wrap: anywhere; }
+  .memory-settings .memory-spaces-projects { display: grid; max-height: min(40vh, 280px); overflow: auto; padding-left: 24px; }
+  .memory-settings .memory-spaces-projects[hidden] { display: none; }
+  .memory-settings .memory-spaces-hint { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
   .memory-settings .memory-rules-note { margin-top: 16px; font-size: 12px; }
   .memory-settings .memory-empty { padding: 12px 0; font-size: 13px; }
   .memory-settings .memory-pair-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 6px 0; box-shadow: 0 -1px 0 var(--line); }

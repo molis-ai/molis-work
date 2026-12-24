@@ -9,6 +9,7 @@ import { MEMORY_PERMISSIONS, memoryActions, type MemoryPageResponse } from "@mol
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
+import { STORE } from "./fixtures/memory-service-home.js";
 import { person } from "./fixtures/home-runtime.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { readFileSync } from "node:fs";
@@ -65,7 +66,7 @@ for (const laterEdit of [false, true]) test(laterEdit
   t.after(async () => { stopNetwork?.(); await context?.close(); });
   const env = await openTestHome(t), project = await env.createProject("明确续期验收");
   const client = bindActionClient(env.host.actionClient(project.reference), () => person(MEMORY_PERMISSIONS, project.project_id));
-  const saved = (await client.invoke(memoryActions.write, { scope: "project", text: "续期保持原状态与来源", kind: "convention", expires_at: new Date(start + 1000).toISOString() })).memory!;
+  const saved = (await client.invoke(memoryActions.write, { text: "续期保持原状态与来源", kind: "convention", expires_at: new Date(start + 1000).toISOString() })).memory!;
   const disabled = (await client.invoke(memoryActions.change, { action: "disable", memory_id: saved.memory_id, expected_version: saved.version })).memory!;
   t.mock.timers.setTime(start + 2000);
   const original = MemoryService.prototype.change; let loseReply = true;
@@ -104,7 +105,7 @@ for (const laterEdit of [false, true]) test(laterEdit
   await page.click(row + " .memory-editor-actions .mw-btn--ghost");
   await page.wait(`!document.querySelector('${input}')`);
   assert.equal(deliveries.length, 0, "cancelling the editor sends no mutation");
-  const cancelled = (await client.invoke(memoryActions.page, { scope: "project" })).items.find(one => one.memory_id === saved.memory_id)!;
+  const cancelled = (await client.invoke(memoryActions.page, { spaces: [project.project_id] })).items.find(one => one.memory_id === saved.memory_id)!;
   assert.equal(cancelled.version, disabled.version); assert.equal(cancelled.expires_at, disabled.expires_at); assert.equal(cancelled.state, "disabled");
   const historyAfterCancel = (await client.invoke(memoryActions.history, { memory_id: saved.memory_id })).revisions;
   assert.deepEqual(historyAfterCancel.map(row => [row.version, row.by, row.expires_at]), [
@@ -113,11 +114,11 @@ for (const laterEdit of [false, true]) test(laterEdit
   await openRenewal();
   await enterDeadline(page, input, new Date(start).getFullYear() + 1);
   await page.click(row + " button[type=submit]"); await page.wait(`document.querySelector('${root} [data-memory-retry]')`);
-  const renewed = (await client.invoke(memoryActions.page, { scope: "project" })).items.find(one => one.memory_id === saved.memory_id)!;
+  const renewed = (await client.invoke(memoryActions.page, { spaces: [project.project_id] })).items.find(one => one.memory_id === saved.memory_id)!;
   const laterText = "另一窗口已纠正，旧续期不能覆盖";
   if (laterEdit) await client.invoke(memoryActions.change, { action: "update", memory_id: saved.memory_id,
     expected_version: renewed.version, text: laterText });
-  const beforeRetry = (await client.invoke(memoryActions.page, { scope: "project" })).items.find(one => one.memory_id === saved.memory_id)!;
+  const beforeRetry = (await client.invoke(memoryActions.page, { spaces: [project.project_id] })).items.find(one => one.memory_id === saved.memory_id)!;
   const historyBeforeRetry = (await client.invoke(memoryActions.history, { memory_id: saved.memory_id })).revisions;
   await page.click(root + " [data-memory-retry]");
   if (laterEdit) {
@@ -129,7 +130,7 @@ for (const laterEdit of [false, true]) test(laterEdit
   } else await page.wait(`!document.querySelector('${root} [data-memory-retry]') && document.querySelector('${root} [data-memory-list]')?.getAttribute('aria-busy') === 'false'`);
   assert.equal(deliveries.length, 2); assert.deepEqual(deliveries[0], deliveries[1]);
   assert.equal(deliveries[0]!.expected_version, disabled.version); assert.equal(deliveries[0]!.expires_at, expiry);
-  const item = (await client.invoke(memoryActions.page, { scope: "project" })).items.find(one => one.memory_id === saved.memory_id)!;
+  const item = (await client.invoke(memoryActions.page, { spaces: [project.project_id] })).items.find(one => one.memory_id === saved.memory_id)!;
   assert.deepEqual(item, beforeRetry);
   assert.equal(item.expired, false); assert.equal(item.state, "disabled"); assert.equal(item.expires_at, expiry); assert.equal(item.version, disabled.version + 1 + Number(laterEdit));
   assert.deepEqual((await client.invoke(memoryActions.history, { memory_id: saved.memory_id })).revisions, historyBeforeRetry);
@@ -148,11 +149,11 @@ for (const laterEdit of [false, true]) test(laterEdit
   try {
     served = await serveTestHost(null, { home: env.home, host: reopened });
     const read = bindActionClient(reopened.actionClient(project.reference), () => person(MEMORY_PERMISSIONS, project.project_id));
-    const after: MemoryPageResponse = await read.invoke(memoryActions.page, { scope: "project" });
+    const after: MemoryPageResponse = await read.invoke(memoryActions.page, { spaces: [project.project_id] });
     assert.deepEqual(after.items.find(one => one.memory_id === saved.memory_id), item);
     const system = ensureSystemAgentService(reopened, env.home); await system.ready;
     const raw = await system.agentHost.adapter("prologue").memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id,
-      person: true, consumer: "ui", purpose: "management", current_scene: "common" }).list("project", project.project_id);
+      person: true, consumer: "ui", purpose: "management", current_scene: "common" }).list(STORE.scope, STORE.owner);
     assert.equal(raw[0]!.meta.expires_at_ms, Date.parse(expiry)); assert.ok(raw[0]!.disabled); assert.equal(raw[0]!.origin, saved.origin);
   } finally { await served?.close(); await reopened.close(); }
 });
@@ -163,7 +164,7 @@ test("D-16 memory settings save on submit, read back after reopening and allow u
   t.after(() => context.close());
   const env = await openTestHome(t), project = await env.createProject("记忆设置");
   const client = bindActionClient(env.host.actionClient(project.reference), () => person(MEMORY_PERMISSIONS, project.project_id));
-  const stored = async () => (await client.invoke(memoryActions.page, { scope: "project" })).items;
+  const stored = async () => (await client.invoke(memoryActions.page, { spaces: [project.project_id] })).items;
   const page = await context.page(), url = env.origin + "/projects/" + project.project_id + "/settings/memory";
   await page.viewport(1440, 1000);
   const list = "[data-memory-list]", row = list + " [data-memory-id]";
@@ -238,7 +239,7 @@ test("a memory being written survives searching, another row's action and a chan
   t.after(() => context.close());
   const env = await openTestHome(t), project = await env.createProject("边写边查");
   const client = bindActionClient(env.host.actionClient(project.reference), () => person(MEMORY_PERMISSIONS, project.project_id));
-  const write = async (text: string) => (await client.invoke(memoryActions.write, { scope: "project", text, kind: "convention" })).memory!;
+  const write = async (text: string) => (await client.invoke(memoryActions.write, { text, kind: "convention" })).memory!;
   const first = await write("周报按项目分段"), second = await write("数字保留两位小数");
   const page = await context.page();
   await page.viewport(1440, 1000);
@@ -303,7 +304,7 @@ async function memoryPage(t: TestContext, name: string) {
   const shows = (selector: string, words: string) => page.wait(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility() && document.querySelector(${JSON.stringify(selector)}).textContent.includes(${JSON.stringify(words)})`);
   return { client, page, sent, shows,
     suggest: (text: string) => memoryHostFor(env.host)!.service.propose({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui", person: true, purpose: "management", operation_id: crypto.randomUUID() },
-      { scope: "project", text, kind: "convention", basis: "explicit", why: "说过两次", from: "work" }),
+      { text, kind: "convention", basis: "explicit", why: "说过两次", from: "work" }),
     open: async () => {
       await page.command("Page.navigate", { url: "about:blank" }); await page.wait("location.href === 'about:blank'");
       await page.command("Page.navigate", { url: env.origin + "/projects/" + project.project_id + "/settings/memory" });
@@ -312,7 +313,7 @@ async function memoryPage(t: TestContext, name: string) {
     idle: () => page.wait(idle),
     value: (selector: string) => page.evaluate<string | null>(`document.querySelector(${JSON.stringify(selector)})?.value ?? null`),
     retries: () => page.evaluate<number>("document.querySelectorAll('[data-memory-retry]').length"),
-    stored: async () => (await client.invoke(memoryActions.page, { scope: "project" })).items.map(item => item.text) };
+    stored: async () => (await client.invoke(memoryActions.page, { spaces: [project.project_id] })).items.map(item => item.text) };
 }
 
 test("a save the Host refuses keeps the words and says why, and one already kept is not called new", { timeout: 90_000 }, async t => {
@@ -344,7 +345,7 @@ test("a save the Host refuses keeps the words and says why, and one already kept
   await f.page.click(row + " button[type=submit]");
   await f.shows(row + " .memory-text", edited);
 
-  const [kept] = (await f.client.invoke(memoryActions.page, { scope: "project" })).items;
+  const [kept] = (await f.client.invoke(memoryActions.page, {})).items;
   for (const state of ["active", "disabled"] as const) {
     if (state === "disabled") await f.client.invoke(memoryActions.change, { action: "disable", memory_id: kept!.memory_id, expected_version: kept!.version });
     await f.page.click("[data-memory-add]");

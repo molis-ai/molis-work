@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentMemoryCaller } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defaultPrefs, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { bindableSpaces, defaultPrefs, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { memoryRuntimePolicy, type MemoryForgettingPhase, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
-import { memoryServiceHome } from "./fixtures/memory-service-home.js";
+import { memoryServiceHome, openAccess, STORE } from "./fixtures/memory-service-home.js";
 import { saveOperationStep } from "./fixtures/memory-operation-steps.js";
 
 // BL-1072 under one question per operation: however many entries an operation names, its decision takes one read of the
@@ -12,26 +12,25 @@ import { saveOperationStep } from "./fixtures/memory-operation-steps.js";
 type Policy = ReturnType<typeof memoryRuntimePolicy>;
 type Request = Parameters<Policy["authorize"]>[1];
 const person: AgentMemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", consumer: "ui", person: true, current_scene: "common", purpose: "management" };
-const reader: AgentMemoryCaller = { ...person, purpose: "task" };
+const reader: AgentMemoryCaller = { ...person, person: false, consumer: "agent", purpose: "task", spaces: ["*", "a"] };
 
-function owner(forgotten: Set<string> = new Set(), pending: Set<string> = new Set()) {
+function owner(forgotten: Set<string> = new Set()) {
   const counts = { phases: 0, checks: 0 };
   const value: MemoryRuntimePolicyOwner = {
     alive: () => true,
     forgettingPhase(): MemoryForgettingPhase {
       counts.phases++;
       const seen = new Set(forgotten);
-      return { isForgotten: (_scope, _owner, _kind, id) => { counts.checks++; return seen.has(id); },
-        cleanupPending: (_scope, owner, id) => { if (id === undefined) return pending.has(owner); counts.checks++; return seen.has(id); } };
+      return { isForgotten: (_kind, id) => { counts.checks++; return seen.has(id); }, cleanupPending: id => { counts.checks++; return seen.has(id); } };
     },
-    prefsFor: scope => defaultPrefs(scope, "assisted"),
-    owners: () => [], candidateOwners: () => [],
+    prefsIn: () => defaultPrefs("assisted"),
+    bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: () => defaultPrefs("assisted"), access: openAccess }, automatic),
     projectExists: async id => id === "a", deletingProject: () => undefined,
   };
   return { value, counts };
 }
 const operation = (kind: Request["operation"], ids?: readonly string[]): Request => ({ appId: "io.molis.work", action: kind === "save" ? "write" : "read", operation: kind, origin: "app",
-  context: { consumer: "agent", currentScene: "common", purpose: "task" }, scopes: [{ scope: "project", owner: "a" }],
+  context: { consumer: "agent", currentScene: "common", purpose: "task" }, scopes: [STORE],
   ...(ids ? { refs: ids.map(id => ({ kind: "memory", id, revision: 1 })) } : {}) } as Request);
 const ids = Array.from({ length: 750 }, (_, index) => `m${index}`);
 
@@ -61,22 +60,14 @@ test("MEM-38 BL-1072 a forgetting accepted after the answer fails the decision's
   assert.equal(decision.current!(), false);
 });
 
-test("MEM-38 BL-1072 the person's management reads and deletes need no forgetting read; a scope-wide read takes one", async () => {
+test("MEM-38 BL-1072 the person's management reads and deletes need no forgetting read, nor does a read naming nothing", async () => {
   const { value, counts } = owner(new Set(["m1"]));
   const policy = memoryRuntimePolicy(() => value);
   assert.equal((await policy.authorize(person, operation("manage-read", ["m1"]))).allowed, true, "the person still sees what they are forgetting");
   assert.equal((await policy.authorize(person, operation("delete", ["m1"]))).allowed, true);
   assert.deepEqual(counts, { phases: 0, checks: 0 });
-  assert.equal((await policy.authorize(reader, operation("read"))).allowed, true, "a recall names nothing and no cleanup is pending");
-  assert.deepEqual(counts, { phases: 1, checks: 0 });
-});
-
-test("MEM-38 BL-1072 a read naming nothing waits while a forgetting in its space has an entry not yet tombstoned or removed", async () => {
-  const { value } = owner(new Set(), new Set(["a"]));
-  const policy = memoryRuntimePolicy(() => value);
-  assert.equal((await policy.authorize(reader, operation("read"))).allowed, false, "a recall could still meet the forgotten entry");
-  assert.equal((await policy.authorize(reader, operation("read", ["m9"]))).allowed, true, "a read naming another entry reads only that one");
-  assert.equal((await policy.authorize(person, operation("manage-read"))).allowed, true, "the person's own list still shows what is being forgotten");
+  assert.equal((await policy.authorize(reader, operation("read"))).allowed, true, "a recall names nothing: what it finds is checked one by one");
+  assert.deepEqual(counts, { phases: 0, checks: 0 });
 });
 
 test("MEM-38 BL-1072 nothing is allowed when the caller or its project is not current", async () => {
@@ -93,48 +84,45 @@ test("MEM-38 BL-1072 nothing is allowed when the caller or its project is not cu
 
 const managing = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true,
   current_scene: "common", purpose: "management", operation_id });
-const mine = { scope: "personal" as const, owner: LOCAL_PERSON_ACTOR_ID };
 
 test("MEM-38 BL-1072 the real forgetting phase answers from its own read; the policy's recheck reads the accepted forgetting", async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"] }), service = await f.open();
-  const kept = (await service.write(managing("keep"), { scope: "personal", text: "Answer in short bullet points", kind: "preference" })).memory!;
+  const kept = (await service.write(managing("keep"), { spaces: ["*"], text: "Answer in short bullet points", kind: "preference" })).memory!;
   const phase = service.forgettingPhase();
-  assert.equal(phase.isForgotten(mine.scope, mine.owner, "memory", kept.memory_id), false);
-  f.ledger().forgetting.accept({ selection_mode: "exact-identities", ...mine, operation_id: "forget-during-phase", actor_id: LOCAL_PERSON_ACTOR_ID,
+  assert.equal(phase.isForgotten("memory", kept.memory_id), false);
+  f.ledger().forgetting.accept({ selection_mode: "exact-identities", operation_id: "forget-during-phase", actor_id: LOCAL_PERSON_ACTOR_ID,
     memories: [{ memory_id: kept.memory_id, version: kept.version }], candidates: [], source_event_ids: [] });
-  assert.equal(phase.isForgotten(mine.scope, mine.owner, "memory", kept.memory_id), false, "the phase still answers from the read it began with");
-  assert.equal(service.forgettingPhase().isForgotten(mine.scope, mine.owner, "memory", kept.memory_id), true);
+  assert.equal(phase.isForgotten("memory", kept.memory_id), false, "the phase still answers from the read it began with");
+  assert.equal(service.forgettingPhase().isForgotten("memory", kept.memory_id), true);
 
   // Through the policy, on the real facts: allowed before the forgetting, refused by the recheck after it.
-  const other = (await service.write(managing("other"), { scope: "personal", text: "Name files in kebab case", kind: "preference" })).memory!;
+  const other = (await service.write(managing("other"), { spaces: ["*"], text: "Name files in kebab case", kind: "preference" })).memory!;
   const { value } = owner();
   const policy = memoryRuntimePolicy(() => ({ ...value, forgettingPhase: () => service.forgettingPhase() }));
-  const self: AgentMemoryCaller = { ...reader, project_id: null };
-  const named = { ...operation("read", [other.memory_id]), scopes: [{ scope: "user", owner: LOCAL_PERSON_ACTOR_ID }] } as Request;
+  const self: AgentMemoryCaller = { ...reader, project_id: null, spaces: ["*", "personal"] };
+  const named = operation("read", [other.memory_id]);
   const decision = await policy.authorize(self, named);
   assert.equal(decision.allowed, true);
-  f.ledger().forgetting.accept({ selection_mode: "exact-identities", ...mine, operation_id: "forget-after-answer", actor_id: LOCAL_PERSON_ACTOR_ID,
+  f.ledger().forgetting.accept({ selection_mode: "exact-identities", operation_id: "forget-after-answer", actor_id: LOCAL_PERSON_ACTOR_ID,
     memories: [{ memory_id: other.memory_id, version: other.version }], candidates: [], source_event_ids: [] });
   assert.equal(decision.current!(), false);
   assert.equal((await policy.authorize(self, named)).allowed, false);
 
-  // A read naming nothing waits for that forgetting's cleanup, and opens again once the entry is tombstoned or removed.
-  const recall = { ...operation("read"), scopes: [{ scope: "user", owner: LOCAL_PERSON_ACTOR_ID }] } as Request;
-  assert.equal((await policy.authorize(self, recall)).allowed, false, "accepted, not yet tombstoned: a recall could still meet it");
+  // MR-30: a read naming nothing goes on for the others all along; the one being forgotten opens again only to say it is gone.
+  const recall = operation("read");
+  assert.equal((await policy.authorize(self, recall)).allowed, true);
   saveOperationStep(f.ledger(), LOCAL_PERSON_ACTOR_ID, "forget-after-answer", `tombstone:${other.memory_id}`, { phase: "pending" });
-  assert.equal((await policy.authorize(self, recall)).allowed, false, "a tombstone still in flight is not yet in effect");
+  assert.equal((await policy.authorize(self, named)).allowed, false, "a tombstone still in flight is not yet in effect");
   saveOperationStep(f.ledger(), LOCAL_PERSON_ACTOR_ID, "forget-after-answer", `tombstone:${other.memory_id}`, { phase: "committed" });
   assert.equal((await policy.authorize(self, named)).allowed, true, "tombstoned: no read returns it any more, so a read naming it goes on for the rest");
-  assert.equal(service.forgettingPhase().cleanupPending(mine.scope, mine.owner), true, "the earlier forgetting's entry is still neither");
-  f.ledger().transaction(() => f.ledger().forget(kept.memory_id, "related"));
-  assert.equal((await policy.authorize(self, recall)).allowed, true, "tombstoned or removed: unnamed reads no longer meet either");
+  assert.deepEqual([service.forgettingPhase().cleanupPending(kept.memory_id), service.forgettingPhase().cleanupPending(other.memory_id)], [true, false]);
 });
 
-test("decision 61: the memory owner's erase marker deletes only the memory that erase replaces, in its own project, and nowhere else", async () => {
+test("decision 61: the memory owner's erase marker deletes only the memory that erase replaces, and nowhere else", async () => {
   const { value } = owner();
   const policy = memoryRuntimePolicy(() => value);
   const assistant: AgentMemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", consumer: "assistant", current_scene: "assistant", purpose: "task" };
-  const remove = (ids: string[], scopes: Request["scopes"] = [{ scope: "project", owner: "a" }]) => ({ ...operation("delete", ids), scopes }) as Request;
+  const remove = (ids: string[], scopes: Request["scopes"] = [STORE]) => ({ ...operation("delete", ids), scopes }) as Request;
   assert.equal((await policy.authorize(assistant, remove(["m1"]))).allowed, false, "without the marker an agent deletes nothing");
   const erasing = { ...assistant, change: "erase" as const, erase_target: "m1" };
   assert.equal((await policy.authorize(erasing, remove(["m1"]))).allowed, true);
@@ -142,6 +130,6 @@ test("decision 61: the memory owner's erase marker deletes only the memory that 
   assert.equal((await policy.authorize(erasing, remove(["m1", "m2"]))).allowed, false);
   assert.equal((await policy.authorize(erasing, remove([]))).allowed, false, "a delete naming nothing is no erase");
   assert.equal((await policy.authorize({ ...erasing, erase_target: undefined }, remove(["m1"]))).allowed, false, "a marker without its target grants nothing");
-  assert.equal((await policy.authorize(erasing, remove(["m1"], [{ scope: "project", owner: "b" }]))).allowed, false, "another project stays out of reach (C-11)");
+  assert.equal((await policy.authorize(erasing, remove(["m1"], [{ scope: "project", owner: "b" }]))).allowed, false, "nowhere but the one place this person's memories are kept (C-11)");
   assert.equal((await policy.authorize({ ...erasing, actor_id: "someone-else" }, remove(["m1"]))).allowed, false, "another person's call is no caller here");
 });

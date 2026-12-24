@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { openAccess, STORE } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import type { AgentRunRef, AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -14,8 +15,8 @@ const coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 function formation(request: CodingProviderRequest) {
   const content = request.messages.at(-1)!.content;
   const prompt = typeof content === "string" ? content : content.map(block => block.text ?? "").join("\n");
-  const data = extractFencedMaterials(prompt)?.data as { sources?: Array<{ id: string; text: string }>; destinations?: Array<{ scope: string; replacement?: string; slots: Record<string, string> }> } | undefined;
-  return data?.sources && data?.destinations ? data as { sources: Array<{ id: string; text: string }>; destinations: Array<{ scope: string; replacement?: string; slots: Record<string, string> }> } : undefined;
+  const data = extractFencedMaterials(prompt)?.data as { sources?: Array<{ id: string; text: string }>; destinations?: Array<{ replacement?: string; slots: Record<string, string> }> } | undefined;
+  return data?.sources && data?.destinations ? data as { sources: Array<{ id: string; text: string }>; destinations: Array<{ replacement?: string; slots: Record<string, string> }> } : undefined;
 }
 
 // MEM-21: Coding's extraction lands in the same durable candidate box, not a new inbox.
@@ -26,7 +27,7 @@ test("MEM-V0-C2 Coding's protected completed round enters the original durable l
     const data = formation(request);
     if (!data) return cogniaModelResponse("已读。");
     extracted++;
-    const slot = data.destinations.find(item => item.scope === "project" && !item.replacement)?.slots.convention;
+    const slot = data.destinations.find(item => !item.replacement)?.slots.convention;
     assert.ok(slot);
     return cogniaModelResponse(JSON.stringify({ drafts: [{ slot_id: slot, text, suggested_basis: "explicit",
       evidence: data.sources.map(source => ({ source_id: source.id, quote: source.text })) }] }));
@@ -85,7 +86,7 @@ for (const canonicalOnly of [false, true]) for (const archiveAt of ["extraction"
     extracted++;
     if (extracted === 2) { assert.equal(data.sources.length, 2, "production selection includes the original pending source A");
       if (archiveAt === "extraction") { entered.resolve(); await release.promise; } }
-    const slot = data.destinations.find(item => item.scope === "project" && !item.replacement)?.slots.convention; assert.ok(slot);
+    const slot = data.destinations.find(item => !item.replacement)?.slots.convention; assert.ok(slot);
     return cogniaModelResponse(JSON.stringify({ drafts: [{ slot_id: slot, text, suggested_basis: "explicit",
       evidence: data.sources.map(source => ({ source_id: source.id, quote: source.text })) }] }));
   });
@@ -117,7 +118,7 @@ for (const canonicalOnly of [false, true]) for (const archiveAt of ["extraction"
   const candidates = await f.call<{ candidates: Array<{ candidate_id: string; text: string; state: string }> }>(f.project.project_id, "/api/memory/overview?scope=project");
   assert.equal(candidates.status, 200); assert.equal(candidates.body.candidates.length, 1, "the already confirmed A candidate remains; B adds no ledger candidate");
   const memory = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").memory!;
-  const entries = await memory.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, consumer: "ui", project_id: f.project.project_id, person: true, current_scene: "coding", purpose: "management" }).candidates.list("project", f.project.project_id);
+  const entries = await memory.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, consumer: "ui", project_id: f.project.project_id, person: true, current_scene: "coding", purpose: "management" }).candidates.list(STORE.scope, STORE.owner);
   assert.equal(entries.length, archiveAt === "extraction" ? 1 : 2,
     "the actual SDK preserves prior confirmed facts; archive refuses only the subsequent candidate or ledger write");
 });
@@ -138,7 +139,7 @@ for (const reinstalled of [false, true]) test(`MEM-V0-C2 queued Host restart ${r
   const text = "本项目以后统一用 pnpm 安装依赖";
   const f = await codingProductHost(t, request => {
     const data = formation(request); if (!data) return cogniaModelResponse("已读。"); extracted++;
-    const slot = data.destinations.find(item => item.scope === "project" && !item.replacement)?.slots.convention; assert.ok(slot);
+    const slot = data.destinations.find(item => !item.replacement)?.slots.convention; assert.ok(slot);
     return cogniaModelResponse(JSON.stringify({ drafts: [{ slot_id: slot, text, suggested_basis: "explicit", evidence: data.sources.map(source => ({ source_id: source.id, quote: source.text })) }] }));
   });
   const originalService = ensureSystemAgentService(f.host, f.home); await originalService.ready;
@@ -222,7 +223,7 @@ test("MEM-V0-C2 Coding retains a matching Assistant pending source and the origi
   const f = await codingProductHost(t, request => {
     const data = formation(request);
     if (data) {
-      extracted++; const slot = data.destinations.find(item => item.scope === "project" && !item.replacement)?.slots.convention; assert.ok(slot);
+      extracted++; const slot = data.destinations.find(item => !item.replacement)?.slots.convention; assert.ok(slot);
       return cogniaModelResponse(JSON.stringify({ drafts: [{ slot_id: slot, text, suggested_basis: "explicit", evidence: data.sources.map(source => ({ source_id: source.id, quote: source.text })) }] }));
     }
     return cogniaModelResponse("已读。");
@@ -240,7 +241,7 @@ test("MEM-V0-C2 Coding retains a matching Assistant pending source and the origi
   const { openMemoryLedger } = await import("@molis-ai/molis-work-service-memory");
   const capability = originalService.agentHost.adapter("prologue").memory!;
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "ui" as const, person: true, purpose: "management" as const, current_scene: "common" as const };
-  const [assistantCandidate] = await capability.withCaller(person).candidates.list("project", f.project.project_id); assert.ok(assistantCandidate?.sources?.length);
+  const [assistantCandidate] = await capability.withCaller(person).candidates.list(STORE.scope, STORE.owner); assert.ok(assistantCandidate?.sources?.length);
   // Existing person management can form common pending notes with authentic Assistant sources. This is the historical
   // cross-owner shape the automatic Coding caller must refuse; no source/grant test bypass is installed.
   const ledger = openMemoryLedger({ homeDirectory: f.home });
@@ -249,7 +250,7 @@ test("MEM-V0-C2 Coding retains a matching Assistant pending source and the origi
   const notes = ledger.candidates.bind(ledger);
   const hidden = t.mock.method(ledger, "candidates", (actor: string) => notes(actor).filter(note => note.candidate_id !== assistantCandidate.candidate_id));
   try {
-    const service = new MemoryService({ backend: prologueMemoryBackend(async () => capability), ledger });
+    const service = new MemoryService({ access: openAccess, backend: prologueMemoryBackend(async () => capability), ledger });
     const seeded = await service.learnFromWork({ ...person, operation_id: randomUUID() }, { said: [text],
       sources: assistantCandidate.sources!.map(source => ({ ...source, text })) });
     assert.equal(seeded.formation.outcome, "completed");
@@ -278,7 +279,7 @@ test("MEM-V0-C2 existing assisted policy keeps the original two-source v3 automa
   const text = "本项目以后统一用 pnpm 安装依赖";
   const f = await codingProductHost(t, request => {
     const data = formation(request); if (!data) return cogniaModelResponse("已读。"); extracted++;
-    const slot = data.destinations.find(item => item.scope === "project" && !item.replacement)?.slots.convention; assert.ok(slot);
+    const slot = data.destinations.find(item => !item.replacement)?.slots.convention; assert.ok(slot);
     return cogniaModelResponse(JSON.stringify({ drafts: [{ slot_id: slot, text, suggested_basis: "explicit", evidence: data.sources.map(source => ({ source_id: source.id, quote: source.text })) }] }));
   });
   assert.equal((await f.call(f.project.project_id, "/api/memory/prefs", { scope: "project", preset: "assisted" })).status, 200);
@@ -296,7 +297,7 @@ test("MEM-V0-C2 SDK candidate success followed by App projection failure retries
   const text = "本项目以后统一用 pnpm 安装依赖";
   const f = await codingProductHost(t, request => {
     const data = formation(request); if (!data) return cogniaModelResponse("已读。"); extracted++;
-    const slot = data.destinations.find(item => item.scope === "project" && !item.replacement)?.slots.convention; assert.ok(slot);
+    const slot = data.destinations.find(item => !item.replacement)?.slots.convention; assert.ok(slot);
     return cogniaModelResponse(JSON.stringify({ drafts: [{ slot_id: slot, text, suggested_basis: "explicit", evidence: data.sources.map(source => ({ source_id: source.id, quote: source.text })) }] }));
   });
   const system = ensureSystemAgentService(f.host, f.home); await system.ready;
@@ -326,7 +327,7 @@ test("MEM-V0-C2 SDK candidate success followed by App projection failure retries
   assert.equal(operations.length, 2); assert.equal(new Set(operations).size, 1, "retry keeps the original SDK formation operation");
   const after = await f.call<{ candidates: Array<{ candidate_id: string; version: number }> }>(f.project.project_id, "/api/memory/overview?scope=project");
   assert.equal(after.body.candidates.length, 1); assert.equal(after.body.candidates[0]!.candidate_id, canonical!.candidate_id); assert.equal(after.body.candidates[0]!.version, canonical!.version);
-  const entries = await memory.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "ui", person: true, current_scene: "coding", purpose: "management" }).candidates.list("project", f.project.project_id);
+  const entries = await memory.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "ui", person: true, current_scene: "coding", purpose: "management" }).candidates.list(STORE.scope, STORE.owner);
   assert.equal(entries.length, 1); assert.equal(entries[0]!.sources?.length, 1, "projection recovery cannot manufacture a second original");
 });
 
@@ -363,7 +364,7 @@ test("MEM-V0-A4-L an unrelated canonical Session archive leaves the real two-sou
   const f = await codingProductHost(t, async request => {
     const data = formation(request); if (!data) return cogniaModelResponse("已读。");
     if (++extracted === 2) { assert.equal(data.sources.length, 2); entered.resolve(); await release.promise; }
-    const slot = data.destinations.find(item => item.scope === "project" && !item.replacement)?.slots.convention; assert.ok(slot);
+    const slot = data.destinations.find(item => !item.replacement)?.slots.convention; assert.ok(slot);
     return cogniaModelResponse(JSON.stringify({ drafts: [{ slot_id: slot, text, suggested_basis: "explicit", evidence: data.sources.map(source => ({ source_id: source.id, quote: source.text })) }] }));
   });
   const a = await round(f, text); assert.equal((await settled(f, (await queued(f, a.ref)).key)).state, "done");
@@ -372,7 +373,7 @@ test("MEM-V0-A4-L an unrelated canonical Session archive leaves the real two-sou
   const c = await adapter.createSession({ ...original.owner, title: "Unrelated Session", role_id: "unrelated" });
   assert.equal((await adapter.sessionLifecycle!.archive(c)).state, "archived"); release.resolve();
   assert.equal((await settled(f, task.key)).state, "done"); assert.equal(extracted, 2);
-  const entries = await adapter.memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, consumer: "ui", project_id: f.project.project_id, person: true, current_scene: "coding", purpose: "management" }).candidates.list("project", f.project.project_id);
+  const entries = await adapter.memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, consumer: "ui", project_id: f.project.project_id, person: true, current_scene: "coding", purpose: "management" }).candidates.list(STORE.scope, STORE.owner);
   assert.equal(entries.length, 2, "both source-confirmed canonical candidates are durable");
   const overview = await f.call<{ candidates: Array<{ candidate_id: string }> }>(f.project.project_id, "/api/memory/overview?scope=project");
   assert.equal(overview.body.candidates.length, 2, "unrelated Session writes do not suppress actual App ledger registration");

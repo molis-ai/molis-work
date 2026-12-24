@@ -27,7 +27,7 @@ test("two live Coding Runs expand explicit reads into their own Context, with bo
     const key = JSON.stringify(request.messages).includes("C1_RUN_A") ? "A" : "B", turns = seen[key]; turns.push(request);
     if (turns.length <= 2) {
       if (turns.length === 1) { reached[key].resolve(); await release.promise; }
-      return cogniaScriptedResponse({ name: "read-capability", input: { capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { scope: "project", query: `C1_SOURCE_${key}` } } });
+      return cogniaScriptedResponse({ name: "read-capability", input: { capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { query: `C1_SOURCE_${key}` } } });
     }
     return cogniaScriptedResponse(undefined, "核对完成。");
   });
@@ -48,10 +48,10 @@ test("two live Coding Runs expand explicit reads into their own Context, with bo
   workspaces.B = set.body.directories.find(item => item.default)!.workspace_id;
   const saved = {} as Record<"A" | "B", string>;
   for (const key of ["A", "B"] as const) {
-    const value = await managerFor(key).invoke(memoryActions.write, { scope: "project", kind: "convention", text: `C1_SOURCE_${key}：${body[key]}` });
+    const value = await managerFor(key).invoke(memoryActions.write, { kind: "convention", text: `C1_SOURCE_${key}：${body[key]}` });
     assert.ok(value.memory); saved[key] = value.memory.memory_id;
   }
-  await managerFor("A").invoke(memoryActions.write, { scope: "personal", kind: "convention", text: "TASK_BASE_SHARED_ALLOWANCE：每次发布先完成检查" });
+  await managerFor("A").invoke(memoryActions.write, { spaces: ["*"], kind: "convention", text: "TASK_BASE_SHARED_ALLOWANCE：每次发布先完成检查" });
   const start = async (key: "A" | "B") => {
     const created = await f.call<{ session: { session_id: string } }>(projects[key].project_id, "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions", { title: `C1_RUN_${key}` });
     assert.equal(created.status, 200, JSON.stringify(created.body));
@@ -64,7 +64,7 @@ test("two live Coding Runs expand explicit reads into their own Context, with bo
   const startingA = start("A"); await reached.A.promise;
   const startingB = start("B"); await reached.B.promise;
   for (const key of ["A", "B"] as const) await managerFor(key).invoke(memoryActions.write, {
-    scope: "project", kind: "convention", text: `C1_SOURCE_${key}：${body[key]}_FRESH`,
+    kind: "convention", text: `C1_SOURCE_${key}：${body[key]}_FRESH`,
   });
   release.resolve();
   const [a, b] = await Promise.all([startingA, startingB]);
@@ -82,5 +82,5 @@ test("two live Coding Runs expand explicit reads into their own Context, with bo
     assert.equal(JSON.stringify(results(seen[key][1]!)).includes(saved[key]), false, "tool receipts carry no canonical identity");
     assert.ok(JSON.stringify(seen[key][1]!.messages).includes(saved[key]), "canonical Context carries the authorized identity with its body");
   }
-  for (const key of ["A", "B"] as const) assert.equal((await managerFor(key).invoke(memoryActions.list, { scope: "project" })).items.length, 2, "the person's original Action DTO is unchanged");
+  for (const key of ["A", "B"] as const) assert.equal((await managerFor(key).invoke(memoryActions.list, { spaces: [projects[key].project_id] })).items.length, 2, "the person's original Action DTO is unchanged");
 });

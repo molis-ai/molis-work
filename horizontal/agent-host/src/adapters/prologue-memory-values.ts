@@ -18,19 +18,29 @@ export const sourceIdentityToSdk = (source: AgentMemorySourceIdentity): MemorySo
   ...(source.about ? { about: { eventId: source.about.event_id, version: source.about.version } } : {}) });
 
 /**
- * Work's three applicability dimensions as the SDK's generic tags: one fixed key each. The SDK intersects across keys and
+ * Work's applicability dimensions as the SDK's generic tags: one fixed key each. The SDK intersects across keys and
  * unions within one, as the dimensions always did. An object is its exact (plugin, kind, id) triple, kept as JSON text.
+ * A memory is read only where the reader binds one of its spaces, and a Character's own only in work that Character carries.
  */
-const TAG_PLUGIN = "plugin", TAG_KIND = "object-kind", TAG_OBJECT = "object";
+const TAG_SPACE = "space", TAG_CHARACTER = "character", TAG_PLUGIN = "plugin", TAG_KIND = "object-kind", TAG_OBJECT = "object";
 
-interface Dimensions { plugins?: string[]; object_kinds?: string[]; objects?: { plugin_id: string; kind: string; id: string }[] }
+interface Dimensions { spaces?: string[]; characters?: string[]; plugins?: string[]; object_kinds?: string[]; objects?: { plugin_id: string; kind: string; id: string }[] }
 
-export const dimensionTags = (dimensions: { readonly plugins?: readonly string[]; readonly object_kinds?: readonly string[];
+const dimensionTags = (dimensions: { readonly spaces?: readonly string[]; readonly characters?: readonly string[];
+  readonly plugins?: readonly string[]; readonly object_kinds?: readonly string[];
   readonly objects?: readonly { plugin_id: string; kind: string; id: string }[] }): Record<string, string[]> => ({
+  ...(dimensions.spaces ? { [TAG_SPACE]: [...dimensions.spaces] } : {}),
+  ...(dimensions.characters ? { [TAG_CHARACTER]: [...dimensions.characters] } : {}),
   ...(dimensions.plugins ? { [TAG_PLUGIN]: [...dimensions.plugins] } : {}),
   ...(dimensions.object_kinds ? { [TAG_KIND]: [...dimensions.object_kinds] } : {}),
   ...(dimensions.objects ? { [TAG_OBJECT]: dimensions.objects.map(obj => JSON.stringify([obj.plugin_id, obj.kind, obj.id])) } : {}),
 });
+
+/** What a caller reads by, as the SDK asks it: the facts it was given, the spaces it is bound to and the Character carrying it. */
+export const readerFacts = (reader: { readonly facts?: AgentMemoryCaller["facts"]; readonly spaces?: readonly string[]; readonly character_id?: string }): { facts?: { tags: Record<string, string[]> } } => {
+  const tags = dimensionTags({ ...reader.facts, ...(reader.spaces?.length ? { spaces: reader.spaces } : {}), ...(reader.character_id ? { characters: [reader.character_id] } : {}) });
+  return Object.keys(tags).length ? { facts: { tags } } : {};
+};
 
 const objectOf = (text: string) => {
   const triple: unknown = JSON.parse(text);
@@ -39,22 +49,33 @@ const objectOf = (text: string) => {
 };
 
 const tagDimensions = (tags: Readonly<Record<string, readonly string[]>> | undefined): Dimensions => ({
+  ...(tags?.[TAG_SPACE] ? { spaces: [...tags[TAG_SPACE]] } : {}),
+  ...(tags?.[TAG_CHARACTER] ? { characters: [...tags[TAG_CHARACTER]] } : {}),
   ...(tags?.[TAG_PLUGIN] ? { plugins: [...tags[TAG_PLUGIN]] } : {}),
   ...(tags?.[TAG_KIND] ? { object_kinds: [...tags[TAG_KIND]] } : {}),
   ...(tags?.[TAG_OBJECT] ? { objects: tags[TAG_OBJECT].map(objectOf) } : {}),
 });
 
-export const toSdkMemoryMeta = (meta: Meta): SdkMeta => ({
-  ...(meta.classification ? { classification: structuredClone(meta.classification) } : {}),
-  ...(meta.session_ref ? { sessionRef: { ...meta.session_ref } } : {}),
-  ...(meta.kind !== undefined ? { kind: meta.kind } : {}), ...(meta.source !== undefined ? { source: meta.source } : {}), ...(meta.basis !== undefined ? { basis: meta.basis } : {}),
-  ...(meta.applies_when ? { appliesWhen: { ...(meta.applies_when.plugins || meta.applies_when.object_kinds || meta.applies_when.objects ? { tags: dimensionTags(meta.applies_when) } : {}),
-    ...(meta.applies_when.task !== undefined ? { task: meta.applies_when.task } : {}),
-    ...(meta.applies_when.from_ms !== undefined ? { fromMs: meta.applies_when.from_ms } : {}), ...(meta.applies_when.until_ms !== undefined ? { untilMs: meta.applies_when.until_ms } : {}) } } : {}),
-  ...(meta.evidence ? { evidence: meta.evidence.map(one => ({ kind: one.kind, ...(one.text !== undefined ? { text: one.text } : {}), ...(one.ref !== undefined ? { ref: one.ref } : {}), ...(one.at_ms !== undefined ? { atMs: one.at_ms } : {}) })) } : {}),
-  ...(meta.expires_at_ms !== undefined ? { expiresAtMs: meta.expires_at_ms } : {}), ...(meta.approved_by ? { approvedBy: meta.approved_by } : {}),
-  ...(meta.namespace !== undefined ? { namespace: meta.namespace } : {}),
-});
+/** What Work stores always says where it is used: the SDK hands what names no space to every reader, so such a write is refused here. */
+const placed = (when: Meta["applies_when"]): NonNullable<Meta["applies_when"]> => {
+  if (!when?.spaces?.length || when.spaces.some(space => !space.trim()) || when.characters?.length === 0)
+    throw agentErrors.capability_unavailable("A memory names the spaces it is used in", { key: "common.error.invalid" });
+  return when;
+};
+
+export const toSdkMemoryMeta = (meta: Meta): SdkMeta => {
+  const when = placed(meta.applies_when);
+  return {
+    ...(meta.classification ? { classification: structuredClone(meta.classification) } : {}),
+    ...(meta.session_ref ? { sessionRef: { ...meta.session_ref } } : {}),
+    ...(meta.kind !== undefined ? { kind: meta.kind } : {}), ...(meta.source !== undefined ? { source: meta.source } : {}), ...(meta.basis !== undefined ? { basis: meta.basis } : {}),
+    appliesWhen: { tags: dimensionTags(when), ...(when.task !== undefined ? { task: when.task } : {}),
+      ...(when.from_ms !== undefined ? { fromMs: when.from_ms } : {}), ...(when.until_ms !== undefined ? { untilMs: when.until_ms } : {}) },
+    ...(meta.evidence ? { evidence: meta.evidence.map(one => ({ kind: one.kind, ...(one.text !== undefined ? { text: one.text } : {}), ...(one.ref !== undefined ? { ref: one.ref } : {}), ...(one.at_ms !== undefined ? { atMs: one.at_ms } : {}) })) } : {}),
+    ...(meta.expires_at_ms !== undefined ? { expiresAtMs: meta.expires_at_ms } : {}), ...(meta.approved_by ? { approvedBy: meta.approved_by } : {}),
+    ...(meta.namespace !== undefined ? { namespace: meta.namespace } : {}),
+  };
+};
 
 export const fromSdkMemoryMeta = (meta: SdkMeta): Meta => ({
   ...(meta.classification ? { classification: { scenes: [...meta.classification.scenes], lifecycle: meta.classification.lifecycle,
@@ -177,6 +198,8 @@ export function prologueMemoryPromotion(promotion: AgentMemoryPromotion,
 export interface MemorySelection {
   algorithm: string;
   rank: import("@molis-ai/molis-work-contracts/services/search").RankTextCandidates;
+  /** Whether this round's opening recall may offer this memory, beside what the store already allowed it to read. */
+  readable?(caller: AgentMemoryCaller, entry: { memory_id: string; kind?: string; spaces: readonly string[] }): boolean;
   select(input: {
     caller: AgentMemoryCaller; query: string;
     candidates: readonly { position: number; text: string; task?: string; kind?: string; source?: string; updated_at_ms: number }[];
@@ -200,7 +223,8 @@ export function prologueMemoryRecaller(selection: MemorySelection, roundFor: () 
     for (;;) {
       // R8 SDK protocol: a numeric page limit is required. The reader enforces its own admission budget.
       const page = await reader.next({ limit: Number.MAX_SAFE_INTEGER });
-      for (const entry of page.entries) records.push(entry);
+      for (const entry of page.entries) if (!round || !selection.readable || selection.readable(round.caller, { memory_id: entry.ref.id,
+        ...(entry.meta?.kind === undefined ? {} : { kind: entry.meta.kind }), spaces: entry.meta?.appliesWhen?.tags?.[TAG_SPACE] ?? [] })) records.push(entry);
       if (page.done) break;
     }
     if (!records.length) return { hits: [] };

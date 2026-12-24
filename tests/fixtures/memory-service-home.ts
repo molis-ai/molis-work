@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { type PrologueRunRef } from "@molis-ai/molis-work-service-agent-host/testing";
-import { MemoryService, type MemoryBackendPort, type MemoryCaller, type MemoryProposal, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { bindableSpaces, MemoryService, switchesOf, type MemoryReaderAccess, type MemoryBackendPort, type MemoryCaller, type MemoryProposal, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentMemoryCaller, AgentMemorySourceSnapshot, AgentMemorySourceRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { memoryStorePlace, type AgentMemoryCaller, type AgentMemorySourceSnapshot, type AgentMemorySourceRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import { acquireStorageOwner, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryExtractor, memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
@@ -16,6 +16,9 @@ import { parseFencedMaterials } from "./fenced-materials.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { testPermissionService } from "./test-permissions.js";
 import { appStore, memoryRowId } from "./sdk-app-store.js";
+
+/** Where all of the local person's memories are kept in the runtime. */
+export const STORE = memoryStorePlace(LOCAL_PERSON_ACTOR_ID);
 
 type Generation = NonNullable<ReturnType<NonNullable<Parameters<typeof memoryExtractor>[1]>>>;
 /** A bounded model response, passed through the production registered prompt, schema and extractor before the real SDK. */
@@ -28,14 +31,13 @@ export function scriptedMemoryExtraction() {
     await options?.beforeDispatch?.();
     const data = parseFencedMaterials<{
       sources: Array<{ id: string; text: string }>; existing?: Array<{ id: string; text: string }>;
-      destinations: Array<{ scope: string; replacement?: string; task?: string; slots: Record<string, string> }>;
+      destinations: Array<{ replacement?: string; task?: string; slots: Record<string, string> }>;
     }>(prompt);
     const drafts = proposals.map(proposal => {
-      const scope = proposal.scope === "personal" ? "user" : proposal.scope;
       const targets = proposal.supersedes ? (data.existing ?? []).filter(entry => proposal.replaces_text === undefined || entry.text === proposal.replaces_text) : [];
       if (proposal.supersedes && targets.length !== 1) throw new Error("Scripted correction needs one unambiguous existing text");
       // One ID per destination and kind; the extractor gives each draft naming it the next free slot behind it.
-      const slot = data.destinations.find(destination => destination.scope === scope && destination.replacement === targets[0]?.id
+      const slot = data.destinations.find(destination => destination.replacement === targets[0]?.id
         && destination.slots[proposal.kind])?.slots[proposal.kind];
       if (!slot) throw new Error("Scripted draft has no authorized destination");
       const quoted = data.sources.filter(source => source.text.includes(proposal.quote));
@@ -50,12 +52,11 @@ export function scriptedMemoryExtraction() {
   return { generate, set(next: typeof proposals) { proposals = next; }, reply(next: Partial<typeof reply>) { reply = { ...reply, ...next }; } };
 }
 
-/** Explicit original-input fixture. A request can resolve only declared identities in the person's allowed scopes. */
+/** Explicit original-input fixture. A request can resolve only declared identities, from work in a declared project or in none. */
 export function originalMemorySources(projects: readonly string[], now: () => number = Date.now) {
   const entries = new Map<string, AgentMemorySourceSnapshot>();
   const allowed = (caller: AgentMemoryCaller, request: AgentMemorySourceRequest) => caller.actor_id === LOCAL_PERSON_ACTOR_ID
-    && (request.target.scope === "user" && request.target.owner === LOCAL_PERSON_ACTOR_ID
-      || request.target.scope === "project" && caller.project_id === request.target.owner && projects.includes(request.target.owner));
+    && request.target.scope === STORE.scope && request.target.owner === STORE.owner && (caller.project_id === null || projects.includes(caller.project_id));
   const port: NonNullable<NonNullable<PrologueNodeAdapterOptions["memory"]>["sources"]> = {
     async resolve(caller, request) { return allowed(caller, request) ? request.refs.flatMap(ref => {
       const source = entries.get(ref.event_id); return source?.version === ref.version ? [source] : [];
@@ -72,6 +73,8 @@ export function originalMemorySources(projects: readonly string[], now: () => nu
   } };
 }
 
+const STORE_ROW = `${STORE.scope}-${encodeURIComponent(STORE.owner).replace(/%(..)/g, (_, hex: string) => `_${hex.toLowerCase()}`)}`;
+
 /** Production policy and persistent owners; only the declared scratch projects exist. No classifier defaults. */
 export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, options: {
   projects: readonly string[]; now?: () => Date; projectTitle?: (id: string) => Promise<string>;
@@ -80,6 +83,8 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
   generate?: Generation;
   /** Which business session an original source belongs to; the Host reads its own source identity format. */
   sourceSession?: (ref: { event_id: string; version: string }) => string | undefined;
+  /** What the permission service answers about readers. Left out: every reader may use memories, and the personal space reads across to no project. */
+  access?: Partial<MemoryReaderAccess>;
   /** A Home that is there already; whoever made it removes it. */
   home?: string;
 }) {
@@ -91,11 +96,12 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
   let ledger: MemoryLedgerPort | undefined, service: MemoryService, alive = false;
   let storageOwner: StorageOwner | undefined;
   const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: options.projects[0] ?? null, consumer: "ui", person: true };
+  const access: MemoryReaderAccess = { mayUse: () => true, crosses: () => false, projects: () => [...projects], ...options.access };
   const owner: MemoryRuntimePolicyOwner = {
     authorizeSessionPurge: (caller, target) => service.sessionClear.authorizePurge(caller, target),
-    alive: () => alive, prefsFor: (scope, id) => service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, id),
+    alive: () => alive, prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
+    bindableSpaces: (caller, automatic) => bindableSpaces(caller, { prefsFor: (...of) => service.prefsFor(...of), access }, automatic),
     forgettingPhase: () => service.forgettingPhase(),
-    owners: id => ledger!.owners(id), candidateOwners: id => ledger!.candidateOwners(id),
     projectExists: async id => projects.has(id), deletingProject: () => undefined,
   };
   const backend = () => prologueMemoryBackend(async () => adapter!.memory!);
@@ -105,7 +111,7 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
     adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: { ...memoryRuntimePolicy(() => owner, options.extractor ?? (options.generate ? memoryExtractor(home, () => options.generate) : undefined)), ...(options.sources ? { sources: options.sources } : {}),
         promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request) } }, modelConfiguration: async () => { throw new Error("Memory fixture does not call a model"); } });
-    service = new MemoryService({ backend: backend(), ledger, timeZone: "Asia/Shanghai", projectExists: async id => projects.has(id),
+    service = new MemoryService({ backend: backend(), ledger, access, timeZone: "Asia/Shanghai", projectExists: async id => projects.has(id),
       ...(options.now ? { now: options.now } : {}), ...(options.projectTitle ? { projectTitle: options.projectTitle } : {}),
       ...(options.sourceSession ? { sourceSession: options.sourceSession } : {}) });
     alive = true;
@@ -115,19 +121,18 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
     storageOwner?.release(); storageOwner = undefined; };
   t.after(async () => { await close(); if (!options.home) await rm(home, { recursive: true, force: true }); });
   // RAC-2375: seed current SDK shape 2 via its public storage owner; unknown facts need no historical conversion or online exception.
-  const seedUnclassified = async (scope: "user" | "project", ownerId: string, id: string, text: string) => {
+  const seedUnclassified = async (id: string, text: string, spaces: readonly string[] = ["*"]) => {
     await close();
     const requireSdk = createRequire(new URL("../../horizontal/agent-host/package.json", import.meta.url));
     const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
     const seedOwner = acquireStorageOwner(join(home, "agent-runtime"));
     let host: ReturnType<typeof createNodeHost> | undefined;
-    const memoryOwner = `${scope}-${encodeURIComponent(ownerId).replaceAll("%", "_")}`;
     try {
       host = createNodeHost({ storageRoot: join(home, "agent-runtime") });
-      await appStore(host, "io.molis.work").commit({ kind: "memories", id: memoryRowId(memoryOwner, id), expectedVersion: 0,
-        metadata: { scope: `owner.${memoryOwner}`, rowId: id, version: 1, state: "active", shape: 2 },
-        secureBody: new TextEncoder().encode(JSON.stringify({ id, scope, owner: ownerId, version: 1, text, origin: "别处写入", tags: [],
-          status: "active", tombstoned: false, meta: {}, createdAtMs: 100, updatedAtMs: 100 })) });
+      await appStore(host, "io.molis.work").commit({ kind: "memories", id: memoryRowId(STORE_ROW, id), expectedVersion: 0,
+        metadata: { scope: `owner.${STORE_ROW}`, rowId: id, version: 1, state: "active", shape: 2 },
+        secureBody: new TextEncoder().encode(JSON.stringify({ id, ...STORE, version: 1, text, origin: "别处写入", tags: [],
+          status: "active", tombstoned: false, meta: { appliesWhen: { tags: { space: [...spaces] } } }, createdAtMs: 100, updatedAtMs: 100 })) });
     } finally { await host?.closeStorage(); seedOwner.release(); }
     return open();
   };
@@ -146,7 +151,7 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
     } finally { await host?.closeStorage(); readOwner.release(); }
   };
   /** Damages one memory's stored row, so that its body no longer reads as a memory. */
-  const damage = async (scope: "user" | "project", ownerId: string, id: string): Promise<MemoryService> => {
+  const damage = async (id: string): Promise<MemoryService> => {
     await close();
     const requireSdk = createRequire(new URL("../../horizontal/agent-host/package.json", import.meta.url));
     const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
@@ -154,7 +159,7 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
     let host: ReturnType<typeof createNodeHost> | undefined;
     try {
       host = createNodeHost({ storageRoot: join(home, "agent-runtime") });
-      const store = appStore(host, "io.molis.work"), key = { kind: "memories", id: memoryRowId(`${scope}-${encodeURIComponent(ownerId).replaceAll("%", "_")}`, id) };
+      const store = appStore(host, "io.molis.work"), key = { kind: "memories", id: memoryRowId(STORE_ROW, id) };
       const row = await store.get(key);
       await store.commit({ ...key, expectedVersion: row.version, metadata: row.metadata, secureBody: new TextEncoder().encode(JSON.stringify({ id, damaged: true })) });
     } finally { await host?.closeStorage(); damageOwner.release(); }
@@ -170,8 +175,18 @@ export function observeMemoryBackend(backend: MemoryBackendPort, observe: (bound
 
 /** One table: a suggestion is removed for good like a memory, by a bodiless tombstone and then the permanent removal of its id. */
 export async function purgeCandidate(bound: Pick<MemoryBackendPort, "tombstone" | "remove">,
-  input: { scope: Parameters<MemoryBackendPort["remove"]>[0]["scope"]; owner: string; candidate_id: string; expected_version: number; operation_id: string }): Promise<void> {
+  input: { candidate_id: string; expected_version: number; operation_id: string }): Promise<void> {
   const { candidate_id, ...at } = input;
   const tombstone = await bound.tombstone({ ...at, memory_id: candidate_id });
   await bound.remove({ ...at, memory_id: candidate_id, expected_version: tombstone.version, operation_id: `${input.operation_id}:remove` });
 }
+
+/** Every reader may use memories, and the personal space reads across to no project: what a service made for one test is given. */
+export const openAccess: MemoryReaderAccess = { mayUse: () => true, crosses: () => false, projects: () => [] };
+
+/** What the runtime policy asks its owner, answered by a service made for one test and by `access`. */
+export const policyFacts = (service: () => MemoryService, access: MemoryReaderAccess = openAccess): Pick<MemoryRuntimePolicyOwner, "prefsIn" | "bindableSpaces" | "forgettingPhase"> => ({
+  prefsIn: space => { const { scope, project_id } = switchesOf(space); return service().prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
+  bindableSpaces: (reader, automatic) => bindableSpaces(reader, { prefsFor: (...of) => service().prefsFor(...of), access }, automatic),
+  forgettingPhase: () => service().forgettingPhase(),
+});

@@ -26,16 +26,16 @@ test("BL-home-recent-coverage any source declares its own event types; old activ
 });
 
 test("memory events contain only active current-space entries in the window and open the correct management page", () => {
-  const item = (memory_id: string, changes: Partial<MemoryItem> = {}): MemoryItem => ({ memory_id, version: 1, scope: "project", project_id: "project",
+  const item = (memory_id: string, changes: Partial<MemoryItem> = {}): MemoryItem => ({ memory_id, version: 1, spaces: ["project"],
     character_id: null, character_title: null, kind: "fact", text: "Keep the original wording", source: "person", basis: null,
     origin: "Person", evidence: [], applies: {}, state: "active", state_reason: null, expires_at: null, approved_by: null,
     plugin_id: null, created_at: window.now, updated_at: window.now, last_used: null, ...changes } as MemoryItem);
-  const items = [item("current"), item("other", { project_id: "other" }), item("personal", { scope: "personal", project_id: null }),
-    item("personal-space", { project_id: PERSONAL_SPACE_PROJECT_ID }),
+  const items = [item("current"), item("other", { spaces: ["other"] }), item("both", { spaces: ["other", "project"] }), item("everywhere", { spaces: ["*"] }),
+    item("personal-space", { spaces: [PERSONAL_SPACE_PROJECT_ID] }),
     item("disabled", { state: "disabled" }), item("old", { updated_at: "2020-01-01T00:00:00Z" })];
   const project = memoryWorkEvents(items, "project", window).events;
   assert.deepEqual(project.map(event => [event.subject.id, event.event_kind, event.title, event.open?.surface]),
-    [["current", "entry-written", "Keep the original wording", "project-settings"]]);
+    ["current", "both"].map(id => [id, "entry-written", "Keep the original wording", "project-settings"]));
   // The personal space is a plain partition: it shows its own partition memory, never the person-level entries that follow the person.
   assert.deepEqual(memoryWorkEvents(items, PERSONAL_SPACE_PROJECT_ID, window).events.map(event => [event.subject.id, event.open?.surface]),
     [["personal-space", "project-settings"]]);

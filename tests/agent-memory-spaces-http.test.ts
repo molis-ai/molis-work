@@ -13,7 +13,7 @@ import { withConnectorConnections } from "@molis-ai/molis-work-service-connector
 import { LocalSqliteStorage, createFileSecretStore, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryClassRestriction } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/background-calls.js";
@@ -37,8 +37,8 @@ async function until<T>(read: () => T | Promise<T>): Promise<NonNullable<T>> {
   }
 }
 
-// MEM-CLASS-02 / MEM-33: both current public read Actions retain the original Run recipe.
-for (const readAction of [memoryActions.list, memoryActions.recall]) test(`production Coding ${readAction.capability_id} keeps the old Run restriction after reopening and the next Run can read`, { timeout: 60_000 }, async t => {
+// MR-20 / MEM-33: both public read Actions read what the round was bound to when it started, never what was opened since.
+for (const readAction of [memoryActions.list, memoryActions.recall]) test(`production Coding ${readAction.capability_id} reads nothing of a project opened to plugins since the round started, and the next round can`, { timeout: 60_000 }, async t => {
   const home = await realpath(await mkdtemp(join(tmpdir(), "agent-memory-actions-"))), directory = join(home, "work");
   const previousBackend = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file";
@@ -67,7 +67,7 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
           assert.ok(input.tools?.some(tool => tool.name === "read-capability"), "a Coding round reads through the platform's gateway");
           if (round === 0) { firstRequest.resolve(); await releaseFirst.promise; }
           reply = cogniaScriptedResponse({ name: "read-capability", input: { capability_id: readAction.capability_id, provider_id: MEMORY_PROVIDER_ID,
-            input: readAction.capability_id === "memory.list" ? { scope: "project" } : { scopes: ["project"], query: "项目约定" } } });
+            input: readAction.capability_id === "memory.list" ? {} : { query: "项目约定" } } });
         }
       }
       response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await reply.text());
@@ -119,11 +119,10 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
 
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [...MEMORY_PERMISSIONS] };
   const memory = bindActionClient(host.actionClient(project.reference), () => person);
-  const written = await memory.invoke(memoryActions.write, { scope: "project", kind: "convention", text: `项目约定：每次交付先核对 ${SENTINEL}` });
+  const written = await memory.invoke(memoryActions.write, { kind: "convention", text: `项目约定：每次交付先核对 ${SENTINEL}` });
   assert.equal(written.outcome, "written"); assert.ok(written.memory);
-  const restriction: MemoryClassRestriction = { selector: { consumer: "agent", current_scene: "coding", kind: "convention" }, read: "off", form: "inherit" };
-  await memory.invoke(memoryActions.savePrefs, { scope: "project", prefs: { class_restrictions: [restriction] } });
-  const before = await memory.invoke(memoryActions.list, { scope: "project" });
+  await memory.invoke(memoryActions.saveReader, { scope: "project", reader: "plugins", allowed: false });
+  const before = await memory.invoke(memoryActions.list, {});
   assert.ok(before.items.some(item => item.text.includes(SENTINEL)), "the person can read the actual persisted source before starting either Run");
 
   // Coding's HTTP entry carries its real running activation into composeAgentHost/startAuthority (PG-051).
@@ -152,18 +151,18 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   assert.deepEqual(providerErrors, []);
   const captured = await read(old.ref);
   assert.equal(captured.memory_scene, "coding");
-  assert.deepEqual(captured.class_restrictions?.project, [restriction], "the barrier is after this Run froze its original policy");
-  await memory.invoke(memoryActions.savePrefs, { scope: "project", prefs: { class_restrictions: [] } });
+  assert.deepEqual(captured.memory_spaces, ["*"], "the barrier is after this round fixed its spaces");
+  await memory.invoke(memoryActions.saveReader, { scope: "project", reader: "plugins", allowed: true });
   releaseFirst.resolve();
   const oldView = await finish(old.ref);
   assert.equal(oldView.phase, "completed", oldView.stop_reason ?? undefined);
-  assert.deepEqual(oldView.class_restrictions?.project, [restriction], "the round keeps its original policy after settings reopen");
+  assert.deepEqual(oldView.memory_spaces, ["*"], "the round keeps its spaces after the switch is turned on");
   assert.equal(oldView.memory_scene, "coding");
   assert.ok(oldView.activity.some(item => item.name === "read-capability" && item.target === readAction.capability_id), "the old Run really invoked its selected action");
   const toolResults = (index: number) => requests[index]!.flatMap(request => request.messages.flatMap(message =>
     Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result") : []));
   assert.ok(toolResults(0).length > 0, "the real action result reached the next HTTP model request");
-  assert.ok(!JSON.stringify(requests[0]).includes(SENTINEL), "reopening must not disclose a memory forbidden by the old Run snapshot");
+  assert.ok(!JSON.stringify(requests[0]).includes(SENTINEL), "turning it on must not disclose to the old round what it was not bound to");
   assert.ok(!JSON.stringify(oldView).includes(SENTINEL), "the old Run's visible tool output must not disclose the source either");
 
   await memory.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
@@ -172,7 +171,7 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   const next = await start(), nextView = await finish(next.ref);
   assert.deepEqual(providerErrors, []);
   assert.equal(nextView.phase, "completed", nextView.stop_reason ?? undefined);
-  assert.deepEqual(nextView.class_restrictions?.project, []);
+  assert.deepEqual(nextView.memory_spaces, ["*", project.project_id]);
   assert.ok(JSON.stringify(requests[1]![0]).includes(SENTINEL), "the next reviewed Run uses its newly captured automatic read permission");
   assert.ok(nextView.activity.some(item => item.name === "read-capability" && item.target === readAction.capability_id && item.state === "completed"), "the new Run must execute the same granted action successfully");
   // A Run's read tool answers with a bounded receipt and budget, never the body (spec「C1 独审后的合同收束」): the body reaches the model
@@ -182,6 +181,6 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
     "the newly authorized read Action answers with its bounded receipt");
   assert.ok(!JSON.stringify(toolResults(1)).includes(SENTINEL), "the read tool's answer carries no memory body");
   assert.ok(JSON.stringify(requests[1]).includes(SENTINEL), "the real next HTTP context carries the authorized memory");
-  const after = await memory.invoke(memoryActions.list, { scope: "project" });
+  const after = await memory.invoke(memoryActions.list, {});
   assert.deepEqual(after.items.map(item => [item.memory_id, item.text, item.version]), before.items.map(item => [item.memory_id, item.text, item.version]), "reading neither replaces nor deletes the formal memory");
 });

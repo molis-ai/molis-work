@@ -7,7 +7,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, typ
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
-import { PLUGIN_DEFAULT_KINDS, pluginDefaultKinds } from "@molis-ai/molis-work-service-memory";
+import { pluginReadsKind } from "@molis-ai/molis-work-service-memory";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
@@ -140,10 +140,12 @@ async function ownerFixture(t: TestContext) {
 
 /** Since the user's 2026-11-12 decision (BL-1073) every plugin reads the project's approved facts by default; no configuration is needed. */
 async function allowCodingFacts(f: Awaited<ReturnType<typeof ownerFixture>>) {
-  const manager = f.person(), prefs = (await manager.invoke(memoryActions.prefs, { scope: "project" })).prefs;
-  assert.equal(prefs.plugins["4195638c-0ef3-4d89-9f95-e97baad5e8c8"], undefined, "the person set nothing for Coding");
-  assert.ok(pluginDefaultKinds("project").includes("fact"), "a plugin's project default includes the project's approved facts");
-  assert.equal(PLUGIN_DEFAULT_KINDS.includes("fact"), false, "personal facts stay out of every plugin's default");
+  const readers = await f.person().invoke(memoryActions.readers, { scope: "project" });
+  assert.equal(readers.plugins, true, "plugins may use the project's memories by default");
+  assert.equal(readers.plugin["4195638c-0ef3-4d89-9f95-e97baad5e8c8"], undefined, "the person set nothing for Coding");
+  const project = f.project.project_id;
+  assert.ok(pluginReadsKind("fact", [project], project), "a plugin's AI reads the project's approved facts");
+  assert.equal(pluginReadsKind("fact", ["*"], project), false, "personal facts stay out of every plugin's reading");
 }
 
 /** A change of the project guidance as a Coding round makes it: through the gateway, which finds the action in the round's own grants. */
@@ -170,7 +172,7 @@ async function assertConsumption(f: Awaited<ReturnType<typeof ownerFixture>>, wa
     // All references passed to this helper are project-scoped. Personal preferences are checked separately.
     assert.ok(!carries(materialText(request), wanted)); return "这个范围没有该项目的资料。";
   }], { project });
-  const reference = (await f.person().invoke(memoryActions.list, { scope: "project" })).items.find(item => item.state === "active" && item.text === wanted);
+  const reference = (await f.person().invoke(memoryActions.list, { spaces: [f.project.project_id] })).items.find(item => item.state === "active" && item.text === wanted);
   assert.ok(reference);
   // A real task asks about the topic, without supplying the stored answer, marker or ID. Coding's production recall supplies it.
   const task = "为本项目准备介绍，先核对服务对象与长期约定。";
@@ -213,7 +215,7 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
       () => guidanceCall("projects.guidance.read", {}),
       // The message mixes four things and asks to keep none of them, so the Assistant suggests the preference rather than keeping it: a
       // `remember` of a line found in the person's message keeps that whole message as theirs (spoken.ts, decisions 90/91, #2798).
-      () => ({ name: "suggest-memory", input: { scope: "personal", text: PREF, why: "用户在这条消息里说了回答方式", applies: "回答用户的问题时" } }),
+      () => ({ name: "suggest-memory", input: { text: PREF, why: "用户在这条消息里说了回答方式", applies: "回答用户的问题时" } }),
       request => { assert.equal(toolField(request.messages, "memory_id"), undefined, "nothing was kept"); assert.equal(typeof toolField(request.messages, "candidate_id"), "string"); return proposeCall(input); },
       request => {
         assert.equal(typeof toolField(request.messages, "proposal_id"), "string", "the rule waits as a proposal");
@@ -240,6 +242,9 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
     assert.equal(pending.length, 1); assert.equal(pending[0]!.text, PREF); assert.equal(pending[0]!.state, "pending");
     const accepted = await manager.invoke(memoryActions.accept, { candidate_id: pending[0]!.candidate_id, expected_version: pending[0]!.version });
     assert.equal(accepted.memory?.text, PREF);
+    // Suggested in the project's work, so it is used there; the person makes it used everywhere.
+    assert.deepEqual(accepted.memory?.spaces, [f.project.project_id]);
+    await manager.invoke(memoryActions.change, { memory_id: accepted.memory!.memory_id, expected_version: accepted.memory!.version, action: "spaces", spaces: ["*"] });
     await f.assistant("确认将这条保存为本项目长期说明：" + RULE, [() => guidanceCall("projects.guidance.read", {}),
       () => proposeCall(proposeInput("owner-mixed-rule-again")), request => {
         assert.equal(typeof toolField(request.messages, "proposal_id"), "string"); return "已提议，请在项目说明页采用。";
@@ -257,7 +262,7 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
     assert.deepEqual([afterCoding.entries, afterCoding.revisions], [saved.entries, saved.revisions], "a proposal leaves the guidance in force as it was");
     await manager.invoke(projectGuidanceActions.decide, { proposal_id: afterCoding.proposals[0]!.proposal_id, decision: "dismiss" });
     assert.deepEqual(await manager.invoke(projectGuidanceActions.read, {}), saved);
-    await manager.invoke(memoryActions.write, { scope: "project", kind: "fact", text: BACKGROUND, classification: { scenes: ["common"], lifecycle: "long-term" } });
+    await manager.invoke(memoryActions.write, { kind: "fact", text: BACKGROUND, classification: { scenes: ["common"], lifecycle: "long-term" } });
     const all = (await manager.invoke(memoryActions.list, {})).items;
     assert.ok(all.every(item => ![RULE, ONCE, METHOD].includes(item.text)), "no fallback storage for rejected rules, methods or one-off choices");
     await f.reopen();
@@ -276,11 +281,10 @@ test("existing owners: correction reports partial success, refuses revoked memor
     await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
     await allowCodingFacts(f);
     const classification = { scenes: ["common"], lifecycle: "long-term" as const };
-    const background = await manager.invoke(memoryActions.write, { scope: "project", kind: "fact", text: OLD_BACKGROUND, classification });
-    const mistake = await manager.invoke(memoryActions.write, { scope: "project", kind: "convention", text: RULE, classification });
+    const background = await manager.invoke(memoryActions.write, { kind: "fact", text: OLD_BACKGROUND, classification });
+    const mistake = await manager.invoke(memoryActions.write, { kind: "convention", text: RULE, classification });
     assert.ok(background.memory && mistake.memory);
     const oldId = background.memory.memory_id, wrongId = mistake.memory.memory_id, input = proposeInput("owner-correction-original");
-    const prefs = (await manager.invoke(memoryActions.prefs, { scope: "project" })).prefs;
     let callsAtRevocation = 0;
     const assertRevokedWindow = () => {
       assert.ok(callsAtRevocation > 0);
@@ -301,14 +305,14 @@ test("existing owners: correction reports partial success, refuses revoked memor
     const partial = await f.assistant(CORRECTION, [
       () => ({ name: "list-memories", input: {} }), request => {
         assert.ok(materialText(request).includes(oldId) && materialText(request).includes(OLD_BACKGROUND));
-        return { name: "remember", input: { scope: "project", text: BACKGROUND, said: CORRECTION, kind: "fact", replaces: oldId } };
+        return { name: "remember", input: { text: BACKGROUND, said: CORRECTION, kind: "fact", replaces: oldId } };
       },
       request => { assert.equal(typeof toolField(request.messages, "candidate_id"), "string"); return guidanceCall("projects.guidance.read", {}); },
       () => proposeCall(input),
       async request => {
         assert.equal(typeof toolField(request.messages, "proposal_id"), "string");
         // The person withdraws actual Assistant access after list/write but before the next tool is dispatched.
-        await manager.invoke(memoryActions.savePrefs, { scope: "project", prefs: { consumers: { ...prefs.consumers, assistant: false } } });
+        await manager.invoke(memoryActions.saveReader, { scope: "project", reader: "assistant", allowed: false });
         callsAtRevocation = f.providerCalls;
         return { name: "forget-memory", input: { memory_id: wrongId } };
       },
@@ -340,7 +344,7 @@ test("existing owners: correction reports partial success, refuses revoked memor
     const correction = await manager.invoke(memoryActions.accept, { candidate_id: candidate.candidate_id, expected_version: candidate.version });
     assert.equal(correction.memory?.text, CORRECTION);
     assertRevokedWindow();
-    await manager.invoke(memoryActions.savePrefs, { scope: "project", prefs: { consumers: prefs.consumers } });
+    await manager.invoke(memoryActions.saveReader, { scope: "project", reader: "assistant", allowed: true });
     assertRevokedWindow();
     const retried = await f.assistant("保留已保存的项目说明，继续原请求，停用那份旧记忆。", [
       () => ({ name: "list-memories", input: {} }), request => {

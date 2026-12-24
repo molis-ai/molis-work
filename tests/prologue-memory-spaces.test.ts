@@ -4,11 +4,11 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { openAccess } from "./fixtures/memory-service-home.js";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentMemoryCaller, AgentRecalledMemory, AgentRunHandle } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { MemoryClassRestriction } from "@molis-ai/molis-work-contracts/services/memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { bindableSpaces, MemoryService, defaultPrefs, switchesOf, type MemoryReaderAccess, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -16,7 +16,6 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "frozen-policy", consumer: "agent", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", current_scene: "coding" } as const;
 const person = { ...caller, consumer: "ui", person: true, purpose: "management" } as const;
-const restriction: MemoryClassRestriction = { selector: { consumer: "agent", current_scene: "coding", kind: "convention" }, read: "off", form: "inherit" };
 
 async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-class-run-")), requests: string[] = [], authorized: AgentMemoryCaller[] = [];
@@ -31,11 +30,14 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
-  for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
+  for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs("reviewed"));
   let alive = true, service!: MemoryService, beforeCaller: () => Promise<void> = async () => {};
   let transformCaller: (trusted: AgentMemoryCaller | undefined) => AgentMemoryCaller | undefined = trusted => trusted;
-  const policy = memoryRuntimePolicy(() => ({ alive: () => alive, forgettingPhase: () => service.forgettingPhase(), prefsFor: (scope, project) => service.prefsFor(caller.actor_id, scope, project),
-    owners: project => ledger.owners(project), candidateOwners: project => ledger.candidateOwners(project),
+  /** 谁能用, as the permission service answers it: the spaces switched off for this reader. */
+  const off = new Set<string>(), access: MemoryReaderAccess = { ...openAccess, mayUse: space => !off.has(space) };
+  const policy = memoryRuntimePolicy(() => ({ alive: () => alive, forgettingPhase: () => service.forgettingPhase(),
+    prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(caller.actor_id, scope, project_id); },
+    bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access }, automatic),
     projectExists: async project => project === caller.project_id, deletingProject: () => undefined }));
   const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
     memory: { ...policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
@@ -48,9 +50,9 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
     await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true }); });
   adapter = await open();
   const backend = prologueMemoryBackend(async () => adapter.memory!);
-  service = new MemoryService({ ledger, backend });
-  const entry = await backend.withCaller(person).write({ scope: "project", owner: caller.project_id, text: "Release checklist: FROZEN_CONVENTION", origin: "person", operation_id: "seed",
-    meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, classification: { scenes: ["coding"], lifecycle: "long-term" } } });
+  service = new MemoryService({ access, ledger, backend });
+  const entry = await backend.withCaller(person).write({ text: "Release checklist: FROZEN_CONVENTION", origin: "person", operation_id: "seed",
+    meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, classification: { scenes: ["coding"], lifecycle: "long-term" }, applies_when: { spaces: [caller.project_id] } } });
   const owner = { project_id: caller.project_id, plugin_id: caller.plugin_id, install_id: "coding", actor_id: caller.actor_id };
   const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Frozen policy" });
   const recipe = async () => { const memory = await service.forRun(caller, { query: "Release checklist" }); assert.ok(memory); return memory; };
@@ -66,64 +68,63 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
       assert.ok(Date.now() < until, `run did not finish: ${view.phase}`);
     }
   };
-  return { service, backend, entry, requests, authorized, recipe, run, get adapter() { return adapter; },
+  return { service, backend, entry, off, requests, authorized, recipe, run, get adapter() { return adapter; },
     beforeCaller: (check: () => Promise<void>) => { beforeCaller = check; },
     transformCaller: (transform: typeof transformCaller) => { transformCaller = transform; },
     restart: async () => { await adapter.close(); adapter = await open(); } };
 }
 
-test("MEM-CLASS-02: actual SDK Run retains its frozen restriction after reopening, while the next Run uses new preferences", { timeout: 40_000 }, async t => {
+// MR-20: a round's spaces are the ones allowed when it started. Opening one later is for the next round.
+test("a round keeps the spaces it started with after one is opened, while the next round reads it", { timeout: 40_000 }, async t => {
   const f = await fixture(t);
-  f.service.savePrefs(person, "project", { class_restrictions: [restriction] });
+  f.off.add(caller.project_id);
   const frozen = await f.recipe();
-  f.service.savePrefs(person, "project", { class_restrictions: [] });
+  assert.deepEqual(frozen.spaces, ["*"]);
+  f.off.clear();
   const first = await f.run(frozen);
   assert.equal(first.phase, "completed", first.stop_reason);
-  assert.deepEqual(first.class_restrictions, { policy_version: 1, taxonomy_version: 1, personal: [], project: [restriction] });
+  assert.deepEqual(first.memory_spaces, ["*"]);
   assert.equal(f.requests.length, 1); assert.doesNotMatch(f.requests[0]!, /FROZEN_CONVENTION/);
-  assert.ok(f.authorized.some(item => item.purpose === "task" && item.class_restrictions?.project.length === 1), "the SDK authority saw the actual Run snapshot");
+  assert.ok(f.authorized.some(item => item.purpose === "task" && item.spaces?.length === 1), "the SDK authority saw the actual Run snapshot");
   const second = await f.run(await f.recipe());
   assert.equal(second.phase, "completed", second.stop_reason); assert.match(f.requests[1]!, /FROZEN_CONVENTION/);
-  assert.deepEqual(second.class_restrictions?.project, []);
+  assert.deepEqual(second.memory_spaces, ["*", caller.project_id]);
   await f.restart();
-  assert.deepEqual((await f.adapter.read(first.ref)).class_restrictions, frozen.class_restrictions);
-  assert.deepEqual((await f.adapter.read(second.ref)).class_restrictions?.project, []);
-  assert.equal(f.requests.length, 2, "restoring policy projections does not re-run models");
-  const task = f.backend.withCaller({ ...caller, session_id: first.ref.session_id, purpose: "task", class_restrictions: first.class_restrictions });
-  assert.deepEqual(await task.list("project", caller.project_id), [], "backend caller binding retains the earlier restriction");
-  assert.equal((await f.backend.withCaller(person).list("project", caller.project_id)).length, 1, "the restriction does not hide management records");
+  assert.deepEqual([(await f.adapter.read(first.ref)).memory_spaces, (await f.adapter.read(second.ref)).memory_spaces], [["*"], ["*", caller.project_id]]);
+  assert.equal(f.requests.length, 2, "reading a round again does not run its model again");
+  const task = f.backend.withCaller({ ...caller, session_id: first.ref.session_id, purpose: "task", spaces: first.memory_spaces! });
+  assert.deepEqual(await task.list(), [], "the round's own caller still reads only what it started with");
+  assert.equal((await f.backend.withCaller(person).list()).length, 1, "the person's management sees it all along");
 });
 
-test("MEM-CLASS-02: current restrictions still tighten a captured Run before it dispatches", { timeout: 40_000 }, async t => {
-  const f = await fixture(t), permissive = await f.recipe();
-  f.service.savePrefs(person, "project", { class_restrictions: [restriction] });
-  const view = await f.run(permissive);
-  assert.equal(view.phase, "completed", view.stop_reason);
-  assert.equal(f.requests.length, 1); assert.doesNotMatch(f.requests[0]!, /FROZEN_CONVENTION/);
-  assert.deepEqual(view.class_restrictions?.project, [], "the current denial does not rewrite the original snapshot");
-  f.service.savePrefs(person, "personal", { class_restrictions: [{ ...restriction, selector: { consumer: "agent", current_scene: "coding" } }] });
-  f.service.savePrefs(person, "project", { class_restrictions: [{ ...restriction, selector: { consumer: "agent", current_scene: "coding" } }] });
-  const off = await f.recipe(); assert.equal(off.skip, true); assert.equal(off.task, false);
+// C-09, MR-20: closing a space acts on a round already prepared, before anything of it leaves.
+test("a round prepared with a space closed since does not start with it, and the next one does without", { timeout: 40_000 }, async t => {
+  const f = await fixture(t), prepared = await f.recipe();
+  f.off.add(caller.project_id);
+  await assert.rejects(f.run(prepared), { code: "MEMORY_SCOPE_DENIED" });
+  assert.equal(f.requests.length, 0, "nothing left for the model");
+  const next = await f.run(await f.recipe());
+  assert.deepEqual([next.phase, next.memory_spaces], ["completed", ["*"]]); assert.doesNotMatch(f.requests[0]!, /FROZEN_CONVENTION/);
+  f.off.add("personal");
+  const off = await f.recipe(); assert.deepEqual([off.spaces, off.skip, off.task], [[], true, false]);
 });
 
-
-test("MEM-CLASS-02: closing a class while the actual network guard waits prevents its prepared body from dispatching", { timeout: 40_000 }, async t => {
+test("closing a space while the actual network guard waits prevents its prepared body from dispatching", { timeout: 40_000 }, async t => {
   const f = await fixture(t), recipe = await f.recipe();
   const atDispatch = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const running = f.run(recipe, async () => { atDispatch.resolve(); await release.promise; });
   try {
     await atDispatch.promise;
-    f.service.savePrefs(person, "project", { class_restrictions: [restriction] });
+    f.off.add(caller.project_id);
     release.resolve();
     const view = await running;
-    assert.equal(f.requests.length, 0, "a current class denial at the actual network boundary must prevent the already prepared memory body from leaving");
+    assert.equal(f.requests.length, 0, "a space closed at the actual network boundary must prevent the already prepared memory body from leaving");
     assert.equal(view.phase, "failed");
     assert.deepEqual(view.memory_recalled?.injected ?? [], []);
   } finally { release.resolve(); await running.catch(() => undefined); }
 });
 
-
-test("MEM-CLASS-02: a resolver cannot replace the trusted project behind an unchanged SDK context while the Host guard waits", { timeout: 40_000 }, async t => {
+test("a resolver cannot replace the trusted project behind an unchanged SDK context while the Host guard waits", { timeout: 40_000 }, async t => {
   const f = await fixture(t), recipe = await f.recipe();
   const atDispatch = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const replacements: Array<{ original: AgentMemoryCaller; changed: AgentMemoryCaller }> = [];

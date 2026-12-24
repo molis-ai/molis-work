@@ -1,4 +1,4 @@
-import type { MemoryScope, MemoryClassRestriction, MemoryConsumer, MemoryKind, MemoryItem, MemorySource, MemoryState, MemoryFormalKind } from "./memory.js";
+import type { MemoryScope, MemoryKind, MemoryItem, MemorySource, MemoryState, MemoryFormalKind } from "./memory.js";
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import type { AgentMemoryMeta, AgentMemoryPage } from "./agent-host-memory.js";
@@ -12,8 +12,6 @@ export interface MemoryForgettingSelection {
   readonly selection_mode: "related" | "exact-identities";
   readonly operation_id: string;
   readonly actor_id: string;
-  readonly scope: MemoryScope;
-  readonly owner: string;
   readonly memories: readonly { readonly memory_id: string; readonly version: number }[];
   readonly candidates: readonly { readonly candidate_id: string; readonly version: number }[];
   readonly source_event_ids: readonly string[];
@@ -79,21 +77,12 @@ export interface MemoryPrefs {
   learn_from_work: boolean;
   /** 从界面操作里学习. */
   learn_from_ui: boolean;
-  /** 谁可以用. `mcp` is off by default for personal memories. */
-  consumers: Record<MemoryConsumer, boolean>;
-  /** Per plugin: whether it may read, and which kinds. Absent: plugins follow `consumers.plugin` with preferences and conventions only. */
-  plugins: Record<string, { allowed: boolean; kinds: MemoryKind[] }>;
-  /** Replaces this profile’s restrictions; omission from an update preserves them. */
-  class_restrictions: MemoryClassRestriction[];
 }
 
 export type MemoryPreset = "off" | "manual" | "reviewed" | "assisted";
 
-/** The switches to change. One left out, a consumer or a plugin's kinds included, stays as it is saved. */
-export interface MemoryPrefsChange extends Partial<Omit<MemoryPrefs, "consumers" | "plugins">> {
-  consumers?: Partial<MemoryPrefs["consumers"]>;
-  plugins?: Record<string, { allowed: boolean; kinds?: MemoryKind[] }>;
-}
+/** The switches to change. One left out stays as it is saved. */
+export type MemoryPrefsChange = Partial<MemoryPrefs>;
 
 /** Exactly one source of changes; the recipe is not another persisted setting. */
 export type MemoryPrefsWriteRequest = { scope?: MemoryScope } &
@@ -105,13 +94,25 @@ export interface MemoryPrefsView {
   prefs: MemoryPrefs;
 }
 
+/** 谁能用: the assistant (with the platform's own AI), every plugin at once, outside tools, or one plugin by its UUID. */
+export type MemoryReader = "assistant" | "plugins" | "mcp_clients" | (string & {});
+/** Kept by the permission service, not beside the memories. An outside tool reads a project's memories by default and never the person's own. */
+export interface MemoryReadersView {
+  scope: MemoryScope;
+  project_id: string | null;
+  assistant: boolean;
+  plugins: boolean;
+  mcp_clients: boolean;
+  /** Only the plugins the person switched by themselves; the others follow `plugins`. */
+  plugin: Record<string, boolean>;
+}
+export interface MemoryReaderWriteRequest { scope?: MemoryScope; reader: MemoryReader; allowed: boolean }
+
 // ── memory-queries.ts ──
 
 /** Management displays all declared kinds; write and formation retain their narrower product contract. */
 export type MemoryManagementKind = MemoryFormalKind;
 export interface MemoryManagementItem extends Omit<MemoryItem, "kind"> {
-  /** Canonical selected-set target; never a grant. */
-  owner: string;
   kind: MemoryManagementKind;
   classification: NonNullable<AgentMemoryMeta["classification"]> | null;
   expired: boolean;
@@ -126,7 +127,8 @@ export interface MemoryPageFilter {
   unclassified?: boolean;
 }
 export interface MemoryPageRequest {
-  scope?: MemoryScope;
+  /** Only those used in one of these spaces. All of them when absent. */
+  spaces?: string[];
   character_id?: string;
   filter?: MemoryPageFilter;
   query?: string;
@@ -143,7 +145,8 @@ const cost = { type: "object", properties: { directory_entries: measured, direct
   required: ["directory_entries", "directory_enumerations", "directory_traversal", "metadata_reads", "body_reads"] };
 const classification = { type: "object", properties: { scenes: { type: "array", items: text }, lifecycle: text,
   extra: { type: "object", additionalProperties: { type: "array", items: text } } }, required: ["scenes", "lifecycle"] };
-const ownerProperties = { scope: { enum: ["personal", "project", "character"] }, character_id: { type: "string", minLength: 1, maxLength: 200 } } as const;
+const placeProperties = { spaces: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 200 } },
+  character_id: { type: "string", minLength: 1, maxLength: 200 } } as const;
 const filterProperties = { states: { type: "array", items: { enum: ["active", "disabled"] } },
   expired: { type: "boolean" }, unclassified: { type: "boolean" } } as const;
 const continuationProperties = { query: { type: "string" }, limit: { type: "integer", minimum: 1 },
@@ -159,15 +162,15 @@ export function memoryPageAction(item: { properties: Record<string, unknown>; re
     scope: "home", subject_kinds: [], kind: "query", effect: "read", scheduling: "concurrent", audiences: ["user"], permissions: [permission],
     title: "Browse memories in batches", description: "Page through memories with their actual categories, states and expiration under current management rights. Do not infer a total before reading all pages.",
     input_schema: inputSchemaFor<MemoryPageRequest>()({ type: "object", properties: {
-      ...ownerProperties,
+      ...placeProperties,
       filter: { type: "object", properties: { scenes: identifiers, kinds: { type: "array", items: kinds }, lifecycles: identifiers,
         ...filterProperties, sources: { type: "array", items: { enum: [...sources] } } } },
       ...continuationProperties,
     } }),
     output_schema: { type: "object", properties: {
-      items: { type: "array", items: { type: "object", properties: { ...item.properties, owner: { type: "string", minLength: 1 }, kind: kinds,
+      items: { type: "array", items: { type: "object", properties: { ...item.properties, kind: kinds,
         classification: { anyOf: [{ type: "null" }, classification] }, expired: { type: "boolean" } },
-        required: [...item.required, "owner", "classification", "expired"] } },
+        required: [...item.required, "classification", "expired"] } },
       ...pageProperties,
     }, required: ["items", "exhausted", "stopped", "total", "scanned", "cost"] },
   } };
@@ -242,14 +245,14 @@ export interface MemorySessionPurgeSelection {
   readonly session_ref: { readonly kind: "session"; readonly id: string; readonly revision: 1 };
   readonly operation_id: string;
 }
-export interface MemorySessionPurgeTarget<S extends string = MemoryScope> {
+export interface MemorySessionPurgeTarget {
   readonly kind: "memory" | "memory-candidate";
-  readonly id: string; readonly scope: S; readonly owner: string; readonly version: number;
+  readonly id: string; readonly version: number;
   readonly operation_id: string; readonly selection: MemorySessionPurgeSelection;
 }
-export interface MemorySessionPurgePage<S extends string = MemoryScope> {
+export interface MemorySessionPurgePage {
   readonly outcome: "completed" | "partial" | "cancelled";
-  readonly items: readonly { readonly kind: "memory" | "memory-candidate"; readonly id: string; readonly scope: S; readonly owner: string;
+  readonly items: readonly { readonly kind: "memory" | "memory-candidate"; readonly id: string;
     readonly version: number; readonly state: string; readonly session_ref?: MemorySessionPurgeSelection["session_ref"] }[];
   readonly issues: readonly { readonly code: string }[]; readonly exhausted: boolean; readonly cursor?: string;
 }

@@ -9,6 +9,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
+import { STORE } from "./fixtures/memory-service-home.js";
 
 // Real protected HTTP -> Assistant remember -> Node SDK/SQLite. Hooks only hold
 // existing calls and then delegate: no memory result, permission or receipt is fabricated.
@@ -20,7 +21,6 @@ const scenarios = [
   { boundary: "commit", action: "none" }, { boundary: "commit", action: "stop" },
   { boundary: "commit", action: "withdraw" }, { boundary: "commit", action: "revoke" },
   { boundary: "commit", action: "form-off" },
-  { boundary: "commit", action: "class-off" },
   { boundary: "commit", action: "latest-input" },
   { boundary: "commit", action: "withdraw-unrelated" },
 ] as const;
@@ -36,8 +36,8 @@ for (const { boundary, action } of scenarios) {
     const adapter = system.agentHost.adapter("prologue"), capability = adapter.memory!;
     const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui" as const, person: true,
       current_scene: "common", purpose: "management" as const };
-    const formal = () => capability.withCaller(caller).list("user", LOCAL_PERSON_ACTOR_ID);
-    const candidates = () => capability.withCaller(caller).candidates.list("user", LOCAL_PERSON_ACTOR_ID);
+    const formal = () => capability.withCaller(caller).list(STORE.scope, STORE.owner);
+    const candidates = () => capability.withCaller(caller).candidates.list(STORE.scope, STORE.owner);
     let reached = false, captured: Parameters<MemoryService["write"]> | undefined;
     const completedWrite = Promise.withResolvers<{ result?: unknown; error?: string }>();
     const write = MemoryService.prototype.write;
@@ -73,7 +73,7 @@ for (const { boundary, action } of scenarios) {
       if (hasSupplement && !heldModel && body.model === "fixture") { heldModel = true; modelReached.resolve(); await modelGate.promise; }
       return hasSupplement && turn === 1
       ? { name: "list-memories", input: {} } : turn === (hasSupplement ? 2 : 1)
-        ? { name: "remember", input: { text, said: text, scope: "personal" } } : "已处理。";
+        ? { name: "remember", input: { text, said: text } } : "已处理。";
     }, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
     const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text: hasSupplement ? "整理本周安排" : text, request_id: randomUUID() });
     let inputId: string | undefined, unrelatedId: string | undefined;
@@ -151,10 +151,11 @@ for (const { boundary, action } of scenarios) {
       const afterRequest = await adapter.inputs!.read!({ session_id: sent.work.session_id!, input_id: withdrawnId });
       assert.ok(afterRequest?.state === "run" && ["applied", "read"].includes(afterRequest.receipt.state));
       assert.equal(captured?.[0].signal?.aborted, action === "withdraw");
-    } else if (action === "revoke" || action === "form-off" || action === "class-off") {
-      await home.web.post("/api/memory/prefs", { scope: "personal", prefs: action === "class-off" ? {
-        class_restrictions: [{ selector: { consumer: "assistant", current_scene: "assistant" }, read: "inherit", form: "off" }],
-      } : action === "form-off" ? { form: false } : { consumers: { assistant: false } } });
+    } else if (action === "revoke") {
+      // 谁能用: the Assistant may no longer use the person's own memories.
+      await home.web.post("/api/memory/readers", { scope: "personal", reader: "assistant", allowed: false });
+    } else if (action === "form-off") {
+      await home.web.post("/api/memory/prefs", { scope: "personal", prefs: { form: false } });
     } else if (action === "latest-input") {
       // Keep the actual newer Send preparation open while the old real tool returns from its held boundary.
       const latest = current.service.continuations.begin(current.store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id), "先不要记住，等我补充");
@@ -199,8 +200,8 @@ for (const { boundary, action } of scenarios) {
     try {
       const again = ensureSystemAgentService(reopened, home.home); await again.ready;
       const memory = again.agentHost.adapter("prologue").memory!.withCaller(caller);
-      restored = (await memory.list("user", LOCAL_PERSON_ACTOR_ID)).length;
-      restoredCandidates = (await memory.candidates.list("user", LOCAL_PERSON_ACTOR_ID)).length;
+      restored = (await memory.list(STORE.scope, STORE.owner)).length;
+      restoredCandidates = (await memory.candidates.list(STORE.scope, STORE.owner)).length;
       const reopenedLedger = openMemoryLedger({ homeDirectory: home.home });
       try { restoredChanges = reopenedLedger.changes(LOCAL_PERSON_ACTOR_ID, 100).length; } finally { reopenedLedger.close(); }
     } finally { await reopened.close(); }
@@ -219,14 +220,14 @@ test("MEM-35: a fresh explicit original in the same work can be remembered after
   const adapter = system.agentHost.adapter("prologue"), capability = adapter.memory!;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui" as const, person: true,
     current_scene: "common", purpose: "management" as const };
-  const formal = () => capability.withCaller(caller).list("user", LOCAL_PERSON_ACTOR_ID);
+  const formal = () => capability.withCaller(caller).list(STORE.scope, STORE.owner);
   const writes: Array<Parameters<MemoryService["write"]>> = [], write = MemoryService.prototype.write;
   t.mock.method(MemoryService.prototype, "write", function(this: MemoryService, ...args: Parameters<MemoryService["write"]>) {
     if (args[0].consumer === "assistant") writes.push(args);
     return write.apply(this, args);
   });
   await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1 || turn === 3
-    ? { name: "remember", input: { text, said: text, scope: "personal" } } : "已处理。", home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+    ? { name: "remember", input: { text, said: text } } : "已处理。", home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const send = (workId?: string) => home.web.post<AssistantSendResult>("/api/assistant/send", { text, request_id: randomUUID(), ...(workId ? { work_id: workId } : {}) });
   const settle = async (sent: AssistantSendResult) => untilSetup(async () => {
     const run = await adapter.read({ session_id: sent.work.session_id!, run_id: sent.run_id! });
@@ -245,6 +246,6 @@ test("MEM-35: a fresh explicit original in the same work can be remembered after
   const reopened = new MolisWorkLocalHost({ homeDirectory: home.home, completeText: null });
   try {
     const again = ensureSystemAgentService(reopened, home.home); await again.ready;
-    assert.deepEqual(await again.agentHost.adapter("prologue").memory!.withCaller(caller).list("user", LOCAL_PERSON_ACTOR_ID), entries);
+    assert.deepEqual(await again.agentHost.adapter("prologue").memory!.withCaller(caller).list(STORE.scope, STORE.owner), entries);
   } finally { await reopened.close(); }
 });

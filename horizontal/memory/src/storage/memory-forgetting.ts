@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import type { MemoryForgettingDecision, MemoryForgettingSelection, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryForgettingDecision, MemoryForgettingSelection } from "@molis-ai/molis-work-contracts/services/memory";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { memoryErrors } from "../support.js";
 
@@ -28,11 +28,10 @@ function target(value: unknown, kind: "memory_id" | "candidate_id") {
 
 /** The sole decoder of a stored decision. Missing or partial data is never read as "nothing was forgotten". */
 export function decodeMemoryForgetting(value: unknown): MemoryForgettingDecision {
-  const record = object(value, ["selection_mode", "operation_id", "actor_id", "scope", "owner", "accepted_at", "memories", "candidates", "source_event_ids"]);
+  const record = object(value, ["selection_mode", "operation_id", "actor_id", "accepted_at", "memories", "candidates", "source_event_ids"]);
   const selection_mode = record.selection_mode;
   if (selection_mode !== "related" && selection_mode !== "exact-identities") throw invalid();
-  const operation_id = text(record.operation_id), actor_id = text(record.actor_id), owner = text(record.owner), scope = record.scope;
-  if (scope !== "personal" && scope !== "project" && scope !== "character" || scope === "personal" && owner !== actor_id) throw invalid();
+  const operation_id = text(record.operation_id), actor_id = text(record.actor_id);
   const accepted_at = text(record.accepted_at), time = Date.parse(accepted_at);
   if (!Number.isFinite(time) || new Date(time).toISOString() !== accepted_at) throw invalid();
   const memories = list(record.memories, item => { const decoded = target(item, "memory_id"); return { memory_id: decoded.id, version: decoded.version }; }, item => item.memory_id);
@@ -40,7 +39,7 @@ export function decodeMemoryForgetting(value: unknown): MemoryForgettingDecision
   const source_event_ids = list(record.source_event_ids, text, item => item);
   if (!memories.length && !candidates.length && !source_event_ids.length) throw invalid();
   if (selection_mode === "exact-identities" && (source_event_ids.length || !memories.length && !candidates.length)) throw invalid();
-  return freeze({ selection_mode, operation_id, actor_id, scope: scope as MemoryScope, owner, accepted_at, memories, candidates, source_event_ids });
+  return freeze({ selection_mode, operation_id, actor_id, accepted_at, memories, candidates, source_event_ids });
 }
 
 function freeze(item: MemoryForgettingDecision): MemoryForgettingDecision {

@@ -131,9 +131,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly memory_session?: import("../services/memory-parts.js").MemorySessionBinding & {
     beforeEffect(): void | Promise<void>; assertCurrent(): void;
   };
-  /** Host-frozen original Run restrictions; never an Action input or plugin callback field. */
-  readonly runtime_memory?: { readonly plugin_id: string; readonly current_scene: string;
-    readonly class_restrictions: import("../services/agent-host-memory.js").AgentMemoryClassPolicy };
+  /** The spaces the Host bound this Run's memory reads to; never an Action input or plugin callback field. */
+  readonly runtime_memory?: { readonly plugin_id: string; readonly current_scene: string; readonly spaces: readonly string[] };
   /** Host-authenticated delivery of a completed discussion run; never accepted from business input. */
   readonly assistant_reply?: import("../services/assistant.js").AssistantReplyDelivery;
   /**

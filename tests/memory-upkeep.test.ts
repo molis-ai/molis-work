@@ -9,7 +9,7 @@ import {
   type MemoryCaller,
 } from "@molis-ai/molis-work-service-memory";
 import { isMemoryDisabledReason, MEMORY_PERMISSIONS, memoryActions, type MemoryExportPackage, type MemoryImportResult, type MemoryManagementItem, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
-import { memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, originalMemorySources } from "./fixtures/memory-service-home.js";
+import { openAccess, memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, originalMemorySources } from "./fixtures/memory-service-home.js";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, SUBJECT_REFERENCE_TYPE, SUBJECT_CONTEXT_TYPE, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMemoryExtractionRequest, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -23,18 +23,19 @@ async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock: { n
   const extraction = scriptedMemoryExtraction();
   const originals = originalMemorySources(["project-a"], () => clock.now.getTime());
   const env = await memoryServiceHome(t, { projects: ["project-a"], now: () => clock.now, sources: originals.port, generate: extraction.generate });
-  return { ...env, async automatic(memory: MemoryService, operation: string, scope: "personal" | "project", text: string, kind: "preference" | "convention") {
-    memory.savePrefs(person(), scope, "assisted");
+  return { ...env, async automatic(memory: MemoryService, operation: string, place: "personal" | "project", text: string, kind: "preference" | "convention") {
+    memory.savePrefs(person(), place, "assisted");
+    const project = place === "project" ? "project-a" : null;
     const sources = [originals.add(`${operation}:input-1`, text), originals.add(`${operation}:input-2`, text), originals.add(`${operation}:trigger`, "以后按这些要求执行")];
-    extraction.set([{ text, kind, scope, basis: "explicit", quote: text }]);
-    const learned = await memory.learnFromWork({ ...assistant(operation), operation_id: operation }, {
+    extraction.set([{ text, kind, basis: "explicit", quote: text }]);
+    const learned = await memory.learnFromWork({ ...assistant(operation), project_id: project, operation_id: operation }, {
       said: sources.map(source => source.text), sources,
     });
     assert.equal(learned.formation.outcome, "completed");
     assert.equal(learned.recording_error, undefined);
     const [result] = learned.learned;
     assert.equal(result!.outcome, "written", "upkeep starts with a real source-bound SDK promotion");
-    return (await memory.list(person(), { scope })).items.find(item => item.memory_id === result!.memory_id)!;
+    return (await memory.list(person(project))).items.find(item => item.memory_id === result!.memory_id)!;
   } };
 }
 
@@ -50,19 +51,19 @@ test("SLIM-20-L1q upkeep considers all scoped memories and preserves the full mo
   const expected = new Map<string, string>();
   for (let index = 0; index < 61; index++) {
     const text = `reference ${index}: ${String.fromCodePoint(0x4e00 + index).repeat(205)}`;
-    const { memory: saved } = await memory.write(person(), { scope: "personal", text });
+    const { memory: saved } = await memory.write(person(), { spaces: ["*"], text });
     expected.set(saved!.memory_id, text);
   }
-  const recalled = await memory.recall(assistant(), { query: "reference", scopes: ["personal"] });
+  const recalled = await memory.recall(assistant(), { query: "reference" });
   assert.deepEqual(new Map(recalled.items.map(item => [item.memory_id, item.text])), expected);
   const ids = [...expected.keys()];
   const why = "范围不同".repeat(75);
   const found = ids.slice(1, 22).map((b, index) => ({ a: ids[0]!, b, why: `${why}${index}` }));
-  await memory.upkeep(person(), { projects: [], tidy: async entries => {
+  await memory.upkeep(person(), { tidy: async entries => {
     assert.deepEqual(new Map(entries.map(entry => [entry.memory_id, entry.text])), expected);
     return { duplicates: [], conflicts: found };
   } });
-  const persisted = (await memory.pairs(person(), { scope: "personal" })).filter(pair => pair.kind === "conflict");
+  const persisted = (await memory.pairs(person(), { spaces: ["*"] })).filter(pair => pair.kind === "conflict");
   assert.deepEqual(persisted.map(pair => pair.why).sort(), found.map(pair => pair.why).sort());
 });
 
@@ -70,31 +71,31 @@ test("clearing a scope previews first; anything written after the preview makes 
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);
   const memory = await env.open();
-  for (const text of ["一", "二", "三"]) await memory.write(person(), { scope: "personal", text: `偏好${text}` });
-  await memory.write(person(), { scope: "project", text: "项目约定" });
-  assert.equal((await memory.list(person(), { scope: "personal" })).items.length, 3);
-  await memory.write(person(), { scope: "personal", text: "预览之后又记的一条" });
-  assert.equal((await memory.list(person(), { scope: "personal" })).items.length, 4, "nothing was removed");
-  const expectedIds = (await memory.list(person(), { scope: "personal" })).items.map(item => item.memory_id).sort();
-  const cleared = await memory.clearScope(person(), "personal");
+  for (const text of ["一", "二", "三"]) await memory.write(person(), { spaces: ["*"], text: `偏好${text}` });
+  await memory.write(person(), { text: "项目约定" });
+  assert.equal((await memory.list(person(), { spaces: ["*"] })).items.length, 3);
+  await memory.write(person(), { spaces: ["*"], text: "预览之后又记的一条" });
+  assert.equal((await memory.list(person(), { spaces: ["*"] })).items.length, 4, "nothing was removed");
+  const expectedIds = (await memory.list(person(), { spaces: ["*"] })).items.map(item => item.memory_id).sort();
+  const cleared = await memory.clear(person(), ["*", "personal"]);
   assert.deepEqual({ ...cleared, items: [...cleared.items].sort((a, b) => a.memory_id.localeCompare(b.memory_id)) }, {
     removed: 4, complete: true, items: expectedIds.map(memory_id => ({ memory_id, outcome: "completed" })),
   });
-  assert.equal((await memory.list(person(), { scope: "personal" })).items.length, 0);
-  assert.equal((await memory.list(person(), { scope: "project" })).items.length, 1, "the project's memories stay");
-  assert.equal((await memory.changes(person(), { scope: "personal" }))[0]!.kind, "cleared");
-  await assert.rejects(memory.clearScope(assistant(), "personal"), { code: "memory.forbidden", text_key: "workbench.memory.error.person-only" });
+  assert.equal((await memory.list(person(), { spaces: ["*"] })).items.length, 0);
+  assert.equal((await memory.list(person(), { spaces: ["project-a"] })).items.length, 1, "the project's memories stay");
+  assert.equal((await memory.changes(person(), { spaces: ["*"] }))[0]!.kind, "cleared");
+  await assert.rejects(memory.clear(assistant(), ["*", "personal"]), { code: "memory.forbidden", text_key: "workbench.memory.error.person-only" });
 });
 
 test("export has a version and no secrets or absolute paths; importing twice adds nothing; a damaged package writes nothing", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);
   const memory = await env.open();
-  await memory.write(person(), { scope: "personal", text: "周报用要点列表", kind: "preference", applies: { task: "写周报时" } });
-  await memory.write(person(), { scope: "personal", text: "代码都在 /Users/someone/code/goalboard 下面" });
+  await memory.write(person(), { spaces: ["personal"], text: "周报用要点列表", kind: "preference", applies: { task: "写周报时" } });
+  await memory.write(person(), { spaces: ["personal"], text: "代码都在 /Users/someone/code/goalboard 下面" });
   // The task a memory applies to is free text too.
-  await memory.write(person(), { scope: "personal", text: "提交前先跑检查", kind: "convention", applies: { task: "改 /Users/someone/code/goalboard 里的代码时" } });
-  const pack = await memory.exportScope(person(), "personal");
+  await memory.write(person(), { spaces: ["personal"], text: "提交前先跑检查", kind: "convention", applies: { task: "改 /Users/someone/code/goalboard 里的代码时" } });
+  const pack = await memory.exportPackage(person(), ["personal"]);
   assert.equal(pack.format, "molis.memory");
   assert.equal(pack.version, 1);
   const text = JSON.stringify(pack);
@@ -105,11 +106,11 @@ test("export has a version and no secrets or absolute paths; importing twice add
   assert.ok(pack.redactions.some(item => item.kind === "absolute-path" && item.count >= 2), "the path in the task is counted too");
 
   // When the runtime cannot screen the text, or screening fails, nothing is exported: never the text as it was.
-  const unscreened = (backend: ReturnType<typeof env.raw>) => new MemoryService({ backend, ledger: env.ledger(), timeZone: "Asia/Shanghai", now: () => clock.now });
+  const unscreened = (backend: ReturnType<typeof env.raw>) => new MemoryService({ access: openAccess, backend, ledger: env.ledger(), timeZone: "Asia/Shanghai", now: () => clock.now });
   const noScreen = observeMemoryBackend(env.raw(), bound => { const { screen: _screen, ...rest } = bound; return rest; });
   const failedScreen = observeMemoryBackend(env.raw(), bound => ({ ...bound, screen: async () => { throw new Error("screen is down"); } }));
   for (const backend of [noScreen, failedScreen]) {
-    await assert.rejects(unscreened(backend).exportScope(person(), "personal"), (error: { code?: string; text_key?: string; message?: string }) => {
+    await assert.rejects(unscreened(backend).exportPackage(person(), ["personal"]), (error: { code?: string; text_key?: string; message?: string }) => {
       assert.equal(error.code, "memory.unavailable");
       assert.equal(error.text_key, "workbench.memory.error.export-screening");
       assert.doesNotMatch(String(error.message), /\/Users\/someone/);
@@ -118,52 +119,52 @@ test("export has a version and no secrets or absolute paths; importing twice add
   }
 
   // Into another scope: the first time writes, the second skips everything.
-  assert.deepEqual(await memory.importScope(person(), "project", pack), { written: 3, skipped: 0, refused: 0 });
-  assert.deepEqual(await memory.importScope(person(), "project", pack), { written: 0, skipped: 3, refused: 0 });
-  const imported = (await memory.list(person(), { scope: "project" })).items;
+  assert.deepEqual(await memory.importPackage(person(), ["project-a"], pack), { written: 3, skipped: 0, refused: 0 });
+  assert.deepEqual(await memory.importPackage(person(), ["project-a"], pack), { written: 0, skipped: 3, refused: 0 });
+  const imported = (await memory.list(person(), { spaces: ["project-a"] })).items;
   assert.ok(imported.every(item => item.source === "imported" && /Imported/.test(item.origin)));
   // A damaged or unknown package: refused whole, nothing written.
-  const before = (await memory.list(person(), { scope: "project" })).items.length;
-  await assert.rejects(memory.importScope(person(), "project", { ...pack, version: 2 }), { code: "memory.invalid", text_key: "workbench.memory.error.import-version", text_args: { version: "2" } });
-  await assert.rejects(memory.importScope(person(), "project", { ...pack, version: 3 }), { code: "memory.invalid", text_key: "workbench.memory.error.import-version", text_args: { version: "3" } });
-  await assert.rejects(memory.importScope(person(), "project", { ...pack, entries: [...pack.entries.map(item => ({ ...item, text: `${item.text}（新）` })), { text: "", kind: "preference" }] }), { code: "memory.invalid", text_key: "workbench.memory.error.import-text", text_args: { position: 4 } });
-  assert.equal((await memory.list(person(), { scope: "project" })).items.length, before);
+  const before = (await memory.list(person(), { spaces: ["project-a"] })).items.length;
+  await assert.rejects(memory.importPackage(person(), ["project-a"], { ...pack, version: 2 }), { code: "memory.invalid", text_key: "workbench.memory.error.import-version", text_args: { version: "2" } });
+  await assert.rejects(memory.importPackage(person(), ["project-a"], { ...pack, version: 3 }), { code: "memory.invalid", text_key: "workbench.memory.error.import-version", text_args: { version: "3" } });
+  await assert.rejects(memory.importPackage(person(), ["project-a"], { ...pack, entries: [...pack.entries.map(item => ({ ...item, text: `${item.text}（新）` })), { text: "", kind: "preference" }] }), { code: "memory.invalid", text_key: "workbench.memory.error.import-text", text_args: { position: 4 } });
+  assert.equal((await memory.list(person(), { spaces: ["project-a"] })).items.length, before);
   // A package carrying a secret: that entry is refused, the rest still go in.
   const withSecret = { ...pack, entries: [{ text: "API key 是 sk-proj-abcdefghijklmnopqrstu12345", kind: "fact" as const, source: "manual" as const, basis: "explicit" as const, applies: {}, origin: "x", expires_at: null, classification: pack.entries[0]!.classification }] };
-  assert.deepEqual(await memory.importScope(person(), "project", withSecret), { written: 0, skipped: 0, refused: 1 });
+  assert.deepEqual(await memory.importPackage(person(), ["project-a"], withSecret), { written: 0, skipped: 0, refused: 1 });
   // The key can sit in any text the entry stores, its origin too: still that one entry refused, the others written.
   const keyInOrigin = { ...pack, entries: [{ ...withSecret.entries[0]!, text: "部署前先看监控", origin: `pasted ${["sk", "proj", "abcdefghijklmnopqrstu12345"].join("-")}` },
     { ...withSecret.entries[0]!, text: "发版前先冻结配置", origin: "x" }] };
-  assert.deepEqual(await memory.importScope(person(), "project", keyInOrigin), { written: 1, skipped: 0, refused: 1 });
+  assert.deepEqual(await memory.importPackage(person(), ["project-a"], keyInOrigin), { written: 1, skipped: 0, refused: 1 });
 
   // MEM-11: disabled state with its closed reason and generic applies.objects round-trip on export/import; legacy goal_ids is rejected whole.
   const withObject = (await memory.write(person(), {
-    scope: "personal",
+    spaces: ["personal"],
     text: "文档评审先看结构",
     kind: "convention",
     applies: { objects: [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "doc", id: "doc-42" }] },
   })).memory!;
   await memory.change(person(), { action: "disable", memory_id: withObject.memory_id, expected_version: withObject.version });
-  const exportedWithState = await memory.exportScope(person(), "personal");
+  const exportedWithState = await memory.exportPackage(person(), ["personal"]);
   const exportedDisabled = exportedWithState.entries.find(item => item.text === "文档评审先看结构")!;
   assert.deepEqual(exportedDisabled.applies.objects, [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "doc", id: "doc-42" }]);
   assert.equal(exportedDisabled.state?.disabled?.reason, "person");
   await assert.rejects(
-    memory.importScope(person(), "project", {
+    memory.importPackage(person(), ["project-a"],  {
       ...exportedWithState,
       entries: [{ ...exportedDisabled, text: "旧字段不兼容", applies: { goal_ids: ["g1"] } }],
     }),
     { code: "memory.invalid", text_key: "workbench.memory.error.import-applies", text_args: { position: 1 } },
   );
   await assert.rejects(
-    memory.importScope(person(), "project", {
+    memory.importPackage(person(), ["project-a"],  {
       ...exportedWithState,
       entries: [{ ...exportedDisabled, text: "已退役实体键拒绝", applies: { custom_entity_ids: ["x"] } as never }],
     }),
     { code: "memory.invalid", text_key: "workbench.memory.error.import-applies", text_args: { position: 1 } },
   );
   await assert.rejects(
-    memory.importScope(person(), "project", {
+    memory.importPackage(person(), ["project-a"],  {
       ...exportedWithState,
       entries: [{ ...exportedDisabled, state: { disabled: { reason: "你停用了" as never, at: "2026-09-30T08:00:00.000Z" } } }],
     }),
@@ -171,7 +172,7 @@ test("export has a version and no secrets or absolute paths; importing twice add
     "#188: a stop reason outside the closed set refuses the whole package",
   );
   await assert.rejects(
-    memory.importScope(person(), "project", {
+    memory.importPackage(person(), ["project-a"],  {
       ...exportedWithState,
       entries: [{
         ...exportedDisabled,
@@ -182,17 +183,17 @@ test("export has a version and no secrets or absolute paths; importing twice add
     "#188: there is no paused state any more",
   );
   await assert.rejects(
-    memory.importScope(person(), "project", {
+    memory.importPackage(person(), ["project-a"],  {
       ...exportedWithState,
       entries: [{ ...exportedDisabled, state: { disabled: { reason: "person", at: "2026-09-30T08:00:00.000Z", extra: true } as never } }],
     }),
     { code: "memory.invalid", text_key: "workbench.memory.error.import-state", text_args: { position: 1 } },
   );
   assert.deepEqual(
-    await memory.importScope({ ...person(), operation_id: "import-disabled-op" }, "project", { ...exportedWithState, entries: [exportedDisabled] }),
+    await memory.importPackage({ ...person(), operation_id: "import-disabled-op" }, ["project-a"], { ...exportedWithState, entries: [exportedDisabled] }),
     { written: 1, skipped: 0, refused: 0 },
   );
-  const importedDisabled = (await memory.list(person(), { scope: "project" })).items.find(item => item.text === "文档评审先看结构")!;
+  const importedDisabled = (await memory.list(person(), { spaces: ["project-a"] })).items.find(item => item.text === "文档评审先看结构")!;
   assert.deepEqual([importedDisabled.state, importedDisabled.state_reason], ["disabled", "person"]);
   assert.deepEqual(importedDisabled.applies.objects, [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "doc", id: "doc-42" }]);
   const disableOpMarker = operationStep(env.ledger(), LOCAL_PERSON_ACTOR_ID, `import-disabled-op:import:0:disabled:${importedDisabled.memory_id}`);
@@ -205,24 +206,24 @@ test("upkeep switches off expired and long-unused automatic memories, merges aut
   t.mock.timers.enable({ apis: ["Date"], now: clock.now.getTime() });
   const env = await memoryHome(t, clock);
   let memory = await env.open();
-  const expiring = (await memory.write(person(), { scope: "personal", text: "九月底前周报发给王总", expires_at: "2026-10-01T00:00:00.000Z" })).memory!;
+  const expiring = (await memory.write(person(), { spaces: ["*"], text: "九月底前周报发给王总", expires_at: "2026-10-01T00:00:00.000Z" })).memory!;
   const auto1 = await env.automatic(memory, "work-1", "project", "周报把风险放在最前面", "convention");
-  const offer = (text: string) => memory.offer(assistant("work-2"), { scope: "project", text, kind: "convention", basis: "repeated", why: "两次", from: "extraction" });
+  const offer = (text: string) => memory.offer(assistant("work-2"), { text, kind: "convention", basis: "repeated", why: "两次", from: "extraction" });
   assert.equal((await offer(auto1.text)).outcome, "duplicate", "the gate already refuses an exact repeat");
   assert.equal((await offer("周报把风险放在最前面。")).outcome, "candidate", "a punctuation change is not an exact repeat");
   const auto3 = await env.automatic(memory, "work-3", "project", "周报要把风险放到最前面", "convention");
-  const said1 = (await keep(memory, assistant(), { scope: "personal", text: "回答用要点列表", said: "回答用要点列表" })).memory!;
-  const said2 = (await memory.write(person(), { scope: "personal", text: "回答要用要点列表" })).memory!;
+  const said1 = (await keep(memory, assistant(), { text: "回答用要点列表", said: "回答用要点列表" })).memory!;
+  const said2 = (await memory.write(person(), { text: "回答要用要点列表" })).memory!;
   const oldAuto = await env.automatic(memory, "work-4", "personal", "邮件落款写全名", "preference");
 
   // Advance the shared Service/Node clock 91 days beyond the stored creation times: automatic values unused for 90 days are disabled.
-  const written = (await memory.list(person(), { scope: "all" })).items;
+  const written = (await memory.list(person())).items;
   assert.ok(written.some(item => item.memory_id === oldAuto.memory_id) && written.some(item => item.memory_id === auto1.memory_id));
   clock.now = new Date(Math.max(...written.map(item => { assert.ok(item.created_at, "new writes have a known creation time"); return Date.parse(item.created_at); })) + 91 * 86_400_000);
   t.mock.timers.setTime(clock.now.getTime());
   // Only the pairs the model identifies reach the duplicate handler.
   const maintenance = { ...person(null), operation_id: "581868a5-78c4-4c1a-883f-67734cba5c23" };
-  const report = await memory.upkeep(maintenance, { projects: ["project-a"], tidy: async entries => ({ duplicates: ([[auto1.memory_id, auto3.memory_id], [said1.memory_id, said2.memory_id]] as Array<[string, string]>)
+  const report = await memory.upkeep(maintenance, { tidy: async entries => ({ duplicates: ([[auto1.memory_id, auto3.memory_id], [said1.memory_id, said2.memory_id]] as Array<[string, string]>)
     .filter(([a, b]) => entries.some(item => item.memory_id === a) && entries.some(item => item.memory_id === b)), conflicts: [] }) });
   assert.equal(report.expired, 1);
   assert.equal(report.unused, 2, "automatic ones unused for 90 days (the older survivor of the merge and the e-mail one)");
@@ -232,7 +233,7 @@ test("upkeep switches off expired and long-unused automatic memories, merges aut
   // The reason is one of the closed keys the settings page translates (an unknown one would show no reason at all).
   assert.equal(personal.find(item => item.memory_id === expiring.memory_id)!.state_reason, "expired");
   assert.equal(personal.find(item => item.memory_id === oldAuto.memory_id)!.state_reason, "unused");
-  for (const item of (await memory.list(person(), { scope: "all" })).items.filter(item => item.state === "disabled")) assert.ok(isMemoryDisabledReason(item.state_reason), JSON.stringify(item.state_reason));
+  for (const item of (await memory.list(person())).items.filter(item => item.state === "disabled")) assert.ok(isMemoryDisabledReason(item.state_reason), JSON.stringify(item.state_reason));
   assert.ok(!personal.some(item => item.memory_id === auto3.memory_id), "the newer automatic duplicate was merged into the older one");
   assert.ok(personal.some(item => item.memory_id === auto1.memory_id));
   const survivor = personal.find(item => item.memory_id === auto1.memory_id)!;
@@ -243,7 +244,7 @@ test("upkeep switches off expired and long-unused automatic memories, merges aut
   const beforeRetry = (await memory.changes(person(), { limit: 50 }));
   await env.close();
   memory = await env.open();
-  const retry = await memory.upkeep(maintenance, { projects: ["project-a"] });
+  const retry = await memory.upkeep(maintenance, {});
   assert.deepEqual([retry.expired, retry.unused, retry.merged], [0, 0, 0]);
   assert.deepEqual((await memory.list(person())).items.find(item => item.memory_id === auto1.memory_id), survivor);
   assert.deepEqual((await memory.changes(person(), { limit: 50 })), beforeRetry, "the same operation after restart does not add changes");
@@ -262,7 +263,7 @@ test("upkeep switches off expired and long-unused automatic memories, merges aut
   await memory.undo(person(), changes.find(change => change.kind === "merged")!.change_id);
   assert.ok((await memory.list(person())).items.some(item => item.text === "周报要把风险放到最前面"), "merge undone");
   // Nothing was ever deleted by upkeep: a second pass with nothing new does nothing more.
-  const quiet = await memory.upkeep(person(null), { projects: ["project-a"] });
+  const quiet = await memory.upkeep(person(null), {});
   assert.deepEqual([quiet.expired, quiet.merged], [0, 0]);
 });
 
@@ -276,7 +277,7 @@ test("upkeep retains short child operations for a long parent when a merge is re
   const maintenance = { ...person(), operation_id: "m".repeat(200) };
   const calls: Array<{ kind: string; operation_id: string; expected_version: number }> = [];
   let failTwin = true;
-  const controlled = () => new MemoryService({ ledger: env.ledger(), timeZone: "Asia/Shanghai", now: () => clock.now,
+  const controlled = () => new MemoryService({ access: openAccess, ledger: env.ledger(), timeZone: "Asia/Shanghai", now: () => clock.now,
     backend: observeMemoryBackend(env.raw(), bound => ({ ...bound,
       update: async input => { calls.push({ kind: "update", operation_id: input.operation_id, expected_version: input.expected_version }); return bound.update(input); },
       disable: async input => {
@@ -286,7 +287,7 @@ test("upkeep retains short child operations for a long parent when a merge is re
       },
     })),
   });
-  const options = { projects: ["project-a"], tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id] as [string, string]], conflicts: [] }) };
+  const options = { tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id] as [string, string]], conflicts: [] }) };
   memory = controlled();
   await assert.rejects(memory.upkeep(maintenance, options), /isolated switch-off unavailable/);
   const afterMerge = (await memory.list(person())).items.find(item => item.memory_id === keep.memory_id)!;
@@ -305,7 +306,7 @@ test("upkeep retains short child operations for a long parent when a merge is re
   assert.deepEqual([survivor.state, survivor.version], ["disabled", keep.version + 2]);
   assert.deepEqual(survivor.evidence, afterMerge.evidence, "replaying a committed merge does not append its provenance twice");
   assert.deepEqual(env.ledger().forgetting.read().decisions, [], "a maintenance merge is not a person's irreversible forgetting decision");
-  assert.equal(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a",
+  assert.equal(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, 
     ["merge-keep:input-1", "merge-keep:input-2", "merge-drop:input-1", "merge-drop:input-2"].map(event_id => ({ event_id, version: "later" }))), true,
     "the merged survivor retains both originals without a source suppression barrier");
   assert.ok(!(await memory.list(person())).items.some(item => item.memory_id === drop.memory_id));
@@ -333,25 +334,25 @@ test("a model-selected paraphrase waits for review when the person turns off aut
   const memory = await env.open();
   const a = await env.automatic(memory, "merge-a", "project", "发布前先跑全量回归", "convention");
   const b = await env.automatic(memory, "merge-b", "project", "Run the regression suite before shipping", "convention");
-  const result = await memory.upkeep(person(), { projects: ["project-a"], tidy: async () => {
+  const result = await memory.upkeep(person(), { tidy: async () => {
     memory.savePrefs(person(), "project", { auto_merge: false });
     return { duplicates: [[a.memory_id, b.memory_id]], conflicts: [] };
   } });
   assert.equal(result.merged, 0);
-  const pair = (await memory.pairs(person(), { scope: "project" })).find(pair => pair.kind === "duplicate");
+  const pair = (await memory.pairs(person(), { spaces: ["project-a"] })).find(pair => pair.kind === "duplicate");
   assert.deepEqual(new Set([pair?.a.text, pair?.b.text]), new Set([a.text, b.text]));
-  assert.deepEqual(new Set((await memory.list(person(), { scope: "project" })).items.map(item => item.memory_id)), new Set([a.memory_id, b.memory_id]));
+  assert.deepEqual(new Set((await memory.list(person(), { spaces: ["project-a"] })).items.map(item => item.memory_id)), new Set([a.memory_id, b.memory_id]));
   await env.close();
   const reopened = await env.open();
   assert.equal(reopened.prefs(person(), "project").prefs.auto_merge, false);
   await reopened.resolvePair(person(), pair!.pair_id, "both");
   reopened.savePrefs(person(), "project", { auto_merge: true });
-  await reopened.write(person(), { scope: "project", text: "New material for the next maintenance pass" });
-  const again = await reopened.upkeep(person(), { projects: ["project-a"], tidy: async () => ({
+  await reopened.write(person(), { text: "New material for the next maintenance pass" });
+  const again = await reopened.upkeep(person(), { tidy: async () => ({
     duplicates: [[a.memory_id, b.memory_id]], conflicts: [],
   }) });
   assert.equal(again.merged, 0, "a later model pass honors the person's decision to keep both");
-  assert.ok((await reopened.list(person(), { scope: "project" })).items.some(item => item.memory_id === b.memory_id));
+  assert.ok((await reopened.list(person(), { spaces: ["project-a"] })).items.some(item => item.memory_id === b.memory_id));
 });
 
 for (const deletion of ["remove", "clear"] as const) test(`upkeep merge keeps original sources until the person chooses ${deletion}`, { timeout: 60_000 }, async t => {
@@ -361,33 +362,33 @@ for (const deletion of ["remove", "clear"] as const) test(`upkeep merge keeps or
   const keep = await env.automatic(memory, "source-keep", "project", "发布前先跑全量回归", "convention");
   const drop = await env.automatic(memory, "source-drop", "project", "发布之前先跑全量回归", "convention");
   const refs = ["source-keep:input-1", "source-keep:input-2", "source-drop:input-1", "source-drop:input-2"].map(event_id => ({ event_id, version: "1" }));
-  const candidates = await env.raw().candidates.list("project", "project-a");
+  const candidates = await env.raw().candidates.list();
   assert.equal(candidates.length, 0, "a source-bound promotion settles the candidate record itself into the memory (one table); no separate copy is left to erase");
-  assert.ok(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a", refs));
-  const report = await memory.upkeep({ ...person(), operation_id: `merge-before-${deletion}` }, { projects: ["project-a"],
+  assert.ok(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, refs));
+  const report = await memory.upkeep({ ...person(), operation_id: `merge-before-${deletion}` }, { 
     tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) });
   assert.equal(report.merged, 1);
-  assert.equal(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a", refs), true, "maintenance did not forget any contributing original");
-  assert.deepEqual(await env.raw().candidates.list("project", "project-a"), candidates, "maintenance adds no candidate");
+  assert.equal(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, refs), true, "maintenance did not forget any contributing original");
+  assert.deepEqual(await env.raw().candidates.list(), candidates, "maintenance adds no candidate");
   assert.deepEqual(env.ledger().sources(LOCAL_PERSON_ACTOR_ID, keep.memory_id), refs);
   const merged = (await memory.changes(person())).find(change => change.kind === "merged")!;
   assert.equal(merged.undoable, true, "the existing merge undo remains available");
   await env.close(); memory = await env.open();
-  assert.equal(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a", refs), true, "the originals remain available after restart");
-  const survivor = (await memory.list(person(), { scope: "project" })).items;
+  assert.equal(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, refs), true, "the originals remain available after restart");
+  const survivor = (await memory.list(person(), { spaces: ["project-a"] })).items;
   assert.equal(survivor.length, 1);
   assert.deepEqual(survivor[0]!.evidence, [...keep.evidence, ...drop.evidence]);
   if (deletion === "remove") {
     await memory.change({ ...person(), operation_id: "person-forgets-survivor" }, { action: "remove", memory_id: survivor[0]!.memory_id, expected_version: survivor[0]!.version });
   } else {
-    const cleared = await memory.clearScope(person(), "project");
+    const cleared = await memory.clear(person(), ["project-a"]);
     assert.equal(cleared.complete, true); assert.equal(cleared.removed, 1);
   }
-  assert.deepEqual((await memory.list(person(), { scope: "project" })).items, []);
-  assert.deepEqual(await env.raw().candidates.list("project", "project-a"), []);
-  assert.ok(refs.every(ref => !memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a", [ref])), "the person's deletion suppresses the full merged union");
+  assert.deepEqual((await memory.list(person(), { spaces: ["project-a"] })).items, []);
+  assert.deepEqual(await env.raw().candidates.list(), []);
+  assert.ok(refs.every(ref => !memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, [ref])), "the person's deletion suppresses the full merged union");
   await assert.rejects(memory.undo(person(), merged.change_id), { code: "memory.invalid", text_key: "workbench.memory.error.undo-unavailable" });
-  assert.deepEqual((await memory.list(person(), { scope: "project" })).items, [], "merge undo cannot restore a forgotten item");
+  assert.deepEqual((await memory.list(person(), { spaces: ["project-a"] })).items, [], "merge undo cannot restore a forgotten item");
 });
 
 test("contradictions the model finds go to the person; until settled, recall takes the person's own words and names the other; an object gone switches off what rests on it", { timeout: 60_000 }, async t => {
@@ -395,9 +396,9 @@ test("contradictions the model finds go to the person; until settled, recall tak
   const env = await memoryHome(t, clock);
   const memory = await env.open();
   const table = await env.automatic(memory, "work-1", "project", "周报用表格", "convention");
-  const bullets = (await keep(memory, assistant(), { scope: "project", text: "周报用要点列表", said: "周报用要点列表" })).memory!;
-  const doc = (await keep(memory, assistant(), { scope: "project", text: "方案结构按「背景-目标-计划」", said: "方案结构按「背景-目标-计划」", rests_on: { kind: "page", id: "page-1" } })).memory!;
-  const report = await memory.upkeep(person(), { projects: ["project-a"],
+  const bullets = (await keep(memory, assistant(), { text: "周报用要点列表", said: "周报用要点列表" })).memory!;
+  const doc = (await keep(memory, assistant(), { text: "方案结构按「背景-目标-计划」", said: "方案结构按「背景-目标-计划」", rests_on: { kind: "page", id: "page-1" } })).memory!;
+  const report = await memory.upkeep(person(), { 
     tidy: async entries => ({ duplicates: [], conflicts: entries.some(item => item.memory_id === table.memory_id) ? [{ a: table.memory_id, b: bullets.memory_id, why: "周报格式一个说表格一个说要点" }] : [] }),
     objectState: async ref => ref.id === "page-1" ? "missing" : "unknown" });
   assert.equal(report.tidied, true);
@@ -414,14 +415,14 @@ test("contradictions the model finds go to the person; until settled, recall tak
   assert.equal(off.state_reason, "basis-gone");
   assert.ok(!(await memory.recall(assistant("work-9"), { query: "方案结构" })).items.some(item => item.memory_id === doc.memory_id));
   // The object is back: it resumes.
-  const again = await memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "ok" });
+  const again = await memory.upkeep(person(), { objectState: async () => "ok" });
   assert.equal(again.resumed, 1);
   assert.equal((await memory.list(person())).items.find(item => item.memory_id === doc.memory_id)!.state, "active");
   // The model is asked again only when something changed.
   let asked = 0;
-  await memory.upkeep(person(), { projects: ["project-a"], tidy: async () => { asked += 1; return { duplicates: [], conflicts: [] }; } });
+  await memory.upkeep(person(), { tidy: async () => { asked += 1; return { duplicates: [], conflicts: [] }; } });
   assert.equal(asked, 1, "the resume changed the scope");
-  await memory.upkeep(person(), { projects: ["project-a"], tidy: async () => { asked += 1; return { duplicates: [], conflicts: [] }; } });
+  await memory.upkeep(person(), { tidy: async () => { asked += 1; return { duplicates: [], conflicts: [] }; } });
   assert.equal(asked, 1, "nothing changed since: no model call");
 });
 
@@ -430,20 +431,20 @@ test("a memory switched off because its basis is gone resumes by itself when the
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);
   const memory = await env.open();
-  const rests = (await keep(memory, assistant(), { scope: "project", text: "发布清单按页面上的顺序", said: "发布清单按页面上的顺序", rests_on: { kind: "page", id: "page-a" } })).memory!;
-  const theirs = (await keep(memory, assistant(), { scope: "project", text: "评审意见写在页面末尾", said: "评审意见写在页面末尾", rests_on: { kind: "page", id: "page-b" } })).memory!;
+  const rests = (await keep(memory, assistant(), { text: "发布清单按页面上的顺序", said: "发布清单按页面上的顺序", rests_on: { kind: "page", id: "page-a" } })).memory!;
+  const theirs = (await keep(memory, assistant(), { text: "评审意见写在页面末尾", said: "评审意见写在页面末尾", rests_on: { kind: "page", id: "page-b" } })).memory!;
   await memory.change(person(), { action: "disable", memory_id: theirs.memory_id, expected_version: theirs.version });
   const item = async (id: string) => (await memory.list(person())).items.find(one => one.memory_id === id)!;
   assert.equal((await item(theirs.memory_id)).state_reason, "person");
 
-  const gone = await memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "missing" });
+  const gone = await memory.upkeep(person(), { objectState: async () => "missing" });
   assert.equal(gone.basis_gone, 1, "only the active one is switched off for its basis");
   assert.deepEqual([(await item(rests.memory_id)).state, (await item(rests.memory_id)).state_reason], ["disabled", "basis-gone"]);
   assert.equal((await item(theirs.memory_id)).state_reason, "person", "the person's reason is not replaced");
   const autoChange = (await memory.changes(person())).find(change => change.memory_id === rests.memory_id && change.kind === "auto_disabled");
   assert.ok(autoChange?.undoable, "the automatic switch-off is in recent changes and can be undone");
 
-  const back = await memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "ok" });
+  const back = await memory.upkeep(person(), { objectState: async () => "ok" });
   assert.equal(back.resumed, 1);
   assert.equal((await item(rests.memory_id)).state, "active", "basis back: it resumes by itself");
   assert.deepEqual([(await item(theirs.memory_id)).state, (await item(theirs.memory_id)).state_reason], ["disabled", "person"],
@@ -457,14 +458,14 @@ test("a deleted memory does not come back through upkeep, a merge record or a re
   const keep = await env.automatic(memory, "work-1", "project", "发布前先跑全量回归", "convention");
   clock.now = new Date(clock.now.getTime() + 1000);
   await env.automatic(memory, "work-2", "project", "发布之前先跑全量回归", "convention");
-  await memory.upkeep(person(), { projects: ["project-a"], tidy: async entries => ({ duplicates: [[entries[0]!.memory_id, entries[1]!.memory_id]], conflicts: [] }) });
+  await memory.upkeep(person(), { tidy: async entries => ({ duplicates: [[entries[0]!.memory_id, entries[1]!.memory_id]], conflicts: [] }) });
   const merged = (await memory.changes(person())).find(change => change.kind === "merged")!;
   assert.equal(merged.undoable, true);
   assert.equal(merged.memory_id, keep.memory_id, "the first item has the earlier creation time and survives the merge");
   await memory.change(person(), { memory_id: keep.memory_id, action: "remove" });
   assert.equal((await memory.changes(person())).find(change => change.change_id === merged.change_id)!.undoable, false, "the merge record no longer carries the deleted text");
   assert.ok(!JSON.stringify(env.ledger().changes("web-user", 100)).includes("全量回归"), "recent changes keep none of its words");
-  assert.ok(!JSON.stringify(await env.raw().candidates.list("project", "project-a")).includes("全量回归"), "nor does the candidate it was promoted from");
+  assert.ok(!JSON.stringify(await env.raw().candidates.list()).includes("全量回归"), "nor does the candidate it was promoted from");
   await env.close();
   memory = await env.open();
   assert.equal((await memory.list(person())).items.length, 0);
@@ -480,25 +481,25 @@ test("upkeep recovers a committed pause after the ledger fails, survives restart
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);
   let memory = await env.open();
-  const original = (await memory.write(person(), { scope: "project", text: "发布文档附核对表", rests_on: { kind: "page", id: "release-page" } })).memory!;
+  const original = (await memory.write(person(), { text: "发布文档附核对表", rests_on: { kind: "page", id: "release-page" } })).memory!;
   const operation = { ...person(), operation_id: "upkeep-pause-receipt" };
   const save = env.ledger().saveChange.bind(env.ledger());
   t.mock.method(env.ledger(), "saveChange", (record: Parameters<typeof save>[0]) => {
     if (record.kind === "auto_disabled") throw new Error("ledger unavailable after SDK commit");
     return save(record);
   });
-  await assert.rejects(memory.upkeep(operation, { projects: ["project-a"], objectState: async () => "missing" }), /ledger unavailable/);
+  await assert.rejects(memory.upkeep(operation, { objectState: async () => "missing" }), /ledger unavailable/);
   const committed = (await memory.list(person())).items.find(item => item.memory_id === original.memory_id)!;
   assert.deepEqual([committed.state, committed.state_reason], ["disabled", "basis-gone"]);
   assert.equal(committed.version, original.version + 1);
   assert.equal((await memory.changes(person())).filter(change => change.kind === "auto_disabled").length, 0);
   await env.close();
   memory = await env.open();
-  await memory.upkeep({ ...person(), operation_id: "next-scheduled-maintenance" }, { projects: ["project-a"], objectState: async () => "missing" });
+  await memory.upkeep({ ...person(), operation_id: "next-scheduled-maintenance" }, { objectState: async () => "missing" });
   const changes = (await memory.changes(person())).filter(change => change.kind === "auto_disabled");
   assert.equal(changes.length, 1, "the original operation must recover the missing change, not skip the entry already switched off");
   assert.equal(env.ledger().change(changes[0]!.change_id)!.applied_version, committed.version);
-  await memory.upkeep(operation, { projects: ["project-a"], objectState: async () => "missing" });
+  await memory.upkeep(operation, { objectState: async () => "missing" });
   assert.equal((await memory.list(person())).items.find(item => item.memory_id === original.memory_id)!.version, committed.version);
   assert.equal((await memory.changes(person())).filter(change => change.kind === "auto_disabled").length, 1);
   await memory.undo(person(), changes[0]!.change_id);
@@ -528,10 +529,10 @@ for (const failure of ["before-disable", "after-disable", "ledger-transaction"] 
       }
       return saveTask(...args);
     });
-    memory = new MemoryService({ backend, ledger: env.ledger(), now: () => clock.now });
-    const options = { projects: ["project-a"], tidy: async () => ({ duplicates: [[kept.memory_id, dropped.memory_id] as [string, string]], conflicts: [] }) };
+    memory = new MemoryService({ access: openAccess, backend, ledger: env.ledger(), now: () => clock.now });
+    const options = { tidy: async () => ({ duplicates: [[kept.memory_id, dropped.memory_id] as [string, string]], conflicts: [] }) };
     await assert.rejects(memory.upkeep(operation, options), new RegExp(failure));
-    assert.equal((await env.raw().list("project", "project-a")).find(entry => entry.memory_id === kept.memory_id)!.version, kept.version + 1);
+    assert.equal((await env.raw().list()).find(entry => entry.memory_id === kept.memory_id)!.version, kept.version + 1);
     assert.equal((await memory.changes(person())).filter(change => change.kind === "merged").length, 0);
     assert.ok(env.ledger().revisions(dropped.memory_id).length > 0, "a missing ledger receipt must not erase the only original undo history");
     await env.close();
@@ -541,7 +542,7 @@ for (const failure of ["before-disable", "after-disable", "ledger-transaction"] 
     assert.equal(merge.length, 1);
     assert.equal(env.ledger().change(merge[0]!.change_id)!.applied_version, kept.version + 1);
     assert.equal((await memory.list(person())).items.length, 1);
-    const away = (await env.raw().list("project", "project-a")).find(entry => entry.memory_id === dropped.memory_id)!;
+    const away = (await env.raw().list()).find(entry => entry.memory_id === dropped.memory_id)!;
     assert.deepEqual([away.version, away.text, away.disabled?.reason], [dropped.version + 1, dropped.text, "merged"], "the duplicate is switched off once and keeps its own words");
     await memory.upkeep(operation, options);
     assert.equal((await memory.changes(person())).filter(change => change.kind === "merged").length, 1);
@@ -555,17 +556,17 @@ test("upkeep object-restored undo restores the original pause reason and rejects
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);
   const memory = await env.open();
-  const original = (await memory.write(person(), { scope: "project", text: "发布文档附检查表", rests_on: { kind: "page", id: "release" } })).memory!;
-  await memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "missing" });
+  const original = (await memory.write(person(), { text: "发布文档附检查表", rests_on: { kind: "page", id: "release" } })).memory!;
+  await memory.upkeep(person(), { objectState: async () => "missing" });
   const paused = (await memory.list(person())).items.find(item => item.memory_id === original.memory_id)!;
-  await memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "ok" });
+  await memory.upkeep(person(), { objectState: async () => "ok" });
   const resumed = (await memory.changes(person())).find(change => change.kind === "resumed")!;
   assert.equal(resumed.undoable, true);
   await memory.undo(person(), resumed.change_id);
   const undone = (await memory.list(person())).items.find(item => item.memory_id === original.memory_id)!;
   assert.deepEqual([undone.state, undone.state_reason], ["disabled", "basis-gone"], "undoing the resume switches it off for the same reason");
   assert.equal(paused.state_reason, "basis-gone");
-  await memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "ok" });
+  await memory.upkeep(person(), { objectState: async () => "ok" });
   const next = (await memory.changes(person())).find(change => change.kind === "resumed" && change.state === "active")!;
   await memory.change(person(), { memory_id: original.memory_id, action: "update", text: "人工改成提交前复核" });
   await assert.rejects(memory.undo(person(), next.change_id), { code: "memory.conflict", text_key: "workbench.memory.error.undo-newer" });
@@ -575,25 +576,25 @@ for (const later of ["edit", "forget"] as const) test(`an upkeep step cut short 
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);
   let memory = await env.open();
-  const original = (await memory.write(person(), { scope: "project", text: "发布前核对引用", rests_on: { kind: "page", id: "release" } })).memory!;
+  const original = (await memory.write(person(), { text: "发布前核对引用", rests_on: { kind: "page", id: "release" } })).memory!;
   const save = env.ledger().saveChange.bind(env.ledger());
   const fault = t.mock.method(env.ledger(), "saveChange", (record: Parameters<typeof save>[0]) => {
     if (record.kind === "auto_disabled") throw new Error("receipt interrupted");
     return save(record);
   });
-  await assert.rejects(memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "missing" }), /receipt interrupted/);
+  await assert.rejects(memory.upkeep(person(), { objectState: async () => "missing" }), /receipt interrupted/);
   fault.mock.restore();
   await memory.change(person(), { memory_id: original.memory_id, action: later === "forget" ? "remove" : "update", ...(later === "edit" ? { text: "人工后继决定" } : {}) });
   const before = env.ledger().revisions(original.memory_id);
   await env.close(); memory = await env.open();
-  if (later === "edit") await assert.rejects(memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "missing" }), { code: "STORAGE_CONFLICT" });
-  else assert.equal((await memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "missing" })).basis_gone, 0);
+  if (later === "edit") await assert.rejects(memory.upkeep(person(), { objectState: async () => "missing" }), { code: "STORAGE_CONFLICT" });
+  else assert.equal((await memory.upkeep(person(), { objectState: async () => "missing" })).basis_gone, 0);
   assert.equal((await memory.changes(person())).filter(change => change.kind === "auto_disabled").length, 0);
   assert.deepEqual(env.ledger().revisions(original.memory_id), before);
   const entries = (await memory.list(person())).items;
   if (later === "forget") assert.deepEqual(entries, []);
   else assert.equal(entries[0]!.text, "人工后继决定");
-  assert.equal((await memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "missing" })).basis_gone, 0, "the run after it completes; what the interrupted step had already paused stays paused");
+  assert.equal((await memory.upkeep(person(), { objectState: async () => "missing" })).basis_gone, 0, "the run after it completes; what the interrupted step had already paused stays paused");
 });
 
 test("forgetting a partially merged survivor suppresses every original, and upkeep goes on", { timeout: 60_000 }, async t => {
@@ -602,14 +603,14 @@ test("forgetting a partially merged survivor suppresses every original, and upke
   let memory = await env.open();
   const keep = await env.automatic(memory, "partial-a", "project", "发布前先跑全量回归", "convention");
   const drop = await env.automatic(memory, "partial-b", "project", "发布之前先跑全量回归", "convention");
-  const fault = new MemoryService({ ledger: env.ledger(), now: () => clock.now,
+  const fault = new MemoryService({ access: openAccess, ledger: env.ledger(), now: () => clock.now,
     backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, disable: async () => { throw new Error("switch-off not dispatched"); } })) });
-  await assert.rejects(fault.upkeep(person(), { projects: ["project-a"], tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) }), /not dispatched/);
+  await assert.rejects(fault.upkeep(person(), { tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) }), /not dispatched/);
   await memory.change(person(), { memory_id: keep.memory_id, action: "remove" });
   const sources = ["partial-a:input-1", "partial-a:input-2", "partial-b:input-1", "partial-b:input-2"].map(event_id => ({ event_id, version: "1" }));
-  assert.ok(sources.every(source => !memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a", [source])));
+  assert.ok(sources.every(source => !memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, [source])));
   await env.close(); memory = await env.open();
-  assert.deepEqual([(await memory.upkeep(person(), { projects: ["project-a"] })).merged, env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" })], [0, []]);
+  assert.deepEqual([(await memory.upkeep(person(), {})).merged, env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" })], [0, []]);
   assert.ok(!(await memory.list(person())).items.some(item => item.memory_id === keep.memory_id));
   assert.equal((await memory.changes(person())).filter(change => change.kind === "merged").length, 0);
 });
@@ -618,14 +619,14 @@ test("cancellation after the real maintenance preview prepares no new history or
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);
   const memory = await env.open();
-  const original = (await memory.write(person(), { scope: "project", text: "提交前核对列表", rests_on: { kind: "page", id: "release" } })).memory!;
+  const original = (await memory.write(person(), { text: "提交前核对列表", rests_on: { kind: "page", id: "release" } })).memory!;
   const before = env.ledger().revisions(original.memory_id), controller = new AbortController();
   let previewed = false;
-  const cancelling = new MemoryService({ ledger: env.ledger(), now: () => clock.now,
+  const cancelling = new MemoryService({ access: openAccess, ledger: env.ledger(), now: () => clock.now,
     backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, previewMutation: async input => {
       await bound.previewMutation(input); previewed = true; controller.abort();
     } })) });
-  await assert.rejects(cancelling.upkeep({ ...person(), signal: controller.signal }, { projects: ["project-a"], objectState: async () => "missing" }), { name: "AbortError" });
+  await assert.rejects(cancelling.upkeep({ ...person(), signal: controller.signal }, { objectState: async () => "missing" }), { name: "AbortError" });
   assert.equal(previewed, true, "cancellation occurs after an actual accepted SDK preview");
   assert.deepEqual(env.ledger().revisions(original.memory_id), before);
   assert.equal((await memory.list(person())).items[0]!.version, original.version);
@@ -637,7 +638,7 @@ test("merge undo only switches the merged item back on and leaves a later human 
   const env = await memoryHome(t, clock), memory = await env.open();
   const keep = await env.automatic(memory, "undo-a", "project", "发布前先跑全量回归", "convention");
   const drop = await env.automatic(memory, "undo-b", "project", "发布之前先跑全量回归", "convention");
-  await memory.upkeep(person(), { projects: ["project-a"], tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) });
+  await memory.upkeep(person(), { tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) });
   // MEM-19: a finished upkeep step never keeps the words it merged.
   for (const row of env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID)) {
     const serialized = JSON.stringify(row.body);
@@ -645,23 +646,23 @@ test("merge undo only switches the merged item back on and leaves a later human 
   }
   const merge = (await memory.changes(person())).find(change => change.kind === "merged")!;
   await memory.change(person(), { memory_id: keep.memory_id, action: "update", text: "人工新决定：先做发布审阅" });
-  const before = (await env.raw().list("project", "project-a")).find(entry => entry.memory_id === keep.memory_id)!;
+  const before = (await env.raw().list()).find(entry => entry.memory_id === keep.memory_id)!;
   await memory.undo(person(), merge.change_id);
-  assert.deepEqual((await env.raw().list("project", "project-a")).find(entry => entry.memory_id === keep.memory_id), before);
+  assert.deepEqual((await env.raw().list()).find(entry => entry.memory_id === keep.memory_id), before);
   assert.equal((await memory.list(person())).items.find(item => item.memory_id !== keep.memory_id)!.text, drop.text);
 });
 
 test("concurrent maintenance passes cannot lose an in-flight plan or leave a second stale plan", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock), memory = await env.open();
-  const original = (await memory.write(person(), { scope: "project", text: "发布前核对发布页", rests_on: { kind: "page", id: "release" } })).memory!;
+  const original = (await memory.write(person(), { text: "发布前核对发布页", rests_on: { kind: "page", id: "release" } })).memory!;
   let arrived = 0, release!: () => void;
   const together = new Promise<void>(resolve => { release = resolve; });
-  const racing = new MemoryService({ ledger: env.ledger(), now: () => clock.now,
+  const racing = new MemoryService({ access: openAccess, ledger: env.ledger(), now: () => clock.now,
     backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, previewMutation: async input => {
       await bound.previewMutation(input); arrived++; if (arrived === 2) release(); await together;
     } })) });
-  const options = { projects: ["project-a"], objectState: async () => "missing" as const };
+  const options = { objectState: async () => "missing" as const };
   const outcomes = await Promise.allSettled(["pass-a", "pass-b"].map(operation_id => racing.upkeep({ ...person(), operation_id }, options)));
   assert.equal(arrived, 2); assert.ok(outcomes.some(item => item.status === "fulfilled"));
   assert.equal((await memory.changes(person())).filter(change => change.kind === "auto_disabled").length, 1);
@@ -675,10 +676,10 @@ test("an automatic merge without the exact prior history fails before either for
   const env = await memoryHome(t, clock), memory = await env.open();
   const keep = await env.automatic(memory, "missing-a", "project", "发布前先跑全量回归", "convention");
   const drop = await env.automatic(memory, "missing-b", "project", "发布之前先跑全量回归", "convention");
-  const before = await env.raw().list("project", "project-a"), revisions = env.ledger().revisions.bind(env.ledger());
+  const before = await env.raw().list(), revisions = env.ledger().revisions.bind(env.ledger());
   t.mock.method(env.ledger(), "revisions", (id: string) => id === drop.memory_id ? [] : revisions(id));
-  await assert.rejects(memory.upkeep(person(), { projects: ["project-a"], tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) }), { code: "memory.conflict", text_key: "workbench.memory.error.upkeep-snapshot" });
-  assert.deepEqual(await env.raw().list("project", "project-a"), before);
+  await assert.rejects(memory.upkeep(person(), { tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) }), { code: "memory.conflict", text_key: "workbench.memory.error.upkeep-snapshot" });
+  assert.deepEqual(await env.raw().list(), before);
   assert.equal((await memory.changes(person())).filter(change => change.kind === "merged").length, 0);
 });
 
@@ -689,7 +690,7 @@ for (const failure of ["final-receipt", "resume-history"] as const) test(`merge 
   const keep = await env.automatic(memory, "receipt-keep", "project", "发布前先跑全量回归", "convention");
   const drop = await env.automatic(memory, "receipt-drop", "project", "发布之前先跑全量回归", "convention");
   const sources = env.ledger().sources(LOCAL_PERSON_ACTOR_ID, drop.memory_id);
-  await memory.upkeep(person(), { projects: ["project-a"], tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) });
+  await memory.upkeep(person(), { tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) });
   // MEM-19: a finished upkeep step never keeps the words it merged.
   for (const row of env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID)) {
     const serialized = JSON.stringify(row.body);
@@ -707,7 +708,7 @@ for (const failure of ["final-receipt", "resume-history"] as const) test(`merge 
     return revision(...args);
   });
   await assert.rejects(memory.undo({ ...person(), operation_id: "first-recreate-undo" }, merge.change_id), /undo (receipt|history) interrupted/);
-  const written = await env.raw().list("project", "project-a");
+  const written = await env.raw().list();
   assert.equal(written.length, 2);
   const restored = written.find(entry => entry.memory_id !== keep.memory_id)!;
   const back = failure === "final-receipt";
@@ -717,7 +718,7 @@ for (const failure of ["final-receipt", "resume-history"] as const) test(`merge 
   await env.close(); memory = await env.open();
   const result = await memory.undo({ ...person(), operation_id: "a-new-undo-request" }, merge.change_id);
   assert.equal(result.change.state, "undone");
-  const settled = await env.raw().list("project", "project-a");
+  const settled = await env.raw().list();
   if (back) assert.deepEqual(settled, written, "a new request does not repeat the completed step");
   assert.deepEqual(settled.map(entry => [entry.version, entry.disabled]).at(settled.findIndex(entry => entry.memory_id === drop.memory_id)), [drop.version + 2, undefined]);
   const after = (await memory.changes(person(), { limit: 50 })).filter(change => change.memory_id === restored.memory_id && change.kind === "enabled");
@@ -726,26 +727,29 @@ for (const failure of ["final-receipt", "resume-history"] as const) test(`merge 
   assert.deepEqual(env.ledger().sources(LOCAL_PERSON_ACTOR_ID, restored.memory_id), sources);
 });
 
-test("a full pending upkeep slot refuses another scope without ledger or SDK writes", { timeout: 60_000 }, async t => {
+test("a step another run opened meanwhile holds the one upkeep slot, without ledger or SDK writes here", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock), memory = await env.open();
-  await memory.write(person(), { scope: "project", text: "项目发布前核对清单", rests_on: { kind: "page", id: "project-release" } });
-  const personal = (await memory.write(person(null), { scope: "personal", text: "我的发布检查清单", rests_on: { kind: "page", id: "personal-release" } })).memory!;
+  await memory.write(person(), { text: "项目发布前核对清单", rests_on: { kind: "page", id: "project-release" } });
+  const personal = (await memory.write(person(null), { spaces: ["*"], text: "我的发布检查清单", rests_on: { kind: "page", id: "personal-release" } })).memory!;
   const save = env.ledger().saveChange.bind(env.ledger());
   const fault = t.mock.method(env.ledger(), "saveChange", (record: Parameters<typeof save>[0]) => {
     if (record.kind === "auto_disabled") throw new Error("pending project receipt");
     return save(record);
   });
-  await assert.rejects(memory.upkeep(person(), { projects: ["project-a"], objectState: async ref => ref.id === "project-release" ? "missing" : "ok" }), /pending project receipt/);
+  await assert.rejects(memory.upkeep(person(), { objectState: async ref => ref.id === "project-release" ? "missing" : "ok" }), /pending project receipt/);
   fault.mock.restore();
   const pending = env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" });
   assert.equal(pending.length, 1);
-  const writes = [t.mock.method(env.ledger(), "saveTask"), t.mock.method(env.ledger(), "addRevision"), t.mock.method(env.ledger(), "saveChange")];
-  const before = await env.raw().list("personal", LOCAL_PERSON_ACTOR_ID);
-  await assert.rejects(memory.upkeep(person(null), { projects: [], objectState: async () => "missing" }), { code: "memory.conflict", text_key: "workbench.memory.error.upkeep-pending" });
-  assert.ok(writes.every(mock => mock.mock.callCount() === 0), "capacity refusal does not prepare a new identity, history or change");
+  const [step] = pending, open = env.ledger().saveTask.bind(env.ledger());
+  env.ledger().dropTask("upkeep-step", LOCAL_PERSON_ACTOR_ID, step!.id);
+  const recorded = () => [env.ledger().revisions(personal.memory_id), env.ledger().changesOf(personal.memory_id)], before = await env.raw().list(), log = recorded();
+  // The other run opens its step while this one asks after the first source item.
+  await assert.rejects(memory.upkeep(person(null), { objectState: async ref => { open("upkeep-step", LOCAL_PERSON_ACTOR_ID, step!.id, step!.body, step!.at); return ref.id === "personal-release" ? "missing" : "ok"; } }),
+    { code: "memory.conflict", text_key: "workbench.memory.error.upkeep-pending" });
+  assert.deepEqual(recorded(), log, "capacity refusal does not prepare a new identity, history or change");
   assert.deepEqual(env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }), pending);
-  assert.deepEqual(await env.raw().list("personal", LOCAL_PERSON_ACTOR_ID), before);
+  assert.deepEqual(await env.raw().list(), before);
   assert.equal((await memory.list(person(null))).items.find(item => item.memory_id === personal.memory_id)!.state, "active");
 });
 
@@ -756,16 +760,16 @@ test("a memory in use is not switched off as unused: its own uses count, and tho
   const keep = await env.automatic(memory, "keep", "project", "发布前先跑全量回归", "convention"); on(1);
   const twin = await env.automatic(memory, "twin", "project", "发布之前先跑全量回归", "convention");
   on(80); used(own.memory_id); used(twin.memory_id);
-  on(85); assert.equal((await memory.upkeep(person(), { projects: ["project-a"], tidy: async () => ({ duplicates: [[keep.memory_id, twin.memory_id]], conflicts: [] }) })).merged, 1);
-  const states = async () => Object.fromEntries((await memory.list(person(), { scope: "project" })).items.map(item => [item.memory_id, item.state]));
-  on(95); assert.equal((await memory.upkeep(person(), { projects: ["project-a"] })).unused, 1);
+  on(85); assert.equal((await memory.upkeep(person(), { tidy: async () => ({ duplicates: [[keep.memory_id, twin.memory_id]], conflicts: [] }) })).merged, 1);
+  const states = async () => Object.fromEntries((await memory.list(person(), { spaces: ["project-a"] })).items.map(item => [item.memory_id, item.state]));
+  on(95); assert.equal((await memory.upkeep(person(), {})).unused, 1);
   assert.deepEqual(await states(), { [own.memory_id]: "active", [idle.memory_id]: "disabled", [keep.memory_id]: "active" });
   // The person takes that back: it stays on, and counts from there.
-  await memory.undo(person(), (await memory.changes(person(), { scope: "project" })).find(change => change.kind === "auto_disabled")!.change_id);
-  on(96); assert.equal((await memory.upkeep(person(), { projects: ["project-a"] })).unused, 0);
-  on(171); assert.equal((await memory.upkeep(person(), { projects: ["project-a"] })).unused, 2);
+  await memory.undo(person(), (await memory.changes(person(), { spaces: ["project-a"] })).find(change => change.kind === "auto_disabled")!.change_id);
+  on(96); assert.equal((await memory.upkeep(person(), {})).unused, 0);
+  on(171); assert.equal((await memory.upkeep(person(), {})).unused, 2);
   assert.deepEqual(await states(), { [own.memory_id]: "disabled", [idle.memory_id]: "active", [keep.memory_id]: "disabled" });
-  on(187); assert.equal((await memory.upkeep(person(), { projects: ["project-a"] })).unused, 1);
+  on(187); assert.equal((await memory.upkeep(person(), {})).unused, 1);
 });
 
 test("a Home whose old memory tables were cleared switches nothing off at its first upkeep, and counts from there (MR-08)", { timeout: 60_000 }, async t => {
@@ -773,9 +777,9 @@ test("a Home whose old memory tables were cleared switches nothing off at its fi
   const env = await memoryHome(t, clock); let memory = await env.open();
   const old = await env.automatic(memory, "old", "project", "评审至少两个人", "convention");
   await env.close();
-  const db = new DatabaseSync(join(env.home, "home/home.db")); db.exec("DELETE FROM memory_log; DELETE FROM memory_tasks"); db.close();
+  const db = new DatabaseSync(join(env.home, "home/home.db")); db.exec("DELETE FROM memory_events; DELETE FROM memory_pending"); db.close();
   memory = await env.open();
-  const nightly = async (day: number) => { on(day); return (await memory.upkeep(person(), { projects: ["project-a"] })).unused; };
+  const nightly = async (day: number) => { on(day); return (await memory.upkeep(person(), {})).unused; };
   assert.deepEqual([await nightly(120), await nightly(121), await nightly(209)], [0, 0, 0]);
   assert.equal("since" in memory.lastUpkeep(LOCAL_PERSON_ACTOR_ID)!, false, "a note of its own, not part of the report");
   assert.equal(await nightly(211), 1);
@@ -784,8 +788,8 @@ test("a Home whose old memory tables were cleared switches nothing off at its fi
 
 test("a step cut short where memory is switched off since holds up no other space, and is finished once it is on again", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") }, after = (days: number) => new Date(Date.parse("2026-09-30T08:00:00.000Z") + days * 86_400_000);
-  const env = await memoryHome(t, clock), memory = await env.open(), nightly = () => memory.upkeep(person(), { projects: ["project-a"] });
-  const lapsing = async (scope: "project" | "personal", days: number) => (await memory.write(person(scope === "project" ? "project-a" : null), { scope, text: `${scope} until launch`, kind: "fact", expires_at: after(days).toISOString() })).memory!.memory_id;
+  const env = await memoryHome(t, clock), memory = await env.open(), nightly = () => memory.upkeep(person(), {});
+  const lapsing = async (place: "project" | "personal", days: number) => (await memory.write(person(place === "project" ? "project-a" : null), { text: `${place} until launch`, kind: "fact", expires_at: after(days).toISOString() })).memory!.memory_id;
   const there = await lapsing("project", 1), here = await lapsing("personal", 3), save = env.ledger().saveChange.bind(env.ledger());
   const fault = t.mock.method(env.ledger(), "saveChange", (record: Parameters<typeof save>[0]) => { if (record.kind === "auto_disabled") throw new Error("stopped"); return save(record); });
   clock.now = after(2);
@@ -803,25 +807,25 @@ test("a step cut short where memory is switched off since holds up no other spac
 /** Two projects whose second one has something due, so that a run which stops at the first shows. */
 async function twoProjects(t: Parameters<typeof memoryServiceHome>[0], clock: { now: Date }, home?: string, projects = ["project-a", "project-b"]) {
   const env = await memoryServiceHome(t, { projects, now: () => clock.now, ...(home ? { home } : {}) }), memory = await env.open();
-  return { ...env, memory, saved: async (project: string, text: string, more: Partial<MemoryWriteRequest> = {}) => (await memory.write(person(project), { scope: "project", text, kind: "convention", ...more })).memory!,
-    due: async (id: string) => (await env.raw(person("project-b")).list("project", "project-b")).find(entry => entry.memory_id === id)?.disabled?.reason };
+  return { ...env, memory, saved: async (project: string, text: string, more: Partial<MemoryWriteRequest> = {}) => (await memory.write(person(project), { text, kind: "convention", ...more })).memory!,
+    due: async (id: string) => (await env.raw(person("project-b")).list()).find(entry => entry.memory_id === id)?.disabled?.reason };
 }
 
 test("a memory upkeep may not change from here is left as it is, and the others are tidied every night", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env;
   const session = await env.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: CODING, install_id: "coding", role_id: "coding", title: "Business" });
   const own = (await memory.write({ ...person(), session_id: session.session_id, current_scene: "coding", memory_session: { session, current_scene: "coding",
-    target: { kind: "coding", id: "business", project_id: "project-a", plugin_id: CODING, provider_id: CODING } } }, { scope: "project", text: "Only in this conversation", kind: "convention",
+    target: { kind: "coding", id: "business", project_id: "project-a", plugin_id: CODING, provider_id: CODING } } }, { text: "Only in this conversation", kind: "convention",
     classification: { scenes: ["coding"], lifecycle: "session" }, expires_at: "2026-03-02T00:00:00.000Z" })).memory!;
   // Rests on a page that cannot be read for a night, and has ended by the time the page is back.
   const lapsed = await env.saved("project-a", "See the release page this week", { expires_at: "2026-03-03T00:00:00.000Z", rests_on: { kind: "page", id: "release" } });
   const due = await env.saved("project-b", "Until tomorrow", { expires_at: "2026-03-02T00:00:00.000Z" }), night = (day: number, page: "ok" | "missing") => {
     clock.now = new Date(`2026-03-0${day}T04:00:00.000Z`);
-    return memory.upkeep(person(null), { projects: ["project-a", "project-b"], objectState: async () => page });
+    return memory.upkeep(person(null), { objectState: async () => page });
   };
   assert.deepEqual([(await night(2, "missing")).basis_gone, await env.due(due.memory_id)], [1, "expired"]);
   for (const day of [3, 4]) assert.equal((await night(day, "ok")).at, clock.now.toISOString());
-  const raw = await env.raw().list("project", "project-a"), stored = (id: string) => raw.find(entry => entry.memory_id === id)!;
+  const raw = await env.raw().list(), stored = (id: string) => raw.find(entry => entry.memory_id === id)!;
   assert.deepEqual([stored(own.memory_id).disabled, stored(lapsed.memory_id).disabled?.reason], [undefined, "basis-gone"], "the conversation's own is its own; what has ended is not switched back on");
 });
 
@@ -829,10 +833,10 @@ test("one memory or space that cannot be tidied keeps no other waiting, and the 
   const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, ends = { expires_at: "2026-03-02T00:00:00.000Z" };
   const stuck = await env.saved("project-a", "Alpha", ends), beside = await env.saved("project-a", "Beta", ends), due = await env.saved("project-b", "Gamma", ends);
   clock.now = new Date("2026-03-02T04:00:00.000Z");
-  const failing = new MemoryService({ ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound,
+  const failing = new MemoryService({ access: openAccess, ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound,
     previewMutation: async input => { if (input.memory_id === stuck.memory_id) throw new Error("this one cannot be asked about"); return bound.previewMutation(input); } })) });
-  await assert.rejects(failing.upkeep(person(null), { projects: ["project-a", "project-b"] }), /this one cannot be asked about/);
-  assert.deepEqual([(await env.raw().list("project", "project-a")).find(entry => entry.memory_id === beside.memory_id)!.disabled?.reason, await env.due(due.memory_id)], ["expired", "expired"]);
+  await assert.rejects(failing.upkeep(person(null), {}), /this one cannot be asked about/);
+  assert.deepEqual([(await env.raw().list()).find(entry => entry.memory_id === beside.memory_id)!.disabled?.reason, await env.due(due.memory_id)], ["expired", "expired"]);
   assert.equal(memory.lastUpkeep(LOCAL_PERSON_ACTOR_ID), null, "a run that failed in part is not the last one that went through");
 });
 
@@ -841,13 +845,13 @@ test("a step cut short in a project the person then put in the trash holds up no
   await env.saved("project-a", "Alpha", { expires_at: "2026-03-02T00:00:00.000Z" });
   const due = await env.saved("project-b", "Gamma", { expires_at: "2026-03-03T00:00:00.000Z" });
   clock.now = new Date("2026-03-02T04:00:00.000Z");
-  const stopping = new MemoryService({ ledger: env.ledger(), now: () => clock.now, projectExists: async () => true, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, disable: async () => { throw new Error("stopped"); } })) });
-  await assert.rejects(stopping.upkeep(person(null), { projects: ["project-a", "project-b"] }), /stopped/);
+  const stopping = new MemoryService({ access: openAccess, ledger: env.ledger(), now: () => clock.now, projectExists: async () => true, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, disable: async () => { throw new Error("stopped"); } })) });
+  await assert.rejects(stopping.upkeep(person(null), {}), /stopped/);
   assert.equal(env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }).length, 1);
   await env.close();
   const later = await twoProjects(t, clock, env.home, ["project-b"]);
   clock.now = new Date("2026-03-03T04:00:00.000Z");
-  assert.equal((await later.memory.upkeep(person(null), { projects: ["project-b"] })).expired, 1);
+  assert.equal((await later.memory.upkeep(person(null), {})).expired, 1);
   assert.equal(await later.due(due.memory_id), "expired");
   await later.close();
 });
@@ -856,7 +860,7 @@ test("memory switched off, or one of them forgotten, while the model is asked: n
   const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, sent: string[] = [];
   const one = await env.saved("project-a", "Deploy on Fridays", { rests_on: { kind: "page", id: "release" } }), two = await env.saved("project-a", "Never deploy on Fridays");
   const contradiction = { duplicates: [], conflicts: [{ a: one.memory_id, b: two.memory_id, why: "They contradict" }] }, off = () => { memory.savePrefs(person(), "project", { enabled: false }); };
-  const run = (options: Partial<Parameters<MemoryService["upkeep"]>[1]>) => memory.upkeep(person(null), { projects: ["project-a", "project-b"], ...options });
+  const run = (options: Partial<Parameters<MemoryService["upkeep"]>[1]>) => memory.upkeep(person(null), { ...options });
   const written = () => [env.ledger().pairs(LOCAL_PERSON_ACTOR_ID).length, env.ledger().tasks("tidy", LOCAL_PERSON_ACTOR_ID).length];
 
   await run({ tidy: async () => { off(); return contradiction; } });
@@ -876,118 +880,118 @@ test("two runs at once ask about a pair once", { timeout: 60_000 }, async t => {
   const env = await twoProjects(t, { now: new Date("2026-03-01T04:00:00.000Z") }), { memory } = env, one = await env.saved("project-a", "Deploy on Fridays"), two = await env.saved("project-a", "Never deploy on Fridays");
   let waiting = 0, go!: () => void; const both = new Promise<void>(resolve => { go = resolve; });
   const tidy = async () => { if (++waiting === 2) go(); await both; return { duplicates: [], conflicts: [{ a: one.memory_id, b: two.memory_id, why: "They contradict" }] }; };
-  await Promise.all(["night", "tapped"].map(operation_id => memory.upkeep({ ...person(), operation_id }, { projects: ["project-a"], tidy })));
+  await Promise.all(["night", "tapped"].map(operation_id => memory.upkeep({ ...person(), operation_id }, { tidy })));
   assert.equal((await memory.pairs(person())).length, 1);
 });
 
 test("finished clears and batches are cleared a month later; what is still to be finished, or for the person to tap, stays", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, rows = (kind: "batch" | "scope-clear" | "operation") => env.ledger().tasks(kind, LOCAL_PERSON_ACTOR_ID).map(row => row.id).sort();
   const as = (operation_id: string, project = "project-a") => ({ ...person(project), operation_id }), stop = async (): Promise<never> => { throw new Error("stopped"); };
-  const cut = (part: object) => new MemoryService({ ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, ...part })) }), removing = { tombstone: stop, remove: stop, clearScope: stop, applyBatch: stop };
-  await env.saved("project-a", "Cleared"); await memory.clearScope(as("cleared"), "project");
-  const batched = await env.saved("project-a", "Batched"); await memory.changeBatch(as("batched"), { scope: "project", action: "remove", items: [{ memory_id: batched.memory_id }] });
+  const cut = (part: object) => new MemoryService({ access: openAccess, ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, ...part })) }), removing = { tombstone: stop, remove: stop, clearScope: stop, applyBatch: stop };
+  await env.saved("project-a", "Cleared"); await memory.clear(as("cleared"), ["project-a"]);
+  const batched = await env.saved("project-a", "Batched"); await memory.changeBatch(as("batched"), { action: "remove", items: [{ memory_id: batched.memory_id }] });
   const session = await env.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: CODING, install_id: "coding", role_id: "coding", title: "Business" });
   const there: MemoryCaller = { ...as("session-write"), session_id: session.session_id, current_scene: "coding", memory_session: { session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id: CODING, provider_id: CODING } } };
-  await memory.write(there, { scope: "project", text: "Only in this conversation", kind: "convention", classification: { scenes: ["coding"], lifecycle: "session" } });
+  await memory.write(there, { text: "Only in this conversation", kind: "convention", classification: { scenes: ["coding"], lifecycle: "session" } });
   assert.equal((await memory.sessionClear.clear({ ...there, operation_id: "session-cleared" })).complete, true);
 
-  const kept = await env.saved("project-a", "Left alone"), pausing = { scope: "project", action: "disable", items: [{ memory_id: kept.memory_id }] } as const;
+  const kept = await env.saved("project-a", "Left alone"), pausing = { action: "disable", items: [{ memory_id: kept.memory_id }] } as const;
   const refusing = t.mock.method(env.ledger().forgetting, "accept", () => { throw new Error("stopped before anything was decided"); });
-  await assert.rejects(memory.clearScope(as("never-decided"), "project"), { code: "memory.unavailable" }); refusing.mock.restore();
+  await assert.rejects(memory.clear(as("never-decided"), ["project-a"]), { code: "memory.unavailable" }); refusing.mock.restore();
   await cut(removing).changeBatch(as("half-paused"), pausing).catch(() => undefined);
   const going = await env.saved("project-b", "On its way out"), clearing = await env.saved("project-b", "Being cleared");
   await assert.rejects(cut(removing).change(as("deciding", "project-b"), { action: "remove", memory_id: going.memory_id }), { code: "memory.unavailable" });
-  await assert.rejects(cut(removing).changeBatch(as("decided", "project-b"), { scope: "project", action: "remove", items: [{ memory_id: clearing.memory_id }] }), { code: "memory.unavailable" });
-  const listed = async () => (await memory.listOperations(person(), { scope: "project" })).items.map(item => item.operation_id).sort(), before = await listed();
-  assert.deepEqual(before, ["half-paused", "never-decided"]);
+  await assert.rejects(cut(removing).changeBatch(as("decided", "project-b"), { action: "remove", items: [{ memory_id: clearing.memory_id }] }), { code: "memory.unavailable" });
+  const listed = async () => (await memory.listOperations(person(), {})).items.map(item => item.operation_id).sort(), before = await listed();
+  assert.deepEqual(before, ["decided", "deciding", "half-paused", "never-decided"]);
 
   clock.now = new Date("2026-05-01T04:00:00.000Z");
-  await cut(removing).upkeep(person(null), { projects: ["project-a", "project-b"] });
+  await cut(removing).upkeep(person(null), {});
   assert.deepEqual([rows("scope-clear"), rows("batch"), rows("operation").includes("deciding")], [["never-decided"], ["decided", "half-paused"], true]);
   assert.deepEqual(await listed(), before, "nothing finished is listed as unfinished, and nothing unfinished is gone from the list");
-  assert.deepEqual((await memory.resumeUnfinished(person(null), ["project-a", "project-b"])).failures, []);
-  assert.deepEqual([(await env.raw(person("project-b")).list("project", "project-b")).length, (await memory.list(person())).items.map(item => item.memory_id)], [0, [kept.memory_id]]);
+  assert.deepEqual((await memory.resumeUnfinished(person(null))).failures, []);
+  assert.deepEqual([(await env.raw(person("project-b")).list()).filter(entry => entry.meta.applies_when?.spaces?.includes("project-b")).length, (await memory.list(person())).items.map(item => item.memory_id)], [0, [kept.memory_id]]);
 });
 
 for (const kind of ["resume", "merge", "merge whose duplicate is off already"] as const) test(`a ${kind} cut short that may never be finished holds up nothing, and asks the model nothing for it`, { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, ends = { expires_at: "2026-03-04T00:00:00.000Z" }, day = (at: number) => { clock.now = new Date(Date.UTC(2026, 2, at, 4)); };
-  const projects = ["project-a", "project-b"], stop = async (): Promise<never> => { throw new Error("stopped"); }, automatic = async (text: string) => {
-    const entry = await env.raw().write({ scope: "project", owner: "project-a", operation_id: `seed-${text}`, text, origin: `Seen: ${text}`, meta: { kind: "convention", source: "auto", basis: "repeated", approved_by: { by: "person" },
-      classification: { scenes: ["common"], lifecycle: "long-term" }, expires_at_ms: Date.parse(ends.expires_at), evidence: [{ kind: "said", text, at_ms: clock.now.getTime() }] } });
+  const stop = async (): Promise<never> => { throw new Error("stopped"); }, automatic = async (text: string) => {
+    const entry = await env.raw().write({ operation_id: `seed-${text}`, text, origin: `Seen: ${text}`, meta: { kind: "convention", source: "auto", basis: "repeated", approved_by: { by: "person" },
+      classification: { scenes: ["common"], lifecycle: "long-term" }, expires_at_ms: Date.parse(ends.expires_at), evidence: [{ kind: "said", text, at_ms: clock.now.getTime() }], applies_when: { spaces: ["project-a"] } } });
     return (await memory.change({ ...person(), operation_id: `confirm-${text}` }, { action: "update", memory_id: entry.memory_id, expected_version: entry.version, text })).memory!.memory_id;
   };
   const due = await env.saved("project-b", "Gamma", { expires_at: "2026-03-05T00:00:00.000Z" });
   let duplicates: [string, string][] = [];
   if (kind !== "resume") { const one = await automatic("Deploys wait for tests"), two = await automatic("Deploys wait for the tests"); duplicates = [[one, two]]; }
   else await env.saved("project-a", "See the release page this week", { ...ends, rests_on: { kind: "page", id: "release" } });
-  day(2); await memory.upkeep(person(null), { projects, objectState: async () => "missing" });
-  day(3); const stopped = new MemoryService({ ledger: env.ledger(), now: () => clock.now, projectExists: async () => true, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, resume: stop, ...(kind === "merge" ? { update: stop } : {}),
+  day(2); await memory.upkeep(person(null), { objectState: async () => "missing" });
+  day(3); const stopped = new MemoryService({ access: openAccess, ledger: env.ledger(), now: () => clock.now, projectExists: async () => true, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, resume: stop, ...(kind === "merge" ? { update: stop } : {}),
     disable: async input => { await bound.disable(input); return stop(); } })) });
-  await assert.rejects(stopped.upkeep(person(null), { projects, objectState: async () => "ok", tidy: async () => ({ duplicates, conflicts: [] }) }), /stopped/);
+  await assert.rejects(stopped.upkeep(person(null), { objectState: async () => "ok", tidy: async () => ({ duplicates, conflicts: [] }) }), /stopped/);
   assert.equal(env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }).length, 1);
   let asked = 0;
-  for (const at of [5, 6, 7]) { day(at); assert.equal((await memory.upkeep(person(null), { projects, objectState: async () => "ok", tidy: async () => { asked++; return null; } })).at, clock.now.toISOString()); }
+  for (const at of [5, 6, 7]) { day(at); assert.equal((await memory.upkeep(person(null), { objectState: async () => "ok", tidy: async () => { asked++; return null; } })).at, clock.now.toISOString()); }
   assert.deepEqual([await env.due(due.memory_id), asked], ["expired", 0]);
   // The duplicate that is off already is still known as the kept one's, and goes with it.
   if (duplicates.length) await memory.change(person(), { action: "remove", memory_id: duplicates[0]![0] });
-  if (kind === "merge whose duplicate is off already") assert.deepEqual(await env.raw().list("project", "project-a"), []);
+  if (kind === "merge whose duplicate is off already") assert.deepEqual((await env.raw().list()).filter(entry => entry.meta.applies_when?.spaces?.includes("project-a")), []);
 });
 
 test("a step that fails as it is written waits for the next night, and the others go on that same night", { timeout: 60_000 }, async t => {
-  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, ends = { expires_at: "2026-03-02T00:00:00.000Z" }, projects = ["project-a", "project-b"];
+  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, ends = { expires_at: "2026-03-02T00:00:00.000Z" };
   const stuck = await env.saved("project-a", "Alpha", ends), beside = await env.saved("project-a", "Beta", ends), also = await env.saved("project-a", "Delta", ends), due = await env.saved("project-b", "Gamma", ends), told: string[] = [];
-  const reason = async (id: string) => (await env.raw().list("project", "project-a")).find(entry => entry.memory_id === id)!.disabled?.reason;
+  const reason = async (id: string) => (await env.raw().list()).find(entry => entry.memory_id === id)!.disabled?.reason;
   clock.now = new Date("2026-03-02T04:00:00.000Z");
-  const failing = new MemoryService({ ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound,
+  const failing = new MemoryService({ access: openAccess, ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound,
     disable: async input => { if (input.memory_id === stuck.memory_id || input.memory_id === also.memory_id) throw new Error(`not taken: ${input.memory_id}`); return bound.disable(input); } })) });
-  await assert.rejects(failing.upkeep(person(null), { projects, onFailed: error => told.push((error as Error).message) }), /not taken/);
+  await assert.rejects(failing.upkeep(person(null), { onFailed: error => told.push((error as Error).message) }), /not taken/);
   assert.deepEqual([await reason(beside.memory_id), await env.due(due.memory_id), told.length], ["expired", "expired", 1], "the first failure ends the run, the other one is told");
-  await assert.rejects(failing.upkeep(person(null), { projects }), /not taken/);
+  await assert.rejects(failing.upkeep(person(null), {}), /not taken/);
   assert.equal(env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }).length, 2, "still one step for each");
-  assert.equal((await memory.upkeep(person(null), { projects })).expired, 2);
+  assert.equal((await memory.upkeep(person(null), {})).expired, 2);
   assert.deepEqual([await reason(stuck.memory_id), await reason(also.memory_id)], ["expired", "expired"]);
 });
 
 for (const later of ["edits", "renews"] as const) test(`a merge cut short with its duplicate off already, whose kept memory the person then ${later}: nothing fails, and the duplicate goes with the kept one`, { timeout: 60_000 }, async t => {
-  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, projects = ["project-a", "project-b"], stop = async (): Promise<never> => { throw new Error("stopped"); };
-  const automatic = async (text: string) => { const entry = await env.raw().write({ scope: "project", owner: "project-a", operation_id: `seed-${text}`, text, origin: `Seen: ${text}`, meta: { kind: "convention", source: "auto", basis: "repeated",
-    approved_by: { by: "person" }, classification: { scenes: ["common"], lifecycle: "long-term" }, expires_at_ms: Date.parse("2026-03-04T00:00:00.000Z"), evidence: [{ kind: "said", text, at_ms: clock.now.getTime() }] } });
+  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, stop = async (): Promise<never> => { throw new Error("stopped"); };
+  const automatic = async (text: string) => { const entry = await env.raw().write({ operation_id: `seed-${text}`, text, origin: `Seen: ${text}`, meta: { kind: "convention", source: "auto", basis: "repeated",
+    approved_by: { by: "person" }, classification: { scenes: ["common"], lifecycle: "long-term" }, expires_at_ms: Date.parse("2026-03-04T00:00:00.000Z"), evidence: [{ kind: "said", text, at_ms: clock.now.getTime() }], applies_when: { spaces: ["project-a"] } } });
     return (await memory.change({ ...person(), operation_id: `confirm-${text}` }, { action: "update", memory_id: entry.memory_id, expected_version: entry.version, text })).memory!; };
-  const keep = await automatic("Deploys wait for tests"), twin = await automatic("Deploys wait for the tests"), stored = async (id: string) => (await env.raw().list("project", "project-a")).find(entry => entry.memory_id === id);
+  const keep = await automatic("Deploys wait for tests"), twin = await automatic("Deploys wait for the tests"), stored = async (id: string) => (await env.raw().list()).find(entry => entry.memory_id === id);
   clock.now = new Date("2026-03-03T04:00:00.000Z");
-  const stopped = new MemoryService({ ledger: env.ledger(), now: () => clock.now, projectExists: async () => true, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, resume: stop, disable: async input => { await bound.disable(input); return stop(); } })) });
-  await assert.rejects(stopped.upkeep(person(null), { projects, tidy: async () => ({ duplicates: [[keep.memory_id, twin.memory_id]], conflicts: [] }) }), /stopped/);
+  const stopped = new MemoryService({ access: openAccess, ledger: env.ledger(), now: () => clock.now, projectExists: async () => true, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, resume: stop, disable: async input => { await bound.disable(input); return stop(); } })) });
+  await assert.rejects(stopped.upkeep(person(null), { tidy: async () => ({ duplicates: [[keep.memory_id, twin.memory_id]], conflicts: [] }) }), /stopped/);
   // Only what has ended can be renewed.
   if (later === "renews") clock.now = new Date("2026-03-04T02:00:00.000Z");
   await memory.change(person(), later === "edits" ? { action: "update", memory_id: keep.memory_id, text: "Deploys always wait for tests" }
     : { action: "renew", memory_id: keep.memory_id, expected_version: (await stored(keep.memory_id))!.version, expires_at: "2027-03-04T00:00:00.000Z" });
-  for (const day of ["2026-03-05", "2026-03-06", ...(later === "renews" ? ["2026-08-01"] : [])]) { clock.now = new Date(`${day}T04:00:00.000Z`); assert.equal((await memory.upkeep(person(null), { projects })).at, clock.now.toISOString()); }
+  for (const day of ["2026-03-05", "2026-03-06", ...(later === "renews" ? ["2026-08-01"] : [])]) { clock.now = new Date(`${day}T04:00:00.000Z`); assert.equal((await memory.upkeep(person(null), {})).at, clock.now.toISOString()); }
   assert.deepEqual([(await stored(keep.memory_id))!.disabled?.reason, (await stored(twin.memory_id))!.disabled?.reason], [later === "edits" ? "expired" : "unused", "merged"], "the kept one is tidied like any other");
   await memory.change(person(), { action: "remove", memory_id: keep.memory_id });
   assert.deepEqual([await stored(keep.memory_id), await stored(twin.memory_id)], [undefined, undefined]);
 });
 
 test("a pause taken but not written down keeps its line and its undo, though memory is switched off as it is finished", { timeout: 60_000 }, async t => {
-  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, projects = ["project-a", "project-b"], ends = await env.saved("project-a", "Alpha", { expires_at: "2026-03-02T00:00:00.000Z" });
+  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, ends = await env.saved("project-a", "Alpha", { expires_at: "2026-03-02T00:00:00.000Z" });
   const taking = (then: (bound: ReturnType<typeof env.raw>, input: Parameters<ReturnType<typeof env.raw>["disable"]>[0]) => ReturnType<ReturnType<typeof env.raw>["disable"]>) =>
-    new MemoryService({ ledger: env.ledger(), now: () => clock.now, projectExists: async () => true, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, disable: async input => then(bound, input) })) });
+    new MemoryService({ access: openAccess, ledger: env.ledger(), now: () => clock.now, projectExists: async () => true, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, disable: async input => then(bound, input) })) });
   clock.now = new Date("2026-03-02T04:00:00.000Z");
-  await assert.rejects(taking(async (bound, input) => { await bound.disable(input); throw new Error("stopped"); }).upkeep(person(null), { projects }), /stopped/);
+  await assert.rejects(taking(async (bound, input) => { await bound.disable(input); throw new Error("stopped"); }).upkeep(person(null), {}), /stopped/);
   clock.now = new Date("2026-03-03T04:00:00.000Z");
-  await taking(async (bound, input) => { memory.savePrefs(person(), "project", { enabled: false }); return bound.disable(input); }).upkeep(person(null), { projects });
+  await taking(async (bound, input) => { memory.savePrefs(person(), "project", { enabled: false }); return bound.disable(input); }).upkeep(person(null), {});
   memory.savePrefs(person(), "project", { enabled: true });
-  clock.now = new Date("2026-03-04T04:00:00.000Z"); await memory.upkeep(person(null), { projects });
+  clock.now = new Date("2026-03-04T04:00:00.000Z"); await memory.upkeep(person(null), {});
   assert.deepEqual(env.ledger().changesOf(ends.memory_id).map(change => change.kind).sort(), ["auto_disabled", "kept"]);
 });
 
 test("nights that fail in the same place leave one open step for each memory", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-06-01T08:00:00.000Z") }, env = await memoryHome(t, clock), memory = await env.open(), stop = async (): Promise<never> => { throw new Error("not taken"); };
   const keep = await env.automatic(memory, "twice-keep", "project", "发布前先跑全量回归", "convention"), drop = await env.automatic(memory, "twice-drop", "project", "发布之前先跑全量回归", "convention"), idle = await env.automatic(memory, "twice-idle", "personal", "回复用中文", "preference");
-  const failing = new MemoryService({ ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, update: stop, disable: stop })) });
+  const failing = new MemoryService({ access: openAccess, ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, update: stop, disable: stop })) });
   const steps = () => env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }).map(row => (row.body as { memory_id: string }).memory_id).sort();
   for (const after of [0, 100, 101]) {
     clock.now = new Date(Date.parse("2026-06-01T08:00:00.000Z") + after * 86_400_000);
-    await assert.rejects(failing.upkeep(person(), { projects: ["project-a"], tidy: async (_entries, project) => ({ duplicates: project ? [[keep.memory_id, drop.memory_id]] : [], conflicts: [] }) }), /not taken/);
+    await assert.rejects(failing.upkeep(person(), { tidy: async (_entries, spaces) => ({ duplicates: spaces.includes("project-a") ? [[keep.memory_id, drop.memory_id]] : [], conflicts: [] }) }), /not taken/);
   }
   assert.deepEqual(steps(), [idle.memory_id, keep.memory_id].sort());
 });
@@ -996,10 +1000,10 @@ test("a duplicate whose merge failed is asked about again the next night", { tim
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") }, env = await memoryHome(t, clock), memory = await env.open();
   const keep = await env.automatic(memory, "again-keep", "project", "发布前先跑全量回归", "convention"), drop = await env.automatic(memory, "again-drop", "project", "发布之前先跑全量回归", "convention");
   let asked = 0; const tidy = async () => { asked++; return { duplicates: [[keep.memory_id, drop.memory_id]] as [string, string][], conflicts: [] }; };
-  const failing = new MemoryService({ ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, previewMutation: async () => { throw new Error("cannot be asked about now"); } })) });
-  await assert.rejects(failing.upkeep(person(), { projects: ["project-a"], tidy }), /cannot be asked about now/);
-  assert.equal((await memory.upkeep(person(), { projects: ["project-a"], tidy })).merged, 1);
-  await memory.upkeep(person(), { projects: ["project-a"], tidy });
+  const failing = new MemoryService({ access: openAccess, ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, previewMutation: async () => { throw new Error("cannot be asked about now"); } })) });
+  await assert.rejects(failing.upkeep(person(), { tidy }), /cannot be asked about now/);
+  assert.equal((await memory.upkeep(person(), { tidy })).merged, 1);
+  await memory.upkeep(person(), { tidy });
   assert.equal(asked, 2, "and once settled, not again");
 });
 
@@ -1009,7 +1013,7 @@ for (const later of ["edit", "forget"] as const) test(`merge undo after an inter
   let memory = await env.open();
   const keep = await env.automatic(memory, "later-keep", "project", "发布前先跑全量回归", "convention");
   const drop = await env.automatic(memory, "later-drop", "project", "发布之前先跑全量回归", "convention");
-  await memory.upkeep(person(), { projects: ["project-a"], tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) });
+  await memory.upkeep(person(), { tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) });
   // MEM-19: a finished upkeep step never keeps the words it merged.
   for (const row of env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID)) {
     const serialized = JSON.stringify(row.body);
@@ -1023,18 +1027,18 @@ for (const later of ["edit", "forget"] as const) test(`merge undo after an inter
   });
   await assert.rejects(memory.undo({ ...person(), operation_id: "undo-before-later-action" }, merge.change_id), /receipt interrupted/);
   fault.mock.restore();
-  const restored = (await env.raw().list("project", "project-a")).find(entry => entry.memory_id !== keep.memory_id)!;
+  const restored = (await env.raw().list()).find(entry => entry.memory_id !== keep.memory_id)!;
   await memory.change(person(), { memory_id: restored.memory_id, expected_version: restored.version,
     action: later === "edit" ? "update" : "remove", ...(later === "edit" ? { text: "人工后续决定：发布前做专项审阅" } : {}) });
-  const before = await env.raw().list("project", "project-a");
+  const before = await env.raw().list();
   await env.close(); memory = await env.open();
   if (later === "edit") assert.equal((await memory.undo({ ...person(), operation_id: "retry-after-edit" }, merge.change_id)).change.state, "undone");
   else {
     const refs = ["later-drop:input-1", "later-drop:input-2"].map(event_id => ({ event_id, version: "1" }));
-    assert.equal(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a", refs), false);
+    assert.equal(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, refs), false);
     await assert.rejects(memory.undo({ ...person(), operation_id: "retry-after-forget" }, merge.change_id), { code: "memory.invalid", text_key: "workbench.memory.error.undo-unavailable" });
   }
-  assert.deepEqual(await env.raw().list("project", "project-a"), before, "retry neither changes the later decision nor creates a second copy");
+  assert.deepEqual(await env.raw().list(), before, "retry neither changes the later decision nor creates a second copy");
 });
 
 test("MEM-10 MEM-19 automatic changes record structured policy version and trigger_evidence, stay undoable across multi-day upkeep windows, and scrub trigger_evidence on forgetting", { timeout: 60_000 }, async t => {
@@ -1056,13 +1060,11 @@ test("MEM-10 MEM-19 automatic changes record structured policy version and trigg
 
   // 2. Upkeep (Dreaming) automatic changes: switched off for a gone basis, resumed, merged, expired, unused all carry policy + trigger_evidence.
   const anchored = (await keep(memory, assistant("work-obj"), {
-    scope: "project",
     text: "接口契约参考规范页",
     said: "接口契约参考规范页",
     rests_on: { kind: "page", id: "spec-page-7" },
   })).memory!;
   const expiring = (await memory.write(person(), {
-    scope: "project",
     text: "九月中旬冻结旧接口",
     kind: "fact",
     expires_at: "2026-09-10T00:00:00.000Z",
@@ -1073,7 +1075,6 @@ test("MEM-10 MEM-19 automatic changes record structured policy version and trigg
 
   clock.now = new Date("2026-09-15T08:00:00.000Z");
   const firstPass = await memory.upkeep(person(), {
-    projects: ["project-a"],
     objectState: async ref => ref.id === "spec-page-7" ? "missing" : "ok",
     tidy: async () => ({ duplicates: [[keepDup.memory_id, dropDup.memory_id]], conflicts: [] }),
   });
@@ -1083,14 +1084,13 @@ test("MEM-10 MEM-19 automatic changes record structured policy version and trigg
 
   clock.now = new Date("2026-09-20T08:00:00.000Z");
   const secondPass = await memory.upkeep(person(), {
-    projects: ["project-a"],
     objectState: async () => "ok",
   });
   assert.equal(secondPass.resumed, 1);
 
   // Advance >90 days: SDK count-based history has no TTL, so the merged automatic memory turns unused and BOTH unused + earlier merge remain undoable.
   clock.now = new Date("2026-12-25T08:00:00.000Z");
-  const thirdPass = await memory.upkeep(person(), { projects: ["project-a"] });
+  const thirdPass = await memory.upkeep(person(), {});
   assert.equal(thirdPass.unused, 1);
 
   const changes = await memory.changes(person(), { limit: 50 });
@@ -1108,16 +1108,16 @@ test("MEM-10 MEM-19 automatic changes record structured policy version and trigg
   assert.equal(pausedChange.trigger_evidence![0]!.kind, "object");
   assert.equal(resumedChange.trigger_evidence![0]!.kind, "object");
   assert.equal(expiredChange.trigger_evidence![0]!.kind, "expiry");
-  assert.deepEqual(mergedChange.trigger_evidence![0]!.ref, { kind: "memory", id: dropDup.memory_id, revision: String(dropDup.version), project_id: "project-a" });
+  assert.deepEqual(mergedChange.trigger_evidence![0]!.ref, { kind: "memory", id: dropDup.memory_id, revision: String(dropDup.version) });
   assert.equal(unusedChange.trigger_evidence![0]!.kind, "unused");
 
   // Multi-day undo: undo unused disable (>90 days after creation), then undo the earlier merge.
   assert.equal((await memory.undo({ ...person(), operation_id: "undo-unused-after-90d" }, unusedChange.change_id)).change.state, "undone");
   assert.equal((await memory.undo({ ...person(), operation_id: "undo-merge-after-90d" }, mergedChange.change_id)).change.state, "undone");
-  assert.equal((await memory.list(person(), { scope: "project" })).items.filter(item => item.text.includes("结构化")).length, 2);
+  assert.equal((await memory.list(person(), { spaces: ["project-a"] })).items.filter(item => item.text.includes("结构化")).length, 2);
 
   // Removing a memory scrubs trigger_evidence alongside text and reason in recent changes.
-  const latestAnchored = (await memory.list(person(), { scope: "project" })).items.find(item => item.memory_id === anchored.memory_id)!;
+  const latestAnchored = (await memory.list(person(), { spaces: ["project-a"] })).items.find(item => item.memory_id === anchored.memory_id)!;
   await memory.change({ ...person(), operation_id: "forget-anchored-ev" }, { action: "remove", memory_id: anchored.memory_id, expected_version: latestAnchored.version });
   const afterForget = (await memory.changes(person(), { limit: 50 })).filter(item => item.memory_id === anchored.memory_id);
   assert.ok(afterForget.length >= 2);
@@ -1133,8 +1133,8 @@ test("F-horiz-runtime-18: upkeep recovers pending steps across all enabled scope
   t.mock.timers.enable({ apis: ["Date"], now: clock.now.getTime() });
   const env = await memoryHome(t, clock);
   const memory = await env.open();
-  await memory.write(person(), { scope: "project", text: "项目发布核对清单", rests_on: { kind: "page", id: "project-release" } });
-  await memory.write(person(), { scope: "personal", text: "九月底前的临时提醒", kind: "fact", expires_at: "2026-10-01T00:00:00.000Z" });
+  await memory.write(person(), { text: "项目发布核对清单", rests_on: { kind: "page", id: "project-release" } });
+  await memory.write(person(), { spaces: ["*"], text: "九月底前的临时提醒", kind: "fact", expires_at: "2026-10-01T00:00:00.000Z" });
 
   const save = env.ledger().saveChange.bind(env.ledger());
   const fault = t.mock.method(env.ledger(), "saveChange", (record: Parameters<typeof save>[0]) => {
@@ -1142,14 +1142,14 @@ test("F-horiz-runtime-18: upkeep recovers pending steps across all enabled scope
     return save(record);
   });
   await assert.rejects(
-    memory.upkeep(person(), { projects: ["project-a"], objectState: async ref => ref.id === "project-release" ? "missing" : "ok" }),
+    memory.upkeep(person(), { objectState: async ref => ref.id === "project-release" ? "missing" : "ok" }),
     /pending project receipt/,
   );
   fault.mock.restore();
   clock.now = new Date("2026-10-02T00:00:00.000Z");
   t.mock.timers.setTime(clock.now.getTime());
 
-  const report = await memory.upkeep(person(null), { projects: ["project-a"], objectState: async ref => ref.id === "project-release" ? "missing" : "ok" });
+  const report = await memory.upkeep(person(null), { objectState: async ref => ref.id === "project-release" ? "missing" : "ok" });
   assert.equal(report.basis_gone, 1);
   assert.equal(report.expired, 1);
   assert.deepEqual(env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }), []);
@@ -1160,8 +1160,8 @@ test("F-horiz-runtime-18: purging a deleted project clears its upkeep-pending st
   t.mock.timers.enable({ apis: ["Date"], now: clock.now.getTime() });
   const env = await memoryHome(t, clock);
   const memory = await env.open();
-  await memory.write(person(), { scope: "project", text: "将随项目删除的记忆", rests_on: { kind: "page", id: "project-release" } });
-  await memory.write(person(), { scope: "personal", text: "个人过期记忆", kind: "fact", expires_at: "2026-10-01T00:00:00.000Z" });
+  await memory.write(person(), { text: "将随项目删除的记忆", rests_on: { kind: "page", id: "project-release" } });
+  await memory.write(person(), { spaces: ["*"], text: "个人过期记忆", kind: "fact", expires_at: "2026-10-01T00:00:00.000Z" });
 
   const save = env.ledger().saveChange.bind(env.ledger());
   const fault = t.mock.method(env.ledger(), "saveChange", (record: Parameters<typeof save>[0]) => {
@@ -1169,7 +1169,7 @@ test("F-horiz-runtime-18: purging a deleted project clears its upkeep-pending st
     return save(record);
   });
   await assert.rejects(
-    memory.upkeep(person(), { projects: ["project-a"], objectState: async ref => ref.id === "project-release" ? "missing" : "ok" }),
+    memory.upkeep(person(), { objectState: async ref => ref.id === "project-release" ? "missing" : "ok" }),
     /pending project receipt/,
   );
   fault.mock.restore();
@@ -1182,7 +1182,7 @@ test("F-horiz-runtime-18: purging a deleted project clears its upkeep-pending st
   );
   assert.deepEqual(env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }), []);
 
-  const report = await memory.upkeep(person(null), { projects: [] });
+  const report = await memory.upkeep(person(null), {});
   assert.equal(report.expired, 1);
 });
 
@@ -1251,15 +1251,15 @@ test("an upkeep that fails still queues the next one, and a failed catch-up fall
   assert.deepEqual(warned.map(error => (error as Error).message), ["queue closed"]);
 });
 
-const sortedMemories = async (client: BoundActionClient, scope: "personal" | "project"): Promise<MemoryManagementItem[]> =>
-  (await client.invoke(memoryActions.page, { scope })).items.sort((a, b) => a.memory_id.localeCompare(b.memory_id));
+const sortedMemories = async (client: BoundActionClient, space: string): Promise<MemoryManagementItem[]> =>
+  (await client.invoke(memoryActions.page, { spaces: [space] })).items.sort((a, b) => a.memory_id.localeCompare(b.memory_id));
 
-function assertImportedEntries(imported: MemoryManagementItem[], pack: MemoryExportPackage): void {
+function assertImportedEntries(imported: MemoryManagementItem[], pack: MemoryExportPackage, projectId: string): void {
   assert.equal(imported.length, pack.entries.length);
   for (const entry of pack.entries) {
     const item = imported.find(one => one.text === entry.text);
     assert.ok(item);
-    assert.equal(item.scope, "project");
+    assert.deepEqual(item.spaces, [projectId]);
     assert.equal(item.kind, entry.kind);
     assert.equal(item.source, "imported");
     assert.equal(item.basis, entry.basis, "import keeps the original basis rather than inventing evidence");
@@ -1285,16 +1285,15 @@ async function seedRoundtripMemories(t: Parameters<typeof serveHomeRuntime>[0]) 
       classification: { scenes: ["assistant", "common"], lifecycle: "long-term" as const }, expires_at: null },
     { text: "本轮周报提交前复核引用的出处", kind: "convention" as const, applies: { task: "提交本轮周报时" },
       classification: { scenes: ["coding"], lifecycle: "short-term" as const }, expires_at: expiry },
-  ]) assert.equal((await client.invoke(memoryActions.write, { scope: "personal", ...request })).outcome, "written");
-  await client.invoke(memoryActions.write, { scope: "project", text: "目标项目的原有约定必须保留", kind: "convention" });
+  ]) assert.equal((await client.invoke(memoryActions.write, { spaces: ["personal"], ...request })).outcome, "written");
+  await client.invoke(memoryActions.write, { text: "目标项目的原有约定必须保留", kind: "convention" });
   const source = await sortedMemories(client, "personal");
-  const before = await sortedMemories(client, "project");
-  const exported = await f.request("/api/memory/export", { method: "POST", body: { scope: "personal" } });
+  const before = await sortedMemories(client, project.project_id);
+  const exported = await f.request("/api/memory/export", { method: "POST", body: { spaces: ["personal"] } });
   assert.equal(exported.status, 200);
   const { package: pack } = await exported.json() as { package: MemoryExportPackage };
   assert.equal(pack.format, "molis.memory");
   assert.equal(pack.version, 1);
-  assert.equal(pack.scope, "personal");
   assert.equal(pack.entries.length, source.length);
   for (const item of source) {
     const entry = pack.entries.find(one => one.text === item.text);
@@ -1315,23 +1314,23 @@ test("MEM-PAGE-03 personal-to-project /api/memory/import roundtrip skips repeat 
   const { f, project, client, pack, source, before } = await seedRoundtripMemories(t);
   const importPath = `/projects/${project.project_id}/api/memory/import`;
 
-  const firstResp = await f.request(importPath, { method: "POST", body: { scope: "project", package: pack, operation_id: randomUUID() } });
+  const firstResp = await f.request(importPath, { method: "POST", body: { spaces: [project.project_id], package: pack, operation_id: randomUUID() } });
   assert.equal(firstResp.status, 200);
   assert.deepEqual(await firstResp.json(), { written: 2, skipped: 0, refused: 0 });
-  const first = await sortedMemories(client, "project");
+  const first = await sortedMemories(client, project.project_id);
   const imported = first.filter(one => !before.some(old => old.memory_id === one.memory_id));
-  assertImportedEntries(imported, pack);
+  assertImportedEntries(imported, pack, project.project_id);
   assert.deepEqual(first.filter(one => before.some(old => old.memory_id === one.memory_id)), before);
-  const changes = await client.invoke(memoryActions.changes, { scope: "project", limit: 50 });
+  const changes = await client.invoke(memoryActions.changes, { limit: 50 });
   const histories = await Promise.all(imported.map(one => client.invoke(memoryActions.history, { memory_id: one.memory_id })));
 
   // Second distinct import decision skips repeats without modifying project entries, personal originals, changes or history.
-  const repeatResp = await f.request(importPath, { method: "POST", body: { scope: "project", package: pack, operation_id: randomUUID() } });
+  const repeatResp = await f.request(importPath, { method: "POST", body: { spaces: [project.project_id], package: pack, operation_id: randomUUID() } });
   assert.equal(repeatResp.status, 200);
   assert.deepEqual(await repeatResp.json(), { written: 0, skipped: 2, refused: 0 });
-  assert.deepEqual(await sortedMemories(client, "project"), first, "a second import does not replace or bump existing entries");
+  assert.deepEqual(await sortedMemories(client, project.project_id), first, "a second import does not replace or bump existing entries");
   assert.deepEqual(await sortedMemories(client, "personal"), source, "export and import leave personal originals unchanged");
-  assert.deepEqual(await client.invoke(memoryActions.changes, { scope: "project", limit: 50 }), changes);
+  assert.deepEqual(await client.invoke(memoryActions.changes, { limit: 50 }), changes);
   assert.deepEqual(await Promise.all(imported.map(one => client.invoke(memoryActions.history, { memory_id: one.memory_id }))), histories);
 });
 
@@ -1341,22 +1340,22 @@ test("MEM-PAGE-03 damaged package writes nothing and committed /api/memory/impor
 
   // Damaged package: refused whole with zero writes to project, personal, or change log.
   const damaged = { ...pack, entries: [...pack.entries.map(one => ({ ...one, text: one.text + "（损坏包不得写入）" })), { ...pack.entries[0], text: "" }] };
-  const changesBefore = await client.invoke(memoryActions.changes, { scope: "project", limit: 50 });
-  const badResp = await f.request(importPath, { method: "POST", body: { scope: "project", package: damaged, operation_id: randomUUID() } });
+  const changesBefore = await client.invoke(memoryActions.changes, { limit: 50 });
+  const badResp = await f.request(importPath, { method: "POST", body: { spaces: [project.project_id], package: damaged, operation_id: randomUUID() } });
   assert.equal(badResp.status, 400);
   const badBody = await badResp.json() as { code: string; text_key: string; text_args: unknown };
   assert.deepEqual([badBody.code, badBody.text_key, badBody.text_args],
     ["memory.invalid", "workbench.memory.error.import-text", { position: damaged.entries.length }]);
-  assert.deepEqual(await sortedMemories(client, "project"), before);
+  assert.deepEqual(await sortedMemories(client, project.project_id), before);
   assert.deepEqual(await sortedMemories(client, "personal"), source);
-  assert.deepEqual(await client.invoke(memoryActions.changes, { scope: "project", limit: 50 }), changesBefore);
+  assert.deepEqual(await client.invoke(memoryActions.changes, { limit: 50 }), changesBefore);
 
   // Committed-but-lost reply: Host commits, HTTP transport reports failure, retrying same operation_id with fresh HTTP idempotency key succeeds without duplicates.
-  const originalImport = MemoryService.prototype.importScope;
+  const originalImport = MemoryService.prototype.importPackage;
   const outcomes: MemoryImportResult[] = [];
   const operations: Array<string | undefined> = [];
   let loseReply = true;
-  t.mock.method(MemoryService.prototype, "importScope", async function(this: MemoryService, ...args: Parameters<MemoryService["importScope"]>) {
+  t.mock.method(MemoryService.prototype, "importPackage", async function(this: MemoryService, ...args: Parameters<MemoryService["importPackage"]>) {
     const result = await originalImport.apply(this, args);
     outcomes.push(structuredClone(result));
     operations.push(args[0].operation_id);
@@ -1365,25 +1364,25 @@ test("MEM-PAGE-03 damaged package writes nothing and committed /api/memory/impor
   });
 
   const opId = randomUUID();
-  const lostResp = await f.request(importPath, { method: "POST", body: { scope: "project", package: pack, operation_id: opId } });
+  const lostResp = await f.request(importPath, { method: "POST", body: { spaces: [project.project_id], package: pack, operation_id: opId } });
   assert.ok(lostResp.status >= 400, `lost reply must fail HTTP response (${lostResp.status})`);
   assert.deepEqual(outcomes, [{ written: 2, skipped: 0, refused: 0 }], "the fault follows the real complete submission");
-  const committed = await sortedMemories(client, "project");
+  const committed = await sortedMemories(client, project.project_id);
   const imported = committed.filter(one => !before.some(old => old.memory_id === one.memory_id));
   assert.equal(imported.length, 2, "the real Host committed even though the HTTP caller received a failure");
-  const changes = await client.invoke(memoryActions.changes, { scope: "project", limit: 50 });
+  const changes = await client.invoke(memoryActions.changes, { limit: 50 });
   const histories = await Promise.all(imported.map(one => client.invoke(memoryActions.history, { memory_id: one.memory_id })));
 
   // Retry with the exact same operation_id and package (f.request sends a fresh x-molis-work-idempotency-key).
-  const retryResp = await f.request(importPath, { method: "POST", body: { scope: "project", package: pack, operation_id: opId } });
+  const retryResp = await f.request(importPath, { method: "POST", body: { spaces: [project.project_id], package: pack, operation_id: opId } });
   assert.equal(retryResp.status, 200);
   assert.deepEqual(await retryResp.json(), { written: 2, skipped: 0, refused: 0 });
   assert.deepEqual(outcomes, [{ written: 2, skipped: 0, refused: 0 }, { written: 2, skipped: 0, refused: 0 }]);
   assert.deepEqual(operations, [opId, opId]);
-  assert.deepEqual(await sortedMemories(client, "project"), committed);
-  assert.deepEqual(await client.invoke(memoryActions.changes, { scope: "project", limit: 50 }), changes);
+  assert.deepEqual(await sortedMemories(client, project.project_id), committed);
+  assert.deepEqual(await client.invoke(memoryActions.changes, { limit: 50 }), changes);
   assert.deepEqual(await Promise.all(imported.map(one => client.invoke(memoryActions.history, { memory_id: one.memory_id }))), histories);
-  assertImportedEntries(imported, pack);
+  assertImportedEntries(imported, pack, project.project_id);
 
   // Close Host and reopen the same Home: committed items, personal originals, changes and histories all survive cleanly.
   await f.host.close();
@@ -1392,18 +1391,18 @@ test("MEM-PAGE-03 damaged package writes nothing and committed /api/memory/impor
   try {
     served = await serveTestHost(null, { home: f.home, host: reopened });
     const read = bindActionClient(reopened.actionClient(project.reference), () => runtimePerson(MEMORY_PERMISSIONS, project.project_id));
-    assert.deepEqual(await sortedMemories(read, "project"), committed);
+    assert.deepEqual(await sortedMemories(read, project.project_id), committed);
     assert.deepEqual(await sortedMemories(read, "personal"), source);
-    assert.deepEqual(await read.invoke(memoryActions.changes, { scope: "project", limit: 50 }), changes);
+    assert.deepEqual(await read.invoke(memoryActions.changes, { limit: 50 }), changes);
     assert.deepEqual(await Promise.all(imported.map(one => read.invoke(memoryActions.history, { memory_id: one.memory_id }))), histories);
     const reopenedRetry = await fetch(`${served.origin}${importPath}`, {
       method: "POST",
       headers: { origin: served.origin, "content-type": "application/json", "x-molis-work-control-token": served.controlToken, "x-molis-work-idempotency-key": randomUUID() },
-      body: JSON.stringify({ scope: "project", package: pack, operation_id: opId }),
+      body: JSON.stringify({ spaces: [project.project_id], package: pack, operation_id: opId }),
     });
     assert.equal(reopenedRetry.status, 200);
     assert.deepEqual(await reopenedRetry.json(), { written: 2, skipped: 0, refused: 0 });
-    assert.deepEqual(await sortedMemories(read, "project"), committed, "retrying the same operation_id after Home reopen stays idempotent");
+    assert.deepEqual(await sortedMemories(read, project.project_id), committed, "retrying the same operation_id after Home reopen stays idempotent");
   } finally {
     await served?.close();
     await reopened.close();
@@ -1436,10 +1435,10 @@ test("PR-07 / P0-13: runUpkeep propagates AbortSignal, stops subsequent projects
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);
   const memory = await env.open();
-  await memory.write(person(null), { scope: "personal", text: "个人记忆一" });
-  await memory.write(person(null), { scope: "personal", text: "个人记忆二" });
-  await memory.write(person("project-a"), { scope: "project", text: "项目记忆一" });
-  await memory.write(person("project-a"), { scope: "project", text: "项目记忆二" });
+  await memory.write(person(null), { spaces: ["*"], text: "个人记忆一" });
+  await memory.write(person(null), { spaces: ["*"], text: "个人记忆二" });
+  await memory.write(person("project-a"), { text: "项目记忆一" });
+  await memory.write(person("project-a"), { text: "项目记忆二" });
 
   const controller = new AbortController();
   const seenSignals: Array<AbortSignal | undefined> = [];
@@ -1455,7 +1454,6 @@ test("PR-07 / P0-13: runUpkeep propagates AbortSignal, stops subsequent projects
       homeDirectory: env.home,
       localHost: host,
       caller: { ...person(null), signal: controller.signal },
-      projects: ["project-a"],
       signal: controller.signal,
       generate: async (_prompt, options) => {
         generateCalls += 1;
@@ -1507,14 +1505,14 @@ test("B-05 promoted memory extraction, tidy pair parsing, and upkeep slot rules 
     ],
     context: {
       replaying: false, work_title: "Daily work",
-      existing: [{ memory_id: "mem-1", version: 2, scope: "user", kind: "preference", text: "Always use dark mode" }],
-      pending: [{ candidate_id: "cand-1", version: 1, scope: "user", kind: "preference", text: "Keep PRs focused", work_title: null, applies: {}, sources: [{ event_id: "e1", version: "1" }] }],
+      existing: [{ memory_id: "mem-1", version: 2, used_in: "everywhere", kind: "preference", text: "Always use dark mode" }],
+      pending: [{ candidate_id: "cand-1", version: 1, kind: "preference", text: "Keep PRs focused", work_title: null, applies: {}, sources: [{ event_id: "e1", version: "1" }] }],
     },
   };
   const { slots, payload } = prepareMemoryExtraction(request);
   assert.equal(payload.destinations.length, 2);
-  assert.deepEqual(payload.destinations[0], { scope: "user", slots: { preference: "d0" } });
-  assert.deepEqual(payload.destinations[1], { scope: "user", replacement: "m0", slots: { preference: "d1" } });
+  assert.deepEqual(payload.destinations[0], { slots: { preference: "d0" } });
+  assert.deepEqual(payload.destinations[1], { replacement: "m0", slots: { preference: "d1" } });
   const projected = projectMemoryExtractionDrafts(request, slots, [
     // Replacement returned first by model must sort last (D-18).
     { slot_id: "d1", text: "Prefer light mode", suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: "light" }] },

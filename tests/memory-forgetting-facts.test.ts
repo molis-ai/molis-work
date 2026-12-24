@@ -8,7 +8,7 @@ import type { MemoryForgettingDecision, MemoryForgettingSelection } from "@molis
 import { acquireStorageOwner, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 
-const accepted: MemoryForgettingDecision = { selection_mode: "related", operation_id: "person-delete", actor_id: "person-a", scope: "personal", owner: "person-a",
+const accepted: MemoryForgettingDecision = { selection_mode: "related", operation_id: "person-delete", actor_id: "person-a",
   accepted_at: "2026-11-04T00:00:00.000Z", memories: [{ memory_id: "canonical", version: 4 }],
   candidates: [{ candidate_id: "candidate", version: 2 }], source_event_ids: ["original-a", "original-b"] };
 const selection = (change: Partial<MemoryForgettingSelection> = {}): MemoryForgettingSelection => { const { accepted_at: _time, ...fixed } = accepted; return { ...fixed, ...change }; };
@@ -23,7 +23,7 @@ function storage(t: TestContext) {
   const row = (body: unknown, id = accepted.operation_id, actor = accepted.actor_id) => {
     openMemoryLedger({ homeDirectory: home }).close();
     const db = new DatabaseSync(join(home, "home", "home.db"));
-    try { db.prepare("INSERT OR REPLACE INTO memory_tasks(kind,id,actor_id,at,body) VALUES ('forget',?,?,?,?)").run(id, actor, accepted.accepted_at, typeof body === "string" ? body : JSON.stringify(body)); }
+    try { db.prepare("INSERT OR REPLACE INTO memory_pending(kind,id,actor_id,at,body) VALUES ('forget',?,?,?,?)").run(id, actor, accepted.accepted_at, typeof body === "string" ? body : JSON.stringify(body)); }
     finally { db.close(); }
   };
   return { home, input, close, row, reopen() { close(); owner = acquireStorageOwner(join(home, "agent-runtime")); } };
@@ -40,25 +40,25 @@ test("an accepted decision is a row that survives reopening, is answered again u
   assert.deepEqual(ledger.forgetting.read(), { decisions: [result] });
   assert.deepEqual(ledger.forgetting.accept(selection()), result, "the order the sources are given in is not a different decision");
   for (const change of [
-    { scope: "project" as const, owner: "project-a" }, { memories: [{ memory_id: "canonical", version: 5 }] }, { memories: [{ memory_id: "another", version: 4 }] },
+    { memories: [{ memory_id: "canonical", version: 5 }] }, { memories: [{ memory_id: "another", version: 4 }] },
     { candidates: [] }, { source_event_ids: ["original-a"] }, { selection_mode: "exact-identities" as const, source_event_ids: [] },
   ]) assert.throws(() => ledger.forgetting.accept(selection(change)), { code: "memory.conflict" });
   assert.deepEqual(ledger.forgetting.read(), { decisions: [result] });
   assert.throws(() => first.forgetting.read(), /memory ledger .*closed/i);
 });
 
-test("decisions of other operations, spaces and people stand beside each other", t => {
+test("decisions of other operations and people stand beside each other", t => {
   const f = storage(t), ledger = openMemoryLedger(f.input()); t.after(() => ledger.close());
   for (const change of [{}, { operation_id: "later-delete", memories: [{ memory_id: "canonical", version: 8 }] },
-    { operation_id: "project-delete", scope: "project" as const, owner: "project-b" }, { actor_id: "person-b", owner: "person-b" }]) ledger.forgetting.accept(selection(change));
+    { operation_id: "project-delete" }, { actor_id: "person-b" }]) ledger.forgetting.accept(selection(change));
   const { decisions } = ledger.forgetting.read();
-  assert.deepEqual(decisions.map(item => [item.actor_id, item.operation_id, item.scope, item.owner, item.memories[0]!.version]), [
-    ["person-a", "later-delete", "personal", "person-a", 8], ["person-a", "person-delete", "personal", "person-a", 4],
-    ["person-a", "project-delete", "project", "project-b", 4], ["person-b", "person-delete", "personal", "person-b", 4]]);
+  assert.deepEqual(decisions.map(item => [item.actor_id, item.operation_id, item.memories[0]!.version]), [
+    ["person-a", "later-delete", 8], ["person-a", "person-delete", 4], ["person-a", "project-delete", 4], ["person-b", "person-delete", 4]]);
 });
 
 test("only a complete fixed selection of identities is accepted, and an exact one never carries sources", t => {
   const f = storage(t), ledger = openMemoryLedger(f.input()); t.after(() => ledger.close());
+  // A decision names identities only: it carries no scope or owner.
   for (const change of [{ selection_mode: "unknown" }, { selection_mode: "exact-identities" }, { text: "a body must never be stored here" }, { owner: "another-person" },
     { scope: "unknown" }, { operation_id: "" }, { memories: [{ memory_id: "canonical", version: 0 }] }, { candidates: [{ candidate_id: "candidate", version: 2.5 }] },
     { source_event_ids: ["original", "original"] }, { memories: [...accepted.memories, ...accepted.memories] }, { memories: [], candidates: [], source_event_ids: [] }])
@@ -69,7 +69,7 @@ test("only a complete fixed selection of identities is accepted, and an exact on
 });
 
 const damaged = { "not JSON": "broken decision", "no selection": {}, "extra words": { ...accepted, text: "words" }, "an invalid time": { ...accepted, accepted_at: "not a date" },
-  "another operation": { ...accepted, operation_id: "someone-else" }, "another person": { ...accepted, actor_id: "person-b", owner: "person-b" } };
+  "another operation": { ...accepted, operation_id: "someone-else" }, "another person": { ...accepted, actor_id: "person-b" } };
 for (const [fault, body] of Object.entries(damaged)) test(`a stored decision with ${fault} never becomes an empty decision set`, t => {
   const f = storage(t); f.row(body);
   const connections = new Set<DatabaseSync>(), exec = DatabaseSync.prototype.exec;

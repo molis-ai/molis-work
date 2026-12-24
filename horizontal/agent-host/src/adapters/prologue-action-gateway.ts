@@ -86,7 +86,7 @@ function memoryRefusal(error: ActionError, feedback: GatewayFeedback) {
     case "already-kept": return feedback("memoryAlreadyKept");
     case "pending-full": return feedback("memoryPendingFull");
     case "formation-off": return feedback("memoryOff");
-    case "suggestion-off": return feedback(error.details.scope === "project" ? "memoryProjectSuggestionsOff" : "memoryPersonalSuggestionsOff");
+    case "suggestion-off": return feedback("memorySuggestionsOff");
     default: return feedback(error.code === "memory.off" ? "memoryOff" : "memoryDenied");
   }
 }
@@ -109,25 +109,24 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
   });
   return {
     [MEMORY_TOOLS.remember]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
-      const scope = args.scope === "project" ? "project" : args.scope === "personal" ? "personal" : args.scope === "character" ? "character" : null;
-      if (!scope) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("memoryScope"), { text_key: "common.error.invalid" }));
+      const forCharacter = args.for_character === true;
       const kind = args.kind === undefined ? undefined : ["preference", "convention", "fact", "experience"].includes(String(args.kind)) ? args.kind as "preference" | "convention" | "fact" | "experience" : null;
       if (kind === null) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("memoryKind"), { text_key: "common.error.invalid" }));
       const expires = args.expires_at === undefined ? undefined : typeof args.expires_at === "string" ? Date.parse(args.expires_at) : Number.NaN;
       if (expires !== undefined && (!Number.isFinite(expires) || expires <= Date.now()))
         throw toolFeedback(new ActionError("actions.reference_invalid", feedback("memoryExpires"), { text_key: "common.error.invalid" }));
       const remember = available().remember ?? without(MEMORY_TOOLS.remember);
-      const result = await dispatchWrite(MEMORY_TOOLS.remember, () => remember({ text: text(args.text, "text"), scope, said: text(args.said, "said"),
+      const result = await dispatchWrite(MEMORY_TOOLS.remember, () => remember({ text: text(args.text, "text"), ...(forCharacter ? { for_character: true } : {}), said: text(args.said, "said"),
         ...(kind ? { kind } : {}), ...(args.replaces !== undefined ? { replaces: text(args.replaces, "replaces") } : {}),
         ...(expires === undefined ? {} : { expires_at: new Date(expires).toISOString() }) }, { signal, operation_id }));
-      const applies = feedback(result.scope === "personal" ? "memoryPersonal" : result.scope === "project" ? "memoryProject" : "memoryCharacter");
+      const applies = feedback(forCharacter ? "memoryCharacter" : "memoryHere");
       return JSON.stringify({ ...receipt(result), applies });
     }),
     // What is kept comes back as this tool's output only: it is not put into the Run's memory Context, so listing never counts as using them.
     [MEMORY_TOOLS.list]: memoryTool(async (args, { signal }, operation_id) => {
       const request = lookupPage(args);
       const memories = await available().list({ signal, operation_id });
-      return JSON.stringify(pageByKey(memories, request, 40, memory => JSON.stringify([memory.scope, memory.memory_id]), reader, ["memories"]));
+      return JSON.stringify(pageByKey(memories, request, 40, memory => memory.memory_id, reader, ["memories"]));
     }),
     [MEMORY_TOOLS.forget]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const forget = available().forget ?? without(MEMORY_TOOLS.forget);
@@ -141,11 +140,9 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
       return JSON.stringify(receipt(result));
     }),
     [MEMORY_TOOLS.propose]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
-      const scope = args.scope === "project" ? "project" : args.scope === "personal" ? "personal" : null;
-      if (!scope) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("suggestScope"), { text_key: "common.error.invalid" }));
       const propose = available().propose;
       if (!propose) throw toolFeedback(new ActionError("actions.forbidden", feedback("noProposal"), { text_key: "common.error.forbidden" }));
-      const result = await dispatchWrite(MEMORY_TOOLS.propose, () => propose({ text: text(args.text, "text"), scope, why: text(args.why, "why"), applies: text(args.applies, "applies") }, { signal, operation_id }));
+      const result = await dispatchWrite(MEMORY_TOOLS.propose, () => propose({ text: text(args.text, "text"), why: text(args.why, "why"), applies: text(args.applies, "applies") }, { signal, operation_id }));
       return JSON.stringify(receipt(result));
     }),
   };
@@ -394,9 +391,9 @@ function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<ty
       { type: "object", required: ["work_id"], properties: { work_id: { type: "string" } } }, "external_send"),
     tool(DELIVERY_TOOLS.report, DELIVERY_REPORT, "external_send"),
     tool(MEMORY_TOOLS.remember,
-      { type: "object", required: ["text", "scope", "said"], properties: {
+      { type: "object", required: ["text", "said"], properties: {
         text: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].text.body },
-        scope: { type: "string", enum: ["personal", "project", "character"], description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].scope.body },
+        for_character: { type: "boolean", description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].character.body },
         said: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].said.body },
         kind: { type: "string", enum: ["preference", "convention", "fact", "experience"], description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].kind.body },
         replaces: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].replaces.body },
@@ -410,9 +407,8 @@ function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<ty
       { type: "object", required: ["memory_id", "passage"], properties: { memory_id: { type: "string" },
         passage: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.erase].passage.body } } }, "external_send"),
     tool(MEMORY_TOOLS.propose,
-      { type: "object", required: ["text", "scope", "why", "applies"], properties: {
+      { type: "object", required: ["text", "why", "applies"], properties: {
         text: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.propose].text.body },
-        scope: { type: "string", enum: ["personal", "project"], description: GATEWAY_GUIDES[MEMORY_TOOLS.propose].scope.body },
         why: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.propose].why.body },
         applies: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.propose].applies.body },
       } }, "external_send"),

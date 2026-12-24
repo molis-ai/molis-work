@@ -4,14 +4,14 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, MEMORY_GATE_RULE, type MemoryCaller, type MemoryProposal, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, MEMORY_GATE_RULE, switchesOf, type MemoryCaller, type MemoryProposal, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { ASSISTANT_STORE_NAME, AssistantStore, memoryRuntimePolicy, memorySources, memoryExtractor, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult, AgentMemorySourceSnapshot, AgentRunRef, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { memoryServiceHome, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
+import { memoryServiceHome, openAccess, originalMemorySources, scriptedMemoryExtraction, STORE } from "./fixtures/memory-service-home.js";
 import { formationSourceBinding, learnFromQueuedWork, learnFromWork } from "../apps/local-host/dist/memory/memory-learning.js";
 import { MEMORY_EXTRACT } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -22,9 +22,9 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 
 function newProjectConvention(prompt: string): string {
   const data = parseFencedMaterials<{
-    destinations: Array<{ scope: string; replacement?: string; slots: Record<string, string> }>;
+    destinations: Array<{ replacement?: string; slots: Record<string, string> }>;
   }>(prompt);
-  const id = data.destinations.find(group => group.scope === "project" && !group.replacement)?.slots.convention;
+  const id = data.destinations.find(group => !group.replacement)?.slots.convention;
   assert.ok(id, "the model must select a supplied project convention destination"); return id;
 }
 
@@ -44,7 +44,7 @@ async function memoryHome(t: Parameters<typeof memoryServiceHome>[0]) {
 
 const inWork = (work_id: string, title: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "assistant", work: { work_id, title } });
 const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "ui", person: true };
-const riskFirst = { text: "Q4 plan 的周报把风险放在最前面", kind: "convention" as const, scope: "project" as const, applies_when: "写 Q4 plan 的周报时", basis: "explicit" as const };
+const riskFirst = { text: "Q4 plan 的周报把风险放在最前面", kind: "convention" as const, applies_when: "写 Q4 plan 的周报时", basis: "explicit" as const };
 
 test("a wish said once is only suggested; a second independent original is kept automatically, shown as a recent change, and undo removes it from storage and recall", { timeout: 60_000 }, async t => {
   const { service, sources, learn } = await memoryHome(t);
@@ -53,7 +53,7 @@ test("a wish said once is only suggested; a second independent original is kept 
   assert.equal(service.worthLearning(inWork("work-1", "周报 9/23"), firstSaid), true);
   const first = await learn(inWork("work-1", "周报 9/23"), { said: firstSaid, sources: [sources.add("input-first", text)], proposals: [request] });
   assert.deepEqual(first.map(item => item.outcome), ["candidate"], "once is not repeated: it waits for the person");
-  const [waiting] = await service.candidates(person, { scope: "project" });
+  const [waiting] = await service.candidates(person, { spaces: ["project-q4"] });
   assert.equal(waiting!.basis, "explicit");
   assert.match(waiting!.hold_reason!, /appeared in only one message/);
   assert.equal((await service.list(person)).items.length, 0, "nothing kept yet");
@@ -67,8 +67,8 @@ test("a wish said once is only suggested; a second independent original is kept 
   assert.equal(kept!.basis, "repeated");
   assert.deepEqual(kept!.approved_by, { by: "policy", policy: "memory.write-gate", version: 1 });
   assert.match(kept!.origin, new RegExp(`^${MEMORY_GATE_RULE}`));
-  assert.deepEqual((await service.candidates(person, { scope: "project" })).map(item => [item.candidate_id, item.state]), [[waiting!.candidate_id, "pending"]], "the original single-source suggestion retains its real pending state");
-  const [change] = (await service.changes(person, { scope: "project" }));
+  assert.deepEqual((await service.candidates(person, { spaces: ["project-q4"] })).map(item => [item.candidate_id, item.state]), [[waiting!.candidate_id, "pending"]], "the original single-source suggestion retains its real pending state");
+  const [change] = (await service.changes(person, { spaces: ["project-q4"] }));
   assert.equal(change!.kind, "auto_kept");
   assert.match(change!.reason!, /Two independent statements from you/);
   assert.ok((await service.recall(inWork("work-3", "周报 10/7"), { query: "写周报" })).items.some(item => item.memory_id === kept!.memory_id));
@@ -84,16 +84,16 @@ test("only once, only inferred, a background fact, words the person never said, 
   // Words not in what the person said: an inference, however the model labelled it.
   const invented = await learn(inWork("work-1", "周报"), { said: ["以后周报用表格吧"], proposals: [{ ...riskFirst, quote: "风险放最前面" }] });
   assert.deepEqual(invented, [], "fabricated evidence is rejected before any candidate write");
-  assert.deepEqual(await service.candidates(person, { scope: "project" }), []);
+  assert.deepEqual(await service.candidates(person, { spaces: ["project-q4"] }), []);
   // An inferred one said "again" elsewhere is still not repeated explicit wishes.
   const again = await learn(inWork("work-2", "周报"), { said: ["以后周报用表格吧"], proposals: [{ ...riskFirst, quote: "风险放最前面" }] });
   assert.deepEqual(again, []);
   assert.equal((await service.list(person)).items.length, 0);
 
   // A background fact said in two works stays a suggestion (facts belong to the data they come from).
-  const fact = { text: "记住 Q4 plan 的预算上限是 50 万", kind: "fact" as const, scope: "project" as const, basis: "explicit" as const };
+  const fact = { text: "记住 Q4 plan 的预算上限是 50 万", kind: "fact" as const, basis: "explicit" as const };
   await learn(inWork("work-3", "预算"), { said: ["记住这个预算约束", fact.text], sources: [sources.add("budget-1", fact.text)], proposals: [{ ...fact, quote: fact.text }] });
-  const factCandidate = (await service.candidates(person, { scope: "project" })).find(item => item.kind === "fact")!;
+  const factCandidate = (await service.candidates(person, { spaces: ["project-q4"] })).find(item => item.kind === "fact")!;
   const repeated = await learn(inWork("work-4", "预算"), { said: ["记住这个预算约束", fact.text], sources: [sources.add("budget-2", fact.text)], proposals: [{ ...fact, quote: fact.text, same_as: factCandidate.candidate_id }] });
   assert.equal(repeated[0]!.outcome, "candidate");
   assert.match(repeated[0]!.reason, /Background facts follow their original source/);
@@ -122,16 +122,16 @@ test("an automatic save that stopped after its note was written keeps its condit
   const ledger = env.ledger(), save = ledger.saveCandidate.bind(ledger);
   const stopped = t.mock.method(ledger, "saveCandidate", (note: Parameters<typeof save>[0]) => { save(note); throw Object.assign(new Error("Stopped after the note"), { code: "memory.conflict" }); });
   assert.deepEqual(await again(), []);
-  assert.equal((await service.candidates(person, { scope: "project" })).length, 1);
+  assert.equal((await service.candidates(person, { spaces: ["project-q4"] })).length, 1);
   stopped.mock.restore();
   assert.deepEqual((await again()).map(one => one.outcome), ["written"]);
-  assert.deepEqual((await service.list(person, { scope: "project" })).items.map(item => [item.text, item.source, item.applies]), [[riskFirst.text, "auto", { task: riskFirst.applies_when }]]);
-  assert.deepEqual(await service.candidates(person, { scope: "project" }), []);
+  assert.deepEqual((await service.list(person, { spaces: ["project-q4"] })).items.map(item => [item.text, item.source, item.applies]), [[riskFirst.text, "auto", { task: riskFirst.applies_when }]]);
+  assert.deepEqual(await service.candidates(person, { spaces: ["project-q4"] }), []);
 });
 
 test("an experience repeated in independent originals remains pending until the person accepts it", { timeout: 60_000 }, async t => {
   const { service, sources, learn } = await memoryHome(t);
-  const proposal = { text: "记住预热缓存后发布告警通常更少", kind: "experience" as const, scope: "project" as const, basis: "explicit" as const, quote: "记住预热缓存后发布告警通常更少" };
+  const proposal = { text: "记住预热缓存后发布告警通常更少", kind: "experience" as const, basis: "explicit" as const, quote: "记住预热缓存后发布告警通常更少" };
   const first = await learn(inWork("experience-1", "首次复盘"), { said: [proposal.text], sources: [sources.add("experience-1", proposal.text)], proposals: [proposal] });
   assert.equal(first[0]!.outcome, "candidate");
   assert.match(first[0]!.reason, /This experience.*approval/);
@@ -140,8 +140,8 @@ test("an experience repeated in independent originals remains pending until the 
   assert.equal(second[0]!.outcome, "candidate");
   assert.notEqual(second[0]!.candidate_id, first[0]!.candidate_id, "a combined-source candidate cannot mutate the first original");
   assert.match(second[0]!.reason, /review whether this experience applies/i);
-  assert.deepEqual((await service.list(person, { scope: "project" })).items, []);
-  const waiting = await service.candidates(person, { scope: "project" });
+  assert.deepEqual((await service.list(person, { spaces: ["project-q4"] })).items, []);
+  const waiting = await service.candidates(person, { spaces: ["project-q4"] });
   assert.equal(waiting.length, 2);
   assert.ok(waiting.every(item => item.state === "pending"));
   const accepted = await service.accept(person, second[0]!.candidate_id!);
@@ -167,7 +167,7 @@ test("the drawing-out sends one registered instruction and the person's original
   setGeneration(reply(undefined));
   const bad = await learnFromWork(service, { caller: inWork("work-2", "x"), said: ["以后都用要点列表"], sources: [sources.add("bad-original", "以后都用要点列表")] });
   assert.equal(bad.ran, true); assert.equal(bad.formation?.outcome, "completed"); assert.deepEqual(bad.learned, []);
-  assert.equal((await service.candidates(person, { scope: "all" })).length, 1);
+  assert.equal((await service.candidates(person)).length, 1);
   const before = sent.length;
   // A round in which the person said nothing asks no model; what they did say is the model's to judge.
   assert.equal((await learnFromWork(service, { caller: inWork("work-3", "x"), said: [" "] })).ran, false);
@@ -189,73 +189,73 @@ test("113 A2-c D-18 seven originals of 3,000 characters are all read: a wish in 
   const outcome = await learnFromWork(service, { caller: inWork("seven-1", "周报"), said,
     sources: said.map((text, index) => sources.add(`seven-1:${index}`, text)) });
   assert.deepEqual(outcome.learned.map(item => item.outcome), ["candidate"]);
-  const [waiting] = await service.candidates(person, { scope: "project" });
+  const [waiting] = await service.candidates(person, { spaces: ["project-q4"] });
   assert.equal(waiting!.basis, "explicit", "the oldest of seven originals still counts as the person's own words");
 });
 
-test("a personal wish learned in a project's works never names those works: not in the suggestion, the memory's provenance or the recent change", { timeout: 60_000 }, async t => {
+test("a wish learned in a project's works and then used everywhere never names those works: not in the suggestion, the memory's provenance or the recent change", { timeout: 60_000 }, async t => {
   const { service, sources, learn } = await memoryHome(t);
-  const unit = { text: "汇报里的金额统一用万元做单位", kind: "preference" as const, scope: "personal" as const, basis: "explicit" as const };
+  const unit = { text: "汇报里的金额统一用万元做单位", kind: "preference" as const, basis: "explicit" as const };
   await learn(inWork("work-1", "差旅费用 机票 18600 元"), { said: [unit.text], sources: [sources.add("unit-1", unit.text)], proposals: [{ ...unit, quote: unit.text }] });
-  const [waiting] = await service.candidates(person, { scope: "personal" });
+  const [waiting] = await service.candidates(person, { spaces: ["project-q4"] });
   assert.doesNotMatch(waiting!.why, /差旅费用|18600/);
   const second = await learn(inWork("work-2", "内容预算 视频制作 275000 元"), { said: [unit.text], sources: [sources.add("unit-2", unit.text)],
     proposals: [{ ...unit, quote: unit.text, same_as: waiting!.candidate_id }] });
   assert.deepEqual(second.map(item => item.outcome), ["written"]);
-  const [kept] = (await service.list(person, { scope: "personal" })).items;
-  assert.equal(kept!.scope, "personal");
+  const [kept] = (await service.list(person)).items;
+  assert.deepEqual(kept!.spaces, ["project-q4"], "learned where it was said; only the person widens it");
   assert.match(kept!.origin, /Requested in two independent messages/);
-  assert.doesNotMatch(kept!.origin, /差旅费用|内容预算|18600|275000/);
-  const [change] = (await service.changes(person, { scope: "personal" }));
-  assert.doesNotMatch(change!.reason ?? "", /差旅费用|内容预算/);
+  const widened = (await service.change(person, { action: "spaces", memory_id: kept!.memory_id, expected_version: kept!.version, spaces: ["*"] })).memory!;
+  assert.doesNotMatch(widened.origin, /差旅费用|内容预算|18600|275000/);
+  for (const change of await service.changes(person)) assert.doesNotMatch(change.reason ?? "", /差旅费用|内容预算/);
 });
 
 test("the model's same_as is only a pointer: the gate ties by the words, so a different wish is never auto-kept for it, and a restatement it cannot be sure of waits beside the old one", { timeout: 60_000 }, async t => {
   const { service, learn } = await memoryHome(t);
   await learn(inWork("work-1", "周报 9/23"), { said: ["以后周报都把风险放最前面，别放最后"], proposals: [{ ...riskFirst, quote: "以后周报都把风险放最前面" }] });
-  const [waiting] = await service.candidates(person, { scope: "project" });
+  const [waiting] = await service.candidates(person, { spaces: ["project-q4"] });
 
   // Another work, an unrelated wish the model calls "the same": nothing ties the two, so it is its own suggestion and the old one keeps waiting.
   const unrelated = await learn(inWork("work-2", "翻译"), { said: ["以后回答都用中文"],
-    proposals: [{ text: "回答用中文", kind: "preference", scope: "project", basis: "explicit", quote: "回答都用中文", same_as: waiting!.candidate_id }] });
+    proposals: [{ text: "回答用中文", kind: "preference", basis: "explicit", quote: "回答都用中文", same_as: waiting!.candidate_id }] });
   assert.deepEqual(unrelated.map(item => [item.outcome, item.text]), [["candidate", "回答用中文"]], "the new wish is not dropped and not written");
   assert.equal((await service.list(person)).items.length, 0, "the model's claim wrote nothing");
-  assert.deepEqual((await service.candidates(person, { scope: "project" })).map(item => [item.text, item.work!.work_id]).sort(), [[riskFirst.text, "work-1"], ["回答用中文", "work-2"]]);
+  assert.deepEqual((await service.candidates(person, { spaces: ["project-q4"] })).map(item => [item.text, item.work!.work_id]).sort(), [[riskFirst.text, "work-1"], ["回答用中文", "work-2"]]);
 
   // The person may have said the first wish again in other words, but the gate cannot be sure it is the same wish: both wait for the person, nothing is kept.
   const restated = await learn(inWork("work-3", "周报 9/30"), { said: ["以后周报还是把风险放在最前面"],
     proposals: [{ ...riskFirst, text: "周报把风险放在最前面", quote: "以后周报还是把风险放在最前面", same_as: waiting!.candidate_id }] });
   assert.deepEqual(restated.map(item => [item.outcome, item.text]), [["candidate", "周报把风险放在最前面"]]);
   assert.equal((await service.list(person)).items.length, 0);
-  assert.deepEqual((await service.candidates(person, { scope: "project" })).map(item => item.work!.work_id).sort(), ["work-1", "work-2", "work-3"]);
+  assert.deepEqual((await service.candidates(person, { spaces: ["project-q4"] })).map(item => item.work!.work_id).sort(), ["work-1", "work-2", "work-3"]);
 });
 
 test("wishes that share wording are different wishes: the model's same_as never makes the gate keep the old one and drop the new one", { timeout: 60_000 }, async t => {
   const { service, learn } = await memoryHome(t);
-  const standing = { kind: "preference" as const, scope: "personal" as const, basis: "explicit" as const };
-  const waitingTexts = async () => (await service.candidates(person, { scope: "personal" })).map(item => item.text).sort();
+  const standing = { kind: "preference" as const, basis: "explicit" as const };
+  const waitingTexts = async () => (await service.candidates(person, { spaces: ["project-q4"] })).map(item => item.text).sort();
   for (const [first, second] of [
     [{ text: "回答都用要点列表", said: "以后回答都用要点列表" }, { text: "回答都用中文", said: "以后回答都用中文" }],
     [{ text: "Always reply in bullet points", said: "Always reply in bullet points" }, { text: "Always reply in Chinese", said: "Always reply in Chinese" }],
   ] as const) {
     await learn(inWork(`${first.text}-1`, "整理"), { said: [first.said], proposals: [{ ...standing, text: first.text, quote: first.said }] });
-    const [old] = (await service.candidates(person, { scope: "personal" })).filter(item => item.text === first.text);
+    const [old] = (await service.candidates(person, { spaces: ["project-q4"] })).filter(item => item.text === first.text);
     const later = await learn(inWork(`${second.text}-2`, "翻译"), { said: [second.said], proposals: [{ ...standing, text: second.text, quote: second.said, same_as: old!.candidate_id }] });
     assert.deepEqual(later.map(item => [item.outcome, item.text]), [["candidate", second.text]], "the new wish is its own suggestion, not dropped");
-    assert.equal((await service.list(person, { scope: "personal" })).items.length, 0, "and nothing was kept for the old one");
+    assert.equal((await service.list(person, { spaces: ["project-q4"] })).items.length, 0, "and nothing was kept for the old one");
     assert.deepEqual((await waitingTexts()).filter(text => text === first.text || text === second.text), [first.text, second.text].sort(), "both wait for the person");
   }
 });
 
 test("a wish drawn out of work that is the same words as a memory already kept is skipped; one that differs by a symbol or a comma says something else, so it waits for the person", { timeout: 60_000 }, async t => {
   const { service, learn } = await memoryHome(t);
-  await service.write(person, { scope: "project", text: "金额>1000要先问我" });
+  await service.write(person, { text: "金额>1000要先问我" });
   const said = ["以后金额<1000要先问我"];
   const same = await learn(inWork("work-1", "报销"), { said, proposals: [{ ...riskFirst, text: "金额>1000要先问我。", quote: "金额<1000要先问我" }] });
   assert.deepEqual(same, [], "an already-kept statement is filtered before any candidate write");
   const flipped = await learn(inWork("work-2", "报销"), { said, proposals: [{ ...riskFirst, text: "金额<1000要先问我", quote: "金额<1000要先问我" }] });
   assert.deepEqual(flipped.map(item => item.outcome), ["candidate"]);
-  assert.deepEqual((await service.candidates(person, { scope: "project" })).map(item => item.text), ["金额<1000要先问我"]);
+  assert.deepEqual((await service.candidates(person, { spaces: ["project-q4"] })).map(item => item.text), ["金额<1000要先问我"]);
 });
 
 test("MEM-31 deleted project sources are checked before the model and again before the candidate write", { timeout: 60_000 }, async t => {
@@ -268,7 +268,7 @@ test("MEM-31 deleted project sources are checked before the model and again befo
   model.set([{ ...riskFirst, text, quote: text }]);
   setGeneration(async (prompt, options) => { asked++; during(); return model.generate(prompt, options); });
   const request = { caller: inWork("work-1", "周报 9/23"), said: [text], sources: [sources.add("project-original", text)] };
-  const kept = async () => (await service.candidates(person, { scope: "all" })).length + (await service.list(person)).items.length;
+  const kept = async () => (await service.candidates(person)).length + (await service.list(person)).items.length;
   const early = await learnFromWork(service, request, async () => false);
   assert.equal(early.ran, false); assert.deepEqual(early.learned, []); assert.equal(asked, 0);
   during = () => { exists = false; };
@@ -299,8 +299,9 @@ async function queuedLearning(t: test.TestContext) {
   // declared scratch project available for independent persisted-state inspection after that invocation ends.
   const policyOwner = {
     forgettingPhase: () => service.forgettingPhase(),
-    alive: () => memoryAlive, prefsFor: (scope: Parameters<MemoryService["prefsFor"]>[1], owner: string | null) => service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, owner),
-    owners: (project: string) => ledger.owners(project), candidateOwners: (project: string) => ledger.candidateOwners(project),
+    alive: () => memoryAlive,
+    prefsIn: (space: string) => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
+    bindableSpaces: (reader: Parameters<MemoryService["bindableSpaces"]>[0], automatic?: boolean) => service.bindableSpaces(reader, automatic),
     projectExists: async (project: string) => project === "project-q4", deletingProject: () => undefined,
   };
   // Observe the capability actually bound by production backend.withCaller/withExecution, preserving every guard.
@@ -328,7 +329,7 @@ async function queuedLearning(t: test.TestContext) {
   const open = async () => {
     const value = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: { ...memoryRuntimePolicy(() => policyOwner, memoryExtractor(home, () => generate)), sources: observedSources(memorySources(home, () => ({ adapter, policy: policyOwner,
-        sourceAllowed: (actor, scope, owner, refs) => service.sourceAllowed(actor, scope, owner, refs),
+        sourceAllowed: (actor, refs) => service.sourceAllowed(actor, refs),
         sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID && owner.project_id === "project-q4"
           && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
       }))), promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request) } },
@@ -339,7 +340,7 @@ async function queuedLearning(t: test.TestContext) {
     return value;
   };
   let adapter = await open();
-  const backend = prologueMemoryBackend(async () => adapter.memory!), ports = { backend, ledger, projectTitle: async () => "Q4 plan" };
+  const backend = prologueMemoryBackend(async () => adapter.memory!), ports = { backend, ledger, access: openAccess, projectTitle: async () => "Q4 plan" };
   service = new MemoryService(ports);
   const outcomes: Awaited<ReturnType<typeof learnFromQueuedWork>>[] = [];
   const failures: Array<{ code: string; formation?: AgentMemoryFormationResult; recording_error?: { code: string } }> = [];
@@ -383,7 +384,7 @@ async function queuedLearning(t: test.TestContext) {
   const enqueue = (task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">, due = Date.now(), max_attempts = 1) => adapter.schedule!.enqueue({ ...task, kind: "memory.learn", due_at: new Date(due).toISOString(), max_attempts });
   const settled = (key: string) => reached(() => { const task = adapter.schedule!.find(key); return task && ["done", "failed"].includes(task.state) && task; });
   const empty = async () => {
-    assert.deepEqual(await service.candidates(person, { scope: "all", anywhere: true }), []);
+    assert.deepEqual(await service.candidates(person), []);
     assert.deepEqual((await service.list(person)).items, []);
     assert.deepEqual((await service.changes(person)), [], "no application history was left behind");
   };
@@ -411,13 +412,13 @@ test("MEM-SOURCE-01: a references-only learning task survives restart, learns on
   await fixture.restart(); fixture.attach();
   assert.equal((await fixture.settled(first.task.key)).state, "done");
   assert.equal(fixture.modelCalls, 1);
-  const [candidate] = await fixture.service.candidates(person, { scope: "project" });
+  const [candidate] = await fixture.service.candidates(person, { spaces: ["project-q4"] });
   assert.equal(candidate!.basis, "explicit");
   assert.equal(candidate!.work?.work_id, first.work.work_id);
   await fixture.enqueue(first.task);
   assert.equal(fixture.adapter.schedule!.find(first.task.key)!.runs, 1, "replay names the same task");
   await fixture.restart(); fixture.attach();
-  assert.deepEqual((await fixture.service.candidates(person, { scope: "project" })).map(item => item.candidate_id), [candidate!.candidate_id]);
+  assert.deepEqual((await fixture.service.candidates(person, { spaces: ["project-q4"] })).map(item => item.candidate_id), [candidate!.candidate_id]);
   assert.equal(fixture.modelCalls, 1, "a completed task is not modeled again after restart");
   const accepted = await fixture.service.accept(person, candidate!.candidate_id, { expected_version: candidate!.version });
   assert.equal((await fixture.service.history(person, accepted.memory!.memory_id)).revisions.length, 1);
@@ -436,9 +437,9 @@ test("MEM-SOURCE-07: a real queue retry after candidate commit remains one sourc
   assert.equal((await fixture.settled(first.task.key)).state, "done");
   assert.equal(fixture.modelCalls, 2, "the Runtime really retried the callback");
   assert.deepEqual(fixture.outcomes.map(item => item.learned.map(one => one.outcome)), [["candidate"], ["candidate"]], "the same operation replays its committed result");
-  const [candidate] = await fixture.service.candidates(person, { scope: "project" });
+  const [candidate] = await fixture.service.candidates(person, { spaces: ["project-q4"] });
   assert.equal(candidate!.basis, "explicit");
-  const sdkCandidates = await fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" }).candidates.list("project", "project-q4");
+  const sdkCandidates = await fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" }).candidates.list(STORE.scope, STORE.owner);
   assert.equal(sdkCandidates.length, 1);
   assert.equal(sdkCandidates[0]!.version, 1, "the retry did not update the original candidate");
   assert.equal(sdkCandidates[0]!.sources?.length, 1, "one original remains one source");
@@ -449,7 +450,7 @@ test("MEM-SOURCE-07: a real queue retry after candidate commit remains one sourc
   await fixture.enqueue(renamed); assert.equal((await fixture.settled(renamed.key)).state, "done");
   assert.equal(fixture.modelCalls, 2, "renaming the job loses its original work/run binding and cannot trigger another extraction");
   assert.equal(fixture.outcomes.at(-1)!.ran, false);
-  assert.deepEqual((await fixture.service.candidates(person, { scope: "project" })).map(item => item.candidate_id), [candidate!.candidate_id]);
+  assert.deepEqual((await fixture.service.candidates(person, { spaces: ["project-q4"] })).map(item => item.candidate_id), [candidate!.candidate_id]);
 });
 
 test("MEM-SOURCE-08: a completed supplementary source without its original time never starts extraction", { timeout: 60_000 }, async t => {
@@ -513,7 +514,7 @@ test("MEM-FORM queue preserves committed SDK facts when authority closes during 
   assert.equal(fixture.outcomes[0]!.formation?.items[0]?.outcome, "replayed");
   assert.deepEqual(fixture.notes().map(note => [note.candidate_id, note.version]), [[committed.candidate_id, 1]]);
   await fixture.restart();
-  const raw = await fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" }).candidates.list("project", "project-q4");
+  const raw = await fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" }).candidates.list(STORE.scope, STORE.owner);
   assert.deepEqual(raw.map(entry => [entry.candidate_id, entry.version]), [[committed.candidate_id, 1]]);
 });
 
@@ -529,7 +530,7 @@ for (const revoke of ["archive", "project-owner"] as const) test(`MEM-FORM recei
   assert.equal((await fixture.settled(first.task.key)).state, "failed");
   assert.equal(intercepted, true); assert.equal(fixture.modelCalls, 1);
   assert.deepEqual(fixture.notes(), [], "a rejected receipt read creates no application candidate projection");
-  const committed = await fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" }).candidates.list("project", "project-q4");
+  const committed = await fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" }).candidates.list(STORE.scope, STORE.owner);
   assert.equal(committed.length, 1, "the already committed SDK candidate is preserved");
   assert.equal(committed[0]!.version, 1);
 });
@@ -539,8 +540,8 @@ test("MEM-FORM receipt source check cannot register the old version after a real
   let closed: string | undefined;
   fixture.duringReceiptSourceCheck(async () => {
     const bound = fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" });
-    const [pending] = await bound.candidates.list("project", "project-q4"); assert.ok(pending);
-    await bound.candidates.close({ scope: "project", owner: "project-q4", candidate_id: pending.candidate_id,
+    const [pending] = await bound.candidates.list(STORE.scope, STORE.owner); assert.ok(pending);
+    await bound.candidates.close({ ...STORE, candidate_id: pending.candidate_id,
       expected_version: pending.version, operation_id: "receipt-source-check-decision" });
     closed = pending.candidate_id;
   });
@@ -550,7 +551,7 @@ test("MEM-FORM receipt source check cannot register the old version after a real
   assert.deepEqual(fixture.outcomes.map(item => item.learned.map(one => [one.outcome, one.candidate_id, one.reason])),
     [[["skipped", closed, "This suggestion changed before it was recorded; the current version stands"]]]);
   assert.deepEqual(fixture.notes(), [], "the old pending version is never saved over the current canonical decision");
-  assert.deepEqual(await fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" }).candidates.list("project", "project-q4"), [],
+  assert.deepEqual(await fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" }).candidates.list(STORE.scope, STORE.owner), [],
     "the person's decision stands: the suggestion is no longer pending");
 });
 
@@ -567,7 +568,7 @@ test("MEM-SOURCE-02: queued references must belong to the original person, work 
     if (mode !== "valid") { assert.equal(fixture.modelCalls, 0, mode); await fixture.empty(); }
   }
   assert.equal(fixture.modelCalls, 1);
-  assert.equal((await fixture.service.candidates(person, { scope: "project" })).length, 1);
+  assert.equal((await fixture.service.candidates(person, { spaces: ["project-q4"] })).length, 1);
 });
 
 test("MEM-SOURCE-03: a queued cancelled run or withdrawn input costs no extraction and writes no candidate/history", { timeout: 60_000 }, async t => {
@@ -697,21 +698,21 @@ test("MEM-V0-A4-L canonical archive while an actual promotion waits after the Ap
   assert.equal(f.originals.get(LOCAL_PERSON_ACTOR_ID, first.work.work_id).archived, false, "the source business bit has deliberately not caught up");
   release.resolve(); assert.equal((await f.settled(second.task.key)).state, "failed");
   const read = () => f.adapter.memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "ui", person: true, current_scene: "assistant", purpose: "management" });
-  assert.deepEqual(await read().list("project", "project-q4"), [], "no formal memory from an archived original");
-  assert.equal((await read().candidates.list("project", "project-q4")).length, 2, "both candidates predate the archive and remain pending");
+  assert.deepEqual(await read().list(STORE.scope, STORE.owner), [], "no formal memory from an archived original");
+  assert.equal((await read().candidates.list(STORE.scope, STORE.owner)).length, 2, "both candidates predate the archive and remain pending");
   assert.equal(f.notes().length, 2, "candidate notes also committed before automatic promotion");
   assert.deepEqual((await f.service.changes(person)), []);
   await f.restart();
-  assert.deepEqual(await read().list("project", "project-q4"), []); assert.deepEqual((await f.service.changes(person)), []);
+  assert.deepEqual(await read().list(STORE.scope, STORE.owner), []); assert.deepEqual((await f.service.changes(person)), []);
 });
 
 test("MEM-FORM BL-1073 the model sees one ID per destination and kind; drafts naming it take the free slots in turn, one past them or one malformed is left out alone (113-6 §5.4), and an empty context is not sent", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-extractor-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const slot = (id: string, scope: "user" | "project", kind: string) => ({ id, scope, owner: "o", origin: "molis", meta: { kind } });
+  const slot = (id: string, kind: string) => ({ id, ...STORE, origin: "molis", meta: { kind } });
   const request = { operation_id: "op", trigger: "run-end" as const, signal: new AbortController().signal, before_dispatch: async () => {},
     sources: [{ event_id: "e1", version: 1, text: "以后周报都把风险放最前面。" }] as never,
-    slots: [slot("sdk-1", "project", "convention"), slot("sdk-2", "project", "convention"), slot("sdk-3", "user", "preference")],
+    slots: [slot("sdk-1", "convention"), slot("sdk-2", "convention"), slot("sdk-3", "preference")],
     context: { work_title: "周报", existing: [], pending: [] },
     limits: { max_sources: 4, max_slots: 3, max_drafts: 3, max_source_chars: 2000, max_draft_chars: 200, timeout_ms: 1000 } };
   let prompt = "", picks: string[] = [], extra: unknown[] = [];
@@ -723,8 +724,8 @@ test("MEM-FORM BL-1073 the model sees one ID per destination and kind; drafts na
   });
   picks = [];
   await extractor.extract({} as never, request as never);
-  const data = parseFencedMaterials<Record<string, unknown> & { destinations: Array<{ scope: string; slots: Record<string, string> }> }>(prompt);
-  assert.deepEqual(data.destinations, [{ scope: "project", slots: { convention: "d0" } }, { scope: "user", slots: { preference: "d1" } }]);
+  const data = parseFencedMaterials<Record<string, unknown> & { destinations: Array<{ slots: Record<string, string> }> }>(prompt);
+  assert.deepEqual(data.destinations, [{ slots: { convention: "d0", preference: "d1" } }]);
   assert.ok(!("existing" in data) && !("pending" in data), "nothing saved and nothing pending sends neither list");
   picks = ["d0", "d0"];
   const two = await extractor.extract({} as never, request as never);
@@ -742,7 +743,7 @@ test("MEM-FORM BL-1073 the model sees one ID per destination and kind; drafts na
 test("113-6 ③ B6 the SDK owns the limits on draft length and count for a structured formation answer", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-extractor-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const slot = (id: string) => ({ id, scope: "project", owner: "o", origin: "molis", meta: { kind: "convention" } });
+  const slot = (id: string) => ({ id, owner: "o", origin: "molis", meta: { kind: "convention" } });
   const quote = "以后周报都把风险放最前面。";
   const request = { operation_id: "op", trigger: "run-end" as const, signal: new AbortController().signal, before_dispatch: async () => {},
     sources: [{ event_id: "e1", version: 1, text: quote }] as never, slots: [slot("sdk-1"), slot("sdk-2"), slot("sdk-3")],
@@ -765,7 +766,7 @@ test("113-6 ③ B6 the SDK owns the limits on draft length and count for a struc
 
 test("113-6 ③ B7 a memory the person edits while the model answers does not refuse the round: the suggestion is kept and waits with a note to check it (decision 70)", { timeout: 60_000 }, async t => {
   const { service, sources, setGeneration, model } = await memoryHome(t);
-  const saved = (await service.write(person, { scope: "project", text: "汇报里的金额统一用万元做单位", kind: "convention" })).memory!;
+  const saved = (await service.write(person, { text: "汇报里的金额统一用万元做单位", kind: "convention" })).memory!;
   const text = "以后周报都把风险放最前面";
   model.set([{ ...riskFirst, text, quote: text }]);
   let seen: string[] = [];
@@ -786,7 +787,7 @@ test("113-6 ③ B7 a memory the person edits while the model answers does not re
   assert.equal(outcome.recording_error, undefined); assert.equal(outcome.formation.outcome, "completed");
   const note = "Memories or suggestions here changed during extraction; please review before approving";
   assert.deepEqual(outcome.learned.map(item => [item.outcome, item.reason]), [["candidate", note]]);
-  const [waiting] = await service.candidates(person, { scope: "project" });
+  const [waiting] = await service.candidates(person, { spaces: ["project-q4"] });
   assert.equal(waiting!.text, text); assert.equal(waiting!.state, "pending"); assert.equal(waiting!.hold_reason, note);
 });
 
@@ -798,7 +799,7 @@ test("允许记住 off on the personal page forms nothing in a project whose own
   assert.equal(service.worthLearning(inWork("off-1", "周报"), said), false, "no place to form in");
   const learned = await learn(inWork("off-1", "周报"), { said, proposals: [{ ...riskFirst, text: said[0]!, quote: said[0]! }] });
   assert.deepEqual(learned, []);
-  assert.deepEqual(await service.candidates(person, { scope: "all" }), []);
+  assert.deepEqual(await service.candidates(person), []);
 });
 
 test("the same suggestion formed again in another work is not registered twice, and one quoted out of a longer message says so instead of calling it a guess", { timeout: 60_000 }, async t => {
@@ -807,13 +808,13 @@ test("the same suggestion formed again in another work is not registered twice, 
   const text = "以后周报都把风险放最前面，别放最后";
   const first = await learn(inWork("twin-1", "周报 1"), { said: [message], proposals: [{ ...riskFirst, text, quote: text }] });
   assert.deepEqual(first.map(item => item.outcome), ["candidate"]);
-  const [waiting] = await service.candidates(person, { scope: "project" });
+  const [waiting] = await service.candidates(person, { spaces: ["project-q4"] });
   assert.equal(waiting!.basis, "inferred", "a sentence out of a longer message is not their whole words");
   assert.equal(waiting!.hold_reason, "Quoted from what you said, so it needs your approval before taking effect");
   assert.equal(waiting!.why, "Quoted from what you said in this work");
   const second = await learn(inWork("twin-2", "周报 2"), { said: [message], proposals: [{ ...riskFirst, text, quote: text }] });
   assert.deepEqual(second.map(item => [item.outcome, item.candidate_id]), [["skipped", waiting!.candidate_id]]);
-  assert.equal((await service.candidates(person, { scope: "project" })).length, 1, "still one suggestion waiting");
+  assert.equal((await service.candidates(person, { spaces: ["project-q4"] })).length, 1, "still one suggestion waiting");
 });
 
 test("113-0b User 12-06 §5.2 real vendored SDK allows >16 drafts, >1000-char draft text, and >200-char quotes end-to-end", { timeout: 60_000 }, async t => {
@@ -823,20 +824,22 @@ test("113-0b User 12-06 §5.2 real vendored SDK allows >16 drafts, >1000-char dr
   assert.ok(longText.length > 1200, "draft text exceeds old 1000-char SDK cap");
   assert.ok(longQuote.length > 600, "evidence quote exceeds old 200-char SDK cap");
   const kinds = ["convention", "fact", "experience", "preference"] as const;
-  const scopes = ["project", "personal"] as const;
-  const proposals: MemoryProposal[] = [];
+  // One round offers three new destinations of each kind (12); the drafts past them correct memories that are already there.
+  const earlier: string[] = [];
+  for (let i = 0; i < 6; i++) earlier.push((await service.write(person, { kind: "convention", text: `旧的记录办法 ${i + 1}` })).memory!.memory_id);
+  const proposals: (MemoryProposal & { replaces_text?: string })[] = [];
   for (let i = 0; i < 18; i++) {
-    const scope = scopes[Math.floor(i / 9)]!;
-    const kind = kinds[Math.floor((i % 9) / 3)]!;
+    const kind = i < 12 ? kinds[Math.floor(i / 3)]! : "convention";
     const text = i === 0 ? longText : `第 ${i + 1} 条长期习惯：保持编号 ${i + 1} 的完整记录`;
     const quote = i === 0 ? longQuote : text;
-    proposals.push({ scope, kind, text, quote, basis: "explicit" });
+    proposals.push({ kind, text, quote, basis: "explicit",
+      ...(i < 12 ? {} : { supersedes: earlier[i - 12]!, replaces_text: `旧的记录办法 ${i - 11}` }) });
   }
   const said = [longQuote, ...proposals.slice(1).map(p => p.text)];
   const learned = await learn(inWork("caps-free-1", "长记忆测试"), { said, proposals });
   assert.equal(learned.length, 18, "all 18 drafts exceed old 16-draft cap and are formed cleanly");
   assert.ok(learned.every(item => item.outcome === "candidate"));
-  const allCandidates = await service.candidates(person, { scope: "all" });
+  const allCandidates = await service.candidates(person);
   assert.equal(allCandidates.length, 18);
   const longCandidate = allCandidates.find(item => item.text === longText);
   assert.ok(longCandidate, "1200+ char draft with 600+ char quote is stored intact");
@@ -851,14 +854,14 @@ test("whether a remark is worth keeping is the model's call in any language; onl
   for (const said of ["PR 标题要英文", "Les titres de PR sont en anglais", "PR のタイトルは英語", "帮我总结一下这份材料", "Die Projekt-APIs laufen ueber Gateway v2"])
     assert.equal(service.worthLearning(work, [said]), true, said);
   const plain = "PR 标题要英文";
-  const formed = await learn(work, { said: [plain], proposals: [{ text: plain, kind: "convention", scope: "project", basis: "explicit", quote: plain }] });
+  const formed = await learn(work, { said: [plain], proposals: [{ text: plain, kind: "convention", basis: "explicit", quote: plain }] });
   assert.deepEqual(formed.map(item => item.outcome), ["candidate"], "a plain statement is offered to formation and becomes a suggestion");
   // "Don't remember", anywhere in the round and in any of the covered wordings, vetoes the round before the model is asked.
   for (const said of [["PR 标题要英文，别记"], ["别记这个", "PR 标题要英文"], ["これは覚えないでください"], ["Use tabs, but don't remember that"]])
     assert.equal(service.worthLearning(work, said), false, said.join(" / "));
-  const vetoed = await learn(inWork("plain-2", "PR"), { said: ["PR 标题要英文，别记"], proposals: [{ text: plain, kind: "convention", scope: "project", basis: "explicit", quote: plain }] });
+  const vetoed = await learn(inWork("plain-2", "PR"), { said: ["PR 标题要英文，别记"], proposals: [{ text: plain, kind: "convention", basis: "explicit", quote: plain }] });
   assert.deepEqual(vetoed, []);
-  assert.equal((await service.candidates(person, { scope: "project" })).length, 1, "the vetoed round added nothing");
+  assert.equal((await service.candidates(person, { spaces: ["project-q4"] })).length, 1, "the vetoed round added nothing");
   // Look-alikes that are not "don't remember" do not veto: a reminder, and rules about logs, files or secrets.
   for (const said of ["记得以后 PR 标题要英文，别忘了", "不要记录日志", "Never store secrets in the repo", "ログを残さないで", "ファイルを保存しないで"])
     assert.equal(service.worthLearning(work, [said]), true, said);

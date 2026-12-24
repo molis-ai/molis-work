@@ -37,8 +37,8 @@ test("an external MCP client reads memory only through the person's grant for me
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId });
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] };
   const asPerson = bindActionClient(host.actionClient(reference), () => person);
-  await asPerson.invoke(memoryActions.write, { scope: "project", text: "本项目的周报先写风险", kind: "convention" });
-  await asPerson.invoke(memoryActions.write, { scope: "personal", text: "我的周报先写风险再写进展", kind: "preference" });
+  await asPerson.invoke(memoryActions.write, { text: "本项目的周报先写风险", kind: "convention" });
+  await asPerson.invoke(memoryActions.write, { spaces: ["*"], text: "我的周报先写风险再写进展", kind: "preference" });
 
   const connect = (runtimeId: string) => {
     const server = new MolisWorkServer("runtime", { databasePath: reference.storage_key, projectId, webBaseUrl: "http://127.0.0.1:4173" },
@@ -76,27 +76,23 @@ test("an external MCP client reads memory only through the person's grant for me
   assert.equal((await stranger.tools()).includes(RECALL_TOOL), false, "another client holds no grant");
   assert.equal((await stranger.call(RECALL_TOOL, { query: "周报 风险" })).isError, true);
 
-  // The client reads the project's memories; the person's personal ones stay out until the person switches that on for external AI clients.
+  // The client reads the project's memories; the person's own stay out until the person switches that on for external AI clients.
+  const readBy = (scope: "personal" | "project", allowed: boolean) => asPerson.invoke(memoryActions.saveReader, { scope, reader: "mcp_clients", allowed });
   const projectOnly = await recalled(codex, "周报 风险");
-  assert.deepEqual(projectOnly.items.map(item => [item.scope, item.text]), [["project", "本项目的周报先写风险"]]);
-  assert.equal(projectOnly.reason, "memory.off: personal");
-  const unavailable = await codex.call(RECALL_TOOL, { query: "周报 风险", scopes: ["personal"] });
-  assert.equal(unavailable.isError, false);
-  const off: MemoryRecallResponse = JSON.parse(unavailable.content[0].text);
-  assert.equal(off.state, "off");
-  assert.equal(off.reason, "memory.off: personal");
-  assert.deepEqual(off.items, []);
-  const personalPrefs = await asPerson.invoke(memoryActions.prefs, { scope: "personal" });
-  await asPerson.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { consumers: { ...personalPrefs.prefs.consumers, mcp: true } } });
+  assert.deepEqual(projectOnly.items.map(item => [item.spaces, item.text]), [[[projectId], "本项目的周报先写风险"]]);
+  assert.equal(projectOnly.reason, null);
+  await readBy("personal", true);
   const both = await recalled(codex, "周报 风险");
-  assert.deepEqual(both.items.map(item => item.scope).sort(), ["personal", "project"]);
+  assert.deepEqual(both.items.map(item => item.spaces).sort(), [["*"], [projectId]].sort());
   assert.equal(both.reason, null);
-  const projectPrefs = await asPerson.invoke(memoryActions.prefs, { scope: "project" });
-  await asPerson.invoke(memoryActions.savePrefs, { scope: "project", prefs: { consumers: { ...projectPrefs.prefs.consumers, mcp: false } } });
+  await readBy("project", false);
   const personalOnly = await recalled(codex, "周报 风险");
-  assert.deepEqual(personalOnly.items.map(item => item.scope), ["personal"], "the project switch for external clients holds");
-  assert.equal(personalOnly.reason, "memory.off: project");
-  await asPerson.invoke(memoryActions.savePrefs, { scope: "project", prefs: { consumers: { ...projectPrefs.prefs.consumers, mcp: true } } });
+  assert.deepEqual(personalOnly.items.map(item => item.spaces), [["*"]], "the project switch for external clients holds");
+  await readBy("personal", false);
+  const off = await recalled(codex, "周报 风险");
+  assert.deepEqual([off.state, off.reason, off.items], ["off", "memory.off", []]);
+  await readBy("personal", true);
+  await readBy("project", true);
 
   // Who is asking comes from the connection, never from the arguments: claims the arguments name are dropped before the recall (W1-b),
   // so the answer is the connection's own, the same as without them.

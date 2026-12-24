@@ -17,11 +17,8 @@ import {
   createPrologueNodeAdapter,
   prologueModelConfiguration,
 } from "@molis-ai/molis-work-service-agent-host";
-import {
-  
-  MemoryService,
-  openMemoryLedger,
-} from "@molis-ai/molis-work-service-memory";
+import { MemoryService, openMemoryLedger, bindableSpaces, switchesOf } from "@molis-ai/molis-work-service-memory";
+import { openAccess, STORE } from "./fixtures/memory-service-home.js";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -245,10 +242,9 @@ test("Ruling A3: background memory extraction outlives 120s under modelIdleMinut
   let service!: MemoryService;
   const owner: MemoryRuntimePolicyOwner = {
     alive: () => alive,
-    prefsFor: (scope, id) => service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, id),
+    prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
+    bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access: openAccess }, automatic),
     forgettingPhase: () => service.forgettingPhase(),
-    owners: id => ledger.owners(id),
-    candidateOwners: id => ledger.candidateOwners(id),
     projectExists: async id => id === project,
     deletingProject: () => undefined,
   };
@@ -281,7 +277,7 @@ test("Ruling A3: background memory extraction outlives 120s under modelIdleMinut
     },
     modelConfiguration: async () => { throw new Error("unused"); },
   });
-  service = new MemoryService({ backend: prologueMemoryBackend(async () => adapter.memory!), ledger, timeZone: "Asia/Shanghai" });
+  service = new MemoryService({ access: openAccess, backend: prologueMemoryBackend(async () => adapter.memory!), ledger, timeZone: "Asia/Shanghai" });
   t.after(async () => {
     alive = false;
     await adapter.close();
@@ -309,7 +305,7 @@ test("Ruling A3: background memory extraction outlives 120s under modelIdleMinut
     operation_id: "op-a3-survive-120s",
     trigger: "run-end",
     sources: [{ event_id: src1.event_id, version: src1.version }],
-    slots: [{ id: "slot-1", scope: "project", owner: project, origin: "molis", meta: { kind: "convention", classification: { scenes: ["assistant"], lifecycle: "long-term" } } }],
+    slots: [{ id: "slot-1", ...STORE, origin: "molis", meta: { kind: "convention", applies_when: { spaces: [project] }, classification: { scenes: ["assistant"], lifecycle: "long-term" } } }],
   });
   const req1 = await server.accept();
   const send1 = await req1.openStream();
@@ -334,7 +330,7 @@ test("Ruling A3: background memory extraction outlives 120s under modelIdleMinut
     operation_id: "op-a3-idle-stop",
     trigger: "run-end",
     sources: [{ event_id: src1.event_id, version: src1.version }],
-    slots: [{ id: "slot-2", scope: "project", owner: project, origin: "molis", meta: { kind: "convention", classification: { scenes: ["assistant"], lifecycle: "long-term" } } }],
+    slots: [{ id: "slot-2", ...STORE, origin: "molis", meta: { kind: "convention", applies_when: { spaces: [project] }, classification: { scenes: ["assistant"], lifecycle: "long-term" } } }],
   });
   const req2 = await server.accept();
   const req2Closed = once(req2.response, "close");
@@ -352,7 +348,7 @@ test("Ruling A3: background memory extraction outlives 120s under modelIdleMinut
     trigger: "run-end",
     signal: abortController.signal,
     sources: [{ event_id: src1.event_id, version: src1.version }],
-    slots: [{ id: "slot-3", scope: "project", owner: project, origin: "molis", meta: { kind: "convention", classification: { scenes: ["assistant"], lifecycle: "long-term" } } }],
+    slots: [{ id: "slot-3", ...STORE, origin: "molis", meta: { kind: "convention", applies_when: { spaces: [project] }, classification: { scenes: ["assistant"], lifecycle: "long-term" } } }],
   });
   const req3 = await server.accept();
   const req3Closed = once(req3.response, "close");
@@ -367,7 +363,7 @@ test("Ruling A3: background memory extraction outlives 120s under modelIdleMinut
     operation_id: "op-a3-revoked",
     trigger: "run-end",
     sources: [{ event_id: src1.event_id, version: src1.version }],
-    slots: [{ id: "slot-4", scope: "project", owner: project, origin: "molis", meta: { kind: "convention", classification: { scenes: ["assistant"], lifecycle: "long-term" } } }],
+    slots: [{ id: "slot-4", ...STORE, origin: "molis", meta: { kind: "convention", applies_when: { spaces: [project] }, classification: { scenes: ["assistant"], lifecycle: "long-term" } } }],
   });
   const req4 = await server.accept();
   alive = false; // Revoke memory runtime owner authority mid-flight (C-09).
@@ -384,6 +380,6 @@ test("Ruling A3: background memory extraction outlives 120s under modelIdleMinut
     person: true,
     purpose: "management",
   });
-  assert.equal((await person.candidates.list("project", project)).length, 1, "only the first valid extraction candidate exists in storage");
+  assert.equal((await person.candidates.list(STORE.scope, STORE.owner)).length, 1, "only the first valid extraction candidate exists in storage");
   allowModelKey = false;
 });

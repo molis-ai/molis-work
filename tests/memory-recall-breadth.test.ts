@@ -3,11 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { openAccess } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { defaultPrefs, MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { bindableSpaces, defaultPrefs, MemoryService, openMemoryLedger, switchesOf } from "@molis-ai/molis-work-service-memory";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { modelMemorySelection } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -24,10 +25,12 @@ const person = { ...caller, consumer: "ui", person: true, purpose: "management" 
 test("the project memory that fits the task is found behind a thousand personal ones, and the model reads at most a hundred", { timeout: 180_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-breadth-")), ledger = openMemoryLedger({ homeDirectory: home }), sent: string[] = [];
   const endpoint = await loopbackModel(t, (_url, init) => { sent.push(String(init.body)); return cogniaModelResponse("Ready."); });
-  for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
+  for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs("reviewed"));
   let service!: MemoryService, offered: { position: number; text: string }[] = [];
-  const owner: MemoryRuntimePolicyOwner = { alive: () => true, forgettingPhase: () => service.forgettingPhase(), prefsFor: (scope, id) => service.prefsFor(caller.actor_id, scope, id),
-    owners: id => ledger.owners(id), candidateOwners: id => ledger.candidateOwners(id), projectExists: async id => id === project, deletingProject: () => undefined };
+  const owner: MemoryRuntimePolicyOwner = { alive: () => true, forgettingPhase: () => service.forgettingPhase(),
+    prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(caller.actor_id, scope, project_id); },
+    bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access: openAccess }, automatic),
+    projectExists: async id => id === project, deletingProject: () => undefined };
   const choose: HostTextGeneration = async (prompt, options) => {
     await options?.beforeDispatch?.();
     offered = parseFencedMaterials<{ candidates: typeof offered }>(prompt).candidates;
@@ -39,11 +42,11 @@ test("the project memory that fits the task is found behind a thousand personal 
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); ledger.close(); await rm(home, { recursive: true, force: true }); });
   const backend = prologueMemoryBackend(async () => adapter.memory!).withCaller(person);
-  service = new MemoryService({ ledger, backend: prologueMemoryBackend(async () => adapter.memory!) });
-  const write = (scope: "personal" | "project", text: string, id: string) => backend.write({ scope, owner: scope === "personal" ? caller.actor_id : project, text, origin: "person", operation_id: id,
-    meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, classification: { scenes: ["common"], lifecycle: "long-term" } } });
-  for (let from = 0; from < PERSONAL; from += 100) await Promise.all(Array.from({ length: 100 }, (_, index) => write("personal", `My own release habit number ${from + index}`, `personal-${from + index}`)));
-  await write("project", "PROJECT_ONLY release checklist: freeze the blue pipeline first", "project");
+  service = new MemoryService({ access: openAccess, ledger, backend: prologueMemoryBackend(async () => adapter.memory!) });
+  const write = (space: string, text: string, id: string) => backend.write({ text, origin: "person", operation_id: id,
+    meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, applies_when: { spaces: [space] }, classification: { scenes: ["common"], lifecycle: "long-term" } } });
+  for (let from = 0; from < PERSONAL; from += 100) await Promise.all(Array.from({ length: 100 }, (_, index) => write("*", `My own release habit number ${from + index}`, `personal-${from + index}`)));
+  await write(project, "PROJECT_ONLY release checklist: freeze the blue pipeline first", "project");
   const session = await adapter.createSession({ project_id: project, plugin_id: coding, install_id: "coding", actor_id: caller.actor_id, role_id: "reader", title: "Release" });
   const task = "Release checklist for the blue pipeline", started = await adapter.start({ project_id: project, plugin_id: coding, install_id: "coding", actor_id: caller.actor_id, session, role_id: "reader", task,
     role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: (await service.forRun(caller, { query: task }))! } });

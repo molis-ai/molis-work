@@ -1,4 +1,5 @@
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { AssistantActivity, AssistantRoundMemory } from "@molis-ai/molis-work-contracts/services/assistant";
 import { formatClock, type el, type keyed, type placer, type setText } from "./stage.js";
@@ -68,7 +69,7 @@ const verb = (item: AssistantActivity, read: (bare: string, started: string, com
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const where = (path: string) => path === "/" ? globalThis.t.text("workbench.assistant-process.whole-input") : path.slice(1).split("/").join(" › ");
 const rawDetail = (item: AssistantActivity) => (item.failure || ERROR_REASONS[item.error_code!]) && item.detail ? item.detail : "";
-const memoryScope = (scope: string) => globalThis.t.text(scope === "personal" ? "workbench.assistant-process.personal" : scope === "character" ? "workbench.assistant-process.role" : "workbench.assistant-process.project");
+const memoryPlace = (spaces: readonly string[]) => globalThis.t.text(spaces.includes(MEMORY_EVERYWHERE) ? "workbench.settings-memory.where-everywhere" : spaces.includes(PERSONAL_SPACE_PROJECT_ID) ? "workbench.assistant-process.personal" : "workbench.assistant-process.project");
 const keepFocus = (node: HTMLElement, place: Put) => {
   const had = node.contains(document.activeElement) && document.activeElement;
   place(node);
@@ -285,7 +286,7 @@ export const createProcess = (input: ProcessInput) => {
     const note = (text: string) => box.append(el("p", "assistant-memory-omitted", globalThis.t.text(text)));
     const lines = (items: AssistantRoundMemory[]) => items.forEach((item) => {
       const row = el("p", "assistant-activity assistant-memory");
-      row.append(el("span", "assistant-memory-scope", memoryScope(item.scope)), item.content_changed ? globalThis.t.text("workbench.assistant-process.memory-updated-old-text-hidden") : item.text);
+      row.append(el("span", "assistant-memory-scope", memoryPlace(item.spaces)), item.content_changed ? globalThis.t.text("workbench.assistant-process.memory-updated-old-text-hidden") : item.text);
       row.title = item.origin || "";
       box.append(row);
     });
@@ -296,7 +297,7 @@ export const createProcess = (input: ProcessInput) => {
     if (omitted.length) { note(omitted.every((item) => item.reason === "budget") ? "workbench.assistant-process.left-out-length" : "workbench.assistant-process.left-out-length-count"); lines(omitted); }
     put(box);
   };
-  return { activityLine, place, sweep, memory, memoryScope };
+  return { activityLine, place, sweep, memory, memoryPlace };
 };
 
 export const createRetries = (input: { root: HTMLElement; setText: typeof setText }) => {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { openAccess, policyFacts } from "./fixtures/memory-service-home.js";
 import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,23 +17,21 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 type Request = { messages: Array<{ content: string | Array<{ type: string; content?: string; text?: string }> }>; tools?: Array<{ name: string }> };
-for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 actual App projection hides never-admitted A while valid B dispatches after ${change}`, { timeout: 20_000 }, async t => {
+for (const change of ["unchanged", "remove", "switched-off"] as const) test(`C1 actual App projection hides never-admitted A while valid B dispatches after ${change}`, { timeout: 20_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-c1-omitted-")), seen: Request[] = [];
   const inB = Promise.withResolvers<void>(), releaseB = Promise.withResolvers<void>();
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
-  for (const key of ["personal", "project-default"] as const) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
+  for (const key of ["personal", "project-default"] as const) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs("reviewed"));
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "c1-project", consumer: "agent", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", current_scene: "coding" } as const;
   const person = { ...caller, consumer: "ui", person: true, purpose: "management" } as const;
   let service!: MemoryService, alive = true, expanding = false, recalledBoth = false, held = false, aId = "", bId = "";
-  const policy = memoryRuntimePolicy(() => ({ alive: () => alive, prefsFor: (scope, project) => service.prefsFor(caller.actor_id, scope, project),
-    forgettingPhase: () => service.forgettingPhase(), owners: project => ledger.owners(project),
-    candidateOwners: project => ledger.candidateOwners(project), projectExists: async project => project === caller.project_id, deletingProject: () => undefined }));
+  const policy = memoryRuntimePolicy(() => ({ alive: () => alive, ...policyFacts(() => service), projectExists: async project => project === caller.project_id, deletingProject: () => undefined }));
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req.setEncoding("utf8")) body += chunk;
     const request = JSON.parse(body) as Request; seen.push(request);
-    const result = seen.length === 1 ? cogniaScriptedResponse({ name: request.tools!.find(tool => tool.name.startsWith("act__"))!.name, input: { scope: "project" } })
+    const result = seen.length === 1 ? cogniaScriptedResponse({ name: request.tools!.find(tool => tool.name.startsWith("act__"))!.name, input: { spaces: ["c1-project"] } })
       : cogniaScriptedResponse(undefined, "完成。");
     res.writeHead(result.status, Object.fromEntries(result.headers)); res.end(await result.text());
   });
@@ -48,17 +47,16 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
       return policy.authorize(trusted, request, session);
     } },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
-  service = new MemoryService({ ledger, backend: prologueMemoryBackend(async () => adapter!.memory!) });
-  const b = await service.write(person, { scope: "project", kind: "fact", text: "VALID_B" });
-  const a = await service.write(person, { scope: "project", kind: "convention", text: "NEVER_ADMITTED_A ".repeat(15) }); assert.ok(a.memory && b.memory); aId = a.memory.memory_id; bId = b.memory.memory_id;
-  service.savePrefs(person, "project", { plugins: { [caller.plugin_id]: { allowed: true, kinds: ["convention", "fact"] } }, class_restrictions: (["convention", "fact"] as const).map(kind => ({
-    selector: { consumer: "agent" as const, current_scene: "coding" as const, kind }, read: "explicit-only" as const, form: "inherit" as const,
-  })) });
+  service = new MemoryService({ access: openAccess, ledger, backend: prologueMemoryBackend(async () => adapter!.memory!) });
+  const b = await service.write(person, { kind: "fact", text: "VALID_B" });
+  const a = await service.write(person, { kind: "convention", text: "NEVER_ADMITTED_A ".repeat(15) }); assert.ok(a.memory && b.memory); aId = a.memory.memory_id; bId = b.memory.memory_id;
+  // Neither comes up by itself: what the round reads, it asked for.
+  service.savePrefs(person, "project", { task_recall: false });
   const chosen = await service.forRun(caller, {}); assert.ok(chosen);
   const view: ActionView = { ...memoryActions.list, provider: { provider_id: MEMORY_PROVIDER_ID, title: "Memory", kind: "system" }, availability: { available: true } };
   const client: AgentActionClient = { discover: async () => [view], invoke: async (_ref, _input, signal, control) => {
     assert.ok(control); control.assert_current();
-    const result = await service.list({ ...caller, class_restrictions: chosen.class_restrictions, context_selection: true, purpose: "task", signal }, { scope: "project" });
+    const result = await service.list({ ...caller, spaces: chosen.spaces, context_selection: true, purpose: "task", signal }, { spaces: ["c1-project"] });
     expanding = true; return result;
   } };
   const owner = { ...caller, install_id: "c1-install" }, session = await adapter.createSession({ ...owner, role_id: "reader", title: "Omitted authority" });
@@ -66,7 +64,7 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
     execution: "read-only", host_tools: [], prompts: [], memory: { ...chosen, skip: true, task: false, budget_chars: 100 }, actions: { tools: [view], client } } });
   await Promise.race([inB.promise, new Promise<never>((_resolve, reject) => { const timer = setTimeout(() => reject(new Error(`canonical B barrier not reached; seen=${seen.length}; joint=${recalledBoth}`)), 5000); timer.unref(); })]);
   if (change === "remove") await service.change(person, { memory_id: aId, expected_version: a.memory.version, action: "remove" });
-  if (change === "class-off") service.savePrefs(person, "project", { class_restrictions: [{ selector: { consumer: "agent", current_scene: "coding", kind: "convention" }, read: "off", form: "inherit" }] });
+  if (change === "switched-off") await service.change(person, { memory_id: aId, expected_version: a.memory.version, action: "disable" });
   releaseB.resolve();
   let result;
   for (const until = Date.now() + 10_000;; await new Promise(resolve => setTimeout(resolve, 10))) {

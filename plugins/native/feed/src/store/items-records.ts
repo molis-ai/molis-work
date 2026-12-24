@@ -101,7 +101,8 @@ export function createFeedRecords(db: FeedSql, goalLinks: FeedGoalLinks, options
       const topics: InvalidateTopic[] = ["self"];
       if (type === "feed_item.deleted" ? listedBeforeDeletion : type === "feed_item.archived" || current?.disposition !== "archived") topics.push("search", "home");
       if (["feed_item.created", "feed_item.updated", "feed_item.promoted", "feed_item.deleted"].includes(type)) topics.push("mainline");
-      db.changed("feed_item", itemId, topics, type === "feed_item.deleted" ? "gone" : undefined);
+      // Read or not is the reader's, and nothing of the item's.
+      db.changed("feed_item", itemId, topics, type === "feed_item.deleted" ? "gone" : type === "feed_item.read" ? "same" : undefined);
       if (type === "feed_item.created" || type === "feed_item.updated" || type === "feed_item.deleted") {
         const sourceId = payload.source_id ?? current?.source_id;
         if (typeof sourceId === "string") db.changed("source", sourceId, ["self"]);

@@ -1863,7 +1863,7 @@ test("PR-09 / P0-17: query-only or aborted plugin calls cannot mutate due entrie
     person_settings: { keys: [{ key: "mode", kind: "preference", portable: true }] },
   };
   const lifetime = new AbortController();
-  const due = pluginDueFor(home, scope, manifest, instance, () => {})!;
+  const due = pluginDueFor(home, scope, manifest, { ...instance, requireGrant: () => {} }, () => {})!;
   const settings = pluginPersonSettingsFor(home, manifest, instance, () => {}, lifetime.signal)!;
   const queryDef = createActionDefinition("pr09.read", "query", {
     title: "read", description: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],

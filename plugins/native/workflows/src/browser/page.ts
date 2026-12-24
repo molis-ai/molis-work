@@ -69,7 +69,7 @@ export interface Ui {
   asked: boolean;
   folds: Record<string, boolean>;
   /** The thing of a run that is opened, and what was read of it. */
-  opened: { readonly step: string; readonly item: string; /** It waited for the person when it was opened: once dealt with, the next one opens. */ readonly asked?: true; readonly whole?: RunItem } | null;
+  opened: { readonly run: string; readonly step: string; readonly item: string; /** It waited for the person when it was opened: once dealt with, the next one opens. */ readonly asked?: true; readonly whole?: RunItem } | null;
   busy: boolean;
 }
 

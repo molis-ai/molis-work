@@ -80,9 +80,10 @@ export function refreshMetadata<I, O>(definition: ActionDefinition<I, O>, metada
   return { ...definition, action: { ...definition.action, ...metadata } };
 }
 
-export function notify(stores: FormStores, id: string, topics: readonly InvalidateTopic[] = indexedTopics): void {
+/** `objects: "same"`: only something kept beside the form moved on, such as a version that was pinned. */
+export function notify(stores: FormStores, id: string, topics: readonly InvalidateTopic[] = indexedTopics, objects?: "same"): void {
   // The notice comes after the commit: once the caller's access has ended the Host refuses it, and the write and its result stand.
-  try { stores.ui?.invalidate({ topics, subjects: [{ kind: "form", id }] }); }
+  try { stores.ui?.invalidate({ topics, subjects: [{ kind: "form", id }], ...(objects ? { objects } : {}) }); }
   catch { /* No notice for a caller whose access ended. */ }
 }
 

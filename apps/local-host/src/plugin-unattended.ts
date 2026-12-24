@@ -4,6 +4,7 @@ import type { PluginManifest, PluginStartContext, PluginUnattendedClient, Unatte
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { runBackgroundWorkIn } from "./product-home.js";
+import { type openForReading, type ProjectReading, readingCaller, readKey } from "./unattended-reading.js";
 
 // Work with nobody there (decision 119, S-unattended-work): what a person let run by itself is one grant under `workflow:<id>`, written from the
 // platform's own card (`plugin-grant-card-http.ts`) and by nothing else. The Host then calls the plugin's own command as that work. Everything it
@@ -11,6 +12,7 @@ import { runBackgroundWorkIn } from "./product-home.js";
 // (S-irreversible-callers), and its background work asks this grant again for every target (S-43).
 
 const off = () => new ActionError("actions.forbidden", "This work is not turned on to run by itself", { text_key: "workbench.unattended.error.off" });
+const narrow = () => new ActionError("actions.forbidden", "Work with nobody there cannot list what other plugins offer", { text_key: "workbench.unattended.error.narrow" });
 const beyond = () => new ActionError("actions.forbidden", "This work was not turned on for that action", { text_key: "workbench.unattended.error.beyond" });
 
 export const unattendedSubject = (id: string): PermissionSubject => ({ kind: "workflow", workflowId: id });
@@ -37,6 +39,10 @@ export interface UnattendedOptions {
   assertActive(): void;
   /** Keeps a plugin of this partition running until released, starting it when it is asleep. */
   startPeer?(pluginId: string): Promise<{ release(): void } | undefined>;
+  /** Whether a plugin that is on in this partition declares it, up or not (`declaredHere`). */
+  declared?(reference: ActionReference): Promise<boolean>;
+  /** Keeps up what there is to read in this partition (`openForReading`); none where nothing runs per partition. */
+  openForReading?(granted: ProjectReading, offered: Parameters<typeof openForReading>[3]): ReturnType<typeof openForReading>;
 }
 
 /** `services.unattended`; none for a plugin that declares nothing a person could let run by itself. */
@@ -122,6 +128,15 @@ function unattendedCaller(call: UnattendedCall) {
     permissions, allowed_actions,
     // The accounts the card named, and no other the person has connected since.
     account_visible: account => uses.some(use => use.account === account),
+    kept_to_grant: { own: own.reference.provider_id, ...(call.declared ? { declared: call.declared } : {}), refusal: narrow },
+    reads_through: async (caller, target, offered) => {
+      const use = uses.find(({ action, reads_project }) => reads_project && readKey(action) === readKey(target)), { reads: granted, apart } = grant.coverage;
+      if (!use || !granted || !call.openForReading) return undefined;
+      const { reads, release } = await call.openForReading({ reads: granted, ...(apart ? { apart } : {}) }, offered);
+      return { release, caller: readingCaller({ caller, target: use.action, permissions: use.permissions, reads }, beyond) };
+    },
+    // Nor another role than the ones its steps work as.
+    role_visible: role => uses.some(use => use.role === role),
     validate_authority: async reference => { standing(); await asAgreed(reference); standing(); },
     validate_permissions: async required => { standing(); if (!required.every(permission => permissions.includes(permission))) throw beyond(); },
     assert_authority_current: (reference, required = []) => {

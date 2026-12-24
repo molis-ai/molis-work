@@ -168,7 +168,11 @@ function throughDirectory<Subject extends { project_id: string }>(options: FeedD
     if (subject.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "Judgment subject belongs to another project", { text_key: "common.error.forbidden" });
     const directory = options.directory(caller);
     const state = async (): Promise<"ready" | JudgmentAsked> => {
-      const views = (await directory.discover()).filter(view => view.capability_id === target.capability_id);
+      let offered: Awaited<ReturnType<typeof directory.discover>>;
+      // A caller who may not look (work with nobody there) may not ask either; what was kept is kept all the same.
+      try { offered = await directory.discover(); }
+      catch (error) { if (callerMayNot(error)) return "refused"; throw error; }
+      const views = offered.filter(view => view.capability_id === target.capability_id);
       if (views.some(view => view.availability.available)) return "ready";
       const codes = views.map(view => view.availability.available ? null : view.availability.code);
       // Seen and with no rule in use there is nothing to ask; not seen says only that this caller may not.

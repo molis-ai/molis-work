@@ -72,7 +72,7 @@ export function createPagesPlugin(): PluginDefinition {
       async pin(id) {
         const result = await pinPagesDocument(stores, fixed, id);
         const changes = createPagesChanges();
-        changes.record("document", id);
+        changes.record("pin", id);
         changes.publish(context.services?.ui);
         return result;
       },

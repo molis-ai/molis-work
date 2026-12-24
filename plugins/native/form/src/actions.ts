@@ -6,7 +6,7 @@ import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contr
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_QUESTION_ID_PATTERN, type AgentQuestion, type AgentQuestionProblem, type InteractionRequest } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { PluginActionDirectory, PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   bindDirectoryListHandler, bindSearchEntriesHandler, collectPagesSync, callerProject,
   objectSchema as object, arraySchema as array, createActionDefinition,
@@ -229,6 +229,8 @@ const submission = object({ id, form_id: id, request_id: { type: ["string", "nul
   source: { enum: SUBMISSION_SOURCES } }, ["id", "form_id", "answers", "submitted_at", "form_version", "questions", "source"]);
 /** What a response is called in a list: the first thing it answers, in the order it was asked. */
 const firstAnswer = ({ questions, answers: given }: FormSubmissionRecord): string => questions.map(({ id: asked }) => given[asked]?.trim()).find(Boolean) ?? "";
+/** The whole of it to read, question by question; one left empty is not in it. */
+const answered = ({ questions, answers: given }: FormSubmissionRecord): string => questions.filter(({ id: asked }) => given[asked]?.trim()).map(({ id: asked, title }) => uiText.text("form.results.answer-line", { question: title, answer: given[asked]! })).join("\n");
 const count = { type: "integer", minimum: 0 };
 const changed = object({ form: record });
 const read = ["form:read"], write = ["form:read", "form:write"];
@@ -272,8 +274,9 @@ export const formActions = {
   draft: define<FormDraftResult>()("questions.draft", "AI 生成题目", "Ask the configured text model to draft questions. For needs_input, keep the original prompt and return the person's answers in interaction. After a temporary save failure, resubmit the same card and answers to retry the write. Changing answers requests a new generation. Append to the latest form even if it changed during drafting. If a follow-up returns actions.configuration_changed, stop and ask before starting a new paid request. A failed model request adds no questions. A nonempty reply outside the expected format is kept as a single editable text question and returned in raw_reply.",
     "local_write", FORM_DRAFT_INPUT_SCHEMA, formDraftOutputSchema(record), [...write, "model:invoke"], { cost: "metered" }),
   submit: define<{ submission: FormSubmissionRecord }>()("submit", "提交答卷", "Submit answers by question ID. Use newline-separated option labels for multiple selections and the same request_id for retries. Answers use current wording. If an answer no longer fits, form.invalid rejects the whole submission. The caller determines the source. Only the local user's own preview can submit while collection is closed.", "local_write", submitInput, object({ submission }), ["form:read", "form:submit"]),
-  results: withResultItems(define<Page<FormSubmissionRecord & { title: string }> & { analysis: ResultAnalysis }>()("results", "读取答卷", "Read a page of responses with question snapshots and a total count. title is the first answer given. The first page includes per-question statistics across all responses. Pass next_cursor as cursor to continue.", "query",
-    object({ id, ...pageFields }, ["id"]), object({ items: array(object({ ...submission.properties, title: text }, [...submission.required, "title"])), ...pageResult, analysis: object({ form_id: id, submission_count: count,
+  results: withResultItems(define<Page<FormSubmissionRecord & { title: string; answered: string }> & { analysis: ResultAnalysis }>()("results", "读取答卷", "Read a page of responses with question snapshots and a total count. title is the first answer given and answered the questions and answers as text. The first page includes per-question statistics across all responses. Pass next_cursor as cursor to continue.", "query",
+    object({ id, ...pageFields }, ["id"]), object({ items: array(object({ ...submission.properties, submitted_at: { ...text, title: "Submitted", title_text: { key: "form.csv.submitted-at" } }, title: text,
+      answered: { ...text, title: "Answers", title_text: { key: "form.results.answered" } } }, [...submission.required, "title", "answered"])), ...pageResult, analysis: object({ form_id: id, submission_count: count,
       statistics: object({ sources: array(object({ source: text, count })), answers: array(object({ question_id: id, type: questionFields.type, title: text, value: text, count })) }) }, ["form_id", "submission_count"]) })), { list: "items", id: "id", title: "title" }),
   close: define<{ form: FormRecord }>()("close", "停止收集答卷", "Stop collecting responses and keep existing ones. The local user can still test the form or import files. Collection can resume later.", "local_write", object(identity, ["id"]), changed),
   importAnswers: define<{ imported: number; skipped: number; rejected: { name: string; reason: string }[] }>()("answers.import", "导入答卷文件",
@@ -333,7 +336,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     const { version: fixedVersion, created } = await fixed.fix({ object_kind: "form", object_id: targetId, source_revision: String(form.version),
       artifact_type_id: FORM_ARTIFACT_TYPE_ID, schema_version: FORM_ARTIFACT_SCHEMA_VERSION,
       title: form.title, content: { json: formContent(form) } });
-    if (created) notify(ports, targetId, ["self"]);
+    if (created) notify(ports, targetId, ["self"], "same");
     return { artifact: { version_uuid: fixedVersion.version_uuid }, ordinal: fixedVersion.ordinal, recovered: !created };
   };
   const changedWrite = notifyingWrite(ports), answerWrite = notifyingWrite(ports, ["self"]);
@@ -416,7 +419,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       });
     }),
     bindActionHandler(formActions.placementRemove, (input) => changedWrite(store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
-    bindActionHandler(formActions.results, input => read(store => { const page = readSubmissionPage(store, input.id, input); return { ...page, items: page.items.map(one => ({ ...one, title: firstAnswer(one) })) }; })),
+    bindActionHandler(formActions.results, input => read(store => { const page = readSubmissionPage(store, input.id, input); return { ...page, items: page.items.map(one => ({ ...one, title: firstAnswer(one), answered: answered(one) })) }; })),
     bindActionHandler(formActions.artifactPin, pin, { availability: publishable }),
     bindArtifactContinue(formActions.artifactContinue, [FORM_ARTIFACT_TYPE_ID], (artifact, _caller, value, requestId) => {
       if (!isFixedArtifact(artifact)) throw formErrors.invalid("Continuing a form requires a fixed version", { key: "form.error.fixed-required" });

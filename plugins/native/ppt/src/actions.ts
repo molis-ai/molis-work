@@ -23,9 +23,10 @@ function refreshMetadata<I, O>(definition: ActionDefinition<I, O>, metadata: Pic
   return { ...definition, action: { ...definition.action, ...metadata } };
 }
 
-function notify(stores: PptStores, targetId: string, topics: readonly InvalidateTopic[] = indexedTopics): void {
+/** `objects: "same"`: only something kept beside the deck moved on, such as a version that was pinned. */
+function notify(stores: PptStores, targetId: string, topics: readonly InvalidateTopic[] = indexedTopics, objects?: "same"): void {
   // The notice comes after the commit: once the caller's access has ended the Host refuses it, and the write and its result stand.
-  try { stores.ui?.invalidate({ topics, subjects: [{ kind: PPT_SUBJECT_KIND, id: targetId }] }); }
+  try { stores.ui?.invalidate({ topics, subjects: [{ kind: PPT_SUBJECT_KIND, id: targetId }], ...(objects ? { objects } : {}) }); }
   catch { /* No notice for a caller whose access ended. */ }
 }
 
@@ -196,11 +197,13 @@ const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "
   // The same figures read again leave the deck as it was: a refresh says a new version only when it wrote one.
   "charts.refresh": { ...afterWrite, result_subject: { id: "presentation.id", revision: "revision" } },
 };
+/** The figures of a chart are another plugin's table, and an outline or a picture comes out of its document. */
+const READS_OTHERS = new Set(["outline", "outline_ai", "outline_pages", "images.sources", "charts.tables", "charts.read", "charts.set", "charts.check", "charts.refresh"]);
 /** They wait for a model, another plugin or the version store, so they do not hold the project's queue. */
 const CONCURRENT = new Set(["outline", "outline_ai", "charts.set", "charts.refresh"]);
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
   // An action that waits on a model or cross-plugin read discloses cost (when metered) and runs beside the serial queue.
-  createActionDefinition<InferActionInput<S>, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(name === "delete" ? { removes_subject: true as const } : {}), ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(CONCURRENT.has(name) ? { scheduling: "concurrent" as const } : {}) });
+  createActionDefinition<InferActionInput<S>, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(READS_OTHERS.has(name) ? { reads_project: true as const } : {}), ...(name === "delete" ? { removes_subject: true as const } : {}), ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(CONCURRENT.has(name) ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("ppt.artifacts.pin", PPT_SUBJECT_KIND, "演示稿", [...write, "artifact:write"]);
 /** The shared pin, plus the version the person saw: the figures they were shown are the ones kept, or nothing is. */
 const pinInput = { ...ARTIFACT_PIN_INPUT_SCHEMA, properties: { ...ARTIFACT_PIN_INPUT_SCHEMA.properties, read_version: version } } as const;
@@ -360,7 +363,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     const { version: pinned, created } = await fixed.fix({ object_kind: PPT_SUBJECT_KIND, object_id: targetId, source_revision: String(presentation.version),
       artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION,
       title: presentation.title, content: { json: content } });
-    if (created) notify(ports, targetId, ["self"]);
+    if (created) notify(ports, targetId, ["self"], "same");
     return { artifact: { version_uuid: pinned.version_uuid }, ordinal: pinned.ordinal, recovered: !created };
   };
   const changedWrite = notifyingWrite(ports);

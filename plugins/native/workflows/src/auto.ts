@@ -78,7 +78,8 @@ export function agreementOf(steps: readonly WorkflowStep[], start: WorkflowStart
         for (const path of step.paths ?? []) for (const answer of path.when) lines.push(...walk(path.steps, [...gates, `${step.step_id}:${answer}`], each));
       }
       // What comes after waits for this step: for its answer, for the person, or for there to be something new. Leaving one out lets it do more.
-      if (step.type === "judge" || step.type === "review" || step.type === "each") gates = [...gates, step.step_id];
+      // So does what is inside it: an answer that ends the run, or something to read there, holds back what comes after the whole of it.
+      gates = [...gates, ...flatSteps([step]).filter(one => one.type === "judge" || one.type === "review" || one.type === "each").map(one => one.step_id)];
     }
     return lines;
   };
@@ -112,7 +113,6 @@ export const addsNothing = (record: Pick<AutoRecord, "agreed" | "now">): boolean
 /** What the platform's card lists, and the grant covers. The words come from the steps; what each action is comes from its owner. */
 export function usesOf(steps: readonly WorkflowStep[], ability: AbilityNow, say: { readonly writes: (instructions: string) => string; readonly reads: () => string; /** Reads how a role works, for a step that writes as one. */ readonly role?: ExactActionReference }): UnattendedUse[] {
   const uses: UnattendedUse[] = [];
-  const first = (words: string) => words.trim().split("\n")[0]!.slice(0, 160);
   for (const step of flatSteps(steps)) {
     if (step.type === "ability") {
       const now = ability(step.action), account = step.input.account, sources = Object.entries(step.input).filter(([name]) => name !== "account");
@@ -122,8 +122,8 @@ export function usesOf(steps: readonly WorkflowStep[], ability: AbilityNow, say:
       // Work it starts is followed to its end.
       if (now?.status) uses.push({ action: { capability_id: now.status.capability_id, provider_id: now.status.provider_id ?? step.action.provider_id } });
     }
-    if (step.type === "ai" && step.how === "write" && step.role && step.role.ref.kind !== "assistant" && say.role) uses.push({ action: { ...say.role }, about: step.role.title });
-    if (step.type === "ai") uses.push({ kind: step.how === "write" ? "model" : "person", about: say.writes(first(step.instructions)) });
+    if (step.type === "ai" && step.how === "write" && step.role && step.role.ref.kind !== "assistant" && say.role) uses.push({ action: { ...say.role }, role: step.role.ref, about: step.role.title });
+    if (step.type === "ai") uses.push({ kind: step.how === "write" ? "model" : "person", about: say.writes(step.instructions.trim()) });
     if (step.type === "review") uses.push({ kind: "person", about: say.reads() });
     if (step.type === "judge" && step.rule) uses.push({ action: { capability_id: step.rule.capability_id, provider_id: step.rule.provider_id } });
   }

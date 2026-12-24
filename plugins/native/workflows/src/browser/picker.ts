@@ -11,6 +11,11 @@ const row = (label: string, data: Record<string, string>, extra: { note?: string
   `<button type="button" class="wf-pick"${Object.entries(data).map(([name, value]) => ` data-${name}="${esc(value)}"`).join("")}${extra.now ? ' aria-current="true"' : ""}${extra.off ? ` aria-disabled="true" title="${esc(extra.off)}"` : ""}>`
   + `${extra.glyph ? icon(extra.glyph as "plus") : ""}<span>${esc(label)}</span>${extra.note || extra.now ? `<small>${extra.now ? icon("check") : esc(extra.note!)}</small>` : ""}</button>`;
 const group = (label: string) => `<div class="wf-group">${esc(label)}</div>`;
+/** Rows whose owner gave them no name a person would know come last, folded away: a press shows them. */
+const folded = <T extends { readonly unnamed?: true }>(all: readonly T[], html: (one: T) => string, isNow: (one: T) => boolean = () => false): string => {
+  const named = all.filter(one => !one.unnamed), rest = all.filter(one => one.unnamed);
+  return named.map(html).join("") + (rest.length ? `<details class="wf-rest"${named.length && !rest.some(isNow) ? "" : " open"}><summary>${t("workflows.pick.unnamed", { count: rest.length })}</summary>${rest.map(html).join("")}</details>` : "");
+};
 const quiet = (words: string) => `<p class="wf-low wf-quiet">${words}</p>`;
 
 /** What choosing an ability means, beside its name: that it changes something, or that it is shown before it goes out. */
@@ -94,9 +99,11 @@ export function valueMenu(ui: Ui, steps: readonly WorkflowStep[], step: Workflow
   const before = stepsBefore(steps, step.step_id) ?? [], field = step.type === "ability" ? abilityFor(ui, step)?.fields.find(one => one.name === fieldName) : undefined;
   const now = step.type === "ability" ? step.input[fieldName] : undefined, chosen = step.type === "ability" ? [] : step.uses;
   const earlier = before.map(from => {
-    const values = handedBy(ui, steps, from, step.step_id).filter(value => step.type === "each" ? value.type === "list" && !value.path.includes("[]") : fits(value, field?.type));
-    return values.length ? group(t.text("workflows.pick.from-step", { step: numberOf(steps, from.step_id)! })) + values.map(value => row(value.title, { wf: "take", from: from.step_id, path: value.path },
-      { now: same(now, { step: from.step_id, path: value.path }) || chosen.some(use => use.step === from.step_id && use.path === value.path) })).join("") : "";
+    // A whole thing is for something to read through; shown to the person, or compared, it is one part of it.
+    const parts = step.type === "review" || step.type === "judge" && !step.rule;
+    const values = handedBy(ui, steps, from, step.step_id).filter(value => step.type === "each" ? value.type === "list" && !value.path.includes("[]") : fits(value, field?.type) && !(parts && value.type === "object"));
+    const isNow = (value: HandedValue) => same(now, { step: from.step_id, path: value.path }) || chosen.some(use => use.step === from.step_id && use.path === value.path);
+    return values.length ? group(t.text("workflows.pick.from-step", { step: numberOf(steps, from.step_id)! })) + folded(values, value => row(value.title, { wf: "take", from: from.step_id, path: value.path }, { now: isNow(value) }), isNow) : "";
   }).join("");
   // A path that ends before this step: what was done on it cannot be read here.
   const apart = before.some(from => listsIn(from).some(list => list.length && !stepsWithin(list, step.step_id))) ? quiet(t("workflows.pick.apart")) : "";
@@ -176,7 +183,7 @@ export function otherwiseMenu(step: WorkflowStep): string {
 /** The blanks an ability can also take: choosing one adds it to the sentence, empty. */
 export function moreMenu(ui: Ui, step: WorkflowStep): string {
   if (step.type !== "ability") return "";
-  return (abilityFor(ui, step)?.fields ?? []).filter(field => !field.required && !step.input[field.name] && !(field.subject && step.subject)).map(field => row(field.title, { wf: "also", field: field.name })).join("");
+  return folded((abilityFor(ui, step)?.fields ?? []).filter(field => !field.required && !step.input[field.name] && !(field.subject && step.subject)), field => row(field.title, { wf: "also", field: field.name }));
 }
 
 /** What starts it besides the person's own press. With nothing chosen only they do. */

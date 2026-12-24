@@ -5,10 +5,16 @@ import type { SendCardStage } from "./send-card.js";
  * The card for work that may run with nobody there (S-unattended-work, browser/plugin-frame/send-card.ts), over a place the plugin's page keeps and
  * drawn by the shell: what the person lets run is what is listed, each line in the words of whoever owns the action.
  */
-export interface GrantCardLine { readonly group: "reads" | "changes" | "model" | "asks"; readonly provider?: string; readonly title?: string; readonly account?: string; readonly about?: string; readonly later?: true; readonly fresh?: true }
+export interface GrantCardLine { readonly group: "reads" | "changes" | "model" | "asks"; readonly provider?: string; readonly title?: string; readonly account?: string; readonly role?: string; readonly about?: string; readonly later?: true; readonly project?: true; readonly by?: readonly string[]; readonly except?: readonly string[]; readonly fresh?: true }
 export interface GrantCardContent { readonly title: string; readonly lines: readonly GrantCardLine[] }
 export interface GrantCardView { readonly stage: SendCardStage; readonly note: string; readonly content?: GrantCardContent }
 type Say = (key: string, values?: Record<string, string | number>) => string;
+
+/** What is agreed to is never cut short: words of more than a line open to all of them. */
+const whole = (words: string, tag: "span" | "small"): string => {
+  const [first = ""] = words.split("\n"), short = first.slice(0, 120);
+  return short === words ? `<${tag}>${escape(words)}</${tag}>` : `<details class="send-area__more"><summary><${tag}>${escape(short)}…</${tag}></summary><${tag}>${escape(words)}</${tag}></details>`;
+};
 
 const button = (step: string, label: string, look: "primary" | "ghost" | "secondary", disabled = false) =>
   `<button type="button" class="mw-btn mw-btn--sm mw-btn--${look}" data-framed-control="${step}"${disabled ? " disabled" : ""}>${escape(label)}</button>`;
@@ -22,9 +28,9 @@ export function grantCardFoot(t: Say, { stage, note }: GrantCardView): string {
 
 export function grantCardHtml(t: Say, view: GrantCardView): string {
   const { content } = view;
-  const line = ({ provider, title, account, about, later, fresh }: GrantCardLine): string => {
-    const what = provider && title ? t("workbench.grant-card.action", { provider, action: title }) : about ?? "", more = [provider && title ? about : undefined, account && t("workbench.grant-card.account", { account }), later && t("workbench.grant-card.later")].filter(Boolean) as string[];
-    return `<li>${escape(what)}${fresh ? `<em>${escape(t("workbench.grant-card.fresh"))}</em>` : ""}${more.map(text => `<small>${escape(text)}</small>`).join("")}</li>`;
+  const line = ({ provider, title, account, role, about, later, project, by, except, fresh }: GrantCardLine): string => {
+    const what = project ? t("workbench.grant-card.project") : provider && title ? t("workbench.grant-card.action", { provider, action: title }) : undefined, more = [...(by ?? []).map(action => t("workbench.grant-card.project-for", { action })), ...(except ?? []).map(plugin => t("workbench.grant-card.project-except", { plugin })), role, account && t("workbench.grant-card.account", { account }), later && t("workbench.grant-card.later")].filter(Boolean) as string[];
+    return `<li>${what === undefined ? whole(about ?? "", "span") : escape(what)}${fresh ? `<em>${escape(t("workbench.grant-card.fresh"))}</em>` : ""}${more.map(text => `<small>${escape(text)}</small>`).join("")}${what === undefined || !about ? "" : whole(about, "small")}</li>`;
   };
   const group = (name: GrantCardLine["group"], label: string): string => {
     const lines = [...new Set((content?.lines ?? []).filter(one => one.group === name).map(line))];

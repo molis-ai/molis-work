@@ -86,14 +86,14 @@ export const isCarriedItem = (value: unknown): value is CarriedItem => {
   const item = value as Partial<CarriedItem> | null | undefined;
   return namesRow(item) && typeof (item as Partial<CarriedItem>).plugin === "string" && !!(item as Partial<CarriedItem>).plugin;
 };
-/** What a page asks to have put somewhere, in the viewport around it: rows of its own plugin's or a link, how they are named, and nothing else it may have written there. */
+/** What a page asks to have put somewhere, in the viewport around it: rows of its own plugin's, or a link, which is only asked about; how they are named, and nothing else it may have written there. */
 export function putIn(value: unknown, plugin: unknown, { left, top }: { readonly left: number; readonly top: number }): CarryPut | null {
   const { items, link, to, x, y } = (value ?? {}) as { items?: unknown; link?: Partial<CarriedLink>; to?: unknown; x?: unknown; y?: unknown };
-  const where = { phase: "put" as const, ...(to === "assistant" || to === "page" ? { to } as const : {}), ...(Number.isFinite(x) && Number.isFinite(y) ? { at: { x: x as number + left, y: y as number + top } } : {}) };
+  const where = { phase: "put" as const, ...(Number.isFinite(x) && Number.isFinite(y) ? { at: { x: x as number + left, y: y as number + top } } : {}) };
   if (isCarriedLink(link)) return { ...where, link: plainLink(link) };
   if (typeof plugin !== "string" || !plugin || !Array.isArray(items) || !items.length || !items.slice(0, MOST_ROWS + 1).every(namesRow)) return null;
   const [first, ...more] = items.slice(0, MOST_ROWS + 1).map(plainRow) as [CarriedRow, ...CarriedRow[]];
-  return { ...where, item: { plugin, ...first, ...(more.length ? { more } : {}) } };
+  return { ...where, ...(to === "assistant" || to === "page" ? { to } : {}), item: { plugin, ...first, ...(more.length ? { more } : {}) } };
 }
 /** As a row or a link, for a frame around that frame, which reads it again. */
 export const putAgain = ({ item, link, to, at }: CarryPut) => {
@@ -129,6 +129,12 @@ const onWords = (target: Element, { clientX: x, clientY: y }: MouseEvent) => !ta
     return [...words.getClientRects()].some(box => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom);
   });
 const LIFT = 6;
+
+/** M on the bar asks where what is in hand can go (DESIGN: every drag has a keyboard route): the bar it was pressed on. */
+export function barAsking(event: KeyboardEvent): HTMLElement | null {
+  if (event.key.toLowerCase() !== "m" || event.metaKey || event.ctrlKey || event.altKey || event.repeat || event.isComposing) return null;
+  return event.target instanceof Element ? event.target.closest<HTMLElement>(".mw-ctx") : null;
+}
 
 /** The object a workbench address opens (`objectLink`): by reference, or by the page it is on. */
 const opensObject = ({ searchParams }: URL) => !!searchParams.get("openItem") && (!!searchParams.get("openObject") || !!searchParams.get("openPlugin"));
@@ -195,7 +201,9 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
   };
   /** The link the drag stands for: the one whose words were lifted, or the one that was pressed with nothing selected on it. */
   const linkOf = (event: DragEvent, from: Element | null) => {
-    const pulled = from || !event.isTrusted || !pressed || !(event.target instanceof HTMLAnchorElement) || event.target.closest(OWN_DRAG) ? null : event.target;
+    // Of a link that is a picture the browser drags the picture.
+    const target = event.target instanceof HTMLImageElement ? event.target.closest("a[href]") : event.target;
+    const pulled = from || !event.isTrusted || !pressed || !(target instanceof HTMLAnchorElement) || target.closest(OWN_DRAG) ? null : target;
     const link = carriedLink(from ? selectedLink() : pulled, origin);
     return link && { link, element: from ?? pulled! };
   };

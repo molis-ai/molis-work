@@ -258,6 +258,26 @@ test("119-4: a drag out of a side tool's page reaches the workbench from the too
   assert.deepEqual(page.dragged.slice(3).map(entry => (entry as { phase: string }[])[2]!.phase), ["start", "cancel"]);
 });
 
+test("119-4: M on the bar of a side tool asks the workbench where what is in hand there can go", t => {
+  const window = Object.assign(new EventTarget(), { parent: {} }), document = Object.assign(new EventTarget(), { body: { dataset: {}, matches: () => true } }), said: Record<string, unknown>[] = [];
+  class Button { constructor(readonly bar: object | null) {} closest() { return this.bar; } }
+  const parent = { postMessage(message: Record<string, unknown>) { said.push(message); } }, tool = { show() {}, hide() {}, hidden: () => true, busy: () => false, place() {}, focus: () => true, pinned: () => [], pointed: () => [] };
+  window.parent = parent;
+  browserModule("contextual/pane", { window, document, parent, location: { origin: "https://workbench.test" }, CustomEvent, Element: Button, setTimeout, clearTimeout, getSelection: () => null, t: { text: pageText("zh") } })
+    .mount({ translate: pageText("zh"), route: (path: string) => path, paneMessages: { fromParent: () => false } }, () => tool);
+  const press = (target: Button, over: object = {}) => {
+    const event = Object.assign(new Event("keydown", { cancelable: true }), { key: "m", ...over });
+    Object.defineProperty(event, "target", { value: target });
+    document.dispatchEvent(event);
+    return JSON.parse(JSON.stringify(said.splice(0).filter(message => message.type === "workbench-context-places"))) as object[];
+  };
+  const bar = new Button({ getBoundingClientRect: () => ({ left: 12, bottom: 40 }) });
+  assert.deepEqual(press(bar), [], "nothing is in hand");
+  document.dispatchEvent(new CustomEvent("molis:surface-focus", { detail: focus({ context_id: "a" }) }));
+  assert.deepEqual(press(bar), [{ type: "workbench-context-places", context_id: "a", x: 12, y: 40 }]);
+  assert.deepEqual([press(new Button(null)), press(bar, { metaKey: true })], [[], []], "only on the bar, and only the key by itself");
+});
+
 test("reselecting A after B, dismissal and leaving cancel outstanding reads even if replies still arrive", async t => {
   const page = selectionPage(t);
   page.report("a");

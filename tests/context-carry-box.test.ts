@@ -207,14 +207,22 @@ test("said to the Assistant while a page has the box, the box turns to it; files
   assert.deepEqual([attached.length, s.refused], [1, ["carry.receiver-gone:修登录页"]], "never into a box that has gone to another page");
 });
 
+test("what the Assistant's message has already is said to be there, and so is a page with no message box", async t => {
+  const there = setup(t, { holds: ["d1"] });
+  await messageBox(whole(), there.ports).put();
+  assert.deepEqual([there.said, there.refused], [[], ["carry.already-there"]]);
+  const none = setup(t, { box: false });
+  await messageBox(whole(), none.ports).put();
+  assert.deepEqual([none.said, none.refused], [[], ["desktop-shelf.no-message-box"]]);
+});
+
 test("with nobody else in front the Assistant takes it as before: words as a material, a whole object as itself", async t => {
   const s = setup(t, {});
   await messageBox(passage, s.ports).put();
   await messageBox(whole(), s.ports).put();
   assert.deepEqual(s.opened.map(detail => detail.materials), [[{ title: "context-actions.selection · 入场指引", text: HOSTILE }], [{ title: "名单", subject: { kind: "pages_document", id: "d1" } }]]);
   assert.deepEqual(s.opened.map(detail => detail.open), [false, false]);
-  (s.opened[0]!.placed as (undo: () => void) => void)(() => undefined);
   await s.settled();
-  assert.deepEqual(s.said, ["carry.in-receiver:common.assistant"]);
+  assert.deepEqual(s.said, ["carry.in-receiver:common.assistant", "carry.in-receiver:common.assistant"]);
   assert.deepEqual(s.given, []);
 });

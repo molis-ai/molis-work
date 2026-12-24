@@ -3,7 +3,7 @@ import { toastFailure } from "../browser-utils.js";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { createContextApi, visible, type ContextApi, type ContextHost, type InHand, type KnownSurface, type KnownSurfaces, type SelectionOnly, type ShowError, type SideFrame } from "./api.js";
 import { createBar, createBus, createLanding, tell, type Bar, type Bus, type Landing } from "./bus.js";
-import { atEdge, CARRY_EDGE_EVENT, filesFromOutside, isCarriedItem, isCarryStep, isDroppedFiles, MOST_ROWS, putIn, reportCarry, rowOf, stepIn, type CarriedItem, type CarriedRow, type CarryDetail, type CarryStep, type DroppedFiles } from "./carry-source.js";
+import { atEdge, barAsking, CARRY_EDGE_EVENT, filesFromOutside, isCarriedItem, isCarryStep, isDroppedFiles, MOST_ROWS, putIn, reportCarry, rowOf, stepIn, type CarriedItem, type CarriedRow, type CarryDetail, type CarryStep, type DroppedFiles } from "./carry-source.js";
 import { createCarrying, loadCarry, type CarryClient, type CarryPorts, type Carrying } from "./carry-loader.js";
 import { createCards, createChoices, focusFor, listenToIntake, listenToNew, listenToStarters, type Cards, type Choices } from "./choices.js";
 import { listenToSelection, observeObjects, type MakeToolbar } from "./view.js";
@@ -17,6 +17,7 @@ type FromPane =
   | { type: "workbench-context-files"; dropped: DroppedFiles | null }
   | { type: "workbench-context-new"; id: number; plugin_id?: string; intake_id: string; text?: string; rect?: { left: number; top: number; bottom: number } }
   | { type: "workbench-context-assistant" | "workbench-context-dismiss" | "workbench-context-summon"; context_id: string }
+  | { type: "workbench-context-places"; context_id: string; x: number; y: number }
   | { type: "workbench-context-hold"; context_id: string; interacting?: boolean; pinned?: string[]; pointed?: string[] };
 
 function carryPorts({ route, publish = () => null }: ContextHost, api: ContextApi, landing: Landing, cards: Cards, error: ShowError): CarryPorts {
@@ -27,15 +28,21 @@ function carryPorts({ route, publish = () => null }: ContextHost, api: ContextAp
   };
 }
 
-/** M on the bar: the places a drag could reach from here, as a list (DESIGN: every drag has a keyboard route). */
+/** The places a drag could reach from here, as a list under the bar, which a side view draws in its own document and says where. */
 function listenToCarryKey(bus: Bus, bar: Bar, landing: Landing, ports: CarryPorts) {
-  document.addEventListener("keydown", event => {
-    const toolbar = event.target instanceof Element ? event.target.closest<HTMLElement>(".mw-ctx") : null, current = bus.current();
-    if (!toolbar || !current || event.key.toLowerCase() !== "m" || event.metaKey || event.ctrlKey || event.altKey || event.repeat || event.isComposing) return;
-    event.preventDefault();
+  const ask = (under: Parameters<CarryClient["places"]>[3]) => {
+    const current = bus.current();
+    if (!current) return;
     const { screen, ...focus } = current.focus;
-    void loadCarry().then(client => client.places(focus, landing.placeFor(focus), ports, toolbar, () => bus.current() === current, bar.idle)).catch(ports.failed);
+    void loadCarry().then(client => client.places(focus, landing.placeFor(focus), ports, under, () => bus.current() === current, bar.idle)).catch(ports.failed);
+  };
+  document.addEventListener("keydown", event => {
+    const toolbar = barAsking(event);
+    if (!toolbar || !bus.current()) return;
+    event.preventDefault();
+    ask(toolbar);
   });
+  return ask;
 }
 
 /** What a tab or a row stands for, or several picked together: of a surface that opens several kinds, its owner is asked which each one is. Null for what is no object. */
@@ -93,7 +100,8 @@ function listenToCarry(route: ContextHost["route"], bus: Bus, bar: Bar, landing:
     from(current.source.element);
     carrying.start(focus, current.source.element, step);
   });
-  reportCarry((step, from) => (from ?? document).dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { bubbles: true, detail: step })));
+  // A link goes on in the hand when what it stands in is drawn again, as a reply still being written is: only a frame can fall silent.
+  reportCarry((step, from) => ("link" in step && step.link ? document : from ?? document).dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { bubbles: true, detail: step })));
 }
 
 /** Files from another app: over this page, or over a plugin's, which says so and hands on what its own page has no use for. */
@@ -104,7 +112,7 @@ function listenToFiles(ports: CarryPorts) {
   document.addEventListener("molis:files", event => bring((event as CustomEvent).detail ?? undefined));
 }
 
-function listenToSideViews(sideFrame: SideFrame, bus: Bus, bar: Bar, choices: Choices) {
+function listenToSideViews(sideFrame: SideFrame, bus: Bus, bar: Bar, choices: Choices, askWhere: ReturnType<typeof listenToCarryKey>) {
   let dragging: HTMLIFrameElement | null = null;
   window.addEventListener("message", (event: MessageEvent<FromPane>) => {
     // S-30 uses the side panel's one check of both origin and actual sender.
@@ -148,6 +156,10 @@ function listenToSideViews(sideFrame: SideFrame, bus: Bus, bar: Bar, choices: Ch
     else if (data.type === "workbench-context-assistant") choices.bringToAssistant();
     else if (data.type === "workbench-context-dismiss") bus.dismiss();
     else if (data.type === "workbench-context-summon") bar.summon(true);
+    else if (data.type === "workbench-context-places") {
+      const { left, top } = frame.getBoundingClientRect();
+      if (Number.isFinite(data.x) && Number.isFinite(data.y)) askWhere({ x: data.x + left, y: data.y + top });
+    }
     else if (data.type === "workbench-context-hold") {
       const pinned = Array.isArray(data.pinned) ? data.pinned.filter(key => typeof key === "string").slice(0, 8) : [];
       bar.hold({ interacting: !!data.interacting, pinned }, Array.isArray(data.pointed) ? data.pointed.slice(0, 16) : []);
@@ -175,8 +187,8 @@ export function mount(host: ContextHost | SelectionOnly, makeToolbar: MakeToolba
   listenToStarters(host.records, api, bus, bar, choices, error);
   const ports = carryPorts(host, api, landing, cards, error);
   listenToCarry(host.route, bus, bar, landing, createCarrying(ports), known, ports);
-  listenToCarryKey(bus, bar, landing, ports);
+  const askWhere = listenToCarryKey(bus, bar, landing, ports);
   listenToFiles(ports);
-  listenToSideViews(sideFrame, bus, bar, choices);
+  listenToSideViews(sideFrame, bus, bar, choices, askWhere);
   return { current: () => bus.current()?.focus ?? null, plan: () => bar.plan };
 }

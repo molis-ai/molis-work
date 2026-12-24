@@ -321,7 +321,8 @@ export function frameContext(
   scope.own(() => { answer = undefined; });
   scope.listen(root, SURFACE_LANDING_AT_EVENT, event => {
     const at = (event as CustomEvent<SurfaceLandingAt>).detail;
-    if (!at || !scope.visible) return;
+    // A view embedded in this page has taken the question already: the place is in there.
+    if (!at || !scope.visible || at.point && event.defaultPrevented) return;
     const box = frame.getBoundingClientRect();
     if (at.point) event.preventDefault();
     answer = at.point ? at.answer : undefined;

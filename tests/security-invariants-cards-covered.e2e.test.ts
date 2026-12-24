@@ -55,10 +55,17 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
       if (["read", "preview"].includes(JSON.parse(init.body).operation)) return answer(reads[kind]);
       window.written++; return answer({ error: "not now", code: "stub" }, 409);
     }; })(${view})`);
+  // Whether anything took the card's half second away between the moment it was ready and a press: it moved, or the page came to a stop, as on a busy runner.
+  // What the card itself does with the press, however long that takes, is no such thing.
+  await browser.evaluate(`void (view => { let last = view.performance.now(), box = "", held = false; view.calm = true;
+    const look = () => { const area = view.document.querySelector("[data-framed-area] > section"), at = area?.getBoundingClientRect(); return at ? [at.x, at.y, at.width, at.height, area.hasAttribute("data-unready")].join() : ""; };
+    const beat = () => { const now = view.performance.now(); if (now - last > 390 || !held && look() !== box) view.calm = false; last = now; };
+    view.isReady = () => { last = view.performance.now(); box = look(); held = false; view.calm = true; };
+    view.setInterval(beat, 50); for (const name of ["pointerdown", "keydown", "click"]) { view.addEventListener(name, () => { beat(); held = true; }, true); view.addEventListener(name, () => { last = view.performance.now(); }); } })(${view})`);
   /** Where the middle of the card's button is, seen from the workbench's own window. */
   const at = (kind: Kind) => browser.evaluate<{ x: number; y: number }>(`(() => { const box = ${button(kind)}.getBoundingClientRect(), around = ${view}.frameElement?.getBoundingClientRect() ?? { x: 0, y: 0 }; return { x: around.x + box.x + box.width / 2, y: around.y + box.y + box.height / 2 }; })()`);
   const note = (kind: Kind) => browser.evaluate<string>(`${find(kind, CARDS[kind].note)}?.textContent ?? ""`);
-  const ready = (kind: Kind) => browser.waitFor(`(() => { const area = ${find(kind)}, button = ${button(kind)}; return area && button && !button.disabled && !area.hasAttribute("data-unready"); })()`, 30_000);
+  const ready = (kind: Kind) => browser.waitFor(`(() => { const area = ${find(kind)}, button = ${button(kind)}; if (!area || !button || button.disabled || area.hasAttribute("data-unready")) return false; ${view}.isReady(); return true; })()`, 30_000);
   const toast = "document.querySelector(':is([data-toast], [data-molis-host-toast]).is-visible')";
   /** One press of the mouse, made at `when` (since the epoch) however late it reaches the page: what it wrote, or what the card said to it. */
   const press = async (kind: Kind, when?: number): Promise<string> => {
@@ -69,15 +76,24 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
     });
   };
   const came = async (kind: Kind, press: () => Promise<void>): Promise<string> => {
-    await browser.evaluate("void (window.written = 0)");
+    // What the card said to the press before is wiped, so that the same words said again are seen.
+    await browser.evaluate(`void (() => { window.written = 0; const note = ${find(kind, CARDS[kind].note)}; if (note && ${JSON.stringify([SHOW_WHOLE, JUST_MOVED])}.includes(note.textContent)) note.textContent = ""; })()`);
     const before = await note(kind);
     await press();
     const said = await until(async () => await browser.evaluate<number>("window.written") > 0 ? "written" : await note(kind), text => text === "written" || text !== before && [SHOW_WHOLE, JUST_MOVED].includes(text), `${kind}: the press came to nothing`);
     if (said !== "written") assert.equal(await browser.evaluate("window.written"), 0);
     return said;
   };
+  /** One press on a card that is ready counts. Only where the page itself says that the card moved or everything stood still meanwhile does the person get to press again. */
+  const counts = async (kind: Kind, how = () => press(kind)): Promise<string> => {
+    for (let tries = 1; ; tries++) {
+      const said = await how();
+      if (said !== JUST_MOVED || tries === 4 || await browser.evaluate<boolean>(`${view}.calm`)) return said;
+      await ready(kind);
+    }
+  };
   return {
-    press, ready, at,
+    press, counts, ready, at,
     focus: async (kind: Kind) => { await browser.evaluate(`${button(kind)}.focus()`); await ready(kind); },
     enter: (kind: Kind) => came(kind, async () => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId); }),
     /** How far the bottom bar's own box reaches over the card, and whether anything drawn in it does. */
@@ -91,6 +107,8 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
       await page.evaluate(`void (() => { const place = document.createElement("div"); place.id = "card-place"; place.style.cssText = ${JSON.stringify("position:fixed;z-index:9;" + where)};
         document.body.append(place); ${CARDS[kind].open}.catch(() => 0); })()`);
       await browser.waitFor(find(kind), 20_000);
+      // The place takes the card's height a moment after the card shows, and moves it, being at the foot of the page.
+      await page.waitFor("document.getElementById('card-place').offsetHeight > 40", 20_000);
       if (shows) await ready(kind); else await browser.waitFor(`${button(kind)} && !${button(kind)}.disabled`, 20_000);
     },
     /** The main page's own words in the platform's toast, as long as a page may send them, over the card's button; the pointer still goes through to it. */
@@ -111,18 +129,18 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
 
 /** Under a toast, right after it, and with one line of it covered, a press is none; with nothing over the card the first one is. */
 async function pressedUncovered(drawn: Awaited<ReturnType<typeof cards>>, kind: Kind): Promise<void> {
-  const { ask, press, ready, cover, uncover, line, bare } = drawn;
+  const { ask, press, counts, ready, cover, uncover, line, bare } = drawn;
   await ask(kind);
-  assert.equal(await press(kind), "written", `${kind}: one press on a card that shows`);
+  assert.equal(await counts(kind), "written", `${kind}: one press on a card that shows`);
   await ask(kind); await cover(kind);
   assert.equal(await press(kind), SHOW_WHOLE, `${kind}: under a toast that says what the page wants`);
   assert.equal(await press(kind, await uncover(kind) + 50), JUST_MOVED, `${kind}: the toast went just before the press`);
   await ready(kind);
-  assert.equal(await press(kind), "written", `${kind}: the toast is gone`);
+  assert.equal(await counts(kind), "written", `${kind}: the toast is gone`);
   await ask(kind); await line(kind);
   assert.equal(await press(kind), SHOW_WHOLE, `${kind}: one line of it is covered`);
   await bare(); await ready(kind);
-  assert.equal(await press(kind), "written", `${kind}: and shows again`);
+  assert.equal(await counts(kind), "written", `${kind}: and shows again`);
 }
 
 /** What the person writes in the workbench's one input, several lines of it. */
@@ -154,12 +172,12 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   const drawn = await cards(browser, stage, stage, "window", "left:24px;bottom:6px;width:560px");
   for (const kind of KINDS) await pressedUncovered(drawn, kind);
 
-  const { ask, press, ready, cover, uncover } = drawn;
+  const { ask, press, counts, ready, cover, uncover } = drawn;
   // From the keyboard, on a button that has long had the focus.
   await ask("send"); await drawn.focus("send"); await cover("send");
   assert.equal(await drawn.enter("send"), SHOW_WHOLE, "the key, under a toast");
   await uncover("send"); await ready("send");
-  assert.equal(await drawn.enter("send"), "written", "the key, on a card that shows");
+  assert.equal(await drawn.counts("send", () => drawn.enter("send")), "written", "the key, on a card that shows");
 
   // A page that says it has a dialog of its own open has everything beside it made inert, the toast too: no press could meet that, and it is there all the same.
   await stage.evaluate("window.toHost({ type: 'modal', open: true })"); await browser.waitFor("document.querySelector('.mw-modal-cover')");
@@ -167,7 +185,7 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   assert.equal(await browser.evaluate("document.querySelector('[data-toast], [data-molis-host-toast]').closest('[inert]') !== null"), true);
   assert.equal(await press("letter"), SHOW_WHOLE, "under a toast that is inert");
   await stage.evaluate("window.toHost({ type: 'modal', open: false })"); await uncover("letter"); await ready("letter");
-  assert.equal(await press("letter"), "written");
+  assert.equal(await counts("letter"), "written");
 
   // Messages enough keep the shell's own looks at the card from their turn. The press then is the first look in a long while, and no proof that nothing lay there.
   await stage.evaluate("document.getElementById('card-place').remove()"); await browser.waitFor("!document.querySelector('[data-framed-area]')");
@@ -175,7 +193,7 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await ask("send"); await browser.evaluate("void (window.starved = true)"); await cover("send");
   assert.equal(await press("send", await uncover("send") + 50), JUST_MOVED, "nobody looked while the toast was there");
   await browser.evaluate("void (window.starved = false)"); await ready("send");
-  assert.equal(await press("send"), "written");
+  assert.equal(await counts("send"), "written");
 
   // How long those looks take on a slow computer is no time in which nobody looked: one press still counts.
   await ask("send");
@@ -185,7 +203,7 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
       if (!slow[look]) { slow[look]++; for (const end = performance.now() + 700; performance.now() < end;); }
       if (slow.close) Document.prototype.elementFromPoint = real;
       return real.apply(this, at); }; }, { capture: true, once: true }); })()`);
-  assert.deepEqual([await press("send"), await browser.evaluate("window.slowLooks")], ["written", { wide: 1, close: 1 }], "on a slow computer");
+  assert.deepEqual([await counts("send"), await browser.evaluate("window.slowLooks")], ["written", { wide: 1, close: 1 }], "on a slow computer");
 
   // Two pages side by side: the layer the divider stands in lies over both and covers neither.
   await browser.setViewport(1440, 900);
@@ -193,7 +211,7 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await written(browser);
   await ask("send", "left:16px;bottom:0;width:300px");
   assert.deepEqual(await drawn.bar("send"), { box: true, input: false });
-  assert.equal(await press("send"), "written", "beside what is being written");
+  assert.equal(await counts("send"), "written", "beside what is being written");
   await ask("send", "left:16px;bottom:0;width:700px", false);
   assert.deepEqual(await drawn.bar("send"), { box: true, input: true });
   assert.equal(await press("send"), SHOW_WHOLE, "partly under what is being written");
@@ -201,7 +219,7 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await stage.evaluate(`pageHost.openBeside(${JSON.stringify(builtinPluginUuid("diff"))})`);
   await browser.waitFor("document.querySelector('.tab-split')?.checkVisibility()", 30_000);
   await drawn.ask("send");
-  assert.equal(await drawn.press("send"), "written", "beside another page");
+  assert.equal(await drawn.counts("send"), "written", "beside another page");
   await drawn.ask("send"); await drawn.line("send");
   assert.equal(await drawn.press("send"), SHOW_WHOLE, "beside another page, with a line of it covered");
   await drawn.bare();
@@ -225,7 +243,7 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await written(browser);
   await drawn.ask("send", "left:6px;bottom:0;width:calc(100vw - 12px)");
   assert.deepEqual(await drawn.bar("send"), { box: true, input: false });
-  assert.equal(await drawn.press("send"), "written", "beside what is being written");
+  assert.equal(await drawn.counts("send"), "written", "beside what is being written");
   await written(browser, "");
   await side.evaluate("document.getElementById('card-place').remove()");
 

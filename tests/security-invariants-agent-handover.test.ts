@@ -233,3 +233,30 @@ test("S-agent-handover C-09 calling back goes to the same conversation under the
     assert.deepEqual([w.taker.opened.length, w.taker.started.length, (await w.rounds(part)).length], [1, kept ? 1 : 2, kept ? 1 : 2]);
   });
 });
+
+test("S-agent-handover a part another plugin took is answered and stopped from the page of the plugin that handed it over, like any sub-task there, also after a restart", { timeout: 180_000 }, async t => {
+  for (const what of ["answered", "answered after a restart", "stopped", "stopped where it runs"] as const) await t.test(what, async t => {
+    const stops = what.startsWith("stopped"), held = Promise.withResolvers<void>();
+    t.after(() => held.resolve());
+    const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => { assert.match(said(body), stops ? /Figures[^}]*stopped/u : /The March figure is right/u); return finishSteps(body.messages as never) ?? "Ready."; })],
+      part: stops ? [async () => { await held.promise; return "Too late."; }] : [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }), body => { assert.match(said(body), /March/u); return "The March figure is right."; }] }, { taker: true });
+    const { ref: from } = await w.start("WRITE_THE_REPORT");
+    await answer(w, "approve");
+    await w.ended(from);
+    const { part_id } = (await w.parts())[0]!, shown = async () => (await w.subtasks().list(from))[0]!;
+    await until(async () => stops ? w.seen.part.length : (await w.rounds(part_id))[0]?.awaiting_input.length);
+    if (what.endsWith("restart")) await w.restart();
+    const command = async (more: object) => w.subtasks().command!(from, part_id, { child_run: (await shown()).child_run!, request_id: "one", ...more } as never, { actor_id: OWNER.actor_id, execution: {} } as never);
+    if (what === "stopped") assert.equal((await command({ kind: "stop" })).state, "applied");
+    else if (stops) await w.adapter.control((await w.rounds(part_id))[0]!.ref, { kind: "stop" });
+    else {
+      const [question] = (await w.subtasks().conversation!(from, part_id)).questions;
+      assert.equal((await command({ kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision, text: "March" })).state, "applied");
+    }
+    await until(async () => (await shown()).state === (stops ? "cancelled" : "completed"));
+    // A part that only came back stopped wakes nobody: the person's next word there is told.
+    if (stops) { assert.equal((await w.rounds()).length, 1); await w.start("WRITE_THE_REPORT without them."); }
+    await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
+    assert.deepEqual(w.failures, []);
+  });
+});

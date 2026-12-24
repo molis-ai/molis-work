@@ -113,7 +113,23 @@ test("the step ends with the whole conversation there, not with a turn of it: on
   assert.deepEqual([(await b.part(id))!.state, b.taker.started.length], ["completed", 1]);
 });
 
-test("what it asks the person is on its step here and answered here, also after a restart, and what it does not know of the assignment is answered from it", { timeout: 90_000 }, async t => {
+test("a fact of the assignment it asks for is told as a question of the part, and the work's own AI answers it from what the person said, marked as the work's", { timeout: 90_000 }, async t => {
+  const answers: string[] = [];
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", said => {
+    const [, pending_id] = /pending_id\\+": ?\\+"([\w-]+)/u.exec(said)!, [, work_id] = /work_id\\+": ?\\+"(work-[0-9a-f-]{36})/u.exec(said)!;
+    assert.match(said, /哪个页面的按钮/u);
+    return { name: "follow-up-delegated-work", input: { work_id, pending_id, facts: ["登录页"] } };
+  }, said => { answers.push(said.slice(-400)); return "告诉它了。"; }, said => { assert.match(said, /登录页的好了/u); return "都好了。"; }],
+  maker: [() => ({ name: "ask-user", input: { purpose: "information", why: "哪个页面的按钮？" } }), said => { assert.match(said, /登录页/u); return "登录页的好了。"; }] });
+  const id = await b.say("把登录页的按钮改成蓝色");
+  await b.allow(id);
+  const view = await b.ended(id, 3), part = (await b.part(id))!;
+  assert.match(JSON.stringify(view.rounds.at(-1)!.turns), /都好了/u);
+  assert.doesNotMatch(answers[0]!, /handout_|forbidden/u);
+  assert.deepEqual([part.state, b.taker.started.length], ["completed", 1]);
+});
+
+test("what it asks the person is on its step here and answered here, also after a restart", { timeout: 90_000 }, async t => {
   for (const restarted of [false, true]) await t.test(restarted ? "after a restart" : "live", async t => {
     const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", said => { assert.match(said, /深蓝好了/u); return "都好了。"; }],
       maker: [() => ({ name: "ask-user", input: { purpose: "person", why: "哪种蓝？" } }), said => { assert.match(said, /深一点的/u); return "深蓝好了。"; }] });

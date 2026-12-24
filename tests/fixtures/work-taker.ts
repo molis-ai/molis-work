@@ -44,13 +44,17 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     return { session_id: id, title: "", mode: null, runs, runtime_session_id: session.session_id, recovery: null, queued_inputs: view.queued_inputs,
       state: !phase ? "idle" : ["awaiting-input", "awaiting-review", "paused"].includes(phase) ? "waiting-person" : phase === "reconcile-required" ? "needs-check" : !isTerminalAgentPhase(phase) ? "running" : waits ? "waiting" : "ended" };
   };
-  const control = async (id: string, run_id: string, given: { kind?: string }, check: () => void) => {
+  const control = async (id: string, run_id: string, { continue_after_answer, ...given }: { kind?: string; pending_id?: string; continue_after_answer?: false }, check: () => void) => {
     check();
-    const { adapter } = at(), { session_id } = runtimeOf(id);
+    const { adapter } = at(), { session_id } = runtimeOf(id), run = { session_id, run_id };
+    const parked = given.kind === "answer" && (await adapter.read(run)).awaiting_input.some(question => question.pending_id === given.pending_id && question.parked);
     // A stop of the latest turn also ends what the conversation waits for after it.
     const waits = given.kind === "stop" && (await read(id)).state === "waiting" && (await adapter.collaboration!.read(owner.project_id, session_id))[0]?.wait;
     if (waits) await adapter.collaboration!.control(owner.project_id, { kind: "cancel-wait", wait_id: waits.wait_id, note: "Stopped" }, owner.actor_id);
-    else await adapter.control({ session_id, run_id }, given as never);
+    else await adapter.control(run, given as never);
+    // An answer to a question its turn no longer waits on starts the next one, unless the caller does that.
+    const queued = parked && continue_after_answer !== false && (await adapter.readSession(runtimeOf(id))).queued_inputs?.find(one => one.key === `answer.${given.pending_id}`);
+    if (queued) await start(id, { task: "Go on with the answer.", resume_answer: { run_id, pending_id: given.pending_id!, queued_input_id: queued.input_id } }, check);
   };
 
   const takers: DispatchTakers = {
@@ -69,15 +73,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
       case "state": return { modes: [{ id: "make", title: "Maker", role_id: "maker" }], default_mode: "make", images: false, workspace_id: "main", workspaces: taker.folders };
       case "session.read": return read(input.session_id);
       case "run.start": return start(input.session_id, input as never, check);
-      case "run.control": {
-        const { session_id, run_id, continue_after_answer, ...given } = input, { adapter } = at(), run = { session_id: runtimeOf(session_id).session_id, run_id };
-        const parked = given.kind === "answer" && (await adapter.read(run)).awaiting_input.some(question => question.pending_id === given.pending_id && question.parked);
-        await control(session_id, run_id, given, check);
-        // An answer to a question its turn no longer waits on starts the next one, unless the caller does that.
-        const queued = parked && continue_after_answer !== false && (await adapter.readSession(runtimeOf(session_id))).queued_inputs?.find(one => one.key === `answer.${given.pending_id}`);
-        if (queued) await start(session_id, { task: "Go on with the answer.", resume_answer: { run_id, pending_id: given.pending_id, queued_input_id: queued.input_id } }, check);
-        return { accepted: true };
-      }
+      case "run.control": { const { session_id, run_id, ...given } = input; await control(session_id, run_id, given, check); return { accepted: true }; }
       default: throw new Error(capability_id);
     }
   } } as unknown as BoundActionClient;

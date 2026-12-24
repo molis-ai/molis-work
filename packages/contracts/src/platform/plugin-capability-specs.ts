@@ -254,7 +254,7 @@ export interface PluginDueContext {
 /**
  * What a reminder tells the person: the platform keeps it among their notifications, once per entry and time. A plugin that answers `null`
  * for an overview entry says the reminder no longer stands (done, acknowledged, moved): nothing is told. What was told is over by itself
- * once the entry's time no longer stands: the overview row lost or moved it, or the plugin cancelled or moved its own entry.
+ * once the entry's time no longer stands: the overview row lost or moved it, or the plugin cancelled its own entry or registered it at another time.
  */
 export interface PluginDueReminder {
   /**

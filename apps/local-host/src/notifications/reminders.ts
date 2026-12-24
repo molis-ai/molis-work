@@ -24,7 +24,8 @@ export function tellReminder(notices: PersonNotices, reminder: PartitionReminder
   // The entry's name as the person wrote it, kept whole (decision 91); a page shortens a long one on screen only.
   return notices.say(reminder, reminder.channel ?? REMINDER, { text: { literal: reminder.title },
     detail: reminder.body ?? { owner: "workbench", key: DETAIL[key], args: textArgs({ at: dateArg(reminder.due_at, "time", { time_zone: timeZone }) }) },
-    ...(reminder.open ? { open: { surface: reminder.open.surface, id: reminder.open.id, title: reminder.title, project_id: reminder.partition_id } } : {}) },
+    // Without an object to open, the plugin's page is where it is.
+    open: { surface: reminder.open?.surface ?? reminder.plugin_id, ...(reminder.open ? { id: reminder.open.id, title: reminder.title } : {}), project_id: reminder.partition_id } },
   keysOf(reminder.source, reminder.entry_key) + reminder.due_at).outcome !== "same";
 }
 

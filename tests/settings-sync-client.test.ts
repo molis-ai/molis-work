@@ -225,7 +225,7 @@ test('workbench client scripts avoid fixed polling loops and membership shell re
   });
   let paints = 0;
   const lifetime = new AbortController();
-  createNotifications({ host: {}, session: { signal: lifetime.signal }, display: {}, panel: null, changed: () => paints++ });
+  createNotifications({ host: {}, session: { signal: lifetime.signal }, display: {}, panel: null, openObject: () => undefined, changed: () => paints++ });
   document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { notifications: { items: [], put_off: [] } } }));
   assert.equal(paints, 1);
   lifetime.abort();

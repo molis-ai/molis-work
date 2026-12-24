@@ -13,6 +13,8 @@ interface AttentionDetail { readonly started?: number; readonly notifications?: 
 export interface NotificationsOptions {
   readonly host: Host; readonly session: Session; readonly display: Display; readonly panel: HTMLElement | null;
   readonly openWork: (work: string) => void; readonly openDiscussion: (thread: string) => void;
+  /** The object the page in front has open, by its id. */
+  readonly openObject: () => string | undefined;
   readonly openOnItsPage: (open: NonNullable<AssistantWorkObject["open"]>, title: string, project: string) => void;
   /** What the conversations' own list marks may have changed. */
   readonly changed: () => void;
@@ -56,7 +58,7 @@ export const counted = (notice: Notice): boolean => notice.level === "strong" &&
  * The page's one hold on the person's notifications: the number, the dots, the marks of the conversations, what counts as seen where it
  * happened, and where each one goes. The list and the banner are their own program, fetched when they are first needed.
  */
-export function createNotifications({ host, session, display, panel, openWork, openDiscussion, openOnItsPage, changed, putAway }: NotificationsOptions) {
+export function createNotifications({ host, session, display, panel, openWork, openDiscussion, openObject, openOnItsPage, changed, putAway }: NotificationsOptions) {
   const { signal } = session, you = document.querySelector<HTMLElement>("[data-bar-you]");
   let read: PersonNotifications = { items: [], put_off: [] }, taken: unknown, detail: AttentionDetail = {}, lost = false, changedAt = -1;
   let seeing = false, tried = "", failures = 0, retryAt = 0;
@@ -94,11 +96,13 @@ export function createNotifications({ host, session, display, panel, openWork, o
     return sent;
   };
   /**
-   * What the person has in front of them is seen there: a conversation that is open, and on a plugin's page what only marks it or names
-   * nothing narrower. An object they have not opened yet stays unseen. One at a time, and less often while it cannot be kept.
+   * What the person has in front of them is seen there: a conversation that is open, and on a plugin's page the object they have open, what
+   * only marks the plugin, and what names nothing narrower. An object they have not opened yet stays unseen. One at a time, and less often
+   * while it cannot be kept.
    */
   const seeInFront = () => {
-    const notice = read.items.find(one => one.unseen && (one.work_id !== undefined || one.level === "silent" || one.open?.id === undefined) && inFront(one));
+    const object = openObject();
+    const notice = read.items.find(one => one.unseen && (one.work_id !== undefined || one.level === "silent" || one.open?.id === undefined || one.open.id === object) && inFront(one));
     if (!notice || document.hidden) return;
     const key = notice.work_id ?? notice.notification_id;
     if (key !== tried) { tried = key; failures = 0; retryAt = 0; }

@@ -462,7 +462,8 @@ export interface MwSubtaskConversationView {
   /** Exact execution reference / expected generation, opaque to the component. The owner rejects stale writes. */
   readonly binding: string;
   readonly title: string;
-  readonly parent: MwSubtaskLink;
+  /** Whose sub-task it is. Absent for a conversation of its own: there is nothing above it to go back to. */
+  readonly parent?: MwSubtaskLink;
   readonly status: { readonly state: StateRingState; readonly label: string };
   readonly summary?: string;
   readonly messages: readonly MwSubtaskMessage[];
@@ -498,13 +499,13 @@ export function subtaskAction(action: MwSubtaskAction): string {
 }
 
 export function subtaskHeader(view: MwSubtaskConversationView | undefined, labels: MwSubtaskConversationLabels): string {
-  return `${renderButton({ label: labels.back, icon: "chevron-left", iconOnly: true, variant: "ghost", size: "sm", attrs: { "data-subtask-back": true } })}`
+  return (view && !view.parent ? "" : renderButton({ label: labels.back, icon: "chevron-left", iconOnly: true, variant: "ghost", size: "sm", attrs: { "data-subtask-back": true } }))
     + `<strong title="${escapeHtml(view?.title ?? labels.loading)}">${escapeHtml(view?.title ?? labels.loading)}</strong>`
     + renderButton({ label: labels.close, icon: "x", iconOnly: true, variant: "ghost", size: "sm", attrs: { "data-subtask-close": true } });
 }
 
 export function subtaskContext(view: MwSubtaskConversationView): string {
-  return `<span class="mw-subtask__parent">${renderButton({ label: view.parent.title, variant: "link", size: "sm", attrs: { "data-subtask-back": true, title: view.parent.title } })}</span>`
+  return (view.parent ? `<span class="mw-subtask__parent">${renderButton({ label: view.parent.title, variant: "link", size: "sm", attrs: { "data-subtask-back": true, title: view.parent.title } })}</span>` : "")
     + `<span class="mw-subtask__controls">${(view.actions ?? []).map(subtaskAction).join("")}</span>`;
 }
 

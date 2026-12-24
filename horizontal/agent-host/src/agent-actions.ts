@@ -2,11 +2,11 @@ import { sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { actionDigest } from "./review-decisions.js";
 import { agentErrors } from "./errors.js";
 import { type RelayedWords, type SupplementAuthority, trustedSupplementInput } from "./material-instructions.js";
-import { ActionError, actionErrorFromAvailability, exactBoundActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, exactBoundActionView, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { AGENT_TEXT_MATERIAL_CHARS, agentOfferActions, type AgentActionClient, type AgentRunRef, type AgentRuntimeAdapter, type AgentSessionRef, agentHostCapabilities, type AgentSessionView, type AgentReviewRequest, agentWriteCheckerActions, type AgentWriteChecker, type SavedAgentWriteChecker, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { agentCollaborationActions, type AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { AGENT_TEXT_MATERIAL_CHARS, agentOfferActions, type AgentActionClient, type AgentActionReviewControl, type AgentRunRef, type AgentRuntimeAdapter, type AgentSessionRef, agentHostCapabilities, type AgentSessionView, type AgentReviewRequest, agentWriteCheckerActions, type AgentWriteChecker, type SavedAgentWriteChecker, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentInputActions, type AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue-adapter-capabilities.js";
 import type { AgentCallPorts } from "./capability-registration.js";
 import type { AgentStartAuthority } from "./index.js";
@@ -25,6 +25,8 @@ interface SessionActionPorts<C extends Call> {
   pluginFor(call: C): HostPluginCaller | undefined;
   adapter(call: C, runtimeId: string): AgentRuntimeAdapter;
   projectId(call: C): string;
+  /** What a session of the caller's waits for, as it can go on now (`PluginDispatches.seen`). */
+  seen(call: C, view: AgentCollaborationSessionView): AgentCollaborationSessionView;
   /** The session is in the caller's project and is the caller's own (its plugin, installation and person). */
   ownsSession(call: C, session: AgentSessionRef): Promise<boolean>;
   /** The round belongs to this session, and the session to the caller's project and plugin; gives the session's owner. */
@@ -51,6 +53,25 @@ function givenAnything(frozen: import("@molis-ai/molis-work-contracts/services/a
   return Boolean(frozen.directory || frozen.action_gateway || frozen.action_tools?.length || frozen.host_tools.length || frozen.mcp_tools.length);
 }
 
+/** Whose words a supplement carries, as the Host says it beside the call (`trustedSupplementInput`). */
+export interface SuppliedWords { readonly offered?: SupplementAuthority; readonly relayed?: RelayedWords }
+
+/** Tell a round something: whose words they are is the Host's to say, and never what is sent. */
+export async function sendSupplement(adapter: AgentRuntimeAdapter, run: AgentRunRef, send: Parameters<typeof trustedSupplementInput>[0], install_id: string, { offered, relayed }: SuppliedWords,
+  { beforeEffect, assertCurrent }: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">): Promise<AgentSteerReceipt> {
+  if (!adapter.inputs) throw agentErrors.capability_unavailable("Runtime cannot accept supplements", { key: "common.error.invalid" });
+  const canReadOriginal = adapter.descriptor.runtime_id === PROLOGUE_RUNTIME_ID && offered?.use === "supplement" && send.text.length > AGENT_TEXT_MATERIAL_CHARS
+    && givenAnything((await adapter.read(run)).frozen);
+  await beforeEffect();
+  try {
+    return await adapter.inputs.send(run, trustedSupplementInput(send, offered, install_id, canReadOriginal, relayed), () => { requireSynchronous(assertCurrent()); });
+  } catch (error) {
+    // The runtime's own code does not leave the Host (C-02); this refusal is the caller's, so it leaves under ours.
+    if ((error as { code?: unknown }).code !== "RUNTIME_IDEMPOTENCY_CONFLICT") throw error;
+    throw agentErrors.input_key_reused("Supplement key already used for different content", { key: "workbench.agent-host.error.supplement-resend" });
+  }
+}
+
 export function registerSessionActions<C extends Call>(register: Register<C>, ports: SessionActionPorts<C>): Array<() => void> {
   const fresh = async (call: C) => { await call.invocation.beforeEffect(); call.invocation.assertAuthorityCurrent(); };
   return [
@@ -61,7 +82,7 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       if (!adapter.collaboration) return { sessions: [] };
       const sessions = [];
       for (const view of await adapter.collaboration.read(ports.projectId(call), input.session_id, input.wait_id))
-        if (await ports.ownsSession(call, { runtime_id: input.runtime_id, session_id: view.session_id })) sessions.push(view);
+        if (await ports.ownsSession(call, { runtime_id: input.runtime_id, session_id: view.session_id })) sessions.push(ports.seen(call, view));
       await fresh(call);
       return { sessions };
     }),
@@ -99,18 +120,7 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       const { runtime_id, session_id, run_id, ...send } = input;
       const run = { session_id, run_id }, offered = ports.originalInput(call);
       const session = await ports.requireRun(call, { runtime_id, session_id }, run);
-      const adapter = ports.adapter(call, runtime_id);
-      if (!adapter.inputs) throw agentErrors.capability_unavailable("Runtime cannot accept supplements", { key: "common.error.invalid" });
-      const canReadOriginal = runtime_id === PROLOGUE_RUNTIME_ID && offered?.use === "supplement" && send.text.length > AGENT_TEXT_MATERIAL_CHARS
-        && givenAnything((await adapter.read(run)).frozen);
-      await fresh(call);
-      try {
-        return await adapter.inputs.send(run, trustedSupplementInput(send, offered, session.owner.install_id, canReadOriginal, ports.relayedInput(call)), () => call.invocation.assertAuthorityCurrent());
-      } catch (error) {
-        // The runtime's own code does not leave the Host (C-02); this refusal is the caller's, so it leaves under ours.
-        if ((error as { code?: unknown }).code !== "RUNTIME_IDEMPOTENCY_CONFLICT") throw error;
-        throw agentErrors.input_key_reused("Supplement key already used for different content", { key: "workbench.agent-host.error.supplement-resend" });
-      }
+      return sendSupplement(ports.adapter(call, runtime_id), run, send, session.owner.install_id, { offered, relayed: ports.relayedInput(call) }, { beforeEffect: () => fresh(call), assertCurrent: () => call.invocation.assertAuthorityCurrent() });
     }),
     // Taking a supplement back: the round, or the session, still holds it and the model has not seen it.
     register(agentInputActions.withdraw, async (call, input) => {

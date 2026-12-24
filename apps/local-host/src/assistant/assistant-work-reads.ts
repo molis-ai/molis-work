@@ -30,6 +30,7 @@ import { handoffChecks } from "./assistant-handoff.js";
 import { cardView } from "./assistant-view-html.js";
 import type { AssistantSdkSubtasks } from "./assistant-work-subtasks.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
+import { TO_CONTROL } from "../work-executor.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantUsageStats } from "./assistant-usage-ledger.js";
@@ -105,7 +106,7 @@ export class AssistantWorkReads {
   async executorPart(work: StoredWork, carried: { plugin_id: string; session_id: string }): Promise<{ rounds: AssistantRound[]; reviews: AssistantPendingReview[]; recovery: boolean; starting: boolean; unreadable?: boolean;
     mode?: string; queued_inputs?: AssistantWorkView["queued_inputs"]; problem?: { message: string; action?: string } }> {
     let read: WorkExecutorSession;
-    try { read = await (await this.link.executorOf(work, carried.plugin_id)).read(carried.session_id, 6); }
+    try { read = await (await this.link.executorOf(work, carried.plugin_id, undefined, TO_CONTROL)).read(carried.session_id, 6); }
     catch { return { rounds: [], reviews: [], recovery: false, starting: false, unreadable: true, problem: { message: readWorkbenchText("workbench.assistant.error.executor-session") } }; }
     const stored = new Map(this.store.rounds(work.work_id).map(round => [round.run_id, round]));
     const boundary = this.link.startingAt(work.work_id, carried.session_id, read.runs);
@@ -261,7 +262,7 @@ export class AssistantWorkReads {
     if (work.archived || work.delegated_by?.taken_back_at) return;
     if (work.executor.kind === "plugin") {
       if (!work.executor.session_id) return;
-      const read = await (await this.link.executorOf(work)).read(work.executor.session_id, 1);
+      const read = await (await this.link.executorOf(work, undefined, undefined, TO_CONTROL)).read(work.executor.session_id, 1);
       return read.runs.at(-1);
     }
     const round = this.store.rounds(workId, 1).at(-1);
@@ -284,7 +285,7 @@ export class AssistantWorkReads {
         // What the person has going on there themselves says nothing of the part.
         const own = work.delegated_by?.taken && await this.link.delegations.dispatches.aside(conversationOf(work));
         if (own) { this.news.delete(work.work_id); return own; }
-        const read = await (await this.link.executorOf(work)).read(work.executor.session_id, 1);
+        const read = await (await this.link.executorOf(work, undefined, undefined, TO_CONTROL)).read(work.executor.session_id, 1);
         this.stateReads.worked(work.work_id);
         this.news.set(work.work_id, read.for_caller);
         const starting = this.link.startingAt(work.work_id, work.executor.session_id, read.runs) < read.runs.length;

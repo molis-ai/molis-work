@@ -470,9 +470,9 @@ export const WORK_EXECUTOR_TELLINGS = ["asks", "end"] as const;
 export type WorkExecutorTelling = (typeof WORK_EXECUTOR_TELLINGS)[number];
 /**
  * What a round came to: it asks the person something, it is `held` until they say whether it goes on, or it ended,
- * `unfinished` when it failed or was cut off. One that waits to go on by itself has not ended, one to be checked first neither, and one the person
- * stopped is no news to them. `key`: another for each. A caller that tells `asks` tells `held` too; of one that does not, the executor
- * tells both.
+ * `unfinished` when it failed or was cut off, and when it broke off so that it has to be looked at first, which is not its end yet: how it ends then is
+ * told of its own. One that waits to go on by itself has not ended, and one the person stopped is no news to them. `key`: another for each. A caller
+ * that tells `asks` tells `held` too; of one that does not, the executor tells both.
  */
 export interface WorkExecutorNews { key: string; what: "asks" | "held" | "done" | "unfinished" }
 /** A new round: the executor applies the session's own settings, else its defaults, and refuses in its own words when it cannot. */
@@ -577,6 +577,9 @@ export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecu
 export function workExecutorRoleOf(action: { input_type?: string; output_type?: string }): WorkExecutorRole | null {
   return WORK_EXECUTOR_ROLES.find(name => WORK_EXECUTOR_PROTOCOL[name].input_type === action.input_type && WORK_EXECUTOR_PROTOCOL[name].output_type === action.output_type) ?? null;
 }
+
+/** What the platform's answers for a plugin that only declares that it takes work are called (`agent.conversation.takes_work`): `agent.work.<role>`, under that plugin's own provider. */
+export const TAKEN_WORK_ACTION_PREFIX = "agent.work.";
 
 /** What a provider says about one of its role actions; the role fixes the rest. */
 export interface WorkExecutorActionOptions {

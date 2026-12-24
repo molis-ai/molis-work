@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout, AgentHandoutSession, AgentUnstartedReason } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentActionReviewControl, AgentOriginalInputDraft, AgentRunRef, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionReviewControl, AgentOriginalInputDraft, AgentRunRef, AgentRuntimeAdapter, AgentSessionNext } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
 import type { DispatchConversation, DispatchPermission, DispatchScene } from "./port.js";
@@ -121,8 +121,24 @@ export function endedAs(steps: readonly AgentBoardCell[]): "completed" | "failed
  * from those. It is the person's only as it opens with their own words (`original`), or goes on from a round that did (`from`): one that says neither is
  * the part's, never what the last one was. So is everything theirs once the conversation that handed it out is deleted.
  */
-export function roundOfPart(handouts: AgentConversationBoardPort["handouts"], session: string, { original, from: goes_on }: { readonly original?: Pick<AgentOriginalInputDraft, "written_by">; readonly from?: string }): boolean {
-  const at = handouts.session(session), from = at?.handed_from;
-  if (!from?.taken_as || handouts.conversationOf(from.board) === null) return false;
-  return !(original ? original.written_by === "person" : goes_on !== undefined && openedByPerson(at!.rounds, goes_on));
+export function roundOfPart(handouts: AgentConversationBoardPort["handouts"], session: string, opens: RoundOpens): boolean {
+  const from = handouts.session(session)?.handed_from;
+  return Boolean(from?.taken_as) && handouts.conversationOf(from!.board) !== null && !byPerson(handouts, session, opens);
 }
+
+/** What a round about to start opens with: the words it is given, or the round it goes on from. */
+interface RoundOpens { readonly original?: Pick<AgentOriginalInputDraft, "written_by">; readonly from?: string }
+
+/** Whether a round about to start opens in the person's own words, or goes on from one that did. One that says neither is not theirs. */
+export const byPerson = (handouts: Pick<AgentConversationBoardPort["handouts"], "session">, session: string, { original, from }: RoundOpens): boolean =>
+  original ? original.written_by === "person" : from !== undefined && openedByPerson(handouts.session(session)?.rounds ?? [], from);
+
+/** The latest round of a conversation that somebody started, not one it went on with by itself. */
+export const lastBegun = (handouts: Pick<AgentConversationBoardPort["handouts"], "session">, session: string): string | null =>
+  handouts.session(session)?.rounds.filter(round => !round.by_itself).at(-1)?.run_id ?? null;
+
+/** What was said of a conversation's next round, while nobody has started one since. */
+export const nextOf = (handouts: Pick<AgentConversationBoardPort["handouts"], "session">, session: string): AgentSessionNext | undefined => {
+  const next = handouts.session(session)?.next;
+  return next?.after === lastBegun(handouts, session) ? next : undefined;
+};

@@ -43,6 +43,20 @@ Inside your own frame, use `renderInteractionQuestion`, `renderInteractionOperat
 
 `renderSubtaskConversation` from `/ui` and `createSubtaskConversation(root, options)` from `/subtask-conversation` provide the unified sub-task float reads, parent-child navigation, named actions and unified input hookup. An unconfirmed command checks the persistent receipt along `source.check(target, requestId, signal)`; it does not guess success from cancellation or the current running state. When a sub-task opens in the conversation's own tab, pass `input: "bar"`: words are sent to it from the workbench's composer, and on leaving, the page mounts its own input again.
 
+### A conversation of the plugin's own, on its page
+
+`createAgentConversationSource({ host, drafts, labels, text })` from `/subtask-conversation` is a source for `createSubtaskConversation` that reads one of the plugin's own conversations. A target is its session id, as `agent.sessions.list` names it. Everything goes through the page's own client: nothing is written in the plugin for it, and it has no parent, so the way back is not drawn.
+
+```ts
+const source = createAgentConversationSource({ host, drafts: host.drafts, labels: composerLabels, text: word });
+const conversation = createSubtaskConversation(root, { labels, source, onBack() {}, onClose });
+await conversation.open(sessionId);
+```
+
+`labels` and `text` are your page's words, the same as for a sub-task. Three more say where it stands between its rounds: `phase.idle` (nothing has begun), `phase.waiting` (it waits for something of its own and goes on by itself) and `phase.held` (it goes on when the person says so). The round that is on is followed as a stream; its questions are answered, supplements are sent to it and it is stopped from there. Between rounds a stop ends what the conversation waits for. An answer to a question whose round had ended is kept, and the platform starts the round that takes it up (`agent.run.control` with `{ kind: "take-up", pending_id }`), as the one that asked was started: the page starts no round but the person's own. Pass `details(sessionId, round)` to show its questions with `createSubtaskQuestions`, or its approvals.
+
+Pass `start(sessionId, { request_id, text }, latest, signal)` for the person to begin a round, the first one too (`latest` is null then): send their words through a route of your own as `original_input`, so the platform knows them for the person's. Without it the page shows the conversation, and nothing is sent as the person's that the platform cannot tell is theirs. Words that opened a round without `original_input` are shown as a notice, not as the person's.
+
 ### Reading a turn of a conversation
 
 Declare `conversation-reading` in the Manifest's `ui.style_features`. Describe the turn with `ReadingTurn`: each step's recorded outcome, your own words for it, and what the turn made. `readTurn` decides what is folded into the line, what stays in the open and what is never called a failure. `renderTurn` gives the markup before and under the answer. The rules:

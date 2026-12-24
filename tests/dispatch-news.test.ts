@@ -11,7 +11,7 @@ import test, { type TestContext } from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { newsOfPart } from "../horizontal/agent-host/dist/dispatch/news.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { tellPart } from "../apps/local-host/dist/notifications/parts.js";
+import { ownAsksOver, tellPart } from "../apps/local-host/dist/notifications/parts.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { finishSteps } from "./fixtures/board-report.js";
 import { handOut, OWNER, said, step, world, type Body } from "./fixtures/dispatch-world.js";
@@ -104,7 +104,7 @@ test("how an exchange the person started in a role's part ended is told, for no 
 test("it is told in the name of the plugin whose conversation handed it out and opens that conversation, each once, and a question that was answered is over", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-part-news-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const owner = { plugin_id: TAKER, project_id: "board" }, of = { title: "Report", item_id: "above" }, part = { id: "below", title: "Figures" };
+  const owner = { plugin_id: TAKER, project_id: "board" }, of = { id: "above", title: "Report", item_id: "above" }, part = { id: "below", title: "Figures" };
   const open = () => withPersonNotices(home, false, notices => notices.all.current().filter(one => one.state === "new").map(({ channel_id, content: { by, place, open, text } }) => [channel_id, by, place, open?.surface, open?.id, "key" in text ? text.key : ""]));
   tellPart(home, owner, of, part, null);
   assert.equal(open(), undefined, "nothing was ever told: nothing is made for it");
@@ -112,12 +112,32 @@ test("it is told in the name of the plugin whose conversation handed it out and 
   tellPart(home, owner, of, part, asks); tellPart(home, owner, of, part, asks);
   tellPart(home, owner, of, { id: "another", title: "Layout" }, { what: "held", key: "held:1" });
   assert.deepEqual(open()!.sort(), [[...asked.slice(0, 5), "workbench.assistant-notice.held"], asked].sort());
+  // A part another plugin has is that plugin's own there. What is told of it as that is not this conversation's to take back, nor the other way round.
+  const there = { ...part, item_id: "row" };
+  tellPart(home, { ...owner, plugin_id: OWNER.plugin_id }, there, there, asks);
+  assert.equal(open()!.length, 3);
   tellPart(home, owner, of, part, null);
+  assert.deepEqual(open()!.map(([, by]) => by).sort(), [OWNER.plugin_id, TAKER].sort());
+  // That plugin is turned off: what its own conversation asked is asked no more, though the person had put it off. What another asks stays.
+  withPersonNotices(home, false, ({ all }) => { const [mine] = all.current().filter(one => one.content.by === OWNER.plugin_id); all.later(mine!.notification_id, new Date(Date.now() + 3_600_000).toISOString()); });
+  const kept = () => withPersonNotices(home, false, ({ all }) => all.standing("system.platform", "own:").length);
+  ownAsksOver(home, () => false);
+  assert.equal(kept(), 1);
+  ownAsksOver(home, (plugin_id, project_id) => plugin_id === OWNER.plugin_id && project_id === owner.project_id);
+  assert.equal(kept(), 0);
   assert.deepEqual(open(), [[...asked.slice(0, 5), "workbench.assistant-notice.held"]], "only its own is over");
   const done = { what: "done", key: "round-done:1" } as const;
   tellPart(home, owner, of, part, done); tellPart(home, owner, of, { ...part, title: "Renamed" }, done);
   assert.equal(open()!.length, 2);
-  tellPart(home, owner, { title: "" }, { id: "unnamed", title: "Notes" }, asks);
+  // Nobody was here to tell it as it came to be so: what is no news any more by now is not told anew, and what was told of it stands. A weekend is not too long.
+  const [old, fresh] = [100, 90].map(hours => new Date(Date.now() - hours * 3_600_000).toISOString()), late = { id: "late", title: "Late" }, unfinished = { what: "unfinished", key: "round-done:2" } as const;
+  tellPart(home, owner, of, late, unfinished, old);
+  assert.equal(open()!.length, 2);
+  tellPart(home, owner, of, late, unfinished, fresh);
+  assert.equal(open()!.length, 3);
+  tellPart(home, owner, of, { id: "another", title: "Layout" }, { what: "held", key: "held:1" }, old);
+  assert.equal(open()!.filter(([kind]) => kind === "confirm").length, 1, "a question still open stays where it was told");
+  tellPart(home, owner, { id: "nameless", title: "" }, { id: "unnamed", title: "Notes" }, asks);
   const [unnamed] = withPersonNotices(home, false, notices => notices.all.current().filter(one => one.content.open?.id === undefined))!;
   assert.deepEqual([unnamed!.content.open, "args" in unnamed!.content.text && unnamed!.content.text.args], [{ surface: TAKER, project_id: "board" }, textArgs({ title: "Notes" })],
     "a conversation without a name or an id: the part says what it is about, and the plugin's page opens");

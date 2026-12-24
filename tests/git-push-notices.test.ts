@@ -84,7 +84,7 @@ async function pushShop(t: TestContext) {
     whileOff();
     const { state } = await s.host.actionClient(project.reference).invoke({ ...await s.host.localPersonContext(project.reference), permissions: PLUGIN_INSTALL_PERMISSIONS,
       user_action: { source: "management", conversation_ref: "enable:slowly", message_ref: "enable:press" }, validate_authority: () => new Promise(resolve => setTimeout(resolve, 50)) },
-      pluginControlActions.enable, { plugin_id: GIT, expected_installation: projectInstallation(await row()) });
+      pluginControlActions.enable, { plugin_id: GIT, expected_installation: projectInstallation(await row()) }) as { state: string };
     assert.equal(state, "running");
   };
   return { offAndOn, home, root, bare, git, workspace_id, follow: (operation_id: string) => actions.invoke(gitActions.pushesFollow, { operation: { kind: "git-operation", operation_id } }), commit, run, push, told, listed, elsewhere, hook, restart };

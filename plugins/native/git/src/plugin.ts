@@ -1,3 +1,5 @@
+import { setTimeout } from "node:timers/promises";
+import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   HOST_REVIEW_SETTLED_EVENT,
   HOST_WORKSPACE_CHANGED_EVENT,
@@ -98,9 +100,11 @@ export function createGitPlugin(ports: GitPluginPorts = {}): PluginDefinition {
         if (pushes.waiting(operation)) await context.services!.actions!.invoke(gitActions.pushesFollow, operation ? { operation } : {},
           { signal: delivery.signal, beforeEffect: async () => { delivery.beforeEffect(); }, assert_authority_current: delivery.beforeEffect });
       };
-      if (pushes.waiting()) context.services!.background?.keep(GIT_PUSHES_JOB, async control => { await context.services!.actions!.invoke(gitActions.pushesFollow, {}, control); });
+      // A job kept here can run before the platform has registered what Git offers, and would find its own action missing.
+      const offered = async (action: ActionReference, { signal }: PluginExecutionControl) => { for (let turns = 0; turns < 400 && !actions!.availability(action).available; turns++) await setTimeout(25, undefined, { signal }); };
+      if (pushes.waiting()) context.services!.background?.keep(GIT_PUSHES_JOB, async control => { await offered(gitActions.pushesFollow, control); await actions!.invoke(gitActions.pushesFollow, {}, control); });
       // Git's times are let go while it is turned off, and a note may have come meanwhile: each start looks once, where that is turned on.
-      context.services?.background?.keep(GIT_NOTES_JOB, async control => { if (listening(context.services!.database!)) await actions?.invoke(gitActions.notesWake, { started: true }, control); });
+      context.services?.background?.keep(GIT_NOTES_JOB, async control => { if (!listening(context.services!.database!)) return; await offered(gitActions.notesWake, control); await actions!.invoke(gitActions.notesWake, { started: true }, control); });
       return {
         // Taken inside an action of Git's own, so that it is recorded and may reach the platform's services.
         onDue: async (_entry, delivery) => {

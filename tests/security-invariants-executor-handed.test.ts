@@ -127,6 +127,24 @@ test("C-09 S-unattended-work a round begun with nobody there stops when what the
   assert.deepEqual(await b.read({}, "check:9004"), GONE);
 });
 
+test("S-executor-handed the person's own Stop ends what they went on with there, and taking the permission back never does", async t => {
+  const b = await bench(t), round = (run_id: string, phase: string) => ({ ref: { session_id: "r", run_id }, phase, turns: [], activity: [] }), stops = () => b.called.filter(one => one.role === "run.control").map(({ input }) => [input.kind, input.run_id]);
+  const taken = new AbortController(), work = { principal: { kind: "workflow", workflow_id: "w" } } as unknown as Partial<ActionExecutionContext>;
+  b.works.set("w", taken);
+  await b.run({}, work);
+  // What was handed over is done, and the person asked for more in that conversation: it is shown as going on.
+  b.world.runs = [round("run-1", "completed"), round("run-2", "running")]; b.world.held = { next: null, started: "run-2" };
+  taken.abort();
+  for (let turns = 0; b.watched.length && turns < 200; turns++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual([b.watched, b.world.ended, stops(), (await b.read()).state], [[], [], [], "running"], "taken back, theirs goes on");
+  await b.stop();
+  assert.deepEqual([b.world.ended.at(-1)!.at(-1), (await b.read()).state], ["run-2", "failed"], "their own press ends it");
+  // The same where that plugin's rounds are not the platform's.
+  b.world.held = null; b.world.runs = [round("run-1", "completed"), round("run-3", "running")];
+  await b.stop();
+  assert.deepEqual(stops(), [["stop", "run-3"]]);
+});
+
 test("C-09 S-executor-handed S-continuation-start work that waits to go on by itself is not done, and goes on no more once it was stopped or taken back", async t => {
   const b = await bench(t), round = (run_id: string, phase: string) => ({ ref: { session_id: "r", run_id }, phase, turns: [], activity: [] }), STOPPED = { refused: { code: "agent.continuation_stopped" } };
   let taken = new AbortController(), begun = 0, went = 0;

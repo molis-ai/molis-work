@@ -18,6 +18,8 @@ const cutOff = (x: number, y: number, box: Rect) => {
 };
 /** Drawn: a layer that has faded out, or has not come in yet, hides nothing. */
 export const drawn = (element: Element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+/** The platform's toast. One that has gone keeps its room until the next one comes. */
+export const TOAST = "[data-toast], [data-molis-host-toast]";
 /** Over everything, and nothing is drawn of them but what is on them: the stage things cross the window on (`shell/spatial-transfer.ts`), and what the dividers between two panes stand in. */
 const STAGE = ":is(.mw-transfer-stage, .tab-split)";
 /** The page's one tooltip says what the pointer or the keyboard is on, and a press takes it away: at a press on a card it is about the card, or already leaving. */

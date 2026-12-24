@@ -104,6 +104,12 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   assert.equal(await browser.evaluate(`(() => { const at = ${GONE}.getBoundingClientRect(), button = document.querySelector('${APPROVE}').getBoundingClientRect(); return at.top < button.top && at.bottom > button.bottom && at.left < button.left && at.right > button.right; })()`), true, "it still takes its room there");
   await still();
   assert.equal(await pressed(), "decided", "under a toast that has gone");
+  await browser.evaluate(`void (${GONE}.style.cssText += ";transition:none;opacity:.01")`); await still();
+  assert.equal(await pressed(), "asked", "under what is left of a toast that is going");
+  await browser.evaluate(`void (${GONE}.style.transition = ${GONE}.style.opacity = "")`);
+  await over("position:fixed;pointer-events:none;opacity:0;left:calc(CARD_X + 60px);top:calc(CARD_Y + 40px);width:200px;height:60px"); await still();
+  assert.equal(await pressed(), "asked", "under a block that cannot be seen and is no toast");
+  await bare();
   await browser.setViewport(900, 900); await still();
 
   // Something older is under the card, and the list is read again with nothing new in it: nothing the person has read is another.

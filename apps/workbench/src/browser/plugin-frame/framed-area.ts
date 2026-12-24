@@ -1,4 +1,4 @@
-import { cardCover, covered, crosses, drawn, FRAMED_AREA_STEADY_MS, LOOK_EVERY, LOOK_MS, rect, UNSEEN_MS, type Rect } from "./card-cover.js";
+import { cardCover, covered, crosses, drawn, FRAMED_AREA_STEADY_MS, LOOK_EVERY, LOOK_MS, rect, TOAST, UNSEEN_MS, type Rect } from "./card-cover.js";
 import { childPlaces, frameLayout, overFrame, type PlaceBox } from "./over-frame.js";
 import type { FrameScope, Translate } from "./types.js";
 export { FRAMED_AREA_STEADY_MS };
@@ -326,8 +326,8 @@ export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTML
   /** A side view is a document of its own, and what the window outside it draws over it cannot be seen from in here: a card there is always asked about. */
   const aside = view.parent !== view;
   const { crossing, uncovered, bare } = cardCover(root.ownerDocument);
-  /** A toast that has gone keeps its room until the next one comes, and nobody can see it: it hides nothing, here as in `crossing` (user decision, 2026-12-23). */
-  const faded = (layer: Element) => !drawn(layer);
+  /** A toast that has gone and that nobody can see hides nothing (user decision, 2026-12-23). Anything else that lies there counts, seen or not. */
+  const gone = (layer: Element) => layer.closest(TOAST) !== null && !drawn(layer);
   return (holder: HTMLElement, content: HTMLElement, signal: AbortSignal) => {
     interface Seen { readonly at: Rect; readonly since: number; readonly looked: number }
     let seen = new WeakMap<Element, Seen>(), changedAt = performance.now(), press: { shown: Rect; control: Element } | null = null, focus: { at: number; control: Element } | null = null, proof: Event | null = null;
@@ -358,7 +358,7 @@ export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTML
     const pressedOn = (event: Event): { control: HTMLButtonElement; card: HTMLElement; shown: Rect } | null => {
       const control = (event.target as Element).closest("button"), card = control?.closest<HTMLElement>("[data-agent-review-item]");
       const found = event.isTrusted && control && card && look(card);
-      if (!found || event.timeStamp - found.since < FRAMED_AREA_STEADY_MS || !geom.controlInView(card, control) || !bare(card, found.at, LOOK_EVERY.press, faded)) return null;
+      if (!found || event.timeStamp - found.since < FRAMED_AREA_STEADY_MS || !geom.controlInView(card, control) || !bare(card, found.at, LOOK_EVERY.press, gone)) return null;
       // The close look is the longest: it has only ended now.
       seen.set(card, { ...found, looked: performance.now() });
       return { control, card, shown: found.at };

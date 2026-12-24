@@ -12,7 +12,7 @@ For example, when a plugin that declares `terminal:run` opens a terminal in one 
 2. The platform builds the command and the environment variables from a recipe, starts the process in a working folder linked to the project or in the plugin's owner-files folder, and records the terminal (`terminal_panels`). When the grant is revoked, or the plugin is disabled or uninstalled, the platform ends the live process at once.
 3. The page's terminal only attaches, types and resizes through the protected `/pty` WebSocket; this channel starts no process. The desktop app has no part in this flow; the Tauri adapter controls windows and native entry points.
 
-The layer of work terminals opened per object is removed. The person's entry point to work terminals will later be in the personal assistant.
+The layer of work terminals opened per object is removed. The person's entry point to work terminals lives in the personal assistant (see the terminal launcher notes below).
 
 ## 2. How it works with other boundaries
 

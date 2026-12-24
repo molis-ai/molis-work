@@ -150,8 +150,10 @@ export function createRoundNetwork(deps: {
     return conversation !== undefined && !conversation.network_off && permissions.agentNetworkOpen(conversation.owner.project_id);
   };
   // A command kept running past its turn still answers to the conversation that started it.
+  const sessionForRoot = (rootId: string) =>
+    sessionAt(state, rootId) ?? deps.commands.running().find(command => command.root === rootId)?.session;
   const openAt = (rootId: string) => {
-    const session = sessionAt(state, rootId) ?? deps.commands.running().find(command => command.root === rootId)?.session;
+    const session = sessionForRoot(rootId);
     return session !== undefined && open(session);
   };
   /** Stop what is using the network where it is now off. A command that already ended has nothing to stop. */
@@ -193,8 +195,11 @@ export function createRoundNetwork(deps: {
       return { kind: "allow" };
     },
     starting({ rootRef, commandId, localPorts }) {
-      const session = rootRef && !deps.sandboxed() ? sessionAt(state, rootRef.id) : undefined;
-      if (session !== undefined) this.assertOpen(session);
+      if (!deps.sandboxed()) {
+        const session = rootRef ? sessionForRoot(rootRef.id) : undefined;
+        if (session === undefined) throw agentErrors.review_not_permitted("Network is off for this conversation", { key: "workbench.agent-network.error.off" });
+        this.assertOpen(session);
+      }
       if (localPorts && rootRef && commandId) deps.commands.portsOpened(commandId, rootRef.id);
     },
     leavesOffline: (from, to) => !open(from) && open(to),

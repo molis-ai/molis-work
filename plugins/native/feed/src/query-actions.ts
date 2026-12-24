@@ -1,3 +1,4 @@
+import type { FeedAttachmentView } from "./attachments.js";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { bindActionHandler, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SourcePresentation } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -48,6 +49,7 @@ export interface FeedReaderData {
   readonly item: Omit<FeedItemRecord, "materials">;
   readonly inbox_active: boolean;
   readonly promote_available: boolean;
+  readonly attachments: readonly FeedAttachmentView[];
 }
 export const FEED_STAGE_INBOX_READ = { capability_id: "inbox.list", provider_id: INBOX_PLUGIN_ID } as const;
 const snapshotSchema = {
@@ -94,8 +96,9 @@ export const feedQueryActions = {
         frame_reading: { type: "object", required: ["body", "source", "time", "empty"] },
         materials: { type: "object", properties: { items: rows(["material_id"]), next_cursor: cursorSchema }, required: ["items", "next_cursor"] },
         item: { type: "object", required: ["item_id", "revision", "title"] }, inbox_active: { type: "boolean" }, promote_available: { type: "boolean" },
+        attachments: rows(["attachment_id", "name", "state", "subject_id", "file"]),
       },
-      required: ["item", "inbox_active", "promote_available", "materials", "frame_reading"],
+      required: ["item", "inbox_active", "promote_available", "materials", "attachments", "frame_reading"],
     },
     ["feed:read", "inbox:read", "evidence:read"]),
   linkedContext: { ...linkedContext, action: { ...linkedContext.action, permissions: ["feed:read", "goals:read"], required_actions: [{ capability_id: "goals.contract.read", provider_id: GOALS_PLUGIN_ID }] } },
@@ -111,6 +114,8 @@ export const feedQueryActions = {
 
 export function createFeedQueryHandlers(feed: FeedApplication, projectId: string, ports: {
   hydrate: FeedHydrate;
+  /** A message's files as this computer has them. */
+  attachments(item: FeedItemRecord): FeedAttachmentView[];
   stage: {
     sourceCatalog(): Promise<readonly FeedSourceCatalogView[]>;
     sourcePresentations?(sources: FeedDirectorySnapshot["sources"], catalog: readonly FeedSourceCatalogView[]): Promise<Readonly<Record<string, SourcePresentation>>>;
@@ -183,7 +188,7 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
         frame_reading, materials: { items: materials, next_cursor: detail.next_cursor },
         item: { ...record, suggested_behavior_ids: recommendations.find(row => row.item_id === record.item_id)?.suggested_behavior_ids ?? [] },
         inbox_active: entries.some(entry => entry.subject_type === "feed_item" && entry.subject_id === record.item_id && (entry.status === "open" || entry.status === "in_progress")),
-        promote_available,
+        promote_available, attachments: ports.attachments(hydrated),
       };
     }),
     bindActionHandler(feedQueryActions.linkedContext, (input, caller) => ports.linkedContext(input, caller)),

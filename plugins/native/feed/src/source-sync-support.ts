@@ -65,6 +65,8 @@ export interface FeedConnectorSyncPorts {
   ) => void | Promise<void>, commit?: <T>(operation: () => T) => Promise<T>): Promise<FeedConnectorListener>;
   transaction<T>(operation: () => T): T;
   appendEvent(projectId: string, sourceId: string, type: string, reason: string, payload: Record<string, unknown>): void;
+  /** Asks for every file of a message, inside the commit that stored it. */
+  wantAttachments?(itemId: string): void;
 }
 
 export function checkedQuery(value: string): string {

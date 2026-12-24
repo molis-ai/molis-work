@@ -4,7 +4,7 @@ import { bindActionHandler, retainActionAuthority, ActionError, type ActionAudie
 import type { FeedApplication } from "./application.js";
 import { admitToInbox, isIgnored } from "./application-support.js";
 import type { FeedItemRecord, FeedSourceRecord } from "./projection.js";
-import { feedItemBody, type FeedHydrate } from "./helpers.js";
+import { feedItemBody, feedItemWhole, type FeedHydrate } from "./helpers.js";
 
 /**
  * What the Inbox plugin asks of Feed (FI-6, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §1.2.6): Feed's own facts
@@ -110,7 +110,7 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
       const item = await ports.hydrate(current);
       const body = feedItemBody(item);
       if (!body.trim()) throw new ActionError("actions.subject_unavailable", "Selected material has no readable body", { text_key: "feed.ui.message-has-no-displayable-body" });
-      return { item_id: item.item_id, revision: item.revision, title: item.title, body, url: item.url ?? null, source_label: item.source_label ?? null,
+      return { item_id: item.item_id, revision: item.revision, title: item.title, body: feedItemWhole(item), url: item.url ?? null, source_label: item.source_label ?? null,
         published_at: item.materials.find(material => material.published_at)?.published_at ?? null, provenance: item.materials.map(material => material.provenance) };
     }),
     bindActionHandler(feedInboxActions.content, async ({ item_id }) => {

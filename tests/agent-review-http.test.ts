@@ -493,14 +493,14 @@ test('SUP-04: recovery enforces project ownership and Host identity, closes not-
     const queue = item.agentHost.reviews;
     queue.request(pending('mine')); queue.request(pending('foreign', 'other-project'));
     queue.registerRecoveryHandler('mine', {
-      inspect: async observe => ({ review_id: 'mine', receipt: queue.receipt('mine')!, observation: await observe(), can_confirm_not_happened: false, message: original }),
+      inspect: async observe => ({ review_id: 'mine', receipt: queue.receipt('mine')!, observation: await observe(), can_confirm_not_happened: false, can_acknowledge: false, message: original }),
       resolve: async (input, observe, control) => {
         assert.equal(input.actor_id, 'user');
         seenActions.push({ action: input.action, reason: input.reason });
         const observation = await observe(); assert.equal(observation.revision, 'host-version');
         await control.beforeEffect(); control.assertCurrent();
         if (input.action === 'undo') undos++; else resolves++;
-        return { review_id: 'mine', receipt: queue.receipt('mine')!, observation, can_confirm_not_happened: input.action === 'undo', message: { owner: 'workbench', key: 'workbench.agent-review.recovery-settled' } };
+        return { review_id: 'mine', receipt: queue.receipt('mine')!, observation, can_confirm_not_happened: input.action === 'undo', can_acknowledge: false, message: { owner: 'workbench', key: 'workbench.agent-review.recovery-settled' } };
       },
     });
     const post = (body: unknown) => fetch(`${item.base}/api/agent/reviews/recovery`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

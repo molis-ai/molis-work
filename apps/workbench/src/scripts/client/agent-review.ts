@@ -410,7 +410,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         }
         const deck=event.target.closest('[data-agent-review-deck]');
         if(deck && container.contains(deck)){deckClick(event,deck);return;}
-        const recoveryButton=event.target.closest('[data-agent-review-inspect],[data-review-recheck],[data-review-confirm-not],[data-review-undo-not]');
+        const recoveryButton=event.target.closest('[data-agent-review-inspect],[data-review-recheck],[data-review-confirm-not],[data-review-acknowledge],[data-review-undo-not]');
         if(recoveryButton && container.contains(recoveryButton)) {
           const row=recoveryButton.closest('[data-agent-review-item]'), review_id=row.dataset.agentReviewItem;
           if(busy.has(review_id))return;
@@ -423,13 +423,13 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
             else if(recoveryButton.hasAttribute('data-review-undo-not')) {
               data=await read('/api/agent/reviews/recovery',{review_id,action:'undo'},control);
             } else {
-              const confirm=recoveryButton.hasAttribute('data-review-confirm-not');
+              const action=recoveryButton.hasAttribute('data-review-confirm-not')?'not-happened':recoveryButton.hasAttribute('data-review-acknowledge')?'acknowledge':'refresh';
               const panel=row.querySelector('[data-review-recovery-view]');
               const reason=row.querySelector('[data-review-recovery-reason]')?.value || '';
-              data=await read('/api/agent/reviews/recovery',{review_id,action:confirm?'not-happened':'refresh',...(reason.trim()?{reason}:{}),revision:panel?.dataset.reviewRevision},control);
+              data=await read('/api/agent/reviews/recovery',{review_id,action,...(reason.trim()?{reason}:{}),revision:panel?.dataset.reviewRevision},control);
             }
             if(!current(state,control) || scopeKey!==state.key || !container.contains(row))return;
-            if(recoveryButton.hasAttribute('data-review-undo-not') || !data.view.receipt.effect_uncertain) {
+            if(recoveryButton.hasAttribute('data-review-undo-not') || recoveryButton.hasAttribute('data-review-acknowledge') || !data.view.receipt.effect_uncertain) {
               recoveryDrafts.delete(review_id);
               await host.onDecision?.({...scope,receipt:data.view.receipt,error:null});
               if(!current(state,control))return;await show(container,state.refs,state.sessionId,state.workspaceId,state.scope,state.control);

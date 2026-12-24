@@ -1,6 +1,6 @@
 {
-  "revision": "f47422ca2b31430cfde1013e188a4cfdb2b45a19",
-  "generatedAt": "2026-12-24T02:29:26Z",
+  "revision": "097567926c4022962e53960edbe5b1dfc34bef8b",
+  "generatedAt": "2026-12-24T02:37:58Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -8972,7 +8972,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f47422ca2b31430cfde1013e188a4cfdb2b45a19/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/097567926c4022962e53960edbe5b1dfc34bef8b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10135,10 +10135,6 @@
       "title": "134-3 补 · 官方插件的动作说清哪些是「已更新」"
     },
     {
-      "number": 3900,
-      "title": "132 审查补修 · 「进入讨论」和工作事项的几个按钮，用鼠标点有反应了"
-    },
-    {
       "number": 3902,
       "title": "记忆设置页照实说：没记住、没读到、恢复了几条都不再说错"
     },
@@ -10157,6 +10153,10 @@
     {
       "number": 3907,
       "title": "fix(assistant): 终端里还有后台程序时，结束前也先问"
+    },
+    {
+      "number": 3908,
+      "title": "项目关着时，信息流定时拉取会把来源的插件一起叫起来"
     }
   ]
 }

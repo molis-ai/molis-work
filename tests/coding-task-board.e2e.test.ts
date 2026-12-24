@@ -451,6 +451,24 @@ for (const width of [1200, 2200]) test(`a report opened from the results panel i
   assert.equal(await frame.evaluate(`document.activeElement.matches('${beside ? opener : "[data-coding-results-open]"}')`), true, "the keyboard is on what opens it again");
 });
 
+test("closing a report opened from the results panel goes on following a conversation that was followed", { timeout: 120_000 }, async t => {
+  const { page, frame } = await asksInSecondRound(t), { open, shown } = PANELS["results panel"];
+  await page.viewport(1200, 900);
+  await frame.waitFor(noRoomBeside, 30_000);
+  await frame.waitFor(question + "?.checkVisibility()", 30_000);
+  const atEnd = `${talkTurns}.checkVisibility() && ${talkTurns}.dataset.follow === 'following' && ${talkTurns}.scrollHeight - ${talkTurns}.scrollTop - ${talkTurns}.clientHeight <= 2`;
+  await frame.evaluate("window.molisFollow(document.querySelector('[data-coding-turns]')).toLatest()");
+  await frame.waitFor(atEnd, 10_000);
+  await frame.evaluate(open);
+  await frame.waitFor(`${shown} && !${talk}`, 30_000);
+  // More is written while the panel hides the conversation.
+  await frame.evaluate(`(()=>{const more=document.createElement('div');more.style.height='600px';${question}.closest('[data-run]').append(more);})()`);
+  await frame.click("[data-coding-outcome] [data-coding-report-open]", 1, "center", 30_000);
+  await frame.waitFor(`${report}.checkVisibility()`, 10_000);
+  await frame.click("[data-coding-report-close]");
+  await frame.waitFor(`!${report}.checkVisibility() && ${atEnd}`, 10_000);
+});
+
 for (const later of [0, 7]) test(`the round that carries out a plan is seen when it is opened from the results panel that took the conversation's place, rounds since=${later}`, { timeout: 240_000 }, async t => {
   let planning = true, chatting = false, at = 0;
   const beside = Promise.withResolvers<void>();

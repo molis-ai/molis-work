@@ -120,8 +120,14 @@ function planOf(page: Page, id: string) {
 
 /** A round not loaded yet is brought in a page at a time, as scrolling back would, before its record takes the conversation's place. */
 async function loadRound(page: Page, run: string) {
-  const { s } = page, id = s.current;
-  for (let held = -1; s.current === id && s.allRuns.find(item => item.ref.run_id === run)?.light && held !== s.olderViews.size;) { held = s.olderViews.size; await loadEarlier(page); }
+  const { lifetime, s } = page, id = s.current;
+  for (let held = -1; ;) {
+    // A page already on its way, as from scrolling, is waited for: until it is drawn, asking again brings nothing.
+    while (s.current === id && s.pageLoading) await lifetime.nextFrame();
+    if (s.current !== id || held === s.olderViews.size || !s.allRuns.find(item => item.ref.run_id === run)?.light) return;
+    held = s.olderViews.size;
+    await loadEarlier(page);
+  }
 }
 
 /** A press that leads into the conversation begins, in place of the one before it; the answer says whether the person has gone on since. */
@@ -130,12 +136,6 @@ function pressed(page: Page): () => boolean {
   s.taskPress?.abort();
   const press = s.taskPress = untilHand(page);
   return () => press.signal.aborted || s.current !== session;
-}
-
-/** Says, in the conversation, that what was pressed is not in it. */
-function sayUnavailable(page: Page) {
-  uncoverConversation(page);
-  status(page, uiText.text("coding.records.unavailable"), true);
 }
 
 /**
@@ -173,7 +173,9 @@ export async function openTask(page: Page, id: string, asks?: string): Promise<v
   if (run) { await page.refs.hooks.openRecord(page, { kind: "round", run }, task.title, { task: id }); return; }
   const other = holder?.kind === "session" ? s.state.sessions.find(item => item.runtime_session_id === holder.session_id) : undefined;
   if (other) { page.host.openItem(page.host.pluginId, other.session_id, sessionTitle(other)); return; }
-  sayUnavailable(page);
+  // Said in the conversation, too.
+  uncoverConversation(page);
+  status(page, uiText.text("coding.records.unavailable"), true);
 }
 
 /**
@@ -204,7 +206,8 @@ export async function showRound(page: Page, run: string): Promise<void> {
   await loadRound(page, run);
   if (gone()) return;
   const round = page.turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(run)}"]`);
-  if (!round) { sayUnavailable(page); return; }
+  // It could not be brought in: the conversation already says why.
+  if (!round) { uncoverConversation(page); return; }
   leadTo(page, round, "start");
   round.tabIndex = -1;
   round.focus({ preventScroll: true });

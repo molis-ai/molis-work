@@ -532,6 +532,7 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .account-message { margin: 8px 0 0; line-height: 20px; overflow-wrap: anywhere; color: var(--ink-soft); }
 .login-sheet .account-form:empty + .account-message { text-align: center; }
 .login-sheet .account-message[data-error] { color: var(--red); }
+.login-sheet .account-message .account-icon { margin-inline-end: 6px; vertical-align: -2px; }
 .login-sheet .account-form p { overflow-wrap: anywhere; }
 .login-sheet .account-form input[name="code"] { font-variant-numeric: tabular-nums; letter-spacing: .34em; }
 .login-sheet .account-form input[type="checkbox"] { accent-color: var(--action); margin: 0 8px 0 0; vertical-align: middle; }

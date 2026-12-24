@@ -143,6 +143,18 @@ test("a change that can be undone runs when asked without a confirmation, and th
   } finally { unregister(); service.continuations.close(); await adapter.close(); await local.close(); notes.close(); await rm(home, { recursive: true, force: true }); }
 });
 
+test("an undo says whether it takes back the making of the object or an edit of it, also when one round did both", () => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const service = new AssistantService(store, { personalSpace, host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
+  const work = store.create({ actor_id: "web-user", title: "交接", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const about = (definition: ActionDefinition, more: object) => ({ ...definition, action: { ...definition.action, subject_kinds: ["note"], result_subject: { id: "note.id", revision: "note.version" }, ...more },
+    provider: { provider_id: noteAction.provider_id, kind: "plugin", title: "Notes" }, availability: { available: true } }) as never;
+  const record = (view: never, input: unknown, version: number, call_id: string) => service.outcomes.recordResult(work, view, input, { note: { id: "n1", version } }, true, { run_id: "run-1", call_id });
+  record(about(add, { intake: { item_kind: "note" } }), { text: "初稿" }, 1, "c1");
+  record(about(add, {}), { id: "n1", text: "改过" }, 2, "c2");
+  assert.deepEqual(store.undos("web-user", work.work_id).map(undo => undo.made), [{ run_id: "run-1", kind: "note", id: "n1", change: "created" }, { run_id: "run-1", kind: "note", id: "n1", change: "updated" }]);
+});
+
 test("a round that makes exactly an offered undo's change spends that undo: the panel stops offering a take-back that can only fail", () => {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { personalSpace, host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");

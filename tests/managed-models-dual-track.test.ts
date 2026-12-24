@@ -388,10 +388,9 @@ test("saving a model service of the person's own leaves the platform credit swit
       storage.close();
     }
   };
-  const postProvider = async (providerId: string, body: unknown) => {
-    const urlPath = `/api/settings/models/${providerId}`;
-    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
-      method: "POST",
+  const call = async (urlPath: string, body?: unknown) => {
+    const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), {
+      method: body === undefined ? "GET" : "POST",
       url: urlPath,
       headers: { "content-type": "application/json" },
       aborted: false,
@@ -410,8 +409,11 @@ test("saving a model service of the person's own leaves the platform credit swit
     }) as typeof res.end;
     const handled = await handleModelSettingsHttp(req, res, new URL(`http://127.0.0.1${urlPath}`), withCatalog as never, home, {});
     assert.equal(handled, true);
-    assert.equal(res.statusCode, 200, Buffer.concat(chunks).toString("utf8"));
+    const answer = Buffer.concat(chunks).toString("utf8");
+    assert.equal(res.statusCode, 200, answer);
+    return JSON.parse(answer) as { default_ready?: boolean; first_model_ready?: boolean; platform_credits?: boolean };
   };
+  const postProvider = (providerId: string, body: unknown) => call(`/api/settings/models/${providerId}`, body);
 
   await postProvider("local-images", {
     display_name: "Local Images",
@@ -423,7 +425,7 @@ test("saving a model service of the person's own leaves the platform credit swit
   });
   assert.equal(readManagedPreferences(home).active_track, "managed", "saving an image provider must not disable managed text models");
 
-  await postProvider("local-text", {
+  const saved = await postProvider("local-text", {
     display_name: "Local Text",
     base_url: "http://127.0.0.1:11434/v1",
     api_format: "openai-chat-completions",
@@ -432,7 +434,13 @@ test("saving a model service of the person's own leaves the platform credit swit
     models: [{ model_id: "llama-local", enabled: true }],
   });
   assert.equal(readManagedPreferences(home).active_track, "managed", "saving a text service does not turn platform credits off");
-  saveManagedPreferences(home, { active_track: "byok" });
+  // Nobody is signed in: the service is there to be named, and a call that names none still has no model, so nothing that waits is told it is ready.
+  assert.deepEqual([saved.first_model_ready, saved.platform_credits], [false, true]);
+  assert.equal((await call("/api/settings/models")).default_ready, false);
+  await postProvider("managed", { model_id: "molis/deepseek-v4-pro" });
+  assert.deepEqual(readManagedPreferences(home), { active_track: "managed", model_id: "molis/deepseek-v4-pro" }, "changing the default platform model leaves the switch alone");
+  assert.equal((await postProvider("managed", { active_track: "byok" })).default_ready, true, "turned off by the person, their own is the default");
+  assert.equal((await call("/api/settings/models")).default_ready, true);
   await postProvider("local-text-2", { display_name: "Local Text 2", base_url: "http://127.0.0.1:11434/v1", api_format: "openai-chat-completions", auth_mode: "none", enabled: true, models: [{ model_id: "llama-local", enabled: true }] });
   assert.equal(readManagedPreferences(home).active_track, "byok", "nor on");
 });

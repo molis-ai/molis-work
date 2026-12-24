@@ -18,6 +18,8 @@ interface ReleasedKey {
 interface SavedProvider {
   checked: boolean;
   first_model_ready?: boolean;
+  /** Platform credits are on: a call that names no model does not use this service. */
+  platform_credits?: boolean;
   health?: { status: string };
   released_key?: ReleasedKey;
 }
@@ -582,14 +584,24 @@ async function saveModelProvider(view: ModelView, detail: HTMLElement, provider:
   if (adding) view.focusProvider(provider);
   view.status(
     globalThis.t.text(
-      saved.checked
+      saved.platform_credits ? "workbench.settings-models.saved-platform-credits-on"
+        : saved.checked
         ? "workbench.settings-models.connection-check-passed-saved-applies-next-run"
         : "workbench.settings-models.saved-next-run-test-model-verify-its-response",
     ),
   );
   view.released(saved.released_key);
   if (saved.first_model_ready) view.otherTabs?.postMessage("ready");
-  await view.options.saved?.({ first: Boolean(saved.first_model_ready), ready: saved.health?.status === "ready" });
+  await view.options.saved?.({ first: Boolean(saved.first_model_ready), ready: !saved.platform_credits && saved.health?.status === "ready" });
+}
+
+/** Turns platform credits on or off, or changes their default model; what waited for a model hears when one is there now. */
+async function saveManaged(view: ModelView, change: { active_track?: "managed" | "byok"; model_id?: string }) {
+  const { default_ready: ready } = await mutate<{ default_ready: boolean }>("managed", change);
+  await view.refresh();
+  if (change.active_track === undefined || !ready) return;
+  view.otherTabs?.postMessage("ready");
+  await view.options.saved?.({ first: true, ready });
 }
 
 async function handleModelClick(view: ModelView, button: HTMLButtonElement) {
@@ -744,8 +756,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
     try {
       if (button.matches("[data-managed-switch-byok]")) {
         view.begin();
-        await mutate("managed", { active_track: "byok" });
-        await view.refresh();
+        await saveManaged(view, { active_track: "byok" });
         return;
       }
       await handleModelClick(view, button);
@@ -759,12 +770,10 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
   root.addEventListener("change", (event) => {
     const target = event.target as HTMLInputElement;
     if (target.matches("[data-managed-enabled], [data-managed-model]")) {
-      const enabled = find<HTMLInputElement>("[data-managed-enabled]");
-      const model = find<HTMLSelectElement>("[data-managed-model]");
       if (view.busy) return;
       view.begin();
-      void mutate("managed", { active_track: enabled.checked ? "managed" : "byok", ...(model ? { model_id: model.value } : {}) })
-        .then(() => view.refresh())
+      // Only what was changed goes: another tab may have changed the other since this page was drawn.
+      void saveManaged(view, target.matches("[data-managed-enabled]") ? { active_track: target.checked ? "managed" : "byok" } : { model_id: target.value })
         .catch(error => view.showFailure(error))
         .finally(() => view.unlock());
       return;

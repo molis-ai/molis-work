@@ -9174,6 +9174,7 @@
     "workbench.settings-models.save-configuration-before-testing-model": "このモデルをテストする前に設定を保存してください。",
     "workbench.settings-models.save-discard-changes-before-switching": "切り替える前に変更を保存または破棄してください。",
     "workbench.settings-models.saved-next-run-test-model-verify-its-response": "保存しました。次の実行から反映されます。モデルの応答テストも実行できます。",
+    "workbench.settings-models.saved-platform-credits-on": "保存しました。プラットフォームクレジットがオンなので、モデルを個別に選んでいないところは引き続きプラットフォームのモデルを使います。自分のモデルに替えるには「プラットフォームクレジットモデルを有効にする」をオフにしてください。",
     "workbench.settings-models.service-listed-no-models-type-model-name-instead": "サービスからモデル一覧が返りませんでした。モデル名を手入力してください。",
     "workbench.settings-models.service-offers-count-count-pick-one-add": "{count}件のモデルが利用可能です。選んで追加してください",
     "workbench.settings-models.services-api-address-change-here-when-switch-proxy": "このサービスのAPIアドレスです。プロキシや独自環境へ切り替える際に変更してください。",

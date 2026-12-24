@@ -10,8 +10,8 @@ const FORGET = [
   // A receipt repeats what was written, so it goes with it. Which discussion it was in is only in what it repeats.
   `DELETE FROM im_receipts WHERE COALESCE(json_extract(result_json,'$.message.room_id'),json_extract(result_json,'$.thread.room_id'),
     json_extract(result_json,'$.room.id'),json_extract(result_json,'$.room_id')) IN ${ROOMS}`,
-  // How far someone had read is told by topic for the whole discussion.
-  `DELETE FROM im_receipts WHERE EXISTS(SELECT 1 FROM json_each(result_json,'$.positions') read WHERE read.key IN ${THREADS})`,
+  // How far someone had read is told for the whole discussion, and only what is unread names every topic: one never opened has no position.
+  `DELETE FROM im_receipts WHERE EXISTS(SELECT 1 FROM json_each(result_json,'$.unread') topic WHERE topic.key IN ${THREADS})`,
   `DELETE FROM im_message_excerpts WHERE message_id IN ${MESSAGES}`,
   `DELETE FROM im_conclusion_sources WHERE message_id IN ${MESSAGES}`,
   `DELETE FROM im_conclusions WHERE message_id IN ${MESSAGES}`,

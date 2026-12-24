@@ -250,7 +250,8 @@ test('a project deleted for good takes its whole discussion with it, and another
     await api(`${base}/threads/${thread}/share`,{message_id:reply});
     const first=(await api(`${base}/threads/${thread}/conclusions`,{body:`${word} settled`,open:false,source_ids:[reply]})).body.message.id as string;
     assert.equal((await api(`${base}/threads/${thread}/conclusions`,{body:`${word} settled again`,open:false,source_ids:[reply],revises_id:first})).status,200);
-    assert.equal((await api(`${base}/read`,{message_id:first})).status,200);
+    // Once with nothing of the topic read yet, once in the topic: each receipt names it in a place of its own.
+    for(const message_id of [said,first])assert.equal((await api(`${base}/read`,{message_id})).status,200);
     return {base,names:[project,room,thread,said,reply,first,word]};
   };
   const lost=await talk(gone,'Harbour'),held=await talk(kept,'Meadow');

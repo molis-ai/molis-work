@@ -139,7 +139,7 @@ test("MEM-35: a canonical original stays one source across continuation/restart 
   assert.deepEqual(await beforePreferenceChange, [], "personal learning rechecks the original project's formation choice after awaiting its installation owner");
   f.installation(async () => true);
   assert.equal((await f.sources.resolve({ ...f.caller, source_use: "explicit" }, f.request([ref]))).length, 1, "explicit save is independent from automatic learning");
-  f.service.savePrefs(person, "project", { learn_from_work: true });
+  f.service.savePrefs(person, "project", { learn_from_work: true, auto: false });
   const learning: MemoryCaller = { ...f.caller, consumer: "agent", operation_id: "first-learning" };
   const input = { said: [text], sources: snapshots } satisfies Parameters<MemoryService["learnFromWork"]>[1];
   const firstLearning = await f.service.learnFromWork(learning, input);
@@ -160,9 +160,8 @@ test("MEM-35: a canonical original stays one source across continuation/restart 
     const result = await f.service.learnFromWork({ ...learning, operation_id }, input);
     assert.equal(result.formation.outcome, "completed"); assert.equal(result.formation.extraction.calls, 1);
     assert.equal(result.recording_error, undefined);
-    assert.deepEqual(result.formation.items, [], "the extractor removes the already represented original before SDK writes");
-    assert.deepEqual(result.learned, [], "another Run using the same original does not add independent evidence");
-    assert.deepEqual(await rawCandidates(), before, "candidate identities, versions and original sources stay unchanged");
+    assert.deepEqual(result.learned.map(one => [one.outcome, one.candidate_id]), [["skipped", pending[0]!.candidate_id]], "it is asked about already: another Run using the same original does not add independent evidence");
+    const now = await rawCandidates(); assert.deepEqual(now.filter(one => before.some(old => old.candidate_id === one.candidate_id)), before, "candidate identities, versions and original sources stay unchanged");
     assert.deepEqual(await f.service.candidates(person), pending);
     assert.deepEqual(await f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).list(STORE.scope, STORE.owner), []);
   };

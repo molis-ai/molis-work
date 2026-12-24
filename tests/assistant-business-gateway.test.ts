@@ -3541,7 +3541,7 @@ test("the memory gateway selects only the receipt for this outcome and never for
   assert.match(proposal.note, /only after the person accepts/i);
   assert.deepEqual(selected, ["tool.feedback.memory-suggested"]);
   memory.forget = async () => ({ forgotten: true, note: "memoryForgotten" });
-  assert.match((await run("forget-memory", { memory_id: "prior" })).note, /disabled.*enable it again/i);
+  assert.match((await run("forget-memory", { memory_id: "prior" })).note, /disabled.*put it back/i);
   assert.deepEqual(selected, ["tool.feedback.memory-forgotten"]);
   for (const note of ["memoryErased", "memoryErasedUnrecorded"] as const) {
     memory.erase = async () => ({ erased: true, memory_id: "remaining", ...(note === "memoryErased" ? { text: "保留 ••••" } : {}), note });

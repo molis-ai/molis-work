@@ -35,7 +35,7 @@ async function historical(f: Awaited<ReturnType<typeof memoryServiceHome>>) {
   return f.open();
 }
 
-test("old unknown facts stay unknown through state edits, content edits, history and restart", async t => {
+test("old unknown facts stay unknown through state edits, history and restart; reworded by the person, only whose words they are is known", async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"] });
   let service = await historical(f);
   const [before] = await f.raw().list(); assert.ok(before);
@@ -52,16 +52,18 @@ test("old unknown facts stay unknown through state edits, content edits, history
   await service.change(caller("enable"), { memory_id: item.memory_id, action: "enable", expected_version: saved.version });
   const enabled = (await f.raw().list())[0]!;
   const edited = await service.change(caller("edit"), { memory_id: item.memory_id, action: "update", text: "Edited publication convention", expected_version: enabled.version });
-  assert.deepEqual([edited.memory!.basis, edited.memory!.approved_by, edited.memory!.created_at], [null, null, null]);
-  assert.deepEqual((await f.raw().list())[0]!.meta, before.meta);
+  const reworded = ["manual", "explicit", { by: "person" }, null];
+  assert.deepEqual([edited.memory!.source, edited.memory!.basis, edited.memory!.approved_by, edited.memory!.created_at], reworded);
+  assert.deepEqual((await f.raw().list())[0]!.meta, { ...before.meta, source: "manual", basis: "explicit", approved_by: { by: "person" } });
   await f.close(); service = await f.open();
   const reopened = (await service.list(caller("reopen"))).items[0]!;
-  assert.deepEqual([reopened.basis, reopened.approved_by, reopened.created_at, reopened.evidence], [null, null, null, item.evidence]);
+  assert.deepEqual([reopened.source, reopened.basis, reopened.approved_by, reopened.created_at, reopened.evidence], [...reworded, item.evidence]);
   // A2-M2: all three edits have a known executor, while the imported revision's provenance stays unknown.
   assert.deepEqual(f.ledger().revisions(item.memory_id).map(({ version, by }) => [version, by]), [
     [disabled.memory!.version, "person"], [enabled.version, "person"], [edited.memory!.version, "person"],
   ]);
-  assert.deepEqual((await f.raw().history({ memory_id: item.memory_id })).revisions.at(-1)!.meta, before.meta);
+  const { revisions } = await f.raw().history({ memory_id: item.memory_id });
+  assert.deepEqual(revisions.find(one => one.version === enabled.version)!.meta, before.meta, "and what it was before is kept as it was");
 });
 
 test("unknown basis export and import stay unknown and do not become inferred candidates", async t => {
@@ -72,7 +74,7 @@ test("unknown basis export and import stay unknown and do not become inferred ca
   const target = { ...caller("import"), project_id: "project-b" };
   assert.deepEqual(await service.importPackage(target, ["project-b"], pack), { written: 1, skipped: 0, refused: 0 });
   const imported = (await service.list(target, { spaces: ["project-b"] })).items[0]!;
-  assert.deepEqual([imported.basis, imported.approved_by, imported.source], [null, null, "imported"]);
+  assert.deepEqual([imported.basis, imported.approved_by, imported.source], [null, null, "auto"]);
   assert.deepEqual(await service.candidates(target), []);
   const row = (await f.raw(target).list()).find(one => one.memory_id === imported.memory_id)!;
   assert.equal(row.meta.basis, undefined); assert.equal(row.meta.approved_by, undefined);

@@ -30,9 +30,10 @@ export function applyConfiguration(page: Page) {
   const { q } = page, { composerModels } = page.refs, { s } = page;
   const config = s.configurations.get(s.current), unstarted = !s.runtimeSessionId && !s.allRuns.length;
   if (config) {
-    // Nobody chose a model: the first round is offered the one a new session starts with, a later one goes on with what the last ran on (the person's default then).
+    // Nobody chose a model for the session: it is offered the one a new session starts with, unless its last round named one (a round's provider is
+    // recorded only then). What the last ran on by default is not the person's choice, and the default may have changed since.
     const last = s.allRuns.at(-1)?.frozen;
-    const model = unstarted ? s.state.starting_model : s.state.models.find(one => one.model_id === last?.model_id && (!last.provider_id || one.provider_id === last.provider_id));
+    const model = !unstarted && last?.provider_id ? s.state.models.find(one => one.model_id === last.model_id && one.provider_id === last.provider_id) : s.state.starting_model;
     const defaultWorkspace = unstarted ? s.state.workspace?.workspace_id || (s.state.workspaces?.length === 1 ? s.state.workspaces[0]!.workspace_id : "") : "";
     s.intent = config.intent || "discuss";
     composerModels.choose(config.provider_id && config.model_id ? JSON.stringify([config.provider_id, config.model_id]) : model ? JSON.stringify([model.provider_id, model.model_id]) : "");

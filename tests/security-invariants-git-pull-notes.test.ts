@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { handedWorksOf } from "../apps/local-host/dist/assistant/executor-handed.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
@@ -193,4 +196,18 @@ test("S-partition-wake-scope S-git-pull-notes with the project closed, the time 
   await s.home.host.closeProject(s.project.reference);
   await s.look();
   await until(() => s.coding.given.length === 1, "it is begun with nobody there");
+});
+
+test("S-git-pull-notes opened again, Git looks once for what was written meanwhile, and a permission the person turned off never keeps it from starting", { timeout: 240_000 }, async t => {
+  const s = await shop(t);
+  await s.open();
+  await s.home.host.closeProject(s.project.reference);
+  s.say(s.words("n1", "/molis 改一处"));
+  assert.equal((await s.view()).on, true);
+  await until(() => s.coding.given.length === 1, "it is begun as the project opens, before any time comes");
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: s.project.project_id, permissions: [], audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } };
+  for (const off of ["connections:use", "notifications:write", "vcs:run"]) s.home.host.permissions!.service.applySync(person, [{ kind: "store", effect: "deny",
+    input: { scope: { kind: "partition", partitionId: s.project.project_id }, subjectKey: pluginSubjectKey(GIT), capability: capability.service(off), source: "ui_toggle", origin: "explicit_grant" } }]);
+  await s.home.host.closeProject(s.project.reference);
+  assert.deepEqual((await s.actions.invoke(gitActions.operations, {})).items, [], "Git runs without them");
 });

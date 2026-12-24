@@ -106,7 +106,7 @@ export function todoPicks(items: readonly TodoItem[], { query, limit }: Composer
 
 /** `until`: how far ahead the reader looks. What is due, planned or to be followed up on a later day before it comes after what is for today. */
 export function todoWorkEvents(store: TodoStore, access: TodoAccess, now: Date, until = now.toISOString()): WorkEvent[] {
-  const today = localDate(now), last = localDate(new Date(until)), at = (day: string, time?: string | null) => clockInstant(day, time ?? "00:00", null), events: WorkEvent[] = [], seen = new Set<string>();
+  const today = localDate(now), before = localDate(new Date(Date.parse(until) - 1)), last = before < today ? today : before, at = (day: string, time?: string | null) => clockInstant(day, time ?? "00:00", null), events: WorkEvent[] = [], seen = new Set<string>();
   const dueText = (d: string, t: string | null | undefined) => t ? format.date(d + "T" + t, "datetime") : format.date(d, "date");
   const push = (item: TodoItem, event: Omit<WorkEvent, "subject" | "category" | "title" | "content" | "facts" | "open">) => {
     if (seen.has(item.id)) return;

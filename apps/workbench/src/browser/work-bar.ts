@@ -395,7 +395,9 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   });
   bindEventSystemPages(line, cards);
 
-  const adopt = (result: WorkLineDisplay) => { const before = events; events = new Map(result.events.map(e => [e.id, e])); issues = result.issues; return before; };
+  /** What was settled on the way: the line of matters tells it, this bar's own lists are of the things themselves. */
+  let passed: WorkLineEvent[] = [];
+  const adopt = (result: WorkLineDisplay) => { const before = events; events = new Map(result.events.filter(e => !e.along_the_way).map(e => [e.id, e])); passed = result.events.filter(e => e.along_the_way); issues = result.issues; return before; };
   const draw = (result: WorkLineDisplay, before = adopt(result)): boolean => {
     const drawn = lineDisplaySignature(result);
     if (drawn === shown) return false;
@@ -472,7 +474,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   let wholeForMatters = false;
   const waitingStep = (step: Parameters<MattersLine["passOver"]>[0]) => waitingOf(step.subject, step.title, tasks.asking(step.subject), step.event && eventSaid(step.event));
   const matters: MattersLine = {
-    read: () => ({ events: [...events.values()], tasks: tasks.all(), putOffs: putOffs.all(), ready: tasksReady }),
+    read: () => ({ events: [...events.values(), ...passed], tasks: tasks.all(), putOffs: putOffs.all(), ready: tasksReady }),
     // Matters are looked at as a whole: the line goes back to the one in hand when their page is closed.
     whole(on) { if (on === wholeForMatters) return; if (on ? itemScope() : wholeForMatters && activeItemId) scopeTo(on); wholeForMatters = on; },
     changed(run) { mattersListeners.add(run); return () => { mattersListeners.delete(run); }; },

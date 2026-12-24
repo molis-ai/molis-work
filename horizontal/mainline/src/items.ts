@@ -522,7 +522,22 @@ export async function readContents(caller: ActionExecutionContext, client: Actio
     try { related.push({ source: part, subjects: ((await client.invoke({ ...caller, query_only: true }, part, { subject: item.source }) as WorkItemRelatedResult).subjects) }); }
     catch (error) { caller.signal?.throwIfAborted(); issues.push({ source: part, title: part.capability_id, code: codeOf(error) }); }
   }
+  if (request.cursor == null) {
+    const theirs = await belongingTo(caller, client, item.item_id, await client.discover(caller));
+    related.push(...theirs.related); issues.push(...theirs.issues);
+  }
   return { ...page, related, issues };
+}
+
+/** What owners say belongs to the item itself, in a relation they keep (a conversation opened in it): each `related` part whose kind is the work item. */
+async function belongingTo(caller: ActionCallContext, client: ActionClient, itemId: string, directory: readonly ActionView[]): Promise<Pick<MainlineContentsResult, "related" | "issues">> {
+  const owners = directory.filter(view => view.availability.available && isItemPartAction(view, "related", WORK_ITEM_KIND)), issues: MainlineIssue[] = [];
+  const related = await Promise.all(owners.map(async view => {
+    const source = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+    try { return [{ source, subjects: (await client.invoke({ ...caller, query_only: true }, source, { subject: asTarget(itemId) }) as WorkItemRelatedResult).subjects }]; }
+    catch (error) { caller.signal?.throwIfAborted(); issues.push({ source, title: view.action.title, code: codeOf(error) }); return []; }
+  }));
+  return { related: related.flat().filter(group => group.subjects.length), issues };
 }
 
 export async function createItem(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineItemCreateRequest): Promise<MainlineItemResult> {
@@ -712,6 +727,9 @@ export async function itemLineScope(caller: ActionCallContext, client: ActionCli
   const declarations = await ports.declarations(caller);
   const source = item.source ? (await itemSources(caller, client, ports, directory, declarations)).find(candidate => candidate.kind === item.source!.kind) : undefined;
   const reader: ActionCallContext = { ...caller, query_only: true };
+  const theirs = await belongingTo(caller, client, itemId, directory);
+  for (const group of theirs.related) for (const subject of group.subjects) subjects.add(subjectKey(subject));
+  issues.push(...theirs.issues);
   let next: ItemLineScope["next"];
   if (source?.parts.related) {
     try { for (const subject of (await client.invoke(reader, source.parts.related, { subject: item.source }) as WorkItemRelatedResult).subjects) subjects.add(subjectKey(subject)); }

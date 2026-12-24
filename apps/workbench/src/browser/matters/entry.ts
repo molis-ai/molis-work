@@ -68,7 +68,7 @@ export function createMatters(host: MattersHost) {
       ...view().makes.map(make => ({ key: "make:" + make.station, label: t.text("workbench.matters.make", { kind: make.label }), icon: make.icon as PluginIconName }))]) + inside(id), actions: "" });
   const pathView = (read: WorkPath): PathView => {
     const now = just ? justView(just) : starting ? startView(starting) : read.now[0] ? nowView(read.now[0]) : undefined, rest = just || starting ? read.now : read.now.slice(1);
-    return { earlier: read.done.slice(0, earlierOpen ? undefined : EARLIER).map(event => ({ key: event.id, when: dayWords(event.occurred_at), title: event.title })), earlierOpen,
+    return { earlier: read.done.slice(0, earlierOpen ? undefined : EARLIER).map(event => ({ key: event.id, when: dayWords(event.occurred_at), title: event.title })).reverse(), earlierMore: !earlierOpen && read.done.length > EARLIER,
       settled: settled.map(one => ({ key: one.key, title: one.title, undo: Boolean(one.undo) })), ...(now ? { now } : {}), next: rest.map(step => ({ key: step.key, title: titleOf(step) })), clear: clearWords(read, view()),
       ahead: read.ahead.map(step => ({ ...aheadRow(step, view()), ...(open === "ahead:" + step.key && step.item_id ? { open: true, inside: inside(step.item_id) } : {}) })), idle: read.idle.filter(id => id !== starting).map(id => ({ key: id, title: itemName(view(), id) })) };
   };

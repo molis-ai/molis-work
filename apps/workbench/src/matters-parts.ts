@@ -30,8 +30,9 @@ export interface PathNowView {
 }
 export interface PathRowView { readonly key: string; readonly title: string; readonly when?: string; readonly note?: string; readonly running?: boolean; readonly open?: boolean; readonly inside?: string }
 export interface PathView {
+  /** What happened, the latest last, so it stands right above what is before the person; `earlierMore`: there is more before it. */
   readonly earlier: readonly { readonly key: string; readonly when: string; readonly title: string }[];
-  readonly earlierOpen: boolean;
+  readonly earlierMore: boolean;
   readonly settled: readonly { readonly key: string; readonly title: string; readonly undo: boolean }[];
   readonly now?: PathNowView;
   readonly next: readonly PathRowView[];
@@ -58,8 +59,8 @@ const rowBody = (row: PathRowView, attrs: string, hint = "") => `<button class="
 export function renderPath(view: PathView): string {
   const head = (key: string, words: string) => stop("head", key, "", `<small>${e(words)}</small>`);
   return `<div class="mt-line">`
-    + (view.earlier.length ? view.earlierOpen ? view.earlier.map(row => stop("old", "old:" + row.key, "", `<time>${e(row.when)}</time><span>${e(row.title)}</span>`)).join("")
-      : stop("old", "old", "", button(t.text("workbench.matters.earlier"), { "data-mt-earlier": "" }, "ghost")) : "")
+    + (view.earlierMore ? stop("old", "old", "", button(t.text("workbench.matters.earlier"), { "data-mt-earlier": "" }, "ghost")) : "")
+    + view.earlier.map(row => stop("old", "old:" + row.key, "", `<time>${e(row.when)}</time><span>${e(row.title)}</span>`)).join("")
     + view.settled.map(row => stop("done", row.key, icon("check"), `<span data-mt-text>${e(row.title)}</span>${row.undo ? button(t.text("workbench.mainline.undo"), { "data-mt-undo": row.key }, "ghost") : ""}`)).join("")
     + (view.now ? renderNow(view.now) : stop("clear", "clear", icon("check"), `<h2 class="mt-title" data-mt-text tabindex="-1">${e(t.text("workbench.matters.clear"))}</h2>${view.clear ? `<p class="mt-clear">${e(view.clear)}</p>` : ""}`))
     + view.next.map((row, at) => stop(at ? "far" : "next", row.key, "", rowBody(row, `data-mt-first="${e(row.key)}"`, t.text("workbench.matters.do-first")))).join("")

@@ -922,3 +922,29 @@ test("118-3 a to-do's row carries its title, status and due time, never its note
   await assert.rejects(f.client.invoke(stranger, todoPresentationActions.overview, {}), { code: "actions.forbidden" });
   await assert.rejects(f.client.invoke(stranger, todoPresentationActions.presentation, { subjects: [subjects[0]!], fields: ["title"] }), { code: "actions.forbidden" });
 });
+
+test("122-2 the days ahead are told as far as the window goes, each to-do once by its nearest day; a window of today says nothing of tomorrow", async t => {
+  const local = (day: number, hours = 0) => new Date(2026, 8, day, hours);
+  const f = fixture(t, () => local(28, 10));
+  await f.me.invoke(actions.create, { title: "周五交", due_date: "2026-10-02" });
+  await f.me.invoke(actions.create, { title: "明天做，下周交", planned_date: "2026-09-29", due_date: "2026-10-05" });
+  await f.me.invoke(actions.create, { title: "问王总", status: "waiting", waiting: { who: "王总", what: "回复", follow_up_on: "2026-09-30" } });
+  await f.me.invoke(actions.create, { title: "下个月的", due_date: "2026-10-28" });
+  await f.me.invoke(actions.create, { title: "没有日子" });
+  const read = async (to: Date) => (await f.agent.invoke(actions.workEvents, { from: local(28).toISOString(), to: to.toISOString(), now: local(28, 10).toISOString() })).events;
+  assert.deepEqual((await read(local(29))).map(event => event.title), []);
+  const ahead = (await read(new Date(2026, 9, 12))).sort((a, b) => a.scheduled_at! < b.scheduled_at! ? -1 : 1);
+  assert.deepEqual(ahead.map(event => [event.title, event.placement, event.needs_attention, new Date(event.scheduled_at!).getDate()]), [["明天做，下周交", "today", false, 29], ["问王总", "today", false, 30], ["周五交", "today", false, 2]]);
+});
+
+test("122-2 a to-do is made from a work item with a day only when one was given, once a request, and is marked done and opened again from outside", async t => {
+  const f = fixture(t), action = (id: string) => TODO_ALL_ACTIONS.find(one => one.capability_id === id)! as never;
+  const make = (input: object) => f.me.invoke(action("todo.work-item.create"), input as never) as Promise<{ subject: { kind: string; id: string } }>;
+  const plain = await make({ name: "订场地", request_id: "r-1" }), again = await make({ name: "订场地", request_id: "r-1" }), dated = await make({ name: "交押金", request_id: "r-2", date: "2026-10-02" });
+  assert.deepEqual(again, plain);
+  const item = async (id: string) => (await f.me.invoke(actions.get, { id })).item;
+  assert.deepEqual([(await item(plain.subject.id)).due_date, (await item(dated.subject.id)).due_date], [null, "2026-10-02"], "no day given, none made up");
+  const done = (completed: boolean) => f.me.invoke(action("todo.work-item.complete"), { subject: plain.subject, completed } as never);
+  await done(true); assert.equal((await item(plain.subject.id)).status, "done");
+  await done(false); assert.equal((await item(plain.subject.id)).status, "open");
+});

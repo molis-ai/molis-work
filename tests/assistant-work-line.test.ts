@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import { AssistantStore, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, answeredNotes, assistantWorkLineRegistration, keepMade, workItemOf, type AssistantWorkLineSource } from "../apps/local-host/dist/assistant/assistant-work-line.js";
+import { directEligible } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
+import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
+
+/*
+ * The Assistant on the person's line of matters (specs/work-mainline §4.1, batch 122): a conversation goes into a work item, what it newly
+ * makes follows it there, and what the person settles on the way is kept with the round. The mainline is the real service behind a real Host.
+ */
+installHostUiText();
+const PERSON = "local-person";
+
+async function rigged(t: import("node:test").TestContext) {
+  const notes = notesPlugin(), rig = await mainlineRig(t, { notes }, ["A", "B"]), project = rig.project("A").project_id;
+  const store = new AssistantStore(new DatabaseSync(":memory:"), () => new Date("2026-12-24T02:00:00.000Z"));
+  const putOff: unknown[] = [];
+  const source: AssistantWorkLineSource = { store, actorId: PERSON, now: () => new Date("2026-12-24T02:00:00.000Z"), person: async () => person as never, putOffs: () => [], putOff: (project_id, one) => { putOff.push({ project_id, ...one }); } };
+  // The Assistant's own provider beside the Host's mainline: the person's client reads a conversation through it, as in the App.
+  const registration = assistantWorkLineRegistration(() => source), own = new ActionService();
+  own.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "Assistant", kind: "system" }, definitions: registration.definitions, handlers: registration.handlers });
+  rig.host.actionRegistry().registerProvider({ provider: { provider_id: "system.assistant.rules", title: "Assistant", kind: "system" }, definitions: registration.definitions, handlers: registration.handlers });
+  const caller = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: PERSON, project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" },
+    permissions: ["mainline:read", "mainline:arrange", "mainline:place", "notes:read", "notes:write"], ...more });
+  const client = rig.host.actionClient(rig.project("A"));
+  const person = { invoke: (action: ActionDefinition | { capability_id: string; provider_id: string }, input: unknown) => client.invoke(caller(), action as never, input as never) as Promise<unknown> };
+  const base = { actor_id: PERSON, scope: project, project_ref: rig.project("A"), origin: null };
+  const work = (title: string, more: object = {}) => { const made = store.create({ ...base, title, ...more } as never); return store.update(PERSON, made.work_id, null, { session_id: "s-" + made.work_id }); };
+  const round = (session: string | null, more: Partial<ActionCallContext> = {}) => caller({ audience: "agent", principal: { kind: "assistant" }, permissions: [], skill_round: { consumer: "assistant", named: [] }, ...(session ? { runtime_session_id: session } : {}), ...more });
+  const call = <T>(name: keyof typeof ASSISTANT_WORK_LINE_ACTIONS, input: object, who: ActionCallContext) => own.invoke(who, ASSISTANT_WORK_LINE_ACTIONS[name] as never, input as never) as Promise<T>;
+  const items = async () => (await person.invoke(mainlineItemActions.read, {}) as { mainline: { items: Array<{ item_id: string; name?: string }>; completed: string[] } }).mainline;
+  const held = async (item_id: string) => (await person.invoke(mainlineItemActions.contents, { item_id }) as { held: ActionSubject[]; related: Array<{ subjects: ActionSubject[] }> });
+  return { ...rig, notes, store, source, putOff, person, work, round, call, items, held, caller, project, elsewhere: rig.project("B").project_id };
+}
+const conversation = (work: { work_id: string }) => ({ kind: "assistant_work", id: work.work_id });
+type Joined = { work_id: string; item_id: string; name: string; created: boolean };
+
+test("a conversation makes its own work item in the person's words or joins one there is; it says how to undo that, and stays where it is", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), work = f.work("帮我把庆功宴安排了"), me = f.round(work.session_id!);
+  const made = await f.call<Joined>("join", { name: " 安排庆功宴 " }, me);
+  assert.deepEqual([made.name, made.created, made.work_id], ["安排庆功宴", true, work.work_id]);
+  assert.deepEqual((await f.held(made.item_id)).held, [conversation(work)]);
+  assert.deepEqual(await f.call<Joined>("join", { item_id: made.item_id }, me), { ...made, created: false }, "asked again, it is there already");
+  const other = (await f.person.invoke(mainlineItemActions.create, { name: "别的事" }) as { item: { item_id: string } }).item.item_id;
+  await assert.rejects(f.call("join", { item_id: other }, me), { code: "assistant.conflict" }, "which one it belongs to is the person's");
+  await f.call("leave", { work_id: work.work_id, item_id: made.item_id, created: true }, f.caller());
+  assert.deepEqual((await f.items()).items.map(item => item.name), ["别的事"], "the item made for it goes with the undo");
+  const joined = await f.call<Joined>("join", { item_id: other }, me);
+  assert.deepEqual([joined.name, joined.created], ["别的事", false]);
+  await f.call("leave", { work_id: work.work_id, item_id: other, created: false }, f.caller());
+  assert.deepEqual([(await f.held(other)).held, (await f.items()).items.length], [[], 1], "an item that was there stays");
+  for (const input of [{}, { name: "  " }, { name: "a", item_id: other }]) await assert.rejects(f.call("join", input, me), { code: "assistant.invalid" }, JSON.stringify(input));
+});
+
+test("only a round of the Assistant's own conversation, in its project, may do any of it", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), work = f.work("甲"), stranger = f.work("乙");
+  for (const [why, who] of [["another plugin's Agent", f.round(work.session_id!, { skill_round: { consumer: "coding", named: [] } })], ["no conversation", f.round(null)], ["a session that is not the Assistant's", f.round("s-other")],
+    ["another project", f.round(work.session_id!, { project_id: f.elsewhere })], ["a call a plugin handed on", f.round(work.session_id!, { host_plugin: { plugin_id: "x", install_id: "i", project_id: f.project } as never })]] as const)
+    await assert.rejects(f.call("note", { text: "一句" }, who as ActionCallContext), (error: unknown) => error instanceof ActionError, why);
+  await assert.rejects(f.call("note", { text: "一句" }, f.caller()), { code: "actions.forbidden" }, "the person's page writes no note in the Assistant's name");
+  await assert.rejects(f.call("leave", { work_id: stranger.work_id, item_id: "x", created: false }, f.round(work.session_id!)), { code: "assistant.not_found" }, "another conversation is not its to move");
+  assert.deepEqual(f.store.pathSince(PERSON, "2026-01-01T00:00:00.000Z"), []);
+});
+
+test("what a conversation newly made goes into its work item, a part's into the one of the work that asked; in several items or in none it goes nowhere", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), work = f.work("庆功宴"), part = f.work("比较餐厅"), note = (id: string) => { f.notes.state.notes.set(id, { id, title: id, status: "open" }); return { kind: "note", id }; };
+  const parentOf = (one: { work_id: string }) => one.work_id === part.work_id ? work : undefined, keep = (from: typeof work, made: ActionSubject, current = () => {}) => keepMade(from, made, f.person as never, parentOf as never, current);
+  await keep(work, note("n0"));
+  const { item_id } = await f.call<Joined>("join", { name: "安排庆功宴" }, f.round(work.session_id!));
+  await keep(work, note("n1")); await keep(part, note("n2"));
+  assert.deepEqual((await f.held(item_id)).held, [conversation(work), { kind: "note", id: "n1" }, { kind: "note", id: "n2" }]);
+  await assert.rejects(keep(work, note("n3"), () => { throw new ActionError("assistant.state", "Work archived", { text_key: "" }); }), { code: "assistant.state" });
+  assert.equal((await f.held(item_id)).held.length, 3, "put away meanwhile: nothing more is written");
+  const second = (await f.person.invoke(mainlineItemActions.create, { name: "另一件" }) as { item: { item_id: string } }).item.item_id;
+  await f.person.invoke(mainlineItemActions.holdsBind, { subject: conversation(work), target: { kind: WORK_ITEM_KIND, id: second } });
+  assert.equal(await workItemOf(work, f.person as never), undefined);
+  await keep(work, note("n4"));
+  assert.equal((await f.held(item_id)).held.length + (await f.held(second)).held.length, 4, "nobody said whose it is");
+  await f.person.invoke(mainlineItemActions.complete, { item_id: second, completed: true });
+  assert.equal((await workItemOf(work, f.person as never))?.item_id, item_id, "one that is done does not count");
+});
+
+test("MLN-16 a conversation opened in a work item is listed there by the Assistant's own relation; to the person it has a name and a place, to anyone else it is not there", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), item_id = (await f.person.invoke(mainlineItemActions.create, { name: "订场地" }) as { item: { item_id: string } }).item.item_id, work = f.work("问问场地", { work_item_id: item_id });
+  const read = await f.held(item_id);
+  assert.deepEqual([read.held, read.related.flatMap(group => group.subjects)], [[], [conversation(work)]]);
+  const seen = await f.person.invoke(ASSISTANT_CONVERSATION_ACTIONS.subject, { subject_id: work.work_id }) as { title: string; content: string; open: unknown };
+  assert.deepEqual([seen.title, seen.content, seen.open], ["问问场地", "", { surface: "assistant", id: work.work_id }]);
+  for (const audience of ["agent", "plugin", "mcp", "workflow"] as const) assert.equal(ASSISTANT_CONVERSATION_ACTIONS.subject.action.audiences.includes(audience as never), false, audience);
+});
+
+test("a note is one of the Assistant's and can be taken back; what the person settled cannot", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), work = f.work("订场地"), me = f.round(work.session_id!), since = "2026-12-01T00:00:00.000Z";
+  const first = await f.call<{ note_id: string }>("note", { text: " 场地方周五回信 " }, me);
+  assert.equal(f.store.pathSince(PERSON, since).length, 0, "its round is not recorded yet");
+  f.store.addRound(work.work_id, { run_id: "r1", text: "订场地", materials: [], context: null, started_at: "2026-12-24T01:59:00.000Z" } as never);
+  assert.deepEqual(f.store.pathSince(PERSON, since).map(({ note }) => [note.by, note.text]), [["assistant", "场地方周五回信"]]);
+  f.store.notePath(work.work_id, "r1", [{ note_id: "p1", at: "2026-12-24T02:01:00.000Z", by: "person", text: "几点开放？", said: ["18:30"] }]);
+  const undo = (note_id: string) => f.call<{ removed: boolean }>("unnote", { work_id: work.work_id, note_id }, f.caller());
+  assert.deepEqual([await undo("p1"), await undo(first.note_id)], [{ removed: false }, { removed: true }]);
+  assert.deepEqual(f.store.pathSince(PERSON, since).map(({ note }) => note.note_id), ["p1"]);
+  assert.deepEqual(f.store.pathSince(PERSON, "2026-12-24T02:02:00.000Z"), []);
+});
+
+test("S-notification-source putting something off waits for the person each time; joining an item and a note say how they are undone", () => {
+  const offered = Object.values(ASSISTANT_WORK_LINE_ACTIONS).map(definition => ({ ...definition, provider: { provider_id: definition.provider_id }, availability: { available: true } }) as unknown as ActionView);
+  const direct = offered.filter(view => directEligible(view, offered, new Set())).map(view => view.capability_id);
+  assert.deepEqual(direct, ["assistant.work-item.join", "assistant.work-line.note"]);
+});
+
+test("S-notification-source only what waits for the person now is put off, to a later time, under the title they confirmed", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), work = f.work("甲"), me = f.round(work.session_id!), n = { id: "n1", title: "看一下报价", status: "review" as const };
+  f.notes.state.notes.set("n1", n);
+  const off = (input: object) => f.call<{ until: string }>("putOff", { kind: "note", id: "n1", title: "看一下报价", until: "2026-12-26T01:00:00.000Z", ...input }, me);
+  await assert.rejects(off({ until: "2026-12-20T01:00:00.000Z" }), { code: "actions.input_invalid" });
+  await assert.rejects(off({}), { code: "assistant.not_found" }, "nothing on the line asks about it");
+  assert.deepEqual(f.putOff, []);
+});
+
+test("what the person answered is kept in the words they were asked in and theirs, one note a question; an answer left empty settled nothing", () => {
+  const question = (index: number, prompt: string, more: object = {}) => ({ index, prompt, type: "text", required: true, options: [], multiple: false, allow_other: false, ...more });
+  const asked = { prompt: "几件事", options: [], questions: [question(1, "几点开放？", { type: "choice", allow_other: true, options: [{ index: 1, label: "18:00" }, { index: 2, label: "18:30" }] }), question(2, "多少人？", { type: "number", unit: "人" }), question(3, "还有什么？", { required: false }),
+    question(4, "放进哪篇？", { type: "reference" })] } as never;
+  assert.deepEqual(answeredNotes(asked, { answers: [{ question: 1, indexes: [2], other: "雨天改室内" }, { question: 2, value: 40 }, { question: 3, value: null }, { question: 4, value: [{ kind: "note", id: "n", label: "入场指引" }] }] }),
+    [{ text: "几点开放？", said: ["18:30", "雨天改室内"] }, { text: "多少人？", said: ["40 人"] }, { text: "放进哪篇？", said: ["入场指引"] }]);
+  assert.deepEqual(answeredNotes({ prompt: "可以吗", options: [{ value: "y", label: "可以" }] }, { text: "y" }), [{ text: "可以吗", said: ["可以"] }]);
+  assert.deepEqual(answeredNotes({ prompt: "说说看", options: [] }, { text: "  " }), []);
+});

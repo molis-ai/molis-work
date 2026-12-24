@@ -413,7 +413,7 @@ export async function lineEventsFor(actions: Pick<AgentActionClient, "invoke"> |
   const at = Date.now(), day = 86_400_000;
   const line = await actions.invoke({ capability_id: mainlineActions.line.capability_id, provider_id: MAINLINE_PROVIDER_ID },
     { from: new Date(at - 30 * day).toISOString(), to: new Date(at + 2 * day).toISOString(), now: new Date(at).toISOString() }) as WorkLineReadResult;
-  return line.events.map(event => event.subject);
+  return line.events.filter(event => !event.along_the_way).map(event => event.subject);
 }
 
 export const ASSISTANT_RULES_PROVIDER = "system.assistant.rules";

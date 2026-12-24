@@ -26,7 +26,8 @@ export function workLineTasksBySubject(table: BackgroundTasksReadResult): Map<st
 /** Project one event against its subject's tasks in the current table. */
 export function placedWorkLineEvent(event: WorkLineEvent, bySubject: ReadonlyMap<string, BackgroundTaskRow[]>, underway: readonly string[]): WorkLineEvent {
   if (event.suggestion) return event;
-  const tasks = bySubject.get(JSON.stringify([event.subject.kind, event.subject.id])) ?? [];
+  // What was settled on the way is behind now, whatever its subject is doing: the subject's own event says that.
+  const tasks = event.along_the_way ? [] : bySubject.get(JSON.stringify([event.subject.kind, event.subject.id])) ?? [];
   const waiting = tasks.filter(task => task.waiting).length;
   const running = tasks.filter(task => !task.waiting && underway.includes(task.state)).length;
   const wing = { occurred: "done", active: "now", today: "next" } as const;
@@ -93,6 +94,7 @@ export interface WorkPathAhead extends WorkPathStep {
 }
 /** The person's matters as one line: `now` is what they can do, the first of them what stands before them; after it there is nothing for them. */
 export interface WorkPath {
+  /** What is behind now, the latest first. */
   done: WorkLineEvent[];
   now: WorkPathNow[];
   ahead: WorkPathAhead[];
@@ -124,7 +126,7 @@ export function workPathOf({ events, tasks, mainline, itemOf, completes, putOffs
   const underWay = (task: BackgroundTaskRow) => WORK_LINE_UNDER_WAY_STATES.includes(task.state);
   const about = (subject: ActionSubject) => tasks.filter(task => [task.subject, ...task.serves].some(one => keyOf(one) === keyOf(subject)));
   const order = new Map(mainline.groups.flatMap(group => group.items).map((entry, at) => [entry.item_id, at]));
-  const path: WorkPath = { done: events.filter(event => event.wing === "done" && !event.suggestion), now: [], ahead: [], idle: [] };
+  const path: WorkPath = { done: events.filter(event => event.wing === "done" && !event.suggestion).sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at)), now: [], ahead: [], idle: [] };
   const seen = new Set<string>();
   const put = (subject: ActionSubject, title: string, behind: readonly BackgroundTaskRow[], event?: WorkLineEvent) => {
     const key = keyOf(subject);

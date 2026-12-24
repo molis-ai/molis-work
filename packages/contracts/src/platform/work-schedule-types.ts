@@ -661,7 +661,10 @@ export function defineItemCompleteAction(capabilityId: string, options: WorkItem
     input_schema: inputSchemaFor<WorkItemCompleteInput>()(WORK_ITEM_COMPLETE_INPUT_SCHEMA), output_schema: WORK_ITEM_COMPLETE_OUTPUT_SCHEMA } };
 }
 
-/** The owner's own relation, read-only. */
+/**
+ * The owner's own relation, read-only. With `work_item` as its kind it says which of the owner's objects belong to a work item itself, whoever
+ * made the item: the mainline lists them in it beside what the person put there.
+ */
 export function defineItemRelatedAction(capabilityId: string, options: WorkItemActionOptions): ActionDefinition<WorkItemRelatedInput, WorkItemRelatedResult> {
   return { capability_id: capabilityId, operation: "query", action: { title: options.title, description: options.description, kind: "query", scope: "project",
     scheduling: "concurrent", effect: "read", audiences: options.audiences ?? ["user", "agent", "workflow", "mcp"], permissions: options.permissions, subject_kinds: [options.kind],

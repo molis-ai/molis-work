@@ -1,4 +1,4 @@
-import { ActionError, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, requireSynchronous, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineItemRelatedAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, requireSynchronous, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AgentPendingQuestion, type AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineReadResult, type WorkItem, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { eventSaid, waitingMark, workPathOf, type WorkPath, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
@@ -7,6 +7,7 @@ import { createActionDefinition, localDate } from "@molis-ai/molis-work-plugin-s
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import type { PersonActions } from "./assistant-executor.js";
+import { workPartition } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredPathNote, StoredWork } from "./assistant-store.js";
 
 /**
@@ -101,6 +102,16 @@ const PUT_OFF = { type: "object", required: ["kind", "id", "title", "until"], pr
 const action = <I, O>(capability: string, title: string, description: string, input: object, output: object, audiences: ("user" | "agent")[], undo?: ActionDefinition["action"]["undo"]): ActionDefinition<I, O> => own({
   ...createActionDefinition<I, O>(capability, "local_write", { title, description, scope: "project", audiences, permissions: [], subject_kinds: [ASSISTANT_WORK_KIND], input_schema: input as never, output_schema: output as never, ...(undo ? { undo } : {}) }) });
 
+const conversationSubject = defineSubjectContextAction("assistant.conversation.read", ASSISTANT_WORK_KIND, "conversation", []);
+/**
+ * A conversation as an object of the person's: its name and where it opens, so it can go into a work item and be listed there, and the ones
+ * opened in an item, which belong to it from the start (MLN-16). For the person alone, and never what was said in it.
+ */
+export const ASSISTANT_CONVERSATION_ACTIONS = {
+  subject: own({ ...conversationSubject, action: { ...conversationSubject.action, audiences: ["user"] as ("user")[], description: "Read the name of one of the person’s conversations and where it opens. Its content is not returned." } }),
+  ofItem: own(defineItemRelatedAction("assistant.work-item.conversations", { kind: WORK_ITEM_KIND, title: "Conversations of a work item", description: "List the conversations opened in this work item.", permissions: [], audiences: ["user"] })),
+};
+
 export interface JoinedItem { work_id: string; item_id: string; name: string; created: boolean }
 /**
  * Joining an item, or making one for this conversation, and a note run without asking: each says how it is undone. Putting something off
@@ -141,18 +152,25 @@ export function assistantWorkLineRegistration(source: () => AssistantWorkLineSou
   const calling = (caller: ActionExecutionContext): StoredWork => {
     const { store, actorId } = source();
     const work = caller.audience === "agent" && caller.skill_round?.consumer === "assistant" && !caller.host_plugin && !caller.delegated_by && caller.runtime_session_id
-      ? store.list(actorId).find(one => one.session_id === caller.runtime_session_id && one.scope.project_id === caller.project_id) : undefined;
+      ? store.list(actorId).find(one => one.session_id === caller.runtime_session_id && workPartition(one) === caller.project_id) : undefined;
     if (!work) throw assistantErrors.scope("Only a round of the Assistant's own conversation can do this", { key: "common.error.forbidden" });
     return work;
   };
   /** The same conversation, or the person's own click on its undo. */
   const mine = (caller: ActionExecutionContext, workId: string): StoredWork => {
     const { store, actorId } = source(), work = caller.audience === "user" ? store.get(actorId, workId) : calling(caller);
-    if (work.work_id !== workId || work.scope.project_id !== caller.project_id) throw assistantErrors.not_found("Work missing or inaccessible", { key: "workbench.assistant.error.work-inaccessible" });
+    if (work.work_id !== workId || workPartition(work) !== caller.project_id) throw assistantErrors.not_found("Work missing or inaccessible", { key: "workbench.assistant.error.work-inaccessible" });
     return work;
   };
   const beforeWrite = async (caller: ActionExecutionContext) => { await caller.beforeEffect(); caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); };
-  return { definitions: Object.values(A) as ActionDefinition[], handlers: [
+  const C = ASSISTANT_CONVERSATION_ACTIONS;
+  return { definitions: [...Object.values(A), ...Object.values(C)] as ActionDefinition[], handlers: [
+    bindActionHandler(C.subject, ({ subject_id }, caller) => {
+      const work = mine(caller, subject_id);
+      return subjectContext({ subject: conversation(work), revision: String(work.revision), title: work.title || uiText.text("workbench.assistant-line.untitled"), content: "", open: { surface: "assistant", id: work.work_id } });
+    }),
+    bindActionHandler(C.ofItem, ({ subject }, caller) => ({ subjects: source().store.list(source().actorId)
+      .filter(work => work.work_item_id === subject.id && workPartition(work) === caller.project_id && !work.delegated_by && !work.reply_target).map(conversation) })),
     bindActionHandler(A.join, async ({ item_id, name }, caller) => {
       if ((item_id === undefined) === (name === undefined || !name.trim())) throw assistantErrors.invalid("Give either item_id or name", { key: "common.error.invalid" });
       const work = calling(caller), client = await source().person(work, caller.signal), subject = conversation(work);
@@ -190,7 +208,7 @@ export function assistantWorkLineRegistration(source: () => AssistantWorkLineSou
       return { removed: source().store.dropPathNote(work.work_id, note_id) };
     }),
     bindActionHandler(A.putOff, async ({ kind, id, title, until }, caller) => {
-      const work = calling(caller), projectId = work.scope.project_id, { putOffs, now } = source();
+      const work = calling(caller), projectId = workPartition(work), { putOffs, now } = source();
       if (!(Date.parse(until) > now().getTime())) throw new ActionError("actions.input_invalid", "Later must be in the future", { text_key: "workbench.notification.error-later-past" });
       const { path } = await readPersonPath(await source().person(work, caller.signal), putOffs(projectId), now());
       const step = path.now.find(one => one.subject.kind === kind && one.subject.id === id);

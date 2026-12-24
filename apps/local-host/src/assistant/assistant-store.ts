@@ -135,7 +135,7 @@ export interface StoredRound {
   report_only?: true;
   /** What it created or changed, as each change succeeded (`AssistantRound.made`). */
   made?: StoredRoundResult[];
-  /** What was settled or noted for the person's line of matters while it ran, oldest first. It goes with the conversation. */
+  /** What was settled or noted for the person's line of matters while it ran, oldest first. Kept with the round, so it goes when that does. */
   path?: StoredPathNote[];
 }
 

@@ -298,7 +298,7 @@ export async function workLineContains(caller: ActionCallContext, client: Action
   const directory = discovered ?? await client.discover(reader);
   const sources = directory.filter(view => isWorkEventSource(view) && view.action.subject_kinds.includes(subject.kind));
   const answers = await gatherWorkEvents(reader, client, window, sources);
-  return { on_line: answers.some(answer => answer.events?.some(event => sameSubject(event.subject, subject))) };
+  return { on_line: answers.some(answer => answer.events?.some(event => !event.along_the_way && sameSubject(event.subject, subject))) };
 }
 
 export async function readWorkLine(caller: ActionCallContext, client: ActionClient, request: WorkLineReadRequest, items?: MainlineItemPorts, reviews?: TaskReviewPorts, slice?: WorkEventSliceReader): Promise<WorkLineReadResult> {
@@ -381,7 +381,7 @@ function timeRoles(declared: OwnedPresentationObject): { title?: string; due?: s
 
 export async function readWaiting(caller: ActionCallContext, client: ActionClient, window: WorkEventWindow): Promise<WaitingReadResult> {
   const line = await readWorkLine(caller, client, window), tasks = line.table.tasks;
-  const waitingTasks = tasks.filter(task => task.waiting), onLine = new Set(line.events.map(event => subjectKey(event.subject)));
+  const waitingTasks = tasks.filter(task => task.waiting), onLine = new Set(line.events.filter(event => !event.along_the_way).map(event => subjectKey(event.subject)));
   const items: WaitingItem[] = line.events.filter(event => event.waiting).map(event => {
     const task = waitingTasks.find(candidate => candidate.serves.some(served => sameSubject(served, event.subject)));
     return { subject: event.subject, source: task ? "task" : "event", event_id: event.id, ...(task ? { task: task.subject } : {}), since: task?.updated_at ?? event.occurred_at, open: event.open };

@@ -107,6 +107,9 @@ export interface ActionUserAction {
   readonly prompted_subject_id?: string;
 }
 
+/** A piece of a plugin's own work, by the plugin's name for it. `led`: not the work something is done for, but what set that work off. */
+export interface PieceOfWork { readonly plugin_uuid: string; readonly work: string; readonly led?: true }
+
 /** Supplied by the authenticated host, never taken from model/tool arguments. */
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
   /** Host-only capture for one exact subject-state call; never business input. */
@@ -119,8 +122,11 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * Host never reads it back from there.
    */
   readonly principal: CallPrincipal;
-  /** The pieces of work of the plugins this call came through (`PluginExecutionControl.work`), each under the plugin the Host knows it from. It grants nothing. */
-  readonly pieces_of_work?: readonly { readonly plugin_uuid: string; readonly work: string }[];
+  /**
+   * The pieces of work of the plugins this call came through (`PluginExecutionControl.work`), each under the plugin the Host knows it from, and with
+   * `led` those whose change set off the work it is for (`services.due.watch`). It grants nothing.
+   */
+  readonly pieces_of_work?: readonly PieceOfWork[];
   /** Memory read intent fixed by a protected Host entry; never copied from business/model input. Absent means task. */
   readonly memory_read_mode?: "explicit" | "task";
   /** Validated Memory HTTP command identity, separate from this request's call_id. Grants nothing; never a model argument. */

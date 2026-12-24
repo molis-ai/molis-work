@@ -5,7 +5,7 @@ import { nextRecurrenceTimes, objectSchema as object } from "@molis-ai/molis-wor
 import { t as uiText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { addsNothing, agreedKeys, agreementOf, beyond, usesOf, versionOf, type AbilityNow, type AutoNote, type AutoRecord } from "./auto.js";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
-import { isDirectPerson, type DirectPersonCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectPerson, unattendedWorkId, type DirectPersonCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { objectSourcesOf } from "./catalog.js";
 import { WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
 import type { ActionReach, Executor } from "./execute.js";
@@ -13,6 +13,7 @@ import { goesByItself, OPEN_RUN_STATES, type Workflow, type WorkflowRun } from "
 import type { StartedBy, WorkflowStart } from "./shape.js";
 import type { WorkflowsStore, WorkflowsStores } from "./store.js";
 import { flatSteps, type WorkflowStep } from "./steps.js";
+import { abilityNow, assertRunnable, stepTitle } from "./uses.js";
 
 /** What the platform gives a workflow that starts by itself. Without them (a test of something else) nothing does. */
 export interface AutoPorts extends WorkflowsStores {
@@ -51,17 +52,18 @@ export const autoSchemas = {
   review: TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA,
   open: object({ id, revision: { type: "integer", minimum: 1 }, title: { type: "string" }, version: id, uses: { type: "array", items: { type: "object" } }, old: choice, left: choice }),
   close: object({ id }),
-  wake: object({ entry_key: { type: "string", minLength: 1 }, due_at: { type: "string", minLength: 1 }, change: object({ works: { type: "array", items: { type: "string" } }, others: { type: "boolean" }, gone: { const: true } }, ["works", "others"]) }, ["entry_key", "due_at"]),
+  wake: object({ entry_key: { type: "string", minLength: 1 }, due_at: { type: "string", minLength: 1 }, change: object({ works: { type: "array", items: { type: "string" } }, led: { type: "array", items: { type: "string" } }, others: { type: "boolean" }, gone: { const: true } }, ["works", "led", "others"]) }, ["entry_key", "due_at"]),
   begin: object({ id, by: { type: "object" } }),
   carryOn: object({ id }),
 } as const;
 
+/** The two commands only a workflow itself runs, as the actions declare them. */
+export interface OwnCommands { readonly begin: Parameters<PluginUnattendedClient["run"]>[2]; readonly carryOn: Parameters<PluginUnattendedClient["run"]>[2] }
+
 export interface AutoParts {
   readonly ports: AutoPorts;
+  readonly commands: OwnCommands;
   readonly executor: Pick<Executor, "listNow" | "more">;
-  readonly stepTitle: (step: WorkflowStep) => string;
-  abilityNow(reach: ActionReach, steps: readonly WorkflowStep[]): Promise<AbilityNow>;
-  assertRunnable(reach: ActionReach, workflow: Workflow): Promise<void>;
   /** The run as it really stands (one nothing carries on was cut off). */
   standing(store: WorkflowsStore, runId: string): WorkflowRun;
   /** Whether something of it is being done here just now. */
@@ -76,7 +78,7 @@ export interface AutoParts {
   letGo(runId: string, working: readonly string[]): Promise<void>;
 }
 
-export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunnable, standing, isActive, moves, carryOn, ends, stopIn, letGo }: AutoParts) {
+export function createAuto({ ports, commands, executor, standing, isActive, moves, carryOn, ends, stopIn, letGo }: AutoParts) {
   const now = () => new Date().toISOString();
   /** Whether it starts by itself now: the person's record here, nothing added since, and the platform's grant for that very version. */
   const isOn = (workflow: Workflow, record: AutoRecord | undefined): boolean =>
@@ -226,13 +228,13 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
 
   const due = async ({ entry_key, due_at, change }: Pick<PluginDueDelivery, "entry_key" | "due_at" | "change">): Promise<void> => {
     if (entry_key === OVERVIEW_REFRESH_ENTRY_KEY) { await recheck(); return; }
-    if (entry_key.startsWith(WATCH)) { await changed(entry_key.slice(WATCH.length), due_at, change ?? { works: [], others: true }); return; }
+    if (entry_key.startsWith(WATCH)) { await changed(entry_key.slice(WATCH.length), due_at, change ?? { works: [], led: [], others: true }); return; }
     if (!entry_key.startsWith(KEY)) return;
     const workflowId = entry_key.slice(KEY.length), { workflow, record, busy } = ports.read(store => ({ workflow: found(store, workflowId), record: store.auto(workflowId), busy: store.openRuns(workflowId).length > 0 }));
     // Turned off, taken back or changed since: the time is let go, and so is the entry.
     if (!workflow || !isOn(workflow, record)) { await keep(workflowId); await stopOwn(workflowId); return; }
     if (busy) await note(workflowId, { kind: "busy", at: due_at });
-    else await ports.unattended!.run(workflowId, record!.version, autoCommands.begin!, { id: workflowId, by: { kind: "time", at: due_at } });
+    else await ports.unattended!.run(workflowId, record!.version, commands.begin, { id: workflowId, by: { kind: "time", at: due_at } });
     await shows(workflow, nextOf(workflow));
   };
 
@@ -249,18 +251,20 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
     return chain;
   };
   /**
-   * What it watches changed. What it changed itself is no reason to start again; what another workflow changed is, unless this one had set that
-   * off: then the two would go on for ever, and it stops here. Whoever else changed it meanwhile makes it an ordinary change.
+   * What it watches changed. What it changed itself is no reason to start again; what another workflow or another plugin changed is, unless this one
+   * had set that off: then the two would go on for ever, and it stops here. Whoever else changed it meanwhile makes it an ordinary change.
    */
-  const changed = async (workflowId: string, at: string, { works, others, gone }: PluginDueChange): Promise<void> => {
+  const changed = async (workflowId: string, at: string, { works, led, others, gone }: PluginDueChange): Promise<void> => {
     const { workflow, record, busy, from, back } = ports.read(store => {
       const other = works.filter(runId => { try { return store.run(runId).workflow_id !== workflowId; } catch { return false; } }), chain = others ? new Map<string, WorkflowRun>() : chainOf(store, other);
-      return { workflow: found(store, workflowId), record: store.auto(workflowId), busy: store.openRuns(workflowId).length > 0, from: other, back: chain.has(workflowId) ? [...chain.values()][0]! : undefined };
+      // Only another plugin stands between: it is not told which.
+      const round = !others && chainOf(store, led).has(workflowId);
+      return { workflow: found(store, workflowId), record: store.auto(workflowId), busy: store.openRuns(workflowId).length > 0, from: [...new Set([...other, ...led])], back: chain.has(workflowId) ? (({ workflow_id, title }) => ({ workflow_id, title }))([...chain.values()][0]!) : round ? {} : undefined };
     });
     if (!workflow || !isOn(workflow, record)) { await keep(workflowId); await stopOwn(workflowId); return; }
     if (gone) { await off(workflowId, { kind: "gone", at: now() }); return; }
     if (!others && !from.length) return;
-    if (back) { await off(workflowId, { kind: "loop", at: now(), workflow_id: back.workflow_id, title: back.title }); return; }
+    if (back) { await off(workflowId, { kind: "loop", at: now(), ...back }); return; }
     if (busy) {
       // One more run is owed for all of it: for whoever else changed it, or for every run that did.
       await ports.write(store => {
@@ -269,7 +273,7 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
       });
       return;
     }
-    await ports.unattended!.run(workflowId, record!.version, autoCommands.begin!, { id: workflowId, by: { kind: "change", at, ...(others ? {} : { from }) } });
+    await ports.unattended!.run(workflowId, record!.version, commands.begin, { id: workflowId, by: { kind: "change", at, ...(others ? {} : { from }) } });
   };
   /** Turned off by what happened, not by the person: it says why, and what it was doing by itself stops. */
   const off = async (workflowId: string, why: AutoNote): Promise<void> => {
@@ -278,7 +282,7 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
     await stopOwn(workflowId);
     const title = ports.read(store => found(store, workflowId)?.title) || uiText.text("workflows.flow.untitled");
     await ports.notifications?.send({ channel_id: "off", key: `${workflowId}:off:${why.at}`, title: { key: "workflows.auto.notice.off", args: textArgs({ title }) },
-      body: why.kind === "loop" ? { key: "workflows.start.loop", args: textArgs({ title: why.title }) } : { key: "workflows.auto.notice.off-gone" }, open: { surface: WORKFLOWS_PLUGIN_ID, id: workflowId, title } });
+      body: why.kind !== "loop" ? { key: "workflows.auto.notice.off-gone" } : why.workflow_id ? { key: "workflows.start.loop", args: textArgs({ title: why.title || uiText.text("workflows.flow.untitled") }) } : { key: "workflows.auto.notice.off-loop" }, open: { surface: WORKFLOWS_PLUGIN_ID, id: workflowId, title } });
   };
   /** Whether it was starting by itself and no longer does for a reason that is not the person's own switch: the list and its page say so. */
   const turnedOff = (workflowId: string): boolean => ports.read(store => { const record = store.auto(workflowId); return !!record && !startsIn(store, workflowId) && (record.on || !!record.note && record.note.kind !== "busy" && record.note.kind !== "cut"); });
@@ -288,7 +292,7 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
   const over = async (workflowId: string): Promise<void> => {
     const { workflow, record, busy } = ports.read(store => ({ workflow: found(store, workflowId), record: store.auto(workflowId), busy: store.openRuns(workflowId).length > 0 }));
     if (!record?.owes || busy || !workflow?.start?.watch || !isOn(workflow, record)) return;
-    await ports.unattended!.run(workflowId, record.version, autoCommands.begin!, { id: workflowId, by: { kind: "change", ...record.owes } });
+    await ports.unattended!.run(workflowId, record.version, commands.begin, { id: workflowId, by: { kind: "change", ...record.owes } });
   };
 
   /** Runs that were going on by themselves when this computer stopped: nobody else would hear of them. */
@@ -344,7 +348,7 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
   /** Only the work itself, as the platform's grant names it, may begin a run or carry one on as that work. */
   const assertItself = (caller: ActionExecutionContext, workflowId: string): AutoRecord => {
     const record = ports.read(store => store.auto(workflowId)), principal = caller.principal;
-    if (principal?.kind !== "workflow" || principal.workflow_id !== workflowId || caller.delegated_by !== undefined || !record?.on) throw new ActionError("actions.forbidden", "Only the workflow itself starts this way", { text_key: "common.error.forbidden" });
+    if (principal?.kind !== "workflow" || principal.workflow_id !== unattendedWorkId(WORKFLOWS_PLUGIN_ID, workflowId) || caller.delegated_by !== undefined || !record?.on) throw new ActionError("actions.forbidden", "Only the workflow itself starts this way", { text_key: "common.error.forbidden" });
     return record;
   };
   const begin = async (input: { readonly id: string; readonly by: object }, caller: ActionExecutionContext): Promise<WorkflowRun> => {
@@ -374,7 +378,7 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
     const { version } = ports.read(store => store.auto(run.workflow_id))!;
     // Should the platform refuse, somebody still comes to find it cut off, and says so.
     watch();
-    await ports.unattended!.run(run.workflow_id, version, autoCommands.carryOn!, { id: run.run_id });
+    await ports.unattended!.run(run.workflow_id, version, commands.carryOn, { id: run.run_id });
   };
   const carriesOn = async (runId: string, caller: ActionExecutionContext): Promise<WorkflowRun> => {
     const run = ports.read(store => store.run(runId));
@@ -399,6 +403,3 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
   return { dealt, view, starts, startsIn, turnedOff, edited, keep, look, review, open, close, stopOwn, due, recheck, over, begin, carriesOn, resume, agreedNow };
 }
 export type Auto = ReturnType<typeof createAuto>;
-
-/** The two commands only a workflow itself runs; set by the actions, which declare them. */
-export const autoCommands: { begin?: Parameters<PluginUnattendedClient["run"]>[2]; carryOn?: Parameters<PluginUnattendedClient["run"]>[2] } = {};

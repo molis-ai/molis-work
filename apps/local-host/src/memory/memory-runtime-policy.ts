@@ -10,7 +10,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type MemoryCardAccess, MEMORY_CONSUMERS, MEMORY_EVERYWHERE, type MemoryConsumer, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { formationAllowed, memoryErrors, pluginReadsKind, spaceOf, usedIn, type MemoryForgettingPhase, type MemoryReaderIdentity } from "@molis-ai/molis-work-service-memory";
+import { formationAllowed, MEMORY_MAY_CHANGE, memoryErrors, pluginReadsKind, spaceOf, usedIn, type MemoryForgettingPhase, type MemoryReaderIdentity } from "@molis-ai/molis-work-service-memory";
 import { assistantMemorySourceWork } from "../assistant/assistant-memory-bridge.js";
 import { onPluginChanged } from "../effective-plugin-manifests.js";
 import { PROLOGUE_APP_ID } from "../product-version.js";
@@ -65,6 +65,7 @@ function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtrac
       kinds: { values: KINDS.map(id => ({ id, label: id })) },
       lifecycles: { values: [{ id: "long-term", label: "长期", retention: "persistent" },
         { id: "short-term", label: "短期", retention: "expiry" }, { id: "session", label: "会话", retention: "session" }] },
+      extra: [MEMORY_MAY_CHANGE],
     },
     matrix: { default: { actions: ["read", "write"], formation: [] },
       rows: scenes.map(scene => ({ id: scene, selector: { scenes: [scene], consumers: [...MEMORY_CONSUMERS] },

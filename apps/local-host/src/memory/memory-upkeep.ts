@@ -56,6 +56,7 @@ function draftSchema(input: AgentMemoryExtractionRequest, slotIds: string[]) {
     applies_when: { type: "object", properties: { task: { type: "string" } }, required: ["task"] },
     suggested_basis: { type: "string", enum: ["explicit", "inferred"] },
     card: { type: "string" },
+    until: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" }, check_first: { type: "boolean" },
     evidence: { type: "array", minItems: 1, items: { type: "object",
       properties: { source_id: { type: "string", enum: input.sources.map((_, index) => `s${index}`) }, quote: { type: "string", minLength: 1 } },
       required: ["source_id", "quote"] } },
@@ -68,6 +69,7 @@ const FORMATION_SCHEMA = { type: "object", properties: { drafts: { type: "array"
   slot_id: { type: "string" }, text: { type: "string" },
   applies_when: { type: "object", properties: { task: { type: "string" } } },
   suggested_basis: { type: "string", description: "explicit or inferred" }, card: { type: "string", description: "id from cards, or omitted" },
+  until: { type: "string", description: "YYYY-MM-DD, the last day it holds, or omitted" }, check_first: { type: "boolean", description: "true when it may have changed by the time it is used" },
   evidence: { type: "array", items: { type: "object", properties: { source_id: { type: "string" }, quote: { type: "string" } } } },
 } } } }, required: ["drafts"] } satisfies PrologueStructuredRequest["schema"];
 
@@ -94,7 +96,9 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
     result.validateResult(); input.signal.throwIfAborted();
     if (result.structured === undefined) recordKeptMemoryReply(homeDirectory, caller, MEMORY_EXTRACT.prompt_id, result);
     const wellFormed = compileActionSchema(draftSchema(input, [...slots.keys()]));
-    const drafts = ((result.structured as { drafts: unknown[] } | undefined)?.drafts ?? []).filter((draft): draft is MemoryExtractionModelDraft => wellFormed(draft));
+    // "None" is often written as null or a blank: the field is then not there, and the draft stands.
+    const said = (draft: unknown) => draft && typeof draft === "object" ? Object.fromEntries(Object.entries(draft).filter(([, value]) => value !== null && value !== "")) : draft;
+    const drafts = ((result.structured as { drafts: unknown[] } | undefined)?.drafts ?? []).map(said).filter((draft): draft is MemoryExtractionModelDraft => wellFormed(draft));
     const projected = projectMemoryExtractionDrafts(input, slots, drafts);
     const outputTokens = reportedTokenTotal(result.usage, "output");
     // The SDK counts cached input inside input (it rejects cached > input). How a Provider reports input depends on its protocol,

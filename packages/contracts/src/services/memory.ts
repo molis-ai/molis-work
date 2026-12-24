@@ -54,8 +54,8 @@ export function memoryUsedIn(spaces: readonly string[], here: string | null): Me
   return here !== null && spaces.includes(here) ? "this_project" : "another_project";
 }
 /** One memory as an AI's tool hands it over: where it is used and the day it was noted, never whose project else. */
-export const memoryLine = ({ memory_id, spaces, text, created_at }: Pick<MemoryItem, "memory_id" | "spaces" | "text" | "created_at">, here: string | null) =>
-  ({ memory_id, used_in: memoryUsedIn(spaces, here), text, ...(created_at ? { noted_at: created_at.slice(0, 10) } : {}) });
+export const memoryLine = ({ memory_id, spaces, text, created_at, check_first }: Pick<MemoryItem, "memory_id" | "spaces" | "text" | "created_at" | "check_first">, here: string | null) =>
+  ({ memory_id, used_in: memoryUsedIn(spaces, here), text, ...(created_at ? { noted_at: created_at.slice(0, 10) } : {}), ...(check_first ? { check_first } : {}) });
 
 /** Which of the person's two sets of switches: their own (everywhere and the personal space), or a project's. */
 export type MemoryScope = "personal" | "project";
@@ -149,6 +149,8 @@ export interface MemoryItem {
   /** Why it is switched off; null while active. */
   state_reason: MemoryDisabledReason | null;
   expires_at: string | null;
+  /** 用前先查: what it says may have changed since, so whoever uses it looks first at how things are now. */
+  check_first?: true;
   approved_by: MemoryApproval | null;
   /** A plugin's own memory: only that plugin writes it. Null for the person's and the project's shared memories. */
   plugin_id: string | null;
@@ -865,6 +867,8 @@ export interface MemoryCandidateRecord extends MemoryCandidate {
   source_refs?: readonly import("./agent-host-memory.js").AgentMemorySourceRef[];
   /** Formal retention intent, not the candidate waiting deadline. Absent means it was not recorded. */
   formal_expires_at?: string | null;
+  /** Kept as one that may have changed by the time it is used. */
+  check_first?: true;
   actor_id: string;
 }
 

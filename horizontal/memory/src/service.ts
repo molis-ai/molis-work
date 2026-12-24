@@ -99,7 +99,8 @@ export class MemoryService {
     this.conversations = createMemoryConversations(ports.ledger, () => ports.now?.() ?? new Date());
     this.filing = createMemoryCards({ ledger: ports.ledger, ...(ports.cards ? { cards: ports.cards } : {}), now, newId });
     const cards = this.filing;
-    this.promotions = createMemoryPromotion({ ledger: ports.ledger, now, prefsIn: this.preferences.prefsIn });
+    this.promotions = createMemoryPromotion({ ledger: ports.ledger, now, prefsIn: this.preferences.prefsIn,
+      cardEverywhere: (actor_id, cardId) => cards.chosen({ actor_id, project_id: null, consumer: "ui", person: true }, cardId)?.everywhere === true });
     this.forgetting = createMemoryForgetting({ ...ports, operations: this.operations });
     this.scopeCommands = createMemoryScopeCommands({
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent, backend: ports.backend, ledger: ports.ledger,

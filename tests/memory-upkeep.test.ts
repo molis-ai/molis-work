@@ -1504,9 +1504,8 @@ test("B-05 promoted memory extraction, tidy pair parsing, and upkeep slot rules 
       { id: "replace:mem-1:pref", scope: "user", owner: "u1", origin: "test", meta: { kind: "preference", source: "accepted" }, replacement: { memory_id: "mem-1", expected_version: 2 } },
     ],
     context: {
-      replaying: false, work_title: "Daily work",
+      replaying: false,
       existing: [{ memory_id: "mem-1", version: 2, used_in: "everywhere", kind: "preference", text: "Always use dark mode" }],
-      pending: [{ candidate_id: "cand-1", version: 1, kind: "preference", text: "Keep PRs focused", work_title: null, applies: {}, sources: [{ event_id: "e1", version: "1" }] }],
     },
   };
   const { slots, payload } = prepareMemoryExtraction(request);
@@ -1518,13 +1517,11 @@ test("B-05 promoted memory extraction, tidy pair parsing, and upkeep slot rules 
     { slot_id: "d1", text: "Prefer light mode", suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: "light" }] },
     // Duplicate of existing memory is filtered out.
     { slot_id: "d0", text: "Always use dark mode.", suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: "dark" }] },
-    // Duplicate of pending candidate with matching sources/applies is filtered out.
-    { slot_id: "d0", text: "Keep PRs focused", applies_when: { task: "   " }, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: "focused" }] },
     // Distinct new draft keeps blank applies_when stripped and sorts ahead of replacement.
     { slot_id: "d0", text: "Use concise diffs", applies_when: { task: " " }, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: "concise" }] },
   ]);
   assert.deepEqual(projected.map(d => ({ slot_id: d.slot_id, text: d.text, applies_when: d.applies_when })), [
-    { slot_id: "new:pref:2", text: "Use concise diffs", applies_when: undefined },
+    { slot_id: "new:pref:1", text: "Use concise diffs", applies_when: undefined },
     { slot_id: "replace:mem-1:pref", text: "Prefer light mode", applies_when: undefined },
   ]);
 

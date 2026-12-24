@@ -11,7 +11,7 @@ import { basisReason } from "./change-content.js";
 import { candidateView, disableEarlierContentUndo, formatOrigin, fromAppliesWhen, fromEntryMeta, suggestionFromMemory, suggestionWithWords, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
-import { assertFormationFacts, assertManagedMemorySession, belongsToMemorySession, CANDIDATE_TTL_MS, candidateExpired, newMemoryClassification } from "./policy.js";
+import { assertFormationFacts, assertManagedMemorySession, belongsToMemorySession, CANDIDATE_TTL_MS, candidateExpired, drawnMeta, newMemoryClassification } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import type { MemoryCardsApi } from "./cards.js";
 import { viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
@@ -306,13 +306,13 @@ export function createMemoryCandidates(ports: {
         const targetCondition = ports.operations.formal(caller, target, `accept-target:${candidateId}`, candidate?.replacement?.expected_version);
         const entry = await backend.candidates.settleInto({ candidate_id: candidateId,
           candidate_expected_version: decision.expected_version!, operation_id: decision.operation_id, ...optSignal(caller.signal),
-          target: { memory_id: target.entry.memory_id, expected_version: targetCondition.expected_version, change: { text, meta: toEntryMeta(meta, target.entry.meta) } }, by: { by: "person" } });
+          target: { memory_id: target.entry.memory_id, expected_version: targetCondition.expected_version, change: { text, meta: toEntryMeta(meta, drawnMeta(target.entry.meta, { expires_at: formalExpiry, check_first: record.check_first })) } }, by: { by: "person" } });
         revision = { version: entry.version, change: "replaced", by: "person", at };
         located = { entry, meta: fromEntryMeta(entry)! };
         change = "replaced";
       } else {
         const entry = await backend.candidates.accept({ candidate_id: candidateId,
-          expected_version: decision.expected_version!, operation_id: decision.operation_id, ...optSignal(caller.signal), text, origin, meta: toEntryMeta(facts, held) });
+          expected_version: decision.expected_version!, operation_id: decision.operation_id, ...optSignal(caller.signal), text, origin, meta: toEntryMeta(facts, held && drawnMeta(held, { expires_at: formalExpiry, check_first: record.check_first })) });
         if (entry.version !== decision.expected_version! + 1) throw memoryErrors.conflict("A later revision superseded the accepted suggestion", { key: "workbench.memory.error.memory-changed" });
         revision = { version: entry.version, change: "created", by: "person", at };
         located = { entry, meta: fromEntryMeta(entry)! };

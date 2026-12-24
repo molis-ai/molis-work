@@ -13,10 +13,10 @@ import {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fromEntryMeta, isMergedAway, mergedInto } from "./facts.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
-import { automaticMemoryHold, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText } from "./policy.js";
+import { personOriginals } from "./formation.js";
+import { automaticMemoryHold, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, quotesOf } from "./policy.js";
 import { formationAllowed, projectPrefsKey } from "./preferences.js";
 import { sameSpaces, spaceOf, usedIn } from "./spaces.js";
-import { theirWords } from "./spoken.js";
 import { isErrorCode, memoryErrors, optSignal, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
 import { isSpaceClearPlan, readTask, saveTask, type SpaceClearPlan } from "./tasks.js";
 
@@ -54,6 +54,8 @@ export interface MemoryPromotionApi {
 export function createMemoryPromotion(ports: {
   ledger: MemoryLedgerPort; now(): Date;
   prefsIn(actor: string, space: string): MemoryPrefs;
+  /** Whether the person had what is filed on that card used everywhere. */
+  cardEverywhere(actor: string, cardId: string): boolean;
 }): MemoryPromotionApi {
   /** A message whose memory the person forgot forms nothing again, wherever that memory was used: the decision itself says so, for good. */
   const sourceAllowed = (actor: string, refs: readonly AgentMemorySourceRef[]) => {
@@ -69,21 +71,21 @@ export function createMemoryPromotion(ports: {
   const decide = (caller: AgentMemoryCaller, request: AgentMemoryPromotionRequest): "promote" | "hold" => {
     request.signal?.throwIfAborted();
     const entry = request.proposed, meta = request.desired.change.meta, here = spaceOf(caller), prefs = ports.prefsIn(caller.actor_id, here);
-    // What an AI keeps by itself is used only where it was said: anything wider waits for the person (decision 122 ③).
+    // What an AI keeps by itself is used only where it was said, or everywhere on a card the person has set so: anything else waits for them (decision 122 ③).
+    const card = ports.ledger.candidates(caller.actor_id).find(note => note.candidate_id === entry.candidate_id)?.card_id;
+    const spaces = !request.desired.target && card && ports.cardEverywhere(caller.actor_id, card) ? [MEMORY_EVERYWHERE] : [here];
     if (caller.source_use !== "learning" || request.policy !== MEMORY_GATE_POLICY || request.version !== MEMORY_GATE_VERSION || !prefs.enabled
       || !formationAllowed(ports.prefsIn(caller.actor_id, MEMORY_EVERYWHERE), prefs) || !prefs.learn_from_work
-      || !meta || !MEMORY_KINDS.includes(meta.kind as MemoryKind) || automaticMemoryHold(meta.kind as MemoryKind, meta.basis ?? null, prefs.auto)
-      || meta.source !== "auto" || !isDeepStrictEqual(meta.approved_by, { by: "policy", policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION })
-      || !sameSpaces(meta.applies_when?.spaces ?? [], [here]) || !sourceAllowed(caller.actor_id, request.sources)) return "hold";
+      || !meta || !MEMORY_KINDS.includes(meta.kind as MemoryKind) || meta.source !== "auto" || !isDeepStrictEqual(meta.approved_by, { by: "policy", policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION })
+      || !sameSpaces(meta.applies_when?.spaces ?? [], spaces) || !sourceAllowed(caller.actor_id, request.sources)) return "hold";
     const target = request.desired.target?.memory_id;
     if (target && (ports.ledger.removed(target)
       || ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === target)))) return "hold";
     const text = request.desired.change.text ?? entry.text;
-    if (text !== entry.text || !isDeepStrictEqual(meta.classification, entry.meta.classification)
-      || meta.namespace !== entry.meta.namespace || !isDeepStrictEqual(meta.applies_when, entry.meta.applies_when)) return "hold";
-    const originals = request.sources.filter(source => source.speaker.kind === "person" && source.speaker.id === caller.actor_id
-      && source.derivation === "original" && Number.isFinite(source.occurred_at_ms) && theirWords(text, [source.text]) !== null);
-    return new Set(originals.map(source => source.event_id)).size >= 2 ? "promote" : "hold";
+    if (text !== entry.text || !isDeepStrictEqual(meta.classification?.scenes, entry.meta.classification?.scenes)
+      || meta.namespace !== entry.meta.namespace || !isDeepStrictEqual({ ...meta.applies_when, spaces: undefined }, { ...entry.meta.applies_when, spaces: undefined })) return "hold";
+    const originals = personOriginals(caller.actor_id, request.sources);
+    return originals.length === request.sources.length && !automaticMemoryHold({ text, quotes: quotesOf(entry.meta), originals: originals.map(source => source.text), enabled: prefs.auto }) ? "promote" : "hold";
   };
   return {
     capability: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide },
@@ -109,7 +111,7 @@ export function createMemoryPromotion(ports: {
         spaces: facts.spaces, memory_id: entry.memory_id,
         kind: before !== undefined ? "auto_replaced" : "auto_kept", text: entry.text, by: "policy", rule: memoryGateRuleText(),
         policy: { policy: input.policy.policy, version: input.policy.version }, ...(trigger_evidence.length ? { trigger_evidence } : {}),
-        reason: tryUiText("workbench.memory.change.promoted") ?? "Two independent statements from you, verified under the current rule", work: note.work ?? null, at: input.at, undoable: true, state: "active",
+        reason: tryUiText("workbench.memory.change.promoted") ?? "Noted from what you said, checked against your own words", work: note.work ?? null, at: input.at, undoable: true, state: "active",
         undo: before !== undefined ? { action: "restore", version: before } : { action: "remove" },
         content: facts.evidence.length ? { evidence: true } : {} };
       ports.ledger.saveChange(change);

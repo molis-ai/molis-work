@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { agentErrors } from "../errors.js";
 import { HARD_SECRET_PATTERNS, redactText, screenInbound, createPrologueError, isPrologueError, type ExactRef, type Runtime, type MemoryCallerContext, type AgentMemoryControl, type MemoryRecallReference } from "@prologue/sdk";
-import { type AgentMemoryCaller, type AgentMemoryFormationContext, type AgentMemoryMutation, type AgentMemoryChange, type AgentMemoryExecutionControl, type AgentMemoryCapability, type AgentMemoryEntry, type AgentMemoryMeta, isTerminalAgentPhase, type AgentActionClient, type AgentFrozenRole, type AgentRecalledMemory, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentMemoryCaller, type AgentMemoryDraftNote, type AgentMemoryFormationContext, type AgentMemoryMutation, type AgentMemoryChange, type AgentMemoryExecutionControl, type AgentMemoryCapability, type AgentMemoryEntry, type AgentMemoryMeta, isTerminalAgentPhase, type AgentActionClient, type AgentFrozenRole, type AgentRecalledMemory, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, exactBoundActionView, requireSynchronous, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
@@ -32,7 +32,7 @@ export interface PrologueMemoryCallFrame {
   formation?: AgentMemoryFormationContext;
   validateContext?: (answered?: boolean) => Promise<void>;
   /** Told which card the model put a slot's draft on. */
-  file?: (slotId: string, cardId: string) => void;
+  noted?: (slotId: string, note: AgentMemoryDraftNote) => void;
   target?: { meta: AgentMemoryMeta };
 }
 
@@ -158,7 +158,7 @@ function candidatesCapability(
 ): AgentMemoryCapability["candidates"] {
   return {
     form: input => call(async bound => formationView(await bound.candidates.form(formationInput(input))),
-      input.trigger === "none" ? undefined : { formation: input.context, ...(input.validate_context ? { validateContext: input.validate_context } : {}), ...(input.file ? { file: input.file } : {}) }),
+      input.trigger === "none" ? undefined : { formation: input.context, ...(input.validate_context ? { validateContext: input.validate_context } : {}), ...(input.noted ? { noted: input.noted } : {}) }),
     propose: input => call(async bound => candidateView(await bound.candidates.propose({ scope: input.scope, owner: input.owner,
       text: input.text, origin: input.origin, ...(input.tags ? { tags: input.tags } : {}), meta: toSdkMemoryMeta(input.meta),
       ...(input.sources ? { sources: input.sources.map(source => ({ eventId: source.event_id, version: source.version })) } : {}) }, mutation(input)))),

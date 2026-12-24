@@ -5,7 +5,7 @@ export {
 export { memoryDuplicateState } from "./mutations.js";
 export { isUnreadableRow, memoryErrors } from "./support.js";
 export { purgeProjectMemories, type MemoryForgettingPhase } from "./forgetting.js";
-export { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_GATE_RULE, MEMORY_UPKEEP_RULE } from "./policy.js";
+export { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_GATE_RULE, MEMORY_MAY_CHANGE, MEMORY_UPKEEP_RULE } from "./policy.js";
 export { type BroughtCategories, type BroughtGuide, type MemoryCardsPort } from "./cards.js";
 export { bindableSpaces, pluginReadsKind, spaceOf, switchesOf, usedIn, type MemoryReaderAccess, type MemoryReaderIdentity } from "./spaces.js";
 export {
@@ -13,7 +13,7 @@ export {
   savePreferenceLayer, MEMORY_SETTING_KEYS, memorySettingActions, memorySettingHandlers, memorySettingOwner, decodePreferenceSetting,
 } from "./preferences.js";
 export { sameText, sameWords, looksLikeInstruction } from "./text.js";
-export { DO_NOT_REMEMBER, quotedFrom, theirMessage, theirWords } from "./spoken.js";
+export { DO_NOT_REMEMBER, quotedFrom, theirMessage } from "./spoken.js";
 export {
   prepareMemoryExtraction, projectMemoryExtractionDrafts,
   type MemoryExtractionModelDraft, type PreparedMemoryExtraction,

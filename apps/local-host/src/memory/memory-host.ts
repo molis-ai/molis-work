@@ -614,7 +614,7 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
             .then(catalog => catalog.originals.map(one => ({ id: one.ref.character_id, title: one.title })), error => { if (abort.signal.aborted) throw error; return []; }),
         ]);
         return { status: 200, body: { categories, waiting, projects, characters, rows: items.map(item => ({ memory_id: item.memory_id, text: item.text, cards: item.cards, spaces: item.spaces, kind: item.kind,
-          source: item.source, basis: item.basis, state: item.state, state_reason: item.state_reason, expires_at: item.expires_at,
+          source: item.source, basis: item.basis, state: item.state, state_reason: item.state_reason, expires_at: item.expires_at, ...(item.check_first ? { check_first: true as const } : {}),
           character: item.character_id ? { id: item.character_id, title: item.character_title ?? "" } : null, said: item.evidence.find(one => one.kind === "said")?.text ?? null })) } satisfies MemoryBoard };
       }
       const readerCards = async () => memoryHostFor(ports.localHost)!.readerCards((await call(memoryActions.cards, {}) as { categories: MemoryCategory[] }).categories);

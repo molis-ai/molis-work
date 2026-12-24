@@ -16,7 +16,6 @@ import { describeBrowserAction, describeDesktopAction } from "../horizontal/agen
 import { roundInstructions } from "../horizontal/agent-host/dist/adapters/prologue-round-lifecycle.js";
 import { projectGuidancePrompt } from "../horizontal/prompts/dist/text.js";
 import { quotedFrom } from "../horizontal/memory/dist/spoken.js";
-import { formationPending } from "../horizontal/memory/dist/formation.js";
 import { pathPattern } from "../horizontal/knowledge/dist/glob.js";
 import { characterRuns } from "../apps/local-host/dist/character-runs.js";
 import { addFollowUpInput, roleInput } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
@@ -189,11 +188,6 @@ test("P2-12: deterministic sorting, injected clocks, Japanese kana quotes, surro
   assert.equal(quotedFrom("これはテストの引用です", ["メモ：これはテストの引用です。よろしくお願いします。"]), true);
   assert.equal(quotedFrom("テスト", ["テストです"]), false);
   assert.equal(quotedFrom("テスト・データ", ["テスト・データ"]), true);
-
-  const caller = { actor_id: "u", project_id: "p", consumer: "assistant" as const, plugin_id: null, session_id: "s1" };
-  const entry = { meta: { classification: { scenes: ["common"] as const }, expires_at_ms: 1_000 } } as unknown as Parameters<typeof formationPending>[1];
-  assert.equal(formationPending(caller, entry, 999), true);
-  assert.equal(formationPending(caller, entry, 1_000), false);
 
   const reports: Array<{ atMs?: number }> = [];
   const node = { id: "child", parent: "work", title: "child", state: "ready" as const, dependsOn: [], attempts: [{ id: "a", state: "settled" }], reports: [], assignee: undefined };

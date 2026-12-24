@@ -102,7 +102,7 @@ export interface MemoryPackedCategory { category_id: string; name: string; keeps
 /** One memory in a list of the person's own, as a row says it. */
 export interface MemoryBoardRow {
   memory_id: string; text: string; cards: string[]; spaces: string[];
-  kind: string; source: string; basis: string | null; state: "active" | "disabled"; state_reason: string | null; expires_at: string | null;
+  kind: string; source: string; basis: string | null; state: "active" | "disabled"; state_reason: string | null; expires_at: string | null; check_first?: true;
   character: { id: string; title: string } | null;
   /** The person's own sentence it rests on, for finding it by what they said. */
   said: string | null;

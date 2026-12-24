@@ -63,20 +63,21 @@ test("MEM-31 cancelling an outstanding extractor returns unknown use and late co
 
 test("concurrent formation calls retain their own immutable caller and one-call context", async t => {
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const seen: Array<{ operation: string; project: string | null; title?: string }> = [];
+  const seen: Array<{ operation: string; project: string | null; said?: string }> = [];
   const env = await fixture(t, { async extract(who, input) {
     if (input.operation_id === "first") { entered.resolve(); await release.promise; }
-    seen.push({ operation: input.operation_id, project: who.project_id, title: input.context?.work_title });
+    seen.push({ operation: input.operation_id, project: who.project_id, said: input.context?.existing[0]?.text });
     return { drafts: [] };
   } });
-  const context = { work_title: "first original title", existing: [], pending: [] };
+  const kept = (text: string) => ({ memory_id: "kept", version: 1, used_in: "this_project" as const, kind: "fact", text });
+  const context = { existing: [kept("first original")] };
   const first = env.bound().candidates.form({ ...request("first"), context });
-  context.work_title = "mutated outside";
+  context.existing[0]!.text = "mutated outside";
   await entered.promise;
-  const second = await env.bound().candidates.form({ ...request("second"), context: { work_title: "second title", existing: [], pending: [] } });
+  const second = await env.bound().candidates.form({ ...request("second"), context: { existing: [kept("second")] } });
   release.resolve(); assert.equal((await first).outcome, "completed"); assert.equal(second.outcome, "completed");
-  assert.deepEqual(seen, [{ operation: "second", project: "project-form", title: "second title" },
-    { operation: "first", project: "project-form", title: "first original title" }]);
+  assert.deepEqual(seen, [{ operation: "second", project: "project-form", said: "second" },
+    { operation: "first", project: "project-form", said: "first original" }]);
 });
 
 test("Host extractor performs one real HTTP generation, preserves canonical evidence and usage, and rejects invented slots", { timeout: 30_000 }, async t => {
@@ -102,11 +103,10 @@ test("Host extractor performs one real HTTP generation, preserves canonical evid
     MOLIS_WORK_TEXT_BASE_URL: `http://127.0.0.1:${address.port}/v1`, MOLIS_WORK_TEXT_MODEL: "fixture" }, resolveInference: async () => env.adapter().inference });
   const bound = () => env.memory().withCaller(caller);
   const seen = () => env.memory().withCaller(PERSON);
-  const result = await bound().candidates.form({ ...request("http"), context: { replaying: true, work_title: "本轮工作", existing: [],
-    pending: [{ candidate_id: "visible-old", version: 1, kind: "fact", text: "旧草稿", sources: [{ event_id: "hidden-identity", version: "1" }], applies: { task: "hidden-applicability" } }] } });
+  const result = await bound().candidates.form({ ...request("http"), context: { replaying: true, existing: [{ memory_id: "hidden-identity", version: 7, used_in: "this_project", kind: "fact", text: "旧记忆" }] } });
   assert.equal(result.outcome, "completed"); assert.equal(prompts.length, 1);
   assert.deepEqual(result.extraction, { calls: 1, usage: { input_tokens: 18, output_tokens: 7 } });
-  assert.doesNotMatch(prompts[0]!, /hidden-identity|hidden-applicability|replaying/);
+  assert.doesNotMatch(prompts[0]!, /hidden-identity|replaying/);
   const [candidate] = await seen().candidates.list(STORE.scope, STORE.owner);
   assert.equal(candidate!.suggested_basis, "inferred"); assert.equal(candidate!.meta.basis, undefined);
   assert.equal(candidate!.meta.applies_when?.task, "汇报");

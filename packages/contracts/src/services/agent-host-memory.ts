@@ -13,13 +13,18 @@ export interface AgentMemoryFormationSlot {
 export interface AgentMemoryFormationContext {
   /** Existing operation identity; only used by deterministic filtering, never sent to the model. */
   replaying?: boolean;
-  work_title?: string;
   /** The cards what is drawn out may go on, and what belongs on each. */
   cards?: readonly import("./memory-cards.js").MemoryCardPlace[];
   existing: readonly { memory_id: string; version: number; used_in: import("./memory.js").MemoryUsedIn; kind: string; text: string }[];
-  pending: readonly { candidate_id: string; version: number; kind: string; text: string; work_title?: string | null;
-    /** Current explicit extraction evidence only; these fields are not model context. */
-    sources?: readonly AgentMemorySourceRef[]; applies?: AgentMemoryMeta["applies_when"] }[];
+}
+/** What the model said of a draft beside its words. The runtime's suggestion has no place for it. */
+export interface AgentMemoryDraftNote {
+  /** One of the context's `cards`. */
+  card_id?: string;
+  /** It holds until then and no longer. */
+  until?: string;
+  /** It may have changed by the time it is used. */
+  check_first?: true;
 }
 export interface AgentMemoryFormationInput {
   operation_id: string;
@@ -33,8 +38,8 @@ export interface AgentMemoryFormationInput {
    * refuses the dispatch at no cost, a change after it must not throw the paid answer away (decision 70); a withdrawal refuses either way (C-09).
    */
   validate_context?(answered?: boolean): Promise<void>;
-  /** Told which card the model put a slot's draft on. In-process only, like `validate_context`: the runtime keeps no cards. */
-  file?(slot_id: string, card_id: string): void;
+  /** Told what the model said of a slot's draft beside its words. In-process only, like `validate_context`. */
+  noted?(slot_id: string, note: AgentMemoryDraftNote): void;
   signal?: AbortSignal;
 }
 /** Missing directions are unknown, not zero. Calls count SDK extractor invocations, not Provider attempts. */
@@ -48,9 +53,7 @@ export interface AgentMemoryFormationResult {
   code?: string;
 }
 /** Proposed text only. Suggested basis is never approved formal metadata. */
-export interface AgentMemoryExtractionDraft {
-  /** One of the context's `cards`. */
-  card_id?: string;
+export interface AgentMemoryExtractionDraft extends AgentMemoryDraftNote {
   slot_id: string;
   text: string;
   applies_when?: { task: string };

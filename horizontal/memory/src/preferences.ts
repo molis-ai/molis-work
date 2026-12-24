@@ -17,7 +17,7 @@ import { memoryErrors, personOnly, type MemoryCaller } from "./support.js";
 
 export { isCompleteMemoryPrefs as isCompletePrefs } from "@molis-ai/molis-work-contracts/services/memory";
 
-/** The assisted base switches; Home creation explicitly persists reviewed instead. Completing a stored override never chooses whether a Home is new. */
+/** The switches a new Home starts with: it notes things by itself (decision 122). `reviewed` is the choice to be asked about each. */
 export function defaultPrefs(preset: "reviewed" | "assisted" = "assisted"): MemoryPrefs {
   return {
     enabled: true, task_recall: true, form: true, auto: preset === "assisted", learn_from_work: true, learn_from_ui: true,
@@ -147,7 +147,7 @@ function settingSnapshot(ledger: MemoryLedgerPort, scope: SettingsOwnerScope, ke
   if (!isCompleteMemoryPrefs(base) || own !== null && !isCompleteMemoryPrefs(own) || ownLayer && ownLayer.explicit !== (own !== null))
     return { key, revision, state: "unavailable", reason: "Stored memory preferences are incomplete" };
   return { key, state: "ok", revision, layer_revisions: { personal: String(baseLayer.revision), ...(ownLayer && { project: String(ownLayer.revision) }) }, layers: {
-    provider_default: encodePreferenceSetting(defaultPrefs("reviewed")),
+    provider_default: encodePreferenceSetting(defaultPrefs()),
     ...(baseLayer.explicit && { personal: encodePreferenceSetting(base) }),
     ...(own && { project: encodePreferenceSetting(own) }),
   }, effective_value: encodePreferenceSetting(completePrefs(base, own)) };
@@ -174,7 +174,7 @@ export function memorySettingHandlers(ledger: MemoryLedgerPort, assertActive: ()
           const profile = profileKey(key, layer, scope.project_id);
           const explicit = "set" in change;
           const prefs = explicit ? decodePreferenceSetting(change.set) : layer === "project" ? null
-            : defaultPrefs("reviewed");
+            : defaultPrefs();
           savePreferenceLayer(ledger, scope.actor_id, profile, prefs, explicit, scope.project_id ?? undefined);
         },
         saveReceipt: (identity, receipt) => ledger.savePrefsNote(scope.actor_id, receiptProfile(identity), receiptName(identity), receipt),

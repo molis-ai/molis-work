@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DO_NOT_REMEMBER, quotedFrom, sameWords, theirMessage, theirWords } from "@molis-ai/molis-work-service-memory";
+import { DO_NOT_REMEMBER, quotedFrom, sameWords, theirMessage } from "@molis-ai/molis-work-service-memory";
+
+/** The one message of the person's that a text is the whole of. */
+const theirWords = (text: string, messages: readonly string[]) => { const message = theirMessage(text, messages); return message !== null && sameWords(message, text) ? message : null; };
 
 const said = (text: string, ...messages: string[]) => theirWords(text, messages) !== null;
 

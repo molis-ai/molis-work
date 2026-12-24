@@ -1,11 +1,13 @@
 import type { AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   isMemoryScene, MEMORY_FORMAL_KINDS, memorySceneOfCaller,
-  type MemoryBasis, type MemoryChangeRequest, type MemoryEvidenceInput, type MemoryKind,
+  type MemoryBasis, type MemoryChangeRequest, type MemoryEvidenceInput,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { quotedFrom } from "./spoken.js";
 import { memoryErrors, type MemoryBackendCandidate, type MemoryCaller } from "./support.js";
+import { looksLikeInstruction } from "./text.js";
 
 /** New automatic changes record this rule; an existing entry keeps the version that approved it. */
 export const MEMORY_GATE_POLICY = "memory.write-gate";
@@ -29,14 +31,21 @@ export function assertFormationFacts(basis: MemoryBasis, evidence: readonly Memo
     throw memoryErrors.invalid("Invalid basis or missing evidence type or timestamp", { key: "common.error.invalid" });
 }
 
-/** Product approval only. Source verification, permissions and candidate persistence stay with the Service. */
-export function automaticMemoryHold(kind: MemoryKind, basis: MemoryBasis | null, enabled: boolean): string | null {
-  if (basis !== "repeated") return tryUiText("workbench.memory.hold.inferred") ?? "Inferred from work, so it needs your approval before taking effect";
-  if (kind !== "preference" && kind !== "convention") return kind === "fact"
-    ? tryUiText("workbench.memory.hold.fact") ?? "Background facts follow their original source and go stale easily, so please review first"
-    : tryUiText("workbench.memory.hold.experience") ?? "Please review whether this experience applies to future work";
-  if (!enabled) return tryUiText("workbench.memory.hold.auto-off") ?? "Auto-remember is turned off, so please review first";
-  return null;
+/** The person's words a suggestion drawn out of their work rests on, each found in one of their messages by the runtime before it took it. */
+export const quotesOf = (meta: AgentMemoryMeta): string[] => (meta.evidence ?? []).flatMap(one => one.kind === "source-quote" && one.text ? [one.text] : []);
+/** Why something is not kept by itself while the person has that off. */
+export const autoOffText = (): string => tryUiText("workbench.memory.hold.auto-off") ?? "Auto-remember is turned off, so please review first";
+
+/**
+ * Why what was drawn out of the person's own words waits for them; null when it takes effect by itself (decision 122 ①, ⑤). It rests on
+ * words they really sent, checked here and not taken from the model, and it reads like no instruction to an AI. `originals` are only
+ * messages the person wrote: what a page, a mail, a tool or the AI said is never among them.
+ */
+export function automaticMemoryHold({ text, quotes, originals, enabled }: { text: string; quotes: readonly string[]; originals: readonly string[]; enabled: boolean }): string | null {
+  for (const words of [text, ...quotes]) { const instruction = looksLikeInstruction(words); if (instruction) return instruction; }
+  if (!quotes.length || !quotes.every(quote => quotedFrom(quote, originals)))
+    return tryUiText("workbench.memory.hold.unquoted") ?? "It does not rest on words you sent, so it needs your approval before taking effect";
+  return enabled ? null : autoOffText();
 }
 
 // R8 product preset MEM-21 (inventory A2 #42): an unaccepted candidate expires after 14 days.
@@ -98,7 +107,6 @@ export function requestedMemoryClassification(caller: MemoryCaller, expiresAt: s
     ...(target.lifecycle === "session" ? { session_ref: { kind: "session" as const, id: caller.memory_session!.session.session_id, revision: 1 } } : {}) };
 }
 
-/** An explicit correction never supplies new-input defaults or changes hidden canonical constraints. */
 /** Kept until a day is short-term and kept for good is long-term, however that was chosen; a session's own memory stays the session's. */
 export function keptUntil(meta: AgentMemoryMeta, expiresAt: string | null | undefined): AgentMemoryMeta {
   const { classification } = meta;
@@ -106,6 +114,17 @@ export function keptUntil(meta: AgentMemoryMeta, expiresAt: string | null | unde
   return { ...meta, classification: { ...classification, lifecycle: expiresAt === null ? "long-term" : "short-term" } };
 }
 
+const MAY_CHANGE = "check", FIRST = "first";
+/** The classification key saying a memory may have changed since: whoever uses it looks first at how things are now (用前先查). */
+export const MEMORY_MAY_CHANGE = { id: MAY_CHANGE, label: "May have changed", cardinality: "many" as const, values: [{ id: FIRST, label: "Check first" }] };
+export const checkFirst = (meta: AgentMemoryMeta): boolean => !!meta.classification?.extra?.[MAY_CHANGE]?.includes(FIRST);
+/** How long something drawn out of work holds, and whether it may have changed by the time it is used. */
+export function drawnMeta(meta: AgentMemoryMeta, drawn: { expires_at: string | null; check_first?: boolean }): AgentMemoryMeta {
+  const kept = keptUntil(meta, drawn.expires_at), { classification } = kept;
+  return !drawn.check_first || !classification ? kept : { ...kept, classification: { ...classification, extra: { ...classification.extra, [MAY_CHANGE]: [FIRST] } } };
+}
+
+/** An explicit correction never supplies new-input defaults or changes hidden canonical constraints. */
 export function correctedMemoryMeta(previous: AgentMemoryMeta, request: MemoryChangeRequest, now: Date, caller?: MemoryCaller): AgentMemoryMeta {
   const target = request.classification;
   if (!request.kind || !MEMORY_FORMAL_KINDS.includes(request.kind))

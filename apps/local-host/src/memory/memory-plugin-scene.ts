@@ -106,8 +106,8 @@ function openPreferences(home: string, newHome: boolean): boolean {
     if (newHome) ledger.transaction(() => {
       // A concurrent supported entry may have initialized the same fresh Home first; never overwrite its choice.
       if (ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal") || ledger.prefs(LOCAL_PERSON_ACTOR_ID, "project-default")) return;
-      savePreferenceLayer(ledger, LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("reviewed"), false);
-      savePreferenceLayer(ledger, LOCAL_PERSON_ACTOR_ID, "project-default", defaultPrefs("reviewed"), false);
+      savePreferenceLayer(ledger, LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs(), false);
+      savePreferenceLayer(ledger, LOCAL_PERSON_ACTOR_ID, "project-default", defaultPrefs(), false);
       initialized = true;
     });
     if (!isCompletePrefs(ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal"))

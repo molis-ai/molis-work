@@ -38,34 +38,23 @@ test("MEM-31 MEM-FORM a round in which the person said nothing reads no source a
   assert.deepEqual((await memory.changes(person)), []);
 });
 
-test("MEM-FORM independent full originals form once then use v3 promotion and original-operation replay", { timeout: 30_000 }, async t => {
+test("MEM-FORM an original forms once, takes effect in the store as the suggestion it was, and the same operation replays it after a restart", { timeout: 30_000 }, async t => {
   const env = await fixture(t), text = "以后发布说明先写风险";
   env.extraction.set([proposal(text)]);
-  const firstSource = env.originals.add("first-original", text);
-  const first = await env.memory.learnFromWork(caller("first-form"), { said: [text], sources: [firstSource] });
-  assert.equal(first.formation.extraction.calls, 1);
-  assert.equal(first.learned[0]?.outcome, "candidate");
-  const repeated = await env.memory.learnFromWork(caller("same-original-new-job"), { said: [text], sources: [firstSource] });
-  assert.deepEqual(repeated.formation.items, [], "the production extractor filters an already represented original before SDK writes");
-  const secondSource = env.originals.add("second-original", text);
-  const second = await env.memory.learnFromWork(caller("second-form"), { said: [text], sources: [secondSource] });
-  assert.equal(second.recording_error, undefined);
-  assert.equal(second.learned[0]?.outcome, "written");
-  const memoryId = second.learned[0]!.memory_id!;
+  const source = env.originals.add("first-original", text);
+  const first = await env.memory.learnFromWork(caller("first-form"), { said: [text], sources: [source] });
+  assert.deepEqual([first.formation.extraction.calls, first.recording_error, first.learned[0]?.outcome], [1, undefined, "written"]);
+  const memoryId = first.learned[0]!.memory_id!;
   // One table: the promoted suggestion becomes the memory itself, one version on.
   assert.deepEqual((await env.raw(person).list()).map(row => [row.memory_id, row.version]), [[memoryId, 2]]);
-  const pending = await env.memory.candidates(person, { spaces: ["project-a"] });
-  assert.equal(pending.length, 1, "the original single-source candidate remains a real manageable pending candidate");
-  assert.equal(pending[0]!.candidate_id, first.learned[0]!.candidate_id);
+  const repeated = await env.memory.learnFromWork(caller("same-original-new-job"), { said: [text], sources: [source] });
+  assert.deepEqual(repeated.formation.items, [], "what is kept already is filtered before SDK writes");
   await env.close(); const restarted = await env.open();
-  const replay = await restarted.learnFromWork(caller("second-form"), { said: [text], sources: [secondSource] });
+  const replay = await restarted.learnFromWork(caller("first-form"), { said: [text], sources: [source] });
   assert.equal(replay.recording_error, undefined);
   assert.equal(replay.formation.items[0]?.outcome, "replayed");
   assert.deepEqual((await env.raw(person).list()).map(row => [row.memory_id, row.version]), [[memoryId, 2]]);
   assert.equal((await restarted.changes(person)).filter(change => change.kind === "auto_kept").length, 1);
-  const accepted = await restarted.accept({ ...person, operation_id: "accept-covered-original" }, pending[0]!.candidate_id, { expected_version: pending[0]!.version });
-  assert.equal(accepted.memory!.memory_id, memoryId);
-  assert.equal((await env.raw(person).list()).length, 1, "accepting the covered original never adds a second formal memory");
 });
 
 // Anthropic-style protocols report uncached input with cache reads and writes apart; OpenAI-compatible ones report the whole prompt
@@ -78,7 +67,7 @@ for (const shape of [
   { name: "Anthropic-style", includes: false, input: 169, cacheWrite: unknownTokens, expected: 809 },
   { name: "Anthropic-style with a cache write", includes: false, input: 169, cacheWrite: reported(20), expected: 829 },
   { name: "OpenAI-compatible", includes: true, input: 809, cacheWrite: unknownTokens, expected: 809 },
-] as const) test(`MEM-FORM BL-1073 a cache-hit reply (${shape.name}) and a blank condition still form a candidate, with each cached token counted once inside input`, { timeout: 30_000 }, async t => {
+] as const) test(`MEM-FORM BL-1073 a cache-hit reply (${shape.name}) and a blank condition still form a memory, with each cached token counted once inside input`, { timeout: 30_000 }, async t => {
   const env = await fixture(t), text = "以后 Prism 恢复依赖统一用 uv sync --locked";
   env.extraction.reply({ blankTask: true, promptIncludesCache: shape.includes, usage: [{ input: reported(shape.input), output: reported(75), cacheRead: reported(640),
     cacheWrite: shape.cacheWrite, cost: unknownCost }] });
@@ -86,10 +75,9 @@ for (const shape of [
   const result = await env.memory.learnFromWork(caller("cache-hit-blank-task"), { said: [text], sources: [env.originals.add("cache-hit", text)] });
   assert.equal(result.formation.outcome, "completed");
   assert.equal(result.recording_error, undefined);
-  assert.equal(result.learned[0]?.outcome, "candidate");
+  assert.equal(result.learned[0]?.outcome, "written");
   assert.deepEqual(result.formation.extraction.usage, { input_tokens: shape.expected, output_tokens: 75, cached_input_tokens: 640 });
-  const pending = await env.memory.candidates(person, { spaces: ["project-a"] });
-  assert.deepEqual(pending.map(candidate => candidate.applies ?? {}), [{}], "a blank condition is no condition, not an empty one");
+  assert.deepEqual((await env.memory.list(person)).items.map(item => item.applies), [{}], "a blank condition is no condition, not an empty one");
 });
 
 test("MEM-FORM BL-1073 without the Host's rule for its protocol, a formation reports no input rather than a guess", { timeout: 30_000 }, async t => {
@@ -107,6 +95,7 @@ test("MEM-31 MEM-FORM extraction excludes expired, disabled (whatever the reason
   const contexts: Array<{ ids: string[]; targets: string[] }> = [];
   const env = await memoryServiceHome(t, { projects: ["project-a"], now: () => now, sources: originals.port, generate: extraction.generate });
   const memory = await env.open();
+  memory.savePrefs(person, "project", { auto: false });
   const seed = async (text: string, expires_at?: string) => (await memory.write(person, { text, kind: "fact", ...(expires_at ? { expires_at } : {}) })).memory!;
   const expired = await seed("旧短期发布事实", "2026-10-23T11:00:00Z"), disabled = await seed("停用的发布事实"), basisGone = await seed("依据不在的发布事实");
   await env.raw(person).disable({ memory_id: disabled.memory_id, expected_version: disabled.version, operation_id: "disable-context", reason: "person" });
@@ -133,8 +122,8 @@ test("MEM-31 MEM-FORM extraction excludes expired, disabled (whatever the reason
   assert.deepEqual(contexts[1], { ids: [], targets: [] });
 });
 
-test("MEM-FORM model inferred stays pending with two originals; a person can accept its actual version", async t => {
-  const env = await fixture(t), text = "以后发布前先整理风险";
+test("MEM-FORM asked about each, a guess waits, and a person can accept its actual version", async t => {
+  const env = await fixture(t), text = "以后发布前先整理风险"; env.memory.savePrefs(person, "project", { auto: false });
   env.extraction.set([proposal(text, { basis: "inferred" })]);
   const result = await env.memory.learnFromWork(caller("inferred"), { said: [text], sources: [env.originals.add("a", text), env.originals.add("b", text)] });
   assert.equal(result.learned[0]?.outcome, "candidate");
@@ -146,14 +135,13 @@ test("MEM-FORM model inferred stays pending with two originals; a person can acc
   assert.equal(accepted.memory!.approved_by?.by, "person");
 });
 
-for (const changed of ["task-permission", "formal-version", "pending-version"] as const) {
+for (const changed of ["task-permission", "formal-version"] as const) {
   test(`MEM-FORM ${changed} changed after snapshot prevents actual model dispatch`, { timeout: 15_000 }, async t => {
     const originals = originalMemorySources(["project-a"]), extraction = scriptedMemoryExtraction(), text = "以后发布先核对当前负责人";
     const generate = t.mock.fn(extraction.generate);
     const env = await memoryServiceHome(t, { projects: ["project-a"], sources: originals.port, generate });
     const service = await env.open();
     const formal = (await service.write(person, { text: "当前发布负责人是甲", kind: "fact" })).memory!;
-    const pending = await service.propose(person, { text: "待确认的发布负责人", kind: "convention", basis: "inferred", why: "等待确认", from: "extraction" });
     // Keep the actual production extractor; the barrier is in the real SourcePort after the Service snapshot.
     const resolve = originals.port.resolve.bind(originals.port);
     let enter!: () => void, release!: () => void, waiting = true;
@@ -167,16 +155,13 @@ for (const changed of ["task-permission", "formal-version", "pending-version"] a
     await Promise.race([entered, running.then(() => { throw new Error("Formation ended before source barrier"); })]);
     try {
       if (changed === "task-permission") service.savePrefs(person, "project", { task_recall: false });
-      else if (changed === "formal-version") await service.change(person, { memory_id: formal.memory_id, expected_version: formal.version, action: "update", text: "本人改为由乙负责发布" });
-      else await env.raw(person).candidates.close({ candidate_id: pending.candidate_id!, expected_version: 1, operation_id: "discard-context" });
+      else await service.change(person, { memory_id: formal.memory_id, expected_version: formal.version, action: "update", text: "本人改为由乙负责发布" });
     } finally { release(); }
     const result = await running;
     assert.equal(result.formation.outcome, "failed");
     assert.equal(generate.mock.callCount(), 0, "the Service's fixed context must still be valid before actual model dispatch");
     assert.deepEqual(result.learned, []);
-    // One table: closing the waiting suggestion takes it off the waiting list; the ledger note stays as it was.
-    assert.equal((await env.raw(person).candidates.list()).length, changed === "pending-version" ? 0 : 1);
-    assert.equal(env.ledger().candidates(person.actor_id).length, 1);
+    assert.deepEqual([(await env.raw(person).candidates.list()).length, env.ledger().candidates(person.actor_id).length], [0, 0]);
   });
 }
 
@@ -213,7 +198,7 @@ test("MEM-FORM later edit and deletion never rebase a replacement or turn its ac
 });
 
 test("MEM-FORM App registration failure retains SDK receipt and reopens the same candidate after restart", async t => {
-  const env = await fixture(t), text = "以后邮件按日期排序";
+  const env = await fixture(t), text = "以后邮件按日期排序"; env.memory.savePrefs(person, "project", { auto: false });
   env.extraction.set([proposal(text, { basis: "inferred" })]);
   const source = env.originals.add("registration-source", text);
   const save = env.ledger().saveCandidate.bind(env.ledger());
@@ -263,7 +248,7 @@ test("MEM-FORM a later source failure preserves partial candidates and usage for
     return { drafts: slots.map((slot, index) => { const source = index === 0 ? a : b; return { slot_id: slot.id, text: source.text, suggested_basis: "inferred" as const,
       evidence: [{ source, quote: source.text }] }; }), usage: { input_tokens: 24, output_tokens: 8 } };
   } } });
-  const memory = await env.open();
+  const memory = await env.open(); memory.savePrefs(person, "project", { auto: false });
   const result = await memory.learnFromWork(caller("partial-form"), { said: [a.text, b.text], sources: [a, b] });
   assert.equal(result.formation.outcome, "partial");
   assert.deepEqual(result.formation.items.map(item => item.outcome), ["created", "unknown"]);
@@ -278,31 +263,6 @@ test("MEM-FORM a later source failure preserves partial candidates and usage for
   assert.equal(retry.formation.items[0]!.candidate!.candidate_id, firstId);
   assert.equal(env.ledger().candidates(person.actor_id).length, 2);
   assert.equal((await env.raw(person).candidates.list()).length, 2);
-});
-
-test("MEM-31 MEM-FORM pending review context cannot expose another scene, private namespace or expired candidate", async t => {
-  let now = new Date("2026-10-01T00:00:00Z");
-  const originals = originalMemorySources(["project-a"]), extraction = scriptedMemoryExtraction();
-  const env = await memoryServiceHome(t, { projects: ["project-a"], now: () => now, sources: originals.port, generate: extraction.generate });
-  const memory = await env.open();
-  const input = (text: string) => ({ text, kind: "convention" as const, basis: "inferred" as const, why: "等待本人审阅", from: "extraction" as const });
-  await memory.propose(person, input("旧等待约定"));
-  now = new Date("2026-10-23T00:00:00Z");
-  await memory.propose({ ...person, current_scene: "coding" }, input("编程专属约定"));
-  await memory.propose(person, input("私有插件约定"), { classificationMeta: { classification: { scenes: ["common"], lifecycle: "long-term" }, namespace: "private-plugin" } });
-  const visible = await memory.propose(person, input("公开待审约定"));
-  const before = await env.raw(person).candidates.list();
-  let seen: string[] = [];
-  const backend = observeMemoryBackend(env.raw(person), bound => ({ ...bound, candidates: { ...bound.candidates, async form(input) {
-    seen = input.context?.pending.map(row => row.candidate_id) ?? []; return bound.candidates.form(input);
-  } } }));
-  const service = new MemoryService({ access: openAccess, backend, ledger: env.ledger(), now: () => now }), text = "以后发布前核对负责人";
-  extraction.set([proposal(text, { basis: "inferred" })]);
-  const result = await service.learnFromWork(caller("pending-context"), { said: [text], sources: [originals.add("pending-context-source", text)] });
-  assert.equal(result.formation.outcome, "completed");
-  assert.deepEqual(seen, [visible.candidate_id]);
-  const after = await env.raw(person).candidates.list();
-  assert.deepEqual(after.filter(row => before.some(old => old.candidate_id === row.candidate_id)), before);
 });
 
 test("MEM-FORM all 144 fixed destinations fit a real invocation and same-kind drafts remain independent", { timeout: 30_000 }, async t => {

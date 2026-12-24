@@ -62,19 +62,10 @@ export function theirMessage(text: string, messages: readonly string[]): string 
 }
 
 /**
- * The message of the person's that the text is the whole of (see `theirMessage`); null otherwise. Used where the model's own wording is what
- * would be kept (a suggestion drawn out of work, a promotion), so a part of a message can never stand as their whole words there.
- */
-export function theirWords(text: string, messages: readonly string[]): string | null {
-  const message = theirMessage(text, messages);
-  return message !== null && fold(message) === fold(trimmed(text)) ? message : null;
-}
-
-/**
  * Whether a quote is a real stretch of what the person said: within a message once spacing, punctuation and case are set aside, and a stretch
  * that means something — a whole message, or at least six characters in three or more units (Chinese characters, words, numbers). A word or two
- * out of a message is not “what they said”: it can be found in almost anything. Used to tell an inference from a request the person made
- * (the evidence on a suggestion drawn out of their work); it does not make a memory theirs, `theirWords` does.
+ * out of a message is not “what they said”: it can be found in almost anything. What was drawn out of their
+ * work takes effect by itself only on such words (`automaticMemoryHold`); it does not make a memory their own words, `theirMessage` does.
  */
 export function quotedFrom(quote: string, spoken: readonly string[]): boolean {
   const needle = normalized(quote), length = [...needle].length;

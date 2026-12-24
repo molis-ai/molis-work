@@ -17,7 +17,7 @@ import { candidateView, changeView, disableEarlierContentUndo, EXPLICIT_SOURCES,
 import type { MemoryForgettingApi, MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryDuplicates, createMemoryEdits, createMemoryErase } from "./mutations.js";
 import { editUndo, type MemoryOperations, type MemoryPurgeTarget } from "./operations.js";
-import { assertFormationFacts, assertManagedMemorySession, automaticMemoryHold, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, newMemoryClassification, requestedMemoryClassification } from "./policy.js";
+import { assertFormationFacts, assertManagedMemorySession, autoOffText, drawnMeta, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, newMemoryClassification, requestedMemoryClassification } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import type { MemoryCardsApi } from "./cards.js";
 import { reachedFrom, viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
@@ -37,7 +37,7 @@ const ownEvidence = ({ evidence }: MemoryMetaRecord) => evidence.length ? { trig
 interface MemoryCommitInput {
   spaces: MemorySpaces; character?: { id: string; title: string | null } | null; text: string; kind: MemoryFormalKind; applies: MemoryApplies; expires_at: string | null; source: MemorySource; basis: MemoryBasis | null;
   evidence: MemoryEvidence[]; approved_by: MemoryApproval | null; replaces?: string; said?: string; originals?: readonly string[]; why?: string; from?: MemoryCandidate["from"]; origin?: string;
-  candidate_id?: string; candidate_version?: number; sources?: readonly AgentMemorySourceRef[]; card_id?: string | null;
+  candidate_id?: string; candidate_version?: number; check_first?: boolean; sources?: readonly AgentMemorySourceRef[]; card_id?: string | null;
   classificationMeta?: Pick<AgentMemoryMeta, "classification" | "session_ref">; retainedMeta?: AgentMemoryMeta;
 }
 
@@ -136,7 +136,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
     return entry;
   };
 
-  const settleByPolicy = async (caller: MemoryCaller, input: { candidate_id?: string; candidate_version?: number; policy: { policy: string; version: number } },
+  const settleByPolicy = async (caller: MemoryCaller, input: { candidate_id?: string; candidate_version?: number; check_first?: boolean; policy: { policy: string; version: number } },
     entry: MemoryBackendEntry, text: string, meta: MemoryMetaRecord) => {
     const candidate = await policyCandidate(caller, input.candidate_id, "policy-settle"), candidate_id = input.candidate_id!;
     if (candidate?.replacement && candidate.replacement.memory_id !== entry.memory_id)
@@ -146,7 +146,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
       candidate_expected_version: input.candidate_version ?? candidate?.version ?? 0 });
     const updated = await ports.backend.withCaller(caller).candidates.settleInto({ candidate_id,
       candidate_expected_version: mark.candidate_expected_version!, operation_id: mark.operation_id, ...optSignal(caller.signal),
-      target: { memory_id: entry.memory_id, expected_version: mark.expected_version!, change: { text, meta: toEntryMeta(meta, entry.meta) } },
+      target: { memory_id: entry.memory_id, expected_version: mark.expected_version!, change: { text, meta: toEntryMeta(meta, drawnMeta(entry.meta, { expires_at: meta.expires_at, check_first: input.check_first })) } },
       by: { by: "policy", policy: input.policy.policy, version: input.policy.version } });
     return { entry: updated, operation_id: mark.operation_id, candidate_id, before_version: mark.expected_version! };
   };
@@ -207,7 +207,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
       candidate_id: promoting, expected_version: input.candidate_version ?? candidate?.version ?? 0 }) : undefined;
     const entry = promoting && !candidate ? await promotedEarlier(caller, promoting, condition!.expected_version)
       : promoting
-        ? await ports.backend.withCaller(caller).candidates.promote({ candidate_id: promoting, ...condition!, policy: policy.policy, version: policy.version, origin, meta: toEntryMeta(facts, candidate?.meta) })
+        ? await ports.backend.withCaller(caller).candidates.promote({ candidate_id: promoting, ...condition!, policy: policy.policy, version: policy.version, origin, meta: toEntryMeta(facts, candidate && drawnMeta(candidate.meta, { expires_at: input.expires_at, check_first: input.check_first })) })
         : await ports.backend.withCaller(caller).write({ text, origin, tags: [input.source, input.kind], meta: toEntryMeta(facts, input.retainedMeta ?? input.classificationMeta),
           operation_id: creation.operation_id, ...optSignal(caller.signal) });
     if (entry.version !== (condition ? condition.expected_version + 1 : 1) && !creation.result)
@@ -326,13 +326,13 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
     if (ports.operations.find(caller, "candidate-hold")) return asCandidate(hold ?? tryUiText("workbench.memory.hold.pending") ?? "Waiting for your approval");
     if (hold) return asCandidate(hold, hold === unsaid ? "inferred" : input.basis);
     if (target && !restated && !caller.person && input.source === "said") return asCandidate(tryUiText("workbench.memory.hold.replace") ?? "Replacing an existing memory needs your approval");
-    if (target && input.basis === "inferred" && EXPLICIT_SOURCES.includes(target.meta.source)) return asCandidate(tryUiText("workbench.memory.hold.override-explicit") ?? "An inferred memory cannot replace one you stated explicitly; please review first");
+    // What the person said, wrote or agreed to is changed by an AI only with their word (decision 122).
+    if (target && input.source === "auto" && EXPLICIT_SOURCES.includes(target.meta.source)) return asCandidate(tryUiText("workbench.memory.hold.override-explicit") ?? "This would change one you wrote or approved, so it needs your approval");
     // A correction an AI makes by itself reaches only the space it works in; one used elsewhere too is the person's to change (decision 122 ③).
     if (target && !caller.person && !sameSpaces(target.meta.spaces, [here])) return asCandidate(tryUiText("workbench.memory.hold.used-elsewhere") ?? "This memory is also used elsewhere, so changing it needs your approval");
     if (input.source === "auto") {
       if (!formationKind) return refused(tryUiText("workbench.memory.refused.auto-class-unsupported") ?? "This category is not enabled for automatic saving");
-      const reason = automaticMemoryHold(formationKind, input.basis, prefs.auto);
-      if (reason) return asCandidate(reason);
+      if (!prefs.auto) return asCandidate(autoOffText());
       if (!input.candidate_id) return asCandidate(tryUiText("workbench.memory.hold.missing-candidate") ?? "Missing a suggestion linked to the original source, so it cannot be saved automatically");
     }
     if (restated) input = { ...input, kind: restated.target.meta.kind, applies: restated.target.meta.applies, expires_at: restated.target.meta.expires_at };
@@ -467,7 +467,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
       return commit(caller, { spaces: card?.everywhere && !input.supersedes ? [MEMORY_EVERYWHERE] : [spaceOf(caller)], card_id: card?.card_id ?? null, text: input.text, kind: input.kind, applies: input.applies ?? {}, expires_at: note?.formal_expires_at ?? null, source: "auto", basis: input.basis,
         classificationMeta: newMemoryClassification(caller, null), evidence: input.evidence ?? [],
         approved_by: { by: "policy", policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION }, why: input.why, from: input.from,
-        ...(input.supersedes ? { replaces: input.supersedes } : {}), ...(input.candidate_id ? { candidate_id: input.candidate_id } : {}),
+        ...(input.supersedes ? { replaces: input.supersedes } : {}), ...(input.candidate_id ? { candidate_id: input.candidate_id } : {}), ...(note?.check_first ? { check_first: true } : {}),
         ...(input.candidate_version === undefined ? {} : { candidate_version: input.candidate_version }) });
     },
     change: (caller: MemoryCaller, request: MemoryChangeRequest, undoing = false) => applyChange(caller, request, undoing),

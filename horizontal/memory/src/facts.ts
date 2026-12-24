@@ -201,7 +201,7 @@ export function formatOrigin(caller: MemoryCaller, spaces: readonly string[], so
 }
 
 export function candidateView(record: MemoryCandidateRecord): MemoryCandidate {
-  const { actor_id: _actor, formal_expires_at: _formalExpiry, source_refs: _sourceRefs, fingerprint: _fingerprint, why_in_origin: _whyInOrigin, ...view } = record;
+  const { actor_id: _actor, formal_expires_at: _formalExpiry, source_refs: _sourceRefs, fingerprint: _fingerprint, check_first: _checkFirst, why_in_origin: _whyInOrigin, ...view } = record;
   return view;
 }
 

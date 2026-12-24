@@ -1,5 +1,5 @@
 import type { MemoryPage, MemoryRecord, MemoryMeta, MemorySourceIdentity, MemorySourceSnapshot, MemoryExtractor, MemoryFormationInput, MemoryFormationResult, MemoryCallerContext, MemoryPromotionIdentity, MemoryPromotionPolicy, MemoryRecaller } from "@prologue/sdk";
-import type { AgentMemoryPage, AgentMemoryEntry as Entry, AgentMemoryMeta as Meta, AgentMemoryCandidateEntry as Candidate, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryFormationContext, AgentMemoryFormationInput, AgentMemoryFormationResult, AgentMemoryFormationSlot, AgentMemoryPromotion, AgentMemoryPromotionIdentity, AgentStartRequest, AgentMemoryUseReceipt, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryPage, AgentMemoryEntry as Entry, AgentMemoryMeta as Meta, AgentMemoryCandidateEntry as Candidate, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryDraftNote, AgentMemoryFormationContext, AgentMemoryFormationInput, AgentMemoryFormationResult, AgentMemoryFormationSlot, AgentMemoryPromotion, AgentMemoryPromotionIdentity, AgentStartRequest, AgentMemoryUseReceipt, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import type { PrologueEffects } from "./prologue-effects.js";
 import type { RunRecord } from "./prologue-run-store.js";
@@ -134,7 +134,7 @@ export const formationView = (result: MemoryFormationResult): AgentMemoryFormati
 
 /** A per-call ALS snapshot accompanies the extractor without entering the SDK's sources or persistent storage. */
 export function prologueMemoryExtractor(extractor: AgentMemoryExtractor,
-  current: () => { caller: AgentMemoryCaller; formation?: AgentMemoryFormationContext; validateContext?: (answered?: boolean) => Promise<void>; file?: (slotId: string, cardId: string) => void; answered?: boolean } | undefined,
+  current: () => { caller: AgentMemoryCaller; formation?: AgentMemoryFormationContext; validateContext?: (answered?: boolean) => Promise<void>; noted?: (slotId: string, note: AgentMemoryDraftNote) => void; answered?: boolean } | undefined,
   effects: Pick<PrologueEffects, "beforeEffect" | "assertCurrent">): MemoryExtractor {
   const extract = extractor.extract.bind(extractor);
   return { async extract(input) {
@@ -157,7 +157,7 @@ export function prologueMemoryExtractor(extractor: AgentMemoryExtractor,
         timeout_ms: input.limits.timeoutMs } });
     // From here on the SDK asks for proposals; each one rechecks the planned context at its own commit.
     bound.answered = true;
-    for (const draft of result.drafts) if (draft.card_id !== undefined) bound.file?.(draft.slot_id, draft.card_id);
+    for (const { slot_id, card_id, until, check_first } of result.drafts) bound.noted?.(slot_id, { ...(card_id === undefined ? {} : { card_id }), ...(until === undefined ? {} : { until }), ...(check_first ? { check_first } : {}) });
     // Return reported use before the SDK's source/grant and Host commit guards decide whether drafts may be saved.
     return { drafts: result.drafts.map(draft => ({ slotId: draft.slot_id, text: draft.text,
       ...(draft.applies_when ? { appliesWhen: { task: draft.applies_when.task } } : {}),

@@ -13,7 +13,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import type { ObservationFailureClass } from "@molis-ai/molis-work-contracts/services/observation";
 import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import { answerInRoom, evaluationBench, webSearchActions, type RoomModel } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, answerInRoom, evaluationBench, webSearchActions, type RoomModel } from "@molis-ai/molis-work-app-local-host";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
 import { scriptedModelServer, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
@@ -128,6 +128,16 @@ test("a question's title never reaches the model, and a recorded refusal reaches
   for (const request of requests) assert.ok(!JSON.stringify(request).includes(asked.title), "the title says what is scored");
   assert.match(told, /recorded_capability\.forbidden/u);
   assert.doesNotMatch(told, /unavailable/u);
+});
+
+test("an answer in hand is kept when its Home fails to close; a question that never answered still fails", { timeout: 120_000 }, async t => {
+  const { base } = await scriptedModelServer(t, () => "本周 12 万。"), given = await model(t), room = isolatedEvalHome(), other = isolatedEvalHome();
+  t.after(() => { room.remove(); other.remove(); });
+  const close = MolisWorkLocalHost.prototype.close;
+  t.mock.method(MolisWorkLocalHost.prototype, "close", async function (this: MolisWorkLocalHost) { await close.call(this); throw new Error("Home close timed out"); });
+  const asked: EvaluationSampleView = { ...sample, sample_id: "own-slow-close", task: { turns: ["本周收了多少？"] } }, answering = { ...given, provider: { ...given.provider, base_url: base } };
+  assert.equal((await answerInRoom(room.home, asked, answering)).answer.reply, "本周 12 万。");
+  await assert.rejects(answerInRoom(other.home, { ...asked, task: { turns: ["本周收了多少？"], setup: [{ capability_id: "no.such.action", provider_id: "nobody", input: {} }] } }, answering));
 });
 
 test("a recorded source that refused refuses again when read again, and is never told as one with nothing kept", { timeout: 120_000 }, async t => {

@@ -6,6 +6,7 @@ import type { AssistantPendingReview, AssistantRound } from "@molis-ai/molis-wor
 import type { AgentRunView, AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
 import { ModelProviderStore, createModelProviderTables, type ModelProviderStore as Models } from "@molis-ai/molis-work-service-models";
@@ -190,6 +191,7 @@ const replyOf = (round: AssistantRound | undefined): string => round ? [
  */
 export async function answerInRoom(home: string, sample: EvaluationSampleView, model: RoomModel, signal?: AbortSignal): Promise<EvaluationBenchResult> {
   const task = sample.task!;
+  let done: EvaluationBenchResult | undefined;
   installHostUiText();
   let withCatalog!: LocalWebCatalogRunner;
   // A platform action the question holds answers of keeps its place: the platform's own, answering with them (`recordedAnswer`).
@@ -284,12 +286,17 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     const homeCaller = await host.localPersonContext(undefined, signal);
     const work = await collectTaskWork(host.homeActionClient(), homeCaller, () => host.homeActionClient(), sample, project);
     const stopped = run?.stop_category ? { stopped: { category: run.stop_category, ...(run.model_failure ? { model_failure: run.model_failure } : {}) } } : {};
-    return {
+    done = {
       work, model: { provider_id: model.provider.provider_id, model_id: model.model.model_id, api_format: model.provider.api_format },
       answer: { reply: replyOf(last), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
         ...stopped },
     };
   } finally {
-    await host.close();
+    // With the answer in hand, a Home slow to close on a busy computer does not take it away: the question's process ends next and its directory goes with it.
+    await host.close().catch((error: unknown) => {
+      if (!done) throw error;
+      hostLog.warn("evaluation", "room_close_failed", error, { sample_id: sample.sample_id });
+    });
   }
+  return done!;
 }

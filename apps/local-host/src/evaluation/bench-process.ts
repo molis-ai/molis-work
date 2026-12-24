@@ -7,7 +7,7 @@ import { realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
-import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { releaseHeldHomeSqlite, sqliteErrorName } from "@molis-ai/molis-work-storage";
 // This process does not load the Host's entry, so what the Host hands to the packages below it is handed over here.
 import "../connector-host.js";
 import "../model-host.js";
@@ -28,6 +28,8 @@ function leaveNothing(): void {
   if (made(home, ROOM_PREFIX)) { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); }
   if (made(own, OWN_PREFIX)) rmSync(own, { recursive: true, force: true });
 }
+/** SQLite reports every failure under one code; its own name says whether the file was busy or damaged. */
+const codeOf = (error: Error): string | undefined => sqliteErrorName(error) ?? (typeof (error as { code?: unknown }).code === "string" ? (error as { code?: string }).code : undefined);
 let answering = false;
 const leave = () => leaving.abort();
 // Gone before it gave the question: there is nothing to finish, only the folders to delete.
@@ -40,7 +42,7 @@ process.once("message", (order: BenchOrder) => {
     if (!home) throw new Error("A question needs a Home of its own");
     return { t: "done", result: await answerInRoom(home, order.sample, order.model, leaving.signal) };
   })().catch((error: unknown): BenchReply => ({ t: "failed", reason: error instanceof EvaluationBenchFailure ? error.reason : "failed", message: error instanceof Error ? error.message : String(error),
-    ...(error instanceof Error ? { error: { name: error.name, ...(typeof (error as { code?: unknown }).code === "string" ? { code: (error as { code?: string }).code! } : {}) } } : {}) }))
+    ...(error instanceof Error ? { error: { name: error.name, ...(codeOf(error) ? { code: codeOf(error)! } : {}) } } : {}) }))
     .then(reply => {
       if (process.connected) return process.send!(reply, () => process.exit(0));
       leaveNothing();

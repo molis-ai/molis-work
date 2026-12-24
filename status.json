@@ -1,18 +1,22 @@
 {
-  "revision": "e32fd97be85b43c5ba041de6dd4746e9d6686e56",
-  "generatedAt": "2026-12-24T11:52:42Z",
+  "revision": "e8c035a5890d3e5bfc556fea1133a5135b43bfd9",
+  "generatedAt": "2026-12-24T11:55:49Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 0,
-    "next": 0,
-    "ready": 13,
+    "active": 1,
+    "next": 1,
+    "ready": 12,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
-    "active": [],
-    "next": [],
+    "active": [
+      "125-3"
+    ],
+    "next": [
+      "125-5"
+    ],
     "ready": [
       "114-1",
       "115-2A",
@@ -24,7 +28,6 @@
       "124-5",
       "124-6",
       "124-8",
-      "125-3",
       "134-4",
       "134-5"
     ],
@@ -7346,10 +7349,10 @@
       "batch": "125",
       "title": "应用内提醒、角标与系统通知",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
+      "condition": "",
+      "group": "active",
       "prs": [
         "3821",
         "3825",
@@ -7360,14 +7363,18 @@
         "3921",
         "3929",
         "3934",
-        "3946"
+        "3946",
+        "3955",
+        "3962"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "3962"
+      ],
       "parts": [
         "125-3a"
       ],
-      "who": "",
-      "note": "125-3a ① 通知合同与 Manifest 校验；剩余底座和搬迁、界面、插件入口，角标做不做待本人定，以及 125-3b；125-3a ② 通知底座与现有来源搬迁；剩余界面、插件入口，以及 125-3b；125-3a ③ 通知的界面与待批准来源；剩余插件入口，以及 125-3b；125-3a 全部四张完成（插件登记种类、直接说通知）；剩余 125-3b；#3917 125-3a 整批审查后的修正：停用后不显示、撞名、重启重复、插件句子读得到；#3922 Feed 登记「新来信」通知：同一来源一条，读完就撤，首次拉取不说；Coding 登记两种通知；剩余 125-3b、Feed 和 Git 的种类；#3929 Git 插件登记「推送没成」通知；明确被拒的推送不再锁住文件夹；#3934 从通知点开的标签页显示名字，不再是编号；#3946 结果没能确认的 Git 操作有了出口；已知结果的直接记清楚",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3962 lane/125-3-who-tells。此前125-3a ① 通知合同与 Manifest 校验；剩余底座和搬迁、界面、插件入口，角标做不做待本人定，以及 125-3b；125-3a ② 通知底座与现有来源搬迁；剩余界面、插件入口，以及 125-3b；125-3a ③ 通知的界面与待批准来源；剩余插件入口，以及 125-3b；125-3a 全部四张完成（插件登记种类、直接说通知）；剩余 125-3b；#3917 125-3a 整批审查后的修正：停用后不显示、撞名、重启重复、插件句子读得到；#3922 Feed 登记「新来信」通知：同一来源一条，读完就撤，首次拉取不说；Coding 登记两种通知；剩余 125-3b、Feed 和 Git 的种类；#3929 Git 插件登记「推送没成」通知；明确被拒的推送不再锁住文件夹；#3934 从通知点开的标签页显示名字，不再是编号；#3946 结果没能确认的 Git 操作有了出口；已知结果的直接记清楚；#3955 Git 页打开什么就留在什么上，审批了结后回到原处",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8302,7 +8309,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 125-3",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8951,7 +8958,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e32fd97be85b43c5ba041de6dd4746e9d6686e56/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e8c035a5890d3e5bfc556fea1133a5135b43bfd9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10081,10 +10088,6 @@
       "title": "fix: 修复 2026-12-21 日评复核确认的 P1/P2 缺陷与文档/Skill 收口"
     },
     {
-      "number": 3933,
-      "title": "保存自己的模型服务，不再关掉平台积分"
-    },
-    {
       "number": 3945,
       "title": "124-8 收尾 · 整批审查修好，自己跑的工作流可以读这个项目（只放开读）"
     },
@@ -10093,16 +10096,8 @@
       "title": "fix(agent-network): close offline guards for images, remote git, starting, and queryGateway"
     },
     {
-      "number": 3955,
-      "title": "Git 页：打开什么就留在什么上，审批了结后不再停在原地"
-    },
-    {
       "number": 3957,
       "title": "工作流开始或跑完时，正按着的那一下不再丢"
-    },
-    {
-      "number": 3958,
-      "title": "卡还在滑进来时按下，说「刚移动过」"
     },
     {
       "number": 3959,

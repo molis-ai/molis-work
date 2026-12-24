@@ -175,7 +175,7 @@ export function createSend(options: Options) {
   const enterWork = (intent: Intent, work: AssistantWork, delivered?: string) => {
     if (!intent.work) {
       // A box that is a discussion's or a page's was not handed over: it is mounted anew when the person comes back.
-      editorState.handedOver = drafts.newInBox();
+      editorState.handedOver = drafts.newInBox() ? work.work_id : null;
       if (intent.drafted) drafts.promote(work.work_id, delivered, error => { if (session.curId === work.work_id) showError(error); });
       session.askedIn = work.work_id;
     }

@@ -34,7 +34,7 @@ export function pageDialogs(scope: FrameScope, _L: Translate, trusted = false): 
         return null;
       }
       return openPageDialog(options, {
-        initial,
+        initial, outermost: trusted,
         hold: dismiss => {
           const dispose = scope.own(dismiss);
           const visibility = trusted ? scope.whenVisible(() => dismiss) : undefined;

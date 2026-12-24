@@ -218,7 +218,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     readRuns.length = 0;
     response = await start();assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(starts.length, 1);
     assert.deepEqual(readRuns, ["proposal"], "a fresh start reads only the planning run");
-    assert.deepEqual(starts[0].budget, { max_turns: Number.MAX_SAFE_INTEGER });assert.equal(starts[0].action_gateway, true);assert.ok(starts[0].task.startsWith("检查并修复边界\n\n"));
+    assert.equal(starts[0].budget, undefined, "Coding names no limit: a round has none of its own");assert.equal(starts[0].action_gateway, true);assert.ok(starts[0].task.startsWith("检查并修复边界\n\n"));
     assert.deepEqual(starts[0].material_notice_offsets, ["检查并修复边界\n\n".length]);
     assert.deepEqual(requestData(starts[0].task, "planning_notes"), ["追加检查中文标点。"]);assert.equal(starts[0].role_id, "builder");
     assert.deepEqual(starts[0].text_materials![0].material_notice_offsets, [0]);

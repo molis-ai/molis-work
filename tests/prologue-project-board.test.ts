@@ -10,6 +10,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { createConversationBoards } from "@molis-ai/molis-work-service-agent-host/testing";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { boardReport } from "./fixtures/board-report.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -67,6 +68,7 @@ test("PA-03: two conversations report at once on their own boards and both land;
       if (turn === 2) return response("", { name: "board-open", input: { id: "look", title: "看看隔壁", onFailure: "block-for-human" } });
       if (turn === 3) return response("", { name: "board-plan", input: { board, nodes: [{ id: "from-out", title: "隔壁交来", dependsOn: [], onFailure: "block-for-human", session: ids.ONE }] } });
       if (turn === 4) return response("", { name: "session-send", input: { to: ids.ONE, kind: "notice", body: "隔壁项目的通知", idempotencyKey: "out-notice" } });
+      if (turn === 5) return response("", boardReport(messages, "look", "blocked", "隔壁够不着"));
       return response("够不着。");
     }
     if (turn === 1) { place[who] = placeIn(system); return response("", { name: "board-read", input: { board: place[who]!.board } }); }
@@ -84,6 +86,8 @@ test("PA-03: two conversations report at once on their own boards and both land;
       // TWO's board, once the person has changed it: reading it is fine, reporting on TWO's live step is not.
       if (turn === 5) { await amended; return response("", { name: "board-read", input: { board: place.TWO!.board } }); }
       if (turn === 6) return response("", { name: "board-report", input: { board: place.TWO!.board, node: `${place.TWO!.prefix}.step-1`, state: "failed", note: "替它报失败", version: versionIn(messages) } });
+      // Each round is kept to its plan: it puts its step aside, on its own board, before it ends.
+      if (turn === 7) return response("", { name: "board-report", input: { board, node: `${prefix}.step-1`, state: "blocked", note: "等本人看", version: used.ONE_AFTER } });
       return response("一号这轮到此。");
     }
     if (turn === 4) {
@@ -92,6 +96,7 @@ test("PA-03: two conversations report at once on their own boards and both land;
       await amended;
       return response("", { name: "board-report", input: { board, node: `${prefix}.step-2`, state: "running", note: "按旧版本接着做", version: used.TWO_LATER } });
     }
+    if (turn === 5) return response("", { name: "board-report", input: { board, node: `${prefix}.step-1`, state: "blocked", note: "等本人看", version: versionIn(messages) } });
     return response("二号这轮到此。");
   });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
@@ -126,7 +131,7 @@ test("PA-03: two conversations report at once on their own boards and both land;
     }
     // A board for each conversation; both read before either reported, and both reports landed, each moving its own board on.
     assert.notEqual(place.ONE!.board, place.TWO!.board);
-    for (const who of ["ONE", "TWO"]) assert.doesNotMatch(seen[who]![3]!, /TASKBOARD_|TOOL_DENIED|blocked/, `${who}'s report landed`);
+    for (const who of ["ONE", "TWO"]) assert.doesNotMatch(lastResult({ messages: JSON.parse(seen[who]![3]!) }), /TASKBOARD_|TOOL_DENIED|blocked/, `${who}'s report landed`);
     assert.ok(used.ONE! < used.ONE_AFTER! && used.TWO! < used.TWO_AFTER!, JSON.stringify(used));
     // The person inserts a step before TWO's step-2: that step changed after the version TWO knows.
     await adapter.collaboration!.revise(twoRound.ref, { kind: "insert", after: "step-1", title: "先补类型", acceptance: "类型检查通过" }, "user");
@@ -139,11 +144,11 @@ test("PA-03: two conversations report at once on their own boards and both land;
     // ONE cannot report on TWO's step: the run holds its own step-1 on its own board, so a report elsewhere is refused
     // before anything is looked up on TWO's board (rc.4: the held step bounds where a run reports).
     assert.match(lastResult({ messages: JSON.parse(seen.ONE![6]!) }), new RegExp(`TASKBOARD_NOT_ASSIGNED: You hold \\\\"${literal(place.ONE!.prefix)}\\.step-1\\\\" on board ${literal(place.ONE!.board)}; report on that board\\. Nothing changed\\.`));
-    // What landed, and nothing more: both step-1s under way, the person's step with its record of being inserted, TWO's
-    // step-2 untouched by the refused report.
-    assert.deepEqual(oneDone.step_board!.nodes.map(node => [node.id, node.state]), [["step-1", "running"], ["step-2", "not-started"]]);
+    // What landed, and nothing more: both step-1s as their own rounds left them, the person's step with its record of being inserted,
+    // TWO's step-2 untouched by the refused report.
+    assert.deepEqual(oneDone.step_board!.nodes.map(node => [node.id, node.state]), [["step-1", "blocked"], ["step-2", "not-started"]]);
     assert.deepEqual(twoDone.step_board!.nodes.map(node => [node.title, node.state, node.reports.length]),
-      [["改 b.ts", "running", 1], ["先补类型", "not-started", 1], ["给 b.ts 补用例", "not-started", 0]]);
+      [["改 b.ts", "blocked", 2], ["先补类型", "not-started", 1], ["给 b.ts 补用例", "not-started", 0]]);
     // Another project's session: the board is not its to read or report on, and the sessions on it are not its to write to.
     const outRound = await start(out, "OUT_TASK 看看隔壁");
     assert.equal((await ended(outRound.ref)).phase, "completed");

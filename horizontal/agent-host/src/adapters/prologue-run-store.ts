@@ -12,7 +12,7 @@ import { observeRun, type RoundObserver, type RunObservationStart } from "./prol
 import { WORKSPACE_COMMAND_RECEIPT_KIND, type ExactRef, type Runtime } from "@prologue/sdk";
 import type { RunDeps } from "./prologue-node-port.js";
 import { readSdkRunEvents } from "./prologue-refusals.js";
-import { closeInterruptedPrologueStream, replaceActivity } from "./prologue-stream-helpers.js";
+import { closeInterruptedPrologueStream, replaceActivity, settleProloguePending, waitForApproval } from "./prologue-stream-helpers.js";
 
 /** Restore only immutable observations. SDK reads and active execution stay with their existing owners. */
 function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: PrologueRuntimePort["unexecutedApprovalCall"]): { session: SessionRecord; records: RunRecord[] } {
@@ -173,6 +173,12 @@ export class PrologueRunStore {
         const parents = lineage(), above = parents.find(id => this.#requests.has(id));
         if (above) this.#requests.get(above)!(request, parents[0]);
       } catch { /* a record that cannot be made never touches the round */ }
+    });
+    // The question before a next step is the Host's, not the runtime's: the round waits for approval like at any other one.
+    runtime.listenStepAsks?.((run, review_id, asking) => {
+      const record = this.#runs.get(run.run_id);
+      if (!record || record.view.ref.session_id !== run.session_id) return;
+      if (asking ? waitForApproval(record.state, { pending_id: review_id, effect_id: review_id, why: "step-continuation" }) : settleProloguePending(record.state, review_id)) this.publish(run.run_id);
     });
   }
 

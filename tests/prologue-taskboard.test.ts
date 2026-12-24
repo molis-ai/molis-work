@@ -25,8 +25,8 @@ const response = (text: string, tool?: {name:string; input:unknown}) => {
   return new Response(events.join(''),{headers:{'content-type':'text/event-stream'}});
 };
 
-const boardAdapter = (root: string, endpoint: string, budgets = DEFAULT_ASSISTANT_BUDGETS) => createPrologueNodeAdapter({
-  budgets,
+const boardAdapter = (root: string, endpoint: string) => createPrologueNodeAdapter({
+  budgets: DEFAULT_ASSISTANT_BUDGETS,
   permissions: testPermissionService(), boardPermission: sameProjectBoards,
   app: { appId: "60b14a55-d147-43c6-bb07-01a4e6ae4aaf", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
   reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
@@ -82,6 +82,9 @@ test("only step-progress from the current holder changes confirmed-plan progress
       case 9:
         afterFull = board;
         return report("succeeded", "Verified");
+      // The round is kept to its plan: the second step waits for the person, and it says so before it ends.
+      case 10: return response("", { name: "board-open", input: { node: `plan-${board.plan}.${second!.id}` } });
+      case 11: return response("", { name: "board-report", input: { board: board.taskboard_id, node: `plan-${board.plan}.${second!.id}`, version: Number(/at version (\d+)/.exec(JSON.stringify(body.messages.at(-1)))?.[1]), state: "blocked", note: "Waiting for someone to take the draft" } });
       default: return response("Verified the draft.");
     }
   });
@@ -270,7 +273,10 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     if(stage==='same-session'){
       // The session's earlier plan is the person's to take up again: a later round cannot report on it.
       if(turn===1)return response('',{name:'board-report',input:{board:firstBoard,node:`${firstPrefix}.step-1`,version,state:'running',note:'old run must not change'}});
-      assert.match(JSON.stringify(body.messages.at(-1)),/TASKBOARD_NOT_BOUND/);return response('Old run graph denied.');
+      if(turn===2){assert.match(JSON.stringify(body.messages.at(-1)),/TASKBOARD_NOT_BOUND/);return open('step-1');}
+      // Its own copy of the plan is what this round is kept to: it sets that aside before it ends.
+      if(turn===3)return report('step-1','blocked','旧计划不能改，等本人决定');
+      return response('Old run graph denied.');
     }
     if(stage==='interrupted'){
       const own=++asked;
@@ -280,8 +286,7 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     }
     throw new Error(stage);
   });
-  const budgets = { ...DEFAULT_ASSISTANT_BUDGETS, planBaseTurns: 10, planTurnsPerStep: 4 };
-  const make = () => boardAdapter(root, modelEndpoint, budgets);
+  const make = () => boardAdapter(root, modelEndpoint);
   let adapter=await make();
   const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
   const plan={source:{version_uuid:randomUUID()},title:'Original plan',steps:[{id:'step-1',title:'读取 sample.txt',acceptance:'内容为 ORIGINAL PLAN EVIDENCE'},{id:'step-2',title:'核对材料',acceptance:'记录结果，不修改文件'}]};
@@ -300,7 +305,7 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     assert.match(done.step_board!.nodes[0].reports.at(-1)!.note,/ORIGINAL PLAN EVIDENCE/);
     // Taking a step up (board-open) starts it without a note; what the round reported on step-2 is these four, in order.
     assert.deepEqual(done.step_board!.nodes[1].reports.map(report=>report.note),['等待明确第二步的完成依据','从原材料核对后阻塞已解除','重新核对第二步','第二步已按原材料核对，无文件修改']);
-    assert.equal(done.frozen.budget?.max_turns, budgets.planBaseTurns + plan.steps.length * budgets.planTurnsPerStep);assert.deepEqual(done.frozen.execution_plan,plan);
+    assert.equal(done.frozen.budget, null, "a plan brings no turn limit either");assert.deepEqual(done.frozen.execution_plan,plan);
     stage='guards';turn=0;const second=await host.start('prologue',request(other),authority);const failedSteps=await finish(second.ref);
     assert.equal(failedSteps.phase,'completed',JSON.stringify(failedSteps));
     // Each conversation has its own board (rc.4 swap): the other conversation's plan is on its board, not the first one's,
@@ -310,7 +315,7 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     // Taking step-1 up adds no note, and the stale-version report saved nothing: step-1's one note is the failure.
     assert.deepEqual(failedSteps.step_board!.nodes[0].reports.map(report=>report.note),['证据不足，保留失败']);assert.equal(failedSteps.step_board!.nodes[1].reports.length,0);
     assert.deepEqual((await adapter.read(first.ref)).step_board,done.step_board,'foreign read or writes never change the old graph');
-    stage='same-session';turn=0;const third=await host.start('prologue',request(),authority);await finish(third.ref);
+    stage='same-session';turn=0;const third=await host.start('prologue',request(),authority);assert.equal((await finish(third.ref)).phase,'completed');
     assert.deepEqual((await adapter.read(first.ref)).step_board,done.step_board);
     stage='ordinary';turn=0;const ordinary=await host.start('prologue',{...request(other),execution_plan:undefined,text_materials:[]},authority);const ordinaryDone = await finish(ordinary.ref);
     assert.equal(ordinaryDone.phase, "completed");

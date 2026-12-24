@@ -11,7 +11,6 @@ import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-co
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { observeReviewSettlements, type AgentWritePlaces } from "./periodic-tasks.js";
-import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import { currentInstalledPluginHost, ensureInstalledPlugins, runningInstalledPlugins, type InstalledPluginHostOptions } from "./installed-plugin-host.js";
 import { installedPluginEntries, installedPluginManifest } from "./installed-stage-identity.js";
 import { recordBuildMemberPermissions } from "./permission-host.js";
@@ -507,7 +506,7 @@ function projectPluginPorts(source: ProjectPluginHost, reference: LocalHostProje
     recordBuildMemberPermissions: memberPermissionRecorder(source.localHost, options.homeDirectory, runtime.project_id),
     actions: { registry: host.actionRegistry(reference), projectReaders: projectReaders(runtime), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, judgments: pluginJudgments(source, reference, runtime), project_id: reference.project_id },
     ...(agents() ? { observeReviewSettlements: listener => observeReviewSettlements(agents()!.agentHost.reviews, runtime.project_id, listener,
-      agentWritePlaces(source, runtime.project_id)), observeContinuations: listener => agentContinuationStarts(agents()!.agentHost).observeProject(runtime.project_id, listener) } : {}),
+      agentWritePlaces(source, runtime.project_id)) } : {}),
   };
 }
 

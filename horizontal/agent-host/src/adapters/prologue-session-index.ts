@@ -67,7 +67,7 @@ export interface SessionIndex {
   handoff_effects?: string[];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */
   attempts: Array<PrologueStartInput["provenance"] & { refused?: { code: string; at: string }; /** The revision of the confirmed plan this round admitted or continued: its cells' ids carry it (prologue-confirmed-plan.ts). */
-    plan_revision?: number; /** A wait that ended started this round, not the person. */ by_itself?: true; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
+    plan_revision?: number; /** The Host started this round because a wait was over, not the person. */ by_itself?: true; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
     /** The first occurrence owns text; later attempts refer to that immutable input in this same Session. */
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
@@ -126,6 +126,12 @@ export interface SessionIndexStore {
 /** A round of this session the Host accounts for: one it started, or one carried over when the conversation branched off another. */
 export const claimsRun = (index: Pick<SessionIndex, "attempts" | "forked_from">, runId: string) =>
   index.attempts.some(attempt => attempt.run_id === runId) || Boolean(index.forked_from?.inherited.includes(runId));
+
+/** What the cells of a conversation's confirmed plan are named under on its board: `plan-<revision>.<step>`. */
+export const planPrefix = (revision: number) => `plan-${revision}`;
+
+/** The plan a cell of the board belongs to, by that name; `undefined` for a step no confirmed plan put there. */
+export const planOfCell = (id: string) => /^(plan-\d+)\./u.exec(id)?.[1];
 
 export const latestPlan = (index: Pick<SessionIndex, "attempts" | "earlier_plan">) =>
   index.attempts.reduce((top, attempt) => Math.max(top, attempt.plan_revision ?? 0), index.earlier_plan ?? 0);

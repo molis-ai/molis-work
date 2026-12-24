@@ -132,6 +132,9 @@ export function nodeMemoryConfig(policy: MemoryPolicyConfig) {
   return { ...policy, modelOrigin: "label" as const, formation: { timeoutMs: UNBOUNDED_WAIT_HORIZON_MS, ...policy.formation } };
 }
 
+/** Results that come back this close together wake their session once (AEG-03). */
+const CONTINUE_TOGETHER_MS = 1_500;
+
 /**
  * The Runtime is given the effects layer's own host and guard, never the Node host underneath: a refused start's board
  * write is judged in `runtimeHost`'s storage (S-18), so a Runtime on the bare host would let it through. That storage carries a
@@ -182,7 +185,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     // Images from one folder use one intake batch. Prologue also reads this intake limit when mounting a run's text resources.
     // Decision 88 D8: remove the SDK's default 15-minute wall-clock kill across subagents, memory formation, and on-demand reading;
     // model streams are instead guarded by the user-configurable `modelIdleMinutes` idle watchdog.
-    config: { orchestration: { board: { maxNodes: Number.MAX_SAFE_INTEGER } }, ...(options.memory ? { memory: nodeMemoryConfig(options.memory.policy) } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: Number.MAX_SAFE_INTEGER }, session: { maxInputOriginalChars: Number.MAX_SAFE_INTEGER }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: budgets.childTurns, maxWallClockMs: UNBOUNDED_WAIT_HORIZON_MS }, skill: { maxBodyChars: Number.MAX_SAFE_INTEGER }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_OVERRIDES, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
+    config: { orchestration: { board: { maxNodes: Number.MAX_SAFE_INTEGER }, continuationCoalesceMs: CONTINUE_TOGETHER_MS }, ...(options.memory ? { memory: nodeMemoryConfig(options.memory.policy) } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: Number.MAX_SAFE_INTEGER }, session: { maxInputOriginalChars: Number.MAX_SAFE_INTEGER }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: budgets.childTurns, maxWallClockMs: UNBOUNDED_WAIT_HORIZON_MS }, skill: { maxBodyChars: Number.MAX_SAFE_INTEGER }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_OVERRIDES, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
       ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: budgets.instructionChars, maxUntrustedChars: budgets.untrustedChars }, resource: { publish: { maxBytes: RUN_MATERIAL_BYTES.item, maxTotalBytes: 512 * 1024 * 1024 }, intake: { maxItemsPerBatch: Number.MAX_SAFE_INTEGER, maxItemBytes: RUN_MATERIAL_BYTES.item, maxBatchBytes: RUN_MATERIAL_BYTES.batch } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: budgets.imagesPerResponse }, ...(options.modelPrice ? { priceEstimator: runtimePrice(options.modelPrice) } : {}) } },
     network: { model: true, mcp: true, loopback: true },
     posture: { sandbox: options.reviewQueue ? "workspace-write" : "read-only" },
@@ -421,7 +424,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
         const saved = await deps.index.read(next.id);
         if (saved && !sameSessionOwner(index.owner, saved.owner)) throw agentErrors.session_unknown("Session successor owner changed", { key: "common.error.invalid" });
         const ids = checkFirst.map(item => item.effect.id);
-        if (!saved) await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title, owner: index.owner, attempts: [], handoff_effects: ids });
+        if (!saved) await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title, owner: index.owner, attempts: [], handoff_effects: ids, ...(index.step_pause_mode ? { step_pause_mode: index.step_pause_mode } : {}) });
         deps.state.sessions.set(next.id, next);
         return { runtime_id: PROLOGUE_RUNTIME_ID, session_id: next.id, checkFirst: ids };
       },
@@ -542,6 +545,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       const heard = (request: ModelRequestObserved) => listen(request, () => runLineage(runtime, request.runId));
       state.modelRequests.add(heard); return () => { state.modelRequests.delete(heard); };
     },
+    listenStepAsks(listen) { state.stepAsks.add(listen); return () => { state.stepAsks.delete(listen); }; },
     unexecutedApprovalCall(run, waiting) {
       return unexecutedApprovalCallOf(runtime, run, waiting);
     },
@@ -605,7 +609,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       },
       prioritize: prioritize(deps),
     },
-    collaboration: { ...deps.waitsPort.collaboration, serveStarts: starter => deps.starts.serve(starter), revise: (run, amendment, actor, ledger) => stepBoards.amend(run, amendment, actor, ledger), boards: deps.workGraphs.port },
+    collaboration: { ...deps.waitsPort.collaboration, serveStarts: starter => deps.starts.serve(starter), ownerRuns: (owner, session) => deps.starts.ownerRuns(owner, session), revise: (run, amendment, actor, ledger) => stepBoards.amend(run, amendment, actor, ledger), boards: deps.workGraphs.port },
     // A supplement that is to wait for the next round, or whose round has ended: the session keeps it, under its key, and gives it back while it still waits.
     queue: {
       add: async (sessionId, input) => (await openSessionOf(deps, sessionId)).queueInput(input),

@@ -4,10 +4,10 @@ import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/service
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
 import { followedOf, followedState } from "./prologue-followed-cell.js";
 import { followedSessionsPort } from "./prologue-followed-sessions.js";
-import { followedJobOf, isWorkRoot } from "./prologue-work-graphs.js";
-import type { SessionIndexStore } from "./prologue-session-index.js";
+import { followedJobOf, hasPartOut, isWorkPart, isWorkRoot } from "./prologue-work-graphs.js";
+import { planOfCell, type SessionIndexStore } from "./prologue-session-index.js";
 import type { AgentConversationState, AgentGoal, AgentGoalCheckInput, AgentGoalCheckResult, AgentGoalInput } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { GOAL_CHECK } from "../run-prompts.js";
+import { GOAL_CHECK, OWN_STEPS, OWN_STEPS_CHECK } from "../run-prompts.js";
 
 type Board = ReturnType<Runtime["boards"]["get"]>;
 
@@ -167,18 +167,22 @@ export const GOAL_VERIFIER = "molis.conversation-goal";
 /** A round's own check of its goal: the plugin's `goal_verifier_action`, called with the round's grant. */
 export type GoalCheck = (input: AgentGoalCheckInput, signal: AbortSignal) => Promise<AgentGoalCheckResult>;
 
-/** Kept with the runtime's objective: the task that measures the goal, or the tasks already on the board when it was set, which do not. */
-interface GoalScope { readonly task?: string; readonly before?: readonly string[] }
+/**
+ * Kept with the runtime's objective: the task that measures the goal, or the tasks already on the board when it was set, which do not.
+ * `own`: nobody set a goal, and the objective only keeps the AI at the steps it listed itself; `plan` names the plan this round executes.
+ */
+interface GoalScope { readonly task?: string; readonly before?: readonly string[]; readonly own?: true; readonly plan?: string }
 
 const scopeOf = (objective: Objective): GoalScope => {
   const condition = objective.conditions.find(one => one.kind === "verifier" && one.verifierId === GOAL_VERIFIER);
   return (condition?.kind === "verifier" && condition.params as GoalScope | undefined) || {};
 };
 
-/** The goal as it stands; one the person closed is none. */
+/** The goal as it stands; one the person closed is none, and neither is the AI being kept at its own steps. */
 export function goalOf(objective: Objective | undefined): AgentGoal | undefined {
   if (!objective || objective.state === "closed") return undefined;
-  const { task } = scopeOf(objective);
+  const { task, own } = scopeOf(objective);
+  if (own) return undefined;
   return { description: objective.description, ...(task ? { task_id: task } : {}), state: objective.state };
 }
 
@@ -190,14 +194,88 @@ export function goalObjective(goal: AgentGoalInput, board: Board, held: Objectiv
 }
 
 /**
+ * What a round is kept to as it starts (115-2A): the person's goal while it has one to reach, taken up again if it had stalled, else the
+ * steps the AI lists itself. `undefined`: the session holds that already, with nothing counted against it. A round that cannot report on
+ * a step now (`reports`) could never finish one, so it is kept to none, and what an earlier round left held is closed.
+ */
+export function roundObjective(held: Objective | undefined, plan: string | undefined, reports: boolean): Parameters<Session["setObjective"]>[0] | "close" | undefined {
+  const { own, plan: at } = held ? scopeOf(held) : {};
+  if (held && !own && held.state === "open") return undefined;
+  if (held && !own && held.state === "stalled") return { description: held.description, conditions: held.conditions };
+  if (!reports) return held?.state === "open" ? "close" : undefined;
+  if (held?.state === "open" && at === plan && held.stalledTurns === 0) return undefined;
+  return { description: OWN_STEPS.body, conditions: [{ kind: "verifier", verifierId: GOAL_VERIFIER, label: OWN_STEPS_CHECK.body,
+    params: { own: true, ...(plan ? { plan } : {}) } }] };
+}
+
+/** A sub-task in one of these states has nothing more to bring its parent. */
+const CHILD_ENDED: readonly string[] = ["completed", "failed", "cancelled", "tripped"];
+
+/**
+ * Keeps a round to what `roundObjective` says, asked as it starts and right before each model request. While a wait, a sub-task, a part it
+ * handed out or a question of its session is open it is kept to no steps: the runtime presses nobody who waits, and would end the round without looking
+ * at what the person said during its last reply, or without marking what they said before as read, so they would say it twice (SDK).
+ */
+export function stepKeeper(runtime: Runtime, session: Session, board: () => Promise<Board>, plan: string | undefined, reports: boolean): () => Promise<void> {
+  const id = session.ref.id;
+  const waits = async () => runtime.waits.list({ session: id, states: ["waiting"] }).some(wait => wait.scope.kind === "board-step") || runtime.effects.pendings.openOf(id).length > 0
+    || runtime.subagents.list().some(child => child.parentSession.id === id && (child.queued !== undefined || !CHILD_ENDED.includes(child.state)))
+    || hasPartOut((await board()).nodes, id);
+  let waited: boolean | undefined;
+  return async () => {
+    const now = await waits();
+    if (now === waited) return;
+    const objective = roundObjective(await session.objective(), plan, reports && !now);
+    if (objective === "close") await session.closeObjective();
+    else if (objective) await session.setObjective(objective);
+    waited = now;
+  };
+}
+
+/** This conversation's to do: nobody's yet, a role's it hands work to, or its own; not the person's, a sub-task's or another conversation's. */
+const isMine = ({ assignee }: Node, session: string) => !assignee || assignee.kind === "character" || assignee.kind === "session" && assignee.id === session;
+
+/** This run took the step up and reported it blocked. The board lets it take up no other one meanwhile, so it has nothing left to go on with. */
+const holdsBlocked = (board: Board, run: string) => board.nodes.some(node => node.state === "blocked"
+  && node.attempts.some(attempt => attempt.run?.id === run && attempt.generation === node.generation));
+
+/**
+ * Whether the AI may stop on its own steps. It goes on while a step it can work on now is unfinished: every step it listed in this
+ * round, those of the plan the round executes, its earlier list once it has taken one of those up again, and what hangs under any of
+ * these. A round that only answers a question, or lists something new after the person stopped the work, leaves the earlier list alone. A step that failed is reported,
+ * not pressed. One whose wait is still open, or is over and starts a round of its own, is left to that round, and so is what a sub-task
+ * handed back under it.
+ */
+function ownStanding(board: Board, scope: GoalScope, session: string, run: string): "continue" | "met" {
+  if (holdsBlocked(board, run)) return "met";
+  const parents = new Set(board.nodes.map(node => node.parent)), byId = new Map(board.nodes.map(node => [node.id, node]));
+  // The step a work or a part of it stands on is the Host's: what that waits for is not what a step under it waits for.
+  const goesOnLater = (node: Node) => {
+    for (let at: Node | undefined = node; at && !isWorkRoot(at, session) && !isWorkPart(at, session); at = at.parent ? byId.get(at.parent) : undefined)
+      if (at.state === "waiting" || at.continuation?.state === "armed" || at.continuation?.state === "eligible") return true;
+    return false;
+  };
+  const own = board.nodes.filter(node => !followedOf(node) && !node.from && isMine(node, session) && !isWorkRoot(node, session) && !isWorkPart(node, session));
+  // A step opened straight away carries no mark of who added it; its first attempt is by the round that did.
+  const listed = (node: Node) => (node.addedIn ? node.addedIn.run : node.attempts[0]?.run?.id) === run, planned = (node: Node) => planOfCell(node.id);
+  const earlier = own.some(node => !listed(node) && !planned(node)
+    && (node.attempts.some(attempt => attempt.run?.id === run) || node.reports.some(report => report.madeIn?.run === run)));
+  const counts = (node: Node) => {
+    for (let at: Node | undefined = node; at; at = at.parent ? byId.get(at.parent) : undefined) if (planned(at) ? planned(at) === scope.plan : own.includes(at) && (listed(at) || earlier)) return true;
+    return false;
+  };
+  return own.some(node => counts(node) && !parents.has(node.id) && (node.state === "ready" || node.state === "running") && !goesOnLater(node)) ? "continue" : "met";
+}
+
+/**
  * Where the goal's tasks stand. A task holding others is judged by them, as progress is counted everywhere else; a task another
  * conversation handed over is that conversation's. `undefined`: no task was opened for the goal.
  */
-function goalStanding(board: Board, scope: GoalScope, session: string): AgentGoalCheckResult["status"] | undefined {
+function goalStanding(board: Board, scope: GoalScope, session: string, run: string): AgentGoalCheckResult["status"] | undefined {
   const byId = new Map(board.nodes.map(node => [node.id, node]));
   const within = (node: Node) => {
-    // Another tool's session is followed for its news; the goal neither waits for it nor is met by it.
-    if (followedOf(node)) return false;
+    // Another tool's session is followed for its news; the goal neither waits for it nor is met by it. The work's own root ends with the work.
+    if (followedOf(node) || isWorkRoot(node, session)) return false;
     if (!scope.task) return !node.from && !scope.before?.includes(node.id);
     for (let at: Node | undefined = node; at; at = at.parent ? byId.get(at.parent) : undefined) if (at.id === scope.task) return true;
     return false;
@@ -206,9 +284,9 @@ function goalStanding(board: Board, scope: GoalScope, session: string): AgentGoa
   const tasks = board.nodes.filter(node => within(node) && !parents.has(node.id));
   const open = tasks.filter(node => !ENDED_CELL.includes(node.state) || node.state === "failed" && !node.abandoned);
   if (!open.length) return tasks.some(node => node.state === "succeeded") ? "met" : undefined;
-  const mine = ({ assignee }: Node) => !assignee || assignee.kind === "character" || assignee.kind === "session" && assignee.id === session;
+  if (holdsBlocked(board, run)) return "park";
   // What is left waits for the person, a sub-task, another conversation or a condition outside: the round may end, the goal stays open.
-  return open.some(node => node.state === "failed" || mine(node) && (node.state === "ready" || node.state === "running")) ? "continue" : "park";
+  return open.some(node => node.state === "failed" || isMine(node, session) && (node.state === "ready" || node.state === "running")) ? "continue" : "park";
 }
 
 export function goalVerifier(deps: {
@@ -222,12 +300,16 @@ export function goalVerifier(deps: {
 }): Verifier {
   return async ({ session, run, params, signal, board }) => {
     if (deps.held(run.id)) return { status: "park" };
+    const scope = (params ?? {}) as GoalScope;
+    // With nothing left to go on with it is met, not parked: the round ends the ordinary way, and the next one is kept to its steps anew.
+    if (scope.own) return { status: board ? ownStanding(board, scope, session.id, run.id) : "met" };
     const check = deps.check(run.id);
     // A round off the board opens no task for the goal: only the plugin's own check can say more, and without one the goal waits.
     if (!board && !check) return { status: "park" };
-    const standing = board ? goalStanding(await deps.readBoard(session.id), (params ?? {}) as GoalScope, session.id) : undefined;
-    // The plugin is asked last: only once nothing of the goal is left to do on the board.
-    if (!check || standing === "continue" || standing === "park") return { status: standing ?? "continue" };
+    const standing = board ? goalStanding(await deps.readBoard(session.id), scope, session.id, run.id) : undefined;
+    // The plugin is asked last: only once nothing of the goal is left to do on the board. With no task to go by and no check to ask, the
+    // round ends and the goal waits.
+    if (!check || standing === "continue" || standing === "park") return { status: standing ?? "park" };
     const goal = await deps.readGoal(session.id);
     if (!goal) return { status: "park" };
     const { state: _state, ...input } = goal;

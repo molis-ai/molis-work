@@ -283,24 +283,20 @@ test("113 P 0a PW-6 PW-4 S-15 W5-01-CODING-30 role reads take no install grant (
   } finally { item.close(); }
 });
 
-test("W5-01-CODING-31 SYS15-Q2 recovery retries after a failed Agent read without a page; coding.state never starts a loop", { timeout: 60_000 }, async t => {
+test("W5-01-CODING-31 SYS15-Q2 the observation keeps looking after a failed Agent read without a page; starting Coding looks at no wait", { timeout: 60_000 }, async t => {
   const waits: unknown[] = [];
   const s = await codingSdkRuntime(t);
-  // The wake loop's read of the project's waits (an action, R8 batch 4) reaches the task graph and fails there, as when the runtime is not up.
+  // A read of the project's waits (an action, R8 batch 4) reaches the task graph and fails there, as when the runtime is not up.
   const original = s.adapter.collaboration!.read.bind(s.adapter.collaboration);
   t.mock.method(s.adapter.collaboration!, "read", async (project: string, sessionId?: string) => {
     if (sessionId !== undefined) return original(project, sessionId);
     waits.push([project]); throw new Error("Agent 运行时没有起来");
   });
-  assert.equal(waits.length, 0, "a project with no session tied to an Agent run starts no loop");
   await s.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "tied", title: "重启前的会话", runtime_id: "prologue", at });
   await s.sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "tied", "sdk", at);
   await s.platform.supervisor.restart(CODING_PLUGIN_ID);
-  await until(() => waits.length >= 1);
-  await until(() => waits.length >= 2, 10_000);
-  assert.equal((await callOf(s.call)("/state")).status, 200);
-  // The query reads the waits itself (it shows them); a loop it revived would read again at once, which none does.
-  const afterQuery = waits.length;
-  await new Promise(resolve => setTimeout(resolve, 1_000));
-  assert.equal(waits.length, afterQuery, "a query does not revive the failed loop");
+  // Which session may go on is the platform's to say (S-continuation-start).
+  assert.equal(waits.length, 0, "a session tied to an Agent run makes the start look at nothing");
+  await until(() => waits.length >= 2, 20_000);
+  assert.equal((await callOf(s.call)("/state")).status, 200, "the page still lists its sessions");
 });

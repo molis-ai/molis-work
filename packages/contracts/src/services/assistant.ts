@@ -21,7 +21,7 @@ export type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, A
 export type { AssistantCard, AssistantCardChoice, AssistantPreparedCard } from "./assistant-parts.js";
 export { assistantChildActivity, type AssistantActivity, type AssistantActivityFailure, type AssistantRoundResult } from "./assistant-parts.js";
 /** An effect held for the person's decision in this work, exactly as the Runtime will execute it. */
-export { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview } from "./assistant-parts.js";
+export type { AssistantPendingReview } from "./assistant-parts.js";
 export type { AssistantRecovery } from "./assistant-parts.js";
 
 /** The identity the Assistant's sessions are owned by. It is a system module, not an installed Plugin. */
@@ -347,7 +347,6 @@ export interface AssistantWork {
   character_selection_required?: true;
   /** Set on a work another work delegated: which one, what it was asked to deliver, optional originating Character label (3C #22), and (`taken_back_at`) when the person took this part back into it (it stopped; what it made stays). */
   delegated_by?: { work_id: string; title: string; acceptance: string; taken_back_at?: string; origin_character?: { character_id: string; title: string } };
-  ask_each_step?: true; // 「每步先问我」 (PWA-156): before each step it would go on to by itself (a part handed back, a wait that ended), it asks the person first.
   /** The person keeps this conversation's terminal from the Assistant (decision 111); unset, the Assistant reads what is new in it when the person sends. */
   terminal_hidden?: true;
   /** When this work belongs to a project work item (specs/work-mainline §4.3, MLN-16); immutable once created, omitted for whole-project or personal work. */
@@ -499,6 +498,8 @@ export interface AssistantTerminal { panel_id: string }
 
 export interface AssistantWorkView {
   terminal?: AssistantTerminal;
+  /** 「每步先问我」 (PWA-156): once a step is finished, the work asks the person before it starts the next. Absent: this work has no such switch, or it cannot be read now. */
+  ask_each_step?: boolean;
   /** The restored work's grant ended on archive. Only a fresh work grant can reopen it. */
   archived_permission_ended?: true;
   /** Receipt order is stable. The page can name a position, never an arbitrary effect. */

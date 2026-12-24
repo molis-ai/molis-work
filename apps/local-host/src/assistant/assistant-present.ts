@@ -176,6 +176,7 @@ const SIMPLE_STOP_KEYS = {
   "question-unreadable": "workbench.assistant-stop.question-unreadable",
   "suggestion-unreadable": "workbench.assistant-stop.suggestion-unreadable",
   "supplement-unavailable": "workbench.assistant-stop.supplement-unavailable",
+  "no-progress": "workbench.assistant-stop.no-progress",
 } as const satisfies Readonly<Record<Exclude<AgentStopCategory, "turn-limit" | "model-failed">, string>>;
 
 /**

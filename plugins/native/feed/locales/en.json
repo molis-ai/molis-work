@@ -491,6 +491,16 @@
     "feed.permission.connections-use.reason": "Check whether the account selected for each account source is still active",
     "feed.permission.sources-pull-connector.reason": "Fetch new items using the account you chose for each account source",
     "feed.permission.connections-observe.reason": "Keep account source status up to date when your connected accounts change",
+    "feed.permission.notifications-write.reason": "Tell you when a source brings in new messages on its own",
+    "feed.notification.new-mail": "New messages",
+    "feed.notification.new-mail-about": "A source you follow brought in new messages on its own",
+    "feed.notification.new-mail-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{source}: {count} new message",
+        "other": "{source}: {count} new messages"
+      }
+    },
     "feed.permission.judgments-use.reason": "Sort messages that match your capture rules with the judgment rule you choose",
     "feed.error.judgment-replaced": "This capture rule was turned off or given another judgment rule while judging, so the result wasn’t used.",
     "feed.capture.option.open": "Leave in Feed",

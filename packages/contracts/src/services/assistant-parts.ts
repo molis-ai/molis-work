@@ -229,9 +229,6 @@ export interface AssistantRecovery {
 
 // ── assistant-review.ts ──
 
-/** The kind of the one confirmation the Host itself holds, not the runtime: 「接着做下一步？」 of a work that asks before each step (PWA-156). */
-export const ASSISTANT_NEXT_STEP_REVIEW = "next-step";
-
 export interface AssistantPendingReview {
   review_id: string;
   version: string;
@@ -244,7 +241,7 @@ export interface AssistantPendingReview {
   /** Only the original MCP review owner can offer a lasting UPS tool permission. */
   remember_tool?: true;
   /** What is held: a business change, a file edit, a command, an MCP call… The fields read accordingly. */
-  kind: AgentReviewDocument["kind"] | typeof ASSISTANT_NEXT_STEP_REVIEW;
+  kind: AgentReviewDocument["kind"];
   run_id: string | null;
   summary: string;
   fields: Array<{ label: string; value: string; format?: "diff" }>;

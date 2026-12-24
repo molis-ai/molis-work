@@ -4,12 +4,13 @@ import type { AgentProjectConversation, AgentProjectConversationOverlap, AgentRu
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { hostStarting } from "./prologue-collaboration.js";
+import { isWorkPart, isWorkRoot } from "./prologue-work-graphs.js";
 import { followedOf, followedRef } from "./prologue-followed-cell.js";
-import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
+import { planOfCell, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import { REJECTED_EDIT, hostNote } from "../run-prompts.js";
 import { reviewProposalVersion } from "../review-decisions.js";
 import type { AgentReviewQueue } from "../reviews.js";
-import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import { DELEGATION_TOOLS, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import type { RoundState } from "./prologue-node-kit.js";
 
 type Board = ReturnType<Runtime["boards"]["get"]>;
@@ -549,8 +550,11 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
 
 export type ConversationBoards = ReturnType<typeof createConversationBoards>;
 
-/** How a round begins a step of its board: it takes one up itself, or hands a new or ready one to a sub-task. */
-const TAKE_UP_STEP = "board-open", HAND_OUT_STEP = "dispatch-subagent";
+/**
+ * How a round begins a step of its board: it takes one up itself, hands a new or ready one to a sub-task or to a work of its own, has such a
+ * work do more, or, standing on a step already (a work's own, a part's), reports one under it running.
+ */
+const TAKE_UP_STEP = "board-open", REPORT_STEP = "board-report", BEGINS_STEP = [TAKE_UP_STEP, "dispatch-subagent", DELEGATION_TOOLS.start, DELEGATION_TOOLS.follow, REPORT_STEP];
 
 /** When the person last started a round here: steps finished after that were not followed by their word. A round that went on by itself is not one. */
 const personSpoke = (index: SessionIndex) => Date.parse([...index.attempts].reverse().find(attempt => attempt.run_id && !attempt.by_itself)?.started_at ?? "") || 0;
@@ -560,15 +564,26 @@ const ownSessions = (index: SessionIndex) => new Set([index.ref.id,
   ...index.attempts.flatMap(attempt => [...(attempt.child_openings ?? []).map(opening => opening.session.id), ...Object.keys(attempt.subagent_nodes ?? {})])]);
 
 /**
- * The step a `board-open` or a sub-task's dispatch would begin and the one finished before it, or undefined when nothing was finished since
- * the person spoke. A dispatch names a step only when it hands over a ready one; otherwise its instruction says what the new step is.
+ * The step this call would begin and the one finished before it, or undefined when it begins none or nothing was finished since the person
+ * spoke. A dispatch names a step only when it hands over a ready one; otherwise its instruction says what the new step is. A work handed out
+ * gets its step once it starts, so until then it goes by its title; one asked for more goes by its own (`workTitle`).
  */
-async function nextStep(boards: ConversationBoards, index: SessionIndex, input: { node?: string; id?: string; title?: string; idempotencyKey?: string; instruction?: string }): Promise<AgentStepContinuationReviewDocument | undefined> {
-  const { nodes } = await boards.read(index.ref.id), since = personSpoke(index), own = ownSessions(index);
-  const [finished] = nodes.filter(node => ENDED_CELL.includes(node.state) && (node.endedAtMs ?? 0) > since && node.assignee?.kind === "session" && own.has(node.assignee.id))
-    .sort((a, b) => b.endedAtMs! - a.endedAtMs!);
-  const cell_id = input.node ?? input.id ?? input.idempotencyKey, title = input.title ?? nodes.find(node => node.id === cell_id)?.title ?? input.instruction;
-  return finished && cell_id && title ? { kind: "step-continuation", finished: { cell_id: finished.id, title: finished.title }, next: { cell_id, title } } : undefined;
+async function nextStep(runtime: Runtime, boards: ConversationBoards, index: SessionIndex, run: string, tool: string | undefined,
+  input: { node?: string; id?: string; title?: string; state?: string; idempotencyKey?: string; instruction?: string; work_id?: string; pending_id?: string; facts?: unknown },
+  workTitle: (workId: string) => Promise<string | undefined>): Promise<AgentStepContinuationReviewDocument | undefined> {
+  // An answer to what a work asked begins nothing: that step is under way.
+  if (tool === REPORT_STEP && input.state !== "running" || input.pending_id !== undefined || input.facts !== undefined) return undefined;
+  // A part's round stands on the board of the work that handed it out, and its steps are there.
+  const at = runtime.boards.attemptOf({ kind: "run", id: run, revision: 1 }), { nodes } = at ? runtime.boards.get(at.board) : await boards.read(index.ref.id);
+  const held = nodes.find(node => node.id === at?.node && !ENDED_CELL.includes(node.state)), cell_id = input.node ?? input.id ?? input.idempotencyKey ?? input.work_id ?? input.title, step = nodes.find(node => node.id === cell_id);
+  // The board refuses a second step to a round that holds one, and a report to a round that holds none: nobody is asked about those.
+  if (tool === TAKE_UP_STEP ? held : tool === REPORT_STEP && (!held || !step || step.state === "running" || ENDED_CELL.includes(step.state))) return undefined;
+  const since = personSpoke(index), own = ownSessions(index), work = held && isWorkRoot(held, index.ref.id);
+  const [finished] = nodes.filter(node => ENDED_CELL.includes(node.state) && (node.endedAtMs ?? 0) > since && node.assignee?.kind === "session"
+    && (own.has(node.assignee.id) || work && isWorkPart(node, node.assignee.id))).sort((a, b) => b.endedAtMs! - a.endedAtMs!);
+  if (!finished) return undefined;
+  const title = input.work_id ? await workTitle(input.work_id) : input.title ?? step?.title ?? input.instruction;
+  return cell_id && title ? { kind: "step-continuation", finished: { cell_id: finished.id, title: finished.title }, next: { cell_id, title } } : undefined;
 }
 
 /**
@@ -577,11 +592,11 @@ async function nextStep(boards: ConversationBoards, index: SessionIndex, input: 
  * a no, a stopped round or a closed queue does not, and the round takes up none.
  */
 export function registerStepPause(deps: { readonly runtime: Runtime; readonly index: Pick<SessionIndexStore, "read">; readonly conversationBoards: ConversationBoards;
-  readonly state: Pick<RoundState, "heldSteps" | "activeRuns">; readonly queue: AgentReviewQueue }): void {
+  readonly state: Pick<RoundState, "heldSteps" | "activeRuns" | "stepAsks" | "stepLets" | "gatewayRuns">; readonly queue: AgentReviewQueue }): void {
   const { runtime, index, conversationBoards, state, queue } = deps;
   // Per round, the finished step the person said yes after: what the round takes up next under that yes is not asked again.
   const approved = new Map<string, string>();
-  // In-flight review per (run, finished step) so concurrent board-open / dispatch-subagent calls share one card.
+  // In-flight review per (run, finished step) so concurrent calls share one card.
   const pending = new Map<string, Promise<boolean>>();
   const ask = async (saved: SessionIndex, run: AgentRunRef, document: AgentStepContinuationReviewDocument) => {
     const active = state.activeRuns.get(run.run_id), signal = active?.signal;
@@ -590,12 +605,16 @@ export function registerStepPause(deps: { readonly runtime: Runtime; readonly in
     const review_id = `step:${randomUUID()}`, owner = { kind: "agent-review" as const, project_id: saved.owner.project_id, plugin_id: saved.owner.plugin_id, install_id: saved.owner.install_id };
     let answer!: (yes: boolean) => void;
     const answered = new Promise<boolean>(resolve => { answer = resolve; });
-    const ended = () => { queue.cancel(review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" }); answer(false); };
+    const takeBack = (begin: boolean) => { queue.cancel(review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" }); answer(begin); };
+    const ended = () => takeBack(false), letBegin = () => takeBack(true);
+    const letsGo = () => { if (state.stepLets.get(run.session_id) === letBegin) state.stepLets.delete(run.session_id); };
     queue.request({ review_id, reference: { owner, id: review_id, version: reviewProposalVersion({ owner, id: review_id, run, document }) }, run, project_id: owner.project_id, plugin_id: owner.plugin_id,
       kind: document.kind, document, requested_at: new Date().toISOString() });
     try {
       queue.registerDecisionHandler(review_id, async (decision, commit) => {
         const receipt = await commit(), yes = decision.decision === "approve";
+        // Answered: switching the pause off from here on changes nothing about this step.
+        letsGo();
         if (yes) {
           queue.consumeApproval(review_id);
           answer(true);
@@ -612,18 +631,26 @@ export function registerStepPause(deps: { readonly runtime: Runtime; readonly in
       queue.cancel(review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" });
       throw error;
     }
-    if (signal.aborted) ended(); else signal.addEventListener("abort", ended, { once: true });
-    try { return await answered; } finally { signal.removeEventListener("abort", ended); }
+    if (signal.aborted) { ended(); return false; }
+    signal.addEventListener("abort", ended, { once: true });
+    const tell = (asking: boolean) => { for (const hear of state.stepAsks) hear(run, review_id, asking); };
+    tell(true);
+    state.stepLets.set(run.session_id, letBegin);
+    try {
+      // Switched off while the question was being put: nobody would take it back.
+      if ((await index.read(run.session_id).catch(() => saved))?.step_pause_mode !== "ask_before_next_step") state.stepLets.get(run.session_id)?.();
+      return await answered;
+    } finally { signal.removeEventListener("abort", ended); letsGo(); tell(false); }
   };
-  runtime.hooks.register({ id: "molis-step-pause", event: "tool-before", toolFilter: [TAKE_UP_STEP, HAND_OUT_STEP], timeoutMs: Infinity, handler: async ({ origin, input }) => {
+  runtime.hooks.register({ id: "molis-step-pause", event: "tool-before", toolFilter: BEGINS_STEP, timeoutMs: Infinity, handler: async ({ toolName, origin, input }) => {
     const saved = origin?.session && origin.run ? await index.read(origin.session) : undefined;
     if (!saved || saved.parent_run || saved.step_pause_mode !== "ask_before_next_step") return { kind: "allow" };
     const run = { session_id: saved.ref.id, run_id: origin!.run! }, held = () => ({ kind: "deny" as const, why: toolReply(TOOL_PROMPTS.stepHeld, state.activeRuns.get(run.run_id)?.selectPrompt) });
+    const step = await nextStep(runtime, conversationBoards, saved, run.run_id, toolName, input as Parameters<typeof nextStep>[5],
+      async id => (await state.gatewayRuns.get(saved.ref.id)?.client.delegate?.status({ work_ids: [id] }))?.[0]?.title), after = step?.finished?.cell_id;
+    if (!step || !after) return { kind: "allow" };
     if (state.heldSteps.has(run.run_id)) return held();
-    const step = await nextStep(conversationBoards, saved, input as Parameters<typeof nextStep>[2]);
-    if (state.heldSteps.has(run.run_id)) return held();
-    const after = step?.finished?.cell_id;
-    if (!step || !after || approved.get(run.run_id) === after) return { kind: "allow" };
+    if (approved.get(run.run_id) === after) return { kind: "allow" };
     const key = `${run.run_id}\0${after}`;
     let waiting = pending.get(key);
     if (!waiting) {
@@ -651,5 +678,29 @@ export function registerStepPause(deps: { readonly runtime: Runtime; readonly in
       pending.set(key, waiting);
     }
     return (await waiting) ? { kind: "allow" } : held();
+  } });
+}
+
+/**
+ * A step the AI reported blocked waits for the person or for something outside, and the board lets nobody take up a blocked step. So when
+ * this conversation takes its own up again, because what it waited for is here, the Host makes it ready first. Only a step it was working
+ * on when it blocked: one that is blocked because a step before it failed stays the person's, and so do a confirmed plan's. The runtime
+ * asks every hook, one that refused before this one included, so the round is looked at once more right before the board is written (C-09).
+ */
+export function registerStepResume({ runtime, index, conversationBoards, state }: { readonly runtime: Runtime; readonly index: Pick<SessionIndexStore, "read">; readonly conversationBoards: ConversationBoards;
+  readonly state: Pick<RoundState, "heldSteps" | "activeRuns"> }): void {
+  runtime.hooks.register({ id: "molis-step-resume", event: "tool-before", toolFilter: [TAKE_UP_STEP], handler: async ({ origin, input }) => {
+    const { node: id } = input as { node?: unknown }, run = origin?.run;
+    const saved = typeof id === "string" && !planOfCell(id) && origin?.session && run ? await index.read(origin.session) : undefined;
+    if (!run || !saved || saved.parent_run) return { kind: "allow" };
+    const { ref, nodes } = await conversationBoards.read(saved.ref.id), step = nodes.find(node => node.id === id);
+    // The step this round holds comes first: until it has ended, the board refuses another one anyway.
+    if (nodes.some(node => !ENDED_CELL.includes(node.state) && node.attempts.some(attempt => attempt.run?.id === run && attempt.generation === node.generation))) return { kind: "allow" };
+    if (step?.state !== "blocked" || step.assignee?.kind !== "session" || step.assignee.id !== saved.ref.id || !step.attempts.some(attempt => attempt.generation === step.generation)) return { kind: "allow" };
+    const current = state.activeRuns.get(run);
+    try { current?.assertAuthority(); } catch { return { kind: "allow" }; }
+    if (current && !current.signal?.aborted && !state.heldSteps.has(run))
+      await runtime.boards.transition({ ref, nodeId: step.id, to: "ready", scope: { node: step.id, generation: step.generation } });
+    return { kind: "allow" };
   } });
 }

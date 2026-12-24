@@ -8,6 +8,7 @@ import { ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import { modelIdleMsOf } from "./prologue-common.js";
+import { goesOnByItself } from "./prologue-collaboration.js";
 import { resultSubmissionTool } from "./prologue-round-lifecycle.js";
 import { roundTextReader } from "./prologue-common.js";
 import { bindChildGateway, attachChildTail, childSetup, limitRolelessTools } from "./prologue-round-children.js";
@@ -216,9 +217,10 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       ...cache,
     },
     agent: {
-      // A round started without a turn budget takes the SDK's own default.
       budget: {
-        ...(input.provenance.frozen.budget?.max_turns === undefined ? {} : { maxTurns: input.provenance.frozen.budget.max_turns }),
+        // No turn limit unless the caller gave one (decision 118): a round ends once its steps have, or once nothing moves on. Said
+        // outright, because the SDK takes a missing number to mean 20.
+        maxTurns: input.provenance.frozen.budget?.max_turns ?? Number.MAX_SAFE_INTEGER,
         ...(input.provenance.frozen.budget?.max_total_tokens === undefined ? {} : { maxTokens: input.provenance.frozen.budget.max_total_tokens }),
         // R8 (A2#35): an unbudgeted round has no deadline. Infinity disarms the SDK wall-clock timer.
         maxWallClockMs: input.provenance.frozen.budget?.max_duration_ms ?? Infinity,
@@ -381,8 +383,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const childDispatches: ChildDispatches = { prepared: new Map(), runs: new Map() };
     const labels = new Map<string, ActionLabels>();
     if (actionTools) labels.set(input.session_id, actionTools.effects);
-    let idleRun: string | undefined;
-    const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), prepareDispatch,
+    let idleRun: string | undefined, keepAtSteps: (() => Promise<void>) | undefined;
+    const dispatchGuard = { beforeModel: async () => { await keepAtSteps?.().catch(() => undefined); }, assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), prepareDispatch,
       bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs, labels, runId => { idleRun = runId; }, runDone.signal),
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item =>
@@ -418,9 +420,11 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // A round works on the board when it carries a plan, may hand out sub-tasks, or holds any tool the catalog marks as
     // working on the board (a delegation tool of the capability gateway included): it stands on its conversation's board,
     // and is told once how the board is used.
-    const onBoard = Boolean(plan) || childRoles.size > 0 || worksOnBoard([...input.character.tools, ...(actionTools?.names ?? [])]);
-    const materials = await roundMaterials(deps, input, index, session, onBoard, plan);
+    const roundTools = [...input.character.tools, ...(actionTools?.names ?? [])];
+    const onBoard = Boolean(plan) || childRoles.size > 0 || worksOnBoard(roundTools);
+    const materials = await roundMaterials(deps, input, index, session, onBoard, plan, roundTools.includes("board-report"));
     stagedTextResources = materials.textResources;
+    keepAtSteps = materials.keepAtSteps;
     surface = await roundSurface(deps, input, index, session, surfaceControl);
     const readObservationText = surface.readObservationText;
     const pastTasks = new Map<string, { text: string; header: number; spans: PrologueStartInput["provenance"]["task_spans"] }>();
@@ -534,7 +538,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const { attemptIndex, abandon, recordMaterials } = await recordAttempt(deps, input, { ...input.provenance, task: input.task, ...(root ? { root_ref: root.ref } : {}),
       ...(input.model_selection ? { model_selection: structuredClone(input.model_selection) } : {}),
       frozen_model: structuredClone(input.model),
-      ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(binding?.requestKey ? { by_itself: true as const } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
+      ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(goesOnByItself(runtime, input.session_id) ? { by_itself: true as const } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) });
     const dispatchCompaction = <T>(send: () => Promise<T>) =>
       deps.dispatchGuards.run({ ...dispatchGuard, bindModelDispatch: () => () => input.onModelDispatch?.(input.provenance.frozen.compaction!.prompt_id) }, send);
@@ -545,7 +549,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const start = () => {
       const config = sdkStart(deps, input, index, {
         compactionConnection,
-        childScope: enter => deps.dispatchGuards.run({ ...dispatchGuard, assertCurrent: assertChild,
+        childScope: enter => deps.dispatchGuards.run({ ...dispatchGuard, beforeModel: undefined, assertCurrent: assertChild,
           prepareDispatch: () => prepare(assertChild), beforeEffect: async () => (await prepare(assertChild))() }, enter),
         attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, usePolicy: (id, assert) => { appliedPolicies.set(id, assert); }, ...prepared, work, reader, readOpening, submitResult, textResources: materials.textResources, binding, referenceKinds,
         ...(resolveCheck ? { resolveCheck } : {}),

@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { CONTINUE_JOB, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MolisWorkLocalHost, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -387,6 +387,30 @@ for (const mode of ["cancelled", "revoked"] as const) {
     assert.equal(probe.stored(`result.${mode}`), null, "C-09 A2: cancelled or revoked originating call leaves zero job writes");
   });
 }
+
+test("S-52 S-continuation-start the job the platform runs for a session answers to no call, even when it is asked for from inside one", async t => {
+  const probe = jobProbe("jobprobe", "project"), controller = new AbortController(), entered = deferred(), release = deferred();
+  t.after(() => release.resolve());
+  const manifest = probe.definition.manifest, start = probe.definition.start;
+  probe.definition.manifest = { ...manifest, background: { jobs: [...manifest.background!.jobs!, { job_id: CONTINUE_JOB, reason: "会话等的事有了结果，接着开下一轮", permissions: ["storage:private"] }] } };
+  probe.definition.start = async context => ({ ...await start(context), onContinue: async (session, control) => {
+    entered.resolve(); await release.promise; await control.beforeEffect(); context.services!.storage!.set("result.went-on", control.job);
+    return { run: { run_id: "r2", session_id: session.session_id } };
+  } });
+  const { actions, caller, platform, install_id, stored } = await partitionJobs(t, probe);
+  // A wait can end inside a call of the plugin's own (it stopped the command the session waited on), after that call's authority check.
+  let answer: ReturnType<typeof platform.continueRound> | undefined;
+  probe.behavior.beforeKeep = async () => {
+    answer = platform.continueRound({ plugin_id: probe.id, install_id }, { runtime_id: "prologue", session_id: "s", request_key: "k", wait_id: "w" });
+    void answer.catch(() => undefined);
+    await entered.promise;
+  };
+  await actions.invoke({ ...caller(), signal: controller.signal }, probe.keep, { id: "call" });
+  controller.abort(new ActionError("actions.cancelled", "caller cancelled", { text_key: "" }));
+  release.resolve();
+  assert.deepEqual(await answer, { run: { run_id: "r2", session_id: "s" } });
+  assert.equal(stored("result.went-on"), CONTINUE_JOB);
+});
 
 test("S-52 PG-038 A2 C-09 a job kept through MCP aborts immediately when the grant is revoked, while an unrevoked job runs as the installation", { timeout: 30_000 }, async t => {
   const probe = partitionStop(jobProbe("jobmcp", "project"));

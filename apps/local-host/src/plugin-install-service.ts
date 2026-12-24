@@ -309,7 +309,7 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
   }
   if (here) {
     const states = ports.skillStates?.(who.project_id, here.record.install_id);
-    for (const skill of skills) skill.state = states?.get(skill.skill_id) ?? "off";
+    for (const skill of skills) skill.state = states?.get(skill.skill_id) ?? "auto";
   }
   const requires = (manifest.requires ?? []).map(({ capability_id, optional, reason }) => {
     const satisfied = requirementOffered(ports, who.project_id, capability_id, manifest.plugin_uuid);

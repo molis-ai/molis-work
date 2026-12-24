@@ -5,11 +5,11 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions, type AutomationOfferResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
+import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
-import { automationFitModel } from "./fixtures/automation-fit-model.js";
+import { automationFitModel, offerSkills } from "./fixtures/automation-fit-model.js";
 import { contentBundle } from "./fixtures/content-package.js";
 import { homeConnectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
@@ -36,11 +36,8 @@ test("S-automation-adoption SCAF-01: only the person's current Host card can tur
   const bundle = contentBundle(packageAuthor(), { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base(project) + "/api/plugin-trust/install/preview", { bundle });
   await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
-
-  const offered = await fixture.web.post<AutomationOfferResult>(base(project) + "/api/automation/recommendations/offer", {});
-  assert.equal(offered.offered, true);
-  if (!offered.offered) return;
-  const view = await fixture.web.get<AssistantWorkView>(`${base(project)}/api/assistant/works/${offered.work_id}`);
+  const workId = await offerSkills(fixture, project, ["review-tests", "coverage-tests"]);
+  const view = await fixture.web.get<AssistantWorkView>(`${base(project)}/api/assistant/works/${workId}`);
   const card = view.cards.find(row => row.capability_id === automationAdoptionActions.adopt.capability_id)!;
   const ids = card.fields.find(field => field.key === "adopt")!.options!.map(option => option.value);
   assert.ok(ids.length >= 2);
@@ -55,7 +52,7 @@ test("S-automation-adoption SCAF-01: only the person's current Host card can tur
   };
   const input = { adopt: [ids[0]], never: [], skill_state: "auto" };
   const run = (from: TestProject, values: unknown) => fixture.web.post<{ status: string }>(
-    `${base(from)}/api/assistant/works/${offered.work_id}/cards/${card.card_id}/run`, { revision: card.revision, values });
+    `${base(from)}/api/assistant/works/${workId}/cards/${card.card_id}/run`, { revision: card.revision, values });
 
   // Not offered to Agents: an Agent round can neither see nor call it.
   const agent: ActionCallContext = { ...person, audience: "agent", permissions: [] };
@@ -67,7 +64,7 @@ test("S-automation-adoption SCAF-01: only the person's current Host card can tur
   await refused({ ...person, delegated_by: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }, input, "*", "a delegated call");
   await refused({ ...person, actor_id: "someone-else" }, input, "actions.forbidden", "another actor");
   await refused(person, input, "actions.forbidden", "a person action without the original card decision");
-  const outside = await fetch(fixture.origin + base(other) + `/api/assistant/works/${offered.work_id}/cards/${card.card_id}/run`, {
+  const outside = await fetch(fixture.origin + base(other) + `/api/assistant/works/${workId}/cards/${card.card_id}/run`, {
     method: "POST", headers: { origin: fixture.origin, "content-type": "application/json", "x-molis-work-control-token": fixture.controlToken, "x-molis-work-idempotency-key": crypto.randomUUID() },
     body: JSON.stringify({ revision: card.revision, values: input }),
   });
@@ -84,10 +81,10 @@ test("S-automation-adoption SCAF-01: only the person's current Host card can tur
   // A page cannot place a card for it: the page's card is checked against what the Assistant may use, and asking to run as the person is ignored.
   const page = await fetch(fixture.origin + base(project) + "/api/assistant/cards", { method: "POST",
     headers: { "content-type": "application/json", "x-molis-work-control-token": fixture.controlToken },
-    body: JSON.stringify({ message_id: crypto.randomUUID(), source: { surface: builtinPluginUuid("pages"), title: "Pages" }, work_id: offered.work_id,
+    body: JSON.stringify({ message_id: crypto.randomUUID(), source: { surface: builtinPluginUuid("pages"), title: "Pages" }, work_id: workId,
       card: { title: "开启", summary: "页面放的开启卡", reference: adoptRef, input, runs_as: "person" } }) });
   assert.ok(page.status >= 400, `a page card for the adoption is refused (${page.status})`);
-  const after = await fixture.web.get<AssistantWorkView>(`${base(project)}/api/assistant/works/${offered.work_id}`);
+  const after = await fixture.web.get<AssistantWorkView>(`${base(project)}/api/assistant/works/${workId}`);
   assert.equal(after.cards.filter(row => row.capability_id === adoptRef.capability_id).length, 1, "only the Host's card is there");
   assert.deepEqual(await skills(), ["off", "off"]);
 

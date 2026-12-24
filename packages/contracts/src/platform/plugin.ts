@@ -156,7 +156,20 @@ export interface PluginContribution {
    */
   onDue?(entry: import("./plugin-capability-specs.js").PluginDueDelivery, context: import("./plugin-capability-specs.js").PluginDueContext):
     void | import("./plugin-capability-specs.js").PluginDueOutcome | Promise<void | import("./plugin-capability-specs.js").PluginDueOutcome>;
+  /**
+   * A wait one of this installation's Agent sessions was waiting on is over and the session may go on by itself: start its next round and
+   * answer with it, or say why not (`AgentContinuationStartAnswer`). The platform decides when to ask, wakes the plugin for it, asks one
+   * session once at a time, stops after so many rounds in a row without a person, and asks again (S-continuation-start). It runs as the
+   * declared job `continue`, with that job's permissions, so it may keep the round's follower. An error is a refusal the person sees.
+   */
+  onContinue?(session: PluginContinuation, control: import("./plugin-capability-specs.js").PluginJobControl): Promise<import("../services/agent-collaboration.js").AgentContinuationStartAnswer>;
 }
+
+/** The session that may go on, and the wait of it that is over. */
+export type PluginContinuation = Pick<import("../services/agent-collaboration.js").AgentContinuationStartRequest, "runtime_id" | "session_id" | "request_key" | "wait_id">;
+
+/** The job a plugin with `onContinue` declares (Manifest `background.jobs`): what it may use when it starts a session's next round. */
+export const CONTINUE_JOB = "continue";
 
 export interface PluginStartContext {
   install_id: string;

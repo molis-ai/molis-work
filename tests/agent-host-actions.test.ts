@@ -831,7 +831,7 @@ async function librarySetup(t: TestContext, home = false) {
       read: async (_project: string, sessionId?: string) => [...sessions.keys()].filter(id => !sessionId || id === sessionId).map(id => ({ session_id: id, wait: { wait_id: `wait-${id}`, session_id: id } })) as never,
       control: async (_project: string, control: { wait_id: string }) => { controlled.push(control.wait_id); return { session_id: control.wait_id.slice(5) }; },
       revise: unused,
-      serveStarts: () => () => {},
+      serveStarts: () => () => {}, ownerRuns() {},
     },
   } as AgentRuntimeAdapter);
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));

@@ -3,6 +3,7 @@ import type { AgentSessionRef } from "@molis-ai/molis-work-contracts/services/ag
 import { escapeHtml, renderButton, renderPopover, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installAnchoredMenu } from "@molis-ai/molis-work-design-system/browser";
 import { toastFailure } from "./browser-utils.js";
+import { COVER_WORDS, watchCover } from "./plugin-frame/card-cover.js";
 import type { FrameScope } from "./plugin-frame/types.js";
 
 /**
@@ -27,7 +28,9 @@ let sequence = 0;
 
 export function mountAgentNetwork(place: HTMLElement, scope: FrameScope, options: { route(path: string): string; headers(): Record<string, string> }): AgentNetworkMenu {
   const id = `agent-network-${++sequence}`;
-  let session: AgentSessionRef | null = null, state: AgentNetworkState | undefined, failed = false, rules = false, busy = false, generation = 0;
+  let session: AgentSessionRef | null = null, state: AgentNetworkState | undefined, failed = false, rules = false, busy = false, generation = 0, said = "";
+  /** While the menu is open: a side view cannot see what the window around it draws over it, such as a toast with a page's own words. */
+  let watching: AbortController | undefined, refused: ReturnType<typeof watchCover> | undefined;
   place.classList.add("agent-network");
   installAnchoredMenu();
   const offline = () => state !== undefined && (!state.project_open || state.conversation_open === false);
@@ -37,7 +40,8 @@ export function mountAgentNetwork(place: HTMLElement, scope: FrameScope, options
       <p>${rule.file ? word("workbench.agent-network.rule-files", { directory: rule.file.directory, suffix: rule.file.suffix }) : word("workbench.agent-network.rule-exact")}</p>
       <p><span translate="no" title="${escape(rule.cwd)}">${escape(rule.cwd.split("/").filter(Boolean).at(-1) ?? rule.cwd)}</span> · ${word("workbench.agent-network.rule-until")}</p>
       ${renderButton({ label: uiText.text("workbench.agent-network.rule-revoke"), variant: "danger", size: "sm", disabled: busy, attrs: { "data-agent-network-revoke": rule.id } })}</li>`;
-  const body = () => {
+  const body = () => (said ? `<p role="alert">${escape(said)}</p>` : "") + content();
+  const content = () => {
     if (failed) return `<p role="alert">${word("workbench.agent-network.failed")}</p>${renderButton({ label: uiText.text("workbench.agent-network.retry"), size: "sm", attrs: { "data-agent-network-retry": "" } })}`;
     if (!state) return `<p role="status">${word("workbench.agent-network.loading")}</p>`;
     if (rules) return `${renderButton({ label: uiText.text("workbench.agent-network.rules"), icon: "chevron-left", variant: "ghost", size: "sm", attrs: { "data-agent-network-back": "", "aria-label": uiText.text("workbench.agent-network.rules-back") } })}
@@ -79,7 +83,15 @@ export function mountAgentNetwork(place: HTMLElement, scope: FrameScope, options
     }
     busy = false; draw();
   };
-  const save = (change: Change) => { if (busy) return; busy = true; draw(); void ask(change); };
+  const save = (change: Change) => {
+    if (busy) return;
+    // The menu tells that it opened a moment after it shows; nothing was looked at before that.
+    const reason = refused ? refused() : "moved";
+    said = reason ? uiText.text(COVER_WORDS[reason]) : "";
+    // Drawn again from what was read, so a switch pressed in vain goes back.
+    if (reason) { draw(); return; }
+    busy = true; draw(); void ask(change);
+  };
   scope.listen(place, "change", event => {
     const input = event.target as HTMLInputElement, name = input.dataset.agentNetworkSwitch;
     if (name === "project") save({ project_open: !input.checked }); else if (name === "task") save({ conversation_open: !input.checked });
@@ -94,7 +106,13 @@ export function mountAgentNetwork(place: HTMLElement, scope: FrameScope, options
     else if (button.dataset.agentNetworkWithdraw !== undefined) save({ unsandboxed: false });
   });
   // Opened: read again, as a rule may have been kept or taken back elsewhere since.
-  scope.listen(menu, "toggle", event => { if ((event as ToggleEvent).newState === "open") { rules = false; draw(); void ask(); } });
+  scope.listen(menu, "toggle", event => {
+    watching?.abort(); watching = refused = undefined; said = "";
+    if ((event as ToggleEvent).newState !== "open") return;
+    watching = new AbortController(); refused = watchCover(document, () => [menu], { signal: watching.signal });
+    rules = false; draw(); void ask();
+  });
+  scope.own(() => watching?.abort());
   scope.listen(window, "molis:authorization-changed", () => { void ask(); });
   draw();
   return { show(next) {

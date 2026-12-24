@@ -10,6 +10,7 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { openCharacters } from "./fixtures/characters-store.js";
+import { finishSteps } from "./fixtures/board-report.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { changeProjectDirectories, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
@@ -274,7 +275,12 @@ for (const source of ["instruction", "brief", "missing", "person", "parked", "co
       return reply({ name: "delegate-work", input: { subagent: { instruction: siblingText, background: true, character, tools: ["read"], idempotencyKey: "sibling" } } });
     }
     if (!asking) return "I will check the deployment.";
-    if (wire.includes("DEPLOYMENT_REPORT")) { reported = true; return "Review complete."; }
+    if (wire.includes("DEPLOYMENT_REPORT")) {
+      const next = finishSteps(body.messages);
+      if (next) return reply(next);
+      reported = true;
+      return "Review complete.";
+    }
     const offered = tools.includes("follow-up-delegated-work");
     offers.push(offered);
     if (offered && answered < proposals.length) {
@@ -410,6 +416,8 @@ for (const scenario of ["collaborate", "replaced", "parallel", "early", "moved",
     }
     if (delegated) {
       if (children) {
+        const next = finishSteps(body.messages);
+        if (next) return reply(next);
         assert.ok(JSON.stringify(body.messages).includes("The module has three public methods."), "actual child report reached its parent");
         reports++;
       }
@@ -545,7 +553,10 @@ test("stopping the only background child leaves the Coding conversation usable",
     const tools = (body.tools as Array<{ name: string }> | undefined)?.map(tool => tool.name) ?? [];
     if (!tools.includes("delegate-work")) return "Check public API";
     if (!opened) { opened = true; return reply({ name: "board-open", input: { id: "api-review", title: "API review", onFailure: "block-for-human" } }); }
-    if (delegated) return "I assigned the API review.";
+    if (delegated) {
+      const next = finishSteps(body.messages, "blocked", "The person stopped this part.");
+      return next ? reply(next) : "I assigned the API review.";
+    }
     delegated = true;
     const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
     return reply({ name: "delegate-work", input: { subagent: { character, tools: ["read"], instruction: "MODULE_STOPPED", background: true, idempotencyKey: "only" } } });
@@ -605,6 +616,9 @@ for (const then of ["wait", "message", "no-step", "stop-subtasks", "second-step"
       return reply({ name: "delegate-work", input: { subagent: { character: JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0],
         tools: ["read"], instruction: "LATER_PART", background: true, idempotencyKey: "later" } } });
     }
+    // The round that goes on once its parts are back finishes their steps and its own; the person's own rounds leave them alone.
+    const next = all.includes("the wait on your step is over") ? finishSteps(body.messages) : undefined;
+    if (next) return reply(next);
     told.push(all);
     if (then === "message" && told.length === 1) await aside.promise;
     return "Noted.";
@@ -681,4 +695,6 @@ for (const then of ["wait", "message", "no-step", "stop-subtasks", "second-step"
     assert.equal((await adapter.read((await rounds()).at(-1)!)).phase, "completed");
     assert.equal(await queued(), null);
   }, { timeout: 40_000 });
+  // Two waits side by side each go on in a round of their own: neither round is held by what came back under the other's step.
+  for (const run of (await rounds()).slice(1)) { const { phase, stop_reason } = await adapter.read(run); assert.equal(phase, "completed", stop_reason); }
 });

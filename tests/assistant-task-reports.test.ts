@@ -5,7 +5,7 @@ import { currentPluginTextCall, runInPluginAction } from "@molis-ai/molis-work-p
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineBackgroundTasksAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { systemTextOf } from "./fixtures/prompt-body.js";
-import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -430,20 +430,20 @@ test("RRC-01 RRC-02 rounds that only report neither use up nor start again what 
     return { run_id: runId } as never;
   };
   const eligible = (key: string) => { view = { wait: { wait_id: `w-${key}`, state: "satisfied", by: "model", reason: "条件已满足" }, continuation: { state: "eligible", auto: true, request_key: key, taskboard_id: "g", node_id: "n" } }; };
+  /** The runtime asks for the wait that is over. */
+  const goOn = (key: string) => { eligible(key); return service.continuations.startFor({ runtime_id: "prologue", project_id: work.scope.project_id, session_id: "s-main",
+    owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, request_key: key, wait_id: `w-${key}`, taskboard_id: "g", node_id: "n", rounds_alone: 0 }); };
   try {
-    eligible("k8");
-    assert.deepEqual(await service.continuations.takeUp(store.get("user", work.work_id)), { run: { run_id: "run-1", session_id: "s-main" } },
+    assert.deepEqual(await goOn("k8"), { run: { run_id: "run-1", session_id: "s-main" } },
       "reports leave the last budgeted automatic round available");
     store.addRound(work.work_id, roundOf("report-4", { written_by: "host", report_only: true }));
-    eligible("k9");
-    const refused = await service.continuations.takeUp(store.get("user", work.work_id));
+    const refused = await goOn("k9");
     assert.equal((refused as { refused?: { code: string } }).refused?.code, "assistant.auto_round_cap", "the next automatic round stops at the personal limit");
     assert.equal(runs, 1, "nothing started for it");
     assert.ok(toldNow(store.notices).some(notice => notice.work_id === work.work_id && "key" in notice.text && notice.text.key === "workbench.assistant-notice.handoff-blocked"), "the person is told why it stopped");
     store.addRound(work.work_id, roundOf("person-again"));
     store.addRound(work.work_id, roundOf("report-after", { written_by: "host", report_only: true }));
-    eligible("k10");
-    assert.deepEqual(await service.continuations.takeUp(store.get("user", work.work_id)), { run: { run_id: "run-2", session_id: "s-main" } },
+    assert.deepEqual(await goOn("k10"), { run: { run_id: "run-2", session_id: "s-main" } },
       "the person's word starts the count again; a report after it does not stand in for it");
   } finally { service.continuations.close(); db.close(); await rm(home, { recursive: true, force: true }); }
 });

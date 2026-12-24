@@ -44,11 +44,10 @@ async function scheduledAssistant(t: TestContext) {
   t.after(async () => { service.close(); service.continuations.close(); await adapter.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   const events: string[] = [], boards = adapter.collaboration!.boards!;
   const jobs = t.mock.method(boards, "onJobEnded", () => { events.push("jobs"); return () => events.push("off jobs"); });
-  const ready = t.mock.method(boards, "onReady", () => { events.push("ready"); return () => events.push("off ready"); });
-  return { home, service, store, boards, jobs, ready, events, hold: () => { holding = true; }, entered: entered.promise, release: release.resolve };
+  return { home, service, store, adapter, boards, jobs, events, hold: () => { holding = true; }, entered: entered.promise, release: release.resolve };
 }
 
-test("assistant web shutdown while the schedule loads leaves no job or delegation subscribers", async t => {
+test("assistant web shutdown while the schedule loads leaves no job subscribers", async t => {
   const f = await scheduledAssistant(t), server = createServer();
   const attached = Promise.withResolvers<boolean>(), followUps = t.mock.method(f.service.followUps, "attach");
   const attach = f.service.notices.attachSchedule.bind(f.service.notices);
@@ -88,10 +87,10 @@ test("assistant concurrent schedule attachments share subscriptions and close wi
   await f.entered;
   f.release();
   assert.deepEqual(await pending, [true, true]);
-  assert.deepEqual(f.events, ["jobs", "ready"]);
+  assert.deepEqual(f.events, ["jobs"]);
   f.service.close();
   f.service.close();
-  assert.deepEqual(f.events.slice(2).sort(), ["off jobs", "off ready"]);
+  assert.deepEqual(f.events.slice(1), ["off jobs"]);
 });
 
 test("assistant close during a job ending read leaves the notice and running card untouched", async t => {
@@ -119,7 +118,7 @@ test("assistant close during a job ending read leaves the notice and running car
 });
 
 test("assistant close while reading delegated results prevents a hand-back request or notice", async t => {
-  const { service, store, boards, ready } = await scheduledAssistant(t);
+  const { service, store, adapter, boards } = await scheduledAssistant(t);
   assert.equal(await service.notices.attachSchedule(), true);
   const base = { actor_id: "user", scope: personalPartition.project_id, project_ref: personalPartition, origin: null };
   const work = store.create({ ...base, title: "Review" });
@@ -129,18 +128,16 @@ test("assistant close while reading delegated results prevents a hand-back reque
   store.addRound(work.work_id, { run_id: run.run_id, text: work.title, materials: [], context: null, started_at: work.created_at });
   const child = store.create({ ...base, title: "Check", delegated_by: { taskboard_id, node_id: "check", title: work.title, acceptance: "Findings" } });
   const entered = Promise.withResolvers<void>(), result = Promise.withResolvers<AgentBoardCell[]>();
-  t.mock.method(service.reads, "latestRun", async () => ({ ref: run, phase: "completed" }));
+  t.mock.method(adapter, "readSession", async () => ({ latest_run: { ref: run, phase: "completed", activity: [] } }) as never);
+  t.mock.method(boards, "returned", async () => []);
   t.mock.method(boards, "read", () => { entered.resolve(); return result.promise; });
-  const claims = t.mock.method(store.requests, "claimRequest");
-  const onReady = ready.mock.calls[0]?.arguments[0];
-  assert.ok(onReady);
-  onReady({ taskboard_id, request_key: "review-check" });
+  const answer = service.continuations.startFor({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id: run.session_id, owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
+    request_key: "review-check", wait_id: "wait", taskboard_id, node_id: "work", rounds_alone: 0 });
   await entered.promise;
   service.close();
   result.resolve([{ node_id: "check", title: child.title, state: "succeeded", ended_at: new Date(Date.parse(work.created_at) + 1).toISOString() }]);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual({ requests: claims.mock.callCount(), notices: toldNow(store.notices).length, rounds: store.rounds(work.work_id).length },
-    { requests: 0, notices: 0, rounds: 1 });
+  assert.deepEqual(await answer, { later: { code: "assistant.work_changed" } });
+  assert.deepEqual({ notices: toldNow(store.notices).length, rounds: store.rounds(work.work_id).length }, { notices: 0, rounds: 1 });
 });
 
 test("PWA-134: a final answer delivered before Pause reaches the executor leaves no round to resume", { timeout: 60_000 }, async t => {
@@ -326,11 +323,12 @@ test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter an
   const serving = t.mock.method(adapter.collaboration!, "serveStarts", (served: AgentContinuationStarter) => { starter = served; return () => {}; });
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
-  const ask = () => starter!({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
-    request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n" });
+  const { session_id } = await adapter.createSession({ project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id: "user", title: "Pending work" });
+  const ask = () => starter!({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id, owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
+    request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n", rounds_alone: 0 });
   try {
     const work = store.create({ actor_id: "user", title: "Pending work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
-    store.update("user", work.work_id, null, { session_id: "owned-session" });
+    store.update("user", work.work_id, null, { session_id });
     service.continuations.attach();
     for (let i = 0; i < 100 && !starter; i++) await new Promise(resolve => setTimeout(resolve, 10));
     assert.ok(starter, "the Assistant serves the Home's starter");
@@ -428,78 +426,6 @@ test("B10-R3: the current version works and saved send receipts survive a real d
     assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, 1);
     assert.deepEqual(await readFile(file), bytes, "reopening the current version does not rewrite its bytes");
   } finally { service.continuations.close(); db.close(); await rm(directory, { recursive: true, force: true }); }
-});
-
-test("101-2: concurrent startFor reuses settled same-key run and re-evaluates after deferred attempt instead of stranding with start_in_progress", async t => {
-  const db = new DatabaseSync(":memory:");
-  const store = new AssistantStore(db);
-  const work = store.create({ actor_id: "user", title: "Concurrent continuation", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
-  store.update("user", work.work_id, null, { session_id: "sess-concurrent" });
-  const request = {
-    runtime_id: "prologue",
-    project_id: PERSONAL_SPACE_PROJECT_ID,
-    session_id: "sess-concurrent",
-    owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
-    request_key: "req-k1",
-    wait_id: "wait-1",
-    taskboard_id: "graph-1",
-    node_id: "node-1",
-  };
-  let startCount = 0;
-  const gate = Promise.withResolvers<void>();
-  const adapter = {
-    collaboration: {
-      read: async () => [{ wait: { wait_id: "wait-1", state: "satisfied", reason: "ready" }, continuation: { state: "eligible", auto: true, request_key: "req-k1", taskboard_id: "graph-1", node_id: "node-1" } }],
-    },
-    readSession: async () => ({ latest_run: null }),
-  };
-  const service = new AssistantService(store, {
-    personalSpace,
-        host: async () => ({ adapter: () => adapter } as never),
-    authority: async () => { throw new Error("No real dispatch expected"); },
-  }, "user");
-  const continuations = service.continuations;
-  const ports = Reflect.get(continuations, "ports") as { start: () => Promise<{ run_id: string }> };
-  t.mock.method(ports, "start", async () => {
-    startCount += 1;
-    await gate.promise;
-    return { run_id: `run-${startCount}` };
-  });
-  try {
-    // 1. Same request_key arriving concurrently: second caller receives the settled run, never `{ later: "assistant.start_in_progress" }`.
-    const first = continuations.startFor(request);
-    const second = continuations.startFor(request);
-    gate.resolve();
-    const [a1, a2] = await Promise.all([first, second]);
-    assert.deepEqual(a1, { run: { run_id: "run-1", session_id: "sess-concurrent" } });
-    assert.deepEqual(a2, { run: { run_id: "run-1", session_id: "sess-concurrent" } });
-    assert.equal(startCount, 1);
-
-    // 2. If the in-flight start returns `later` (busy held when attempt 1 checks), the queued caller must re-evaluate once free instead of stranding.
-    const releaseSend = continuations.blockStart(work.work_id);
-    const gateView = Promise.withResolvers<void>();
-    const origRead = adapter.collaboration.read;
-    let calls = 0;
-    adapter.collaboration.read = async () => {
-      calls += 1;
-      if (calls === 1) await gateView.promise;
-      if (calls === 2) releaseSend();
-      return origRead();
-    };
-    const deferred = continuations.startFor({ ...request, request_key: "req-k2" });
-    const queued = continuations.startFor({ ...request, request_key: "req-k2" });
-    // Attempt 1 checks while busy is held → returns `{ later: "assistant.send_in_progress" }`.
-    // Attempt 2 runs only when `queued` re-evaluates via `continue`, releases busy, and starts `run-2`.
-    gateView.resolve();
-    const [d1, d2] = await Promise.all([deferred, queued]);
-    assert.deepEqual(d1, { later: { code: "assistant.send_in_progress" } });
-    assert.deepEqual(d2, { run: { run_id: "run-2", session_id: "sess-concurrent" } });
-    assert.equal(calls, 2);
-  } finally {
-    continuations.close();
-    store.close();
-    store.close(); // idempotent close must not throw
-  }
 });
 
 // SLIM-12: Personal Space cross-space switch & revocation (D-13 / AST-29) persists via UnifiedPermissionService without wiping session history.

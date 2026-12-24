@@ -17,7 +17,6 @@ import { afterTransaction } from "@molis-ai/molis-work-module-artifacts";
 import { fixtureAdmission, fixtureDeclarationsFor, installedFixturesFor, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
 import { type ProjectPluginState, projectPluginPlatforms, type StartedProject, started, platformRuns, platformStopped, installationSwitchedOff, type ProjectPluginRefreshResult } from "./project-plugin-state.js";
 import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./periodic-tasks.js";
-import { continuationForwarder, type ObserveContinuations } from "./agent-continuation-starts.js";
 import { closeStandaloneExtensionHost } from "./extension-host/extension-host.js";
 import { homelessInstallDatabase, isPartitionConnection, partitionHomeOf } from "./plugin-install-records.js";
 import { standalonePartitionPluginScope, type PartitionPluginScope } from "./partition-plugin-scope.js";
@@ -34,8 +33,6 @@ import type { SurfaceInstallRegistry } from "./surface-installation.js";
 export interface ProjectPluginPorts {
   /** Settled person-reviewed plugin operations, sent to the installation that asked as `host.review.settled@1` (X-6). */
   observeReviewSettlements?: ObserveReviewSettlements;
-  /** Continuations of the project's plugins' Agent sessions that may go on, sent to the owner as `host.agent.continuation.ready@1`. */
-  observeContinuations?: ObserveContinuations;
   store: LocalProjectDatabase;
   /** The library's 成果库 and process items: the runtime's one pair, which the platform writes through too (D3). */
   artifacts: ProjectVersionStores["artifacts"];
@@ -133,7 +130,7 @@ export async function ensureProjectPlugins(ports: ProjectPluginPorts, reason: "o
       || existing.ports.actions.project_id !== ports.actions.project_id) throw new Error("Project plugin home, actor or project mismatch");
     if (inLanguagePreview()) return existing.ready;
     // Entry-point adapters can arrive after headless discovery; identity and storage stay bound.
-    for (const key of ["routePrefix", "observeReviewSettlements", "observeContinuations"] as const) {
+    for (const key of ["routePrefix", "observeReviewSettlements"] as const) {
       if (ports[key] !== undefined) Object.assign(existing.ports, { [key]: ports[key] });
     }
     const state = await existing.ready;
@@ -375,12 +372,12 @@ const JUST_PUBLISHED_MS = 15_000;
 const HINT_EVERY_MS = 1_000;
 
 /**
- * The forwarders every instance has: its installations hear their settled reviews and continuations (X-6), and it joins the other instances
+ * The forwarders every instance has: its installations hear their settled reviews (X-6), and it joins the other instances
  * of its partition (`PartitionPeers`): their plugin events, and their output ports as sources for its inputs. Its inputs' arrivals are told
  * to the open pages as a picture to show.
  */
 function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, peers: PartitionPeers | undefined): { update(): void; stop(): void } {
-  const settlements = reviewSettlementForwarder(platform.hostEvents), continuations = continuationForwarder(platform.hostEvents);
+  const settlements = reviewSettlementForwarder(platform.hostEvents);
   let closed = false;
   // A peer's change is read once the partition's library is out of any transaction, never by an instance that has stopped.
   const whenCommitted = (work: () => void) => afterTransaction(ports.store.db, () => {
@@ -406,7 +403,6 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
   const update = () => {
     if (closed) return;
     settlements.update(ports.observeReviewSettlements);
-    continuations.update(ports.observeContinuations);
   };
   update();
   const stop = () => {
@@ -414,7 +410,6 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
     stopHints?.();
     leavePeers?.();
     settlements.stop();
-    continuations.stop();
   };
   return { update, stop };
 }

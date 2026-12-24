@@ -1,5 +1,6 @@
-import type { AgentCollaborationPort, AgentCollaborationSessionView, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { runningPluginPlatform, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import assert from "node:assert/strict";
+import type { AgentCollaborationPort, AgentCollaborationSessionView, AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { existingPartitionPluginHost, runningPluginPlatform, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 
 const READY = ["eligible", "blocked", "needs-reconciliation"];
 
@@ -16,21 +17,20 @@ export async function readyWithin(collaboration: Pick<AgentCollaborationPort, "r
 }
 
 /**
- * A project's continuation port, as the Home's starter serves it (apps/local-host/src/agent-continuation-starts.ts), for a test
- * whose task graph is a table: `tell` is what the runtime's start request does for a plugin's session that may go on now — the
- * Host tells the installation that owns it (`host.agent.continuation.ready@1`). False when that plugin is not running.
+ * For a test whose task graph is a table, the two ends of a session going on by itself. `tell` is the plugin's: the running platform has it
+ * start the session's next round (`continueRound`), and this answers what the plugin answered or rejects as its start did. `asHome` is the
+ * whole ask as the Home's starter makes it (apps/local-host/src/partition-plugin-host.ts), which reads a failed start for the runtime.
  */
 export function continuationEvents(store: LocalProjectDatabase, projectId: string, pluginId = "4195638c-0ef3-4d89-9f95-e97baad5e8c8") {
-  const listeners = new Set<(request: AgentContinuationStartRequest) => void>();
+  type Told = Pick<AgentCollaborationSessionView, "session_id" | "wait" | "continuation">;
+  const asked = (view: Told) => ({ runtime_id: "prologue", session_id: view.session_id, request_key: view.continuation!.request_key, wait_id: view.wait!.wait_id });
   return {
-    observeContinuations: (listener: (request: AgentContinuationStartRequest) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    async tell(view: Pick<AgentCollaborationSessionView, "session_id" | "wait" | "continuation">, runtimeId = "prologue"): Promise<boolean> {
-      const install_id = (await runningPluginPlatform(store, projectId, pluginId))?.supervisor.state(pluginId)?.install_id;
-      if (!install_id || !view.wait || !view.continuation) return false;
-      const request: AgentContinuationStartRequest = { runtime_id: runtimeId, project_id: projectId, session_id: view.session_id, owner: { plugin_id: pluginId, install_id },
-        request_key: view.continuation.request_key, wait_id: view.wait.wait_id, taskboard_id: view.continuation.taskboard_id, node_id: view.continuation.node_id };
-      for (const listener of [...listeners]) listener(request);
-      return listeners.size > 0;
+    async tell(view: Told): Promise<AgentContinuationStartAnswer> {
+      const platform = await runningPluginPlatform(store, projectId, pluginId), install_id = platform?.supervisor.state(pluginId)?.install_id;
+      assert.ok(platform && install_id, "the plugin that owns the session runs");
+      return platform.continueRound({ plugin_id: pluginId, install_id }, asked(view));
     },
+    asHome: (home: string, view: Told, rounds_alone = 0): Promise<AgentContinuationStartAnswer> => existingPartitionPluginHost(home)!.continueRound({ ...asked(view), project_id: projectId,
+      owner: { plugin_id: pluginId, install_id: pluginId }, taskboard_id: view.continuation!.taskboard_id, node_id: view.continuation!.node_id, rounds_alone }),
   };
 }

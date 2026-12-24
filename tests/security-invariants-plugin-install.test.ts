@@ -777,8 +777,8 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares t
   try {
     const first = methodPackage(publisher, base);
     const peek = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: first }) as PluginInstallPreviewResult;
-    // SKP-01: a method is a Skill and is listed in `skills`, off until the person turns it on.
-    assert.deepEqual(peek.skills?.map(item => [item.skill_id, item.name, item.change, item.state]), [["shared", "共享名称", undefined, "off"], ["removed-method", "将被移除", undefined, "off"]]);
+    // SKP-01: a method is a Skill and is listed in `skills`, ready for every AI once installed until the person turns it off (decision 118).
+    assert.deepEqual(peek.skills?.map(item => [item.skill_id, item.name, item.change, item.state]), [["shared", "共享名称", undefined, "auto"], ["removed-method", "将被移除", undefined, "auto"]]);
     assert.equal(peek.skills![0]!.excerpt, prefix, "200 code points, without splitting surrogate pairs");
     assert.deepEqual(peek.agent_prompts?.map(item => [item.prompt_id, item.title, item.change, item.excerpt]),
       [["reviewer", "审阅角色", undefined, prefix], ["leaving", "将移除角色", undefined, "将移除的角色正文"]], "a role's prompt is listed by the role's name, its opening cut as a Skill's");

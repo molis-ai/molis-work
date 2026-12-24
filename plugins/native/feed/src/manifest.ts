@@ -13,6 +13,7 @@ import { feedSync } from "./replication.js";
 import { FEED_ACTIONS } from "./runtime-actions.js";
 import { feedReconcileJob } from "./runtime-reconcile.js";
 import { feedCaptureUse } from "./judgments.js";
+import { FEED_NEW_MAIL_SCHEMA_SQL, NEW_MAIL_CHANNEL_ID } from "./new-mail.js";
 import { FEED_JUDGMENTS_WAITING_SCHEMA_SQL } from "./waiting-judgments.js";
 import { FEED_ITEMS_SCHEMA_SQL } from "./store/items-model.js";
 import { LISTENER_SCHEMA_SQL } from "./store/listener.js";
@@ -39,6 +40,7 @@ export const FEED_DATABASE: PartitionPluginDatabaseDeclaration = {
   schema: [
     FEED_OUT_RULES_SCHEMA_SQL,
     FEED_JUDGMENTS_WAITING_SCHEMA_SQL,
+    FEED_NEW_MAIL_SCHEMA_SQL,
     FEED_ITEMS_SCHEMA_SQL,
     SOURCES_SCHEMA_SQL,
     SIGNALS_SCHEMA_SQL,
@@ -80,6 +82,7 @@ const FEED_PERMISSIONS: PluginPermissionDeclaration[] = [
   { permission: "connections:use", reason: "检查你为账号来源选好的账号当前是否可用", reason_text: { key: "feed.permission.connections-use.reason" } },
   { permission: "sources:pull_connector", reason: "用你为账号来源选好的账号拉取新消息", reason_text: { key: "feed.permission.sources-pull-connector.reason" } },
   { permission: HOST_CONNECTIONS_OBSERVE_PERMISSION, reason: "在账号连接状态变化时及时同步账号来源状态", reason_text: { key: "feed.permission.connections-observe.reason" } },
+  { permission: "notifications:write", reason: "来源自动拉到新消息时告诉你", reason_text: { key: "feed.permission.notifications-write.reason" } },
 ];
 
 export const feedManifest: PluginManifest = {
@@ -110,6 +113,9 @@ export const feedManifest: PluginManifest = {
     ],
     waiting: ["feed_item", "source_fault"],
   },
+  notifications: { channels: [
+    { channel_id: NEW_MAIL_CHANNEL_ID, name: "新来信", name_text: { key: "feed.notification.new-mail" }, description: "订阅的来源自动拉到了新消息", description_text: { key: "feed.notification.new-mail-about" }, recommended: "gentle" },
+  ] },
   connections: { slots: [{ binding: "per_record", service_kind: "source", reason: "Read the account you selected for this source", reason_text: { key: "feed.connection.slot-reason" } }] },
   judgment_uses: [feedCaptureUse],
   routes: [

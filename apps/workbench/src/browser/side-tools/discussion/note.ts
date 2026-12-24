@@ -5,7 +5,7 @@ import type { ImMessage, ImMessagePage } from "@molis-ai/molis-work-contracts/se
 import type { Drafts, NoteDraft, NoteSource } from "./drafts.js";
 import { canCite, sourceLine, sourceOf, type NoteActions, type Recorder } from "./notes.js";
 import { conversationKey, el, imApi, showError, type DiscussionState } from "./room.js";
-import { focusBox, uncover } from "./steps.js";
+import { atRest, focusBox, uncover } from "./steps.js";
 
 const PLACES = ["[data-discussion-dock]", "[data-discussion-bottom]"] as const;
 /** Below this height the messages would keep hardly a line, so what is ticked is one line until it is asked for. */
@@ -37,6 +37,22 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
   const known = new Map<string, ImMessage | null>(),
     asking = new Set<string>();
   const place = () => document.querySelector<HTMLElement>(PLACES[state.dockedRight ? 0 : 1]);
+  /** In a low window the form scrolls with what is said around it: no further than brings all of it into view, or `part` where not all fits. */
+  const show = (part: Element | null | undefined) => {
+    const container = place(),
+      form = container?.querySelector<HTMLElement>("[data-discussion-note]");
+    if (!container || !form) return;
+    container.scrollTop = 0;
+    form.scrollIntoView({ block: "nearest" });
+    part?.scrollIntoView({ block: "nearest" });
+  };
+  // It has more room a moment after it opened, where the box below was, and less with the phone turned.
+  const room = new ResizeObserver(() => {
+    const active = document.activeElement;
+    if (here(open) && attended()) show(active?.closest("[data-discussion-note]") && active);
+  });
+  /** How the saving goes is said under the form. */
+  const showStatus = () => show(place()?.querySelector("[data-discussion-note] .mw-disc-step-status"));
   const here = (mine: Open | null) => mine !== null && open === mine && state.booted && mine.conversation === conversationKey(state);
 
   const read = (id: string): ImMessage | null | undefined =>
@@ -68,7 +84,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
   /** Whether the person is still at the form, not writing somewhere else while it is on its way. */
   const attended = () => {
     const active = document.activeElement;
-    return !active || active === document.body || Boolean(place()?.querySelector("[data-discussion-note]")?.contains(active));
+    return atRest(active) || Boolean(place()?.querySelector("[data-discussion-note]")?.contains(active));
   };
   /** Takes it off the page. Its draft was kept as it was written. */
   const clear = () => {
@@ -146,6 +162,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     mine.error = "";
     mine.paint();
     ticks(mine);
+    showStatus();
     const out = await actions.submit(
       { kind: "conclusion", note: { text: note.text, open: note.open, sources: note.sources, revises: note.revises } },
       id,
@@ -199,7 +216,9 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
       if (out.feedback !== "page") mine.error = out.message;
     }
     mine.paint();
-    if (here(mine)) ticks(mine);
+    if (!here(mine)) return;
+    ticks(mine);
+    if (mine.error && attended()) showStatus();
   };
   const discard = (mine: Open) => {
     const { kept, name, note } = mine,
@@ -362,7 +381,10 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
         host.replaceChildren();
         for (const tick of container.querySelectorAll("[data-discussion-tick]")) tick.remove();
       } else if (host.firstElementChild) mine.paint();
-      else draw(mine, host, container.clientHeight >= ROOMY_PX);
+      else {
+        draw(mine, host, container.clientHeight >= ROOMY_PX);
+        room.observe(container);
+      }
     }
     if (shown) ticks(mine);
   };
@@ -403,7 +425,9 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     paint();
     actions.paintNotices();
     actions.yieldPrimary();
-    place()?.querySelector<HTMLElement>("[data-discussion-note-text]")?.focus({ preventScroll: true });
+    const field = place()?.querySelector<HTMLElement>("[data-discussion-note-text]");
+    field?.focus({ preventScroll: true });
+    show(field);
     if (message) holdInView(message);
     // Begun while live updates are down: whether it can be saved is found out now.
     if (state.lost) actions.recheck();

@@ -28,11 +28,11 @@ export function waitingOf(subject: ActionSubject, title: string, behind: readonl
  * than when it was put off, or until they take it back; the Host keeps it, and says so with every read of what waits.
  */
 export function createPutOffs(request: UiRequest, waiting: () => Waiting[], changed: () => void, again: () => void) {
-  let off: readonly NotificationPutOff[] = [], taken: unknown, changedAt = -1;
+  let off: readonly NotificationPutOff[] = [], taken: unknown, changedAt = -1, sending = 0;
   const heldBy = ({ subject, mark }: Pick<Waiting, "subject" | "mark">) => off.find(one => one.object_id === subject.id && one.mark === mark);
   const here = () => document.body.dataset.projectId || PERSONAL_SPACE_PROJECT_ID;
-  const send = (object_id: string, until: string | null, with_?: Pick<Waiting, "mark" | "asks" | "also">) => request("/api/notifications", { body: { until, object_id, partition_id: here(), ...with_ } })
-    .then(() => { changedAt = performance.now(); again(); });
+  const send = (object_id: string, until: string | null, with_?: Pick<Waiting, "mark" | "asks" | "also">) => { sending++; return request("/api/notifications", { body: { until, object_id, partition_id: here(), ...with_ } })
+    .finally(() => { sending--; changedAt = performance.now(); }).then(again); };
   /** `put`: until when, and how it stood then; null takes it back. */
   const keep = (id: string, put: { readonly until: string; readonly one: Waiting } | null) => {
     const before = off;
@@ -49,7 +49,8 @@ export function createPutOffs(request: UiRequest, waiting: () => Waiting[], chan
       if (!read || read === taken) return false;
       taken = read;
       const put = read.put_off.filter(one => one.partition_id === here());
-      if (started < changedAt || JSON.stringify(put) === JSON.stringify(off)) return false;
+      // While a change is on its way no read can tell how it is after it.
+      if (sending || started < changedAt || JSON.stringify(put) === JSON.stringify(off)) return false;
       off = put; return true;
     },
     /**

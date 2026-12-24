@@ -132,8 +132,8 @@ export function createMatters(host: MattersHost) {
   };
   const focusKey = (node: HTMLElement) => { const key = [...node.attributes].find(one => one.name.startsWith("data-mt-")); return key ? `[${key.name}="${CSS.escape(key.value)}"]` : ""; };
   const drawBeside = () => {
-    const { list: column } = host.column;
-    if (!beside) { rail?.remove(); strip?.remove(); rail = strip = null; return; }
+    const { list: column } = host.column, lent = () => column?.closest(".workbench-directory")?.toggleAttribute("data-lent-to-line", rail !== null);
+    if (!beside) { rail?.remove(); strip?.remove(); rail = strip = null; lent(); return; }
     const read = path(), said = pathView(read), here = !starting && isHere(read.now[0]), wide = Boolean(column && host.column.isOpen() && column.parentElement!.getClientRects().length);
     if (wide) {
       strip?.remove(); strip = null;
@@ -147,6 +147,7 @@ export function createMatters(host: MattersHost) {
       const html = renderPathStrip(said.now, here), at = document.activeElement instanceof HTMLElement && strip.contains(document.activeElement) ? focusKey(document.activeElement) : "";
       if (strip.dataset.drawn !== html) { strip.innerHTML = html; strip.dataset.drawn = html; if (at) strip.querySelector<HTMLElement>(at)?.focus({ preventScroll: true }); }
     }
+    lent();
   };
   const draw = (focus?: string) => { drawPage(focus); drawBeside(); };
 

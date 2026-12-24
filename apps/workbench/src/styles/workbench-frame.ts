@@ -265,7 +265,7 @@ ${BAR} :is(.mw-bar-circles,.mw-bar-tools){transition:opacity ${HOVER},visibility
    the person is on while the line of matters stands in the directory's place (styles/matters.ts dims its other steps). */
 :is(${TOP},${PAGE} [data-directory=open]>.workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:opacity var(--dur-move) var(--ease-quint)}
 `)();
-const SHEET_2 = /* @__PURE__ */ (() => `html body.immersive-workbench[data-writing]:not(.arrival-page) [data-directory]:not([data-directory=over]) :is(.workbench-header.immersive-titlebar,.workbench-directory:not(:has([data-matters-rail])),.mw-side-column .mw-side-block,.workbench-bar .mw-bar-circles,.workbench-bar .mw-bar-tools):not(:hover,:focus-within){opacity:.4}
+const SHEET_2 = /* @__PURE__ */ (() => `html body.immersive-workbench[data-writing]:not(.arrival-page) [data-directory]:not([data-directory=over]) :is(.workbench-header.immersive-titlebar,.workbench-directory:not([data-lent-to-line]),.mw-side-column .mw-side-block,.workbench-bar .mw-bar-circles,.workbench-bar .mw-bar-tools):not(:hover,:focus-within){opacity:.4}
 ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0;visibility:hidden}
 /* The circles' panels. */
 .bar-panel{position:absolute;z-index:50;box-sizing:border-box;width:310px;max-width:calc(100vw - 20px);padding:6px;overflow:auto;overscroll-behavior:contain;border-radius:15px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-3);transform-origin:bottom left;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}

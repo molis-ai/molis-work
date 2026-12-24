@@ -39,8 +39,8 @@ export function closedPermissionNotice(root: HTMLElement, pluginId: string, rout
       const watched = watchCover(document, () => { if (!holder.isConnected) queueMicrotask(away); return [holder]; }, { fresh: true, signal: lifetime.signal });
       const box = closedPermissions(plugin, { route, refused: () => { const why = watched(); return why && uiText.text(COVER_WORDS[why]); }, changed: () => {
         away();
-        // A page that could not be drawn at all waits behind the shell's own 「重新加载」, or a side view's 「重试」.
-        const retry = place.querySelector<HTMLButtonElement>(":scope > div > [data-ui-client-retry], :scope > [data-side-view-failure] > button");
+        // A page that could not be drawn at all waits behind the shell's own 「重新加载」, or a side view's 「重试」. One that is up keeps its words first.
+        const retry = place.querySelector<HTMLButtonElement>(root.dataset.uiClientState === "failed" ? ":scope > div > [data-ui-client-retry], :scope > [data-side-view-failure] > button" : ":scope > [data-side-view-failure] > button");
         if (retry) retry.click(); else return places.get(place)?.again();
       } });
       if (!box) { away(); return; }

@@ -482,7 +482,11 @@ export async function mountFrame(
       try { await mountFrame(root, host, pack, { own: true }); } catch (error) { toastFailure(error); if (root.isConnected) offerReload(root, redraw); }
     };
     // Words on the page that could not be kept stay on it: the person draws it again when they are done with them.
-    const again = async () => { if (childReady && !await transition.saveBeforeMove(root)) offerReload(root, redraw); else await redraw(); };
+    const again = async () => {
+      if (!childReady || await transition.saveBeforeMove(root).catch(() => false)) return redraw();
+      window.molisToast?.(uiText.text("common.parent.draft-could-not-be-saved-return-page-try"), { tone: "error" });
+      offerReload(root, redraw);
+    };
     const refused = staticFrame || settingsSlot || slot || task ? undefined : closedPermissionNotice(root, pack.plugin_id, route, again);
     const slow = () => { if (transition.preparing) { deadline = setTimeout(slow, 10000); return; } if (scope.alive && !childReady) dismissSlow = slowSurface(root, uiText.text, () => readyReject(reload)); };
     let deadline = setTimeout(slow, 10000);

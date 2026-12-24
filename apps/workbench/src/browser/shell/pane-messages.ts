@@ -321,6 +321,7 @@ export function offerReload(root: HTMLElement, reload: () => unknown): void {
     void reload();
   };
   notice.append(retry);
+  root.querySelector<HTMLElement>(":scope > div > [data-ui-client-retry]")?.parentElement!.remove();
   root.prepend(notice);
 }
 

@@ -7,7 +7,7 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { internalPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { partSteps } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, partSteps } from "@molis-ai/molis-work-service-agent-host";
 import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { handOut, OWNER, said, step, world, type Body, type Call, type Reply } from "./fixtures/dispatch-world.js";

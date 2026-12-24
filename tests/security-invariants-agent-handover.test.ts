@@ -150,8 +150,9 @@ test("S-agent-handover C-11 S-51 the six actions are closed to every Agent, and 
   await h.settled(first, 1);
   assert.deepEqual([await h.sessions(), (await h.read(first)).reviews], [[], []]);
   const client = h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.project_id }));
+  assert.deepEqual([executorRoles.length, new Set(executorRoles.flatMap(role => role.action.audiences))], [6, new Set(["user"])], "made for the person alone");
   for (const audience of ["agent", "mcp", "plugin", "workflow"] as const) for (const role of executorRoles)
-    await assert.rejects(client.invoke({ actor_id: "web-user", project_id: h.project_id, audience, principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] }, role, {}), { code: "actions.forbidden" }, `${audience} ${role.capability_id}`);
+    await assert.rejects(client.invoke({ actor_id: "web-user", project_id: h.project_id, audience, principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] }, role, {}), { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" }, `${audience} ${role.capability_id}`);
   await client.invoke({ actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS], user_action: { source: "management", conversation_ref: "off", message_ref: "off" } }, { capability_id: pluginControlActions.disable.capability_id }, { plugin_id: CODING });
   const second = await h.say("把登录页按钮改成蓝色");
   await h.settled(second, 1);

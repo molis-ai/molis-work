@@ -1,4 +1,5 @@
 import { toldNow } from "./fixtures/told-now.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { compactionAnswer, toolField } from "./fixtures/connector-assistant-model.js";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
@@ -177,6 +178,8 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     assert.equal(done.delegated!.length, 1);
     const child = await service.read(done.delegated![0]!.work_id);
     assert.deepEqual(child.work.delegated_by, { work_id: sent.work.work_id, title: sent.work.title, acceptance: "恰好三条、每条一句话" });
+    const { tasks } = await adapter.conversationBoard!.read({ session_id: done.work.session_id!, runtime_id: "prologue" }), childOf = assistantModule("work-stream").childOf as (task: unknown, view: unknown) => string[] | undefined;
+    assert.deepEqual(tasks.flatMap(task => [...childOf(task, done) ?? []]), [child.work.work_id], "its step on the board opens that work");
     // WLN-32, WLN-09: the board says when each part was handed out and where it stands on the line: a part of a work that is an
     // event of the line is done for that event unless the round placed it elsewhere.
     assert.deepEqual([done.delegated![0]!.created_at, done.delegated![0]!.serves, done.delegated![0]!.line_event], [child.work.created_at, [{ kind: "assistant_work", id: sent.work.work_id }], undefined]);

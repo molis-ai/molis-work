@@ -32,12 +32,14 @@ export const lastEnded = (steps: readonly AgentBoardCell[]) => steps.filter(step
 
 /**
  * How a part stands whose last step ended before anything ran on it, and not by the person: withdrawn by the conversation that handed it
- * out, or not to be started. Once anything else happened to it, that is how it stands.
+ * out, or not to be started. Once anything else happened to it, that is how it stands. `before`: it was only called back so, and what it
+ * did before that stands.
  */
-export function unstartedOf(handout: Pick<AgentHandout, "unstarted">, steps: readonly AgentBoardCell[]): { state: "withdrawn" | "not-started"; failure?: AgentUnstartedReason } | undefined {
+export function unstartedOf(handout: Pick<AgentHandout, "unstarted">, steps: readonly AgentBoardCell[]): { state: "withdrawn" | "not-started"; failure?: AgentUnstartedReason; before?: AgentBoardCell } | undefined {
   const { unstarted } = handout, last = lastEnded(steps);
   if (!unstarted || !last || last.node_id !== unstarted.node_id || last.attempt_run || openSteps(steps).length) return undefined;
-  return unstarted.failure ? { state: "not-started", failure: unstarted.failure } : { state: "withdrawn" };
+  const before = lastEnded(steps.filter(step => step.attempt_run));
+  return { ...(unstarted.failure ? { state: "not-started", failure: unstarted.failure } : { state: "withdrawn" }), ...(before ? { before } : {}) };
 }
 
 /** What a round keeps to say this ending was handed to it: the attempt, or the step itself when it ended before any attempt. */

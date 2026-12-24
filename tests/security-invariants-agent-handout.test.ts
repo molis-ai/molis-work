@@ -555,3 +555,58 @@ test("a part is its conversation's in the project's list: its files count there,
   assert.deepEqual((await w.adapter.projectBoard!.read(OWNER.project_id, { ...probe, session_id: w.session.session_id })).overlaps, []);
   assert.deepEqual((await w.adapter.projectBoard!.read(OWNER.project_id, probe)).overlaps.map(({ conversation, paths }) => [conversation.session_id, paths]), [[w.session.session_id, ["draft.md"]]], "another conversation is still warned");
 });
+
+test("S-agent-handout a part the person stops while its round is just being started stays stopped", { timeout: 60_000 }, async t => {
+  let id = "", stops = 0;
+  const codes: Array<string | undefined> = [], held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.", () => ({ name: "follow-up-delegated-work", input: { work_id: id, text: "Go on." } }), body => { codes.push(refused(body)); return "I go on without it."; },
+    ...Array.from({ length: 3 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I go on without it.")], part: [async () => { await held.promise; return "Too late."; }] }, { limit: 0 });
+  const { ref: from } = await w.start("WRITE_THE_REPORT");
+  await w.ended(from);
+  id = (await w.parts())[0]!.part_id;
+  // Its turn comes, and the person's stop lands while the start is still on its way back.
+  const { host } = w.dispatches as unknown as { host: AgentHost }, start = host.start.bind(host);
+  t.mock.method(host, "start", async (...args: Parameters<AgentHost["start"]>) => {
+    const handle = await start(...args);
+    if (handle.ref.session_id === id) { stops++; await stopPart(w, from, id); }
+    return handle;
+  });
+  w.allow(3);
+  await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
+  assert.deepEqual([stops, codes, (await w.rounds(id)).map(round => round.phase)], [1, ["agent.handout_invalid"], ["stopped"]]);
+  assert.equal((await w.subtasks().list(from)).find(one => one.subagent_id === id)!.state, "cancelled");
+});
+
+test("S-agent-handout a follow-up that cannot start takes nothing from what the part did before: that stands, and it can be called back again", { timeout: 60_000 }, async t => {
+  let id = "";
+  const codes: Array<string | undefined> = [], back = (text: string) => ({ name: "follow-up-delegated-work", input: { work_id: id, text } });
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.",
+    () => { w.allow(0); return back("April is missing."); }, body => { codes.push(refused(body)); return "Sent back."; },
+    body => { assert.match(said(body), /Figures[^}]*follow-up-not-started/u); return { name: "check-delegated-work", input: {} }; },
+    body => { assert.match(JSON.stringify(body.messages.at(-1)), /completed[^}]*March is right|March is right[^}]*completed/u); w.choose(true); return back("April, please."); }, body => { codes.push(refused(body)); return "Sent back again."; },
+    ...Array.from({ length: 4 }, () => (body: Body) => { assert.match(said(body), /April too/u); return finishSteps(body.messages as never) ?? "The report is ready."; })],
+    part: [() => "March is right.", () => "April too."] });
+  const { ref: from } = await w.start("WRITE_THE_REPORT");
+  id = (await until(async () => (await w.parts())[0]))!.part_id;
+  await until(() => w.slots.waiting(id));
+  w.choose(false); w.allow(3);
+  await until(async () => { const all = await w.rounds(); return all.length === 4 && all[3]!.ended_at; });
+  assert.deepEqual(codes, [undefined, undefined]);
+  assert.equal((await w.subtasks().list(from)).find(one => one.subagent_id === id)!.state, "completed");
+  assert.equal(w.failures.length, 1, "it is logged");
+});
+
+test("S-agent-handout a part whose permission ended while it waited for its turn is shown as one to check, and the person can stop it", { timeout: 60_000 }, async t => {
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out."], part: [] }, { limit: 0 });
+  const { ref: from } = await w.start("WRITE_THE_REPORT");
+  await w.ended(from);
+  const id = (await w.parts())[0]!.part_id, shown = async () => (await w.subtasks().list(from)).find(one => one.subagent_id === id)!;
+  assert.deepEqual([(await shown()).state, (await shown()).queued], ["running", true]);
+  await w.adapter.delegations!.endSessionWork(OWNER, id, { beforeEffect: async () => {}, assertCurrent: () => {} });
+  w.allow(3);
+  await until(() => w.failures.length);
+  assert.deepEqual([(await shown()).state, (await shown()).queued], ["reconcile-required", undefined]);
+  await stopPart(w, from, id);
+  assert.deepEqual([(await shown()).state, (await w.rounds(id)).length], ["cancelled", 0]);
+});

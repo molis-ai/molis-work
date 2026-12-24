@@ -93,7 +93,7 @@ export class DispatchReturns {
       const handed = (now = this.scene.conversation(part.id)) => Boolean(now && !now.gone && !now.taken_back && now.session_id === part.session_id && now.handed_on === parent.board);
       // Nothing of it ever ran. That it could not be started is told once; what the conversation withdrew itself it knows.
       const unstarted = unstartedOf(handout, steps);
-      if (unstarted) return unstarted.failure && !read.has(receiptOf(step)) ? { part, handout, step, state: unstarted.state, check: () => { if (!handed()) throw handoutChanged(); } } : undefined;
+      if (unstarted) return unstarted.failure && !read.has(receiptOf(step)) ? { part, handout, step, state: unstarted.before ? "follow-up-not-started" : unstarted.state, check: () => { if (!handed()) throw handoutChanged(); } } : undefined;
       // On restart the runtime hands an unfinished step back to its owner. Only the original, settled run may report.
       if (step.session_id !== part.session_id && (active.length || step.session_id !== parent.session_id
         || !step.attempt_run || step.settled_session !== part.session_id || step.ended_by_person || this.scene.latestRun(part) !== step.attempt_run)) return;
@@ -136,7 +136,7 @@ export class DispatchReturns {
     const returned = await Promise.all(back.map(async ({ part, handout, state, question, step }) => {
       if (question) return { result: { work_id: part.id, title: part.title, state, information: question.information } };
       if (state === "stopped") return { ending: receiptOf(step), read: true, result: { title: part.title, state } };
-      if (state === "not-started") return { ending: receiptOf(step), read: true, result: { title: part.title, state, reason: handout.unstarted?.failure?.code } };
+      if (state === "not-started" || state === "follow-up-not-started") return { ending: receiptOf(step), read: true, result: { title: part.title, state, reason: handout.unstarted?.failure?.code } };
       const reply = await partReply(this.scene, part, step.attempt_run), facts: DispatchFacts = await this.scene.facts?.(part) ?? {};
       return { ending: receiptOf(step), read: reply !== undefined, result: { title: part.title, state: reply ? state : "needs-check", ...(personsOwn(step) ? { asked_by: "person" } : { acceptance: handout.acceptance }), delegate_reply: reply?.text, ...facts.for_result } };
     }));

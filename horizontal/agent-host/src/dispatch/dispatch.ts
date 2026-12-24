@@ -180,10 +180,10 @@ export class Dispatches {
     };
     const view = async (part: DispatchConversation, handout: Pick<AgentHandout, "node_id" | "unstarted">, nodes: readonly AgentBoardCell[]): Promise<AgentDelegatedWork> => {
       const state = await scene.state(part), question = state === "waiting-input" || state === "needs-check" ? await returns.question(now(), part) : undefined;
-      const steps = partSteps(nodes, handout.node_id), [active] = openSteps(steps), step = active ?? lastEnded(steps), unstarted = unstartedOf(handout, steps);
+      const steps = partSteps(nodes, handout.node_id), [active] = openSteps(steps), unstarted = unstartedOf(handout, steps), step = active ?? unstarted?.before ?? lastEnded(steps);
       // The run may settle during this read. The text and receipt must describe the same attempt.
       const reply = await partReply(scene, part, step?.attempt_run), facts = await scene.facts?.(part);
-      return { work_id: part.id, title: part.title, state: unstarted?.state ?? (!active && step?.attempt_run && !reply ? "needs-check" : state),
+      return { work_id: part.id, title: part.title, state: (unstarted?.before ? undefined : unstarted?.state) ?? (!active && step?.attempt_run && !reply ? "needs-check" : state),
         ...(reply && isTerminalAgentPhase(reply.phase as AgentRunView["phase"]) ? { result_run_id: reply.run_id } : {}),
         ...(question ? { information: question.information } : {}), ...(reply?.text ? { reply: reply.text } : {}),
         follow_ups: followUps(steps), ...facts?.shown, ...(part.taken_back ? { taken_back: true } : {}) };
@@ -266,7 +266,7 @@ export class Dispatches {
         if (part.taken_back) throw refusal.takenBack();
         if (part.gone) throw part.gone === "archived" ? refusal.archived() : refusal.elsewhere();
         const steps = partSteps(await boards.read(board), handout.node_id), used = followUps(steps), unstarted = unstartedOf(handout, steps);
-        if (unstarted) throw refusal[unstarted.state]();
+        if (unstarted && !unstarted.before) throw refusal[unstarted.state]();
         if (part.held === "stopped") throw refusal.stopped();
         const permission = await scene.permission(part, assertParent);
         const assertCurrent = () => { assertParent(); permission.assertCurrent(); permission.assertSettled?.(); if (scene.conversation(id)?.taken_back) throw refusal.takenBack(); };

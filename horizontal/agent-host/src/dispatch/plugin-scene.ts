@@ -255,7 +255,7 @@ export class PluginDispatches {
       beforeDispatch: async () => { await slots.enter(part.id); current(); return authority.beforeDispatch?.(); },
       assertBeforeDispatch: purpose => { requireSynchronous(authority.assertBeforeDispatch?.(purpose)); current(purpose); },
       handing: () => { if (also.request) this.#sent.add(also.request); } };
-    return { round, authority: under, taken: async (run: AgentRunRef) => { this.#follow(part.id, run); await accepted(); await this.#hold(part, false); } };
+    return { round, authority: under, taken: async (run: AgentRunRef) => { this.#follow(part.id, run); await accepted(); if (also.person) await this.#hold(part, false); } };
   }
 
   /** Start a round of a part that is told something: its assignment, an answer, the person's words. Each is started alike. */
@@ -342,9 +342,11 @@ export class PluginDispatches {
       hold: () => {}, blocked: (_part, error, key) => ports.failures.failed(key, error),
       state: async part => {
         const view = await adapter.readSession(this.#ref(part.id)), parent = this.dispatches.scene.parentOf(part), phase = view.latest_run?.phase, handout = handoutOf(this.#boards, parent, part);
-        if (ports.slots.waiting(part.id) || handout?.pending) return "queued";
+        if (ports.slots.waiting(part.id) || handout?.pending && ports.slots.reserved(part.id)) return "queued";
+        // It waits for a turn that will not come: what it was handed out under ended or changed meanwhile.
+        if (handout?.pending) return "needs-check";
         const unstarted = handout?.unstarted && parent?.board ? unstartedOf(handout, partSteps(await this.#boards.read(parent.board), handout.node_id)) : undefined;
-        if (unstarted) return unstarted.state;
+        if (unstarted && !unstarted.before) return unstarted.state;
         if (this.#conversation(part.id)?.held === "stopped" && (!phase || isTerminalAgentPhase(phase))) return "stopped";
         // One the Host stopped with a question open is still the person's to answer, not something to check.
         if (view.recovery && phase !== "awaiting-input") return "needs-check";

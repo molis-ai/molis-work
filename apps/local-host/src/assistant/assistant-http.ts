@@ -11,7 +11,7 @@ import { attachPlatformDue, platformDueEntries } from "../partition-platform-ser
 import { assistantHandedRegistration } from "./assistant-handed.js";
 import type { HoldFolder } from "./assistant-hosted.js";
 import { assistantScheduledRegistration } from "./assistant-scheduled.js";
-import { holdRoundFolder, RUNTIME, workReference, saveRuleInput, assistantResolveRole, assistantRoleCatalog } from "./assistant-service-shared.js";
+import { holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog } from "./assistant-service-shared.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import { connectedAccountServices, spacePlugins } from "../plugin-directory.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
@@ -37,7 +37,6 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { WebLocale } from "../web-locale.js";
 import { lastUsedLocale, rememberUiLocale, resolveConfiguredHome, runBackgroundWorkIn } from "../product-home.js";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
-import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
 import { bindLocalWebActions, bindLocalWebProjectAiActions, localPersonCaller, localWebActionContext } from "../local-web-actions.js";
 import { currentProjectPluginState } from "../project-plugin-state.js";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "../local-web-actions.js";
@@ -57,7 +56,10 @@ import { registerWorkAuthority } from "../agent-continuation-starts.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";
 import { assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills } from "./assistant-work-connections.js";
-import { assistantErrors } from "./assistant-errors.js";
+import { assistantErrors, whenThere } from "./assistant-errors.js";
+import { assistantAsksPerson } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
+import { personNotifications } from "../notifications/list.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
 import type { AssistantPersonDecision } from "./assistant-executor.js";
 import type { AssistantStore } from "./assistant-store.js";
@@ -91,8 +93,6 @@ export interface AssistantHttpPorts {
   agentReady: () => Promise<void>;
   projectTitle(projectId: string): Promise<string | null>;
   projectReference(projectId: string): Promise<LocalHostProjectReference>;
-  /** The page ids installed in this Home's projects, which an attention rule may name (PG-036). */
-  pages(): Promise<readonly string[]>;
 }
 
 /**
@@ -203,7 +203,6 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     terminals,
     due: { ...platformDueEntries(ports.homeDirectory, ASSISTANT_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, ASSISTANT_DUE_OWNER, owner) },
     onProgress: notifyAssistantChanged,
-    reminderSourceName: (pluginId, installId) => existingPartitionPluginHost(ports.homeDirectory)?.installationName(pluginId, installId),
     lastLocale: () => lastUsedLocale(ports.homeDirectory), attachments: assistantAttachments(ports.homeDirectory), workTitle: hostWorkTitler(ports.homeDirectory),
     cancelSetups: sessionId => cancelConnectorAuthorizationsForSession(ports.homeDirectory, sessionId, WEB_ACTOR),
     setupMaterial: (work, offered, withdrawn) => assistantSetupMaterial(ports.homeDirectory, work, offered, withdrawn),
@@ -215,7 +214,6 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         return ports.agentHost;
       }
     },
-    pages: () => ports.pages(),
     // The platform memory, registered with this Home's Agent service (the Assistant is one of its consumers).
     memory: (...execution) => { const memory = memoryHostFor(ports.localHost); return execution.length ? memory?.withExecution(...execution) : memory?.service; },
     memorySources: { check: (caller, request) => memoryHostFor(ports.localHost)?.checkAssistantSources(caller, request) ?? Promise.resolve(false) },
@@ -311,7 +309,6 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   services.set(ports.localHost, entry);
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
-  // The person's attention rules are the Assistant's own actions: found like any capability, changed only on confirmation.
   const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id), defaultFolder);
   const handedActions = assistantHandedRegistration(() => service.handed, id => ports.projectReference(id), defaultFolder);
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), lineActions = assistantLineRegistration(() => assistantLineSource(store, taskTable, service, WEB_ACTOR,
@@ -368,15 +365,21 @@ async function roleResolvers(ports: AssistantHttpPorts, project: LocalHostProjec
     readCharacter: (version, actorId) => readCurrentRole(ports.homeDirectory, actorId, board, version, pluginRoles) };
 }
 
-/** What deserves the person's attention now, and on which surface (their rules hold some while it matches). */
-export async function assistantNotices(ports: AssistantHttpPorts, surface: string | null) {
-  const { service } = assistantServiceFor(ports);
-  // Reading the works is what notices a change of state, so a closed panel still hears that a round finished.
+/**
+ * The person's notifications for the page, with `surface` in front. Reading the works is what notices a change of state, so a closed panel
+ * still hears that a round finished; what the person already acted on in its plugin is not news any more. Whether something still waits for
+ * them is asked where it waits: the approval queue, or the conversation itself.
+ */
+export async function assistantNotifications(ports: AssistantHttpPorts, surface: string | null): Promise<PersonNotifications> {
+  const { service, store } = assistantServiceFor(ports);
   await service.list();
   await service.sdkSubtasks.noticeResults();
-  // What the person already acted on in its plugin is not news any more.
   await service.notices.settleHandledNotices().catch(error => { hostLog.warn("assistant", "handled_notices_settlement_failed", error); return 0; });
-  return service.notices.notices(surface);
+  return personNotifications(ports.homeDirectory, surface, ({ content: { place }, work_id }) => {
+    if (place !== undefined) { const asks = ports.agentHost.reviews.awaitedAt(place); return asks.length ? { asks } : undefined; }
+    const work = work_id === undefined ? null : whenThere(() => store.get(WEB_ACTOR, work_id));
+    return work !== null && !work.archived && assistantAsksPerson(store.observed.of(WEB_ACTOR, work.work_id) ?? "idle") ? {} : undefined;
+  });
 }
 
 /** What the panel's route hands its writes for one request (B9): the Assistant's ports with the page's project, and the page's language. */
@@ -393,8 +396,6 @@ const pageBody = <T>(body: Readonly<Record<string, unknown>>): T => body as unkn
 const pageId = { type: "string", minLength: 1, maxLength: 200 } as const, body = { type: "object", additionalProperties: true } as const;
 
 const ofPanel = { type: "object", properties: { body }, required: ["body"] } as const;
-
-const ofRule = { type: "object", properties: { rule_id: pageId }, required: ["rule_id"] } as const;
 
 const ofWork = { type: "object", properties: { work_id: pageId, body }, required: ["work_id", "body"] } as const;
 
@@ -485,13 +486,8 @@ export const assistantPanelActions = {
       // The page shows how a document begins; a Send names it, and its text is read again from where it is kept.
       return { material: material.file_attachment && material.text ? { ...material, text: cutHead(material.text, ATTACHMENT_PREVIEW_CHARS) } : material };
     }),
-  notices: panel("notices", "local_write", "记下通知已看或略过", ofPanel, (entry, { body }) => ({ settled: of(entry).service.notices.settleNotices(
-    { ...(typeof body.notice_id === "string" ? { notice_id: body.notice_id } : {}), ...(typeof body.work_id === "string" ? { work_id: body.work_id } : {}) }, body.state === "dismissed" ? "removed" : "seen") })),
   followupRemove: panel("followups.remove", "local_write", "移除一项跟进", ofPanel,
     async (entry, { body }) => ({ removed: await of(entry).service.followUps.remove(String(body.followup_id ?? "")) })),
-  saveRule: panel("rules.save", "local_write", "添加或修改提醒规则", saveRuleInput, async (entry, { rule, rule_id }, caller) => ({
-    rules: await of(entry).service.followUps.addRule({ ...rule, surfaces: rule.surfaces ?? [], except: rule.except ?? [] }, assistantPermissionCaller(caller, entry.page), rule_id) })),
-  removeRule: panel("rules.remove", "local_write", "删除提醒规则", ofRule, (entry, { rule_id }) => ({ rules: of(entry).service.followUps.removeRule(rule_id) })),
   control: panel("works.control", "local_write", "暂停、继续、停止或撤回", ofWork,
     async (entry, input, caller) => {
       const service = of(entry).service, control = assistantPermissionCaller(caller, entry.page);
@@ -611,11 +607,8 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
     entry: { ports, language: () => pageRoundLanguage(ports), page: pluginPageRequest(request), ...(received ? { received } : {}) } };
   const run = async <I>(definition: ActionDefinition<I, unknown>, input: I) => ({ result: await door.invoke(call, definition, input) });
   const a = assistantPanelActions;
-  // A rule's own fields are its whole input, checked by the action's schema: whatever else a page sends is refused or dropped there.
-  if (parts[0] === "rules" && parts.length === 1) return run(a.saveRule.definition, pageBody<InferActionInput<typeof saveRuleInput>>(body));
-  if (parts[0] === "rules" && parts.length === 2 && parts[1] === "remove") return run(a.removeRule.definition, pageBody<InferActionInput<typeof ofRule>>(body));
   if (parts.length === 1) {
-    const top = named<Panel<typeof ofPanel>>({ send: a.send, cards: a.cards, attachments: a.attachments, notices: a.notices }, parts[0]);
+    const top = named<Panel<typeof ofPanel>>({ send: a.send, cards: a.cards, attachments: a.attachments }, parts[0]);
     return top && run(top.definition, { body });
   }
   if (parts.length === 2 && parts[0] === "followups" && parts[1] === "remove") return run(a.followupRemove.definition, { body });
@@ -646,7 +639,6 @@ export async function handleAssistantHttp(request: IncomingMessage, response: Se
   return handleAssistantSurfaceHttp(request, response, url, ports.localHost, ports.projectRef, () => assistantServiceFor(ports).store)
     ?? handleAssistantActions(request, response, url, ports, {
       serviceFor: assistantServiceFor,
-      notices: assistantNotices,
       panelWrite,
       settleMemoryCandidate,
     }, accountCurrent);

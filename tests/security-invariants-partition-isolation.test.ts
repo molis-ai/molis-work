@@ -1,3 +1,4 @@
+import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { refreshedOverview } from "./fixtures/overview-read.js";
 import type { OverviewKind, OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -562,9 +563,9 @@ test("UPP-32 a single Jelly event and a weekly occurrence due in a sleeping part
   await clock.timer.fire();
   assert.deepEqual([...attempts.keys()].sort(), keys);
   assert.ok(keys.every(key => attempts.get(key) === 2));
-  const response = await f.request("/api/assistant/notices");
+  const response = await f.request("/api/attention");
   assert.equal(response.status, 200);
-  const delivered = (await response.json() as { notices: { open?: { project_id?: string; id?: string } }[] }).notices.filter(notice => notice.open?.project_id === a.project_id);
+  const delivered = (await response.json() as { notifications: PersonNotifications }).notifications.items.filter(notice => notice.open?.project_id === a.project_id);
   for (const key of keys) assert.equal(delivered.filter(notice => JSON.stringify(notice).includes(key.slice(6))).length, 1, "one persistent notice for " + key);
   assert.ok(clock.due.entries({ partition_id: a.project_id }).items.some(row => row.entry_key === "overview:refresh"));
 });
@@ -608,9 +609,9 @@ test("B2R-04 a dormant future series enters its reminder window after a ten-day 
     t.mock.timers.setTime(Date.parse(day + "T09:55:00.000Z"));
     await assembly.services.timer.fire();
     await assembly.services.timer.fire();
-    const response = await f.request("/api/assistant/notices");
+    const response = await f.request("/api/attention");
     assert.equal(response.status, 200);
-    const { notices } = await response.json() as { notices: { open?: { project_id?: string } }[] };
+    const { items: notices } = (await response.json() as { notifications: PersonNotifications }).notifications;
     assert.equal(notices.filter(notice => notice.open?.project_id === a.project_id && JSON.stringify(notice).includes(series.id)).length, 1);
   } finally { t.mock.timers.reset(); }
 });
@@ -643,9 +644,9 @@ test("B2R-03 B2R-04 Jelly resumes beyond its original window, skips reminders mi
     assert.deepEqual(registry.entries({ partition_id: project.project_id }).items.filter(row => row.source === "overview").map(row => row.entry_key), ["event:" + keys[1]]);
     await assembly.services.timer.fire();
     await assembly.services.timer.fire();
-    const response = await f.request("/api/assistant/notices");
+    const response = await f.request("/api/attention");
     assert.equal(response.status, 200);
-    const { notices } = await response.json() as { notices: { open?: { project_id?: string; id?: string } }[] };
+    const { items: notices } = (await response.json() as { notifications: PersonNotifications }).notifications;
     assert.deepEqual(notices.filter(notice => notice.open?.project_id === project.project_id).map(notice => notice.open?.id), [keys[1]]);
   } finally { t.mock.timers.reset(); }
 });

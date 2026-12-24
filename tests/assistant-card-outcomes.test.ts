@@ -33,7 +33,7 @@ test("ASC-08 ASC-24: the Assistant preserves the original result link across a d
     result_view: { summary: "Request prepared", link: { label: "Open request", href_template: "/projects/{project_id}/requests/{/id}" } } } };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895", kind: "plugin", title: "Receipts" }, definitions: [resultDefinition],
     handlers: [{ ...resultDefinition, async handle(context) { await context.beforeEffect(); calls++; return { saved: true, id: "request/1", project_id: "untrusted-project", unselected: "PRIVATE-FIXTURE" }; } }] });
-  const service = () => new AssistantService(new AssistantStore(db), { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service = () => new AssistantService(new AssistantStore(db), { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
   let assistant = service();
   const placed = await assistant.offers.offerFromPage({ message_id: "result-page-0001", source: { surface: "fixture", title: "Receipts" },
@@ -73,7 +73,7 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
     const service = () => {
       const store = new AssistantStore(db);
-      return new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+      return new AssistantService(store, { personalSpace, host: async () => host,
         authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
     };
     let assistant = service();
@@ -109,7 +109,7 @@ for (const outcome of ["success", "invalid-output", "unknown"] as const) test(`A
       if (outcome === "unknown") throw new ActionError("actions.outcome_unknown", "Outcome is not confirmed", { text_key: "common.error.outcome-unknown" });
       return { saved: outcome === "invalid-output" ? "invalid" : true, id: "request/1", unselected: "PRIVATE-RESULT-FIXTURE" };
     } }] });
-  const make = (): AssistantService => new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const make = (): AssistantService => new AssistantService(store, { personalSpace, host: async () => host,
     authority: async (work, origin) => assistantRoundActions(local, work, () => new Set(), undefined,
       (view, input, output) => assistant.outcomes.recordResult(work, view, input, output, origin?.source !== "card")) }, "web-user");
   let assistant = make();
@@ -166,8 +166,7 @@ test("F-host-subsystems-01 runCard enforces decision cancellation/signal on assi
   });
   const assistant = new AssistantService(store, {
     personalSpace,
-    pages: async () => ["home"],
-    host: async () => host,
+        host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set()),
     scopeActions: async (_work, decision) => ({
       discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["receipts:write"] }),

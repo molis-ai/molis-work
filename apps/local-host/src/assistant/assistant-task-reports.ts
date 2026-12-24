@@ -250,8 +250,7 @@ export class AssistantReportRounds {
   #finish(work: StoredWork, tasks: ReportNotice[]): void {
     const { actorId, store } = this.ports;
     for (const { key, ...task } of tasks) {
-      store.notices.raise(task.outcome === "failed" ? "stuck" : "done", workPartition(work), { kind: task.outcome === "failed" ? "failed" : "completed",
-        work_id: work.work_id, work_title: work.title, text: reportedTask(task) }, key);
+      store.notices.raise(task.outcome === "failed" ? "stuck" : "done", workPartition(work), { work_id: work.work_id, text: reportedTask(task) }, key);
     }
     store.update(actorId, work.work_id, null, { report: {} }, false);
   }
@@ -320,8 +319,7 @@ export class AssistantReportRounds {
       // Any other error is transient: propagate so neither the notice nor #told silently swallows the report.
       if (!NOTICE_ONLY_REPORT_CODES.has(code)) throw error;
       for (const { row, end, key } of news) {
-        store.notices.raise(end === "failed" ? "stuck" : "done", report.project_id, {
-          kind: end === "failed" ? "failed" : "completed", work_title: row.title,
+        store.notices.raise(end === "failed" ? "stuck" : "done", report.project_id, { 
           ...(row.open?.id ? { open: { surface: row.open.surface, id: row.open.id, title: row.open.title, project_id: report.project_id } } : {}),
           text: reportedTask({ title: row.title, outcome: end, origin: row.origin.title }),
         }, key);

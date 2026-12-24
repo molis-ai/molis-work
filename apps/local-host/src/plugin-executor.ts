@@ -71,7 +71,7 @@ export function forgetRetainedInstallationRecords(home: string, projectId: strin
   const scope: InstallScope = projectId ? { kind: "project", project_id: projectId } : { kind: "home" };
   const excludeScopes = [scope];
   observationPluginDataCleared(home, record, projectId ?? undefined);
-  withPersonNotices(home, false, notices => notices.forgetInstallation(record.install_id, projectId));
+  withPersonNotices(home, false, notices => notices.all.forgetInstallation(record.install_id, projectId));
   forgetInstallationRules(home, record, projectId, holders, excludeScopes);
   if (projectId) {
     forgetInstallJudgmentsIn(home, record.install_id, projectId);

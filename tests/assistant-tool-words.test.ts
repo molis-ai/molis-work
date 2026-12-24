@@ -442,6 +442,20 @@ function createProcessDom() {
   return { makeNode, textOf, placer, process };
 }
 
+test("a web search refused because the free quota is used up says so in the step and links to where the search is chosen", () => {
+  const code = "connector.web_search.quota_exhausted";
+  const step = refusedStep(`HOST_RESPONSE_INVALID: ${code}: words for the model`, "HOST_RESPONSE_INVALID", "read-capability", { code, kind: "unavailable" });
+  for (const [locale, words] of [["zh", /免费额度用完了/u], ["en", /free quota/u], ["ja", /無料枠/u]] as const) withPageText(locale, [], () => {
+    const { makeNode, textOf, placer, process } = createProcessDom();
+    const round = makeNode("section");
+    process.place(round, [{ ...step, sequence: 1 }], placer(round), "quota");
+    assert.match(textOf(round), words);
+    const links = round.querySelectorAll("a") as (MockNode & { href?: string })[];
+    assert.deepEqual(links.map(link => link.href), ["/settings/connectors"]);
+    assert.ok(links[0]!.textContent);
+  });
+});
+
 test("CUI-10: a directory and two same-name originals keep distinct, translated targets", () => {
   const materials = ["first", "second"].map(material_id => ({ material_id, title: "Summary", kind: "text" as const, explicit: true }));
   const catalog = (["capabilities", "readers", "methods", "roles"] as const).map(id => roundDirectory(id, "[]").material_id!);

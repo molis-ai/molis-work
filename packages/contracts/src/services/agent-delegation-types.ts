@@ -145,7 +145,7 @@ export const agentDelegationActions = {
 
 // ── agent-authorizations.ts ──
 
-export const AUTHORIZATION_OWNERS = ["work-delegation", "desktop-app", "command", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin", "unsandboxed-commands", "voice-transcription"] as const;
+export const AUTHORIZATION_OWNERS = ["work-delegation", "desktop-app", "command", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin", "unsandboxed-commands", "voice-transcription", "unattended-work"] as const;
 export type AuthorizationOwner = typeof AUTHORIZATION_OWNERS[number];
 export type AuthorizationChangeKind = "narrow" | "revoke" | "confirm" | "read-only" | "disable" | "settle";
 export type AuthorizationStatus = "active" | "restricted" | "revoked" | "expired" | "ended" | "unavailable" | "settling";
@@ -180,7 +180,7 @@ export type AuthorizationDetail = AuthorizationEntry & {
 export type AuthorizationChange = AuthorizationKey & { readonly expected: string } & (
   | { readonly owner: "work-delegation"; readonly kind: "narrow"; readonly keep: AgentDelegationNarrowInput["keep"] }
   | { readonly owner: "work-delegation"; readonly kind: "revoke" | "confirm" | "read-only" | "settle" }
-  | { readonly owner: "desktop-app" | "command" | "browser" | "mcp-client" | "uninstalled-plugin" | "unsandboxed-commands" | "voice-transcription"; readonly kind: "revoke" }
+  | { readonly owner: "desktop-app" | "command" | "browser" | "mcp-client" | "uninstalled-plugin" | "unsandboxed-commands" | "voice-transcription" | "unattended-work"; readonly kind: "revoke" }
   | { readonly owner: "assistant-policy"; readonly kind: "confirm" | "disable" }
 );
 
@@ -203,7 +203,7 @@ export const agentAuthorizationActions = {
     inputSchemaFor<AuthorizationChange>()({ oneOf: [
       object({ ...key, owner: { const: "work-delegation" }, kind: { const: "narrow" }, expected: revision, keep: DELEGATION_KEEP_SCHEMA }),
       mutation({ const: "work-delegation" }, { enum: ["revoke", "confirm", "read-only", "settle"] }),
-      mutation({ enum: ["desktop-app", "command", "browser", "mcp-client", "uninstalled-plugin", "unsandboxed-commands", "voice-transcription"] }, { const: "revoke" }),
+      mutation({ enum: ["desktop-app", "command", "browser", "mcp-client", "uninstalled-plugin", "unsandboxed-commands", "voice-transcription", "unattended-work"] }, { const: "revoke" }),
       mutation({ const: "assistant-policy" }, { enum: ["confirm", "disable"] }),
     ] })),
 };
@@ -290,6 +290,7 @@ export interface AgentDelegationState {
 // ── agent-history.ts ──
 
 /** A passive, portable view of canonical saved SDK history. No execution handles or grants. */
-export interface AgentSavedHistoryMessage { role: 'user'|'assistant'|'tool'; text: string }
+/** `reasoning` is what the model thought: apart from `assistant`, what it answered, and never to be read as its words to the person. */
+export interface AgentSavedHistoryMessage { role: 'user'|'reasoning'|'assistant'|'tool'; text: string }
 export interface AgentSavedHistoryRun { run_id: string; outcome: string; messages: AgentSavedHistoryMessage[] }
 export interface AgentSavedHistoryView { runs: AgentSavedHistoryRun[] }

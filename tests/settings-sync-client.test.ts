@@ -1,11 +1,10 @@
-import { browserExport, settingsModule } from "./fixtures/workbench-browser-module.js";
+import { browserExport, browserModule, settingsModule } from "./fixtures/workbench-browser-module.js";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
 import { setImmediate as settle } from 'node:timers/promises';
 import { renderMolisWorkKnowledgeClientScript, settingsClientAsset, SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
 import { numberArg } from '@molis-ai/molis-work-plugin-sdk/ui';
-import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { SYNC_INDICATOR_SCRIPT } from '../apps/workbench/dist/page-assets.js';
 import { pageText } from './fixtures/page-text.js';
 
@@ -218,19 +217,19 @@ test('the sync indicator says the running transfer as one sentence', async () =>
 test('workbench client scripts avoid fixed polling loops and membership shell reloads', () => {
   assert.doesNotMatch(SYNC_SETTINGS_CLIENT_SCRIPT + settingsClientAsset("/assets/molis-work-settings-sync.js"), /\bsetInterval\s*\(/);
   const document = Object.assign(new EventTarget(), {
-    querySelector: () => null, createElement: () => ({ dataset: {} }),
+    querySelector: () => null, querySelectorAll: () => [],
   });
   const neverPoll = () => assert.fail("the assistant must not schedule interval polling");
-  const { createNotices } = assistantModule("notices", {
-    document, window: { setInterval: neverPoll }, setInterval: neverPoll, MutationObserver: class { observe() {} disconnect() {} },
+  const { createNotifications } = browserModule("notifications/state", {
+    document, window: { setInterval: neverPoll }, setInterval: neverPoll, performance, location: { hash: "" },
   });
   let paints = 0;
   const lifetime = new AbortController();
-  createNotices({ island: document, host: {}, session: { signal: lifetime.signal }, heading: { drawHead() {} }, paintList: () => paints++ });
-  document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { notices: [] } }));
+  createNotifications({ host: {}, session: { signal: lifetime.signal }, display: {}, panel: null, changed: () => paints++ });
+  document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { notifications: { items: [], put_off: [] } } }));
   assert.equal(paints, 1);
   lifetime.abort();
-  document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { notices: [] } }));
+  document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { notifications: { items: [], put_off: [] } } }));
   assert.equal(paints, 1, "the old account no longer repaints on attention changes");
   assert.doesNotMatch(PLUGIN_MEMBERSHIP_FACTORY_SCRIPT, /\blocation\.reload\s*\(/);
   assert.doesNotMatch(renderMolisWorkKnowledgeClientScript(), /\bsetInterval\s*\(/);

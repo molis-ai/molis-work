@@ -94,10 +94,10 @@ export function createSummary({ pickable, api, adoptView, confirmMemoryRemoval, 
           if (handled) setPanel(false); else location.assign(href);
         }, true));
         const scope = kit.proc.memoryScope(change.scope);
-        if (undone && (!UNDONE_WORD[change.kind] || !change.text && !change.text_expired)) return kit.card({ icon: "sparkles", title: readText("workbench.assistant-island.undone-deleted-memory"), done: true, sub: scope, actions });
+        if (undone && (!UNDONE_WORD[change.kind] || !change.text && !change.text_expired && !change.text_unreadable)) return kit.card({ icon: "sparkles", title: readText("workbench.assistant-island.undone-deleted-memory"), done: true, sub: scope, actions });
         return kit.card({ icon: "sparkles", tone: undone ? "" : "suggest", done: undone,
           title: change.text || readText(change.moved_to === "personal" ? "workbench.settings-memory.moved-to-personal" : change.moved_to ? "workbench.settings-memory.moved-to-project"
-            : change.text_expired ? "workbench.settings-memory.changed-since-its-text-not-kept" : "workbench.settings-memory.since-deleted-its-text-not-kept"),
+            : change.text_expired ? "workbench.settings-memory.changed-since-its-text-not-kept" : change.text_unreadable ? "common.text.unavailable" : "workbench.settings-memory.since-deleted-its-text-not-kept"),
           sub: [scope, undone ? readText(UNDONE_WORD[change.kind]) : KEPT_WORD[change.kind] ? readText(KEPT_WORD[change.kind]) : ""].filter(Boolean).join(" · "), actions });
       });
       const list = (block: string, ...parts: [string, HTMLElement[]][]) => { const box = el("div", "assistant-group-list"); parts.forEach(([label, cards]) => cards.length && box.append(kit.group(label, kit.stack(cards, work!.work_id + ":" + block + ":" + label)))); return box.children.length ? box : null; };

@@ -99,7 +99,7 @@ export async function readEventStream(body: ReadableStream<Uint8Array>, events: 
   } finally { await reader.cancel(); }
 }
 
-/** How long a finger's click may take to follow its release. One that was held down, or slid away, brings none. */
+/** How long a finger's or a pen's click may take to follow its release. One that was held down, or slid away, brings none. */
 const TAP_MS = 350;
 
 /**
@@ -121,7 +121,7 @@ export function afterPress(inside: (target: Node) => boolean, signal?: AbortSign
   // and then; what waited is drawn after it.
   const over = (event?: Event) => {
     clearTimeout(timer);
-    timer = window.setTimeout(flush, event?.type === "pointerup" && (event as PointerEvent).pointerType === "touch" ? TAP_MS : 0);
+    timer = window.setTimeout(flush, event?.type === "pointerup" && (event as PointerEvent).pointerType !== "mouse" ? TAP_MS : 0);
   };
   window.addEventListener("pointerdown", event => {
     clearTimeout(timer);

@@ -381,9 +381,12 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
   const settle = () => {
     const stream = state.loaded ? visible() : null,
       now = conversationKey(state);
-    // The line belongs to the messages it stood between, and leaves the page with them.
+    // The line and the count belong to the messages they were about, and leave the page with them.
     if (!state.loaded)
-      for (const each of streams.keys()) each.querySelector(":scope > [data-discussion-unread]")?.remove();
+      for (const [each, button] of streams) {
+        each.querySelector(":scope > [data-discussion-unread]")?.remove();
+        if (button) button.hidden = true;
+      }
     for (const row of stream ? rowsOf(stream) : [])
       if (!measured.has(row)) {
         measured.add(row);

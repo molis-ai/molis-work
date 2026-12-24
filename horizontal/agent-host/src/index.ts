@@ -62,7 +62,7 @@ import {
   type ActionSource, type AgentHostWorktree, type AgentProjectGuidance,
 } from "./run-start.js";
 
-export { AgentReviewQueue } from "./reviews.js";
+export { AgentReviewQueue, waitingPlace } from "./reviews.js";
 export { assertPluginReviewHeld, pluginOperationOf, type ReviewAuthority } from "./review-helpers.js";
 export { mcpToolTarget } from "./review-decisions.js";
 export type { ProloguePluginOperationPort } from "./adapters/prologue-plugin-operations.js";

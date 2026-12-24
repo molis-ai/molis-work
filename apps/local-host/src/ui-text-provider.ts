@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef, TextArg, UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
 import { pluginLocaleReader, pluginManifestDigest, readPluginRuntimeRecords, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -214,6 +215,24 @@ export function pluginIdText(pluginId: string, home = scopedMolisWorkHome()): Pl
   if (surface) return platformSurfaceText(surface.manifest);
   const row = wordsRow(pluginId, home);
   return row ? installationText(row, home) : null;
+}
+
+/**
+ * Draws a card about a plugin's action with that plugin's dictionary in hand, beside the platform's: the page it is drawn in is not that
+ * plugin's, so its words are read from the package its installation runs.
+ */
+export function drawWithPluginWords<T>(pluginId: string | undefined, draw: () => T): T {
+  const reader = pluginId === undefined ? null : pluginIdText(pluginId);
+  return reader ? runWithRegisteredText(reader, draw) : draw();
+}
+
+/**
+ * Draws a review of an action with the dictionary of the plugin that names its fields (`inputFields`) in hand
+ * (`drawWithPluginWords`).
+ */
+export function drawReviewWords<T>(labels: readonly AgentReviewWords[], draw: () => T): T {
+  const named = labels.flat().find(word => typeof word === "object" && "key" in word && word.owner !== workbenchPlatformText.owner);
+  return drawWithPluginWords(typeof named === "object" && "owner" in named ? named.owner : undefined, draw);
 }
 
 /** Read the Workbench's own selected display words from its registered language files. */

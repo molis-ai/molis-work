@@ -151,6 +151,18 @@ test("POLISH-26 「开始前已红」是普通说明，用灰色徽标；要重�
   assert.match(stale, /id="coding-run-more-r-stale" hidden="until-found">/);
 });
 
+test("CUI-25: a command that never ran is not a failure from before the edit; one that ran and failed still is", () => {
+  const command = { call_id: "c", name: "run-command", activity_kind: "command" as const, target: "pnpm test", state: "failed" }, wrote = { call_id: "w", name: "write", activity_kind: "file-change" as const, target: "a.ts", state: "completed" };
+  const card = (more: object, ...then: object[]) => footer({ ...edited, activity: [{ ...command, ...more }, ...then, wrote] } as FooterRun);
+  const declined = card({ error_code: "EFFECT_NOT_AUTHORIZED", ended_by: "person-declined" });
+  assert.doesNotMatch(declined, /开始前已红/, "the person declined it: it says nothing about the files before the edit");
+  assert.match(plain(headerOf(declined)), /没跑检查/, "nor is it a check of the edit");
+  assert.doesNotMatch(card({ ended_by: "round-ended" }), /开始前已红/, "still waiting for approval when the round ended");
+  assert.doesNotMatch(card({ error_code: "EFFECT_NOT_AUTHORIZED" }), /开始前已红/, "blocked by policy");
+  assert.doesNotMatch(card({ error_code: "COMMAND_DENIED" }, { ...command, call_id: "again", state: "completed", command_end: 0 }), /开始前已红/, "refused as written, then run well: it was green");
+  for (const command_end of [1, "timed-out"]) assert.match(card({ state: "completed", command_end }), /开始前已红/, `ran and ended with ${command_end}`);
+});
+
 test("91-4: the round's one line never leaves out what went wrong or was not checked", () => {
   const command = (id: string, target: string, command_end?: number) => ({ call_id: id, name: "run-command", activity_kind: "command" as const, target, state: "completed", ...(command_end === undefined ? {} : { command_end }) });
   const write = (id: string, target: string) => ({ call_id: id, name: "write", activity_kind: "file-change" as const, target, state: "completed" });

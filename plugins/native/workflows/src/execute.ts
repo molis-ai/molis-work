@@ -11,7 +11,7 @@ import { assistantHandedActions, type AssistantHandedWork } from "@molis-ai/moli
 import { pluginTextOwner, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { abilityGap, abilityOf, asksPerson, isAbility, ownerOf, unavailableReason, type Ability } from "./catalog.js";
 import { asCodedError, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
-import { currentStep, doneAgain, endedAt, endsAs, goesOn, isSettled, newItem, nothingToDo, onPath, openSteps, OPEN_RUN_STATES, resultsOf, runOf, stepToGoOn, wholeOf, withStep, type RunItem, type RunStep, type Verdict, type WorkflowRun } from "./run.js";
+import { currentStep, doneAgain, endedAt, endsAs, goesOn, isSettled, newItem, nothingToDo, onPath, openSteps, OPEN_RUN_STATES, resultsOf, runOf, stepToGoOn, wholeOf, withStep, type RunItem, type RunStep, type Verdict, type Workflow, type WorkflowRun } from "./run.js";
 import { asText, brokenValue, definitionAt, fillValue, flatSteps, numberOf, passesTest, readValue, type AbilityStep, type AiStep, type EachStep, type JudgeStep, type ReviewStep, type StepValue, type WorkflowStep } from "./steps.js";
 import type { WorkflowsStore, WorkflowsStores } from "./store.js";
 
@@ -246,7 +246,8 @@ export function createExecutor(ports: ExecutionPorts) {
     }
     const presentation = presentActionResult(view.action.result_view, output, control.project_id ?? undefined), made = actionResultSubject(view.action, input, output);
     const declared = declaredUndo(view, output), command = declared ? await reach.find(declared.reference) : undefined;
-    const undo = declared && command?.availability.available && !isIrreversible(command.action.effect) ? declared : undefined;
+    // A run that started by itself reaches only what it was turned on for; whether the undo is there is asked again when the person presses it.
+    const undo = declared && (command ? command.availability.available && !isIrreversible(command.action.effect) : !!(run.outer?.run ?? run).by) ? declared : undefined;
     return save(control, marked, finish(marked, index, { output: output ?? null, ...(presentation ? { presentation } : {}), ...(made ? { subject: { owner: ownerOf(view), ...made.subject } } : {}), ...(undo ? { undo } : {}), ...(by ? { items_by: by } : {}) }));
   };
 
@@ -315,10 +316,8 @@ export function createExecutor(ports: ExecutionPorts) {
     return { run: await save(control, run, withStep(run, index, { state: "waiting", output: { text } }, ["problem"])), go: false };
   };
 
-  /** The things a step is to be done for, saved with it; or why it goes no further: none is left to do, or the person says first what becomes of those that were there before. */
-  const gather = async (control: PluginExecutionControl, run: WorkflowRun, index: number, step: EachStep): Promise<Moved> => {
-    const use = step.uses[0]!, list = readValue(use, resultsOf(run)), by = run.steps.find(one => one.step_id === use.step)?.items_by;
-    if (!Array.isArray(list)) throw workflowsErrors.not_ready("Nothing to go through", { key: "workflows.ready.no-list" });
+  /** A list, thing by thing: what tells them apart, and how many could not be told. */
+  const thingsOf = (list: readonly unknown[], by: RunStep["items_by"]): { readonly found: Map<string, Pick<RunItem, "id" | "title" | "value">>; readonly unknown: number } => {
     const found = new Map<string, Pick<RunItem, "id" | "title" | "value">>();
     let unknown = 0;
     list.forEach((value: unknown, at) => {
@@ -327,9 +326,31 @@ export function createExecutor(ports: ExecutionPorts) {
       if (!id || id.length > ITEM_ID_CHARACTERS || found.has(id)) { unknown++; return; }
       found.set(id, { id, title: asText(by?.title ? actionDotPathValue(value, by.title) : typeof value === "object" ? "" : value), value });
     });
+    return { found, unknown };
+  };
+  /** Which list this is, for asking once about each, and under what name its things are remembered: an id counts within one account. */
+  const listNamed = (definition: readonly WorkflowStep[], step: EachStep): { readonly range: string; readonly known_as: string } => {
+    const use = step.uses[0]!, from = definition.find(one => one.step_id === use.step), account = from?.type === "ability" ? from.input.account : undefined;
+    return { range: from?.type === "ability" ? JSON.stringify([from.action, from.input]) : use.step, known_as: account && "value" in account && typeof account.value === "string" ? `${step.step_id}@${account.value}` : step.step_id };
+  };
+  /** The list a step goes through as it is now, before any run: null when an earlier step has to run first, nothing when its things are never told apart. */
+  const listNow = async (control: PluginExecutionControl, reach: ActionReach, workflow: Pick<Workflow, "steps">, step: EachStep): Promise<{ readonly ids: readonly string[]; readonly range: string; readonly known_as: string } | null | undefined> => {
+    const use = step.uses[0]!, from = workflow.steps.find(one => one.step_id === use.step);
+    if (from?.type !== "ability" || Object.values(from.input).some(source => !("value" in source))) return null;
+    const view = await reach.find(from.action), by = view?.action.result_items;
+    if (!view || view.action.effect !== "read") return null;
+    if (by?.list !== use.path) return undefined;
+    const input = inputOf(from, abilityOf(view), { steps: [] }), first = await reach.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, input);
+    const list = actionDotPathValue(await wholeList(control, reach, view, input, first, by.list), by.list);
+    return { ids: Array.isArray(list) ? [...thingsOf(list, by).found.keys()] : [], ...listNamed(workflow.steps, step) };
+  };
+
+  /** The things a step is to be done for, saved with it; or why it goes no further: none is left to do, or the person says first what becomes of those that were there before. */
+  const gather = async (control: PluginExecutionControl, run: WorkflowRun, index: number, step: EachStep): Promise<Moved> => {
+    const use = step.uses[0]!, list = readValue(use, resultsOf(run)), by = run.steps.find(one => one.step_id === use.step)?.items_by;
+    if (!Array.isArray(list)) throw workflowsErrors.not_ready("Nothing to go through", { key: "workflows.ready.no-list" });
+    const { found, unknown } = thingsOf(list, by), { range, known_as } = listNamed(run.definition, step), all = step.all || !by, said = run.steps[index]!.answer;
     if (unknown && !found.size) throw workflowsErrors.not_ready("Nothing in the list can be told apart", { key: "workflows.each.no-ids" });
-    const from = run.definition.find(one => one.step_id === use.step), range = from?.type === "ability" ? JSON.stringify([from.action, from.input]) : use.step, all = step.all || !by, said = run.steps[index]!.answer;
-    const account = from?.type === "ability" ? from.input.account : undefined, known_as = account && "value" in account && typeof account.value === "string" ? `${step.step_id}@${account.value}` : step.step_id;
     const counted = (todo: number) => ({ total: list.length, todo, ...(unknown ? { unknown } : {}) });
     const next = await ports.write((store: WorkflowsStore) => {
       goingOn(store, control, run.run_id);
@@ -380,12 +401,13 @@ export function createExecutor(ports: ExecutionPorts) {
   };
 
   /** Goes on from where a run, or one thing in it, stands. Returns with it waiting, over, or held with the reason on its step. */
-  async function follow(control: PluginExecutionControl, reach: ActionReach, stored: Stored): Promise<WorkflowRun> {
+  async function follow(control: PluginExecutionControl, reach: ActionReach, stored: Stored, only?: string): Promise<WorkflowRun> {
     for (;;) {
       control.signal?.throwIfAborted();
       const found = ports.read(stored);
       if (found.state !== "running") return found;
-      const index = goesTo(found), stands = found.steps[index];
+      const index = only === undefined ? goesTo(found) : currentStep(found), stands = found.steps[index];
+      if (only !== undefined && stands?.step_id !== only) return found;
       if (!stands) {
         // What the person sends just now is seen to by their press, which goes on from there.
         if (openSteps(found).length) return found;
@@ -432,7 +454,29 @@ export function createExecutor(ports: ExecutionPorts) {
   const talks = (store: WorkflowsStore, runId: string): WorkflowRun[] => {
     const run = store.run(runId);
     return (OPEN_RUN_STATES.includes(run.state) ? openSteps(run) : []).flatMap(at => { const step = definitionAt(run, at); return step.type === "each" ? store.items(runId, step.step_id).filter(one => one.state === "waiting").map(one => runOf(run, step, one)) : [run]; })
-      .filter(place => { const stands = place.steps[currentStep(place)]; return stands?.state === "waiting" && stands.conversation; });
+      // One whose work the person started themselves is seen to by their press.
+      .filter(({ outer, steps }) => { const stands = steps[currentStep({ steps })]; return stands?.state === "waiting" && stands.conversation && !ports.sending?.(runId, outer?.step.step_id ?? stands.step_id, outer?.item.id); });
+  };
+
+  /** Whether the conversation this place waits in has moved on; the step then takes up what came of it. */
+  const heard = async (control: PluginExecutionControl, reach: ActionReach, stored: Stored, conversation: string): Promise<boolean> => {
+    // What cannot be read here is asked for once more by its own step, which then says what is wrong with it.
+    const state = await reach.invoke(assistantHandedActions.read, { work_id: conversation }).then(work => (work as AssistantHandedWork).state, () => undefined);
+    if (state === "waiting") return false;
+    // Unless they left it out here meanwhile.
+    await update(control, stored, place => { const at = currentStep(place), stands = place.steps[at]; return stands?.state === "waiting" && stands.conversation === conversation ? withStep(place, at, { state: "running" }) : place; });
+    return true;
+  };
+
+  /** Does just this step of a run, or of one thing in it, to its end: work with tools, for the person who pressed. */
+  const pressed = async (control: PluginExecutionControl, runId: string, stepId: string, item?: { readonly step: EachStep; readonly id: string }): Promise<void> => {
+    const reach = ports.reach(control), stored: Stored = store => { const run = store.run(runId); return item ? runOf(run, item.step, store.item(runId, item.step.step_id, item.id)) : run; };
+    for (let wait = 1_000; ;) {
+      const place = await follow(control, reach, stored, stepId), stands = place.steps[currentStep(place)];
+      if (stands?.step_id !== stepId || stands.state !== "waiting" || !stands.conversation) return;
+      await pause(wait, control.signal);
+      wait = await heard(control, reach, stored, stands.conversation) ? 1_000 : Math.min(wait * 2, 15_000);
+    }
   };
 
   /** Carries a run on until nothing in it can go on without the person. */
@@ -450,18 +494,12 @@ export function createExecutor(ports: ExecutionPorts) {
       await pauseFor(runId, wait, control.signal); wait = Math.min(wait * 2, 15_000);
       for (const { outer, steps } of waiting) {
         const stored: Stored = store => { const now = store.run(runId); return outer ? runOf(now, outer.step, store.item(runId, outer.step.step_id, outer.item.id)) : now; };
-        const { conversation } = steps[currentStep({ steps })]!;
-        // What cannot be read here is asked for once more by its own step, which then says what is wrong with it.
-        const state = await reach.invoke(assistantHandedActions.read, { work_id: conversation }).then(work => (work as AssistantHandedWork).state, () => undefined);
-        if (state === "waiting") continue;
-        // Unless they left it out here meanwhile.
-        await update(control, stored, place => { const at = currentStep(place), stands = place.steps[at]; return stands?.state === "waiting" && stands.conversation === conversation ? withStep(place, at, { state: "running" }) : place; });
-        wait = 1_000;
+        if (await heard(control, reach, stored, steps[currentStep({ steps })]!.conversation!)) wait = 1_000;
       }
     }
   };
 
-  return { save, perform, finish, advance, answered: (runId: string) => waits.get(runId)?.(),
+  return { save, perform, finish, advance, pressed, listNow, answered: (runId: string) => waits.get(runId)?.(),
     /** Whether something can go on by itself: answered after the last look `advance` took, or while nothing carried the run on. */
     more: (runId: string): boolean => ports.read((store: WorkflowsStore) => { const run = store.run(runId); return run.state === "running" && goesTo(run) >= 0 || ready(store, runId) !== undefined; }) };
 }

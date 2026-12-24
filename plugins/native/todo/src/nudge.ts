@@ -2,7 +2,7 @@ import { actionAvailabilityForCaller, actionErrorFromAvailability, bindActionHan
 import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { date, id, itemSchema, localDate, text, todoErrors, todoModelRequired } from "./action-schema.js";
+import { date, id, idsInput, itemSchema, localDate, text, todoErrors, todoModelRequired } from "./action-schema.js";
 import type { TodoItem } from "./contract.js";
 import { replyFlags, type TodoModelCall } from "./date-reading.js";
 import type { TodoAccess } from "./store-support.js";
@@ -12,11 +12,10 @@ import type { TodoStore, TodoStores } from "./store.js";
 const NUDGE_DATA_MAX_CHARS = 60_000;
 
 const LETTER_SCHEMA = object({ subject: text, letter: text });
-const idsInput = { ...array(id), minItems: 1, uniqueItems: true } as const;
 const draftInput = object({ ids: idsInput });
 const draftOutput = object({ subject: text, letter: text, raw_reply: text, json_invalid: { const: true }, truncated: { const: true } }, ["subject", "letter"]);
-const recordInput = object({ ids: idsInput, follow_up_on: { ...nullable({ ...date, format: "date" }), title: "Follow up on (YYYY-MM-DD)", description: "The day to remind the person again if there is no reply, or null for no reminder." },
-  address: { ...text, title: "Email address it was sent to", description: "Kept as the contact of these to-dos. Omit it when it was not an email." } }, ["ids", "follow_up_on"]);
+const recordInput = object({ ids: idsInput, follow_up_on: { ...nullable({ ...date, format: "date" }), title: "Follow up on (YYYY-MM-DD)", title_text: { key: "todo.field.follow-up" }, description: "The day to remind the person again if there is no reply, or null for no reminder." },
+  address: { ...text, title: "Email address it was sent to", title_text: { key: "todo.field.address" }, description: "Kept as the contact of these to-dos. Omit it when it was not an email." } }, ["ids", "follow_up_on"]);
 
 export type TodoNudgeDraft = InferActionInput<typeof draftOutput>;
 export interface TodoNudged { readonly items: TodoItem[]; readonly batch_id: string | null }

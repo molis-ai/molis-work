@@ -142,9 +142,12 @@ export function inspectActionCrossReferences(definitions: unknown): string[] {
 }
 
 function trustedReviewReaderProblems(source: Declared, group: DeclaredGroup): string[] {
-  const ref = source.action.trusted_decision_request, sends = source.action.trusted_send;
+  const ref = source.action.trusted_decision_request, sends = source.action.trusted_send, grants = source.action.trusted_grant;
   if (isRecord(sends) && ![sends.action, sends.input].every(path => typeof path === "string" && schemaPathExists(source.action.input_schema, path))) {
     return [`能力 ${source.key} 点头放行的那次外发，动作或输入的位置不在本动作的输入合同里`];
+  }
+  if (isRecord(grants) && ![grants.id, grants.title, grants.version, grants.uses].every(path => typeof path === "string" && schemaPathExists(source.action.input_schema, path))) {
+    return [`能力 ${source.key} 点头让它自己跑的那件事，编号、名字、版本或要用的动作的位置不在本动作的输入合同里`];
   }
   if (!isRecord(ref) || !isPointer(ref)) return [];
   const reader = group.get(referenceText(ref)), audiences = reader?.action.audiences;

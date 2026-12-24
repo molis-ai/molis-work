@@ -633,11 +633,11 @@ test("IM-04 picking a word in an input method does not send, and a draft that ca
   await page.command("Input.insertText", { text: "你好" });
   // The Enter that confirmed the word can reach the page just after the composition ended. It breaks no line; the next one sends.
   assert.deepEqual(await page.evaluate(`(box => {
-    const enter = () => { const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }); box.dispatchEvent(event); return event.defaultPrevented; };
+    const enter = (shiftKey = false) => { const event = new KeyboardEvent('keydown', { key: 'Enter', shiftKey, bubbles: true, cancelable: true }); box.dispatchEvent(event); return event.defaultPrevented; };
     box.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
     box.dispatchEvent(new CompositionEvent('compositionend', { data: '你好', bubbles: true }));
-    return [enter(), box.value];
-  })(document.querySelector('${railInput}'))`), [true, "你好"]);
+    return [enter(true), enter(), box.value];
+  })(document.querySelector('${railInput}'))`), [false, true, "你好"], "with Shift it is a line they ask for");
   assert.deepEqual(await page.evaluate("readMessages()"), []);
 
   await page.evaluate(`globalThis.setItem = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) {
@@ -3527,22 +3527,35 @@ test("IM-13 by touch on a phone a chosen topic shows its messages, what goes alo
 
 test("IM-13 with a phone turned sideways a conclusion is written and saved without scrolling to either, at the bottom and on the right", { timeout: 120_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
-  const { agreed, topic } = await decided(page, kim);
+  const { asked, agreed, topic } = await decided(page, kim);
   await onPhone(page);
   await page.command("Emulation.setDeviceMetricsOverride", { width: 852, height: 393, mobile: true, deviceScaleFactor: 2 });
   const whole = (place: string, inner: string) => page.wait(`(() => {
     const host = document.querySelector('${place} [data-discussion-note]').getBoundingClientRect(), box = document.querySelector('${place} ${inner}').getBoundingClientRect();
     return box.height > 0 && box.top >= host.top && box.bottom <= Math.min(host.bottom, innerHeight);
   })()`);
-  await page.evaluate("document.querySelector('[data-discussion-return-bottom]').click()");
+  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))");
+  await page.wait(`${said(bottom, asked)}?.checkVisibility()`);
+  await act(page, asked, "note", bottom);
+  await pointOf(page, `${below} ${noteText}`);
+  await whole(below, noteText);
+  await page.command("Input.insertText", { text: "Mobile waits." });
+  await whole(below, noteSave);
+  assert.ok(await page.evaluate<number>(`document.querySelector('${bottom}').clientHeight`) >= 32, "a line of what it is about stays");
+  // Why it was not saved is said under that, and leaves the way to try again where it is.
+  await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.endsWith('/conclusions') && options?.body) throw Object.assign(Error('not taken'), { status: 422, code: 'im.invalid' }); return imRequest(path, options); }, imRequest)");
+  await tap(page, `${below} ${noteSave}`);
+  await page.wait(`document.querySelector('${below} ${noteForm} .mw-disc-step-status.is-error')?.textContent`);
+  await whole(below, noteSave);
+  await page.evaluate("globalThis.molisWorkRequest = imRequest");
+  // In a topic what it was started from can be ticked too. There, and on the right, the words are in view and what finishes it is under them.
+  await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '${topic}' } }))`);
   await page.wait(`${said(bottom, agreed)}?.checkVisibility()`);
   await act(page, agreed, "note", bottom);
+  await pointOf(page, `${below} [data-discussion-source] [data-discussion-tick]`);
   await pointOf(page, `${below} ${noteText}`);
   await whole(below, noteText);
   await page.command("Input.insertText", { text: "Desktop ships Friday." });
-  await whole(below, noteSave);
-  assert.ok(await page.evaluate<number>(`document.querySelector('${bottom}').clientHeight`) >= 32, "a line of what it is about stays");
-  // On the right it is as narrow as ever: the words are in view, and what finishes it is under them.
   await page.evaluate("molisWorkDiscussion.dockRight()");
   await pointOf(page, `${rail} ${noteText}`);
   await whole(rail, noteText);

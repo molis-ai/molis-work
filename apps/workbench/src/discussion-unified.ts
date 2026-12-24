@@ -177,7 +177,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-source-bar[hidden]{display:none}
 .mw-disc-source-bar>.mw-btn{flex:none}
 .mw-disc-source-copy{min-width:0;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
-.mw-disc-scroll:focus-visible{outline-offset:-2px}
+.mw-disc-scroll:focus-visible{outline:var(--focus-stroke);outline-offset:-2px}
 .mw-disc-scroll{overflow-anchor:none;flex:1 1 auto;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .mw-disc-empty{margin:auto 0;text-align:center;color:var(--muted);font-size:var(--type-note-size,12px)}
 .mw-disc-empty[hidden]{display:none}
@@ -328,8 +328,8 @@ body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-reco
   body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-stepping]:not([hidden])){--assistant-foot:0px;max-height:var(--assistant-room-y)}
   [data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-stepping])>:is([data-assistant-composer],[data-discussion-carried]){display:none}
   /* A conclusion takes what it needs of that room, and leaves a line of the messages it is about. */
-  [data-recording]>.mw-disc-scroll{flex:1 1 0;min-height:32px}
-  [data-recording]>:is(.mw-disc-latest,.mw-disc-source-bar){display:none}
+  [data-recording]>.mw-disc-scroll{flex-shrink:999;min-height:32px}
+  [data-recording]>.mw-disc-latest{display:none}
   .mw-disc-note-host{flex:0 1 auto;max-height:none;padding-block:6px}
 }
 /* Turned sideways there is width instead: the words with what finishes them beside them. */
@@ -340,7 +340,7 @@ body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-reco
   [data-discussion-bottom] .mw-disc-note>.mw-disc-conclusion-sources[open]{grid-column:1/-1}
   [data-discussion-bottom] .mw-disc-note>.mw-disc-note-foot{display:contents}
   [data-discussion-bottom] .mw-disc-note-foot>.mw-disc-step-acts{grid-column:3}
-  [data-discussion-bottom] .mw-disc-note>.mw-disc-step-status{grid-column:1/-1}
+  [data-discussion-bottom] .mw-disc-note>.mw-disc-step-status{grid-column:1/-1;order:1}
 }
 /* A notice passes over the foot of the bottom's panel. What is written there, or finishes it, is there too: then it passes above. So
    does one with a button, which takes the clicks under it, over the box and the steps beside the messages, wherever they are open. */

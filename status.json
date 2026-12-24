@@ -1,6 +1,6 @@
 {
-  "revision": "225be6ca003771789519873e9ab6f224ddb1bd11",
-  "generatedAt": "2026-12-24T21:44:56Z",
+  "revision": "a31054e5dd9e4c7ed901af6535740ec1955e81ea",
+  "generatedAt": "2026-12-24T22:53:23Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8981,7 +8981,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/225be6ca003771789519873e9ab6f224ddb1bd11/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a31054e5dd9e4c7ed901af6535740ec1955e81ea/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10132,10 +10132,6 @@
     {
       "number": 4015,
       "title": "修好 C-09 P2-1c(b) 安全用例的竞态：孙进程先忽略 SIGTERM 再写编号"
-    },
-    {
-      "number": 4017,
-      "title": "AI 提问卡：题目是一整句话时占整行，不再压住输入框"
     },
     {
       "number": 4018,

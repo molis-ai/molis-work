@@ -114,7 +114,7 @@ const art0 = ART, ARTS = () => [...art0(), ["art:5", L("布景清单，请查收
 const ATT = () => [
   ["doc", L("布景清单.pdf", "set-list.pdf", "セットリスト.pdf"), "1.2 MB", 1, 1],
   ["table", L("报价.xls", "quote.xls", "見積.xls"), "86 KB", 1, 1],
-  ["doc", L("合同扫描.pdf", "contract-scan.pdf", "契約書スキャン.pdf"), L("40 MB，超过 25 MB 上限，没存", "40 MB, over the 25 MB limit, not kept", "40 MB、上限 25 MB 超えで未保存"), 0, 0],
+  ["doc", L("合同扫描.pdf", "contract-scan.pdf", "契約書スキャン.pdf"), "40 MB", 1, 1],
   ["play", L("搭建录像.mov", "build.mov", "設営動画.mov"), L("18 MB，视频不转文字", "18 MB, video, not transcribed", "18 MB、動画は文字にしません"), 1, 0],
   ["term", L("灯光控制.exe", "lights.exe", "照明制御.exe"), L("3 MB，程序，不打开、不运行", "3 MB, a program, never opened or run", "3 MB、プログラム。開かず実行もしません"), 0, 0]
 ];

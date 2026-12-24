@@ -275,7 +275,9 @@ export class AssistantWorkReads {
         const read = await (await this.link.executorOf(work)).read(work.executor.session_id, 1);
         this.stateReads.worked(work.work_id);
         const starting = this.link.startingAt(work.work_id, work.executor.session_id, read.runs) < read.runs.length;
-        return starting ? "running" : takenState(read);
+        const state = starting ? "running" : takenState(read);
+        // The person stopped it while it only waited there: its last round is over, and it is not done.
+        return state === "completed" && work.continuation_hold === "stopped" ? "stopped" : state;
       } catch (error) { return this.unreadable(work, error); }
     }
     if (!work.session_id) return "idle";

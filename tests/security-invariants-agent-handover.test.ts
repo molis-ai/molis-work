@@ -10,13 +10,14 @@ import test, { type TestContext } from "node:test";
 import { workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { molisWorkHostProjectReference, pluginControlActions } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginControlActions } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { finishSteps } from "./fixtures/board-report.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { handOut, MAKER, OWNER, said, step, TAKER, world, type Body } from "./fixtures/dispatch-world.js";
+import { handOut, OWNER, said, step, world, type Body } from "./fixtures/dispatch-world.js";
+import { MAKER } from "./fixtures/work-taker.js";
 
 const executorRoles = codingManifest.actions!.filter(row => workExecutorRoleOf(row.action));
 const CODING = builtinPluginUuid("coding"), BUILDER = `plugin:${CODING}/builder`;
@@ -28,13 +29,13 @@ const paint = (color: string): Call => ({ name: "run-command", input: { executab
 
 const problems: unknown[] = [];
 /** What a script did not expect is said at once, not after a wait for what will never come. */
-async function until<T>(read: () => Promise<T>): Promise<NonNullable<T>> {
+async function until<T>(read: () => Promise<T>, stands: () => unknown = () => ""): Promise<NonNullable<T>> {
   for (const end = Date.now() + 90_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 50))) {
     if (problems.length) throw problems.shift();
     const value = await read();
     if (value) return value as NonNullable<T>;
   }
-  throw new Error("Expected state not reached");
+  throw new Error(`Expected state not reached ${JSON.stringify(await stands())}`);
 }
 
 /** One project with Coding, and two scripts: what the Assistant's rounds answer their model calls with, and what Coding's do. */
@@ -63,7 +64,7 @@ async function chain(t: TestContext, script: { assistant: Reply[]; coding: Reply
     decide: async (work_id: string, decision: "approve" | "reject", more: object = {}) => { const card = (await pending(work_id))[0]!; return f.call<AssistantWorkView>(project_id, `/api/assistant/works/${work_id}/reviews/${encodeURIComponent(card.review_id)}`, { decision, version: card.version, ...more }, "zh"); },
     parts: async (work_id: string) => (await read(work_id)).delegated ?? [],
     sessions: async () => (await api<{ sessions: { session_id: string; title: string }[] }>(`/api/plugins/${CODING}/state`)).sessions,
-    settled: (work_id: string, rounds: number) => until(async () => { const view = await read(work_id); return view.rounds.length === rounds && view.work.state === "completed" ? view : undefined; }) };
+    settled: (work_id: string, rounds: number) => until(async () => { const view = await read(work_id); return view.rounds.length === rounds && view.work.state === "completed" ? view : undefined; }, async () => { const { work, rounds: had, reviews, delegated } = await read(work_id); return [work.state, had.map(round => [round.phase, round.turns.map(turn => turn.text)]), reviews.map(review => review.summary), delegated]; }) };
 }
 
 test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, done in Coding, its approval answered from here, the result back, and called back once", { timeout: 300_000 }, async t => {
@@ -143,7 +144,7 @@ test("S-agent-handover C-11 S-51 the six actions are closed to every Agent, and 
   const client = h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.project_id }));
   for (const audience of ["agent", "mcp", "plugin", "workflow"] as const) for (const role of executorRoles)
     await assert.rejects(client.invoke({ actor_id: "web-user", project_id: h.project_id, audience, principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] }, role, {}), `${audience} ${role.capability_id}`);
-  await client.invoke({ actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["plugin:control"], user_action: { source: "management", conversation_ref: "off", message_ref: "off" } }, { capability_id: pluginControlActions.disable.capability_id }, { plugin_id: CODING });
+  await client.invoke({ actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS], user_action: { source: "management", conversation_ref: "off", message_ref: "off" } }, { capability_id: pluginControlActions.disable.capability_id }, { plugin_id: CODING });
   const second = await h.say("把登录页按钮改成蓝色");
   await h.settled(second, 1);
   assert.deepEqual([(await h.read(second)).reviews, await h.parts(second)], [[], []], "nobody is asked for what cannot be done, and it is not done here instead");
@@ -166,7 +167,7 @@ test("S-agent-handover any plugin's Agent hands a part to any plugin that takes 
   assert.deepEqual(w.taker.opened, []);
   await answer(w, "approve");
   await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
-  assert.deepEqual(w.taker.opened, [{ place: { plugin_id: TAKER, title: "Workshop", role_id: "maker", workspace_id: "main" }, given: { title: "Figures", done_when: "Each figure has a source." } }]);
+  assert.deepEqual(w.taker.opened, [{ place: { role_id: "maker", workspace_id: "main" }, given: { title: "Figures", done_when: "Each figure has a source." } }]);
   const [part] = await w.parts(), [shown] = await w.subtasks().list(from);
   assert.deepEqual([part!.role, shown!.subagent_id, shown!.state, shown!.works_in], [MAKER, part!.part_id, "completed", { title: "Workshop", session: { kind: "made_thing", id: `made:${part!.part_id}` } }]);
   assert.deepEqual((await w.adapter.conversationBoard!.read(w.session)).tasks.map(task => [task.title, task.state]), [["Check the figures", "done"], ["Figures", "done"]]);

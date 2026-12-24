@@ -482,6 +482,7 @@ export interface WorkExecutorRunStart extends MaterialNotices {
 }
 export interface WorkExecutorRunStarted { run_id: string }
 type RoundRef = { session_id: string; run_id: string };
+/** A `stop` of the latest round also ends what the conversation waits for after it (`waiting`): nothing of it goes on by itself then. */
 export type WorkExecutorRunControl = RoundRef & ({ kind: "stop" | "pause" | "resume" } | (AgentAnswerControl & { pending_revision: number; continue_after_answer?: false })
   | ({ kind: "steer" } & AgentInputSend) | { kind: "withdraw"; input_id: string });
 export interface WorkExecutorRunControlResult { accepted: boolean; receipt?: AgentSteerReceipt }

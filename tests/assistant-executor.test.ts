@@ -115,7 +115,7 @@ test("RAC-430 the executors on offer are the providers that publish all six prot
   const { service, caller } = fixture([whole, partial]);
   const offers = await service.dispatcher.executors(caller.project_ref);
   assert.deepEqual(offers.map(offer => offer.plugin_id), [PLUGIN]);
-  assert.deepEqual(offers[0], { plugin_id: PLUGIN, title: "样例 Agent", session_kind: KIND, modes: MODES, default_mode: "execute",
+  assert.deepEqual(offers[0], { plugin_id: PLUGIN, title: "样例 Agent", session_kind: KIND, modes: MODES.map(({ id, title }) => ({ id, title })), default_mode: "execute",
     capability_ids: { "session.update": `${PLUGIN}.session.update`, "run.start": `${PLUGIN}.run.start` } });
   assert.deepEqual(await service.dispatcher.executors(await service.partitionOf(undefined)), offers, "the same provider is enabled in this fixture’s personal space");
 });

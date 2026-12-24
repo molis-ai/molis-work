@@ -92,7 +92,7 @@ export interface DelegationPorts {
   sdkSubtasks: { readonly pending: import("./assistant-work-subtasks.js").AssistantSdkSubtasks["pending"] } & Pick<import("./assistant-work-subtasks.js").AssistantSdkSubtasks, "returnGuard" | "questions" | "inform" | "command">;
 }
 
-function assistantScene(ports: DelegationPorts, { hear, stopping }: { hear(part: DispatchConversation): void; readonly stopping: Set<string> }): DispatchScene {
+function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hear(part: DispatchConversation): void; readonly stopping: Set<string>; ended(part: DispatchConversation): Promise<void> }): DispatchScene {
   const { store, actorId, takers } = ports, workOf = (id: string) => whenThere(() => store.get(actorId, id));
   const work = (of: Pick<DispatchConversation, "id">) => store.get(actorId, of.id);
   // What a part in another plugin has done is in the runtime's own record, whoever started it: read in the tick a check asks it in.
@@ -174,13 +174,14 @@ function assistantScene(ports: DelegationPorts, { hear, stopping }: { hear(part:
         && (receipt.state !== "sent" || receipt.result.run_id === run) ? "this" : "other";
     },
     async stop(part, assertCurrent) {
-      const child = work(part), latest = part.session_id ? await latestIn(part.session_id) : null;
-      if (!latest || isTerminalAgentPhase(latest.phase)) return;
-      if (part.taken) {
+      const child = work(part), latest = part.session_id ? await latestIn(part.session_id) : null, active = Boolean(latest && !isTerminalAgentPhase(latest.phase));
+      if (part.taken && latest && (active || (await takers!.read(part.space, part.taken)).state === "waiting")) {
         const { run_id } = latest.ref;
-        stopping.add(run_id);
-        return takers!.control(part.space, part.taken, run_id, { kind: "stop" }, assertCurrent).catch(error => { stopping.delete(run_id); throw error; });
+        if (active) stopping.add(run_id);
+        try { await takers!.control(part.space, part.taken, run_id, { kind: "stop" }, assertCurrent); } catch (error) { stopping.delete(run_id); throw error; }
+        return active ? undefined : ended(part);
       }
+      if (!latest || !active) return;
       const host = await ports.host();
       await stopOriginalRun(host.adapter(RUNTIME), latest.ref, assistantEndControl(store, child, { assertCurrent, beforeEffect: async () => assertCurrent() }));
       // The stopped child loses its pending approvals even if the parent stopped during settlement.
@@ -230,7 +231,7 @@ export class AssistantDelegations {
   readonly #stopping = new Set<string>();
 
   constructor(private readonly ports: DelegationPorts) {
-    this.dispatches = new Dispatches(assistantScene(ports, { hear: part => { void this.#hear(part); }, stopping: this.#stopping }), (of, latest) => mayGoOn(ports.store.get(ports.actorId, of.id), latest));
+    this.dispatches = new Dispatches(assistantScene(ports, { hear: part => { void this.#hear(part); }, stopping: this.#stopping, ended: part => this.#ended(part) }), (of, latest) => mayGoOn(ports.store.get(ports.actorId, of.id), latest));
   }
 
   /** Each round of a part in another plugin, also those that plugin goes on with by itself, is followed like one of the Assistant's own. */
@@ -244,12 +245,25 @@ export class AssistantDelegations {
     } catch (error) { this.#heard.delete(id); failures.failed(id, error); }
   }
 
-  /** A part's round is in this phase now. One in another plugin that the person stopped, here or there, stays stopped until they go on with it, and what handed it out is told so. */
+  /**
+   * A part's round is in this phase now. One in another plugin that was stopped ends its step here, as the runtime does for the Assistant's own;
+   * unless the Assistant stopped it, the person did, here or there: it stays stopped until they go on with it, and what handed it out is told so.
+   */
   phase(work: StoredWork, run: string, phase: AgentRunView["phase"]): void {
     this.slots.phase(work.work_id, run, phase);
     if (phase === "awaiting-input") this.dispatches.returns.asked(conversationOf(work));
-    if (phase !== "stopped" && phase !== "cancelled" || this.#stopping.delete(run) || !conversationOf(work).taken) return;
-    if (this.ports.store.get(this.ports.actorId, work.work_id).continuation_hold !== "stopped") this.ports.store.update(this.ports.actorId, work.work_id, null, { continuation_hold: "stopped" }, false);
+    if (phase !== "stopped" && phase !== "cancelled" || !conversationOf(work).taken) return;
+    void (this.#stopping.delete(run) ? this.#ended(conversationOf(work)) : this.stopped(work)).catch(error => failures.failed(work.work_id, error));
+  }
+
+  #ended(part: DispatchConversation): Promise<void> { return this.dispatches.endOpen(part, "This subtask was stopped", this.ports.actorId); }
+
+  /** The person stopped a part in another plugin, whether a round of it was under way or it only waited there. */
+  async stopped(work: StoredWork): Promise<void> {
+    const part = conversationOf(work);
+    if (!part.taken) return;
+    if (part.held !== "stopped") this.ports.store.update(this.ports.actorId, work.work_id, null, { continuation_hold: "stopped" }, false);
+    await this.#ended(part);
   }
 
   /** The delegation tools of a round of `parent`; none for one that arranges a space, or was itself handed out. */

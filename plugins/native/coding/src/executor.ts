@@ -73,6 +73,9 @@ async function placeAsked(a: CodingActivation, call: CodingActionCall, workspace
   return { workspace_id, ...(tree ? { worktree: { worktree_id: tree.worktree_id, canonical_path: tree.canonical_path } } : {}) };
 }
 
+const reading = (call: CodingActionCall, sessionId: string, window: number) =>
+  call.routed("coding.read-session", { method: "GET", params: { sessionId }, query: { window: String(window) }, body: {} }) as Promise<SessionRead>;
+
 /** Where the whole conversation stands: a round that ended is not its end while the session waits to go on from it. */
 async function standing(a: CodingActivation, { session: { session_id }, runs, recovery_required }: SessionRead): Promise<WorkExecutorSessionState> {
   const phase = runs.at(-1)?.phase;
@@ -139,7 +142,7 @@ export function codingExecutor(a: CodingActivation): void {
     return { session_id: session.session_id, runtime_session_id: await runtimeSessionOf(a, session, call.api, call.execution, call.beforeWrite) };
   });
   action(codingExecutorActions["session.read"], async (input, call) => {
-    const read = await call.routed("coding.read-session", { method: "GET", params: { sessionId: input.session_id }, query: { window: String(input.window ?? READ_WINDOW) }, body: {} }) as SessionRead;
+    const read = await reading(call, input.session_id, input.window ?? READ_WINDOW);
     return { session_id: read.session.session_id, title: read.session.title, state: await standing(a, read), mode: read.configuration?.intent ?? null, runs: read.runs,
       runtime_session_id: read.session.runtime_session_id ?? null,
       ...(read.session.queued_inputs ? { queued_inputs: read.session.queued_inputs } : {}),
@@ -163,6 +166,10 @@ export function codingExecutor(a: CodingActivation): void {
     return { run_id: started.run.ref.run_id };
   });
   action(codingExecutorActions["run.control"], async ({ session_id, ...body }, call) => {
+    if (body.kind === "stop") {
+      const read = await reading(call, session_id, 1), wait = await standing(a, read) === "waiting" && read.runs.at(-1)?.ref.run_id === body.run_id && await a.waits.openWaitOf(a.execution.sessions.get(a.projectId, session_id));
+      if (wait) { await a.waits.cancel(a.execution.sessions.get(a.projectId, session_id), wait, call.beforeWrite); return { accepted: true }; }
+    }
     const done = await call.routed("coding.control-run", { method: "POST", params: { sessionId: session_id }, query: {}, body }) as { accepted: boolean; receipt?: AgentSteerReceipt };
     // The page's answer carries more (a receipt's wording, the next round); the protocol's is whether it was taken, and a supplement's receipt.
     return { accepted: done.accepted, ...(done.receipt ? { receipt: { input_id: done.receipt.input_id, replayed: done.receipt.replayed, delivered: done.receipt.delivered } } : {}) };

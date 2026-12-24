@@ -5,7 +5,7 @@ import type { AssistantControl, AssistantSubtaskBinding } from "@molis-ai/molis-
 import type { ExecutorControl, WorkExecutor } from "../work-executor.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
-import type { AssistantDelegations } from "./assistant-delegation.js";
+import { conversationOf, type AssistantDelegations } from "./assistant-delegation.js";
 import { assistantErrors, pendingSubtaskReceipt } from "./assistant-errors.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, beginAssistantWorkEnds, inAssistantWorkEffect, stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant-work-permissions.js";
 import { RUNTIME } from "./assistant-service-shared.js";
@@ -28,14 +28,14 @@ export async function takeBackAssistantWork(binding: AssistantSubtaskBinding, po
     assertAssistantSessionSettled(host, child);
     await assertSubtaskGraph(host.adapter(RUNTIME), child, store.get(actorId, binding.parent_work_id));
     const executor = child.executor.kind === "plugin" ? await ports.executor(child, { beforeEffect: async () => control.beforeEffect(), assert_authority_current: control.assertCurrent }) : undefined;
-    const latest = executor ? (await executor.read(binding.executor_session_id!, 1)).runs.at(-1) : await ports.latestRun(host, child);
+    const there = executor && await executor.read(binding.executor_session_id!, 1), latest = there ? there.runs.at(-1) : await ports.latestRun(host, child);
     control.assertCurrent();
     assertSubtaskWork(store, actorId, binding);
     assertSubtaskRun(binding, latest);
     const takeBack = await ending?.begin("taken-back", control);
     // The plugin controls the exact run in its own business session. Never
     // substitute the last Assistant run for a later handover.
-    if (executor && latest && !isTerminalAgentPhase(latest.phase)) await executor.control(binding.executor_session_id!, latest.ref.run_id, { kind: "stop" });
+    if (executor && latest && (there!.state === "waiting" || !isTerminalAgentPhase(latest.phase))) await executor.control(binding.executor_session_id!, latest.ref.run_id, { kind: "stop" });
     await ports.endOpen(child, control);
     if (!executor && latest && !isTerminalAgentPhase(latest.phase)) {
       if (ending) await stopOriginalRun(host.adapter(RUNTIME), latest.ref, control);
@@ -55,9 +55,9 @@ async function activePluginRun(work: StoredWork, ports: { store: AssistantStore;
   if (work.executor.kind !== "plugin" || !work.executor.session_id) return;
   const session = work.executor.session_id, effect = assistantEndControl(ports.store, work, caller);
   const executor = await ports.executor(work, { beforeEffect: async () => { await effect.beforeEffect(); }, assert_authority_current: effect.assertCurrent });
-  const run = (await executor.read(session, 1)).runs.at(-1);
+  const { runs, state } = await executor.read(session, 1), run = runs.at(-1), waiting = state === "waiting";
   effect.assertCurrent();
-  if (run && !isTerminalAgentPhase(run.phase)) return { executor, session, runId: run.ref.run_id };
+  if (run && (waiting || !isTerminalAgentPhase(run.phase))) return { executor, session, runId: run.ref.run_id, waiting };
 }
 
 type WorkControlPorts = {
@@ -169,6 +169,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
         throw assistantErrors.state("Work has no active turn", { key: "workbench.assistant.error.no-round" });
       }
       await active.executor.control(active.session, active.runId, { kind: control.kind });
+      if (active.waiting && control.kind === "stop") await ports.delegations.stopped(work);
     } finally { release(); }
     return;
   }
@@ -187,7 +188,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     // permission/deletion cleanup without contacting its former executor.
     const assigned = children.filter(child => !child.archived && !child.delegated_by?.taken_back_at);
     const rounds = await Promise.all(assigned.map(async child => child.executor.kind === "plugin"
-      ? { child, queued: false, plugin: await activePluginRun(child, ports, caller) }
+      ? { child, queued: await ports.delegations.waitsForTurn(child), plugin: await activePluginRun(child, ports, caller) }
       : { child, queued: await ports.delegations.waitsForTurn(child), run: await ports.latest(host, child), wait: await ports.continuations.view(child) }));
     for (const member of [work, ...children]) assertAssistantSessionSettled(host, member);
     const running = latest && !isTerminalAgentPhase(latest.phase), queued = await ports.delegations.waitsForTurn(work);
@@ -253,6 +254,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     for (const { child, queued, plugin, run, wait: childWait } of activeChildren) {
       if (plugin) {
         await plugin.executor.control(plugin.session, plugin.runId, { kind: "stop" });
+        if (plugin.waiting) await ports.delegations.stopped(child);
         continue;
       }
       const childControl = assistantEndControl(ports.store, child, caller);
@@ -339,5 +341,5 @@ function sameAssignment(nodes: readonly AgentBoardCell[], work: StoredWork, pare
   if (!root || root.parent || root.session_id !== parent.session_id) return false;
   const steps = partSteps(nodes, own.node_id);
   return steps.some(step => step.node_id === own.node_id)
-    && steps.every(step => step.parent === root.node_id && step.session_id === work.session_id);
+    && steps.every(step => step.parent === root.node_id && step.session_id === conversationOf(work).session_id);
 }

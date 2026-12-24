@@ -175,13 +175,16 @@ export class PluginDispatches {
   async #stopRound(part: DispatchConversation, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">): Promise<void> {
     const latest = (await this.#adapter.readSession(this.#ref(part.id))).latest_run;
     control.assertCurrent();
-    if (!latest || isTerminalAgentPhase(latest.phase)) return this.#endOpen(part, control);
+    const active = Boolean(latest && !isTerminalAgentPhase(latest.phase));
+    // One in another plugin that goes on by itself is stopped there too; it has no round whose end is still to come.
+    if (!latest || !active && !(part.taken && (await this.ports.takers!.read(part.space, part.taken)).state === "waiting")) return this.#endOpen(part, control);
     const { run_id } = latest.ref;
-    this.#stopping.add(run_id);
+    if (active) this.#stopping.add(run_id);
     try {
       if (part.taken) await this.ports.takers!.control(part.space, part.taken, run_id, { kind: "stop" }, () => { requireSynchronous(control.assertCurrent()); });
       else await this.#adapter.control(latest.ref, { kind: "stop" });
     } catch (error) { this.#stopping.delete(run_id); throw error; }
+    if (!active) await this.#endOpen(part, control);
   }
 
   #endOpen(part: DispatchConversation, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">): Promise<void> {
@@ -315,7 +318,9 @@ export class PluginDispatches {
       if (view.phase === "awaiting-input") this.dispatches.returns.asked(part);
       if (!isTerminalAgentPhase(view.phase)) return;
       this.#followed.get(id)?.(); this.#followed.delete(id);
-      const settled = this.#stopping.delete(run.run_id) ? this.#endOpen(part, checked(() => { this.ports.assertActive(); })) : Promise.resolve();
+      // The runtime ends no step for a round that was stopped here. One the person stopped where it runs, in the plugin that took it, is stopped by them as well.
+      const here = this.#stopping.delete(run.run_id), there = !here && part.taken && (view.phase === "stopped" || view.phase === "cancelled");
+      const settled = (there ? this.#hold(part, true) : Promise.resolve()).then(() => here || there ? this.#endOpen(part, checked(() => { this.ports.assertActive(); })) : undefined);
       void settled.then(() => this.dispatches.returns.roundEnded(part)).catch(error => { if (!this.dispatches.returns.over) this.ports.failures.failed(id, error); });
     });
     this.#followed.set(id, off);

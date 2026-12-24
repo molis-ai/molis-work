@@ -45,6 +45,8 @@ export interface PluginReviewReconcileAnswer {
   readonly matches_before: boolean;
   /** The place already reads as the approved operation would leave it. */
   readonly matches_after: boolean;
+  /** How the place stands now, in the plugin's words: what the person looks at before they settle it. Shown on the recovery view. */
+  readonly fields?: readonly PluginReviewField[];
 }
 
 /** Manifest `reviews`. */
@@ -174,6 +176,8 @@ export interface PluginReviewRecord {
   readonly failure?: ReviewNotice;
   /** Set when a person settled an uncertain outcome, with the evidence they gave (after the kind's reconcile action answered). */
   readonly reconciliation?: { readonly actor_id: string; readonly at: string; readonly reason: string };
+  /** Set when a person looked at an `unknown` outcome and went on: it stays unknown and never runs again, and no longer holds the folder. */
+  readonly acknowledged?: { readonly actor_id: string; readonly at: string };
 }
 
 /** `services.reviews`: present when the Manifest declares `reviews.kinds`, for a plugin the Host runs itself. */

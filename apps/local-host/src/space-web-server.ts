@@ -45,9 +45,26 @@ interface AccountEntryRenderer {
 
 const ACCOUNT_PAGE_CSP = "default-src 'self'; img-src 'self' data: blob: https://*.googleusercontent.com https://avatars.githubusercontent.com; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'";
 
+/** Couples owner-entry page revocation to root-scope revocation without revoking active login protocol windows. */
+class InstallationWebSessions extends WebSessions {
+  constructor(home: string, private readonly entrySessions: WebSessions) { super(home); }
+  override revokeScope(control: string): void {
+    super.revokeScope(control);
+    this.entrySessions.revokeScope(control);
+  }
+}
+
+interface SpaceSessionPools {
+  readonly sessions: WebSessions;
+  readonly loginSessions: WebSessions;
+  readonly entrySessions: WebSessions;
+}
+
 function bindSpaceSockets(server: http.Server, sessions: WebSessions, { surface, selection, attach, account }: Pick<SpaceContext, "surface" | "selection" | "attach" | "account">): void {
   receiveUpgrades(server, async (request, socket, head) => {
-    const entry = await surface(selection(request));
+    const selected = selection(request);
+    if (!selected.session && (account.current() || account.hasStoredOwner())) throw spaceChangedError();
+    const entry = await surface(selected);
     // Gone while the account was settling: there is no `close` left to take it out of the space's connections again.
     if (socket.destroyed) return true;
     sessions.bind(request, entry.token);
@@ -127,7 +144,7 @@ async function handleSpaceGateway(ctx: SpaceContext, options: WebServerOptions, 
 }
 
 async function handleSpaceSyncRoute(ctx: SpaceContext, selected: SelectedSpace, token: string, request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
-  if (!selected.session && ctx.account.current()) { refuseLocalWebRequest(response); return; }
+  if (!selected.session && (ctx.account.current() || ctx.account.hasStoredOwner())) { refuseLocalWebRequest(response); return; }
   const expectedSpace = request.headers["x-molis-sync-space"];
   if (expectedSpace && expectedSpace !== selected.space.spaceId) { sendLocalWebRefusal(response, spaceChangedError()); return; }
   if (!webRequestAuthenticated(request, token)) { sendLocalWebRefusal(response, new ActionError("actions.forbidden", "Account changed", { text_key: "common.error.account-changed" })); return; }
@@ -198,8 +215,7 @@ async function handleSpaceWebRequest(
   ctx: SpaceContext,
   options: WebServerOptions,
   server: http.Server,
-  sessions: WebSessions,
-  loginSessions: WebSessions,
+  { sessions, loginSessions, entrySessions }: SpaceSessionPools,
   rootMaintenance: Set<Promise<void>>,
   accountEntry: AccountEntryRenderer | undefined,
   request: IncomingMessage,
@@ -235,14 +251,23 @@ async function handleSpaceWebRequest(
   const installationEntry = request.method === "GET" && !!accountEntry && (idleEntry || ctx.account.protocol.entry(url));
   const entryRequest = url.pathname === "/api/personal/login" && url.searchParams.get("entry") === "1" ||
     selected.space.kind === "local" && url.pathname === "/api/personal/login-cancel";
+  const apiRequest = url.pathname.startsWith("/api/") || /^\/projects\/[^/]+\/api(?:\/|$)/.test(url.pathname);
+  const documentRequest = request.method === "GET" && !apiRequest;
+  const ownerRequired = !selected.session && Boolean(ctx.account.current() || ctx.account.hasStoredOwner());
   const protocolToken = installationProtocol && request.headers["x-molis-work-page-session"] !== undefined ? ctx.rootToken : token;
   const accountPath = installationProtocol || url.pathname.startsWith("/api/personal/") || url.pathname === "/account" || (callback && !unifiedCallback);
   if (!accountPath) admitDesktopShell(ctx, selected, token, request);
   const proofScope = installationEntry || entryRequest ? ctx.rootToken : protocolToken;
   if ((entryRequest || installationProtocol) && request.headers["x-molis-work-page-session"] !== undefined) {
-    sessions.bind(request, ctx.rootToken);
+    (ownerRequired ? entrySessions : sessions).bind(request, ctx.rootToken);
     if (!webRequestAuthenticated(request, ctx.rootToken)) loginSessions.bind(request, ctx.rootToken, response);
-  } else (installationEntry || installationProtocol || entryRequest ? loginSessions : sessions).bind(request, proofScope, response);
+  } else if (installationEntry || installationProtocol || entryRequest) {
+    loginSessions.bind(request, proofScope, response);
+  } else if (ownerRequired) {
+    entrySessions.bind(request, proofScope, documentRequest && accountEntry ? response : undefined);
+  } else {
+    sessions.bind(request, proofScope, response);
+  }
   const address = server.address();
   const origin = loopbackOrigin(address && typeof address === "object" ? address.port : DEFAULT_HOST_PORT);
   if (accountEntry?.asset(request, response, url)) return;
@@ -266,9 +291,7 @@ async function handleSpaceWebRequest(
       if (entry && !ctx.account.preparing() && dispatchNativeAccountCallback(request, response, url, entry, () => ctx.isAccountReady(entry.space.spaceId))) return;
       refuseLocalWebRequest(response); return;
     }
-    const documentRequest = request.method === "GET" && !url.pathname.startsWith("/api/");
-    const needsOwner = ctx.account.current() || (documentRequest && ctx.account.hasStoredOwner());
-    if (needsOwner || url.searchParams.has("accountLogin")) {
+    if (ownerRequired || url.searchParams.has("accountLogin")) {
       if (documentRequest && accountEntry) {
         url.searchParams.delete("accountLogin");
         response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": ACCOUNT_PAGE_CSP, "x-content-type-options": "nosniff" });
@@ -313,8 +336,11 @@ export function createSpaceWebServer(
 ): http.Server {
   installHostUiText();
   let server: http.Server;
-  const sessions = new WebSessions(resolveConfiguredHome(options.homeDirectory));
-  const loginSessions = new WebSessions(resolveConfiguredHome(options.homeDirectory) + ":installation-login");
+  const home = resolveConfiguredHome(options.homeDirectory);
+  const loginSessions = new WebSessions(home + ":installation-login");
+  const entrySessions = new WebSessions(home + ":owner-entry");
+  const sessions = new InstallationWebSessions(home, entrySessions);
+  const sessionPools: SpaceSessionPools = { sessions, loginSessions, entrySessions };
   options = { ...options, webSessions: sessions };
   const ctx = createSpaceContext(options, createCore, withCatalog, () => server?.address() ?? null);
   const rootMaintenance = new Set<Promise<void>>();
@@ -324,7 +350,7 @@ export function createSpaceWebServer(
       const requestLocale = resolveWebLocale(request.headers.cookie, request.headers["accept-language"]);
       void withWebSessionRequest(request, () => runWithLocale(requestLocale, () => runWithMolisWorkHome(ctx.home, () => withCallId(newCallId(), async () => {
         try {
-          await handleSpaceWebRequest(ctx, options, server, sessions, loginSessions, rootMaintenance, accountEntry, request, response);
+          await handleSpaceWebRequest(ctx, options, server, sessionPools, rootMaintenance, accountEntry, request, response);
         } catch (error) {
           if (!response.headersSent && error instanceof ActionError) { sendLocalWebRefusal(response, error); return; }
           if (!response.headersSent) {
@@ -343,7 +369,7 @@ export function createSpaceWebServer(
     attachHostPresence(server, ctx.home);
     timer = setInterval(ctx.sweep, 1000);
     timer.unref();
-    shutdown = awaitWebServerShutdown(server, () => { clearInterval(timer); sessions.close(); loginSessions.close(); ctx.stop(); }, async () => {
+    shutdown = awaitWebServerShutdown(server, () => { clearInterval(timer); sessions.close(); loginSessions.close(); entrySessions.close(); ctx.stop(); }, async () => {
       await Promise.allSettled([...rootMaintenance]);
       await ctx.releaseRetired(true);
       await ctx.account.drained();

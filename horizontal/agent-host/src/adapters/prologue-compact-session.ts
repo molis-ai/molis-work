@@ -93,7 +93,7 @@ export async function compactConversation(deps: RunDeps, { session_id }: AgentSe
       readOpening: sessionOpeningReader(index, deps.index, () => true),
       agent: { characterRef: character.ref, toolNames: [] },
       context: { compactAboveTokens: effectiveCompactionAboveTokens(compaction, context, { protocol: model.protocol, thinking: model.thinking, max_output_tokens: model.max_output_tokens }),
-        ...(window && { windowTokens: window.window_tokens }) },
+        ...(compaction.keep_ratio !== undefined && { keepTailRatio: compaction.keep_ratio }), ...(window && { windowTokens: window.window_tokens }) },
       compactor: counted,
     }));
     status = outcome.status === "compacted" ? "compacted" : "nothing";

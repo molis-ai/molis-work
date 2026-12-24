@@ -118,8 +118,8 @@ const record = (value: unknown) => isRecord(value) ? value : undefined;
 
 const SUGGESTED_MIN_INTERVAL_MS = 1_000;
 
-const agentFields = { work_policies: true, directory_input_port: true, text_sources: true, roles: true, compaction: true,
-  conversation_board: true, skills: true, mcp: true, characters: true, subagents: true } satisfies Record<keyof AgentManifest, true>;
+// `conversation` is held to its own fields where the Manifest is checked: an unknown one there refuses the package.
+const agentFields = { work_policies: true, roles: true, conversation: true, skills: true, mcp: true, subagents: true } satisfies Record<keyof AgentManifest, true>;
 
 const roleFields = { role_id: true, name: true, execution: true, prompts: true,
   skills: true, host_tools: true, result_schema: true, subagent_workspaces: true } satisfies Record<keyof AgentRoleDeclaration, true>;

@@ -15,6 +15,9 @@ const recurrenceDaySchema = { anyOf: [
   { type: "object", properties: { on: { const: "weekday" }, nth: { enum: [1, 2, 3, 4, 5, -1] }, weekday }, required: ["on", "nth", "weekday"], additionalProperties: false },
 ] } as const;
 
+/** R8: Upper bound on a counted recurrence rule so bounded scans stay fast and predictable. */
+export const RECURRENCE_MAX_COUNT = 10_000;
+
 /** Marks the two schemas below, so that a confirmation shows such a value in words and not field by field (`recurrenceValueText`). */
 export const RECURRENCE_VALUE = { rule: "value:recurrence-rule", timing: "value:recurrence-timing" } as const;
 export const recurrenceRuleSchema = { type: "object", $comment: RECURRENCE_VALUE.rule, properties: {
@@ -25,7 +28,7 @@ export const recurrenceRuleSchema = { type: "object", $comment: RECURRENCE_VALUE
   day: { ...recurrenceDaySchema, description: "For month, quarter and year." },
   missing: { enum: ["last", "skip"], description: "When the month lacks that day: last uses its last such day, skip leaves the month out. Defaults to last." },
   until: { ...civilDate, description: "The last date it may fall on, inclusive. Omit to repeat forever." },
-  count: { type: "integer", minimum: 1, description: "How many times in all, counted from the start date. Omit to repeat forever." },
+  count: { type: "integer", minimum: 1, maximum: RECURRENCE_MAX_COUNT, description: "How many times in all, counted from the start date. Omit to repeat forever." },
 }, required: ["unit", "every"], additionalProperties: false } as const;
 export type RecurrenceRule = InferActionInput<typeof recurrenceRuleSchema>;
 export type RecurrenceDay = NonNullable<RecurrenceRule["day"]>;

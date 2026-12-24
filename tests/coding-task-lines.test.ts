@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setImmediate } from "node:timers/promises";
 import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createContext, runInContext } from "node:vm";
 import type { ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -163,11 +164,13 @@ test("paintBoard patches task rows and marks in place across elapsed-time ticks 
   assert.equal(button.children[0], mark, "mark survives offline transition");
 });
 
-test("drawRecords marks task record tabs inert when board is offline, unreadable, missing the task, or bound to a stale generation", () => {
+test("drawRecords marks task record tabs inert when board is offline, unreadable, missing the task, or bound to a stale generation, and heads one with what was done at its step", async () => {
+  const reads: string[] = [];
   const recPage = createContext({
     document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => ({}) },
     window: {},
     HTMLElement: class {},
+    molisWorkRequest: async (path: string) => { reads.push(path); return { files: [{ path: "src/a.ts", added_lines: 4, removed_lines: 1 }], commands: [{ command: "npm test", end: 0 }] }; },
   });
   runInContext(pageTextScript("zh", "coding"), recPage);
   const { drawRecords } = runInContext(codingModule("main/records"), recPage) as {
@@ -191,18 +194,20 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
       hasAttribute: (name: string) => attrs.has(name),
     };
   };
-  const root = makeBox(), turns = makeBox(), recordsEl = makeBox(), pathEl = makeBox(), childEl = makeBox(), recordEl = makeBox();
+  const root = makeBox(), turns = makeBox(), recordsEl = makeBox(), pathEl = makeBox(), childEl = makeBox(), recordEl = makeBox(), workEl = makeBox();
   const shownChildren: unknown[] = [];
   const baseTask = task("t-child", "running", {
     generation: 2,
     holder: { kind: "session", relation: "subtask", session_id: "s-child", subagent_id: "sub-1", title: "Subtask" },
-    attempt: { session_id: "s-main", run_id: "run-1", commands: [], checkpoints: [] },
+    attempt: { session_id: "s-main", run_id: "run-1" },
   });
   const binding = JSON.stringify([2, ["s-child", "sub-1"], "s-main", "run-1"]);
   const fakePage = {
     root,
     turns,
-    q: (selector: string) => ({ "[data-coding-records]": recordsEl, "[data-coding-record-path]": pathEl, "[data-coding-record-child]": childEl, "[data-coding-record]": recordEl }[selector] ?? makeBox()),
+    host: { pluginRoute: (path: string) => path },
+    lifetime: { visible: true, alive: true },
+    q: (selector: string) => ({ "[data-coding-records]": recordsEl, "[data-coding-record-path]": pathEl, "[data-coding-record-child]": childEl, "[data-coding-record]": recordEl, "[data-coding-record-work]": workEl }[selector] ?? makeBox()),
     refs: { subtaskRecord: { show: (addr: unknown) => { shownChildren.push(addr); } }, planProgress: { render: () => null } },
     s: {
       current: "sess-1",
@@ -261,7 +266,7 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
   assert.equal(shownChildren.at(-1), null);
 
   // Round tab while offline or stale generation: turns.inert is true; back online with matching binding: turns.inert clears.
-  const roundTask = task("t-round", "running", { generation: 1, attempt: { session_id: "s-main", run_id: "run-1", commands: [], checkpoints: [] } });
+  const roundTask = task("t-round", "running", { generation: 1, attempt: { session_id: "s-main", run_id: "run-1" } });
   fakePage.s.records = [{ key: "tab-r", title: "Round", target: { kind: "round", run: "run-1" }, task: "t-round", binding: JSON.stringify([1, undefined, "s-main", "run-1"]) }];
   fakePage.s.record = "tab-r";
   fakePage.s.board.state = { kind: "board", view: view(roundTask), at: 4, offline: true };
@@ -276,4 +281,15 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
   drawRecords(fakePage);
   assert.equal(root.hasAttribute("data-record-blocked"), false);
   assert.equal(turns.inert, false);
+
+  // What was done at the step stands at its head; it is read again as the step moves on, and not for every drawing.
+  await setImmediate();
+  assert.match(workEl.innerHTML, /谁做的：AI[^]*改了 1 个文件[^]*src\/a\.ts[^]*跑了 1 条命令[^]*npm test[^]*成功/);
+  assert.equal(reads.at(-1), "/sessions/sess-1/steps?step=t-round");
+  const before = reads.length;
+  drawRecords(fakePage);
+  assert.equal(reads.length, before);
+  fakePage.s.board.state = { kind: "board", view: { ...view({ ...roundTask, state: "done" }), version: 9 }, at: 7 };
+  drawRecords(fakePage);
+  assert.equal(reads.length, before + 1);
 });

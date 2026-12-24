@@ -53,10 +53,13 @@ export function assistantRoleOf(work: { readonly reply_target?: unknown; readonl
  * work's scope, queries directly and commands under the effect policy.
  */
 export const ASSISTANT_AGENT: AgentManifest = {
-  // A long conversation carries one updated working snapshot alongside the person's protected instructions.
-  // The runtime counts the whole context, this round's lookups and readings included. Compact when the window is nearly full, as
-  // Coding does (decision 118): above_tokens is 90% of the runtime's default window, for a model whose window is not filled in.
-  compaction: { prompt_id: "assistant-compaction", above_tokens: 108_000, window_ratio: 0.9 },
+  conversation: {
+    role_id: ASSISTANT_ROLE_ID,
+    // The Host freezes the chosen Character version in the work's own scope. These roles answer for one thing each and stay themselves.
+    own_role_only: ["thread-reply", ASSISTANT_REPORT_ROLE_ID, ASSISTANT_ARRANGE_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID],
+    // A long conversation carries one updated working snapshot alongside the person's protected instructions.
+    full: { prompt_id: "assistant-compaction" },
+  },
   roles: [{ role_id: "thread-reply", name: "评论中的个人助理", execution: "read-only", prompts: ["assistant-thread"], host_tools: [] }, {
     // The round's root is the folder the person chose or the default one. File changes require individual approval, commands stay out.
     role_id: ASSISTANT_ROLE_ID, name: "个人工作助理", execution: "operate",
@@ -84,8 +87,6 @@ export const ASSISTANT_AGENT: AgentManifest = {
   subagents: { parent_role_ids: [ASSISTANT_ROLE_ID], roles: [
     { role_id: ASSISTANT_DELEGATED_ROLE_ID, name: "委派的子任务", execution: "operate", host_tools: [...CONVERSATION_CHILD_HOST_TOOLS] },
   ] },
-  // The Host freezes the chosen Character version in the work's own scope.
-  characters: { selection: "optional-role", scope: "owner", role_ids: [ASSISTANT_ROLE_ID, ASSISTANT_DELEGATED_ROLE_ID] },
 };
 
 export const ASSIGNMENT = internalPrompt("system:assistant", "round.assignment",

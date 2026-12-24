@@ -109,10 +109,10 @@ test("ui-01 single draft/state table detects assistant composer drafts in hasDra
   assert.equal(await owner.hasDrafts(), false, "non-draft assistant state must not report unsaved drafts");
 
   for (const draftKey of [
-    "molis.assistant.new-draft",
-    "molis.assistant.new-draft:proj-1",
-    "molis.assistant.event-draft:ev-9",
-    "molis.assistant.talk-draft:room-4",
+    "molis.assistant.new-drafts",
+    "molis.assistant.new-drafts:proj-1",
+    "molis.assistant.event-drafts:ev-9",
+    "molis.assistant.talk-drafts:room-4",
     "molis.assistant.unsent:proj-1:new",
   ]) {
     assert.equal(isAccountStorageOwned(draftKey), true, `${draftKey} must be owned`);
@@ -224,7 +224,7 @@ test("leave treats JSON-looking words as literal text in plain-text editors", as
   local.setItem("molis.work-line.parked:project", "[]");
   session.setItem("molis.characters.drafts:project", "{}");
   assert.equal(await owner.hasDrafts(), false);
-  for (const [area, key] of [[local, "molis.discussion.draft:room"], [session, "molis-review-feedback:r"], [local, "molis.assistant.new-draft"]] as const) {
+  for (const [area, key] of [[local, "molis.discussion.draft:room"], [session, "molis-review-feedback:r"], [local, "molis.assistant.new-drafts"]] as const) {
     for (const typed of ["null", "{}", "[]"]) {
       area.setItem(key, typed);
       assert.equal(await owner.hasDrafts(), true, key + " " + typed);

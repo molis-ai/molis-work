@@ -539,19 +539,24 @@ function ownText(value: unknown, owner: TextOwner, field: string): OwnedTextRef 
   try { return ownedTextRef(ref as TextRef, owner); } catch { throw invalid(`Review ${field} references an unowned key`); }
 }
 
+/** Labelled values of a card or of how a place stands now, with every text bound to the plugin. */
+export const boundReviewFields = (list: unknown, owner: TextOwner): PluginReviewField[] => {
+  if (!Array.isArray(list)) throw invalid("Review fields must be an array");
+  return list.map((field, index): PluginReviewField => {
+    if (!plain(field) || (field.value === undefined) === (field.value_text === undefined)
+      || field.value !== undefined && typeof field.value !== "string") throw invalid(`Review field ${index + 1} requires either value or value_text`);
+    const label_text = ownText(field.label_text, owner, "field.label_text");
+    // Data the plugin read is shown as it is; the plugin's own words about it are a key of its own, drawn in the viewer's language.
+    return typeof field.value === "string" ? { label_text, value: field.value } : { label_text, value_text: ownText(field.value_text, owner, "field.value_text") };
+  });
+};
+
 /** The plugin's document in the shape its declared kind names, with every text bound to the plugin; how much it holds is the plugin's to decide. */
 function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration, owner: TextOwner): AgentPluginReviewDocument {
   if (!plain(value) || value.shape !== declaration.document) throw invalid(`Review ${declaration.kind} requires a ${declaration.document} document`);
   const fields = (list: unknown, required: boolean) => {
     if (list === undefined && !required) return undefined;
-    if (!Array.isArray(list)) throw invalid("Review fields must be an array");
-    return list.map((field, index): PluginReviewField => {
-      if (!plain(field) || (field.value === undefined) === (field.value_text === undefined)
-        || field.value !== undefined && typeof field.value !== "string") throw invalid(`Review field ${index + 1} requires either value or value_text`);
-      const label_text = ownText(field.label_text, owner, "field.label_text");
-      // Data the plugin read is shown as it is; the plugin's own words about it are a key of its own, drawn in the viewer's language.
-      return typeof field.value === "string" ? { label_text, value: field.value } : { label_text, value_text: ownText(field.value_text, owner, "field.value_text") };
-    });
+    return boundReviewFields(list, owner);
   };
   const common = {
     title_text: { owner: owner.owner, key: declaration.title_text.key } as OwnedTextRef,
@@ -682,5 +687,6 @@ function recordOf(row: AgentReviewRequest, operation: AgentPluginOperation, rece
     decided_by: receipt?.decided_by ?? null, decided_at: receipt?.decided_at ?? null,
     ...(receipt?.effect_error ? { failure: readableNotice(receipt.effect_error) } : {}),
     ...(receipt?.reconciliation ? { reconciliation: { ...receipt.reconciliation } } : {}),
+    ...(receipt?.acknowledged ? { acknowledged: { ...receipt.acknowledged } } : {}),
   });
 }

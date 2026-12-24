@@ -1,4 +1,5 @@
 import "./fixtures/own-home.js";
+import { frozenCompactionOf } from "./fixtures/compaction.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -126,7 +127,7 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
       view = run(); view.phase = "completed"; view.ended_at = view.started_at;
       view.frozen = { ...view.frozen, directory: request.directory, role_id: request.role_id, execution: request.role!.execution,
         host_tools: [...request.role!.host_tools],
-        text_materials: (request.text_materials ?? []).map(({ text: _text, ...metadata }) => metadata), ...(request.role!.reply_locale ? { reply_locale: request.role!.reply_locale } : {}) };
+        text_materials: (request.text_materials ?? []).map(({ text: _text, ...metadata }) => metadata), ...(request.role!.reply_locale ? { reply_locale: request.role!.reply_locale } : {}), ...frozenCompactionOf(request.role) };
       whole.runs = [view.ref]; whole.latest_run = view;
       return { ref: view.ref, frozen: view.frozen };
     },

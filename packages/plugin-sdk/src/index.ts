@@ -25,7 +25,7 @@ export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
 /** The calendar arithmetic of a repeat rule: which dates it falls on, and when it next comes up. */
 export { clockInstant, moveRecurrence, nextRecurrenceDates, nextRecurrenceTimes, recurrenceDates, recurrenceIncludes, recurrenceProblem, sameRecurrenceDays,
   type RecurrenceDate, type RecurrenceProblem, type RecurrenceTime } from "./recurrence.js";
-export { recurrenceRuleSchema, recurrenceTimingSchema, type RecurrenceDay, type RecurrenceRule, type RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
+export { RECURRENCE_MAX_COUNT, recurrenceRuleSchema, recurrenceTimingSchema, type RecurrenceDay, type RecurrenceRule, type RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 export type { InvalidateTarget, InvalidateTopic, Page, PageRequest, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy, RefreshEvent, RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
 export { inspectDeclarationsOnly } from "./declaration-problems.js";
 export { completeContentPackagePayload, parseContentPackage, type ContentPackage } from "./content-package.js";
@@ -116,8 +116,8 @@ export { definePlacementRelationAction, type PlacementRelationCandidates, type P
 export { defineSearchEntriesAction, searchText, searchRevisionOf, SEARCH_SOURCE_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The workbench's directory: the rows your plugin lists while a page of it is in front. */
 export { defineDirectoryListAction, type DirectoryList, type DirectoryListInput, type DirectoryListRow, type DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-/** A conversation's goal, step pause and sessions, the question asked beside it, and your own check of its goal (`agent.conversation_board`). */
-export { agentConversationActions, defineGoalCheckAction, type AgentGoalCheckInput, type AgentGoalCheckResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+/** A conversation's goal, step pause and sessions, the question asked beside it, and what `agent.conversation` may name of yours: a check of its goal and what each round is given to read. */
+export { agentConversationActions, defineGoalCheckAction, defineRoundMaterialsAction, type AgentGoalCheckInput, type AgentGoalCheckResult, type AgentRoundMaterialsInput, type AgentRoundMaterialsResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 export { defineFileEntriesAction, defineFileContentAction, fileContentOf, FILE_SOURCE_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { FileEntry, FileContent, FileSourceKind } from "@molis-ai/molis-work-contracts/platform/actions";
 /** Taking on work the Assistant hands over: publish all six roles at once; the Assistant calls them as the person at this computer. */

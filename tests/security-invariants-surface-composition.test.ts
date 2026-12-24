@@ -5,7 +5,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { surfaceCompositionActions, type SurfaceCandidate, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { definePresentationValuesAction, type PresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { SurfaceCompositionService, type SurfaceComposePorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
+import { SurfaceCompositionService, startSurfaceRead, type SurfaceComposePorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -47,6 +47,26 @@ test("S-surface-composition SCS-09 one whole deadline cancels four real in-fligh
   for (const call of delayed) call.resolve({ items: [] });
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(started, 4, "late owner completion did not resume dispatch");
+});
+
+test("S-im-discussion-objects time running out is said only of a message with an object nobody had answered for by then", async () => {
+  const over = new AbortController(), asked = Promise.withResolvers<void>(), states: string[] = [];
+  const answers = ["ok", "deleted", "forbidden"] as const;
+  const compose = new SurfaceCompositionService().compose({ ...request, expanded: true, subjects: [0, 1, 2, 3].map(note) }, ports({
+    deadline: startSurfaceRead(over.signal),
+    discussion: { views: [...[0, 1, 2, 3].map(index => ({ subjects: [note(index)] })), { subjects: [] }], keep(groups) { states.push(...groups.map(group => group.state)); } },
+    values: (_view, { subjects: [subject] }) => {
+      const state = answers[Number(subject!.id.at(-1))];
+      if (state) return Promise.resolve({ items: [{ subject: subject!, state, revision: "1", ...(state === "ok" ? { values: {} } : {}) }] });
+      asked.resolve();
+      return new Promise(() => undefined);
+    },
+  }));
+  await asked.promise;
+  await new Promise<void>(resolve => setImmediate(resolve));
+  over.abort();
+  await compose;
+  assert.deepEqual(states, ["ok", "ok", "ok", "unreadable", "ok"]);
 });
 
 test("S-surface-composition SCS-09 cancelling the parent rejects the call and aborts its child reads", async () => {

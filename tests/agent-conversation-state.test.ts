@@ -253,7 +253,7 @@ test("tasks that wait for the person let the round end while the goal stays open
 
 test("a plugin's own check is asked only once the goal's tasks are finished, and its answer decides", { timeout: 60_000 }, async t => {
   const asked: Array<{ reference: unknown; input: { goal: unknown; board: { tasks: unknown[] } } }> = [], answers = ["continue", "met"];
-  const manifest = { ...codingAgentManifest, conversation_board: { goal_verifier_action: "fixture.verify-goal" } };
+  const manifest = { ...codingAgentManifest, conversation: { done: { done_action: "fixture.verify-goal" } } };
   const c = await conversation(t, [
     () => openTask("draft", "写提醒"), () => "写完了。", finish("draft"), () => "好了。", () => "补上了电话。",
   ], manifest);

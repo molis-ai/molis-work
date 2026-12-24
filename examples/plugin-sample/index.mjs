@@ -105,7 +105,7 @@ export default definePlugin({
           // Said from here, under a kind the Manifest declares: the report itself may only write the plugin's own data. The key is this one
           // occurrence, so a repeat says nothing twice.
           if (report) await services.notifications.send({ channel_id: "helper-done", key: "written:" + report.note.id, title: { key: "notes.notification.helper-wrote" }, body: report.note.title,
-            open: { surface: manifest.plugin_uuid, id: report.note.id } });
+            open: { surface: manifest.plugin_uuid, id: report.note.id, title: report.note.title } });
           return { session, phase };
         }),
       ],
@@ -195,7 +195,7 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, notification
       return { ...await add(context, () => file_name, text), partial: coverage.truncated || coverage.processed_pages < coverage.total_pages };
     },
     "helper.write": (context, input) => add(context, () => input.title),
-    // The plugin's own say on the helper's goal (`agent.conversation_board`), from what it keeps, never from what the model said.
+    // The plugin's own say on the helper's goal (`agent.conversation.done`), from what it keeps, never from what the model said.
     "helper.check": () => ({ status: read().notes.length ? "met" : "continue" }),
     // 「挂到…」: another object hung on one of the sample's notes, in the platform's relation shape (`definePlacementRelationAction`):
     // both ends are subjects, and each part answers what the object is attached to after the call. Nothing of that object is copied.

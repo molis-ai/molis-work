@@ -25,7 +25,7 @@ test("S-surface-round a round that goes on by itself is given no more of the sid
   const round = (task: string) => { began.push(f.requests.length + 1); return f.start(task); };
   // As the Host has a plugin's session go on: in a job of the plugin's.
   const serve = () => f.adapter.collaboration!.serveStarts(async () => {
-    Object.assign(f.authority, { sidePanel: () => true, startedByJob: true });
+    Object.assign(f.authority, { sidePanel: () => true, startedBy: "job" });
     return { run: (await round("继续")).ref };
   });
   // A scheduled request handed over: the Host gives it no panel.
@@ -37,7 +37,7 @@ test("S-surface-round a round that goes on by itself is given no more of the sid
   await writeFile(join(f.root, files[1]!), "2");
   await until("the second wait is over", async () => (await f.continuation())?.state === "eligible");
   // The person starts this one, so they are there, and for what goes on from it as well.
-  delete f.authority.startedByJob;
+  delete f.authority.startedBy;
   await round("现在开始");
   t.after(serve());
   await writeFile(join(f.root, files[2]!), "3");
@@ -51,7 +51,7 @@ test("S-surface-round a round a plugin's own job starts gets no side panel, what
   f.authority.sidePanel = () => true;
   await f.start("本人开始的一轮");
   // The platform is not having this session go on: there is no wait, and nobody there.
-  f.authority.startedByJob = true;
+  f.authority.startedBy = "job";
   await f.start("插件自己的后台任务开始的一轮");
   assert.deepEqual(given, [true, false]);
 });
@@ -66,7 +66,7 @@ test("S-surface-round while the platform has one session go on, a round the plug
   f.authority.sidePanel = () => true;
   await start("本人开始，等文件");
   const other = await f.adapter.createSession({ project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user", title: "Another session" });
-  f.authority.startedByJob = true;
+  f.authority.startedBy = "job";
   t.after(f.adapter.collaboration!.serveStarts(async () => {
     await start("别的对话", { session: other });
     return { run: (await start("继续")).ref };

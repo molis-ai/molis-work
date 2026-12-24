@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { createLocalCollabService } from "@molis-ai/molis-work-module-local-collab";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -17,7 +17,16 @@ async function json<T>(response: Response, status = 200): Promise<T> {
   return value;
 }
 
+/** However busy the machine is, a read has time enough: its three seconds pass twenty times as slowly. Its time is up only where a test says so. */
+function readClock(t: TestContext) {
+  const now = performance.now.bind(performance), start = now(), wait = globalThis.setTimeout, clock = { up: false };
+  t.mock.method(performance, "now", () => start + (now() - start) / 20 + (clock.up ? 60_000 : 0));
+  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number, ...given: []) => wait(run, ms === 3_000 ? 60_000 : ms, ...given)) as typeof setTimeout);
+  return clock;
+}
+
 test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the original message and require both current authorities", { timeout: 60_000 }, async t => {
+  readClock(t);
   const f = await serveHomeRuntime(t), project = await f.project("Discussion references", [builtinPluginUuid("ppt")]), prefix = "/projects/" + project.project_id;
   const http = (...args: Parameters<typeof f.request>) => f.request(...args).catch(cause => {
     throw new Error("Transport refused " + (args[1]?.method ?? "GET") + " " + args[0], { cause });
@@ -288,4 +297,54 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   const changedQuote = await lateRelation;
   assert.equal(changedQuote.status, 404);
   assert.ok(!(await changedQuote.text()).includes(names[0]!));
+});
+
+test("S-im-discussion-objects a reference there was no time to read is said to be that, not to be gone; the message waits, and goes out once it is read", { timeout: 60_000 }, async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("Slow references", [builtinPluginUuid("goals")]), prefix = "/projects/" + project.project_id;
+  const { goal } = await json<{ goal: { goal_id: string } }>(await f.request(`${prefix}/api/plugins/${builtinPluginUuid("goals")}/goals`,
+    { method: "POST", body: { title: "Launch", outcome: "Launched", idempotency_key: randomUUID() } }), 201);
+  const subject = { kind: "goal", id: goal.goal_id };
+  const cookie = (await f.request("/im/api/session", { authorized: false })).headers.get("set-cookie")!.split(";")[0]!;
+  const post = (path: string, body: unknown) => f.request(path, { method: "POST", body, headers: { cookie, connection: "close" } });
+  await json(await post("/im/api/session", { client_id: randomUUID(), display_name: "Owner" }));
+  await json(await post(prefix + "/api/im/connect", {}));
+  const { room } = await json<{ room: ImRoom }>(await post("/im/api" + prefix + "/room", {}));
+  const messages = `/im/api/rooms/${room.id}/messages`, surfaces = `/im/api/rooms/${room.id}/surfaces`;
+
+  // The owner answers, but only after the time for the whole read is up.
+  const log = f.host.callLog!, { record } = log, clock = readClock(t);
+  let slow = 0;
+  log.record = function (caller, action, outcome) {
+    if (slow && action.capability_id === "goals.presentation.values" && !--slow) clock.up = true;
+    return record.call(this, caller, action, outcome);
+  };
+  t.after(() => { log.record = record; });
+  const slowly = async (path: string, body: unknown, read = 1) => {
+    slow = read;
+    try { const answer = await post(path, body); assert.ok(clock.up, "the owner was asked"); return answer; } finally { slow = 0; clock.up = false; }
+  };
+
+  const message = { client_id: randomUUID(), body: "see this", subjects: [subject] };
+  const refused = await json<{ code: string; recovery?: string }>(await slowly(messages, message), 504);
+  assert.deepEqual([refused.code, refused.recovery], ["actions.timeout", "retry"]);
+  const history = async () => (await json<ImMessagePage>(await f.request(messages, { headers: { cookie, connection: "close" } }))).messages;
+  assert.deepEqual(await history(), []);
+  const { message: sent } = await json<{ message: ImMessage }>(await post(messages, message));
+  // What a draft holds is not called gone either.
+  assert.equal((await json<{ code: string }>(await slowly(surfaces, { objects: [subject] }), 504)).code, "actions.timeout");
+
+  const { message: plain } = await json<{ message: ImMessage }>(await post(messages, { client_id: randomUUID(), body: "nothing with it" }));
+  const views = { views: [sent, plain].map(({ id }) => ({ message_id: id, part: "message" })) };
+  const states = ({ groups }: SurfaceHomeDisplay) => groups.map(({ state, items }) => [state, items.length]);
+  assert.deepEqual(states(await json<SurfaceHomeDisplay>(await slowly(surfaces, views))), [["unreadable", 0], ["ok", 0]], "only a message that brings something along has something missing");
+  assert.deepEqual(states(await json<SurfaceHomeDisplay>(await slowly(surfaces, views, 2))), [["unreadable", 0], ["ok", 0]], "found in time, and not drawn in time");
+  assert.deepEqual(states(await json<SurfaceHomeDisplay>(await post(surfaces, views))), [["ok", 1], ["ok", 0]]);
+
+  // Looked for, found, and not read in time: nobody is told that there is nothing by that name.
+  type Found = { items: { label: string }[]; more: boolean };
+  const look = async () => json<Found>(await post(surfaces, { query: "Launch" }));
+  let found = await look();
+  for (let turn = 0; !found.items.length && turn < 100; turn++) { await new Promise(resolve => setTimeout(resolve, 50)); found = await look(); }
+  assert.deepEqual(found.items.map(({ label }) => label), ["Launch"]);
+  assert.equal((await json<{ code: string }>(await slowly(surfaces, { query: "Launch" }), 504)).code, "actions.timeout");
 });

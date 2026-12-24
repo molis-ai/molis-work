@@ -16,13 +16,13 @@ const self = { kind: "session", relation: "self", session_id: "talk" } as const;
 // Every task as the AI left it: a title and nothing else it wrote. Who holds each, where it stands and since when are the Host's.
 const view: AgentConversationBoardView = { session_id: "talk", version: 9, tasks: [
   { id: "plan", generation: 1, title: "写志愿者提醒", title_from: "ai", state: "running", holder: self },
-  { id: "draft", generation: 1, title: "起草提醒", title_from: "ai", state: "done", parent: "plan", holder: self, attempt: { session_id: "talk", run_id: "r1", commands: [], checkpoints: [] }, started_at_ms: NOW - 600_000, ended_at_ms: NOW - 300_000 },
+  { id: "draft", generation: 1, title: "起草提醒", title_from: "ai", state: "done", parent: "plan", holder: self, attempt: { session_id: "talk", run_id: "r1" }, started_at_ms: NOW - 600_000, ended_at_ms: NOW - 300_000 },
   { id: "translate", generation: 1, title: "翻成英文", title_from: "ai", state: "skipped", parent: "plan" },
   { id: "send", generation: 2, title: "发给全部志愿者", title_from: "ai", state: "running", parent: "plan", after: ["draft"],
-    holder: { kind: "session", relation: "subtask", session_id: "child", subagent_id: "sub-1", title: "发送" }, attempt: { session_id: "child", run_id: "r2", commands: ["cmd-1"], checkpoints: [] }, started_at_ms: NOW - 120_000 },
+    holder: { kind: "session", relation: "subtask", session_id: "child", subagent_id: "sub-1", title: "发送" }, attempt: { session_id: "child", run_id: "r2" }, started_at_ms: NOW - 120_000 },
   { id: "phones", generation: 1, title: "核对电话", title_from: "ai", state: "waiting", holder: { kind: "person", actor_id: "me" } },
   { id: "later", generation: 1, title: "活动后回访", title_from: "ai", state: "queued" },
-  { id: "orphan", generation: 1, title: "上级已不在板上", title_from: "host", state: "failed", parent: "gone", attempt: { session_id: "talk", commands: [], checkpoints: [] } },
+  { id: "orphan", generation: 1, title: "上级已不在板上", title_from: "host", state: "failed", parent: "gone", attempt: { session_id: "talk" } },
 ] };
 const worker = (holder: NonNullable<AgentConversationBoardView["tasks"][number]["holder"]>) => holder.kind === "session" ? { icon: holder.relation === "subtask" ? "user" as const : "sparkles" as const } : undefined;
 
@@ -60,8 +60,8 @@ test("a session of another tool has no attempt here, yet its line leads to it, a
 test("a stage with more than two tasks done ahead of the one under way folds them into one line; a finished stage is one line", () => {
   const tasks: AgentConversationBoardView["tasks"] = [
     { id: "build", generation: 1, title: "搭页面", title_from: "ai", state: "running", holder: self },
-    ...["a", "b", "c"].map(id => ({ id, generation: 1, title: id, title_from: "ai" as const, state: "done" as const, parent: "build", attempt: { session_id: "talk", commands: [], checkpoints: [] } })),
-    { id: "d", generation: 1, title: "d", title_from: "ai", state: "running", parent: "build", holder: self, attempt: { session_id: "talk", commands: [], checkpoints: [] }, started_at_ms: NOW },
+    ...["a", "b", "c"].map(id => ({ id, generation: 1, title: id, title_from: "ai" as const, state: "done" as const, parent: "build", attempt: { session_id: "talk" } })),
+    { id: "d", generation: 1, title: "d", title_from: "ai", state: "running", parent: "build", holder: self, attempt: { session_id: "talk" }, started_at_ms: NOW },
     { id: "ship", generation: 1, title: "上线", title_from: "ai", state: "done", holder: self },
     { id: "ship-1", generation: 1, title: "s1", title_from: "ai", state: "done", parent: "ship" },
   ];

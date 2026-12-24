@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
-import type { AgentRunRef, AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardChange, AgentRunRef, AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ModelProviderStore } from "@molis-ai/molis-work-service-models";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
@@ -107,6 +107,11 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
     submitPlan = plannerTurn();
     const created = await call<{ session: { session_id: string } }>(project.project_id, `${CODING_PREFIX}/sessions`, {});
     const sid = created.body.session.session_id;
+    // The person changes a step of the conversation; what the plan says then is read back from its round.
+    const change = async (ref: AgentRunRef, change: AgentBoardChange) => {
+      const answer = await call<object>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/steps`, { change });
+      return { status: answer.status, body: { ...answer.body, board: (await getAdapter().read(ref)).step_board! } };
+    };
     const planRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
       task: "制定后台命令对账计划", intent: "plan", workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
     });
@@ -147,9 +152,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
     assert.equal(prematureAccept.status, 400, "accepting a step with unknown_outcome must be rejected");
 
     if (reconcileAction === "rerun") {
-      const reconciled = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-        amendment: { kind: "reconcile", node: "step-1", action: "rerun", note: "未拿到退出码，重新执行" },
-      });
+      const reconciled = await change(ended.ref, { kind: "reconcile", node: "plan-1.step-1", action: "rerun", note: "未拿到退出码，重新执行" });
       assert.equal(reconciled.status, 200, JSON.stringify(reconciled.body));
       const step1FromAmend = reconciled.body.board.nodes.find(n => n.id === "step-1")!;
       assert.equal(step1FromAmend.state, "ready", "rerun must move step-1 back to ready instead of leaving it succeeded");
@@ -178,15 +181,11 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       assert.deepEqual([continuedEnded.phase, continuedEnded.stop_category], ["failed", "no-progress"]);
       assert.match(probeText, /rerun--step-1--1/, "continue_plan_of resumes from the replacement ready node");
     } else {
-      const skippedStep2 = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-        amendment: { kind: "skip", node: "step-2", reason: "本轮暂缓下游联调" },
-      });
+      const skippedStep2 = await change(ended.ref, { kind: "skip", node: "plan-1.step-2", reason: "本轮暂缓下游联调" });
       assert.equal(skippedStep2.status, 200, JSON.stringify(skippedStep2.body));
       assert.equal(skippedStep2.body.board.nodes.find(n => n.id === "step-2")?.skipped, true, "skip persists explicit skipped boolean");
 
-      const reconciled = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-        amendment: { kind: "reconcile", node: "step-1", action: "confirm-done", note: "已人工确认构建产物完整" },
-      });
+      const reconciled = await change(ended.ref, { kind: "reconcile", node: "plan-1.step-1", action: "confirm-done", note: "已人工确认构建产物完整" });
       assert.equal(reconciled.status, 200, JSON.stringify(reconciled.body));
       const step1Confirmed = reconciled.body.board.nodes.find(n => n.id === "step-1")!;
       assert.equal(step1Confirmed.state, "succeeded");
@@ -394,6 +393,11 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
   };
 
   const sid = (await call<{ session: { session_id: string } }>(project.project_id, `${CODING_PREFIX}/sessions`, {})).body.session.session_id;
+  // The person changes a step of the conversation; what the plan says then is read back from its round.
+  const change = async (ref: AgentRunRef, change: AgentBoardChange) => {
+    const answer = await call<object>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/steps`, { change });
+    return { status: answer.status, body: { ...answer.body, board: (await getAdapter().read(ref)).step_board! } };
+  };
   const planRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
     task: "制定单步重跑结项计划", intent: "plan", workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
@@ -418,9 +422,7 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
   assert.equal(step1AfterExec1.unknown_outcome, true, "running step with unawaited command carries unknown_outcome");
 
   // Reconcile via `rerun` on a non-succeeded (`running`) step resets `step-1` in place (`chain.length === 1`).
-  const reconciled = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId1}/plan-amendments`, {
-    amendment: { kind: "reconcile", node: "step-1", action: "rerun", note: "后台命令未结束，重新跑一遍" },
-  });
+  const reconciled = await change(ended1.ref, { kind: "reconcile", node: "plan-1.step-1", action: "rerun", note: "后台命令未结束，重新跑一遍" });
   assert.equal(reconciled.status, 200, JSON.stringify(reconciled.body));
   assert.equal(reconciled.body.board.nodes.find(n => n.id === "step-1")?.state, "ready");
   assert.equal(reconciled.body.board.nodes.find(n => n.id === "step-1")?.unknown_outcome, undefined);

@@ -1,12 +1,12 @@
-import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardStepWork, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { renderRecordPath, renderRecordTabs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { renderRecordPath, renderRecordTabs, renderStepWork, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { composing, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sessionTitle } from "../dom.js";
 import { childIdOf } from "../task-lines.js";
 import { subtaskRecord } from "../subagents.js";
 import { boardVerified, drawBoardTab, tasksOf, tellColumn } from "./board.js";
-import { controls, following, status } from "./helpers.js";
+import { api, controls, following, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
 import { closeReport } from "./report.js";
 
@@ -74,6 +74,38 @@ function drawPath(page: Page, tab: RecordTab | undefined) {
   place.hidden = !html;
 }
 
+/** Who does a task, or did it: the person, a subtask, another conversation, or this one's AI by the name its round had. */
+function whoOf(page: Page, task: AgentBoardTask): string {
+  const { s } = page, { holder } = task, run = s.allRuns.find(item => item.ref.run_id === task.attempt?.run_id);
+  if (holder?.kind === "person") return uiText.text("coding.board.you");
+  if (holder?.kind === "session" && holder.relation === "subtask") return holder.title;
+  if (holder?.kind === "session" && holder.relation === "conversation") return sessionTitle(s.state.sessions.find(item => item.runtime_session_id === holder.session_id)) || uiText.text("coding.session.untitled");
+  return run?.frozen.character?.title || run && s.ROLE_NAMES[run.frozen.role_id] || "AI";
+}
+
+/** What was done at the step whose record is on show: read as it opens, and again as the step or, while it is under way, its board moves on. */
+function drawWork(page: Page, task: AgentBoardTask | undefined) {
+  const { q, s } = page, place = q("[data-coding-record-work]"), state = s.board?.state, session = s.current;
+  if (!task || state?.kind !== "board") { place.hidden = true; return; }
+  const key = JSON.stringify([session, task.id, task.generation, task.state, task.state === "running" ? state.view.version : 0]);
+  if (s.stepWork?.key !== key) {
+    // What was read of the step before stays on show until it is read anew.
+    const before = s.stepWork && JSON.parse(s.stepWork.key)[1] === task.id ? s.stepWork : undefined, next: NonNullable<typeof s.stepWork> = { ...before, key };
+    s.stepWork = next;
+    void api<AgentBoardStepWork>(page, sessionPath(session) + "/steps?step=" + encodeURIComponent(task.id)).then(work => { next.work = work; delete next.failure; },
+      error => { if (!isAbort(error)) next.failure = uiText.text("common.board.work.failed"); }).finally(() => { if (s.stepWork === next && page.lifetime.alive) drawRecords(page); });
+  }
+  const run = s.allRuns.find(item => item.ref.run_id === task.attempt?.run_id), settled = run && isTerminalOrReconcilingAgentPhase(run.phase);
+  const { work, failure } = s.stepWork!, html = work || failure ? renderStepWork({ who: whoOf(page, task), ...(work ? { work } : {}), ...(failure ? { failure } : {}),
+    // The comparison of a round's changes can be read once the round is over.
+    ...(settled ? { file: (path: string) => ({ "data-coding-change-open": run.ref.run_id, "data-coding-change-path": path }) } : {}) }) : "";
+  if (place.dataset.drawn !== html) {
+    place.dataset.drawn = html; place.innerHTML = html;
+    place.querySelector("[data-step-work-again]")?.addEventListener("click", () => { s.stepWork = null; drawRecords(page); });
+  }
+  place.hidden = !html;
+}
+
 /** Draws what is on show: the conversation, or the record whose tab is chosen. Called again whenever the rounds or the board change. */
 export function drawRecords(page: Page) {
   const { refs, root, s, turns } = page, tab = tabOf(page), target = tab?.target;
@@ -82,6 +114,7 @@ export function drawRecords(page: Page) {
   root.dataset.codingShowing = target?.kind ?? "";
   const verified = boardVerified(page);
   const task = tab?.task ? tasksOf(page).find(one => one.id === tab.task) : undefined;
+  drawWork(page, target?.kind === "board" ? undefined : task);
   const blocked = Boolean(tab?.task && !verified);
   const missing = Boolean(tab?.task && verified && !task);
   const sameChild = target?.kind === "child" && task ? childIdOf(task) === target.child : false;
@@ -111,6 +144,7 @@ export function drawRecords(page: Page) {
     if (fresh && step) card.querySelector(`[data-step="${CSS.escape(step)}"]`)?.scrollIntoView({ block: "center" });
   } else delete place.dataset.shown;
   if (target?.kind === "board") drawBoardTab(page);
+  tellColumn(page);
 }
 
 /** Puts the conversation (`""`) or one of its records on show; the keyboard goes to its tab, or to `to` where that still stands. */
@@ -126,7 +160,6 @@ export function showRecord(page: Page, key: string, to?: HTMLElement) {
   drawRecords(page);
   takePlace(page);
   controls(page);
-  tellColumn(page);
   if (to?.isConnected) to.focus({ preventScroll: true }); else focusTab(page);
 }
 

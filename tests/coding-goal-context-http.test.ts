@@ -23,7 +23,7 @@ import { directoriesOf } from "./fixtures/catalog-host.js";
 
 function codingHostFixture(root: string, projectId: string, workspaceId: string) {
   const starts: AgentStartInput[] = [], runs: AgentRunView[] = [];
-  let sdkSessions = 0;
+  let sdkSessions = 0, refusing = false;
   let captured: HostPluginCaller | undefined;
   let heldProgress: { enter(): void; wait: Promise<void> } | undefined;
   const host = new MolisWorkLocalHost({ actionAvailability: (caller, action) => { if (caller.audience === "plugin" && action.capability_id === goalPluginActions.contract.capability_id) captured = caller.host_plugin; if (heldProgress && caller.audience === "plugin" && action.capability_id === goalPluginActions.progress.capability_id && caller.call_id !== undefined) {
@@ -45,6 +45,7 @@ function codingHostFixture(root: string, projectId: string, workspaceId: string)
   // Sessions, rounds, runtimes, roles and actions are actions Coding calls as itself (R8 batches 3 and 4).
   host.registerAction(agent.createSession, () => ({ runtime_id: "prologue", session_id: `sdk-${++sdkSessions}` }));
   host.registerAction(agent.startRun, (_runtime, [, input]) => {
+    if (refusing) { refusing = false; throw new Error("the runtime is not there"); }
     starts.push(structuredClone(input));
     const run: AgentRunView = { ref: { session_id: input.session.session_id, run_id: `run-${runs.length + 1}` }, phase: "completed", started_at: "2026-09-22T00:00:00Z", ended_at: "2026-09-22T00:00:01Z",
       frozen: { role_id: "reader", execution: "read-only", model_id: "m", ...(input.directory ? { directory: input.directory } : {}), budget: null, skills: [], prompts: [], mcp_tools: [], host_tools: [], text_materials: (input.text_materials ?? []).map(({ text: _text, ...material }) => material) },
@@ -54,7 +55,7 @@ function codingHostFixture(root: string, projectId: string, workspaceId: string)
   host.registerAction(agent.readSession, (_runtime, [session]) => ({ session, owner: { project_id: projectId, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "web-user" }, title: "", latest_run: null,
     runs: runs.filter(run => run.ref.session_id === session.session_id).map(run => run.ref) }));
   host.registerAction(agent.readRun, (_runtime, [, runRef]) => structuredClone(runs.find(run => run.ref.run_id === runRef.run_id)!));
-  return { host, starts, runs, sessionCount: () => sdkSessions, codingCaller: () => captured, holdProgress() {
+  return { host, starts, runs, refuseNextStart: () => { refusing = true; }, sessionCount: () => sdkSessions, codingCaller: () => captured, holdProgress() {
     const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
     heldProgress = { enter: () => entered.resolve(), wait: released.promise };
     return { entered: entered.promise, release: () => released.resolve() };
@@ -108,7 +109,7 @@ async function rejectStoppedGoalProgress(host: MolisWorkLocalHost, ref: ReturnTy
   assert.equal(reopened.body.recorded, null, "a restarted actual Coding definition reads no late receipt");
 }
 
-test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable context, and keeps original report ownership after reassociation and restart", async () => {
+test("Coding freezes the selected real Goal, goes by its latest content, rejects foreign/unavailable context, and keeps original report ownership after reassociation and restart", async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-goal-context-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: root });
   const project = await catalog.createProject({ display_name: "Coding goal context", actor_id: "web-user" });
@@ -121,7 +122,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
   mkdirSync(dirname(databasePath), { recursive: true });
   seedBoard(databasePath, projectId); await seedConfiguredModels(root);
   const ref = molisWorkHostProjectReference({ databasePath, projectId });
-  const { host, starts, sessionCount, codingCaller, holdProgress } = codingHostFixture(root, projectId, workspaceId);
+  const { host, starts, refuseNextStart, sessionCount, codingCaller, holdProgress } = codingHostFixture(root, projectId, workspaceId);
   const goalActions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: ["goals:read", "goals:write"] }));
   const readGoal = (goal_id: string) => readGoalSnapshot(goalActions, goal_id);
   const createGoal = (id: string, board = projectId, outcome = "固定原始目标🌲\r\n只评审，不写磁盘") => host.withProject(ref, runtime => { const coordinator = goalApplicationOf(runtime); return coordinator.goalEvents.createIntent({ project_id: board, goal_id: id, title: `目标 ${id}`, outcome, why: "保留原始依据", business_logic: "先评审再决定", actor_id: "web-user", idempotency_key: `create-${id}`, requirements: [{ requirement_id: `human-${id}`, statement: "用户确认评审结果", human_decision_required: true }] }); });
@@ -188,8 +189,24 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.match(changed.material.text, /用户确认新安装说明清楚/);
     assert.match(changed.material.text, /只评审更新后的安装说明/);
     assert.equal((await pick(original)).status, 400, "stale preview rejected at confirmation");
-    assert.equal((await start()).status, 400, "changed Goal blocks execution until reviewed");
-    assert.equal(starts.length, 2);
+    // Decision 78: a changed Goal is no reason to refuse. The round goes by the Goal as it is now, and its record says so; one that could
+    // not start leaves that to the next.
+    refuseNextStart();
+    assert.notEqual((await start()).status, 200);
+    { const started = await start(); assert.equal(started.status, 200, JSON.stringify(started.body)); }
+    assert.equal(starts.length, 3);
+    assert.deepEqual(requestData(starts[2].text_materials?.[0]?.text!, "goal_snapshot"), changed.snapshot);
+    assert.equal((await request(`${sessionPath}/goal`)).body.selected.digest, changed.digest, "what the round used is what the conversation now holds");
+    const saidSo = (await request(sessionPath)).body.runs.map((run: any) => run.round?.goal_changed ?? false);
+    assert.deepEqual(saidSo, [false, false, true]);
+    // Work on the Goal is not a change of it: a note or a report leaves what it asks as it was. The round still reads how far it has come.
+    await note("original", "progress-only");
+    const further = (await request("/goals/original")).body;
+    assert.equal(further.digest, changed.digest);
+    assert.notDeepEqual(further.snapshot, changed.snapshot);
+    { const started = await start(); assert.equal(started.status, 200, JSON.stringify(started.body)); }
+    assert.deepEqual(requestData(starts[3].text_materials?.[0]?.text!, "goal_snapshot"), further.snapshot);
+    assert.equal((await request(sessionPath)).body.runs.at(-1).round.goal_changed, undefined);
     const next = (await request("/goals/next")).body;
     const nextPick = await pick(next);
     assert.equal(nextPick.status, 200);
@@ -255,7 +272,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     await assert.rejects(goalActions.invoke(goalPluginActions.progress, { ...forgedProgress, project_id: "other", goal_id: "foreign", idempotency_key: "forged-board", based_on_cursor: 0 } as any), { code: "actions.input_invalid" });
 
     { const started = await start(); assert.equal(started.status, 200, JSON.stringify(started.body)); }
-    assert.equal(starts[2].text_materials?.[0]?.source_version_uuid, nextPick.body.selected.reference.version_uuid);
+    assert.equal(starts[4].text_materials?.[0]?.source_version_uuid, nextPick.body.selected.reference.version_uuid);
     assert.deepEqual(starts[0], first);
     await host.closeProject(ref);
     const reopened = await request(`${sessionPath}/goal`);
@@ -264,10 +281,10 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.equal((await request(progressPath)).body.recorded.event_id, recorded.event_id, "original Goal receipt survives restart");
     await host.withProject(ref, runtime => { const coordinator = goalApplicationOf(runtime); return coordinator.goals.lifecycle.setTrashed(projectId, { goal_id: "next", trashed: true, reason: "检验不可用目标" }, { actor_id: "web-user", idempotency_key: "trash-next" }); });
     assert.equal((await start()).status, 400);
-    const deletedGoalReport = await request(`${sessionPath}/runs/run-3/report`, "POST");
+    const deletedGoalReport = await request(`${sessionPath}/runs/run-5/report`, "POST");
     assert.equal(deletedGoalReport.status, 200); assert.equal(deletedGoalReport.body.report.goal.goal_id, "next");
-    assert.equal((await request(`${sessionPath}/runs/run-3/report/progress`)).status, 400);
-    assert.equal((await request(`${sessionPath}/runs/run-3/report/progress`, "POST", confirmed)).status, 400, "deleted Goal must not receive a new write");
+    assert.equal((await request(`${sessionPath}/runs/run-5/report/progress`)).status, 400);
+    assert.equal((await request(`${sessionPath}/runs/run-5/report/progress`, "POST", confirmed)).status, 400, "deleted Goal must not receive a new write");
     assert.equal((await request(`${sessionPath}/goal`, "PUT", { goal_id: null })).status, 200);
     { const started = await start(); assert.equal(started.status, 200, JSON.stringify(started.body)); } assert.deepEqual(starts.at(-1)?.text_materials, []);
     assert.deepEqual((await request(`${sessionPath}/runs/run-1/report`)).body, report.body);
@@ -289,11 +306,11 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.equal(latestPick.status, 200);
     { const started = await start(); assert.equal(started.status, 200, JSON.stringify(started.body)); }
     assert.deepEqual(requestData(starts.at(-1)?.text_materials?.[0]?.text!, "goal_snapshot"), latest.snapshot);
-    const revisedReport = (await request(`${sessionPath}/runs/run-5/report`, "POST")).body;
+    const revisedReport = (await request(`${sessionPath}/runs/run-7/report`, "POST")).body;
     assert.equal(revisedReport.report.goal.agreement_version, 4);
     assert.deepEqual(revisedReport.report.goal.reference, latestPick.body.selected.reference);
     const countBeforeOutput = await host.withProject(ref, ({ artifacts }) => artifacts.query.listArtifacts(projectId).length);
-    const revisedOutputPath = `${sessionPath}/runs/run-5/report/output`;
+    const revisedOutputPath = `${sessionPath}/runs/run-7/report/output`;
     assert.equal((await request(revisedOutputPath, "POST")).status, 200, "output selection uses LWW without single-person CAS (D6 / 3C #33)");
     assert.equal((await request(revisedOutputPath, "POST")).status, 200);
     assert.equal((await request(revisedOutputPath, "POST")).status, 200, "retry reuses the same selection");

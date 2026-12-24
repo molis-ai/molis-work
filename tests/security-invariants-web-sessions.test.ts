@@ -1,14 +1,21 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import { createServer, IncomingMessage, ServerResponse } from "node:http";
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, IncomingMessage, ServerResponse, type Server } from "node:http";
 import { Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { EventEmitter, once } from "node:events";
 import { WebSocket } from "ws";
-import { authorizeLocalWebRequest } from "@molis-ai/molis-work-app-local-host";
+import { authorizeLocalWebRequest, createSpaceWebServer, type SpaceWebSurface } from "@molis-ai/molis-work-app-local-host";
 import { accountDraftOwner, accountSpace } from "../apps/local-host/dist/team-spaces.js";
 import { WebSessions, webPageScope, bindSocketAuthority, bindWebSocketAuthority, resolveActionErrorText, type AuthoritySocket } from "@molis-ai/molis-work-host-base";
+import { reserveLoopbackPort } from "../scripts/account-test-port.mjs";
+import { accountPeer } from "./fixtures/account-peer.js";
 import { deferred, grantHomeProbe, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { completeInstallationLogin } from "./fixtures/installation-login.js";
+import { createSingleHomeTestCore } from "./fixtures/local-web-core.js";
 
 const HEADER = "x-molis-work-page-session";
 const cookieJar = (...cookies: string[]) => [...new Map(cookies.map(cookie => [cookie.slice(0, cookie.indexOf("=")), cookie])).values()].join("; ");
@@ -438,4 +445,172 @@ test("PR-08 / P2-11: native control-token WS authority binds to nativeCaller rev
   assert.equal(authority.signal.aborted, true);
   assert.equal(socket.closes, 1);
   sessions.close();
+});
+
+test("S-web-sessions P0-1a: signed-out stored-owner mode never mints a business sessions cookie on GET / and refuses /api/* with 401 and zero state change", { timeout: 60_000 }, async t => {
+  const closeHttp = (server: Server) => {
+    server.closeAllConnections();
+    return new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
+  };
+  const home = mkdtempSync(join(tmpdir(), "web-sessions-owner-gate-"));
+  const reserved = await reserveLoopbackPort();
+  const peer = accountPeer(() => "alice");
+  await new Promise<void>(resolve => peer.server.listen(0, "127.0.0.1", resolve));
+  const previousConfig = process.env.MOLIS_WORK_ACCOUNT_CONFIG;
+  const previousBackend = process.env.MOLIS_WORK_SECRET_BACKEND;
+  process.env.MOLIS_WORK_SECRET_BACKEND = "file";
+  process.env.MOLIS_WORK_ACCOUNT_CONFIG = peer.configure(reserved.origin);
+
+  const rootToken = randomBytes(32).toString("hex");
+  const accountEntry = {
+    render: (token: string) => `<meta name="molis-work-page-session" content="${token}"><p data-owner-gate-entry>Sign in</p>`,
+    renderSameOriginEntry: () => "",
+    asset: () => false,
+  };
+  const servers: Server[] = [];
+  t.after(async () => {
+    for (const server of servers) if (server.listening) await closeHttp(server);
+    await closeHttp(peer.server);
+    await reserved.release();
+    if (previousConfig === undefined) delete process.env.MOLIS_WORK_ACCOUNT_CONFIG;
+    else process.env.MOLIS_WORK_ACCOUNT_CONFIG = previousConfig;
+    if (previousBackend === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND;
+    else process.env.MOLIS_WORK_SECRET_BACKEND = previousBackend;
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  // 1. Sign in once so an encrypted owner record is persisted, then restart the server cleanly.
+  const first = createSpaceWebServer({ homeDirectory: home, controlToken: rootToken }, createSingleHomeTestCore, undefined, accountEntry);
+  first.keepAliveTimeout = 0;
+  servers.push(first);
+  await reserved.listen(first);
+  let accountCookie = "";
+  const authRequest = async (path: string, init: RequestInit = {}) => {
+    const response = await fetch(reserved.origin + path, {
+      ...init,
+      headers: {
+        Cookie: accountCookie,
+        Origin: reserved.origin,
+        "content-type": "application/json",
+        "x-molis-work-control-token": rootToken,
+        "x-molis-work-idempotency-key": randomUUID(),
+        ...init.headers,
+      },
+    });
+    const sessionCookie = response.headers.getSetCookie().find(value => value.startsWith("molis-work-session="));
+    if (sessionCookie) accountCookie = sessionCookie.split(";")[0]!;
+    return response;
+  };
+  const begun = await authRequest("/api/personal/login?returnTo=%2F", { method: "POST", body: "{}" });
+  assert.equal(begun.status, 200, await begun.clone().text());
+  assert.equal((await completeInstallationLogin(authRequest, (await begun.json() as { loginUrl: string }).loginUrl, "alice@example.test")).status, 200);
+  await closeHttp(first);
+
+  // 2. Restart on the same Home: !ctx.account.current() && ctx.account.hasStoredOwner().
+  let coreOpened = 0;
+  let coreRequests = 0;
+  const restarted = createSpaceWebServer({ homeDirectory: home, controlToken: rootToken }, options => {
+    coreOpened += 1;
+    const core: SpaceWebSurface = createSingleHomeTestCore(options);
+    const handleRequest = core.handleRequest.bind(core);
+    return {
+      ...core,
+      handleRequest(request, response) {
+        coreRequests += 1;
+        return handleRequest(request, response);
+      },
+    };
+  }, undefined, accountEntry);
+  restarted.keepAliveTimeout = 0;
+  servers.push(restarted);
+  await reserved.listen(restarted);
+
+  const landing = await readPage(reserved.origin);
+  assert.match(landing.html, /data-owner-gate-entry/);
+  const headers = (withKey = false): Record<string, string> => ({
+    Origin: reserved.origin,
+    Cookie: landing.cookie,
+    "content-type": "application/json",
+    [HEADER]: landing.proof,
+    ...(withKey ? { "x-molis-work-idempotency-key": randomUUID() } : {}),
+  });
+
+  for (const [path, body] of [
+    ["/api/settings/projects", JSON.stringify({ display_name: "Bypass attempt", user_confirmed: true })],
+    ["/projects/personal/api/plugins/probe/ask", "{}"],
+  ] as const) {
+    const response = await fetch(reserved.origin + path, { method: "POST", headers: headers(true), body });
+    assert.equal(response.status, 401, path);
+    assert.equal((await response.json() as { code: string }).code, "actions.forbidden", path);
+  }
+  for (const path of ["/api/settings/projects", "/api/spaces", "/projects/personal/api/plugins/probe/ask"]) {
+    const response = await fetch(reserved.origin + path, { headers: headers(false) });
+    assert.equal(response.status, 401, path);
+    assert.equal((await response.json() as { code: string }).code, "actions.forbidden", path);
+  }
+  const syncReply = await fetch(reserved.origin + "/api/sync", { headers: headers(false) });
+  assert.equal(syncReply.status, 403);
+  assert.equal((await syncReply.json() as { code: string }).code, "host.request_refused");
+
+  const socket = new WebSocket(reserved.origin.replace("http:", "ws:") + "/pty", { origin: reserved.origin, headers: { cookie: landing.cookie } });
+  await new Promise<void>(resolve => {
+    socket.once("unexpected-response", () => resolve());
+    socket.once("error", () => resolve());
+    socket.once("close", () => resolve());
+  });
+  socket.terminate();
+  assert.equal(coreOpened, 0, "unauthenticated requests must not open the local Home while a stored owner exists");
+  assert.equal(coreRequests, 0, "no business request may execute in signed-out stored-owner mode");
+
+  // 3. Sign in and explicitly log out to clear localOwner() and return to local-only mode.
+  accountCookie = "";
+  const secondBegin = await authRequest("/api/personal/login?returnTo=%2F", { method: "POST", body: "{}" });
+  assert.equal(secondBegin.status, 200, await secondBegin.clone().text());
+  assert.equal((await completeInstallationLogin(authRequest, (await secondBegin.json() as { loginUrl: string }).loginUrl, "alice@example.test")).status, 200);
+  const status = await authRequest("/api/personal/status?page=owner-gate");
+  assert.equal(status.status, 200);
+  assert.equal((await status.json() as { identity: { userId: string } }).identity.userId, "alice");
+  const startPrep = await authRequest("/api/personal/prepare?action=start&page=owner-gate&intent=logout", { method: "POST", body: "{}" });
+  assert.equal(startPrep.status, 200, await startPrep.clone().text());
+  const { id: prepId } = await startPrep.json() as { id: string };
+  assert.equal((await authRequest(`/api/personal/prepare?action=ack&page=owner-gate&id=${prepId}`, { method: "POST", body: "{}" })).status, 200);
+  const loggedOut = await authRequest(`/api/personal/logout?page=owner-gate&preparation=${prepId}`, { method: "POST", body: "{}" });
+  assert.equal(loggedOut.status, 200, await loggedOut.clone().text());
+
+  // 4. Even after returning to local-only mode, the earlier GET / cookie from owner-entry mode is NOT a business sessions cookie.
+  const replayed = await fetch(reserved.origin + "/api/settings/projects", {
+    method: "POST",
+    headers: headers(true),
+    body: JSON.stringify({ display_name: "Replayed owner-entry cookie", user_confirmed: true }),
+  });
+  assert.equal(replayed.status, 401, "owner-entry cookie must never authenticate against business sessions");
+
+  // 5. Local-only / no-account mode (!current && !hasStoredOwner) remains unchanged.
+  const localPage = await readPage(reserved.origin);
+  assert.match(localPage.html, /<meta name="molis-local-workbench" content="true">/, "local-only mode still opens the local workbench");
+  assert.doesNotMatch(localPage.html, /data-owner-gate-entry/, "local-only mode does not render the owner-gate account entry");
+  assert.notEqual(
+    landing.cookie.slice(0, landing.cookie.lastIndexOf("-")),
+    localPage.cookie.slice(0, localPage.cookie.lastIndexOf("-")),
+    "signed-out stored-owner GET / must never mint into the business sessions cookie namespace",
+  );
+  const localHeaders = {
+    Origin: reserved.origin,
+    Cookie: localPage.cookie,
+    "content-type": "application/json",
+    [HEADER]: localPage.proof,
+    "x-molis-work-idempotency-key": randomUUID(),
+  };
+  const created = await fetch(reserved.origin + "/api/settings/projects", {
+    method: "POST",
+    headers: localHeaders,
+    body: JSON.stringify({ display_name: "Legitimate local project", user_confirmed: true }),
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const listed = await fetch(reserved.origin + "/api/settings/projects", {
+    headers: { Cookie: localPage.cookie, [HEADER]: localPage.proof },
+  });
+  assert.equal(listed.status, 200);
+  const { projects } = await listed.json() as { projects: Array<{ display_name: string }> };
+  assert.deepEqual(projects.map(project => project.display_name), ["Legitimate local project"]);
 });

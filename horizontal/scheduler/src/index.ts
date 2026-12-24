@@ -156,10 +156,13 @@ export class DueRegistry {
     const now = this.now();
     this.write(() => {
       const move = this.db.prepare("UPDATE due_entries SET due_at = ? WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?");
+      const drop = this.db.prepare("DELETE FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?");
       for (const raw of this.db.prepare("SELECT * FROM due_entries WHERE repeat_json IS NOT NULL AND due_at > ?").all(now.toISOString())) {
         const row = rowOf(raw);
-        const next = followsClock(row.repeat!) ? nextTime(row.repeat, now.getTime()) : null;
-        if (next !== null && next !== row.due_at) move.run(next, row.install_id, row.partition_id, row.source, row.entry_key);
+        if (!followsClock(row.repeat!)) continue;
+        const next = nextTime(row.repeat, now.getTime());
+        if (next === null) drop.run(row.install_id, row.partition_id, row.source, row.entry_key);
+        else if (next !== row.due_at) move.run(next, row.install_id, row.partition_id, row.source, row.entry_key);
       }
     });
   }

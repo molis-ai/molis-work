@@ -1,3 +1,4 @@
+import { frozenCompactionOf } from "./compaction.js";
 import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import type { AgentRunControl, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -32,8 +33,7 @@ export function studioProbeRuntime(home: string) {
         ...(request.directory ? { directory: request.directory } : {}),
         // What the runtime froze is what it was given: the Agent Host cancels a round whose record says otherwise.
         action_tools: request.action_tools ?? [], reply_locale: request.role!.reply_locale, subagent_workspaces: request.role!.subagent_workspaces,
-        ...(request.role!.compaction ? { compaction: { prompt_id: request.role!.compaction.prompt.prompt_id, hash: request.role!.compaction.prompt.hash,
-          above_tokens: request.role!.compaction.above_tokens } } : {}),
+        ...frozenCompactionOf(request.role),
       } };
     },
     async control(run: { session_id: string; run_id: string }, control: AgentRunControl) { controls.push({ run, control }); },

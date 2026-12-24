@@ -292,7 +292,7 @@ export function presentActivity(activity: readonly AgentToolActivity[], ended = 
       ? item.answers?.map(({ values }) => values.length === 1 ? values[0] : format.list.text([...values])).filter(Boolean).join("\n")
       : undefined;
     const code = state === "failed" && item.error_code ? { error_code: item.error_code } : {};
-    return [{ call_id: item.call_id, verb, ...(item.child_run ? { child_run: item.child_run, target: "" } : { target }), state, ...capability, ...hint, ...(provider ? { provider: provider.title } : {}),
+    return [{ call_id: item.call_id, verb, ...(item.child_run ? { child_run: item.child_run, target: "" } : { target }), state, ...capability, ...hint, ...(provider ? { provider: provider.title, title: item.capability!.title } : {}),
       ...(item.skill ? { skill: item.skill } : {}), ...(item.read_material_id ? { read_material_id: item.read_material_id } : {}), ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}), ...(item.answered_by_parent ? { answered_by_parent: true as const } : {}),
       ...memoryActivityResult(item),
       ...(item.at ? { at: item.at } : {}), ...(item.sequence !== undefined ? { sequence: item.sequence } : {}) }];

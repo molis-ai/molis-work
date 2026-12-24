@@ -10,6 +10,7 @@ import { createChoosers } from "./choosers.js";
 import { createComposer } from "./composer.js";
 import { createConnection } from "./connection.js";
 import { createConversation } from "./conversation.js";
+import { createConversationMaterials } from "./conversation-materials.js";
 import { createDrafts, type OpenWindows } from "./drafts.js";
 import { conversationFlights } from "./flights.js";
 import { followWork } from "./follow.js";
@@ -30,6 +31,7 @@ import { createLayout, createStrip } from "./strip.js";
 import { createSubtaskEntry, type AssistantTaskPage } from "./subtask-entry.js";
 import { createTerminalPane } from "./terminal.js";
 import { createThreadReply } from "./thread-reply.js";
+import { createTurnActs } from "./turn-acts.js";
 import type { Api, Display, Editor, Host, Problem, Project, Round, Selection, Session, Store, Subject, Tray, View } from "./types.js";
 import { hasTasks, taskBoard, taskRecords } from "./work-objects.js";
 import { openWindows } from "./windows.js";
@@ -188,7 +190,7 @@ function createViewLifecycle(
 function createIslandObservers(
   nodes: NonNullable<ReturnType<typeof queryIslandNodes>>,
   signal: AbortSignal,
-  cbs: { layout(): void; drawBoard(): void; paintMats(): void; clearObjects(): void; setWorks(open: boolean, explicit?: boolean | "add"): void; setDetails(open: boolean): void; restoreList(): void; showReading(): void; ensureExecutors(): void; updateObjects(): void; updateEventCard(): void; drawHead(): void; paintJump(): void; isSpacious(): boolean; isSideOpen(): boolean; setSide(open: boolean): void; setDrawer(open: boolean): void; isMax(): boolean },
+  cbs: { layout(): void; drawBoard(): void; paintMats(): void; clearObjects(): void; setWorks(open: boolean, explicit?: boolean | "add"): void; setDetails(open: boolean): void; restoreList(): void; showReading(): void; ensureExecutors(): void; updateEventCard(): void; drawHead(): void; paintJump(): void; isSpacious(): boolean; isSideOpen(): boolean; setSide(open: boolean): void; setDrawer(open: boolean): void; isMax(): boolean },
 ) {
   const watchers: (ResizeObserver | MutationObserver)[] = [];
   const bar = nodes.island.closest<HTMLElement>(".workbench-bar");
@@ -202,7 +204,7 @@ function createIslandObservers(
       if (!nodes.panel.hidden && !cbs.isSpacious()) cbs.setDrawer(false);
       cbs.layout(); cbs.drawBoard(); cbs.paintMats();
       if (nodes.panel.hidden) { cbs.clearObjects(); cbs.setWorks(false, false); cbs.setDetails(false); }
-      else { if (nodes.workNav?.hidden) cbs.restoreList(); cbs.showReading(); cbs.ensureExecutors(); cbs.updateObjects(); cbs.updateEventCard(); cbs.drawHead(); cbs.paintJump(); }
+      else { if (nodes.workNav?.hidden) cbs.restoreList(); cbs.showReading(); cbs.ensureExecutors(); cbs.updateEventCard(); cbs.drawHead(); cbs.paintJump(); }
     });
     panelObs.observe(nodes.panel, { attributes: true, attributeFilter: ["hidden"] }); watchers.push(panelObs);
     const colObs = new MutationObserver(() => { if (cbs.isMax() && nodes.side.dataset.info !== "info" && !cbs.isSideOpen()) cbs.setSide(true); cbs.drawBoard(); });
@@ -292,7 +294,9 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     draw: () => { board.draw(); display.stepRow?.paint(); }, render: () => renderer.render(), writing: () => Boolean(input.value) || composer.hasMaterials(), fold: () => setPanel(false),
     reveal: () => { if (layout.spacious() && !layout.sideOpen()) layout.setSide(true); } });
   const reviews = createReview({ kit, bindReviewCode: (...args) => conversation.bindReviewCode(...args) });
-  const conversation = createConversation({ terminal, paintJump: (state) => { reading.align(state); heading.paintJump(); }, reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll, render: () => renderer.render(), reload, refresh, input, showWorkError, connection, api, readText, redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
+  const conversation = createConversation({ terminal, paintJump: (state) => { reading.align(state); heading.paintJump(); }, reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll, render: () => renderer.render(), reload, refresh, input, showWorkError, connection, api, readText, reading: reports => acts.reading(reports), openGiven: (subject, trigger) => acts.open(subject, trigger, "given"), redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
+  const acts = createTurnActs({ thread, panel, session, api, host, readText, store, kit, scoped, showObject: conversation.showObject, adoptView, reload, render: () => renderer.render(), release: () => conversation.scrollOwner()?.release() });
+  const library = createConversationMaterials({ island, thread, session, readText, when, kit, acts, conversation, beside: () => panel.dataset.side === "open", loadMore: () => renderer.moreObjects() });
   const reading = readingPlaces(thread, panel, session, scoped, conversation.scrollOwner, lifetime.signal, () => renderer.earlierPage());
   const page: AssistantTaskPage = { root: el("section", "assistant-task-record"), input: el("div", "assistant-task-input"), back: () => records.back(), close: () => records.close(), activityLine: kit.activityLine,
     openSession(open, title, project) { if (host.openBeside && session.project?.id === project) { if (display.presentation?.on || !layout.spacious()) setPanel(false); host.openBeside(open.surface, open.id, title); } else conversation.openOnItsPage(open, title, project); } };
@@ -310,7 +314,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const directory = conversationDirectory({ session, api, host, store, scoped, glyph: kit.glyph, say: readText, mark: heading.markOf, select, describe: work => workLabel(work) + " · " + scopeLabel(work.scope, work.scope_title), start() { display.presentation?.closeDrawer(); heading.startNew(); typeableOrCap(input, session.signal); }, problem: () => listing.problem(), refresh: () => listing.loadWorks(true), draft: id => composer.hasPending(id), archive: id => composer.hasPending(id) ? drafts.retainForRestore(id) : undefined, restored: id => drafts.restore(id) });
   const { paintList: paintFloating, setWorks, restore: restoreList } = createWorkList({ directory: () => display.presentation?.on ? display.presentation : undefined, nav: workNav!, toggle: worksToggle, island, field: input, session, store, scoped, heading, workLabel, scopeLabel, ringState, readText, spacious: layout.canRestoreList, problem: () => listing.problem(), refresh: () => listing.loadWorks(), select: id => { composer.askAssistant(); void switchTo(id); typeableOrCap(input, session.signal); } });
   const paintList = () => { paintFloating(); directory.paint(); };
-  const renderer = createRender({ handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError, lifetime.signal, handoffFlight, () => { if (!display.presentation?.on || layout.sideOpen()) return; const id = session.curId; layout.setSide(true); return () => { if (session.curId === id && display.presentation?.on) layout.setSide(false); }; }), panel, host, island, pathPanel, surroundings: { paint: work => materials.surroundings.paint(work) }, sideContext: { paint: () => materials.sideContext.paint() }, results, usagePane: { paint: work => materials.usagePane.paint(work) }, announceEffects: effects.announce, empty, showError, eventHint, receipts, kit, api, adoptView, showWorkError, readText, setPanel, paintAim, paintList, info, conversation, thread, session, heading, reading, besideInput: shown => Boolean(display.presentation?.problem(shown)) });
+  const renderer = createRender({ acts, library, handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError, lifetime.signal, handoffFlight, () => { if (!display.presentation?.on || layout.sideOpen()) return; const id = session.curId; layout.setSide(true); return () => { if (session.curId === id && display.presentation?.on) layout.setSide(false); }; }), panel, host, island, pathPanel, surroundings: { paint: work => materials.surroundings.paint(work) }, sideContext: { paint: () => materials.sideContext.paint() }, results, usagePane: { paint: work => materials.usagePane.paint(work) }, announceEffects: effects.announce, empty, showError, eventHint, receipts, kit, api, adoptView, showWorkError, readText, setPanel, paintAim, paintList, info, conversation, thread, session, heading, reading, besideInput: shown => Boolean(display.presentation?.problem(shown)) });
   const listing = createWorks({ api, host, island, input, remember, session, reload, poll, paintList, paintAim, info, heading, removed, release, streaming: follower.streaming });
   const attention = createAttentionObjects({ host, island, session, you: document.querySelector<HTMLElement>("[data-bar-you]"), changed: () => { host.lineAttention?.(); } });
   const notifications = createNotifications({ host, session, display, panel, openObject: () => materials.pageCtx()?.object?.id, openWork: id => { composer.leaveDiscussion(); composer.askAssistant(); void switchTo(id).then(() => setPanel(true)); }, openDiscussion: thread => composer.enterDiscussion(thread), openOnItsPage: conversation.openOnItsPage,
@@ -344,7 +348,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   island.querySelector<HTMLElement>("[data-assistant-memory]")?.addEventListener("click", (event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) setPanel(false); });
   island.querySelectorAll<HTMLButtonElement>("[data-assistant-control]").forEach((btnEl) => btnEl.addEventListener("click", async () => { btnEl.disabled = true; await control(btnEl.dataset.assistantControl!, btnEl.hasAttribute("data-keep-connections") ? { keep_connections: true } : {}); btnEl.disabled = false; }));
   nodes.newButton?.addEventListener("click", () => { heading.startNew(); input.focus(); });
-  const observers = createIslandObservers(nodes, lifetime.signal, { layout: () => layout.paintLayout(), drawBoard: () => board.draw(), paintMats: () => materials.paintMats(), clearObjects: () => renderer.clearObjects(), setWorks, setDetails: open => info.setDetails(open), restoreList, showReading: () => reading.show(), ensureExecutors: () => { void choices.ensureExecutors(); }, updateObjects: () => renderer.updateObjects(), updateEventCard: () => heading.updateEventCard(), drawHead: () => heading.drawHead(), paintJump: () => heading.paintJump(), isSpacious: () => layout.spacious(), isSideOpen: () => layout.sideOpen(), setSide: open => layout.setSide(open), setDrawer: open => { display.drawerOpen = open; }, isMax: () => Boolean(display.presentation?.on) });
+  const observers = createIslandObservers(nodes, lifetime.signal, { layout: () => layout.paintLayout(), drawBoard: () => board.draw(), paintMats: () => materials.paintMats(), clearObjects: () => renderer.clearObjects(), setWorks, setDetails: open => info.setDetails(open), restoreList, showReading: () => reading.show(), ensureExecutors: () => { void choices.ensureExecutors(); }, updateEventCard: () => heading.updateEventCard(), drawHead: () => heading.drawHead(), paintJump: () => heading.paintJump(), isSpacious: () => layout.spacious(), isSideOpen: () => layout.sideOpen(), setSide: open => layout.setSide(open), setDrawer: open => { display.drawerOpen = open; }, isMax: () => Boolean(display.presentation?.on) });
   renderer.render(); layout.paintLayout(); observers.repaintMaterials(); void choices.ensureExecutors();
   const requested = requestedWork();
   queueMicrotask(() => {

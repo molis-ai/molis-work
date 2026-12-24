@@ -1,0 +1,155 @@
+import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
+import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
+import type { AssistantActivity, AssistantRoundMemory, AssistantRoundResult, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { madeVerb, readTurn, renderTurn, type ReadingOutcome, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { escapeHtml, renderButton, type MwMadeRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activityLine, failureWords, memoryScope, stepIcon, stepName } from "./process.js";
+import type { Round } from "./types.js";
+
+/**
+ * One round of the Assistant, told by its own records (decision 120; specs/conversation-execution-ui §8.4). What is folded, what stays in the
+ * open and what is never called a failure is decided in the SDK's `readTurn`, the same for Coding: here each record only becomes a step or a
+ * row, in the Assistant's words. Nothing is read from what the model wrote.
+ */
+
+const say = (key: string, values?: Readonly<Record<string, string | number>>) => globalThis.t.text(key, values);
+const subjectKey = ({ kind, id }: { kind: string; id: string }) => JSON.stringify([kind, id]);
+
+/** Steps that change something, or act outside: a failure or a doubt about one outlives the round. */
+const MATTERS = new Set(["change", "file-change", "command", "delegate", "delegate-follow-up", "delegate-stop", "deliver", "memory-keep", "memory-forget", "memory-erase", "browser-act", "computer-act", "child", "approval"]);
+/** Where a read goes when it names no one thing: what it was about is said, never how many calls it took. */
+const TALLY: Readonly<Record<string, string>> = { command: "workbench.assistant-reading.tally-commands", "command-output": "workbench.assistant-reading.tally-commands", "file-change": "workbench.assistant-reading.tally-changed-files",
+  "browser-look": "workbench.assistant-reading.tally-browser", "browser-act": "workbench.assistant-reading.tally-browser", "browser-list": "workbench.assistant-reading.tally-browser",
+  "computer-look": "workbench.assistant-reading.tally-computer", "computer-act": "workbench.assistant-reading.tally-computer", "computer-list": "workbench.assistant-reading.tally-computer" };
+const MATERIALS = "workbench.assistant-reading.tally-materials";
+
+function tallyOf(item: AssistantActivity): ReadingStep["tally"] {
+  if (item.verb === "read" || item.verb === "file-read") {
+    const thing = item.read_material_id ?? (item.subject ? subjectKey(item.subject) : item.verb === "file-read" ? item.target : undefined);
+    if (thing) return { key: MATERIALS, thing, say: n => say(MATERIALS, { n }) };
+    return item.provider ? { key: "from:" + item.provider, say: () => say("workbench.assistant-reading.tally-from", { from: item.provider! }) } : undefined;
+  }
+  if (item.verb === "file-list" || item.verb === "file-search") return { key: "files", say: () => say("workbench.assistant-reading.tally-folder") };
+  const key = TALLY[item.verb];
+  return key ? { key, ...(item.verb === "file-change" ? { thing: item.target } : {}), ...(item.verb === "command" ? { ran: true as const } : {}), say: n => say(key, { n }) } : undefined;
+}
+
+function outcomeOf(item: AssistantActivity, waiting: boolean): ReadingOutcome {
+  if (item.state === "completed") return "done";
+  if (item.state === "started") return waiting ? "waiting" : "running";
+  if (item.state === "unknown") return "unknown";
+  if (item.reason === "declined") return "declined";
+  // It never began: the round was over first.
+  if (item.reason === "interrupted") return "not-run";
+  return item.error_code === "CANCELLED" ? "stopped" : "failed";
+}
+
+export interface ReadingContext {
+  readonly objects: readonly AssistantWorkObject[];
+  /** The plugin an object lives in, as the person knows it. */
+  readonly surface: (surface?: string | null) => string;
+  readonly glyph: (object: { subject?: { kind: string } }) => string;
+  /** Steps the person has asked about and not heard of yet, by `run_id:call_id`. */
+  readonly checking: ReadonlySet<string>;
+  /** What a background sub-task reported, by the step that sent it. */
+  readonly reports: ReadonlyMap<string, readonly string[]>;
+  /** The project's AI reading was refused and the person chose to go on without it. */
+  readonly dismissedAiRead: ReadonlySet<string>;
+}
+
+/** The object a step was about, by name: what it made or changed, or what it was asked to act on. */
+function objectOf(round: Round, item: AssistantActivity, context: ReadingContext): string | undefined {
+  const made = round.made?.find(one => one.call_ids.includes(item.call_id));
+  const subject = made?.subject ?? item.subject, known = subject && context.objects.find(object => subjectKey(object.subject) === subjectKey(subject));
+  const title = known?.title || made?.title;
+  return title && title !== subject?.id ? title : undefined;
+}
+
+function wordsOf(round: Round, item: AssistantActivity, context: ReadingContext): ReadingStep["words"] {
+  if (!item.title) return { name: stepName(item), doing: activityLine({ ...item, state: "started" }), done: activityLine({ ...item, state: "completed" }), short: stepName(item) };
+  const about = objectOf(round, item, context), values = { action: item.title, ...(about ? { name: about } : {}) };
+  const name = say(about ? "workbench.assistant-reading.step-about" : "workbench.assistant-reading.step", values);
+  return { name, doing: say(about ? "workbench.assistant-reading.doing-about" : "workbench.assistant-reading.doing", values), done: name, short: item.title };
+}
+
+/** Where a person can go on from a refusal they can lift themselves. */
+function nextStep(round: Round, item: AssistantActivity, context: ReadingContext): string {
+  if (item.state !== "failed") return "";
+  if (item.error_code === WEB_SEARCH_QUOTA_EXHAUSTED) return `<p><a class="mw-btn mw-btn--secondary mw-btn--sm" href="${escapeHtml(ACTION_RECOVERY_SETTINGS.reconnect)}">${escapeHtml(say("workbench.assistant-process.choose-search-source"))}</a></p>`;
+  if (item.error_code !== "sessions.project_ai_read_off" || context.dismissedAiRead.has(round.run_id)) return "";
+  return `<div class="mw-alert" data-tone="info" data-ai-permit-prompt="true"><span>${escapeHtml(say("workbench.assistant-process.sessions-ai-read-prompt"))}</span><span class="mw-empty__actions">`
+    + renderButton({ variant: "secondary", size: "sm", label: say("workbench.assistant-process.sessions-ai-read-open"), attrs: { "data-sessions-open-scope": "project_ai_read" } })
+    + renderButton({ variant: "ghost", size: "sm", label: say("workbench.assistant-process.sessions-ai-read-skip"), attrs: { "data-ai-permit-skip": round.run_id } }) + "</span></div>";
+}
+
+const SETTLED = { completed: "workbench.assistant-reading.checked-done", failed: "workbench.assistant-reading.checked-failed", "not-run": "workbench.assistant-reading.checked-not-run" };
+
+function stepOf(round: Round, item: AssistantActivity, waiting: boolean, shown: boolean, context: ReadingContext): ReadingStep {
+  const words = wordsOf(round, item, context), outcome = outcomeOf(item, waiting), key = round.run_id + ":" + item.call_id;
+  const reports = item.verb === "child" ? context.reports.get(item.call_id) ?? [] : [];
+  const detail = reports.map(text => `<div class="assistant-msg assistant-msg--note">${escapeHtml(text)}</div>`).join("") + nextStep(round, item, context);
+  const settled = item.settled && item.settled !== "pending" ? { happened: item.settled === "completed", text: say(SETTLED[item.settled], { what: words.short ?? words.name }) } : undefined;
+  const tally = tallyOf(item);
+  return { id: `${item.sequence ?? ""}:${item.call_id}`, icon: stepIcon(item) as PluginIconName, outcome, words, ...(tally ? { tally } : {}),
+    ...(MATTERS.has(item.verb) ? { matters: true } : {}), ...(shown ? { shown: true } : {}),
+    ...(item.subject && item.capability_id ? { same: JSON.stringify([item.capability_id, subjectKey(item.subject)]) } : {}),
+    ...(item.child_run ? { outlives: true as const } : {}), ...(outcome === "failed" ? { reason: failureWords(item) } : {}), ...(detail ? { detail } : {}),
+    ...(outcome === "unknown" ? settled ? { checked: settled } : context.checking.has(key) ? { checked: "checking" as const } : { action: { label: say("workbench.assistant-reading.check"), attrs: { "data-check-step": item.call_id } } } : {}) };
+}
+
+/** What the round was given of the person's memories, as one step: read like any other material, and only counted in the line. */
+function memoryStep(round: Round): ReadingStep[] {
+  const { used = [], omitted = [], uncertain = [], unverified, recording_error } = round.memories_used ?? {};
+  if (!(used.length || omitted.length || uncertain.length || unverified || recording_error)) return [];
+  const line = (item: AssistantRoundMemory) => `<p class="assistant-activity assistant-memory" title="${escapeHtml(item.origin || "")}"><span class="assistant-memory-scope">${escapeHtml(memoryScope(item.scope))}</span>${escapeHtml(item.content_changed ? say("workbench.assistant-process.memory-updated-old-text-hidden") : item.text)}</p>`;
+  const note = (key: string) => `<p class="assistant-memory-omitted">${escapeHtml(say(key))}</p>`;
+  const detail = used.map(line).join("") + (uncertain.length || unverified ? note("workbench.assistant-process.memory-delivery-unconfirmed") + uncertain.map(line).join("") : "")
+    + (recording_error ? note("workbench.assistant-process.turn-reference-not-saved") : "")
+    + (omitted.length ? note(omitted.every(item => item.reason === "budget") ? "workbench.assistant-process.left-out-length" : "workbench.assistant-process.left-out-length-count") + omitted.map(line).join("") : "");
+  const name = say("workbench.assistant-process.provided-n-n", { n: used.length }) + (omitted.length ? " · " + say("workbench.assistant-process.n-left-out", { n: omitted.length }) : "");
+  return [{ id: "memories", icon: "sparkles", outcome: "done", words: { name, doing: name, done: name }, detail, ...(used.length ? { tally: { key: "memories", say: () => say("workbench.assistant-reading.tally-memories", { n: used.length }) } } : {}) }];
+}
+
+/** The Skills the round used, with what the person can do about each of them behind the step. */
+function skillStep(round: Round): ReadingStep[] {
+  const names = round.skills?.map(pick => pick.name) ?? [];
+  if (!names.length || !round.skills_html) return [];
+  const name = say("workbench.assistant-process.used", { skills: globalThis.format.list.text(names) });
+  return [{ id: "skills", icon: "zap", outcome: "done", words: { name, doing: name, done: name }, detail: round.skills_html, tally: { key: "skills", say: () => name } }];
+}
+
+/** What the page says of one thing the round made, or nothing when its own step has to say it. */
+function madeRow(round: Round, made: AssistantRoundResult, own: ReadonlySet<string>, context: ReadingContext): MwMadeRow | undefined {
+  const key = subjectKey(made.subject), object = context.objects.find(one => one.relation === "result" && subjectKey(one.subject) === key);
+  const gone = object?.state === "missing";
+  // Without a word for how the round came to it, a step of this round says what became of one that is gone. A sub-task's step cannot: it is not here.
+  if (gone && !made.change && made.call_ids.every(call => own.has(call))) return undefined;
+  const title = object?.title && object.title !== made.subject.id ? object.title : made.title ?? say("workbench.assistant-side-kit.item");
+  const later = object?.state === "changed" && made.revision !== null && made.revision === object.recorded_revision;
+  const state = gone ? say("workbench.assistant-side-kit.no-longer-exists") : object?.state === "moved" ? object.moved_to ? say("workbench.assistant-side-kit.moved-named", { title: object.moved_to.title }) : say("workbench.assistant-side-kit.another-project")
+    : object?.state === "unavailable" ? say("workbench.assistant-side-kit.cannot-be-read-now") : later ? say("workbench.assistant-side-kit.changed-since") : "";
+  const places = made.changed?.places, open = object?.open, at = { "data-made-kind": made.subject.kind, "data-made-id": made.subject.id };
+  const id = `made:${round.run_id}:${made.subject.kind}:${made.subject.id}`;
+  return { verb: madeVerb(made.change), icon: context.glyph(made) as PluginIconName, name: title,
+    meta: [context.surface(open?.surface), places ? say("workbench.assistant-reading.places", { n: places }) : "", state].filter(Boolean).join(" · "), ...(state && !later ? { attention: true } : {}),
+    ...(open ? { open: { "data-made-open": "", ...at }, more: { label: say("workbench.assistant-dock.more"), attrs: { "data-made-more": "", ...at } } } : {}),
+    ...(made.changed && object && !gone ? { changes: { id: `${id}@${made.revision ?? ""}`, label: say("workbench.assistant-reading.see-changes"), closeLabel: say("workbench.assistant-reading.hide-changes") } } : {}),
+    attrs: { "data-reading-key": id } };
+}
+
+const PHASE: Readonly<Record<string, ReadingTurn["phase"]>> = { "awaiting-review": "waiting", "awaiting-input": "waiting", paused: "paused", completed: "ended", stopped: "stopped", cancelled: "stopped", failed: "broken", "reconcile-required": "ended", unknown: "broken" };
+
+/** A round as both ends read one. `activity` is its own steps with its background sub-tasks' latest word joined to them. */
+export function assistantTurn(round: Round, activity: readonly AssistantActivity[], context: ReadingContext): ReadingTurn {
+  const phase = round.phase === "reconcile-required" && round.stop_reason_code === "person" ? "stopped" : round.phase === "stopped" && round.stop_reason_code === "host" ? "broken" : PHASE[round.phase] ?? "live";
+  const over = phase === "ended" || phase === "stopped" || phase === "broken", own = new Set(activity.map(item => item.call_id));
+  const made = (round.made ?? []).flatMap(item => { const row = madeRow(round, item, own, context); return row ? [{ item, row }] : []; });
+  const shown = new Set(made.flatMap(({ item }) => item.change ? item.call_ids : []));
+  const steps = activity.map(item => stepOf(round, item, phase === "waiting" && item === activity.at(-1), shown.has(item.call_id) && item.state === "completed", context));
+  const seconds = round.ended_at ? (Date.parse(round.ended_at) - Date.parse(round.started_at)) / 1000 : undefined;
+  return { id: round.run_id, phase, steps: [...memoryStep(round), ...skillStep(round), ...steps], writing: round.turns.at(-1)?.kind === "assistant" && !activity.some(item => item.state === "started"),
+    ...(over && seconds !== undefined && Number.isFinite(seconds) ? { seconds } : {}), made: made.map(({ row }) => row) };
+}
+
+/** The markup of a round's own parts; either is empty when there is nothing to say. */
+export const drawTurn = (turn: ReadingTurn) => renderTurn(readTurn(turn));

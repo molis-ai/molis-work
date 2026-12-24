@@ -110,6 +110,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
               <span class="assistant-head-actions">
                 ${key("data-assistant-terminal-split", "columns", uiText.text("workbench.assistant-terminal.split"), " hidden")}
                 ${key("data-assistant-terminal", "terminal", uiText.text("workbench.assistant-terminal.title"), ` aria-pressed="false" hidden`)}
+                <button class="dock-window-action assistant-library-key" type="button" data-assistant-library-key aria-haspopup="dialog" aria-expanded="false" hidden>${icon("paperclip")}<span>${uiText("workbench.assistant-reading.library-short")}</span> <span class="mw-num" data-assistant-library-count></span></button>
                 ${key("data-assistant-side-toggle", "list", uiText.text("workbench.assistant-dock.information"), ` aria-expanded="false" aria-controls="assistant-side"`, `<span class="assistant-side-dot" data-assistant-side-dot hidden></span>`)}
                 ${key("data-assistant-expand", "maximize", uiText.text("workbench.assistant-dock.maximize"))}
                 ${key("data-assistant-retract", "minus", uiText.text("workbench.assistant-dock.restore"), " hidden")}
@@ -120,6 +121,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
                 items: renderMenuItem({ label: uiText.text("workbench.assistant-dock.start-new-piece-work"), iconName: "plus", attrs: { "data-assistant-new": "" } })
                   + renderMenuItem({ label: uiText.text("workbench.assistant-dock.all-work"), iconName: "list", attrs: { "data-assistant-works-toggle": "", "aria-controls": "assistant-works" } })
                   + renderMenuItem({ label: uiText.text("workbench.assistant-dock.maximize"), iconName: "maximize", attrs: { "data-assistant-expand-menu": "", hidden: "" } })
+                  + renderMenuItem({ label: uiText.text("workbench.handoff.open"), iconName: "arrow", attrs: { "data-assistant-handoff": "", hidden: "" } })
                   + renderMenuItem({ label: uiText.text("workbench.assistant-dock.pause"), iconName: "pause", attrs: { "data-assistant-control": "pause", hidden: "" } })
                   + renderMenuItem({ label: uiText.text("workbench.assistant-dock.details"), iconName: "info", attrs: { "data-info-details-open": "", "aria-controls": "info-details" } })
                   + renderMenuItem({ label: uiText.text("workbench.discussion.dock-right"), iconName: "panel", attrs: { "data-discussion-dock-right": "", hidden: "" } }) })}
@@ -146,6 +148,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
             <div class="info-pane" id="info-pane" data-info-pane role="tabpanel" aria-labelledby="info-tab-info">
             <div class="assistant-event-card" data-assistant-event-card hidden></div>
             <div class="work-card work-place-card" data-info-place></div>
+            <section class="assistant-library-card" data-info-library aria-labelledby="info-library-title" hidden><h4 id="info-library-title">${uiText("workbench.assistant-reading.library")}</h4><div class="assistant-library" data-info-library-list></div></section>
             ${renderContextCard()}
             </div>
             <section class="info-details" id="info-details" data-info-details aria-label="${uiText("workbench.assistant-dock.details")}" hidden>

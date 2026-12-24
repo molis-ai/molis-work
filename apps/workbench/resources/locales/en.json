@@ -164,6 +164,89 @@
     "workbench.assistant-process.failed-count": "{n} failed",
     "workbench.assistant-process.check-count": "{n} to verify",
     "workbench.assistant-process.check": "Check actions in this turn",
+    "workbench.assistant-reading.step": "{action}",
+    "workbench.assistant-reading.step-about": "{action} “{name}”",
+    "workbench.assistant-reading.doing": "{action}…",
+    "workbench.assistant-reading.doing-about": "{action} “{name}”…",
+    "workbench.assistant-reading.tally-materials": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "read {n} item",
+        "other": "read {n} items"
+      }
+    },
+    "workbench.assistant-reading.tally-from": "checked {from}",
+    "workbench.assistant-reading.tally-folder": "looked through the folder",
+    "workbench.assistant-reading.tally-commands": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "ran {n} command",
+        "other": "ran {n} commands"
+      }
+    },
+    "workbench.assistant-reading.tally-changed-files": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "changed {n} file",
+        "other": "changed {n} files"
+      }
+    },
+    "workbench.assistant-reading.tally-browser": "used the browser",
+    "workbench.assistant-reading.tally-computer": "used the computer",
+    "workbench.assistant-reading.tally-memories": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "used {n} memory",
+        "other": "used {n} memories"
+      }
+    },
+    "workbench.assistant-reading.places": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} edit",
+        "other": "{n} edits"
+      }
+    },
+    "workbench.assistant-reading.see-changes": "See changes",
+    "workbench.assistant-reading.hide-changes": "Hide changes",
+    "workbench.assistant-reading.changes-failed": "Couldn’t read these changes. Select again to retry.",
+    "workbench.assistant-reading.no-changes": "The text is the same. Only its format or place may have changed.",
+    "workbench.assistant-reading.check": "Check",
+    "workbench.assistant-reading.checked-done": "Checked: “{what}” went through. No need to do it again.",
+    "workbench.assistant-reading.checked-failed": "Checked: “{what}” did not go through.",
+    "workbench.assistant-reading.checked-not-run": "Checked: “{what}” did not run.",
+    "workbench.assistant-reading.look": "Peek",
+    "workbench.assistant-reading.look-named": "Peek: {title}",
+    "workbench.assistant-reading.open-now": "Open",
+    "workbench.assistant-reading.no-look": "This can’t be opened now. It may have been deleted, or you may not have access.",
+    "workbench.assistant-reading.no-more": "No other actions right now",
+    "workbench.assistant-reading.undo-created": "Undo creation",
+    "workbench.assistant-reading.undo-updated": "Undo this edit",
+    "workbench.assistant-reading.library": "Files in this conversation",
+    "workbench.assistant-reading.library-short": "Files",
+    "workbench.assistant-reading.library-count": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "Files in this conversation, {n} item",
+        "other": "Files in this conversation, {n} items"
+      }
+    },
+    "workbench.assistant-reading.group-made": "Made here",
+    "workbench.assistant-reading.group-given": "You attached",
+    "workbench.assistant-reading.group-linked": "Only linked",
+    "workbench.assistant-reading.started-here": "This conversation started from it",
+    "workbench.assistant-reading.earlier-turn": "Used in an earlier turn",
+    "workbench.assistant-reading.not-used": "Not used in this conversation",
+    "workbench.assistant-reading.go-to-turn": "Go to that message",
+    "workbench.assistant-reading.display": "Display settings",
+    "workbench.assistant-reading.opening": "When you choose a name",
+    "workbench.assistant-reading.opening-mix": "Peek at attachments, open what was made",
+    "workbench.assistant-reading.opening-peek": "Always peek first",
+    "workbench.assistant-reading.opening-open": "Always open",
+    "workbench.assistant-reading.opening-scope": "Only affects your conversations in this project",
+    "workbench.assistant-reading.opening-reset": "Restore default",
+    "workbench.assistant-reading.idle": "Nothing in progress",
+    "workbench.assistant-reading.idle-replied": "Nothing in progress · Last reply at {time}",
     "workbench.assistant-process.choose-search-source": "Choose a search source",
     "workbench.assistant-process.waiting": "Waiting {time}",
     "workbench.assistant-process.used": "Used {skills}",

@@ -35,6 +35,8 @@ export interface AssistantActivity {
   target: string;
   /** The display name alone, without parsing the full target. */
   provider?: string;
+  /** For a capability: its own name alone, as its owner calls it. */
+  title?: string;
   state: "started" | "completed" | "failed" | "unknown";
   /** For a read or change: the capability it used, so the surface that owns that data can refresh. */
   capability_id?: string;

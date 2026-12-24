@@ -589,6 +589,16 @@ export type PositionView = {
   paint(data: SurfaceHomeDisplay, index?: number): void; clear(): void; destroy(): void; expanded(): boolean; suspend(): void;
   recovery(): ReturnType<ReturnType<typeof createPositionCorrections>["recovery"]>; update(): Promise<void>;
 };
+/** What can be done to one object where it is listed, besides opening it. */
+export type ObjectAct = "peek" | "place" | "hand_off";
+const OBJECT_ACTS: readonly ObjectAct[] = ["peek", "place", "hand_off"];
+export interface PositionObjects {
+  /** What this object can be asked for here now. */
+  offers(subject: ActionSubject): Promise<ObjectAct[]>;
+  /** False when it is not offered (any more). A look opens beside `trigger`, which gets the focus back. */
+  act(kind: ObjectAct, subject: ActionSubject, trigger: HTMLElement): Promise<boolean>;
+  invalidate(): void; clear(): void; destroy(): void;
+}
 type PositionOptions = { source(): Record<string, unknown>; group?: number; batched?: boolean; defaults?: boolean; headerOnly?: boolean; visibilityRoot?: HTMLElement; onPaint?(): void; onNavigate?(): void };
 export type ReadPosition = <Result>(body: Record<string, unknown>, signal: AbortSignal) => Promise<Result>;
 export type PositionMount = (root: HTMLElement, read: ReadPosition, options: PositionOptions) => PositionView;
@@ -610,7 +620,7 @@ export async function withAnswerWords<Answer>(answer: Answer, words: PositionHos
 /** `shown`: whether the page holding the positions is shown, as its own lifetime says, so nothing here reads the page around it. */
 export function createPositionViews(host: PositionHost & { shown(): boolean; openObject?(subject: ActionSubject): unknown }) {
   const visible = (root: HTMLElement) => root.isConnected && !root.closest("[hidden]") && host.shown();
-  const mounts = new Set<ReturnType<typeof mountRead>>();
+  const mounts = new Set<ReturnType<typeof mountRead>>(), lists = new Set<PositionObjects>();
   const discussionObjects = new Map<HTMLElement, ReturnType<typeof mountDiscussionObjects>>();
   const mount = (root: HTMLElement, read: ReadPosition, options: PositionOptions) => mountRead(root, async <Result>(body: Record<string, unknown>, signal: AbortSignal) =>
     withAnswerWords(await read<Result>(body, signal), host.words, signal), options);
@@ -699,6 +709,44 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
     if (!options.batched) mounts.add(entry);
     return entry;
   }
+  /**
+   * The objects of a position one at a time, for a page that draws them itself where they belong (a conversation's rows and attachments). It reads
+   * the position's own list, so what may be looked at, placed or handed over, and with whose authority, is the same as in that list.
+   */
+  function objects(root: HTMLElement, read: ReadPosition, source: () => Record<string, unknown>): PositionObjects {
+    const worded: ReadPosition = async <Result>(body: Record<string, unknown>, signal: AbortSignal) => withAnswerWords(await read<Result>(body, signal), host.words, signal);
+    const controls = new Map<string, HomeControl>();
+    let data: SurfaceHomeDisplay | undefined, reading: Promise<void> | undefined, stop = new AbortController();
+    const shown = () => root.isConnected && host.shown();
+    const forget = () => { stop.abort(); stop = new AbortController(); reading = data = undefined; controls.clear(); };
+    const ready = () => reading ??= (async () => {
+      const { signal } = stop, value = await worded<SurfaceHomeDisplay>({ ...source(), expanded: true }, signal);
+      signal.throwIfAborted();
+      data = value; controls.clear();
+      value.groups.forEach((_group, index) => renderPositionGroup(value, index, controls));
+    })().catch(error => { if (!stop.signal.aborted) reading = undefined; throw error; });
+    const keyOf = (subject: ActionSubject, kind: ObjectAct) => [...controls].find(([, { target }]) => target.kind === kind && "subject" in target && target.subject.kind === subject.kind && target.subject.id === subject.id)?.[0];
+    const peek = createPositionPeek(root, worded, host, { source, expanded: () => true, visible: shown, displayed: () => data, lookup: key => controls.get(key),
+      async navigate(click, trigger) {
+        const navigate = host.navigationFrom(root);
+        trigger.setAttribute("aria-busy", "true");
+        try { if (navigate(await worded({ ...source(), click, expanded: true }, stop.signal))) peek.close(false); }
+        finally { trigger.removeAttribute("aria-busy"); }
+      } });
+    const entry = {
+      async offers(subject: ActionSubject) { await ready(); return OBJECT_ACTS.filter(kind => keyOf(subject, kind)); },
+      async act(kind: ObjectAct, subject: ActionSubject, trigger: HTMLElement) {
+        await ready();
+        const key = keyOf(subject, kind);
+        if (!key || !shown()) return false;
+        peek.open(key, trigger);
+        return true;
+      },
+      invalidate() { forget(); }, clear() { peek.close(); forget(); }, destroy() { peek.destroy(); forget(); lists.delete(entry); },
+    };
+    lists.add(entry);
+    return entry;
+  }
   function discussion(container: HTMLElement, api: DiscussionApi) {
     discussionObjects.get(container)?.clear();
     // A batch is read once for several messages, so its words are read here and not by each of the views it is drawn in.
@@ -708,6 +756,6 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
     discussionObjects.set(container, mounted);
     return mounted.bridge;
   }
-  const invalidate = () => { for (const entry of mounts) entry.invalidate(); for (const mounted of discussionObjects.values()) mounted.invalidate(); };
-  return { mount, invalidate, discussion };
+  const invalidate = () => { for (const entry of mounts) entry.invalidate(); for (const entry of lists) entry.invalidate(); for (const mounted of discussionObjects.values()) mounted.invalidate(); };
+  return { mount, objects, invalidate, discussion };
 }

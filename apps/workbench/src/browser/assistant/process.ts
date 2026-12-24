@@ -1,16 +1,7 @@
-import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
-import type { AssistantActivity, AssistantRoundMemory } from "@molis-ai/molis-work-contracts/services/assistant";
-import { formatClock, type el, type keyed, type placer, type setText } from "./stage.js";
-import type { Put, Round } from "./types.js";
-
-interface ProcessNode extends HTMLElement {
-  stepLines?: Map<string, HTMLElement>;
-  stepPlaced?: Set<Element> | null;
-  dismissedProjectAiRead?: boolean;
-}
-type ProcessInput = { glyph(name: string): HTMLElement; spinner(state?: string): HTMLElement; el: typeof el; keyed: typeof keyed; setText: typeof setText; placer: typeof placer };
-type ProcessHeader = { ring: HTMLElement; phrase: HTMLElement; count: HTMLElement; failed: HTMLElement; unknown: HTMLElement; time: HTMLElement };
+import type { AssistantActivity } from "@molis-ai/molis-work-contracts/services/assistant";
+import { formatClock, type setText } from "./stage.js";
+import type { Round } from "./types.js";
 
 // Each step's verb in the three forms a line takes (bare, under way, done), each its own key so each language says it whole.
 const VERBS: Record<string, [string, string, string]> = {
@@ -56,25 +47,14 @@ const VERB_GLYPH: Record<string, string> = { lookup: "search", "lookup-tools": "
   compact: "refresh", "browser-list": "globe", "browser-look": "globe", "browser-act": "globe", "computer-list": "system", "computer-look": "system", "computer-act": "system", approval: "alert" };
 const FAILURES: Record<string, string> = { invalid: "workbench.assistant-process.input-did-not-match-capability-s-contract", forbidden: "workbench.assistant-process.not-permitted-do", not_found: "workbench.assistant-process.what-needed-gone", conflict: "workbench.assistant-process.changed-meantime-needs-reading-again", too_large: "workbench.assistant-process.too-large",
   rate_limited: "workbench.assistant-process.too-many-requests-rate-limited", cancelled: "workbench.assistant-process.cancelled", timeout: "workbench.assistant-process.timed-out", unavailable: "workbench.assistant-process.capability-not-available-now", upstream: "workbench.assistant-process.service-relies-did-not-answer-completely", internal: "workbench.assistant-process.failed-while-running" };
-/** Refusals whose sort alone would not tell the person what to do: what the step says, and its link to External connections in Settings. */
+/** Refusals whose sort alone would not tell the person what to do: what the step says. */
 const FAILURE_CODES: Record<string, string> = { [WEB_SEARCH_QUOTA_EXHAUSTED]: "workbench.connectors.error.search-free-quota" };
-const CONNECTION_LINKS: Record<string, string> = { [WEB_SEARCH_QUOTA_EXHAUSTED]: "workbench.assistant-process.choose-search-source" };
-const RULES: Record<string, string> = { required: "workbench.assistant-process.something-required-missing", additionalProperties: "workbench.assistant-process.has-something-contract-does-not-include", type: "workbench.assistant-process.wrong-type", enum: "workbench.assistant-process.not-allowed-value" };
 
 const bare = (key: string) => globalThis.t.text(key);
 const started = (_: string, key: string) => globalThis.t.text(key);
 const completed = (_: string, __: string, key: string) => globalThis.t.text(key);
 const verb = (item: AssistantActivity, read: (bare: string, started: string, completed: string) => string = bare) => read(...(VERBS[item.verb] ?? OTHER));
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-const where = (path: string) => path === "/" ? globalThis.t.text("workbench.assistant-process.whole-input") : path.slice(1).split("/").join(" › ");
-const rawDetail = (item: AssistantActivity) => (item.failure || ERROR_REASONS[item.error_code!]) && item.detail ? item.detail : "";
-const memoryScope = (scope: string) => globalThis.t.text(scope === "personal" ? "workbench.assistant-process.personal" : scope === "character" ? "workbench.assistant-process.role" : "workbench.assistant-process.project");
-const keepFocus = (node: HTMLElement, place: Put) => {
-  const had = node.contains(document.activeElement) && document.activeElement;
-  place(node);
-  if (had && document.activeElement !== had) (had as HTMLElement).focus({ preventScroll: true });
-};
-
 function activityParts(item: AssistantActivity): [string, string] {
   const what = item.target ? (item.verb === "ask" ? globalThis.t.text("workbench.assistant-process.target-named", { target: item.target }) : " " + item.target) : "";
   if (item.verb === "child" && item.state === "failed") return [globalThis.t.text(item.error_code === "CANCELLED"
@@ -92,212 +72,22 @@ function activityParts(item: AssistantActivity): [string, string] {
   return [capital(verb(item)) + what, " — " + globalThis.t.text(reason)];
 }
 
-function failureWords(item: AssistantActivity) {
-  const kind = item.failure!.kind;
+export const memoryScope = (scope: string) => globalThis.t.text(scope === "personal" ? "workbench.assistant-process.personal" : scope === "character" ? "workbench.assistant-process.role" : "workbench.assistant-process.project");
+/** Why a step did not happen, in the person's words: from what was recorded with it, never from the owner's own message, which is for its developers. */
+export function failureWords(item: AssistantActivity): string {
+  const kind = item.failure?.kind, reason = REASONS[item.reason!];
+  if (reason) return globalThis.t.text(reason);
   if (item.verb === "read" || item.verb === "file-read") {
     if (kind === "not_found") return globalThis.t.text("workbench.assistant-process.missing-source");
     if (kind === "forbidden") return globalThis.t.text("workbench.assistant-process.denied-source");
   }
-  return globalThis.t.text(FAILURE_CODES[item.error_code!] ?? FAILURES[kind] ?? "workbench.assistant-process.not-finished");
+  return globalThis.t.text(FAILURE_CODES[item.error_code!] ?? ERROR_REASONS[item.error_code!] ?? FAILURES[kind!] ?? "workbench.assistant-process.not-finished");
 }
 
-function itemFacts(item: AssistantActivity) {
-  return [
-    item.skill && [globalThis.t.text("workbench.assistant-process.skill.bare"),
-      globalThis.t.text(item.skill.mode === "fork" ? "workbench.assistant-process.skill.fork" : "workbench.assistant-process.skill.inline", { revision: item.skill.revision })],
-    item.capability_id && [globalThis.t.text("workbench.assistant-process.capability-called"), item.capability_id, true],
-    item.failure && [globalThis.t.text("workbench.assistant-process.reason"), failureWords(item)],
-    !item.failure && ERROR_REASONS[item.error_code!] && [globalThis.t.text("workbench.assistant-process.reason"), globalThis.t.text(ERROR_REASONS[item.error_code!])],
-    ...(item.failure?.fields || []).map((field) => [where(field.path), globalThis.t.text(RULES[field.rule] ? RULES[field.rule] : "workbench.assistant-process.breaks-rule-contract")]),
-    !item.failure && !ERROR_REASONS[item.error_code!] && item.detail && [globalThis.t.text("workbench.assistant-process.what-came-back"), item.detail, true],
-  ].filter(Boolean) as [string, string, boolean?][];
-}
-
-function activitySummary(run: AssistantActivity[]) {
-  const live = [...run].reverse().find((item) => item.state === "started");
-  if (live) return activityParts(live).join("");
-  const named = new Set(run.filter(item => item.provider).map(item => item.verb));
-  const phrase = (item: AssistantActivity) => { const word = verb(item); return word.charAt(0).toLowerCase() + word.slice(1) + (item.provider ? " " + item.provider : ""); };
-  const said = [...new Set(run.filter(item => item.provider || !named.has(item.verb)).map(phrase))];
-  const parts = globalThis.listArg(said.slice(0, 2).map((part, index) => index ? part : capital(part)));
-  return said.length > 2 ? globalThis.t.text("workbench.assistant-process.what-more", { what: parts }) : globalThis.t.text("common.generated.formatted", { value: parts });
-}
-
-function renderProcessLine(
-  { el, glyph, spinner }: ProcessInput,
-  round: ProcessNode, item: AssistantActivity, index: number,
-  reports: ReadonlyMap<string, readonly string[]> | undefined, single?: HTMLElement,
-) {
-  const verbGlyph = () => item.state === "started" ? spinner() : item.state === "failed" || item.state === "unknown" ? spinner(item.state === "failed" ? "failed" : "verify") : glyph(VERB_GLYPH[item.verb] || "circle");
-  // Each receipt updates its own slot even when the provider reuses an earlier id.
-  const key = (item.sequence ?? index) + ":" + item.call_id;
-  const report = item.verb === "child" ? reports?.get(item.call_id) ?? [] : [];
-  const known = (round.stepLines ||= new Map()), shown = itemFacts(item);
-  const tag = report.length || shown.length || rawDetail(item) || item.state === "unknown" ? "DETAILS" : "P";
-  let node = single || known.get(key);
-  if (!single && (!node || node.tagName !== tag)) {
-    const fresh = tag === "P" ? el("p", "assistant-activity") : el("details", "assistant-activity-fold");
-    if (tag === "DETAILS") fresh.append(el("summary", "assistant-activity"), el("div", "assistant-activity-detail"));
-    fresh.setAttribute("data-entry", "a:" + key);
-    if (node) node.replaceWith(fresh);
-    known.set(key, node = fresh);
-  }
-  if (!node) throw new Error("Missing step");
-  if (!single) {
-    node.dataset.mwStep = "";
-    const head = tag === "P" ? node : node.firstElementChild as HTMLElement, words = activityParts(item).join("");
-    node.dataset.state = head.dataset.state = item.state;
-    if (head.dataset.text !== words || head.dataset.glyph !== item.state) {
-      head.dataset.text = words; head.dataset.glyph = item.state;
-      head.replaceChildren(verbGlyph(), el("span", "", words));
-    }
-  }
-  // The step's own code says the project's AI read permit is off; its text is never searched for it.
-  const aiPermitBlocked = item.state === "failed" && item.error_code === "sessions.project_ai_read_off" && !round.dismissedProjectAiRead;
-  const target = single && item.state === "failed" ? item.target : undefined;
-  const said = rawDetail(item), signature = JSON.stringify([item.state, target, shown, said, aiPermitBlocked, report]);
-  if ((single || tag === "DETAILS") && node.dataset.facts !== signature) {
-    node.dataset.facts = signature;
-    const rows: HTMLElement[] = shown.map(([label, value, original]) => { const row = el("p"), content = el("span", "", value); if (original) content.translate = false; row.append(el("span", "assistant-activity-label", label), content); return row; });
-    if (item.failure && CONNECTION_LINKS[item.error_code!]) {
-      const link = el("a", "mw-btn mw-btn--secondary mw-btn--sm", globalThis.t.text(CONNECTION_LINKS[item.error_code!]));
-      // In a row of its own: the body around a step lays out what it holds directly, which would take the button's own padding or width.
-      const row = el("p"); link.href = ACTION_RECOVERY_SETTINGS.reconnect; row.append(link); rows.push(row);
-    }
-    if (target) rows.unshift(el("p", "assistant-activity", target));
-    for (const text of report) rows.push(el("div", "assistant-msg assistant-msg--note", text));
-    if (aiPermitBlocked) {
-      if (!node.dataset.aiPermitOpened) { node.dataset.aiPermitOpened = "1"; (node as HTMLDetailsElement).open = true; }
-      const prompt = el("div", "mw-alert"); prompt.dataset.tone = "info"; prompt.dataset.aiPermitPrompt = "true";
-      const copy = el("span", "", globalThis.t.text("workbench.assistant-process.sessions-ai-read-prompt"));
-      const actions = el("span", "mw-empty__actions");
-      const openBtn = el("button", "mw-btn mw-btn--secondary mw-btn--sm", globalThis.t.text("workbench.assistant-process.sessions-ai-read-open")); openBtn.type = "button"; openBtn.dataset.sessionsOpenScope = "project_ai_read";
-      const skipBtn = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("workbench.assistant-process.sessions-ai-read-skip")); skipBtn.type = "button";
-      skipBtn.addEventListener("click", () => { round.dismissedProjectAiRead = true; round.querySelectorAll<HTMLElement>("[data-ai-permit-prompt]").forEach((p) => p.remove()); });
-      actions.append(openBtn, skipBtn); prompt.append(copy, actions); rows.unshift(prompt);
-    }
-    if (said) { const fold = el("details", "assistant-activity-raw"), content = el("p", "", said); content.translate = false; fold.append(el("summary", "", globalThis.t.text("workbench.assistant-process.original-message")), content); rows.push(fold); }
-    if (item.state === "unknown") {
-      const check = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("workbench.assistant-process.check"));
-      check.type = "button"; check.dataset.checkStep = item.call_id;
-      const result = el("div", "assistant-step-check"); result.setAttribute("role", "status");
-      rows.push(check, result);
-    }
-    const body = node.lastElementChild!;
-    body.replaceChildren(...rows);
-    if (!single) {
-      const fold = node as HTMLDetailsElement;
-      if ((item.state === "failed" || item.state === "unknown") && fold.dataset.userToggled === undefined) fold.open = true;
-      if (!fold.open) body.setAttribute("hidden", "until-found");
-    }
-  }
-  return node;
-}
-
-export const createProcess = (input: ProcessInput) => {
-  const { el, spinner, keyed, setText, placer } = input;
-  const headers = new WeakMap<HTMLElement, ProcessHeader>();
-  const activityLine = (item: AssistantActivity) => activityParts(item).join("");
-  const place = (round: ProcessNode, run: AssistantActivity[], put: Put, anchor: string, phase?: Round["phase"], skillLine?: string, reports?: ReadonlyMap<string, readonly string[]>) => {
-    const placed = (round.stepPlaced ||= new Set());
-    const box = keyed(round, "data-entry", "g:" + anchor, () => {
-      const box = el("details", "assistant-steps"), top = el("summary", "assistant-steps-summary");
-      const ring = spinner(), phrase = el("span"), slot = el("span", "assistant-step-slot");
-      const count = el("span", "assistant-step-count mw-num"), failed = el("span", "assistant-step-failed");
-      const unknown = el("span", "assistant-step-unknown"), time = el("span", "assistant-step-time mw-num");
-      headers.set(box, { ring, phrase, count, failed, unknown, time });
-      slot.append(phrase);
-      const meta = el("span", "assistant-step-meta");
-      meta.append(failed, unknown, count, time);
-      top.append(ring, slot, meta);
-      const body = el("div", "assistant-steps-body");
-      body.setAttribute("hidden", "until-found");
-      box.append(top, body);
-      return box;
-    });
-    const head = headers.get(box)!, single = run.length === 1;
-    const live = run.some(item => item.state === "started");
-    const failed = run.filter(item => item.state === "failed"), unknown = run.filter(item => item.state === "unknown");
-    const state = live ? "started" : failed.length ? "failed" : unknown.length ? "unknown" : "completed";
-    box.dataset.state = state;
-    const active = phase === "running" || phase === "starting" || phase === "compacting";
-    const ringState = phase === "awaiting-review" ? "approval" : phase === "awaiting-input" ? "answer"
-      : live || active ? "running" : state === "failed" || phase === "failed" ? "failed" : unknown.length ? "verify" : "round-ended";
-    if (head.ring.dataset.mwState !== ringState) head.ring.dataset.mwState = ringState;
-    const [words, outcome] = single ? activityParts(run[0]) : [activitySummary(run), ""];
-    setText(head.phrase, words);
-    const answered = single && !!run[0].answer;
-    box.toggleAttribute("data-answered", answered);
-    const title = answered ? "" : words + outcome;
-    if (head.phrase.title !== title) head.phrase.title = title;
-    setText(head.count, single ? "" : globalThis.t.text("workbench.assistant-process.count", { n: run.length }));
-    setText(head.failed, !failed.length ? "" : single ? outcome : globalThis.t.text(failed.every(item => item.verb === "read" || item.verb === "file-read")
-      ? "workbench.assistant-process.failed-reads" : "workbench.assistant-process.failed-count", { n: failed.length }));
-    setText(head.unknown, !unknown.length ? "" : single ? outcome : globalThis.t.text("workbench.assistant-process.check-count", { n: unknown.length }));
-    const body = box.lastElementChild!;
-    const focused = body.contains(document.activeElement) && document.activeElement;
-    const used = new Map(run.flatMap(item => item.skill?.name && item.skill.status === "succeeded" ? [[JSON.stringify([item.skill.id, item.skill.revision]), item.skill.name] as const] : []));
-    const showSkills = skillLine || used.size && !single;
-    if (!showSkills) for (const child of [...body.children]) if (child.getAttribute("data-entry") === "skills") child.remove();
-    if (single && !unknown.length) {
-      renderProcessLine(input, round, run[0], 0, reports, box);
-      const expandable = answered || body.childElementCount > 0;
-      box.dataset.plain = expandable ? "false" : "true";
-      (box.firstElementChild as HTMLElement).tabIndex = expandable ? 0 : -1;
-    } else {
-      delete box.dataset.facts;
-      box.dataset.plain = "false";
-      (box.firstElementChild as HTMLElement).tabIndex = 0;
-      const inBody = placer(body);
-      const mine = new Set<Element>(run.map((item, index) => { const one = renderProcessLine(input, round, item, index, reports); keepFocus(one, inBody); return one; }));
-      for (const child of [...body.children]) if (!mine.has(child) && child.getAttribute("data-entry") !== "skills") child.remove();
-    }
-    if (showSkills) {
-      const skills = keyed(body as HTMLElement, "data-entry", "skills", () => el("div", "assistant-round-skills"));
-      if (skillLine) {
-        if (skills.dataset.html !== skillLine) { skills.dataset.html = skillLine; skills.innerHTML = skillLine; }
-      } else {
-        delete skills.dataset.html;
-        setText(skills, globalThis.t.text("workbench.assistant-process.used", { skills: globalThis.listArg([...used.values()]) }));
-      }
-      box.dataset.plain = "false";
-      (box.firstElementChild as HTMLElement).tabIndex = 0;
-    }
-    if (box.open) body.removeAttribute("hidden");
-    keepFocus(box, put); placed.add(box);
-    if (focused && !focused.isConnected) (box.firstElementChild as HTMLElement).focus({ preventScroll: true });
-    return { box, time: head.time };
-  };
-  const sweep = (round: ProcessNode) => {
-    const placed = round.stepPlaced || new Set(); round.stepPlaced = null;
-    [...round.children].forEach((child) => { if (/^[ag]:/.test(child.getAttribute("data-entry") || "") && !placed.has(child)) child.remove(); });
-    for (const [id, node] of round.stepLines || []) if (!node.isConnected) round.stepLines!.delete(id);
-  };
-  const memory = (round: HTMLElement, trail: Round["memories_used"], put: Put) => {
-    const { used = [], omitted = [], uncertain = [], unverified, recording_error } = trail || {};
-    if (!(used.length || omitted.length || uncertain.length || unverified || recording_error)) return round.querySelector<HTMLElement>(':scope > .assistant-memories')?.remove();
-    const box = keyed(round, "data-entry", "memories", () => { const box = el("details", "assistant-steps assistant-memories"); box.append(el("summary", "assistant-steps-summary")); return box; });
-    const signature = JSON.stringify(trail);
-    if (box.dataset.signature === signature) return put(box);
-    box.dataset.signature = signature;
-    setText(box.firstElementChild!, globalThis.t.text("workbench.assistant-process.provided-n-n", { n: used.length }) + (omitted.length ? " · " + globalThis.t.text("workbench.assistant-process.n-left-out", { n: omitted.length }) : ""));
-    while (box.children[1]) box.children[1].remove();
-    const note = (text: string) => box.append(el("p", "assistant-memory-omitted", globalThis.t.text(text)));
-    const lines = (items: AssistantRoundMemory[]) => items.forEach((item) => {
-      const row = el("p", "assistant-activity assistant-memory");
-      row.append(el("span", "assistant-memory-scope", memoryScope(item.scope)), item.content_changed ? globalThis.t.text("workbench.assistant-process.memory-updated-old-text-hidden") : item.text);
-      row.title = item.origin || "";
-      box.append(row);
-    });
-    lines(used);
-    if (uncertain.length || unverified) note("workbench.assistant-process.memory-delivery-unconfirmed");
-    lines(uncertain);
-    if (recording_error) note("workbench.assistant-process.turn-reference-not-saved");
-    if (omitted.length) { note(omitted.every((item) => item.reason === "budget") ? "workbench.assistant-process.left-out-length" : "workbench.assistant-process.left-out-length-count"); lines(omitted); }
-    put(box);
-  };
-  return { activityLine, place, sweep, memory, memoryScope };
-};
+export const activityLine = (item: AssistantActivity) => activityParts(item).join("");
+/** A step by name, whatever became of it. */
+export const stepName = (item: AssistantActivity) => capital(verb(item)) + (item.target ? " " + item.target : "");
+export const stepIcon = (item: AssistantActivity) => VERB_GLYPH[item.verb] ?? "circle";
 
 export const createRetries = (input: { root: HTMLElement; setText: typeof setText }) => {
   let timer = 0;

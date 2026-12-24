@@ -6,7 +6,7 @@ import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionInputSubject, actionResultSubject, declaredChangeView, type ActionSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import { folderQuestion, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { folderQuestion, type AssistantUndoable, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
 import { changeIdentity, type AssistantStore, type StoredRoundResult, type StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
@@ -248,8 +248,8 @@ export class AssistantOutcomes {
     if (showCard) recordAssistantResultCard(this.store, work, view, output, this.now(), step?.run_id);
     void this.link.jobs.follow(work, view, output).catch(() => undefined);
     this.spendUndos(work, view, input);
-    this.recordUndo(work, view, output);
     const result = actionResultSubject(view.action, input, output);
+    this.recordUndo(work, view, output, result && step?.run_id ? { run_id: step.run_id, ...result.subject } : undefined);
     if (!result) return;
     const { kind, id } = result.subject;
     // An action that declares its result and tells no version left the object as the work last recorded it: that version tells a later edit by the
@@ -283,14 +283,14 @@ export class AssistantOutcomes {
   }
 
   /** A change that declares how it is undone leaves that undo on its work, with the exact input its output gives. */
-  recordUndo(work: StoredWork, view: ActionView, output: unknown): void {
+  recordUndo(work: StoredWork, view: ActionView, output: unknown, made?: AssistantUndoable["made"]): void {
     const undo = declaredUndo(view, output);
     if (!undo) return;
     const adoptionId = view.provider.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID ? undo.input.adoption_id : undefined;
     const undoId = typeof adoptionId === "string" ? adoptionId : randomUUID();
     if (adoptionId && this.store.undos(this.actorId, work.work_id).some(record => record.undo_id === undoId)) return;
     this.store.saveUndo(this.actorId, { undo_id: undoId, work_id: work.work_id, ...changeIdentity(view), state: "available",
-      created_at: this.now().toISOString(), ...undo });
+      created_at: this.now().toISOString(), ...(made ? { made } : {}), ...undo });
   }
 
   #undoing = new Map<string, Promise<AssistantWorkView>>();

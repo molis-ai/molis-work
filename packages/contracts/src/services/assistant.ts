@@ -792,6 +792,8 @@ export interface AssistantUndoable {
   state: "available" | "undone" | "failed";
   created_at: string;
   undone_at?: string;
+  /** What it was done to, and in which round; absent when the change names no object or no round. */
+  made?: { run_id: string; kind: string; id: string };
   /** Why taking it back did not work, in the owner's words. */
   detail?: string;
   /** The owner's capability that takes it back: once it has, the owner's page rereads, as after the change itself. */

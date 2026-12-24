@@ -32,7 +32,7 @@ export const rssIntegrationManifest = {
     { integration_id: "bilibili", kind: "site_reader", hosts: ["b23.tv", "bilibili.com", "*.bilibili.com"] },
     { integration_id: "xiaohongshu", kind: "site_reader", hosts: ["xiaohongshu.com", "*.xiaohongshu.com"] },
     { integration_id: "custom-rss", kind: "source", service_id: "rss", title: { key: "rss.source.title" }, presentation: "rss-http",
-      setup: { fields: [{ key: "feed_url", label: { key: "rss.source.address" }, editable: true }], presets, target: { transport: "https", url_field: "feed_url" } } },
+      setup: { fields: [{ key: "feed_url", label: { key: "rss.source.address" }, editable: true }], presets, target: { transport: "https", url_field: "feed_url", reads_feeds: true } } },
     { integration_id: "youtube-channel", kind: "source", service_id: "rss", title: { key: "rss.channel.title" },
       setup: { fields: [{ key: "channel_id", label: { key: "rss.channel.address" }, pattern: "^UC[A-Za-z0-9_-]{22}$" }],
         target: { transport: "https", url_template: youtubeChannelFeedUrl("{channel_id}") } } },

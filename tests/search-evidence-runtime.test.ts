@@ -64,6 +64,20 @@ test("an anonymous source cannot register an undeclared origin, field, authority
   ]) invalid({ integrations: [{ ...source, setup: { ...setup, ...change } }] });
 });
 
+test("a source declares that it reads feeds only when a feed's address is all it needs", () => {
+  const { manifest } = publicPackage().payload, source = manifest.integrations![0]!;
+  const parse = (setup: object) => parsePluginManifest({ ...manifest, integrations: [{ ...source, setup }] } as never);
+  const address = { key: "address", label: "Address" }, topic = { key: "topic", label: "Topic" };
+  const target = { transport: "https", url_field: "address" }, feed = { ...target, reads_feeds: true };
+  parse({ fields: [address], target: feed });
+  parse({ fields: [address, topic], target });
+  for (const setup of [
+    { fields: [address, topic], target: feed },
+    { fields: [address], target: { ...target, reads_feeds: "page" } },
+    { fields: [address], target: { transport: "https", url_template: "https://example.com/list/{address}", reads_feeds: true } },
+  ]) assert.throws(() => parse(setup), { code: "plugin.declaration_invalid" });
+});
+
 test("Feed uses a newly installed anonymous service, RSS and a video channel across restart and withdrawal", sandboxTimeout, async t => {
   const home = await installedPackageHost({ catalog: true });
   t.after(() => home.close());

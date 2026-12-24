@@ -52,17 +52,17 @@ LIST.lobby = () => ({ t: "", g: [] });
 /* ---- 外壳：顶上换成名字、找、新建；左下只留你；右下留不属于哪个项目的几格 ---- */
 const LBTOP = () => `<span class="lbo">${I("logo")}<b>Molis Work</b></span><span class="lbdemo" data-demo>${[["a", L("甲 接着做", "A Pick up", "甲 続きから")], ["b", L("乙 一列大字", "B Index", "乙 大きな一覧")]].map(([v, t]) => `<button data-a="lbvar" data-v="${v}" aria-pressed="${lbv() === v}">${t}</button>`).join("")}</span><span class="sp"></span><button class="bt q lbfd" data-a="lbfind" aria-keyshortcuts="Meta+K" aria-label="${L("找", "Find", "検索")}">${I("search")}<span class="hidn">${L("找", "Find", "検索")}</span><kbd class="kb hidn">⌘K</kbd></button>${F().lbs === "first" ? "" : `<button class="bt" data-a="newproj" aria-label="${L("新建项目", "New project", "新規プロジェクト")}">${I("plus")}<span class="hidn">${L("新建项目", "New project", "新規プロジェクト")}</span></button>`}`;
 {
-  const drawBefore = draw, footBefore = foot, wsBefore = A.ws, sendBefore = send;
+  const drawBefore = draw, footBefore = foot, sendBefore = send;
   draw = function () { if (lbOn()) S.p[S.fp].nolist = true; drawBefore(); const on = lbOn(), app = $(".app"); app.classList.toggle("lobby", on); if (!on) return; $("#lay").hidden = true; app.style.setProperty("--rw", "0px"); const s = $("#main .strip"); s.innerHTML = LBTOP(); $$("#rail [data-v=things],#rail [data-v=talk]").forEach(x => x.remove()); lbalign(true); };
   foot = function () {
     footBefore(); if (!lbOn()) return; const x = lbTo(), ta = $("#say"), ch = $("#ch");
-    $("#rings").innerHTML = ring("me", L("你和设置", "You and settings"), "me"); $("#stt").hidden = false; $("#stt").innerHTML = I("chat"); $("#stt").dataset.s = "";
+    $("#rings").innerHTML = ring("me", L("你和设置", "You and settings"), "me"); $("#stt").hidden = false; $("#stt").innerHTML = I("chat"); $("#stt").dataset.s = ""; $("#stt").dataset.cap = L("说给助理", "Tell the assistant", "アシスタントに話す"); $("#stt").setAttribute("aria-label", $("#stt").dataset.cap);
     ta.placeholder = kind() === "phone" ? L("交给助理…", "Ask the assistant…", "アシスタントに頼む…") : x.fresh ? L(`在「${x.t}」里先做什么？`, `What comes first in ${x.t}?`, `「${x.t}」で最初に何をしますか？`) : L("交给助理一件事，或者问一句", "Give the assistant a task, or ask", "アシスタントに頼む、または質問する");
     /* 开始写了才说明这句话归哪个项目，能换 */
     if (ta.value.trim() && !S.att.length) { ch.hidden = false; $("#cap").classList.add("hh"); ch.innerHTML = `<button class="chip lbto" id="lbto" data-a="pop" data-v="at|lbto" aria-haspopup="menu">${I(x.i || "folder")}<span class="el">${x.t}</span>${I("down")}</button>`; }
   };
   send = function (t) { if (!lbOn()) return sendBefore(t); const x = lbTo(), v = (t ?? $("#say").value).trim(); if (!v) return; $("#say").value = ""; Object.assign(S, { att: [], tag: null, grown: false, pop: null }); F().lbtold = { id: x.id, t: v }; draw(); land($(`.lbr[data-v="${x.id}"],.lbi[data-v="${x.id}"]`)); toast(L(`「${x.t}」里开始办了`, `Started in ${x.t}`, `「${x.t}」で始めました`), () => A.lbgo(x.id), L("去看看", "Open", "開く")); };
-  A.ws = v => { wsBefore(v); };
+  const cardBefore = A.card; A.card = (...x) => lbOn() ? $("#say").focus() : cardBefore(...x); /* 这一页没有「眼前这段对话」，圆只是去写话 */
 }
 $("#say").addEventListener("input", e => { if (lbOn() && !e.isComposing) foot(); });
 POPS.lbto = () => ({ at: "#lbto", w: 260, h: gh(L("这句话归哪个项目", "Which project is this for", "どのプロジェクトの話？")) + LBL().map(x => rw({ i: x.i || "folder", n: x.t, a: "lbpick", v: x.id, cur: x.id === lbTo().id })).join("") });

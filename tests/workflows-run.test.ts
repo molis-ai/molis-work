@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { ActionError, bindActionHandler, defineSearchEntriesAction, type ActionCallContext, type ActionDefinition, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, defineSearchEntriesAction, type ActionCallContext, type ActionDefinition, type ActionReference, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginActionDirectory, PluginDatabase, PluginExecutionControl, PluginInvalidateTarget, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { assistantHandedActions, type AssistantHandedRunInput, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
-import { withTrustedDecision } from "@molis-ai/molis-work-kernel";
+import { ActionService, assertActionInput, withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { createActionDefinition, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
-import { brokenValue, flatSteps, numberOf, parseSteps, stepsBefore, withFreshIds, workflowsActions as w, type RunView, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
+import { brokenValue, createWorkflowsPlugin, flatSteps, numberOf, parseSteps, stepsBefore, withFreshIds, WORKFLOWS_DATABASE, WORKFLOWS_PLUGIN_ID, workflowsActions as w, workflowsManifest, type RunView, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { memoryWorkflowsStore, workflowChoices, workflowsTestService } from "./fixtures/workflows-actions.js";
@@ -539,4 +541,214 @@ test("a saved path is refused when it cannot mean anything, and kept when it is 
   await assert.rejects(create(undefined as never, { otherwise: "show" }), { code: "workflows.invalid" }, "without paths it only goes on or ends, as its sentence says");
   const { workflow } = await create([path([]), path(["no"])]);
   assert.deepEqual(Object.keys((await s.call(w.get, { id: workflow.workflow_id })).gaps), [JUDGE], "a path nobody chose an answer for keeps the run from starting");
+});
+
+/** Runs the real `createWorkflowsPlugin()` start wiring against an in-memory partition database and captures `services.ui.invalidate` calls. */
+async function pluginWorld(options: { send?: () => void | Promise<void>; undo?: (onEnter: () => void) => void | Promise<void>; writeFail?: () => boolean } = {}) {
+  const db = new DatabaseSync(":memory:");
+  db.exec(WORKFLOWS_DATABASE.schema);
+  const invalidated: (PluginInvalidateTarget | undefined)[] = [];
+  const running = new Set<Promise<unknown>>();
+  let revoked = false;
+  const service = new ActionService(undefined, { pluginPermits: () => true });
+  const nested = (control: PluginExecutionControl): ActionCallContext => ({ ...person, ...(control.signal ? { signal: control.signal } : {}), audience: "workflow",
+    delegated_by: WORKFLOWS_PLUGIN_ID, delegated_audience: person.audience, delegated_from_person: true });
+  const database: PluginDatabase = {
+    get: (sql, params = []) => (db.prepare(sql).get(...params) as Record<string, string | number | null> | undefined) ?? null,
+    all: (sql, params = []) => db.prepare(sql).all(...params) as Record<string, string | number | null>[],
+    async transaction(run, writeOptions) {
+      if (revoked) throw new ActionError("actions.forbidden", "Caller revoked", { text_key: "common.error.forbidden" });
+      await writeOptions?.before?.();
+      db.exec("BEGIN");
+      try {
+        const result = run({
+          get: (sql, params = []) => (db.prepare(sql).get(...params) as Record<string, string | number | null> | undefined) ?? null,
+          all: (sql, params = []) => db.prepare(sql).all(...params) as Record<string, string | number | null>[],
+          run: (sql, params = []) => db.prepare(sql).run(...params),
+          savepoint() { throw new Error("unused"); },
+        });
+        db.exec("COMMIT");
+        return result;
+      } catch (error) { db.exec("ROLLBACK"); throw error; }
+    },
+  };
+  const directory: PluginActionDirectory = {
+    discover: async () => service.discover(nested({ beforeEffect: async () => undefined } as PluginExecutionControl)),
+    discoverOne: async (reference: ActionReference) => (await service.discover(nested({ beforeEffect: async () => undefined } as PluginExecutionControl)))
+      .find(row => row.capability_id === reference.capability_id && (!reference.provider_id || row.provider.provider_id === reference.provider_id)),
+    invoke: <O = unknown>(reference: ActionReference, input: unknown, control?: PluginExecutionControl) =>
+      service.invoke(nested(control ?? ({ beforeEffect: async () => undefined } as PluginExecutionControl)), reference, input) as Promise<O>,
+    check: async (reference: ActionReference, input: unknown) => {
+      const view = (await service.discover(nested({ beforeEffect: async () => undefined } as PluginExecutionControl))).find(row => row.capability_id === reference.capability_id);
+      if (!view) throw new ActionError("actions.dependency_missing", "Action unavailable", { text_key: "common.error.unavailable" });
+      assertActionInput(view.action.input_schema, input);
+    },
+  };
+  const services: NonNullable<PluginStartContext["services"]> = {
+    database,
+    actions: { directory, availability: () => ({ available: false, code: "actions.unavailable", reason: "unused" }), discoverOne: async () => undefined, discover: async () => [],
+      invoke: async () => { throw new Error("unused"); }, invokeQuery: async () => { throw new Error("unused"); } },
+    ui: { register() {}, unregister() {}, invalidate(target) { invalidated.push(target); } },
+    background: {
+      keep() {},
+      async start(work: (control: PluginExecutionControl) => Promise<unknown>, { signal }: { signal?: AbortSignal } = {}) {
+        const control: PluginExecutionControl = { ...(signal ? { signal } : {}), beforeEffect: async () => { signal?.throwIfAborted(); }, assert_authority_current: () => signal?.throwIfAborted() };
+        const result = Promise.resolve().then(() => work(control));
+        running.add(result); void result.finally(() => running.delete(result)).catch(() => undefined);
+        return { result, cancel: () => undefined };
+      },
+    } as never,
+    fixedVersions: {} as never,
+    model: {
+      availability: () => ({ available: true }),
+      complete: async () => {
+        if (options.writeFail?.()) throw Object.assign(new Error("model failed"), { code: "plugin.model_failed", kind: "upstream" });
+        return { text: "", validateResult() {}, value: { title: "周六提醒", text: "正文" } };
+      },
+    } as never,
+  };
+  const started = await createWorkflowsPlugin().start({
+    install_id: "wf-inv-test", installation_generation: "1", plugin_id: WORKFLOWS_PLUGIN_ID, provider_id: WORKFLOWS_PLUGIN_ID,
+    deployment: "local", grants: workflowsManifest.permissions.map(p => p.permission), project_id: PROJECT, services, requireGrant() {},
+  });
+  service.registerProvider({ provider: { provider_id: WORKFLOWS_PLUGIN_ID, plugin_id: WORKFLOWS_PLUGIN_ID, title: workflowsManifest.name, kind: "plugin", project_id: PROJECT },
+    definitions: workflowsManifest.actions!, handlers: started.actions! });
+
+  const back = define<{ id: string }, { ok: boolean }>("ledger.rows.remove", "local_write", "拿掉", object({ id: text }), object({ ok: { type: "boolean" } }));
+  const put = define<{ title: string }, { id: string }>("ledger.rows.put", "local_write", "记一行", object({ title: text }), object({ id: text }));
+  const reversible = { ...put, action: { ...put.action, undo: { capability_id: back.capability_id, input: { id: "id" } } } } as unknown as typeof put;
+  const send = define<{ to: string; text: string }, { id: string }>("letters.send", "external_send", "发一封信", object({ to: text, text }), object({ id: text }));
+  const read = define<Record<string, never>, { left: number }>("table.rows.query", "query", "查场次", object({}, []), object({ left: { type: "integer" } }));
+  let undoInFlightCount = -1;
+  service.registerProvider({ provider: { provider_id: "ledger", title: "账本", kind: "system" }, definitions: [reversible, back, send, read], handlers: [
+    bindActionHandler(reversible, async () => ({ id: "row-1" })),
+    bindActionHandler(back, async () => { await options.undo?.(() => { undoInFlightCount = invalidated.length; }); return { ok: true }; }),
+    bindActionHandler(send, async () => { await options.send?.(); return { id: "letter-1" }; }),
+    bindActionHandler(read, async () => ({ left: 12 })),
+  ] });
+
+  const call = <I, O>(action: ActionDefinition<I, O>, input: I, caller = person) => service.invoke(caller, action, input) as Promise<O>;
+  const press = (input: Record<string, unknown>) => {
+    const entry = { source: "web" as const, message_ref: "press" }, caller = { ...person, user_action: entry };
+    return withTrustedDecision({ actor_id: "person", project_id: PROJECT, entry, action: { capability_id: w.send.capability_id, provider_id: WORKFLOWS_PLUGIN_ID }, input,
+      attachExecution: () => undefined, assertCurrent: () => undefined, beforeEffect: async () => undefined } as never, () => service.invoke(caller as never, w.send, input)) as Promise<RunView>;
+  };
+  const settled = async () => { while (running.size) await Promise.allSettled([...running]); };
+  return { call, press, settled, invalidated, close: () => db.close(), setRevoked: (next: boolean) => { revoked = next; }, undoInFlightCount: () => undoInFlightCount };
+}
+
+test("P1-9 undoStep, stop and terminal/non-running answer declare invalidates:['self'] and fire ui.invalidate for the run's workflow", async t => {
+  for (const action of [w.start, w.answer, w.stop, w.undoStep]) {
+    assert.deepEqual(action.action.invalidates, ["self"], `${action.capability_id} declares invalidates: ["self"]`);
+  }
+
+  let sendFails = false, undoFails = false, modelFails = false;
+  const s = await pluginWorld({
+    send: () => { if (sendFails) throw new Error("connection lost"); },
+    undo: onEnter => { onEnter(); if (undoFails) throw new Error("owner stopped answering"); },
+    writeFail: () => modelFails,
+  });
+  t.after(() => s.close());
+  const targetOf = (id: string) => ({ topics: ["self"], subjects: [{ kind: "workflow", id }] });
+
+  // 1. undoStep: fires ui.invalidate right after persisting undo_sent_at (even when invoke fails) AND again after persisting undone_at.
+  const putStep = { step_id: "step-put1", type: "ability", title: "记一行", group: "账本", action: { capability_id: "ledger.rows.put", provider_id: "ledger" }, input: { title: { value: "一笔" } } };
+  const { workflow: undoFlow } = await s.call(w.create, { title: "可撤销", steps: [putStep] });
+  const { run: undoRun1 } = await s.call(w.start, { id: undoFlow.workflow_id });
+  await s.settled();
+
+  // Refused before writing (caller revoked): nothing is written or invalidated.
+  s.invalidated.length = 0;
+  s.setRevoked(true);
+  await assert.rejects(s.call(w.undoStep, { id: undoRun1.run_id, step: "step-put1" }), { code: "actions.forbidden" });
+  s.setRevoked(false);
+  assert.deepEqual(s.invalidated, [], "revoked undoStep announces nothing");
+
+  // Sent and failed: undo_sent_at persisted and ui.invalidate fired for the workflow.
+  undoFails = true;
+  await assert.rejects(s.call(w.undoStep, { id: undoRun1.run_id, step: "step-put1" }), /owner stopped answering/u);
+  assert.ok((await s.call(w.run, { id: undoRun1.run_id })).run.steps[0]!.undo_sent_at, "failed undo keeps undo_sent_at mark");
+  assert.deepEqual(s.invalidated, [targetOf(undoFlow.workflow_id)], "failed undo notifies open pages of undo_sent_at");
+
+  // Retry succeeds with again:true: ui.invalidate fires once before reach.invoke (after undo_sent_at) and once after undone_at.
+  undoFails = false;
+  s.invalidated.length = 0;
+  const undone = await s.call(w.undoStep, { id: undoRun1.run_id, step: "step-put1", again: true });
+  assert.ok(undone.run.steps[0]!.undone_at);
+  assert.equal(s.undoInFlightCount(), 1, "ui.invalidate already fired right after persisting undo_sent_at before invoke completed");
+  assert.deepEqual(s.invalidated, [targetOf(undoFlow.workflow_id), targetOf(undoFlow.workflow_id)], "succeeded undo notifies after undo_sent_at and again after undone_at");
+
+  // 2. stop (halt): fires ui.invalidate even for waiting, checking and held runs (not running carryOn).
+  const sendStep = { step_id: "step-send1", type: "ability", title: "发一封信", group: "账本", action: { capability_id: "letters.send", provider_id: "ledger" }, input: { to: { value: "a@b.c" }, text: { value: "hi" } } };
+  const { workflow: sendFlow } = await s.call(w.create, { title: "停下通知", steps: [sendStep] });
+
+  // 2a. waiting run -> stop
+  const { run: waitingRun } = await s.call(w.start, { id: sendFlow.workflow_id });
+  await s.settled();
+  assert.equal((await s.call(w.run, { id: waitingRun.run_id })).run.state, "waiting");
+  s.invalidated.length = 0;
+  assert.equal((await s.call(w.stop, { id: waitingRun.run_id })).run.state, "stopped");
+  assert.deepEqual(s.invalidated, [targetOf(sendFlow.workflow_id)], "stop on waiting run notifies open pages");
+
+  // 2b. checking run -> stop
+  const { run: checkingRun } = await s.call(w.start, { id: sendFlow.workflow_id });
+  await s.settled();
+  const pendingSend = (await s.call(w.run, { id: checkingRun.run_id })).run.steps[0]!.send!;
+  sendFails = true;
+  assert.equal((await s.press({ id: checkingRun.run_id, step: "step-send1", version: pendingSend.version, action: pendingSend.action, input: pendingSend.input })).run.state, "checking");
+  sendFails = false;
+  s.invalidated.length = 0;
+  assert.equal((await s.call(w.stop, { id: checkingRun.run_id })).run.state, "stopped");
+  assert.deepEqual(s.invalidated, [targetOf(sendFlow.workflow_id)], "stop on checking run notifies open pages");
+
+  // 2c. held run -> stop
+  const { workflow: heldFlow } = await s.call(w.create, { title: "失败停下", steps: [{ step_id: "step-write", type: "ai", how: "write", instructions: "写一段", uses: [] }] });
+  modelFails = true;
+  const { run: heldRun } = await s.call(w.start, { id: heldFlow.workflow_id });
+  await s.settled();
+  modelFails = false;
+  assert.equal((await s.call(w.run, { id: heldRun.run_id })).run.state, "held");
+  s.invalidated.length = 0;
+  assert.equal((await s.call(w.stop, { id: heldRun.run_id })).run.state, "stopped");
+  assert.deepEqual(s.invalidated, [targetOf(heldFlow.workflow_id)], "stop on held run notifies open pages");
+
+  // 3. answer ending in a non-running state (skipping carryOn): fires ui.invalidate for all three shapes.
+  // 3a. Terminal review -> done
+  const readStep = { step_id: "step-read1", type: "ability", title: "查场次", group: "账本", action: { capability_id: "table.rows.query", provider_id: "ledger" }, input: {} };
+  const { workflow: reviewFlow } = await s.call(w.create, { title: "终态审阅", steps: [readStep, { step_id: "step-rev-1", type: "review", uses: [{ step: "step-read1", path: "left" }] }] });
+  const { run: reviewRun } = await s.call(w.start, { id: reviewFlow.workflow_id });
+  await s.settled();
+  assert.equal((await s.call(w.run, { id: reviewRun.run_id })).run.state, "waiting");
+  s.invalidated.length = 0;
+  const reviewDone = await s.call(w.answer, { id: reviewRun.run_id, step: "step-rev-1", answer: "read", text: "确认无误" });
+  await s.settled();
+  assert.equal(reviewDone.run.state, "done");
+  assert.deepEqual(s.invalidated, [targetOf(reviewFlow.workflow_id)], "terminal review answer notifies open pages");
+
+  // 3b. Terminal judge (otherwise: "show") -> ended
+  const { workflow: judgeFlow } = await s.call(w.create, { title: "终态判断", steps: [readStep, {
+    step_id: "step-jud-1", type: "judge", uses: [{ step: "step-read1", path: "left" }], test: { operator: "at_most", than: 20 }, otherwise: "show",
+    paths: [{ path_id: "path-no-01", when: ["no"], steps: [putStep] }],
+  }] as never });
+  const { run: judgeRun } = await s.call(w.start, { id: judgeFlow.workflow_id });
+  await s.settled();
+  assert.equal((await s.call(w.run, { id: judgeRun.run_id })).run.state, "waiting");
+  s.invalidated.length = 0;
+  const judgeEnded = await s.call(w.answer, { id: judgeRun.run_id, step: "step-jud-1", answer: "read" });
+  await s.settled();
+  assert.equal(judgeEnded.run.state, "ended");
+  assert.deepEqual(s.invalidated, [targetOf(judgeFlow.workflow_id)], "terminal judge answer notifies open pages");
+
+  // 3c. Failed-send (checking) -> waiting via answer: "again"
+  const { run: retrySendRun } = await s.call(w.start, { id: sendFlow.workflow_id });
+  await s.settled();
+  const toSend = (await s.call(w.run, { id: retrySendRun.run_id })).run.steps[0]!.send!;
+  sendFails = true;
+  assert.equal((await s.press({ id: retrySendRun.run_id, step: "step-send1", version: toSend.version, action: toSend.action, input: toSend.input })).run.state, "checking");
+  sendFails = false;
+  s.invalidated.length = 0;
+  const backToWaiting = await s.call(w.answer, { id: retrySendRun.run_id, step: "step-send1", answer: "again" });
+  await s.settled();
+  assert.equal(backToWaiting.run.state, "waiting");
+  assert.deepEqual(s.invalidated, [targetOf(sendFlow.workflow_id)], "failed-send retry back to waiting notifies open pages");
 });

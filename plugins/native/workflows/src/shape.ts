@@ -82,6 +82,10 @@ export const isStepValue = (source: ValueSource | string): source is StepValue =
 
 export const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** C-05 floor: same-origin internal path only, matching `action-types-meta.ts` (never `//host`, `https:`, `javascript:`, backslashes or control chars). */
+export const isInternalHref = (value: unknown): value is string =>
+  typeof value === "string" && /^\/(?!\/)/u.test(value) && !/[\\\u0000-\u0020\u007f]/u.test(value);
+
 /** A value as words, where words are wanted: a list of plain values reads as one line of them, anything with parts as its JSON. */
 export function asText(value: unknown): string {
   if (value === undefined || value === null) return "";

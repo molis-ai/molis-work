@@ -256,3 +256,60 @@ test("Decision 105: Workflows keeps unknown extra fields on envelope, project an
   } finally { db.close(); }
   assert.throws(() => b.run(run.run_id), { code: "workflows.not_found" });
 });
+
+test("P2-5 C-05: synced workflow run and item steps accept internal presentation links and reject non-internal hrefs", t => {
+  const f = fixture(t), [a, b] = f.stores;
+  const steps = parseSteps([
+    STEPS[0],
+    { step_id: "step-each1", type: "each", uses: [{ step: "step-write", path: "text" }], steps: [STEPS[1]!] },
+  ]);
+  const each = steps[1] as Extract<(typeof steps)[number], { type: "each" }>;
+  const flow = a!.create({ title: "链接校验", steps });
+  const run = a!.beginRun(flow);
+  const validLink = { label: "打开文档", href: "/projects/project/pages/doc-1" };
+  const saved = a!.saveRun(run, {
+    ...run,
+    state: "done",
+    steps: run.steps.map((step, index) => index === 0
+      ? { ...step, state: "done" as const, presentation: { summary: "完成", link: validLink } }
+      : { ...step, state: "done" as const }),
+  });
+  a!.addItems(saved, each, [{
+    id: "item-1", title: "第一条", value: { id: "item-1" }, state: "done",
+    steps: [{ step_id: "step-look1", state: "done", presentation: { summary: "完成", link: validLink } }],
+    updated_at: saved.updated_at,
+  }]);
+  const [defEvent, runEvent, itemEvent] = [f.take(), f.take(), f.take()];
+  f.deliver(defEvent);
+  f.deliver(runEvent);
+  f.deliver(itemEvent);
+  assert.equal(f.replicas[1]!.counts().conflicts, 0);
+  assert.deepEqual(b!.run(run.run_id).steps[0]!.presentation?.link, validLink);
+  assert.deepEqual(b!.item(run.run_id, "step-each1", "item-1").steps[0]!.presentation?.link, validLink);
+
+  const unsafeHrefs = [
+    "https://evil.example",
+    "javascript:alert(1)",
+    "//evil.example/path",
+    "/\\evil.example",
+    "/projects/project/has space",
+    "/projects/project/has\nnewline",
+  ];
+  for (const href of unsafeHrefs) {
+    const tamperedRun = structuredClone(runEvent.value) as { record: { steps_json: string } };
+    const runSteps = JSON.parse(tamperedRun.record.steps_json) as Array<Record<string, unknown>>;
+    runSteps[0]!.presentation = { summary: "完成", link: { label: "点击", href } };
+    tamperedRun.record.steps_json = JSON.stringify(runSteps);
+    f.deliver({ ...runEvent, operationId: `bad-run-${href}`, value: tamperedRun, revision: f.revision() });
+    assert.throws(() => f.replicas[1]!.resolve(runEvent.key, "remote"), syncRefusal("workflows.error.sync_record_invalid"), `run rejects ${href}`);
+    assert.deepEqual(b!.run(run.run_id).steps[0]!.presentation?.link, validLink, `run keeps valid link after rejecting ${href}`);
+
+    const tamperedItem = structuredClone(itemEvent.value) as { record: { steps_json: string } };
+    const itemSteps = JSON.parse(tamperedItem.record.steps_json) as Array<Record<string, unknown>>;
+    itemSteps[0]!.presentation = { summary: "完成", link: { label: "点击", href } };
+    tamperedItem.record.steps_json = JSON.stringify(itemSteps);
+    f.deliver({ ...itemEvent, operationId: `bad-item-${href}`, value: tamperedItem, revision: f.revision() });
+    assert.throws(() => f.replicas[1]!.resolve(itemEvent.key, "remote"), syncRefusal("workflows.error.sync_record_invalid"), `item rejects ${href}`);
+    assert.deepEqual(b!.item(run.run_id, "step-each1", "item-1").steps[0]!.presentation?.link, validLink, `item keeps valid link after rejecting ${href}`);
+  }
+});

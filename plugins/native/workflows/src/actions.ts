@@ -57,7 +57,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
 
 const workflowWrite: Declared = { invalidates: ["self", "search"], result_subject: { id: "workflow.workflow_id", revision: "workflow.revision" } };
 /** A command that carries a run on answers at once; whoever started it follows the run by `workflows.runs.get`, on a task board too. */
-const carries: Declared = { result_subject: { id: "run.workflow_id" }, execution: { cost: "metered" }, background_job: {
+const carries: Declared = { invalidates: ["self"], result_subject: { id: "run.workflow_id" }, execution: { cost: "metered" }, background_job: {
   status: { capability_id: "workflows.runs.get" }, id: "run.run_id", input: "id", state: "run.state", done: ["done", "ended", "stopped"], failed: [] } };
 
 /** What the page needs beside a workflow: why a step cannot run as it stands. A step that can has no entry. */
@@ -107,10 +107,10 @@ export const workflowsActions = {
     runView, carry, { ...carries, audiences: ["user"], subject_kinds: ["workflow_run"], result_subject: { id: "run.run_id" },
       requires_trusted_decision: true, trusted_decision_request: { capability_id: sendReview.capability_id }, trusted_send: { action: "action", input: "input" } }),
   stop: define<RunView>()("runs.stop", "停下", "Stop a run. What earlier steps did stays; a step that waits to send is not sent.", "local_write", object({ id }),
-    runView, write, { result_subject: { id: "run.workflow_id" } }),
+    runView, write, { invalidates: ["self"], result_subject: { id: "run.workflow_id" } }),
   item: define<{ item: RunItem }>()("runs.item", "一条做到哪了", "Read one thing a step was done for in a run: its own steps and what they handed on.", "query", itemInput, object({ item: { type: "object" } }), read),
   undoStep: define<RunView>()("runs.undo-step", "撤销一步", "Take back what one step did, with its own plugin's undo. Later steps are not touched.", "local_write", undoInput,
-    runView, write, { result_subject: { id: "run.workflow_id" } }),
+    runView, write, { invalidates: ["self"], result_subject: { id: "run.workflow_id" } }),
   // Starting by itself (decision 119). Only the person turns it on, on the platform's own card; the last three are the platform's and the workflow's own.
   autoLook: define<AutoLook>()("auto.look", "打开前看一眼有多少", "Before turning a workflow on: how many things an earlier run left, and how many are there already.", "query", autoSchemas.look, object({ left: { type: "integer" }, old: { type: "integer" }, later: { type: "boolean" }, request: text }), read, { audiences: ["user"] }),
   autoReview,
@@ -267,6 +267,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   const halt = async (runId: string): Promise<WorkflowRun> => {
     const { working, stopped } = await ports.write(store => stopIn(store, runId));
     await letGo(runId, working);
+    ports.moved(stopped);
     await dealtWith(stopped.workflow_id);
     return stopped;
   };
@@ -300,12 +301,14 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   /** Goes on after the person dealt with something: a run that is the workflow's own as the workflow, while that is on, any other as the person. */
   const goesOnAfter = async (run: WorkflowRun): Promise<void> => {
     // Whatever carries it on, or is about to, takes this up as well.
-    if (active.has(run.run_id) || handed.has(run.run_id)) return;
+    if (active.has(run.run_id) || handed.has(run.run_id)) { ports.moved(run); return; }
     // Decided at once: nobody may read the run in between and find it cut off.
     if (!goesByItself(run)) { await carryOn(run); return; }
     if (isLapsed(run.run_id)) { await ends(run.run_id); return; }
     handed.add(run.run_id);
-    try { await auto.resume(run); } finally { handed.delete(run.run_id); }
+    try { await auto.resume(run); }
+    catch (error) { ports.moved(run); throw error; }
+    finally { handed.delete(run.run_id); }
   };
   /** Once one step was done by the person's own press while the rest was let be: what comes after it goes on, and so does what was answered meanwhile. */
   const goesOnFrom = ({ run_id, outer }: WorkflowRun): Promise<void> => moves(async mark => {
@@ -363,10 +366,14 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     if (!await reach.find(declared.reference)) throw workflowsErrors.unavailable("Step undo command is unavailable", { key: "workflows.error.undo-unavailable" });
     await reach.check(declared.reference as Required<ActionReference>, declared.input);
     // Marked before it is sent, so of two presses one sends; the mark stays when nobody said what came of it, and only `again` sends once more.
-    const change = (next: (step: RunStep) => RunStep) => ports.write(store => {
-      const stored = placeOf(store, input), index = find(stored);
-      return store.mergeRun(stored, { ...stored, steps: stored.steps.map((step, at) => at === index ? next(step) : step) });
-    });
+    const change = async (next: (step: RunStep) => RunStep) => {
+      const saved = await ports.write(store => {
+        const stored = placeOf(store, input), index = find(stored);
+        return store.mergeRun(stored, { ...stored, steps: stored.steps.map((step, at) => at === index ? next(step) : step) });
+      });
+      ports.moved(saved);
+      return saved;
+    };
     await change(step => {
       if (step.undone_at) throw workflowsErrors.conflict("Step was already undone", { key: "workflows.error.undo-none" });
       if (step.undo_sent_at && !input.again) throw workflowsErrors.uncertain("An earlier undo has no known outcome", { key: "workflows.error.undo-unconfirmed" });
@@ -499,6 +506,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         if (left) await ports.release(left).catch(() => undefined);
         if (theirs) await doneByPerson(answered, input.step);
         else if (answered.outer ? on : answered.state === "running") await goesOnAfter(on ?? answered);
+        else ports.moved(answered);
         await dealtWith(answered.workflow_id);
         return view(answered.outer ? ports.read(store => store.run(input.id)) : answered);
       });

@@ -2,7 +2,7 @@ import { setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon, recurrenceTimingText, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RunStep, WorkflowRun } from "../run.js";
-import { asText, OPEN_RUN_STATES, type EachStep, type JudgeStep, type ReviewStep, type RunState, type WorkflowStep } from "../shape.js";
+import { asText, isInternalHref, OPEN_RUN_STATES, type EachStep, type JudgeStep, type ReviewStep, type RunState, type WorkflowStep } from "../shape.js";
 import { definitionAt, laneSteps, numberOf } from "../tree.js";
 import { abilityFor, type Ui, type WorkflowsPage } from "./page.js";
 import { button, note, problem, when } from "./parts.js";
@@ -111,7 +111,11 @@ function doneResult(page: WorkflowsPage, run: WorkflowRun, index: number): strin
   if (definition.type === "judge") return note(step.verdict?.passed ? (step.verdict.choice ? t("workflows.result.passed-with", { choice: step.verdict.choice }) : t("workflows.result.passed"))
     : step.verdict?.needs_review ? t("workflows.result.unsure") : t("workflows.result.ended"));
   const ability = abilityFor(ui, definition), sends = ability?.effect === "external_send", rows = rowsOf(step.output), { presentation } = step;
-  const link = presentation?.link ? `<a class="wf-link" href="${esc(presentation.link.href)}">${esc(presentation.link.label)}</a>` : step.subject && opens(ui, step.subject) ? button(t("workflows.result.open"), "open-made", at(run, step), "link") : "";
+  const link = presentation?.link
+    ? isInternalHref(presentation.link.href)
+      ? `<a class="wf-link" href="${esc(presentation.link.href)}">${esc(presentation.link.label)}</a>`
+      : `<span class="wf-low">${esc(presentation.link.label ?? "")}</span>`
+    : step.subject && opens(ui, step.subject) ? button(t("workflows.result.open"), "open-made", at(run, step), "link") : "";
   const back = step.undone_at ? `<span class="wf-low">${t("workflows.result.undone")}</span>` : step.undo_sent_at ? `${esc(t.text("workflows.error.undo-unconfirmed"))}${button(t("workflows.result.undo-again"), "undo-step-again", at(run, step), "link")}`
     : step.undo ? button(t("workflows.result.undo"), "undo-step", at(run, step), "link") : "";
   if (rows && ability?.effect === "read") return rows.length ? resultRows(rows) : note(t("workflows.result.none"));

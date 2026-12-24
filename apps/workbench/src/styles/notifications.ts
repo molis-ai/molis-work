@@ -36,7 +36,7 @@ export const NOTIFICATION_STYLES = `
 .notice-foot{flex:none;display:flex;align-items:center;gap:8px;min-height:38px;padding:2px 8px 4px 16px;color:var(--muted);font-size:12px}
 .notice-said:empty{display:none}
 .notice-foot .notice-said{flex:1;min-width:0;color:var(--ink)}
-.notice-foot:has(.notice-said:not(:empty)) small{display:none}
+.notice-said:not(:empty)~small{display:none}
 .notice-foot small{font-size:12px}
 .notice-menu{position:fixed;inset:auto;box-sizing:border-box;width:max-content;min-width:230px;max-width:calc(100vw - 20px);margin:0;font-size:13px;text-align:start}
 .notice-menu .mw-menu__item{${CHOICE_ROW};min-height:36px}

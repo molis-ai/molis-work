@@ -2463,7 +2463,13 @@
     "coding.wait.hold-failed": "{on} didn’t finish. Decide whether to start now or cancel the wait.",
     "coding.wait.hold-reconcile": "{on}: check the result after the service restart, then decide whether to start now or cancel the wait.",
     "coding.wait.hold-manual": "{on} has a result. Decide whether to start now or cancel the wait.",
-    "coding.wait.hold-rounds": "It has gone on by itself for {count} rounds in a row, so it stops here for you: start now, or cancel the wait.",
+    "coding.wait.hold-rounds": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "It has gone on by itself for {count} round in a row, so it stops here for you: start now, or cancel the wait.",
+        "other": "It has gone on by itself for {count} rounds in a row, so it stops here for you: start now, or cancel the wait."
+      }
+    },
     "coding.wait.hold-stopped": "{on} is done. You stopped this conversation, so it did not go on by itself: start now, or cancel the wait.",
     "coding.wait.hold-start": "It could not start by itself. This round waits for you: start now, or cancel the wait.",
     "coding.wait.auto-start-failed": "Automatic start failed: {reason}",

@@ -223,6 +223,8 @@
     "images.service.delete-action": "サービスを削除",
     "images.connection.model-detail": "画像生成モデル：{model}",
     "images.search.record-title": "生成記録",
-    "images.files.default-folder": "生成された画像"
+    "images.files.default-folder": "生成された画像",
+    "images.notification.unfinished": "生成できなかった",
+    "images.notification.unfinished-about": "途中で止まり、画像ができなかったとき"
   }
 }

@@ -2,7 +2,7 @@ import { feedSyncProjection, liveFeedProjections } from "./sync-projection.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { overviewRows, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { createFeedInformationPlanHandler } from "./information-plan.js";
-import { createFeedRunsHandlers, writeFeedRunRows, createFeedPresentationHandlers, feedPublicationHandlers, createFeedNotificationHandlers } from "./platform-actions.js";
+import { createFeedRunsHandlers, writeFeedRunRows, createFeedPresentationHandlers, feedPublicationHandlers } from "./platform-actions.js";
 import { promptBodies } from "./native-markdown.js";
 import { releaseHeldHistory, releaseHistoryPages } from "./source-history.js";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -193,8 +193,6 @@ export function createFeedPlugin(): PluginDefinition {
       createFeedInformationPlanHandler(feed, projectId, { model: services.model, inboxEntries: stageInboxEntries,
         ...(delegation ? { checkTarget: (reference, input) => delegation.check(reference, input) } : {}) }),
       ...createFeedRuleHandlers(feed, projectId, hydrate, judging.selection, (caller, body) => writer.commit(caller, body)),
-      // The platform's notifications are written in one commit, as the platform's notification service; a judgment that fails afterwards keeps the item and comes back as the receipt's code.
-      ...createFeedNotificationHandlers(projectId, { feed: () => feed }),
       ...createFeedInboxHandlers(feed, projectId, {
         hydrate,
         authorize: authorizeRuntimeSource(connections),

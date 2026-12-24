@@ -261,6 +261,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   const halt = async (runId: string): Promise<WorkflowRun> => {
     const { working, stopped } = await ports.write(store => stopIn(store, runId));
     await letGo(runId, working);
+    await auto.dealt(stopped.workflow_id);
     return stopped;
   };
   /** Ends what a workflow had going by itself. What the person pressed themselves comes to its own end first; the last of that ends the run. */
@@ -416,7 +417,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       if (keys) { await auto.keep(input.id); if (!auto.starts(input.id)) await auto.stopOwn(input.id); }
       return answer;
     }),
-    bind(workflowsActions.delete, async input => { await ports.write(store => store.delete(input.id)); await auto.keep(input.id); await auto.stopOwn(input.id); return { ok: true as const }; }),
+    bind(workflowsActions.delete, async input => { await ports.write(store => store.delete(input.id)); await auto.keep(input.id); await auto.stopOwn(input.id); await auto.dealt(input.id); return { ok: true as const }; }),
     bind(workflowsActions.runs, async input => ports.read(store => {
       const page = store.runsPage(input.id, input);
       return { ...page, items: page.items.map(item => item.state === "running" ? { ...item, state: standing(store, item.run_id).state } : item) };
@@ -488,6 +489,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         if (left) await ports.release(left).catch(() => undefined);
         if (theirs) await doneByPerson(answered, input.step);
         else if (answered.outer ? on : answered.state === "running") await goesOnAfter(on ?? answered);
+        await auto.dealt(answered.workflow_id);
         return view(answered.outer ? ports.read(store => store.run(input.id)) : answered);
       });
     }),
@@ -534,6 +536,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       executor.answered(input.id);
       // The person's nod was for this one send.
       await goesOnFrom(sent);
+      await auto.dealt(sent.workflow_id);
       return view(ports.read(store => store.run(input.id)));
     }),
     bind(workflowsActions.stop, async input => view(await halt(input.id))),

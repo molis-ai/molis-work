@@ -1,6 +1,6 @@
 import { canonicalJsonText, isRecord } from "./json-value.js";
 import { DELIVERED_MATERIAL_KINDS, FRAGMENT_OFFERS_INPUT_TYPE, WORKFLOW_CONTENT_SCHEMAS, ITEM_ATTACH_POSITIONS, isArtifactContinueAction, isIrreversible, isSubjectReader, type ActionMetadata, type DeliveredMaterialKind, FILE_CONTENT_INPUT_SCHEMA, FILE_CONTENT_INPUT_TYPE, FILE_CONTENT_OUTPUT_SCHEMA, FILE_CONTENT_OUTPUT_TYPE, FILE_ENTRIES_INPUT_SCHEMA, FILE_ENTRIES_INPUT_TYPE, FILE_ENTRIES_OUTPUT_SCHEMA, FILE_ENTRIES_OUTPUT_TYPE, FRAGMENT_GRANULARITIES, FRAGMENT_INTENTS, FRAGMENT_OFFERS_INPUT_SCHEMA, FRAGMENT_OFFERS_OUTPUT_SCHEMA, FRAGMENT_OFFERS_OUTPUT_TYPE, FRAGMENT_ROLES, PLACEMENT_COPY_INPUT_TYPE, PLACEMENT_COPY_INPUT_SCHEMA, PLACEMENT_COPY_OUTPUT_TYPE, PLACEMENT_MOVE_INPUT_SCHEMA, PLACEMENT_MOVE_INPUT_TYPE, PLACEMENT_MOVE_OUTPUT_TYPE, PLACEMENT_RESULT_SCHEMA, SEARCH_SURFACE_SCHEMA, SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_INPUT_TYPE, SEARCH_ENTRIES_OUTPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_TYPE, PLACEMENT_RELATION_ROLES, isFileContentSource, isFileEntriesSource, isObjectCopier, isObjectMover, isSearchEntriesSource, type FileSourceKind, type FragmentOfferChoice, type PlacementRelationRole, type SearchSourceKind } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA, PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA, ONBOARDING_DRAFT_GET_INPUT_SCHEMA, ONBOARDING_DRAFT_GET_RESULT_SCHEMA, ONBOARDING_DRAFT_INPUT_SCHEMA, ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA, ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA, ONBOARDING_DRAFT_RESULT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { SURFACE_PLACES } from "@molis-ai/molis-work-contracts/services/contextual";
 import { PLUGIN_ICON_NAMES } from "./ui/html.js";
@@ -60,7 +60,6 @@ const same = (left: unknown, right: unknown): boolean => canonicalJsonText(left)
  */
 export const DELIVERED_INTAKE_SHAPES: Readonly<Record<DeliveredMaterialKind, { readonly input: unknown; readonly output: unknown; readonly scope: "project"; readonly audiences?: readonly string[] }>> = {
   handoff: { input: WORKFLOW_CONTENT_SCHEMAS.receive.input, output: WORKFLOW_CONTENT_SCHEMAS.receive.output, scope: "project" },
-  notification: { input: PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA, output: PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA, scope: "project", audiences: ["workflow"] },
   code_root: { input: ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, output: ONBOARDING_TAKE_RESULT_SCHEMA, scope: "project", audiences: ["user"] },
   documents: { input: ONBOARDING_DOCUMENTS_INPUT_SCHEMA, output: ONBOARDING_DOCUMENTS_RESULT_SCHEMA, scope: "project", audiences: ["user"] },
   drafts: { input: ONBOARDING_DRAFT_INPUT_SCHEMA, output: ONBOARDING_DRAFT_RESULT_SCHEMA, scope: "project", audiences: ["user"] },
@@ -316,7 +315,7 @@ export function inspectContextDeclarations(manifest: Pick<PluginManifest, "actio
       problems.push(`View ${view.view_id} objects is invalid: expected 1 to 8 unique object kinds`);
     } else for (const kind of view.objects) if (!kinds.has(kind)) problems.push(`View ${view.view_id} object kind ${kind} has no subject reader`);
   }
-  // The platform hands a code folder, onboarding's documents, its drafts or a notification to one action of a plugin; a second would never be called.
+  // The platform hands a code folder, onboarding's documents or its drafts to one action of a plugin; a second would never be called.
   for (const [kind, keys] of delivered) if (keys.length > 1) problems.push(`Plugin declares ${keys.length} actions accepting platform-delivered ${kind} (${keys.join(", ")}); only one is allowed`);
   return problems;
 }

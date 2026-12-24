@@ -82,7 +82,7 @@ export const waiting = object({ who: text, what: text, contact: nullable(contact
 export const repeat = object({ rule: recurrenceRuleSchema, start: date, on: date, remind: nullable(object({ days: { type: "integer" }, time })) });
 /** What a caller may say about a wait. What it leaves out stays as it was while the name does; when they were nudged is Todo's own record. */
 const waitingInput = object({ who: { ...text, title: "Waiting on", title_text: { key: "todo.field.waiting-who" }, description: "The person’s name as the source or the person gives it." }, what: { ...text, title: "Waiting for", title_text: { key: "todo.field.waiting-what" } },
-  follow_up_on: { ...nullable(date), title: "Follow up on", title_text: { key: "todo.field.follow-up" } },
+  follow_up_on: { ...nullable(date), title: "Follow up on", title_text: { key: "todo.field.follow-up" }, description: "The day to follow up. While it is still waiting then, the person is notified at nine that morning, apart from any remind_at." },
   contact: { ...nullable(contact), title: "Their email address", title_text: { key: "todo.field.address" }, description: "Their email address, only when the source states it. Never guess one." },
   since: { ...date, title: "Asked on", title_text: { key: "todo.field.since" }, description: "The day they were asked. Omit it when they are asked today." } }, ["who", "what", "follow_up_on"]);
 export const provenance = { plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA } as const;

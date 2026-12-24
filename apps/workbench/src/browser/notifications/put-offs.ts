@@ -55,9 +55,11 @@ export function createPutOffs(request: UiRequest, waiting: () => Waiting[], chan
     /**
      * What stands otherwise than when it was put off is back here; the Host brings back what was told about it too. With `whole`, every
      * task that asks in this space is here: one that asks no more has been dealt with, and when it asks again that is something new.
+     * A task that could not be read this time (`unread`, by id) says nothing: what was put off for it stays so.
      */
-    release(whole: boolean): void {
-      const now = new Map(waiting().map(one => [one.subject.id, one.mark])), held = releasing ? undefined : off.find(one => now.has(one.object_id) ? now.get(one.object_id) !== one.mark : whole && one.mark.startsWith(ASKED));
+    release(whole: boolean, unread: readonly string[]): void {
+      const now = new Map(waiting().map(one => [one.subject.id, one.mark])), silent = (mark: string) => unread.some(id => mark.includes(JSON.stringify(id)));
+      const held = releasing ? undefined : off.find(one => !silent(one.mark) && (now.has(one.object_id) ? now.get(one.object_id) !== one.mark : whole && one.mark.startsWith(ASKED)));
       if (!held) return;
       releasing = true;
       void send(held.object_id, null).catch(() => { /* It is asked again with the next read. */ }).finally(() => { releasing = false; });

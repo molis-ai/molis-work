@@ -648,6 +648,10 @@
     "todo.agent-prompt.todo-nudge-draft.used-by-1": "ToDo の「催促」",
     "todo.note.letter-unconfirmed": "手紙の送信を確認できませんでした。メールの「送信済み」を確認してください。手紙は残っています",
     "todo.note.letter-on-its-way": "{who}さんへの手紙はまだ送信中です。少し待ってからご確認ください",
-    "todo.note.nudge-not-recorded": "手紙は送信されましたが、記録できませんでした。もう一度開いて「自分で送った」を選んでください"
+    "todo.note.nudge-not-recorded": "手紙は送信されましたが、記録できませんでした。もう一度開いて「自分で送った」を選んでください",
+    "todo.notification.nudge": "催促のタイミング",
+    "todo.notification.nudge-about": "待っている相手から、決めた日になっても返信がないとき",
+    "todo.notification.nudge-who": "{who} からの返信を待っています。フォローアップの日になりました",
+    "todo.notification.nudge-reply": "返信を待っています。フォローアップの日になりました"
   }
 }

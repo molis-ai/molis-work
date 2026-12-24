@@ -1,7 +1,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_TABLE_SQL, type OverviewTaskRow, type PartitionPluginDatabaseDeclaration, type PluginDueOutcome, type PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type OverviewTaskRow, type PartitionPluginDatabaseDeclaration, type PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { OFFSET_TIMESTAMP_FORMAT, overviewRows, type OtherEditMark, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { OFFSET_TIMESTAMP_FORMAT, clockInstant, overviewRows, type OtherEditMark, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoDate, isTodoInstant, isTodoTime, todoErrors, type TodoCreateInput, type TodoFields, type TodoLinkInput } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoActorKind, type TodoChange, type TodoEditableField, type TodoItem, type TodoLink, type TodoRepeat, type TodoSource, type TodoStatus, type TodoWaiting } from "./contract.js";
@@ -158,6 +158,11 @@ export function fromRow(row: ItemRow): TodoItem {
   };
 }
 
+export function findTodo(db: Pick<TodoSql, "get">, id: string): TodoItem | null {
+  const row = db.get("SELECT * FROM todo_items WHERE id = ?", [id]) as ItemRow | null | undefined;
+  return row ? fromRow(row) : null;
+}
+
 export function toRow(item: TodoItem): (string | number | null)[] {
   return [item.id, item.title, item.notes, item.status, item.due_date, item.due_time, item.planned_date, item.remind_at,
     item.important ? 1 : 0, item.waiting ? JSON.stringify(item.waiting) : null, item.repeat ? JSON.stringify(item.repeat) : null, JSON.stringify(item.sources), JSON.stringify(item.links),
@@ -231,37 +236,47 @@ export function normalizeOpen(value: TodoLinkInput["open"]): { surface: string; 
   return { surface: value.surface, id: value.id };
 }
 
+/**
+ * The two times a todo rings: the person's own reminder until they have seen it, and nine on the day to follow up for as long as it waits.
+ * Neither takes the other's place.
+ */
+export function ringTimes(item: TodoItem | null): { readonly own: string | null; readonly follow: string | null } {
+  if (item === null || item.archived_at !== null || item.status === "done" || item.status === "cancelled") return { own: null, follow: null };
+  const day = item.status === "waiting" ? item.waiting?.follow_up_on : null;
+  return { own: item.reminder_acknowledged_at === null ? item.remind_at : null, follow: day ? clockInstant(day, "09:00", null) : null };
+}
+
+/** The time in the todo's overview row, which is the one the platform registered. */
+export const overviewRemindAt = (db: Pick<TodoSql, "get">, id: string): string | null =>
+  (db.get(`SELECT remind_at FROM ${OVERVIEW_TABLE} WHERE kind = 'task' AND row_id = ?`, [id])?.remind_at ?? null) as string | null;
+
 /** One `task` row in the platform's overview table per todo still to do; done, cancelled, archived or deleted todos have none. */
-export function todoOverviewRow(item: TodoItem): OverviewTaskRow | null {
+function todoOverviewRow(item: TodoItem, remindAt: string | null): OverviewTaskRow | null {
   if (item.archived_at !== null || item.status === "done" || item.status === "cancelled") return null;
   return {
     row_id: item.id, title: item.title, status: "open", updated_at: item.updated_at,
     due_at: item.due_date ? new Date(`${item.due_date}T${item.due_time ?? "23:59"}:00`).toISOString() : null,
-    remind_at: item.remind_at && item.reminder_acknowledged_at === null ? item.remind_at : null,
+    remind_at: remindAt,
     priority: item.important ? 3 : null,
     tags: item.status === "open" ? [] : [item.status],
   };
 }
 
-/** Writes (or removes) the overview row of `item` in the transaction `db` belongs to. */
-export function writeTodoOverview(db: OverviewRowsWriter, item: TodoItem): void {
-  const rows = overviewRows(db), row = todoOverviewRow(item);
+/**
+ * Writes (or removes) the overview row of `item` in the transaction `db` belongs to. A row has one reminder time: the person's own, else the
+ * day to follow up. A follow-up already past goes in only if the row held it before: one that came beside the person's own reminder was told
+ * by its own entry (`reminders.ts`), and would be told again.
+ */
+export function writeTodoOverview(db: OverviewRowsWriter & Pick<TodoSql, "get">, before: TodoItem | null, item: TodoItem, now: Date): void {
+  const { own, follow } = ringTimes(item), was = ringTimes(before);
+  const stays = follow !== null && (Date.parse(follow) > now.getTime() || (was.own === null && was.follow === follow && overviewRemindAt(db, item.id) !== null));
+  const rows = overviewRows(db), row = todoOverviewRow(item, own ?? (stays ? follow : null));
   if (row === null) rows.remove("task", item.id);
   else rows.upsert("task", row);
 }
 
 export function removeTodoOverview(db: OverviewRowsWriter, id: string): void {
   overviewRows(db).remove("task", id);
-}
-
-/** What a fallen-due reminder of this partition says (the platform's `onDue`). One nudge about several things reminds once, by the first still waiting. */
-export function todoDue(entryKey: string, dueAt: string, store: { find(id: string): TodoItem | null; nudgedTogether(item: TodoItem): readonly string[] }): PluginDueOutcome {
-  if (!entryKey.startsWith("task:")) return { reminder: null };
-  const item = store.find(entryKey.slice("task:".length));
-  const row = item ? todoOverviewRow(item) : null;
-  if (!item || !row?.remind_at || Date.parse(row.remind_at) !== Date.parse(dueAt)) return { reminder: null };
-  if (item.status === "waiting" && item.waiting?.nudged_at && store.nudgedTogether(item)[0] !== item.id) return { reminder: null };
-  return { reminder: { title: item.title, open: { surface: TODO_PLUGIN_ID, id: item.id } } };
 }
 
 /** Every deleted todo disappears from its page and search. Its prior state determines the other projections. */

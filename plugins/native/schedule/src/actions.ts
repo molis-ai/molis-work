@@ -9,7 +9,7 @@ import { recurrenceTimingText, t, dateArg } from "@molis-ai/molis-work-plugin-sd
 import { cancelOperationInput, createTaskInput, id, listInput, operationInput, recoverOperationInput, text, timing, updateTaskInput, wakeInput, type ScheduleListRequest } from "./action-schema.js";
 import { assertProject, SCHEDULE_PLUGIN_ID, scheduleErrors, timingOf, type ScheduleTiming } from "./shared.js";
 import {
-  deleteOperation, deleteTask, dropRetries, getOperation, insertOperation, insertTask, latestRuns, listOperations, listTasks, mustOperation, mustTask, saveTask, setOperationEnabled, unknownRuns,
+  dropRetries, getOperation, insertOperation, insertTask, latestRuns, listOperations, listTasks, mustOperation, mustTask, saveTask, setOperationEnabled, unknownRuns,
   type ScheduleOperation, type ScheduleProblem, type ScheduleRun, type ScheduleTask,
 } from "./store.js";
 import { authorityOf, type ScheduleRuntime } from "./runtime.js";
@@ -25,7 +25,7 @@ export interface ScheduleItem extends ScheduleTiming {
   /** `review`: an operation's last run may or may not have taken effect, and it waits for the person. `ended`: no time is left. */
   state: "on" | "paused" | "review" | "ended"; updated_at: string;
   instructions: string | null; subject: { kind: string; id: string } | null;
-  operation: { plugin_id: string; plugin_title: string; input: unknown; inbox: boolean } | null;
+  operation: { plugin_id: string; plugin_title: string; input: unknown; notify_done: boolean } | null;
   runs: ScheduleRunView[];
 }
 
@@ -33,7 +33,7 @@ const nullable = <S extends ActionSchema>(schema: S) => ({ anyOf: [schema, { typ
 const problem = nullable({ type: "object" });
 const run = object({ due_at: text, state: { enum: ["running", "waiting", "succeeded", "failed", "unknown", "skipped", "missed", "gone"] }, work_id: nullable(text), result: nullable(text), problem, reply: nullable(text) });
 const item = object({ kind: { enum: ["task", "operation"] }, id, title: text, run_at: nullable(text), repeat: nullable(timing.repeat), next_at: nullable(text), state: { enum: ["on", "paused", "review", "ended"] }, updated_at: text,
-  instructions: nullable(text), subject: nullable(object({ kind: id, id })), operation: nullable(object({ plugin_id: id, plugin_title: text, input: {}, inbox: { type: "boolean" } })), runs: { type: "array", items: run } });
+  instructions: nullable(text), subject: nullable(object({ kind: id, id })), operation: nullable(object({ plugin_id: id, plugin_title: text, input: {}, notify_done: { type: "boolean" } })), runs: { type: "array", items: run } });
 
 const READ = ["schedule:read"], WRITE = ["schedule:write"];
 const upcoming = { invalidates: ["self", "search", "overview"], result_subject: { id: "item.id", revision: "item.updated_at" } } as const;
@@ -113,7 +113,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       const runs = [...(kept.get(key) ?? []).map(runView), ...(missed.get(key) ?? [])].sort((a, b) => b.due_at.localeCompare(a.due_at)).slice(0, options.runs);
       return { kind: entry.kind, id: key, title: value.title, run_at: value.run_at, repeat: value.repeat, next_at: next, state: unknown.has(key) ? "review" : next ? "on" : value.enabled ? "ended" : "paused", updated_at: value.updated_at, runs,
         ...(entry.kind === "task" ? { instructions: entry.value.instructions, subject: entry.value.subject, operation: null }
-          : { instructions: null, subject: null, operation: { plugin_id: entry.value.plugin_id, plugin_title: entry.value.plugin_title, input: entry.value.input, inbox: entry.value.inbox } }) };
+          : { instructions: null, subject: null, operation: { plugin_id: entry.value.plugin_id, plugin_title: entry.value.plugin_title, input: entry.value.input, notify_done: entry.value.notify_done } }) };
     });
   }
   const find = (key: string): Listed => {
@@ -173,12 +173,8 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       return one(input.id, caller);
     }),
     bind(scheduleActions.remove, async (input, caller) => {
-      await runtime.write(caller, (tx, touched) => {
-        const operation = getOperation(tx, input.id);
-        if (operation) deleteOperation(tx, input.id); else deleteTask(tx, mustTask(tx, input.id).task_id);
-        touched(operation ? "operation" : "task", input.id);
-      });
-      runtime.stopOperation(input.id);
+      const operation = getOperation(runtime.db, input.id);
+      await runtime.remove(operation ? "operation" : "task", operation ? input.id : mustTask(runtime.db, input.id).task_id, caller);
       return { deleted: true as const };
     }),
     bind(scheduleActions.recover, async (input, caller) => {
@@ -212,7 +208,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       await runtime.check(action, input.input ?? {});
       const operation = await runtime.write(caller, (tx, touched) => {
         const made = insertOperation(tx, { plugin_id: installation.plugin_id, installation_id: installation.install_id, plugin_title: installation.name, action: input.operation, title: action.action.title,
-          input: (input.input ?? {}) as ScheduleOperation["input"], inbox: input.inbox === true, ...timing }, nowIso());
+          input: (input.input ?? {}) as ScheduleOperation["input"], notify_done: input.notify_done === true, ...timing }, nowIso());
         touched("operation", made.operation_id);
         return made;
       });
@@ -221,8 +217,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     bind(scheduledOperationActions.cancel, async (input, caller) => {
       const { plugin_id } = runtime.callingPlugin(caller);
       if (getOperation(runtime.db, input.scheduleId)?.plugin_id !== plugin_id) return { cancelled: false };
-      await runtime.write(caller, (tx, touched) => { deleteOperation(tx, input.scheduleId); touched("operation", input.scheduleId); });
-      runtime.stopOperation(input.scheduleId);
+      await runtime.remove("operation", input.scheduleId, caller);
       return { cancelled: true };
     }),
   ];

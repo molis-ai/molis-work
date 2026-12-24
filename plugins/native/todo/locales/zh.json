@@ -618,6 +618,10 @@
     "todo.agent-prompt.todo-nudge-draft.used-by-1": "待办的「催一下」",
     "todo.note.letter-unconfirmed": "那封信没有确认发出去，先到邮箱的「已发送」里看一眼。信还留着",
     "todo.note.letter-on-its-way": "给{who}的那封信还在发，等一下再看",
-    "todo.note.nudge-not-recorded": "信发出去了，但没记下来。再点「催一下」，用「我自己发过了」补记"
+    "todo.note.nudge-not-recorded": "信发出去了，但没记下来。再点「催一下」，用「我自己发过了」补记",
+    "todo.notification.nudge": "该催了",
+    "todo.notification.nudge-about": "等的人过了你定的日子还没回",
+    "todo.notification.nudge-who": "等{who}回复，到跟进的日子了",
+    "todo.notification.nudge-reply": "还在等回复，到跟进的日子了"
   }
 }

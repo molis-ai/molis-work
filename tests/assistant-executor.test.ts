@@ -47,7 +47,7 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND, onStart?: () => Promise<vo
     switch (role) {
       case "state": return { modes: MODES, default_mode: "execute", images: false, workspace_id: "workspace", workspaces: [{ workspace_id: "workspace", name: "项目目录", path: "/work" }] };
       case "session.open": { if (mode) refuse(mode); const id = `session-${sessions.size + 1}`; sessions.set(id, { mode, runs: [] }); return { session_id: id }; }
-      case "session.read": return { session_id: sessionId, title: "会话", mode: session!.mode, runs: session!.runs, queued_inputs: session!.queued_inputs, runtime_session_id: null, recovery: null };
+      case "session.read": return { session_id: sessionId, title: "会话", mode: session!.mode, runs: session!.runs, queued_inputs: session!.queued_inputs, runtime_session_id: null, recovery: null, caller_tells: [] };
       case "session.update": refuse(mode!); session!.mode = mode; return { session_id: sessionId, mode };
       case "run.start": {
         await onStart?.();

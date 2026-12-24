@@ -9,6 +9,7 @@ import { agentHostCapabilities as agent, type AgentRunView, type AgentRunCodeInt
 import type { AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { codingExecutorActions } from "./executor-actions.js";
 import type { CodingActivation } from "./route-activation.js";
+import { callerTells } from "./rounds.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { nextConfiguration } from "./run-inputs.js";
 import { projectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
@@ -115,7 +116,7 @@ export function codingExecutor(a: CodingActivation): void {
       runtime_session_id: read.session.runtime_session_id ?? null,
       ...(read.session.queued_inputs ? { queued_inputs: read.session.queued_inputs } : {}),
       recovery: read.recovery_required ? { message: cutHead(read.error || t.text("coding.server.record-check-in-coding"), 2000) } : null,
-      workspace_id: read.configuration?.workspace_id ?? null };
+      caller_tells: [...callerTells(a.context.services?.storage, read.runs.at(-1)?.ref)], workspace_id: read.configuration?.workspace_id ?? null };
   });
   action(codingExecutorActions["session.update"], async (input, call) => {
     known(input.mode);
@@ -125,7 +126,7 @@ export function codingExecutor(a: CodingActivation): void {
   action(codingExecutorActions["run.start"], async (input, call) => {
     const own = kept(a, input.session_id), chosen = await settings(call, own);
     const started = await call.routed("coding.start-run", { method: "POST", params: { sessionId: input.session_id }, query: {},
-      body: { ...roundOf(a, input.session_id, chosen, input.task, input.skills ?? []), ...noticeFields(input.material_notice_offsets), ...(input.material ? { executor_material: input.material } : {}), ...(input.resume_answer ? { resume_answer: input.resume_answer } : {}), handed_over: true, ...(input.asks_person ? { asks_person: true } : {}) } }) as { run: { ref: { run_id: string } } };
+      body: { ...roundOf(a, input.session_id, chosen, input.task, input.skills ?? []), ...noticeFields(input.material_notice_offsets), ...(input.material ? { executor_material: input.material } : {}), ...(input.resume_answer ? { resume_answer: input.resume_answer } : {}), ...(input.caller_tells?.length ? { caller_tells: input.caller_tells } : {}) } }) as { run: { ref: { run_id: string } } };
     // Kept once the round runs, so a refused start leaves the session as it was; settings the person chose meanwhile stay theirs.
     if (!own) {
       await call.beforeWrite();

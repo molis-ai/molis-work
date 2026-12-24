@@ -12,7 +12,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { type AgentRunView, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ActionError, type ActionSubjectContext, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, WORK_EXECUTOR_TELLINGS, type ActionSubjectContext, type ActionView, type WorkExecutorSession, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import { describeReview, projectAssistantReview, stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity } from "./assistant-present.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { identity } from "./assistant-relations.js";
@@ -267,12 +267,20 @@ export class AssistantWorkReads {
     return (await host.adapter(RUNTIME).readSession(sessionRef(work))).latest_run;
   }
 
+  // What the Assistant itself tells of the latest round of a plugin-carried work, as the plugin last said; it is asked with the state it goes with.
+  private readonly told = new Map<string, readonly WorkExecutorTelling[]>();
+  /** Whether that is for the Assistant to tell the person: always of a round of its own, and of a plugin's when it said so as it handed it over. */
+  tells(work: StoredWork, what: WorkExecutorTelling): boolean {
+    return work.executor.kind !== "plugin" || (this.told.get(work.work_id) ?? WORK_EXECUTOR_TELLINGS).includes(what);
+  }
+
   async stateFor(host: AgentHost, work: StoredWork, inspectActual = false): Promise<AssistantWorkState> {
     if (work.executor.kind === "plugin") {
       if (!work.executor.session_id) return "idle";
       try {
         const read = await (await this.link.executorOf(work)).read(work.executor.session_id, 1);
         this.stateReads.worked(work.work_id);
+        this.told.set(work.work_id, read.caller_tells);
         const starting = this.link.startingAt(work.work_id, work.executor.session_id, read.runs) < read.runs.length;
         return stateOf(starting ? "starting" : read.runs.at(-1)?.phase, Boolean(read.recovery));
       } catch (error) { return this.unreadable(work, error); }

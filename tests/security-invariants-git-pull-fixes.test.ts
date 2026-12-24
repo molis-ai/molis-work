@@ -27,7 +27,8 @@ test("a failed check and a thread are handed over with what they say, cleaned, a
   assert.deepEqual((await s.list()).taker, { title: "Coder", problem: null, here: true });
   const check = await s.fix("check", "手机宽度截图");
   assert.deepEqual([check.state, check.executor, check.files, check.session?.kind], ["running", "Coder", [], "example_session"]);
-  const { task, material } = s.coding.given[0]!;
+  const { task, material, caller_tells } = s.coding.given[0]!;
+  assert.equal(caller_tells, undefined, "Git tells nothing of what the person had done here: whoever does it tells all of it");
   assert.match(task, /^修好 PR #18 里没过的一项检查。.*不要提交，也不要推送。$/u, "what is asked holds no word of anybody else's");
   assert.match(material.text, /Check: 手机宽度截图[\s\S]*tests\/visual\/order\.spec\.ts:31/u);
   assert.equal((await s.fix("check", "手机宽度截图")).id, check.id, "pressed again while it runs, it is the same one");

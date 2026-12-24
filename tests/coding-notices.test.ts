@@ -113,7 +113,7 @@ test("a turn another handed over is told by whoever handed it over, and the pers
   const owner: ActionCallContext = { actor_id: "web-user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
   const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project }));
   const { session_id } = await client.invoke(owner, codingExecutorActions["session.open"], { title: "交来的活" }) as { session_id: string };
-  const { run_id } = await client.invoke(owner, codingExecutorActions["run.start"], { session_id, task: "把登录改了" }) as { run_id: string };
+  const { run_id } = await client.invoke(owner, codingExecutorActions["run.start"], { session_id, task: "把登录改了", caller_tells: ["asks", "end"] }) as { run_id: string };
   await pendingOf(f, session_id);
   await until(async () => await listed(f, session_id) === "waiting-answer" || undefined, "still marked in the list");
   const own = async () => (await f.call<{ session: { runtime_session_id: string } }>(project, coding + `/sessions/${session_id}`)).body.session.runtime_session_id;
@@ -121,14 +121,17 @@ test("a turn another handed over is told by whoever handed it over, and the pers
   await answer(f, session_id, { session_id: await own(), run_id });
   assert.equal((await ended).phase, "completed");
   await until(async () => await listed(f, session_id) === "done" || undefined, "done");
+  // Whoever handed it over reads whose it is to tell from the session itself, so the two can never both tell, nor neither.
+  const callersOwn = async () => (await client.invoke(owner, codingExecutorActions["session.read"], { session_id }) as { caller_tells: string[] }).caller_tells;
+  assert.deepEqual(await callersOwn(), ["asks", "end"]);
   await f.ended(await start(f, session_id, "再改一处"));
   const told = await toldAs(f, "round-done");
+  assert.deepEqual(await callersOwn(), []);
   assert.equal((told.open as { id: string }).id, session_id);
   // The handed turn was over before the person's began: had it been told, it would be among what was taken down since.
   assert.equal(everTold(f), 1);
-  const claimed = await f.call(project, coding + `/sessions/${session_id}/runs`, { task: "看看", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", handed_over: true });
+  const claimed = await f.call(project, coding + `/sessions/${session_id}/runs`, { task: "看看", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", caller_tells: ["end"] });
   assert.equal(claimed.status, 400);
-  assert.equal((await f.call(project, coding + `/sessions/${session_id}/runs`, { task: "看看", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", asks_person: true })).status, 400);
 });
 
 test("a round cut off as the app closed is told as not finished", { timeout: 90_000 }, async t => {
@@ -153,10 +156,10 @@ test("an approval is told once, by the platform", { timeout: 60_000 }, async t =
   assert.deepEqual(said(f), []);
 });
 
-/** One session's notices over services that only record: `tells` is off when the person took `notifications:write` back. */
-function recorded(tells = true) {
+/** One session's notices over services that only record: `tells` is off when the person took `notifications:write` back; `caller`: what whoever handed the round over tells. */
+function recorded(tells = true, caller?: string[]) {
   const calls: string[] = [], post = (row: { channel_id: string; key: string; title: { key: string }; body?: string }) => calls.push([row.channel_id, row.key, row.title.key, row.body ?? ""].join(" | "));
-  const services = { storage: { get: () => null },
+  const services = { storage: { get: (key: string) => caller && key === "round-start:sdk:r1" ? JSON.stringify({ caller_tells: caller }) : null },
     background: { keep: (job: string, work: () => Promise<void>) => { assert.equal(job, CODING_TELL_JOB); if (!tells) throw new Error("not granted"); return { done: work(), cancel() {} }; } },
     notifications: { send: async (row: Parameters<typeof post>[0]) => { post(row); }, settle: async ({ id }: { id: string }) => { calls.push(`over ${id}`); } },
   };
@@ -182,21 +185,17 @@ test("each question is told once, the next one after it is answered; only an end
   assert.deepEqual(calls, Array(3).fill("round-done | round-done:r1 | coding.notice.unfinished | "));
 });
 
-test("a question of a turn handed over by one who does not hear it is told here, and its end is not", { timeout: 90_000 }, async t => {
-  const f = await codingProductHost(t, (_request, turn) => turn === 1 ? ask() : cogniaModelResponse("改好了。"), { memoryExtractAside: true }), project = f.project.project_id;
-  const owner: ActionCallContext = { actor_id: "web-user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
-  const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project }));
-  const { session_id } = await client.invoke(owner, codingExecutorActions["session.open"], { title: "交来的活" }) as { session_id: string };
-  const { run_id } = await client.invoke(owner, codingExecutorActions["run.start"], { session_id, task: "把登录改了", asks_person: true }) as { run_id: string };
-  const asked = await toldAs(f, "asks");
-  assert.deepEqual([(asked.open as { id: string }).id, asked.detail], [session_id, { literal: "用密码还是验证码？" }]);
-  await answer(f, session_id, { session_id: (await f.call<{ session: { runtime_session_id: string } }>(project, coding + `/sessions/${session_id}`)).body.session.runtime_session_id, run_id });
-  await until(async () => await listed(f, session_id) === "done" || undefined, "done");
-  assert.deepEqual([said(f), everTold(f)], [[], 1], "the answered question is taken down, and nothing else was told");
+test("of a turn handed over, what its caller said it tells is left to it and the rest is told here", async () => {
+  const kinds = async (caller: string[]) => {
+    const { calls, notices, run } = recorded(true, caller);
+    await notices.asks(run("awaiting-input", ["q1"])); await notices.asks(run("running")); await notices.ended(run("completed"));
+    return calls.filter(call => !call.startsWith("over")).map(call => call.split(" | ")[0]);
+  };
+  assert.deepEqual([await kinds([]), await kinds(["end"]), await kinds(["asks"]), await kinds(["asks", "end"])], [["asks", "round-done"], ["asks"], ["round-done"], []]);
 });
 
-test("what goes on from a handed turn is still handed, woken or answered after a restart", () => {
-  for (const event of ["wait", "parked_question_answered"] as const) assert.equal((continuedBody({ handed_over: true, origin_task: "把登录改了" }, { event }) as { handed_over?: true }).handed_over, true);
+test("what goes on from a handed turn is still its caller's to tell, however it went on", () => {
+  for (const event of ["wait", "parked_question_answered"] as const) assert.deepEqual((continuedBody({ caller_tells: ["end"], origin_task: "把登录改了" }, { event }) as { caller_tells?: string[] }).caller_tells, ["end"], event);
 });
 
 test("without the permission to tell, following the round goes on and what was told can still be taken down", async () => {

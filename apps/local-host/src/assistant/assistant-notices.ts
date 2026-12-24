@@ -18,7 +18,7 @@ import type { PersonActions } from "./assistant-executor.js";
 
 const SUBTASK_RESULT = "workbench.assistant-notice.subtask-result";
 
-export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "asksParent"> };
+export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "tells" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "asksParent"> };
 
 /**
  * What a conversation has to tell the person: its change of state, new material elsewhere (one look at a time), and the timed work the Host attaches to when it starts. Only its ports reach the Host; the
@@ -61,6 +61,8 @@ export class AssistantNotices {
       if (asked && kind !== "confirm") this.store.notices.say({ ...asked, partition_id: partition }, asked[kind], notice, `work:${once}`);
       else this.store.notices.raise(kind, partition, notice, once);
     };
+    // A round the person started on the page of the plugin that carries this work is told by that plugin, and is no word of theirs here.
+    if (!this.link.tells(work, assistantAsksPerson(state) ? "asks" : "end")) return;
     // A delegated work reports to the work that asked for it; only what the person must decide reaches them directly.
     if (work.delegated_by && !assistantAsksPerson(state)) return;
     if (work.delegated_by && state === "waiting-input") {

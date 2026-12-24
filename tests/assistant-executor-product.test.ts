@@ -6,9 +6,10 @@ import { testProjectReference } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { ASSISTANT_PLUGIN_ID, type AssistantExecutorOffer, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantExecutorOffer, type AssistantSendResult, type AssistantWork, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { roundPointers } from "./fixtures/round-parts.js";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
 // specs/archive/repository-anti-corruption PG-036 (C8-3), on a real Home: the Assistant finds Coding as an executor by the work-executor
@@ -57,6 +58,26 @@ test("RAC-445 RAC-446 on a real Home the Assistant offers Coding by its protocol
   assert.equal(page.status, 200, JSON.stringify(page.body));
   assert.equal(page.body.configuration.intent, "plan", "the way the Assistant opened it with is the page's setting");
   assert.deepEqual(page.body.runs.map(run => run.ref.run_id), [view!.rounds[0]!.run_id], "the page shows the round the Assistant started");
+});
+
+test("125-3a a round of a work Coding carries is told once: by the Assistant what it handed over, by Coding what the person starts there", { timeout: 150_000 }, async t => {
+  const f = await codingProductHost(t, async () => cogniaModelResponse("好的。"), { memoryExtractAside: true }), project = f.project.project_id;
+  const told = () => (withPersonNotices(f.home, false, ({ all }) => [...all.current(), ...all.earlier(null, 20).items]) ?? []).filter(row => ["done", "round-done"].includes(row.channel_id)).map(row => row.channel_id);
+  const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { text: "把登录改到新接口", request_id: randomUUID(), scope: project, executor: { kind: "plugin", plugin_id: CODING }, mode: "execute" });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const { work_id, executor } = sent.body.work, page = `/api/plugins/${CODING}/sessions/${(executor as { session_id: string }).session_id}`;
+  const stateOfWork = async () => (await f.call<{ items: AssistantWork[] }>(project, "/api/assistant/works")).body.items.find(work => work.work_id === work_id)?.state;
+  const reaches = async (state: string) => { for (const end = Date.now() + 30_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 25))) if (await stateOfWork() === state) return; assert.fail(`not ${state}: ${await stateOfWork()}`); };
+  await reaches("completed");
+  assert.deepEqual(told(), ["done"]);
+
+  const { ref } = (await f.call<{ run: { ref: { session_id: string; run_id: string } } }>(project, page + "/runs", { task: "再改一处", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" })).body.run;
+  // The Assistant sees it go and end, as its list does whenever it is read.
+  await f.ended(ref);
+  await reaches("completed");
+  for (const end = Date.now() + 15_000; Date.now() < end && !told().includes("round-done");) await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(told().filter(kind => kind === "round-done").length, 1, "Coding tells how the person's own round ended");
+  assert.ok(told().filter(kind => kind === "done").length <= 1, "and the Assistant does not tell it again");
 });
 
 test("a due request keeps its scheduled source on handover to a plugin executor", { timeout: 150_000 }, async t => {

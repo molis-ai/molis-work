@@ -436,10 +436,15 @@ export interface WorkExecutorSession {
   queued_inputs?: import("../services/agent-inputs.js").AgentQueuedInput[];
   /** An interrupted operation the person checks on the executor's own page before anything else is sent. */
   recovery: { message: string } | null;
+  /** What the caller tells the person of the latest round, as its start said (`WorkExecutorRunStart`); none of a round the person started there: the executor tells of that. */
+  caller_tells: WorkExecutorTelling[];
   workspace_id?: string | null;
   mcp_tools?: AgentMcpToolRef[];
 }
 export interface WorkExecutorSessionUpdate { session_id: string; mode: string }
+/** What there is to tell the person of a round: a question it stops on, and how it ends. Approvals are the platform's to tell. */
+export const WORK_EXECUTOR_TELLINGS = ["asks", "end"] as const;
+export type WorkExecutorTelling = (typeof WORK_EXECUTOR_TELLINGS)[number];
 /** A new round: the executor applies the session's own settings, else its defaults, and refuses in its own words when it cannot. */
 export interface WorkExecutorRunStart extends MaterialNotices {
   /** Full text carried with this request, exposed to this run alone through its range reader. */
@@ -449,16 +454,16 @@ export interface WorkExecutorRunStart extends MaterialNotices {
   /** A delegated subtask resumes only its answer: start with queued: [resume_answer.queued_input_id]. */
   resume_answer?: import("../services/agent-host-start.js").AgentStartRequest["resume_answer"];
   /**
+   * What the caller itself tells the person of this round and of what goes on from it. The executor tells the rest, as it does for a round the
+   * person starts on its page, so each thing is told by one of them, and none by nobody.
+   */
+  caller_tells?: WorkExecutorTelling[];
+  /**
    * Skills the delegating round hands this one, as exact references from the shared catalog (`skills.catalog.list@1`). What to load,
    * not who named them: a `manual` Skill here is read only if the Host bound it in `ActionCallContext.named_skills` for this call. The executor adds the session's own saved choice (specs/capability-pack/contract-design.md §2.3),
    * freezes the union or refuses the round; it never drops one silently or reads another version.
    */
   skills?: SkillSelection[];
-  /**
-   * Whoever hands it over does not hear what the round asks the person (a plugin through `executors.handed.*`): the executor tells them of a question, as
-   * for a round they started there, and of nothing else. Without it the one who handed it over does.
-   */
-  asks_person?: true;
 }
 export interface WorkExecutorRunStarted { run_id: string }
 type RoundRef = { session_id: string; run_id: string };
@@ -482,6 +487,7 @@ const nullable = (schema: Record<string, unknown>) => ({ anyOf: [{ type: "null" 
 const list = (items: Record<string, unknown>) => ({ type: "array", items });
 const MODE = { type: "string", minLength: 1, maxLength: 64, pattern: "^[a-z][a-z0-9_-]*$" } as const;
 const round = { session_id: executorId, run_id: executorId };
+const CALLER_TELLS = { type: "array", uniqueItems: true, items: { enum: [...WORK_EXECUTOR_TELLINGS] } } as const;
 const control = (kind: string, extra: Record<string, unknown> = {}, required: readonly string[] = Object.keys(extra)) =>
   closed<Record<string, unknown>, readonly string[]>({ ...round, kind: { const: kind }, ...extra }, ["session_id", "run_id", "kind", ...required]);
 const answer = { pending_id: words, pending_revision: { type: "integer", minimum: 1 } };
@@ -518,14 +524,15 @@ export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecu
   // A run is an `AgentRunView` (services/agent-host); its own fields are the Agent Host's contract, not this protocol's.
   "session.read": role("session.read", "query", inputSchemaFor<WorkExecutorSessionReadInput>()(closed({ session_id: executorId, window: { type: "integer", minimum: 1 } }, ["session_id"])),
     closed({ session_id: executorId, title: { type: "string" }, mode: nullable(MODE), runs: list({ type: "object", required: ["ref", "phase", "turns"] }),
-      runtime_session_id: nullable(executorId), recovery: nullable(closed({ message: words })), workspace_id: nullable(executorId),
+      runtime_session_id: nullable(executorId), recovery: nullable(closed({ message: words })), caller_tells: CALLER_TELLS, workspace_id: nullable(executorId),
       queued_inputs: list({ type: "object", required: ["input_id", "text", "source"] }),
-      mcp_tools: list({ type: "object", required: ["server", "tool", "version", "configuration_version"] }) }, ["session_id", "title", "mode", "runs", "runtime_session_id", "recovery"])),
+      mcp_tools: list({ type: "object", required: ["server", "tool", "version", "configuration_version"] }) }, ["session_id", "title", "mode", "runs", "runtime_session_id", "recovery", "caller_tells"])),
   "session.update": role("session.update", "command", inputSchemaFor<WorkExecutorSessionUpdate>()(closed({ session_id: executorId, mode: MODE })), closed({ session_id: executorId, mode: MODE })),
   "run.start": role("run.start", "command", inputSchemaFor<WorkExecutorRunStart>()(closed({ session_id: executorId, task: words, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA,
     material: closed({ material_id: executorId, title: words, text: words, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA }, ["material_id", "title", "text"]),
     resume_answer: closed({ run_id: executorId, pending_id: executorId, queued_input_id: executorId }),
-    skills: { type: "array", items: skillSelectionSchema }, asks_person: { const: true } }, ["session_id", "task"])), closed({ run_id: executorId })),
+    caller_tells: CALLER_TELLS,
+    skills: { type: "array", items: skillSelectionSchema } }, ["session_id", "task"])), closed({ run_id: executorId })),
   // A questionnaire answer's items are the Agent Host's answer shape; the executor checks them against the question it asked.
   // So its input is not held to `WorkExecutorRunControl`: the interface says more than `{ type: "object" }` does.
   "run.control": role("run.control", "command", { oneOf: [

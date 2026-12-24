@@ -13,7 +13,7 @@ export function coder() {
     if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false, workspace_id: world.workspace_id };
     if (role === "session.open") return { session_id: `session-${world.given.length + 1}` };
     if (role === "session.read" && world.deleted) throw new ActionError("example.session_unknown", "Session not found", { kind: "not_found", text_key: "common.error.not-found" });
-    if (role === "session.read") return { session_id: input.session_id, title: "", mode: null, runs: world.runs.filter(run => run.of === input.session_id), runtime_session_id: null, recovery: null };
+    if (role === "session.read") return { session_id: input.session_id, title: "", mode: null, runs: world.runs.filter(run => run.of === input.session_id), runtime_session_id: null, recovery: null, caller_tells: [] };
     if (role === "run.start") { if (world.refuses) throw new Error("No work is taken now"); world.given.push(input); const run_id = `run-${world.given.length}`; world.runs = [{ of: input.session_id, ref: { session_id: "r", run_id }, phase: "running", turns: [], activity: [] }]; return { run_id }; }
     if (role === "run.control") { world.stops.push(input); world.runs = world.runs.map(run => ({ ...run, phase: "stopped" })); return { accepted: true }; }
     return {};

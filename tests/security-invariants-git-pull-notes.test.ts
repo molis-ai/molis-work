@@ -70,8 +70,9 @@ test("S-git-pull-notes the person's own words are handed over once, in their nam
   s.say(s.words("n1", body));
   await s.look();
   assert.equal(s.coding.given.length, before + 1);
-  const { task, material } = s.coding.given.at(-1)!;
+  const { task, material, caller_tells } = s.coding.given.at(-1)!;
   assert.ok(task.includes(body), "exactly as they wrote it");
+  assert.deepEqual(caller_tells, ["end"], "Git tells how it ends, and whoever does it what it asks");
   assert.match(material.text, /Pull request #18[\s\S]*Branch: feature\/pickup/u);
   const [fix] = (await s.list()).fixes.filter(one => one.kind === "note" && one.target === "n1");
   assert.deepEqual([fix!.state, fix!.executor], ["running", "Coder"]);

@@ -192,7 +192,7 @@ export default {
         {
           capability_id: ${JSON.stringify(`${pluginId}.session.read`)},
           version: 1,
-          handle(_caller, input) { return { session_id: input.session_id, title: "External", mode: "run", runs: [], runtime_session_id: null, recovery: null }; },
+          handle(_caller, input) { return { session_id: input.session_id, title: "External", mode: "run", runs: [], runtime_session_id: null, recovery: null, caller_tells: [] }; },
         },
         {
           capability_id: ${JSON.stringify(`${pluginId}.session.update`)},

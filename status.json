@@ -1,6 +1,6 @@
 {
   "revision": "9ac310639c752ff46fa4f65bfab0d3e4f0378c58",
-  "generatedAt": "2026-12-24T17:50:38Z",
+  "generatedAt": "2026-12-24T17:52:31Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -7274,12 +7274,15 @@
       "condition": "",
       "group": "merged",
       "prs": [
-        "3971"
+        "3971",
+        "4001"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4001"
+      ],
       "parts": [],
       "who": "",
-      "note": "Gmail 全文与附件；YouTube 字幕按用户 2026-12-24 取消；真实 Gmail 归 BL-b124-2-acceptance",
+      "note": "Gmail 全文与附件；YouTube 字幕按用户 2026-12-24 取消；真实 Gmail 归 BL-b124-2-acceptance 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

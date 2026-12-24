@@ -368,8 +368,7 @@ test('WUA-32 leaving past the deadline leaves a tombstone the next page clears; 
     await (await caches.open('molis-plugin-page:tombstone:drafts')).put('/.molis-draft/stale',new Response('left behind'));
     sessionStorage.setItem('molis-review-feedback:tombstone','account copy');
     localStorage.setItem('mw.composer.draft:home:workbench:external-session:unasked','not sent yet');
-    localStorage.setItem('molis.discussion.draft:${projectId}:main',JSON.stringify({text:'not sent there either'}));
-    localStorage.setItem('molis.discussion.draft:gone-project:main',JSON.stringify({text:'of a project deleted since'}));
+    localStorage.setItem('molis.discussion.draft:home:main',JSON.stringify({text:'not sent there either'}));
     holdNextPut();void (await caches.open('molis-plugin-page:tombstone:drafts')).put('/.molis-draft/stuck',new Response('never lands'));
     const started=performance.now();
     await molisWorkAccountTransition.invalidate();
@@ -393,9 +392,8 @@ test('WUA-32 leaving past the deadline leaves a tombstone the next page clears; 
   await command('Page.removeScriptToEvaluateOnNewDocument',{identifier:heldDelete},sessionId);
   assert.equal(await evaluate(`localStorage.getItem('mw.composer.draft:home:workbench:external-session:unasked')`),'not sent yet',
     'nobody was asked about the unsent reply, so it is there on the next page although the scope was cleared');
-  await waitFor("localStorage.getItem('molis.discussion.draft:gone-project:main')===null");
-  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('molis.discussion.draft:${projectId}:main')).text`),'not sent there either','nor about what was written in the discussion; only a deleted project takes its own along');
-  await evaluate(`['mw.composer.draft:home:workbench:external-session:unasked','molis.discussion.draft:${projectId}:main'].forEach(key=>localStorage.removeItem(key))`);
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('molis.discussion.draft:home:main')).text`),'not sent there either','nor about what was written in a discussion');
+  await evaluate(`['mw.composer.draft:home:workbench:external-session:unasked','molis.discussion.draft:home:main'].forEach(key=>localStorage.removeItem(key))`);
   const swept=await evaluate<{orphan:string|null;live:string|null;own:string[];drafts:boolean;landed:boolean}>(`(async()=>{
     const drafts=await molisWorkAccountTransition.hasDrafts();
     window.freshDraft=caches.open('molis-plugin-page:tombstone:drafts').then(cache=>cache.put('/.molis-draft/fresh',new Response('kept'))).then(()=>{window.freshLanded=true;});

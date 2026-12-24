@@ -49,7 +49,7 @@ test("PR-21 sendMethodNotAllowed sets Allow header and returns localized common.
         const url = new URL(req.url ?? "/", "http://127.0.0.1");
         if (await handleActionGatewayHttp(req, res, url, {} as never)) return;
         if (await handleComposerSourcesHttp(req, res, url, {} as never, async () => null)) return;
-        if (await handleComposerDraftsHttp(req, res, url, { projects: () => [], reach: async () => () => undefined })) return;
+        if (await handleComposerDraftsHttp(req, res, url, { standing: async () => new Map(), reach: async () => () => undefined })) return;
         if (await handleMainlineViewHttp(req, res, url, {} as never, {} as never)) return;
         if (await handleObservationShellHttp(req, res, url, {} as never)) return;
         if (url.pathname === "/api/team/ai") {

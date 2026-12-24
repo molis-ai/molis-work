@@ -141,6 +141,8 @@ export interface VcsPlan {
   readonly scratchFiles?: ReadonlyArray<{ readonly index: number; readonly scratch_id: string; readonly name: string }>;
   /** The remote a push names at this argv position: a configured remote, or the one a `pinned_push_remote` preset pins (then replaced by its alias). */
   readonly pushRemote?: { readonly index: number; readonly name: string };
+  /** The run asks a remote over the network while reading: only in the check of an uncertain operation, only through the pinned alias. */
+  readonly asksRemote?: true;
   /** A local configuration write, checked against the repository (`branch.<b>.remote` is a configured remote; the origin names the output). */
   readonly configWrite?: { readonly key: string; readonly value: string };
 }
@@ -300,6 +302,14 @@ const requireGitWrite = (mode: VcsMode, subcommand: string): void => {
 
 function planGitRead(sub: string | undefined, rest: readonly string[], args: readonly string[]): VcsPlan | undefined {
   switch (sub) {
+    case "ls-remote": {
+      // Where one branch of one configured remote is, and nothing else (S-git-plugin-command-scope 7).
+      const p = parse(rest, 1, { "--refs": SWITCH }, { refs: true });
+      const [remote, name] = refs(p);
+      if (refs(p).length !== 2 || !p.switches.has("--refs") || !validRemoteName(remote!)) throw vcsErrors.remote_refused("ls-remote requires --refs, a named remote and one branch", { key: "workbench.plugin-vcs.error.remote-name" });
+      if (!name!.startsWith("refs/heads/") || !validBranchName(name!.slice("refs/heads/".length))) throw vcsErrors.ref_invalid("Invalid ls-remote branch", { key: "common.error.invalid" });
+      return gitPlan("ls-remote", "read", args, { pushRemote: { index: p.refIndex[0]!, name: remote! }, asksRemote: true });
+    }
     case "rev-parse": {
       const p = parse(rest, 1, { "--verify": SWITCH, "-q": SWITCH, "--show-toplevel": SWITCH, "--abbrev-ref": SWITCH, "--show-object-format": SWITCH,
         "--git-path": space(oneOf("index")) }, { refs: true });

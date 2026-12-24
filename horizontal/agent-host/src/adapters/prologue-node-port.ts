@@ -209,7 +209,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
 export function createNodePluginOperations(options: PrologueNodeAdapterOptions, host: NodeHost, runtime: Runtime, decisions: ReviewDecisionStore) {
   if (!options.reviewQueue) return undefined;
   const kind = `molis-plugin-operation-${createHash("sha256").update(options.app.appId).digest("hex").slice(0, 24)}`;
-  const update = async (id: string, patch: { failure?: SavedRefusal; reconciliation?: NonNullable<AgentReviewReceipt["reconciliation"]> | undefined; reconciliation_undone?: { actor_id: string; at: string } | undefined },
+  const update = async (id: string, patch: { failure?: SavedRefusal; reconciliation?: NonNullable<AgentReviewReceipt["reconciliation"]> | undefined; reconciliation_undone?: { actor_id: string; at: string } | undefined; acknowledged?: AgentReviewReceipt["acknowledged"] },
     decided?: Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note">) => {
     const record = await host.storage.get({ kind, id });
     if (record?.tombstoned || !record && !decided) throw agentErrors.review_unreadable("Original plugin review record unavailable", { key: "common.error.unavailable" });
@@ -233,8 +233,9 @@ export function createNodePluginOperations(options: PrologueNodeAdapterOptions, 
     async saveFailure(id, failure) {
       await update(id, { failure });
     },
-    saveReconciliation: (id, reconciliation, decided) => update(id, { reconciliation, reconciliation_undone: undefined }, decided),
+    saveReconciliation: (id, reconciliation, decided) => update(id, { reconciliation, reconciliation_undone: undefined, acknowledged: undefined }, decided),
     undoReconciliation: (id, reconciliation_undone, decided) => update(id, { reconciliation: undefined, reconciliation_undone }, decided),
+    saveAcknowledgement: (id, acknowledged, decided) => update(id, { acknowledged }, decided),
     async readDecision(id) {
       const record = await host.storage.get({ kind, id });
       if (!record || record.tombstoned) return undefined;

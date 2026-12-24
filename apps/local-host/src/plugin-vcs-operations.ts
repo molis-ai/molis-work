@@ -17,7 +17,7 @@ import {
 } from "./plugin-vcs-files.js";
 import {
   GIT, NO_HOOKS, NO_SIGNATURES, VCS_MAX_FILE_BYTES, VCS_OUTPUT_LIMIT, type VcsCall, type VcsProcessResult, type VcsRuntimeCore,
-  NO_INVENTED_IDENTITY, agentSigningKeys, exactKeys, gitIndexEntries, gitObjectFormat, gitPinnedRemote, gitRemotes, identityConfiguration, isVettingCurrent, plain, probeGit,
+  NO_INVENTED_IDENTITY, agentSigningKeys, exactKeys, gitIndexEntries, gitObjectFormat, gitPinnedRemote, gitRemotes, remoteReadConfiguration, identityConfiguration, isVettingCurrent, plain, probeGit,
   recheckVcsPlace, resolveVcsPlace, reusableVetting, topLevelOnlyVetting, vcsEnvironment, vetPlace, withVettingEffect,
 } from "./plugin-vcs-process.js";
 import { credentialPathForbidden } from "./workspace-path-permission.js";
@@ -91,6 +91,11 @@ async function substituteRunPlan(
   for (const file of plan.scratchFiles ?? []) {
     const area = core.scratchOf(call, file.scratch_id);
     argv[file.index] = path.join(area.directory, file.name);
+  }
+  if (plan.asksRemote) {
+    if (!call.reconciling) throw vcsErrors.call_unbound("A remote is asked only while an uncertain operation is checked", { key: "common.error.forbidden" });
+    if (pinned === undefined) throw vcsErrors.remote_refused("ls-remote requires the pinned remote", { key: "common.error.forbidden" });
+    configuration.push(...await remoteReadConfiguration(core, call, place));
   }
   if (pinned !== undefined && plan.pushRemote?.name !== pinned) throw vcsErrors.remote_refused("Pinned remote does not match the push target", { key: "common.error.forbidden" });
   if (plan.pushRemote) {

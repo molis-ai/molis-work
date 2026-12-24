@@ -300,8 +300,13 @@ function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here
   if (record.outcome === "unknown") { tell(page, uiText.text("git.decision.uncertain", { op: title }), inPlace !== null); void inPlace?.settled(words, record.outcome); return; }
   if (inPlace) {
     page.inPlace = null;
-    tell(page, record.outcome === "succeeded" ? words : uiText.text(record.outcome === "failed" ? "git.op.failed" : "git.op.rejected", { op: title }), true);
+    tell(page, record.outcome === "succeeded" ? words : uiText.text(record.outcome === "failed" ? "git.op.failed" : record.outcome === "unconfirmed" ? "git.decision.unconfirmed" : "git.op.rejected", { op: title }), true);
     void inPlace.settled(record.outcome === "failed" ? words : "", record.outcome);
+    return;
+  }
+  // Never known: the person looked at how things stand and went on, so nothing is said to have happened or not.
+  if (record.outcome === "unconfirmed") {
+    void (here ? openPlace(page, back) : Promise.resolve()).then(() => { tell(page, uiText.text("git.decision.unconfirmed", { op: title }), true); if (here && !inItem(page)) settleFocus(page); });
     return;
   }
   if (record.outcome !== "succeeded") {

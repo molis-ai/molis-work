@@ -46,7 +46,7 @@ export type PluginVcsDirectory =
 export type PluginVcsPreset =
   | "no-hooks"
   | "no-content-filters"
-  /** Push through an alias the platform builds from the repository's own configuration of this remote. */
+  /** Push through an alias the platform builds from the repository's own configuration of this remote; `ls-remote` asks only through it. */
   | { readonly pinned_push_remote: string };
 
 export interface PluginVcsIdentity { readonly name: string; readonly email: string }

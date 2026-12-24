@@ -122,6 +122,8 @@ export interface VcsReadCall {
   readonly origin: ActionCallContext | ObservationBackgroundOrigin;
   /** The plugin that called the running action, as the Host issued its caller; absent when no plugin did. */
   readonly calling?: VcsCallingPlugin | null;
+  /** The running action is what one of the plugin's review kinds declares as its `reconcile_action`: only there may a read ask a remote. */
+  readonly reconciling?: boolean;
   /** Synchronous: the call is not cancelled or revoked. Throws otherwise. */
   check(): void;
   beforeEffect(): Promise<void>;
@@ -154,6 +156,7 @@ export interface VcsCall {
   readonly origin: ActionCallContext | ObservationBackgroundOrigin;
   /** Whose finished run a `{source_run}` may name: the plugin that called the action (design §2(b) B3), null when no plugin did. */
   readonly calling: VcsCallingPlugin | null;
+  readonly reconciling?: boolean;
   /** Synchronous: the installation runs and holds `vcs:run`, the call is open, not cancelled, not revoked. */
   check(): void;
   beforeEffect(): Promise<void>;
@@ -671,6 +674,22 @@ export async function gitPinnedRemote(
     for (const value of await gitConfigured(core, call, place, `remote.${remote}.${setting}`)) configuration.push([`remote.${alias}.${setting}`, value]);
   }
   return { alias, configuration };
+}
+
+/** Settings that name a program Git starts, or a way to reach one, while it talks to a remote. */
+const REMOTE_PROGRAMS = "^(core\\.(sshcommand|gitproxy|askpass)|credential\\.(.*\\.)?helper|remote\\..*\\.(vcs|uploadpack)|protocol\\.(.*\\.)?allow)$";
+/**
+ * What a read that asks a remote runs with. Reading never starts a program the repository configures (S-53): one that names its own for the
+ * connection is not asked, while the person's own settings serve as they do for a push. Only ordinary transports, so no address starts a command.
+ */
+export async function remoteReadConfiguration(core: VcsRuntimeCore, call: VcsCall, place: VcsPlace): Promise<Array<readonly [string, string]>> {
+  const result = await probeGit(core, call, place, ["config", "--show-scope", "-z", "--name-only", "--get-regexp", REMOTE_PROGRAMS]);
+  if (result.exit_code !== 0 && result.exit_code !== 1) throw vcsErrors.unavailable("Failed to read repository configuration", { key: "workbench.plugin-vcs.error.settings-unreadable" });
+  // `scope NUL name NUL`. What the platform itself passes has the scope `command`.
+  if (result.stdout.split("\0").some((scope, index) => index % 2 === 0 && (scope === "local" || scope === "worktree"))) {
+    throw vcsErrors.remote_refused("The repository names its own program for remote connections", { key: "workbench.plugin-vcs.error.remote-program" });
+  }
+  return [["protocol.allow", "never"], ...["https", "http", "ssh", "git", "file"].map(name => [`protocol.${name}.allow`, "always"] as const)];
 }
 
 export async function gitObjectFormat(core: VcsRuntimeCore, call: VcsCall, place: VcsPlace): Promise<40 | 64> {

@@ -11,14 +11,15 @@ import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { gitActions, type GitIndexInput, type GitOperation, type GitOperationInput, type GitOperationRecord, type GitOperationsInput, type GitResultsInput, type GitReviewedResult, type GitSelected, type WorkspaceGitQuery, type WorkspaceGitResult, type WorkspaceGitSummary } from "./action-definitions.js";
 import { gitErrors, gitFailureText, gitRefusal, gitSays, indexResultKey, ownFailure, vcsUnavailable } from "./errors.js";
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
-import { indexDocument, inspectGitIndex, prepareGitIndex, prepareGitOperation, readConflictFile, readGitSummary } from "./operations.js";
+import { indexDocument, inspectGitIndex, prepareGitIndex, prepareGitOperation, readConflictFile, readGitSummary, readStanding } from "./operations.js";
+import { inspectOperation, operationStart, type OperationStart, standingFields } from "./reconcile.js";
 import { gitPulls } from "./pulls.js";
 import type { GitPushNotices } from "./push-notices.js";
 import { gitPullFixes } from "./pull-fixes.js";
 import { gitPullSends } from "./pull-sends.js";
 import { gitSigning } from "./signing.js";
 import { gitDirectorySections, pageByKey, pageGitChanges, parsePorcelainStatus, projectGit } from "./porcelain.js";
-import { GIT_OPERATION_META_KEY, notRepository, operationMetaKey, proposalFingerprint, readStatusOrDiff, type GitPlatform, type OperationMeta } from "./vcs.js";
+import { GIT_OPERATION_META_KEY, notRepository, operationMetaKey, proposalFingerprint, readStatusOrDiff, unknownOutcome, type GitPlatform, type OperationMeta } from "./vcs.js";
 import { listWriters, prepareIntegration, prepareWriter, prepareWriterRemoval, readIntegration, readIntegrationResults, removedWriters } from "./writers.js";
 
 /** A folder that is not made yet, or where the executor does not run: a calm answer, never an error. */
@@ -27,6 +28,8 @@ const answerNotRepository = () => ({ outcome: "not-a-repository", message: gitSa
 const DETAILS = "git-operation-details";
 /** Why an operation that was approved did not go through, or is not known to have. The platform's own record cannot read a plugin's words, so it says only that much. */
 const REASONS = "git-operation-reasons";
+/** How the folder stood as an operation began, until it is known how it ended (`reconcile.ts`). */
+const STARTS = "git-operation-starts";
 const RESULTS_KEY = "git-results";
 const RESOLVE_KEY = "git.review.resolve.action";
 const isResolve = (record: PluginReviewRecord) => record.document.action_text && "key" in record.document.action_text && record.document.action_text.key === RESOLVE_KEY;
@@ -88,8 +91,10 @@ async function prepareOperationReview(platform: GitPlatform, pushes: GitPushNoti
     ended(error);
     const reason = ownFailure(error);
     try { if (reason) platform.remember(REASONS, metaKey, reason); } catch { /* the refusal itself is what counts */ }
+    if (!unknownOutcome(error)) forgetStart();
     throw error;
   };
+  const forgetStart = () => { try { platform.forget(STARTS, metaKey); } catch { /* it only takes up room */ } };
   const document = prepared.document ?? {
     shape: "operation" as const, action_text: prepared.action_text,
     ...(prepared.boundary_text ? { boundary_text: prepared.boundary_text } : {}), fields: prepared.fields,
@@ -103,10 +108,12 @@ async function prepareOperationReview(platform: GitPlatform, pushes: GitPushNoti
       const run = async () => {
         if (!vcs) throw vcsUnavailable();
         await platform.writableFolder(input.workspace_id);
+        platform.remember(STARTS, metaKey, await operationStart(platform.readContext(vcs), input.workspace_id, input.operation, prepared.push));
         return prepared.execute(vcs);
       };
       const detail = await run().catch(kept);
       ended();
+      forgetStart();
       try { platform.remember(DETAILS, metaKey, detail); } catch { /* the operation happened; only its description is missing */ }
     },
   });
@@ -130,7 +137,7 @@ async function readOperations(platform: GitPlatform, workspaceId: string, reques
         operation_id: record.operation_id, review_id: record.review_id,
         tool: own?.tool ?? (staging ? `git-${indexAction(record)}` : record.kind === "git-index" ? "git-resolve" : record.kind),
         ...(staging && record.document.shape === "file-changes" ? { paths: record.document.files.map(file => file.path) } : {}),
-        summary_text: own?.action_text ?? record.document.action_text, outcome: record.outcome,
+        summary_text: own?.action_text ?? record.document.action_text, outcome: record.outcome === "unknown" && record.acknowledged ? "unconfirmed" : record.outcome,
         ...(detail ? { detail_text: detail } : {}), ...(record.failure ? { failure: record.failure } : {}),
         requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at,
       };
@@ -164,13 +171,25 @@ async function readIndexResults(platform: GitPlatform, workspaceId: string, requ
 /** What an uncertain staging review left in the index now: evidence for a person, never proof of who wrote it. */
 async function reconcileIndex(platform: GitPlatform, input: { review_id: string; operation_id: string; workspace_id: string }) {
   const record = (await platform.reviews().list({ kind: "git-index", workspace_id: input.workspace_id })).find(item => item.review_id === input.review_id);
-  if (!record || record.document.shape !== "file-changes" || isResolve(record)
+  // Resolving a conflict is a review of this kind too, and no staging: the whole folder is what it is held against.
+  if (record && isResolve(record)) return { ...await reconcileOperation(platform, input), observed_at: new Date().toISOString(), files: [] };
+  if (!record || record.document.shape !== "file-changes"
     || record.workspace_id !== input.workspace_id || record.operation_id !== input.operation_id) {
     throw gitRefusal("Index review not found or has the wrong shape", { key: "git.error.not-index-review" });
   }
   const client = platform.vcs();
   if (!client) throw gitRefusal("Git is unavailable for this workspace", { key: "git.error.not-repository" }, gitErrors.not_a_repository);
-  return inspectGitIndex(platform.readContext(client), record.workspace_id, { files: record.document.files });
+  const context = platform.readContext(client), found = await inspectGitIndex(context, record.workspace_id, { files: record.document.files });
+  return { ...found, fields: await standingFields(context, record.workspace_id, await readStanding(context, record.workspace_id), false) };
+}
+
+/** How the folder, and the remote of a push, stand after any other operation of Git's nobody knows the outcome of. */
+async function reconcileOperation(platform: GitPlatform, input: { review_id: string; operation_id: string; workspace_id: string }) {
+  const record = (await platform.reviews().list({ workspace_id: input.workspace_id })).find(item => item.review_id === input.review_id);
+  if (!record || record.operation_id !== input.operation_id) throw gitRefusal("Operation review not found", { key: "git.error.not-operation-review" });
+  const client = platform.vcs();
+  if (!client || !await client.available("git")) throw gitRefusal("Git is unavailable for this workspace", { key: "git.error.not-repository" }, gitErrors.not_a_repository);
+  return inspectOperation(platform.readContext(client), record.workspace_id, platform.readJson<OperationStart>(STARTS)[operationMetaKey(record.kind, record.operation_id)]);
 }
 
 const STATUS_KEYS: Readonly<Record<string, string>> = {
@@ -273,6 +292,7 @@ export function gitActionHandlers(context: PluginStartContext, platform: GitPlat
   return [
     bindOwnerPluginAction(context, gitActions.inspect, async input => inspectRepository(platform, input), reading),
     bindOwnerPluginAction(context, gitActions.reconcileIndex, async input => reconcileIndex(platform, input), reading),
+    bindOwnerPluginAction(context, gitActions.reconcileOperation, async input => reconcileOperation(platform, input), reading),
     bindOwnerPluginAction(context, gitActions.results, async input => {
       const value = await scope.results(input), references = scope.savedResults();
       return {

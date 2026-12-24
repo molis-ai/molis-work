@@ -328,6 +328,44 @@ test("S-git-plugin-command-scope ⑦ a push to a URL or an unconfigured remote a
   await w.close();
 });
 
+test("S-git-plugin-command-scope ⑦ a read asks a remote only where a branch is, only while an uncertain operation is checked, and starts no program the repository names", async () => {
+  const f = await fixture(), directory = { workspace_id: "out" }, head = (await git(f.out, "rev-parse", "HEAD")).trim();
+  await git(f.out, "push", "-q", "origin", `${head}:refs/heads/asked`);
+  const reader = (reconciling: boolean) => createVcsReadClient(f.install, () => call(reconciling));
+  const bound = new Map<boolean, VcsReadCall>();
+  const call = (reconciling: boolean) => {
+    if (!bound.has(reconciling)) bound.set(reconciling, { project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:920e5488-c8d1-41dc-a336-5bcfd3581a69", project_id: "p1" },
+      reconciling, check: () => {}, beforeEffect: async () => {}, open: () => true });
+    return bound.get(reconciling)!;
+  };
+  const checking = reader(true), pinned = [{ pinned_push_remote: "origin" }] as const;
+  const ask = (client: PluginVcsClient, args: readonly string[], presets?: Parameters<PluginVcsClient["run"]>[0]["presets"]) => () => client.run({ program: "git", args: ["ls-remote", ...args], directory, ...(presets ? { presets } : {}) });
+  const where = ["--refs", "--end-of-options", "origin", "refs/heads/asked"];
+  await refused(f, ask(reader(false), where, pinned), "vcs.call_unbound", "outside such a check");
+  await refused(f, ask(f.writer(), where, pinned), "vcs.call_unbound", "inside an execution");
+  await refused(f, ask(checking, where), "vcs.remote_refused", "without the pinned alias");
+  await refused(f, ask(checking, ["--refs", "--end-of-options", "https://example.invalid/x.git", "refs/heads/asked"], pinned), "vcs.remote_refused", "URL");
+  await refused(f, ask(checking, ["--refs", "--end-of-options", "upstream", "refs/heads/asked"], [{ pinned_push_remote: "upstream" }]), "vcs.remote_refused", "unconfigured remote");
+  await refused(f, ask(checking, ["--refs", "--end-of-options", "origin"], pinned), "vcs.remote_refused", "everything there is");
+  await refused(f, ask(checking, ["--refs", "--end-of-options", "origin", "refs/tags/v1"], pinned), "vcs.ref_invalid", "no branch");
+  await refused(f, ask(checking, ["--refs", "--end-of-options", "origin", "refs/heads/*"], pinned), "vcs.ref_invalid", "a pattern");
+  await refused(f, ask(checking, ["--refs", "--upload-pack=/bin/sh", "--end-of-options", "origin", "refs/heads/asked"], pinned), "vcs.option_refused", "a program");
+  for (const [key, value] of [["core.sshCommand", "touch /tmp/x"], ["credential.helper", "!touch /tmp/x"], ["credential.https://example.invalid.helper", "!touch /tmp/x"], ["remote.origin.vcs", "x"], ["remote.origin.uploadpack", "/bin/sh"], ["protocol.ext.allow", "always"]] as const) {
+    await git(f.out, "config", key, value);
+    await refused(f, ask(checking, where, pinned), "vcs.remote_refused", key);
+    await git(f.out, "config", "--unset", key);
+  }
+  // An address that is a command of its own is not started either.
+  const mark = path.join(f.root, "ext-ran");
+  await git(f.out, "remote", "add", "odd", `ext::touch ${mark}`);
+  assert.notEqual((await ask(checking, ["--refs", "--end-of-options", "odd", "refs/heads/asked"], [{ pinned_push_remote: "odd" }])()).exit_code, 0);
+  await assert.rejects(lstat(mark), { code: "ENOENT" });
+  await git(f.out, "remote", "remove", "odd");
+  const answered = await ask(checking, where, pinned)();
+  assert.deepEqual([answered.exit_code, answered.stdout], [0, `${head}\trefs/heads/asked\n`]);
+  assert.match(f.requests.at(-1)!.argv.join(" "), /molis-reviewed-/u, "the alias, not the name, is what ran");
+});
+
 test("S-git-plugin-command-scope ⑧ S-53 signature placeholders, a plugin's own -c, alias.* and core.hooksPath are refused; reads carry no-hooks, no-content-filters and gpg programs set to false", async () => {
   const f = await fixture();
   const dir = { workspace_id: "out" };

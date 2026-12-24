@@ -73,6 +73,10 @@ class StoredGitReviewPorts implements GitReviewPorts {
     const decision = this.decisions.get(key); assert.ok(decision);
     this.decisions.set(key, { ...decision, reconciliation: undefined, reconciliation_undone: value });
   }
+  async saveAcknowledgement(key: string, value: NonNullable<StoredDecision["acknowledged"]>) {
+    const decision = this.decisions.get(key); assert.ok(decision);
+    this.decisions.set(key, { ...decision, acknowledged: value });
+  }
   async readDecision(key: string) {
     this.reads++;
     if (this.reads === this.failOnRead) throw this.readFailure;
@@ -563,6 +567,39 @@ test("APR-13: passive Git refresh leaves unknown history readable and cannot tak
     assert.equal(view.receipt.reconciliation?.reason, input.reason);
     assert.deepEqual(events, [request.review_id]);
   } finally { release.resolve(); await manual?.catch(() => undefined); await restored.close(); }
+});
+
+test("APR-07/13: going on after an unknown outcome frees the folder and settles nothing, only over what the person saw, and stays so after a restart", async t => {
+  const { sdk, ports, reviews, prepare } = await liveGitDecision(t);
+  let runs = 0;
+  const lost = async () => { runs++; throw Object.assign(new Error("lost dispatch receipt"), { code: "EFFECT_RECONCILE_REQUIRED" }); };
+  const request = await prepare("lost-operation", lost);
+  await ports.queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "person" });
+  const seen = { revision: "now", observed_at: new Date().toISOString(), matches_before: false, matches_after: false };
+  const control = { beforeEffect() {}, assertCurrent() {} }, input = { review_id: request.review_id, action: "acknowledge" as const, actor_id: "person", revision: "now" };
+  const reconciled = t.mock.method(sdk.effects, "reconcile"), receipt = () => ports.queue.receipt(request.review_id)!;
+  await assert.rejects(ports.queue.recover(input, async () => ({ ...seen, revision: "moved" }), control), { code: "agent.recovery_refused", text_key: "workbench.agent-review.acknowledge-changed" });
+  await assert.rejects(ports.queue.recover(input, async () => { throw new Error("cannot be read"); }, control), { code: "agent.recovery_refused" });
+  await assert.rejects(ports.queue.recover(input, async () => seen, { beforeEffect() {}, assertCurrent() { throw new Error("revoked"); } }), /revoked/);
+  assert.equal(receipt().acknowledged, undefined);
+  await assert.rejects(prepare("held-operation"), { code: "actions.conflict", text_key: "workbench.prologue.error.operation-busy" });
+
+  const events: string[] = []; ports.queue.observeSettlement(review => events.push(review.review_id));
+  const view = await ports.queue.recover(input, async () => seen, control);
+  assert.equal(view.can_acknowledge, false); assert.equal(view.receipt.acknowledged?.actor_id, "person"); assert.ok(view.receipt.effect_uncertain);
+  assert.deepEqual([view.receipt.effect_settled, view.receipt.effect_error, view.receipt.reconciliation], [false, null, undefined]);
+  assert.deepEqual(events, [request.review_id]); assert.equal(reconciled.mock.callCount(), 0, "the effect stays as it is");
+  await prepare("next-operation");
+
+  await reviews.close(); ports.queue.close();
+  ports.queue = new AgentReviewQueue({ permissions: testPermissionService() }); ports.queue.bindDecisionStore(ports.decisionStore);
+  const restored = createPrologueGitReviews(ports);
+  try {
+    await ports.queue.refresh("board");
+    assert.equal(receipt().acknowledged?.actor_id, "person"); assert.ok(receipt().effect_uncertain);
+    await restored.prepare(gitIntent({ project_id: "board", workspace_id: "workspace", operation_id: "after-restart", proposal_fingerprint: reviewProposalVersion({ after: "restart" }) }), { authority: held, check: async () => {}, execute: async () => {} });
+    assert.equal(runs, 1);
+  } finally { await restored.close(); }
 });
 
 test("worktree creation with a missing dispatch receipt remains unknown after restart and cannot be retried as an index operation", async () => {

@@ -31,6 +31,9 @@ export const gitUiContribution: UiPageContribution = definePrimaryPageContributi
 
 export const gitUiDescriptor: UiContributionDeclaration = gitUiContribution.descriptor;
 
+/** What the platform asks when the outcome of any operation but staging is not known. */
+const RECONCILE = { capability_id: gitActions.reconcileOperation.capability_id };
+
 /**
  * Git: what is in the working tree, and what a Run wants put there.
  *
@@ -84,12 +87,12 @@ export const gitManifest: PluginManifest = {
   reviews: { kinds: [
     { kind: "git-index", document: "file-changes", title_text: { key: "git.review.git-index.title" }, writes_workspace: true,
       reconcile_action: { capability_id: gitActions.reconcileIndex.capability_id } },
-    { kind: "git-operation", document: "operation", title_text: { key: "git.review.git-operation.title" }, writes_workspace: true },
-    { kind: "git-commit-push", document: "file-changes", title_text: { key: "git.review.git-commit-push.title" }, writes_workspace: true },
+    { kind: "git-operation", document: "operation", title_text: { key: "git.review.git-operation.title" }, writes_workspace: true, reconcile_action: RECONCILE },
+    { kind: "git-commit-push", document: "file-changes", title_text: { key: "git.review.git-commit-push.title" }, writes_workspace: true, reconcile_action: RECONCILE },
     // A worktree is made beside the output, never in it: other writers of the output are not told the folder is busy.
-    { kind: "git-worktree-remove", document: "operation", title_text: { key: "git.review.git-worktree-remove.title" }, writes_workspace: true },
-    { kind: "git-worktree", document: "operation", title_text: { key: "git.review.git-worktree.title" }, writes_workspace: false },
-    { kind: "git-integration", document: "file-changes", title_text: { key: "git.review.git-integration.title" }, writes_workspace: true },
+    { kind: "git-worktree-remove", document: "operation", title_text: { key: "git.review.git-worktree-remove.title" }, writes_workspace: true, reconcile_action: RECONCILE },
+    { kind: "git-worktree", document: "operation", title_text: { key: "git.review.git-worktree.title" }, writes_workspace: false, reconcile_action: RECONCILE },
+    { kind: "git-integration", document: "file-changes", title_text: { key: "git.review.git-integration.title" }, writes_workspace: true, reconcile_action: RECONCILE },
   ] },
   capabilities: {
     provides: [],

@@ -72,6 +72,7 @@ import { projectPluginPlatform } from "./project-plugin-state.js";
 import { PROJECT_RUNTIME_KEY, runtimeSettingsActions } from "./project-guidance-actions.js";
 import { handleProjectWorkspaceHttp } from "./project-workspace-actions.js";
 import { handlePublishingHttp } from "./publishing-host.js";
+import { boundReviewFields } from "./plugin-reviews-service.js";
 import { runningPluginTextIn, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
 import { handleSearchHttp } from "./search-actions.js";
 import { handleSideFilesHttp } from "./side-files-http.js";
@@ -464,7 +465,10 @@ export const agentReviewsRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-r
       if (typeof answer?.revision !== "string" || !answer.revision || typeof answer.matches_before !== "boolean" || typeof answer.matches_after !== "boolean") {
         throw new ActionError("actions.execution_failed", "Invalid review observation", { text_key: "workbench.agent-review.recovery-unreadable" });
       }
-      return { revision: answer.revision, observed_at: new Date().toISOString(), matches_before: answer.matches_before, matches_after: answer.matches_after };
+      const { plugin_id, install_id } = review.reference.owner;
+      const words = answer.fields === undefined ? null : await runningPluginTextIn({ store, localHost, projectId: hostReference.project_id })({ plugin_id, install_id });
+      return { revision: answer.revision, observed_at: new Date().toISOString(), matches_before: answer.matches_before, matches_after: answer.matches_after,
+        ...(words ? { fields: boundReviewFields(answer.fields, pluginTextOwner(words.manifest)) } : {}) };
     },
   });
 } };

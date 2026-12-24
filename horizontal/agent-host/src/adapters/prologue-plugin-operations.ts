@@ -17,6 +17,7 @@ interface PluginRecoveryState {
   queue: AgentReviewQueue;
   saveReconciliation(key: string, value: NonNullable<AgentReviewReceipt["reconciliation"]>, control: ReviewDecisionControl): Promise<void>;
   undoReconciliation(key: string, value: { actor_id: string; at: string }, control: ReviewDecisionControl): Promise<void>;
+  saveAcknowledgement(key: string, value: NonNullable<AgentReviewReceipt["acknowledged"]>, control: ReviewDecisionControl): Promise<void>;
   live: ReadonlySet<string>;
   recovering: Set<string>;
   track<T>(pending: Promise<T>): Promise<T>;
@@ -26,10 +27,10 @@ interface PluginRecoveryState {
 
 /**
  * Let the person check a plugin operation whose result is unknown, against what the declared kind's reconcile action reads now: refresh
- * from the execution record, mark it did not happen in one step (optional reason, still verifying observation revision per C-08), or
- * undo a manual not-happened closure (SUP-04). What the plugin's read shows is evidence for the person, never proof by itself.
+ * from the execution record, mark it did not happen in one step (optional reason, still verifying observation revision per C-08), go on with
+ * the folder while the outcome stays unknown (`acknowledge`: nothing is settled or run again), or undo a manual not-happened closure (SUP-04). What the plugin's read shows is evidence for the person, never proof by itself.
  */
-export function bindPluginRecovery({ runtime, queue, saveReconciliation, undoReconciliation, live, recovering, track, closed, settle }: PluginRecoveryState, effect: Effect, request: AgentReviewRequest) {
+export function bindPluginRecovery({ runtime, queue, saveReconciliation, undoReconciliation, saveAcknowledgement, live, recovering, track, closed, settle }: PluginRecoveryState, effect: Effect, request: AgentReviewRequest) {
   if (!pluginOperationOf(request)?.reconcile_action) return;
   const isUncertain = (current: Effect | undefined, dispatch: { state: string }, receipt: AgentReviewReceipt) =>
     (current?.state === "reconcile-required" && dispatch.state === "unknown")
@@ -57,11 +58,12 @@ export function bindPluginRecovery({ runtime, queue, saveReconciliation, undoRec
     else if (observation) message = { owner: "workbench", key: "workbench.agent-review.recovery-matches-before" };
     return { review_id: request.review_id, receipt, observation,
       can_confirm_not_happened: receipt.status === "approved" && !receipt.decision_save_error
-        && idle && uncertain && observation?.matches_before === true && observation.matches_after === false, message };
+        && idle && uncertain && observation?.matches_before === true && observation.matches_after === false,
+      can_acknowledge: receipt.status === "approved" && !receipt.decision_save_error && idle && uncertain && observation !== null && !receipt.acknowledged, message };
   };
   const resolve: Parameters<AgentReviewQueue["registerRecoveryHandler"]>[1]["resolve"] = async (input, observe, control) => {
     if (closed() || live.has(effect.ref.id) || recovering.has(effect.ref.id)) throw agentErrors.review_decision_pending("Original operation is still running", { key: "workbench.agent-review.recovery-still-busy" });
-    if (input.action !== "refresh" && input.action !== "not-happened" && input.action !== "undo") throw agentErrors.recovery_refused("Invalid recovery action", { key: "workbench.agent-review.bad-recovery-action" });
+    if (input.action !== "refresh" && input.action !== "not-happened" && input.action !== "acknowledge" && input.action !== "undo") throw agentErrors.recovery_refused("Invalid recovery action", { key: "workbench.agent-review.bad-recovery-action" });
     control.assertCurrent();
     recovering.add(effect.ref.id);
     try {
@@ -84,6 +86,16 @@ export function bindPluginRecovery({ runtime, queue, saveReconciliation, undoRec
         if (!input.actor_id.trim()) throw new ActionError("actions.input_invalid", "Missing actor for reconciliation undo", { text_key: "common.error.invalid" });
         await undoReconciliation(effect.proposal.inputFingerprint, { actor_id: input.actor_id, at: new Date().toISOString() }, control);
         queue.reopenReconciliation(request.review_id, { code: "actions.outcome_unknown", text_key: "workbench.prologue.error.recheck-operation" });
+      } else if (input.action === "acknowledge") {
+        if (!input.actor_id.trim()) throw new ActionError("actions.input_invalid", "Missing actor for acknowledgement", { text_key: "common.error.invalid" });
+        const view = await inspect(observe);
+        // Only over what the person was shown: a place that moved since is looked at again.
+        if (!view.can_acknowledge || !input.revision || view.observation?.revision !== input.revision) throw agentErrors.recovery_refused("The place changed since the person looked, or the operation is settled", { key: "workbench.agent-review.acknowledge-changed" });
+        const value = { actor_id: input.actor_id, at: new Date().toISOString() };
+        control.assertCurrent();
+        await saveAcknowledgement(effect.proposal.inputFingerprint, value, control);
+        queue.acknowledge(request.review_id, value);
+        return { ...view, receipt: queue.receipt(request.review_id)!, can_acknowledge: false };
       } else {
         const receipt = queue.receipt(request.review_id);
         if (!receipt || !isUncertain(current, dispatch, receipt)) throw agentErrors.recovery_refused("Operation outcome already settled", { key: "workbench.agent-review.recovery-settled" });
@@ -131,7 +143,7 @@ interface PluginOperationIntent {
 /** Who asked is stored, never inferred from the operation: a record without it is not read (no fallback for older ones). */
 type StoredReview = PluginOperationIntent & { kind: "molis-plugin-operation-review"; requested_at: string; plugin_id: string; install_id: string };
 
-type Decision = Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note" | "reconciliation"> & {
+type Decision = Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note" | "reconciliation" | "acknowledged"> & {
   failure?: SavedRefusal;
   reconciliation_undone?: { actor_id: string; at: string };
 };
@@ -157,6 +169,7 @@ interface Ports {
   saveFailure(key: string, failure: SavedRefusal): Promise<void>;
   saveReconciliation(key: string, value: NonNullable<AgentReviewReceipt["reconciliation"]>, decision: Decision): Promise<void>;
   undoReconciliation(key: string, value: { actor_id: string; at: string }, decision: Decision): Promise<void>;
+  saveAcknowledgement(key: string, value: NonNullable<AgentReviewReceipt["acknowledged"]>, decision: Decision): Promise<void>;
   readDecision(key: string): Promise<Decision | undefined>;
 }
 
@@ -227,6 +240,7 @@ async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRe
       : error instanceof Error ? operationFailure(error, isPluginRaised) : saved?.failure;
     if (failure?.text_key) queue.uncertain(request.review_id, { ...failure, text_key: failure.text_key }, { restored });
     else if (!receipt?.effect_uncertain) queue.uncertain(request.review_id, { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" }, { restored });
+    if (saved?.acknowledged) queue.acknowledge(request.review_id, saved.acknowledged, { restored: true });
     return;
   }
   if (receipt?.status === "approved") {
@@ -287,6 +301,10 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
   }, undoReconciliation: (key, value, control) => {
     const receipt = queue.receipt(request.review_id)!;
     return ports.decisionStore.withControl(control, () => ports.undoReconciliation(key, value,
+      { status: receipt.status, decided_by: receipt.decided_by, decided_at: receipt.decided_at, note: receipt.note }));
+  }, saveAcknowledgement: (key, value, control) => {
+    const receipt = queue.receipt(request.review_id)!;
+    return ports.decisionStore.withControl(control, () => ports.saveAcknowledgement(key, value,
       { status: receipt.status, decided_by: receipt.decided_by, decided_at: receipt.decided_at, note: receipt.note }));
   }, live, recovering, track, closed: () => closed, settle }, effect, request);
   // Plugin operations from before this process are brought back once per board; every later one is registered live here,
@@ -373,6 +391,8 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
         if (!other || other.workspace_id !== intent.operation.workspace_id) return false;
         if (!(other.writes_workspace && intent.operation.writes_workspace) && !(item.plugin_id === owner.plugin_id && item.reference.owner.install_id === owner.install_id)) return false;
         const receipt = queue.receipt(item.review_id);
+        // One whose outcome stays unknown stops holding the folder once a person looked at how it stands and went on.
+        if (receipt?.acknowledged) return false;
         return receipt?.effect_uncertain || receipt?.status === "pending" || receipt?.status === "approved" && !receipt.effect_settled && !receipt.effect_error;
       })) throw new ActionError("actions.conflict", "Folder has a pending or unresolved operation", { text_key: "workbench.prologue.error.operation-busy" });
       busy.add(workspaceKey);

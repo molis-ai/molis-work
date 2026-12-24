@@ -68,6 +68,9 @@ export async function optionalGit(vcs: PluginVcsClient, directory: PluginVcsDire
   }
 }
 
+/** The same, when it ended by itself and so did what it was doing: one that something killed left no exit code, and may have stopped half way. */
+export const endedByItself = (error: unknown): GitRunFailure | undefined => { const run = runFailure(error); return run && run.exit_code >= 0 ? run : undefined; };
+
 /** Whether a failure says the folder is no repository (or the executor does not run here): the calm "not a repository" answer. */
 export function notRepository(error: unknown): boolean {
   const run = runFailure(error);
@@ -108,6 +111,9 @@ export const wasUncertainRun = (error: unknown) => {
   const code = (error as { code?: unknown } | null)?.code;
   return code === "vcs.uncertain" || code === "vcs.timeout";
 };
+
+/** What `uncertainGitResult` raises, and a run the platform stopped on its way: how it ended is not known. */
+export const unknownOutcome = (error: unknown) => (error as { code?: unknown } | null)?.code === "EFFECT_RECONCILE_REQUIRED" || wasUncertainRun(error);
 
 /** The project folder a run happens in, as the platform resolves it. */
 export const folder = (workspace_id: string): PluginVcsDirectory => ({ workspace_id });
@@ -252,6 +258,21 @@ export async function apartFrom(vcs: PluginVcsClient, workspaceId: string, head:
 /** What a branch on a remote is at, as this folder noted it when it last pushed or fetched; `null` when it noted nothing. */
 export async function remoteBranch(vcs: PluginVcsClient, workspaceId: string, remote: string, branch: string): Promise<string | null> {
   return (await optionalGit(vcs, folder(workspaceId), ["rev-parse", "-q", "--verify", "--end-of-options", `refs/remotes/${remote}/${branch}`], 1))?.trim() || null;
+}
+/**
+ * What a branch on a remote is at now, asked of the remote itself at the address a push goes to: its commit, `null` where there is no such branch,
+ * `undefined` when the remote did not answer or the platform does not ask it. Only in the check of an uncertain operation (S-git-plugin-command-scope 7).
+ */
+export async function askRemoteBranch(vcs: PluginVcsClient, workspaceId: string, remote: string, branch: string): Promise<string | null | undefined> {
+  const name = `refs/heads/${branch}`;
+  try {
+    const listed = await runGit(vcs, folder(workspaceId), ["ls-remote", "--refs", "--end-of-options", remote, name], { presets: [{ pinned_push_remote: remote }] });
+    // Asked for by its last part, so `x/refs/heads/<branch>` would be told too.
+    return listed.split("\n").map(line => line.split("\t")).find(([, ref]) => ref === name)?.[0] ?? null;
+  } catch (error) {
+    if (runFailure(error) || (error as { code?: unknown } | null)?.code === "vcs.remote_refused") return undefined;
+    throw error;
+  }
 }
 /** The ref HEAD points at, or "detached": a write that read it compares again before committing, so a switched branch refuses. */
 export async function currentBranch(vcs: PluginVcsClient, workspaceId: string): Promise<string> {

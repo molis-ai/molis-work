@@ -1,5 +1,6 @@
 import type { DiffOp, TextDiff } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { AgentReviewDecisionAvailability, AgentReviewRecoveryView, AgentTextReviewDocument, AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { dateArg as date, renderCheckLine, say as readRef, t, type MwCheckFact } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -124,6 +125,12 @@ function diagnosticsFact(diagnostics: AgentWriteChecks["diagnostics"]): MwCheckF
   };
 }
 
+/** A plugin's labelled values: labels in the plugin's words, values as data or, for `value_text`, in the plugin's words too. */
+export function renderReviewFields(fields: readonly PluginReviewField[], escape: Escape): string {
+  return fields.length ? `<dl class="agent-review-fields">${fields.map(field => `<dt>${readRef(field.label_text)}</dt>${field.value_text
+    ? `<dd>${readRef(field.value_text)}</dd>` : `<dd translate="no">${escape(field.value)}</dd>`}`).join("")}</dl>` : "";
+}
+
 /**
  * One representation of a fixed recovery view, for any plugin's uncertain operation (batch 109-2): what the kind's own reconcile action
  * answered, and when.
@@ -133,10 +140,12 @@ export function renderAgentReviewRecovery(view: AgentReviewRecoveryView, escape:
   return `<section class="agent-review-doc" aria-label="${t("workbench.agent-review.recovery")}" data-review-recovery-view data-review-revision="${escape(observation?.revision ?? "")}">
     ${typeof view.message === "string" ? `<p role="status" translate="no">${escape(view.message)}</p>` : `<p role="status">${readRef(view.message)}</p>`}
     ${observation ? `<p>${escape(t.text("workbench.agent-review.recovery-observed", { at: date(observation.observed_at, "datetime") }))}</p>` : ""}
+    ${renderReviewFields(observation?.fields ?? [], escape)}
     <button class="mw-btn" type="button" data-review-recheck>${t("workbench.agent-review.recheck")}</button>
     ${view.receipt.effect_uncertain ? `<p>${t("workbench.agent-review.recovery-hint")}</p>
       <label class="mw-field"><span class="mw-field__label">${t("workbench.agent-review.recovery-reason")}</span><textarea class="mw-textarea" data-slot="textarea" data-review-recovery-reason aria-label="${t("workbench.agent-review.recovery-reason")}" rows="3" ${view.can_confirm_not_happened ? "" : "disabled"}></textarea></label>
-      <button class="mw-btn" type="button" data-review-confirm-not ${view.can_confirm_not_happened ? "" : "disabled"}>${t("workbench.agent-review.close-not-happened")}</button>` : ""}
+      <button class="mw-btn" type="button" data-review-confirm-not ${view.can_confirm_not_happened ? "" : "disabled"}>${t("workbench.agent-review.close-not-happened")}</button>
+      ${view.receipt.acknowledged ? "" : `<button class="mw-btn" type="button" data-review-acknowledge ${view.can_acknowledge ? "" : "disabled"}>${t("workbench.agent-review.acknowledge")}</button>`}` : ""}
     <p data-review-recovery-error role="alert"></p>
   </section>`;
 }

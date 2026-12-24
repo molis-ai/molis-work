@@ -10,7 +10,7 @@ import { gitChanged, gitErrors, gitRefusal, gitText } from "./errors.js";
 import { parsePorcelainStatus } from "./porcelain.js";
 import { type PushAttempt, pushProblem, pushRefusal } from "./push-notices.js";
 import { NO_AUTHORSHIP, type Authorship } from "./signing.js";
-import { apartFrom, coreAutocrlf, currentBranch, folder, gitRunFailed, headCommit, inBatches, indexRecords, optionalGit, reaches, readDiffs, readRepository, remoteBranch, repoTopLevel, runFailure, runGit, statusWithoutHelpers, uncertainGitResult, wasNotDispatched, wasUncertainRun, type GitDiffRead, type GitReadContext, type GitReadFailure } from "./vcs.js";
+import { apartFrom, coreAutocrlf, currentBranch, endedByItself, folder, gitRunFailed, headCommit, inBatches, indexRecords, optionalGit, reaches, readDiffs, readRepository, remoteBranch, repoTopLevel, runFailure, runGit, statusWithoutHelpers, uncertainGitResult, wasNotDispatched, wasUncertainRun, type GitDiffRead, type GitReadContext, type GitReadFailure } from "./vcs.js";
 
 /**
  * Staging reviews (`git-index`) and committing, branching, pushing, merging, pulling, aborting, resolving conflicts, and opening a pull request
@@ -50,7 +50,7 @@ export interface PreparedGitIndex {
 }
 
 /** An index entry or HEAD's version of a plain text file, at most 256 KiB; null when there is none. */
-async function textEntry(vcs: PluginVcsClient, workspaceId: string, name: string, fromHead: boolean): Promise<{ text: string | null; mode: GitFileMode | null }> {
+export async function textEntry(vcs: PluginVcsClient, workspaceId: string, name: string, fromHead: boolean): Promise<{ text: string | null; mode: GitFileMode | null }> {
   const where = folder(workspaceId);
   let raw: string;
   if (fromHead) {
@@ -354,10 +354,61 @@ export async function readConflictFile(context: GitReadContext, workspaceId: str
   return { outcome: "conflict-file", path: file, text: read.text, conflicts: conflictBlocks(read.text).length, ours: summary.branch ?? ":ours", theirs, revision: summary.revision };
 }
 
-async function mergeOutcome(context: GitReadContext, workspaceId: string, run: () => Promise<unknown>, done: OwnedTextRef, uncertainKey: string): Promise<OwnedTextRef> {
+/** A repository as an operation finds it: what a check after an uncertain one is held against (`reconcile.ts`). */
+export interface GitStanding {
+  readonly head: string | null;
+  /** The ref HEAD is on, or "detached". */
+  readonly branch: string;
+  readonly merging: boolean;
+  readonly conflicted: readonly string[];
+  readonly staged: number;
+  readonly unstaged: number;
+  /** All of it: every local branch, the index, which files are changed and what conflicted ones hold. What a remote was last known to have is not in it. */
+  readonly digest: string;
+}
+export async function readStanding(context: GitReadContext, workspaceId: string): Promise<GitStanding> {
+  const { vcs } = context;
+  const [head, branch, branches, mergeHead, index, porcelain] = await Promise.all([
+    headCommit(vcs, workspaceId), currentBranch(vcs, workspaceId),
+    text(vcs, workspaceId, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads"]),
+    optionalGit(vcs, folder(workspaceId), ["rev-parse", "-q", "--verify", "--end-of-options", "MERGE_HEAD"], 1),
+    text(vcs, workspaceId, ["diff", "--cached", "--raw", "--no-abbrev", "-z"]),
+    statusWithoutHelpers(vcs, workspaceId, ["--porcelain=v1", "-z", "--untracked-files=all"]),
+  ]);
+  const status = parsePorcelainStatus({ stdout: porcelain }), conflicted = status.conflicted.map(change => change.path.join("/"));
+  const conflicts = await Promise.all(conflicted.map(name => conflictFingerprint(context, workspaceId, name)));
+  return {
+    head, branch, merging: mergeHead !== null, conflicted, staged: status.staged.length, unstaged: status.unstaged.length + status.untracked.length,
+    digest: createHash("sha256").update(JSON.stringify([head, branch, branches, mergeHead?.trim() ?? null, index, porcelain, conflicts])).digest("hex"),
+  };
+}
+
+/**
+ * A commit that failed. Git ended by itself and HEAD is where it was: nothing was committed, whatever a hook did to the files on the way. That is
+ * known, and holds nobody up. Most often it is a hook of the repository's own, which says what it wants on its last lines; for the person alone
+ * (`readOperations`).
+ */
+async function commitFailure(vcs: PluginVcsClient, workspaceId: string, summary: WorkspaceGitSummary, error: unknown, refusedKey: string): Promise<unknown> {
+  if (wasNotDispatched(error)) return error;
+  const said = endedByItself(error);
+  const stayed = said !== undefined && await Promise.all([headCommit(vcs, workspaceId), currentBranch(vcs, workspaceId)])
+    .then(([head, branch]) => head === summary.head_commit && branch === (summary.branch === null ? "detached" : `refs/heads/${summary.branch}`), () => false);
+  if (!stayed) return uncertainGitResult("Commit outcome is unknown", { key: "git.error.uncertain-commit" }, error);
+  const why = lastWords(said!.stderr);
+  return why ? gitRefusal("The repository refused the commit", { key: refusedKey, args: { why } }, gitErrors.run_failed) : error;
+}
+
+async function mergeOutcome(context: GitReadContext, workspaceId: string, run: () => Promise<unknown>, done: OwnedTextRef, uncertainKey: string, refusedKey: string): Promise<OwnedTextRef> {
+  const before = await readStanding(context, workspaceId);
   try { await run(); return done; }
   catch (error) {
     if (wasNotDispatched(error)) throw error;
+    // Git ended by itself and nothing of this folder is any different: it was not merged. What a pull fetched meanwhile changes no file.
+    const said = endedByItself(error);
+    if (said && await readStanding(context, workspaceId).then(now => now.digest === before.digest, () => false)) {
+      const why = lastWords(said.stderr);
+      throw why ? gitRefusal("Git did not merge", { key: refusedKey, args: { why } }, gitErrors.run_failed) : error;
+    }
     const after = await readGitSummary(context, workspaceId).catch(() => null);
     if (after?.merging && after.conflicted.length) {
       return gitText(after.conflicted.length > 8 ? "git.host.conflicts-more" : "git.host.conflicts", { count: after.conflicted.length, files: listArg(after.conflicted.slice(0, 8)) });
@@ -366,11 +417,14 @@ async function mergeOutcome(context: GitReadContext, workspaceId: string, run: (
   }
 }
 
-async function runLocalGitOperation<T>(context: GitReadContext, workspaceId: string, summary: WorkspaceGitSummary, run: () => Promise<T>, uncertainKey: string): Promise<T> {
+/** `landed`: what it is known to have done although Git ended with an error, as `git switch` ends with what a `post-checkout` hook answered. */
+async function runLocalGitOperation<T>(context: GitReadContext, workspaceId: string, summary: WorkspaceGitSummary, run: () => Promise<T>, uncertainKey: string, landed?: (after: WorkspaceGitSummary) => T | undefined): Promise<T> {
   try { return await run(); }
   catch (error) {
     if (wasNotDispatched(error)) throw error;
     const after = await readGitSummary(context, workspaceId).catch(() => null);
+    const done = after && endedByItself(error) ? landed?.(after) : undefined;
+    if (done !== undefined) return done;
     const changed = !after || after.revision !== summary.revision || after.branches.length !== summary.branches.length
       || after.branches.some((name, index) => name !== summary.branches[index]);
     if (wasUncertainRun(error) || changed) throw uncertainGitResult("Reviewed Git operation outcome is unknown", { key: uncertainKey }, error);
@@ -445,10 +499,7 @@ function prepareCommit({ workspaceId, summary, where, check, authorship }: Opera
         await runGit(writer, dir, ["commit", "--cleanup=verbatim", "-F", "-"], { stdin: message });
         const head = (await runGit(writer, dir, ["log", "-1", "--format=%h %s"])).trim();
         return gitText("git.host.done-commit", { head });
-      } catch (error) {
-        if (wasNotDispatched(error)) throw error;
-        throw uncertainGitResult("Commit outcome is unknown", { key: "git.error.uncertain-commit" }, error);
-      }
+      } catch (error) { throw await commitFailure(writer, workspaceId, summary, error, "git.error.commit-refused"); }
     },
   };
 }
@@ -469,7 +520,7 @@ async function prepareBranchCreate({ context, workspaceId, summary, where, check
         await runGit(writer, dir, ["switch", `--create=${name}`], op.checkout ? {} : { presets: ["no-hooks"] });
         if (!op.checkout) await runGit(writer, dir, ["switch", "--end-of-options", back!], { presets: ["no-hooks"] });
         return gitText(op.checkout ? "git.host.done-create-switch" : "git.host.done-create", { name });
-      }, "git.error.uncertain-branch-create");
+      }, "git.error.uncertain-branch-create", after => op.checkout && after.branch === name && after.head_commit === summary.head_commit ? gitText("git.host.done-create-switch", { name }) : undefined);
     },
   };
 }
@@ -487,7 +538,7 @@ function prepareBranchSwitch({ context, workspaceId, summary, where, check }: Op
       return runLocalGitOperation({ ...context, vcs: writer }, workspaceId, summary, async () => {
         await runGit(writer, dir, ["switch", "--end-of-options", name]);
         return gitText("git.host.done-switch", { name });
-      }, "git.error.uncertain-branch-switch");
+      }, "git.error.uncertain-branch-switch", after => after.branch === name ? gitText("git.host.done-switch", { name }) : undefined);
     },
   };
 }
@@ -504,7 +555,7 @@ async function prepareMerge({ context, workspaceId, summary, where, check, clean
     fields: [...where, field("git.review.field.merged-branch", branch), ...authorship.fields],
     async execute(writer) {
       await check(writer);
-      return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, dir, ["merge", "--no-edit", "--end-of-options", branch]), gitText("git.host.done-merge", { branch, into: target }), "git.error.uncertain-merge");
+      return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, dir, ["merge", "--no-edit", "--end-of-options", branch]), gitText("git.host.done-merge", { branch, into: target }), "git.error.uncertain-merge", "git.error.merge-refused");
     },
   };
 }
@@ -519,7 +570,7 @@ async function preparePull({ context, workspaceId, summary, where, check, clean,
     fields: [...where, field("git.review.field.upstream", upstream), ...authorship.fields],
     async execute(writer) {
       await check(writer);
-      return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, dir, ["pull", "--no-rebase", "--no-edit"]), gitText("git.host.done-pull", { upstream }), "git.error.uncertain-pull");
+      return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, dir, ["pull", "--no-rebase", "--no-edit"]), gitText("git.host.done-pull", { upstream }), "git.error.uncertain-pull", "git.error.pull-refused");
     },
   };
 }
@@ -583,7 +634,7 @@ async function pushRoute({ context, workspaceId, summary, check }: OperationEnv,
     await check(client);
     if (await configured(client, workspaceId, `remote.${name}.fetch`) !== fetch) throw gitChanged("Remote fetch configuration changed during review", { key: "git.error.push-config-changed" });
   };
-  const attempt: PushAttempt = { remote: name, branch, head: summary.head_commit, commit: null, state: "not-sent", problem: null };
+  const attempt: PushAttempt = { remote: name, branch, addresses: targets.length, head: summary.head_commit, commit: null, state: "not-sent", problem: null };
   return {
     attempt, branch, sameTarget, setUpstream, check: checkPush,
     remote: worded("git.review.field.remote", gitText("git.review.value.remote", { remote: name, urls: targets.map(target => target.url).join("\n") })),
@@ -613,7 +664,7 @@ async function pushRoute({ context, workspaceId, summary, check }: OperationEnv,
         try {
           await runGit(writer, dir, ["config", "--local", `branch.${branch}.remote`, name]);
           await runGit(writer, dir, ["config", "--local", `branch.${branch}.merge`, `refs/heads/${branch}`]);
-        } catch (error) { throw uncertainGitResult("Push succeeded but upstream configuration failed", { key: "git.error.uncertain-push-upstream", args: { name } }, error); }
+        } catch { return gitText("git.host.push-untracked", { name }); }
       }
       return gitText("git.host.done-push", { name, ref: (out.stderr.split("\n").find(line => /->/.test(line)) ?? branch).trim() });
     },
@@ -701,22 +752,19 @@ async function prepareCommitPush(env: OperationEnv, op: Extract<GitOperation, { 
       await check(writer);
       const scratch = await writer.scratch(), only = await scratch.index({ directory: dir, from: "head", name: "commit" });
       await putFiles(writer, workspaceId, only, files);
-      const commit = await runLocalGitOperation({ ...context, vcs: writer }, workspaceId, summary, async () => {
+      let commit: string[];
+      try {
         await runGit(writer, dir, ["commit", "--cleanup=verbatim", "-F", "-"], { stdin: message, scratch_index: only });
-        return (await runGit(writer, dir, ["log", "-1", "--format=%H %P"])).trim().split(" ");
-      }, "git.error.uncertain-commit").catch((error: unknown) => {
-        // Most often a hook of the repository's own, which says what it wants on its last lines; for the person alone (`readOperations`).
-        const why = lastWords(runFailure(error)?.stderr ?? "");
-        throw why ? gitRefusal("The repository refused the commit", { key: "git.error.commit-files.refused", args: { why } }, gitErrors.run_failed) : error;
-      });
+        commit = (await runGit(writer, dir, ["log", "-1", "--format=%H %P"])).trim().split(" ");
+      } catch (error) { throw await commitFailure(writer, workspaceId, summary, error, "git.error.commit-files.refused"); }
       const [id, ...parents] = commit, short = id!.slice(0, 8);
       route.attempt.commit = id!;
-      // Someone else committed in the same moment: this commit took their files back, and it stays here for the person to look at.
-      if (parents.join() !== (summary.head_commit ?? "")) throw uncertainGitResult("Another commit was made during this one", { key: "git.error.commit-files.crossed", args: { commit: short } }, null);
+      // Someone else committed in the same moment: this commit took their files back, and it stays here for the person to look at. Nothing was pushed, which is known.
+      if (parents.join() !== (summary.head_commit ?? "")) throw gitRefusal("Another commit was made during this one", { key: "git.error.commit-files.crossed", args: { commit: short } }, gitErrors.run_failed);
       const followed = await followCommit(writer, workspaceId, files.map(file => file.path)).then(() => true, () => false);
       // The index was held to the card before the repository's hooks ran; one that added more made another commit than the person approved.
       const shown = new Set(files.map(file => file.path)), more = (await changedBetween(writer, workspaceId, summary.head_commit, id!)).filter(path => !shown.has(path));
-      if (more.length) throw uncertainGitResult("A hook committed files the review did not show", { key: "git.error.commit-files.more", args: { commit: short, files: listArg(more.slice(0, NAMED_FILES)), count: more.length } }, null);
+      if (more.length) throw gitRefusal("A hook committed files the review did not show", { key: "git.error.commit-files.more", args: { commit: short, files: listArg(more.slice(0, NAMED_FILES)), count: more.length } }, gitErrors.run_failed);
       try { await route.push(writer, id!); }
       catch (error) {
         if (route.attempt.state === "not-sent" || route.attempt.problem) throw gitRefusal("Committed, and the push did not go through", { key: "git.error.commit-files.push-refused", args: { commit: short, name } }, gitErrors.run_failed);

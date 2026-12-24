@@ -59,7 +59,7 @@ export function createVcsInstall(options: VcsInstallOptions): VcsInstall {
 
 /** The subcommands the records may name; anything else is recorded as `other`, never as what the plugin wrote. */
 const RECORDED = new Set(["rev-parse", "cat-file", "ls-files", "ls-tree", "status", "diff", "log", "for-each-ref", "config", "check-attr", "symbolic-ref", "name-rev",
-  "check-ref-format", "remote", "worktree", "hash-object", "read-tree", "update-index", "merge-file", "commit", "switch", "branch", "merge", "pull", "push", "apply",
+  "check-ref-format", "remote", "worktree", "hash-object", "read-tree", "update-index", "merge-file", "commit", "switch", "branch", "merge", "pull", "push", "ls-remote", "apply",
   "--version", "auth", "pr"]);
 
 class VcsExecutor implements VcsRuntimeCore {
@@ -204,6 +204,7 @@ export function createVcsReadClient(install: VcsInstall, bind: () => VcsReadCall
     let bound = calls.get(read);
     if (!bound) {
       bound = Object.freeze({ mode: "read" as const, signal: read.signal, project_id: read.project_id ?? install.project_id, origin: read.origin, calling: read.calling ?? null,
+        ...(read.reconciling ? { reconciling: true } : {}),
         check: () => read.check(), beforeEffect: () => read.beforeEffect(), open: () => read.open(), allocated: new Set<string>() });
       calls.set(read, bound);
     }
@@ -324,6 +325,7 @@ export function pluginVcsFor(options: {
         : vcsErrors.not_given("Plugin stopped or lost vcs:run", { key: "workbench.plugins.error.access-lost" });
     }
   };
+  const reconciles = new Set((manifest.reviews?.kinds ?? []).flatMap(kind => kind.reconcile_action?.capability_id ?? []));
   const sourceRuns = options.sourceRuns;
   const install = createVcsInstall({
     plugin_id: manifest.plugin_uuid, install_id: context.install_id, project_id: options.project_id, programs: manifest.vcs.programs, assertInstall,
@@ -346,6 +348,7 @@ export function pluginVcsFor(options: {
     return {
       ...(scope.signal ? { signal: scope.signal } : {}), project_id: scope.caller.project_id ?? options.project_id, origin: scope.caller,
       calling: scope.caller.host_plugin ? { plugin_id: scope.caller.host_plugin.plugin_id, install_id: scope.caller.host_plugin.install_id } : null,
+      reconciling: reconciles.has(scope.definition.capability_id),
       check: () => assertCapturedPluginActionCurrent(scope, context), beforeEffect: () => scope.caller.beforeEffect(), open: () => pluginInvocationOpen(scope),
     };
   };

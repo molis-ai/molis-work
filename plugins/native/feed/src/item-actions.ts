@@ -1,7 +1,7 @@
 import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { FEED_PLUGIN_ID } from "./constants.js";
-import { modelReadsAction, bindActionHandler, retainActionAuthority, ActionError, defineSubjectOffersAction, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type InferActionInput, type ActionSchema, type ActionView, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
+import { modelReadsAction, bindActionHandler, retainActionAuthority, ActionError, defineSubjectOffersAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type InferActionInput, type ActionSchema, type ActionView, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
 import { findGoalCreation, GOAL_KEEPER_ROLES, type promoteFeedItemToGoal } from "./goal-promotion.js";
 import { admitToInbox } from "./application-support.js";

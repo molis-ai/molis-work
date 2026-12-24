@@ -232,7 +232,7 @@ test('where one person already became two owners, opening a new project adds no 
 });
 
 test('signed in, the person is never asked for a name: they go by their account, in any browser and whatever a browser was used for before',async t=>{
-  const account={name:()=>'Lee',own:true};
+  const account:{name():string|undefined;own:boolean}={name:()=>'Lee',own:true};
   const {browser,database}=await serveDiscussion(t,account);
   const usual=browser();
   assert.equal(await usual.connect('first',''),403,'signing in does not stand in for the control token');
@@ -252,6 +252,12 @@ test('signed in, the person is never asked for a name: they go by their account,
   assert.equal(await used.room('first'),200);
   assert.equal(await used.connect('second'),200);
   assert.deepEqual(await used.member(),lee);
+
+  account.name=()=>undefined;
+  const late=browser();
+  await late.member();await late.name('Kim');
+  for(const project of ['first','third'])assert.equal(await late.connect(project),403,'once signed out, a browser keeps to whom it was used for');
+  assert.equal((await late.member())?.display_name,'Kim');
 
   account.name=()=>'Lee Chen';
   assert.equal(await usual.connect('second'),200);
@@ -281,7 +287,9 @@ test('signed in, one person who became two owners opens the projects of both fro
 test('in the device\'s own space, which every account on it shares, whoever signs in opens the discussions and renames nobody',async t=>{
   const shared={name:()=>'Lee',own:false};
   const {browser}=await serveDiscussion(t,shared);
+  // A name typed here before anyone opened a discussion is not whom the discussions are kept under.
   const usual=browser();
+  await usual.member();await usual.name('Old name');
   assert.equal(await usual.connect('first'),200);
   const lee=await usual.member();
   assert.equal(lee?.display_name,'Lee');

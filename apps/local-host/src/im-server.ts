@@ -328,9 +328,9 @@ export function createLocalImServer(
           // nobody has opened its discussion yet, of this Home's first one. The first of all goes by the name of the account signed in.
           // No browser-supplied ID/name is accepted.
           const operator = stored ?? owners.find(owner => owner.id === session?.member_id) ?? owners[0]
-            ?? (name && !session?.member_id ? identity.createMember(name) : null);
+            ?? (name ? identity.createMember(name) : null);
           // Signed in, the person is known, whoever this browser's discussion session was for.
-          if (operator && session?.member_id !== operator.id && (account || !session?.member_id)) {
+          if (operator && session?.member_id !== operator.id && (name || !session?.member_id)) {
             const { code } = identity.code("bootstrap", operator.id);
             session = identity.connect({ code, display_name: operator.display_name, device_label: readWorkbenchText("workbench.discussion.local-device-label") }, request, response, false);
           }

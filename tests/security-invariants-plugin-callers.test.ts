@@ -7,7 +7,7 @@ import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/a
 import { type PluginDefinition, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ArtifactsModule, ProcessItemsModule, createPluginArtifactClient } from "@molis-ai/molis-work-module-artifacts";
-import { assertPluginActionCurrent, registerPluginOffHere } from "@molis-ai/molis-work-plugin-runtime";
+import { assertPluginActionCurrent, currentPluginInvocation, registerPluginOffHere } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { CALLERS_READ as READ, CALLERS_WRITE as WRITE, callAs, callerPlugin, issuedCaller, probeActions, registerProbe, startProjectPlugins, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -836,6 +836,24 @@ test("113 P3 C-11 C-06 S-15 a plugin's own action run inside another plugin's ca
   assert.equal(reads, 1, "B's own reader ran: its read of Git, asked of A too, is what was refused");
   assert.notEqual(await reached(client.invoke(callAs(await issuedCaller(probe, holder, space.project_id), [READ]), reference, {})), "actions.plugin_permission",
     "a caller holding vcs:run itself reaches Git through B's own action");
+});
+
+test("124-8 whose work a call is for goes on with it, through the plugin's own action and into another plugin", async t => {
+  // The Host's own word: no plugin is shown it.
+  const kept: unknown[] = [], keep = () => { kept.push(currentPluginInvocation()?.caller.pieces_of_work); };
+  const c = relayPlugin("workforc", [], async () => { keep(); return {}; }), base = consumer("workforb", "required");
+  const reader: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${base.id}.reader`, operation: "command", action: { title: "自己的一步", description: "再叫另一个插件", kind: "operation", effect: "local_write", scope: "project",
+    scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [READ], subject_kinds: [], input_schema: { type: "object" }, output_schema: {} } };
+  const relay: ActionDefinition<Record<string, never>, unknown> = { ...reader, capability_id: `${base.id}.relay` };
+  const b = { ...base, relay, definition: { ...base.definition, manifest: { ...base.definition.manifest, actions: [relay, reader] }, async start(context: PluginStartContext) {
+    await base.definition.start(context);
+    return { views: [], actions: [{ ...relay, handle: () => context.services!.actions!.invoke(reader, {}) }, { ...reader, handle: async () => { keep(); return context.services!.actions!.invoke(c.relay, {}); } }] };
+  } } as PluginDefinition };
+  const { space, client } = await homeSetup(t, [b, c]), pieces_of_work = [{ plugin_uuid: "0d3f8a52-1f0b-4c1c-8a51-7f7c9e1d2b33", work: "run-1" }];
+  const asPerson = { ...person([READ, "artifact:read", "storage:private"], space.project_id), pieces_of_work }, view = (await client.discover(asPerson)).find(row => row.capability_id === relay.capability_id);
+  assert.ok(view, "the relay is in the directory");
+  await client.invoke(asPerson, { capability_id: relay.capability_id, provider_id: view.provider.provider_id }, {});
+  assert.deepEqual(kept, [pieces_of_work, pieces_of_work]);
 });
 
 /** A plugin whose action `relay` hands the call on through its action directory to the action `target` names. */

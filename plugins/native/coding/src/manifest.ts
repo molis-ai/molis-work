@@ -4,7 +4,7 @@ import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/m
 import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { ACCEPTANCE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
-import { CONTINUE_JOB, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { AGENT_SIDE_PANEL_PERMISSION, CONTINUE_JOB, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GIT_PLUGIN_ID } from "./executor.js";
 import { KNOWLEDGE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
@@ -182,6 +182,7 @@ export const codingManifest: PluginManifest = {
     // Coding drives Git's actions that run git or gh, so it holds vcs:run itself; with no `vcs` it has no git service of its own (batch 113
     // #2627, coordinator ruling 12-05, not the user's words).
     { permission: PLUGIN_VCS_PERMISSION, reason: "让 Git 替你看项目仓库、建独立工作树并整合结果；git 由 Git 插件在你的电脑上运行", reason_text: { key: "coding.permission.vcs-run.reason" } },
+    { permission: AGENT_SIDE_PANEL_PERMISSION, reason: "做事时查看侧栏浏览器里的网页，操作前先问你，你长期允许的网站和应用除外；你打开「允许 AI 使用电脑」后，也能看和操作电脑上的应用", reason_text: { key: "coding.permission.side-panel.reason" } },
     {
       permission: "artifact:write",
       reason: "把变更集、报告与图发布为带来源和版本的项目成果",
@@ -290,7 +291,8 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.recovery", method: "GET", path: "/sessions/:sessionId/recovery" },
     { route_id: "coding.recover-run", method: "POST", path: "/sessions/:sessionId/runs/:runId/recover" },
     { route_id: "coding.continuation", method: "GET", path: "/sessions/:sessionId/runs/:runId/continuation" },
-    { route_id: "coding.plan-amendments", method: "POST", path: "/sessions/:sessionId/runs/:runId/plan-amendments" },
+    { route_id: "coding.change-step", method: "POST", path: "/sessions/:sessionId/steps" },
+    { route_id: "coding.step-work", method: "GET", path: "/sessions/:sessionId/steps" },
     { route_id: "coding.checkpoints", method: "GET", path: "/sessions/:sessionId/checkpoints" },
     { route_id: "coding.prepare-rewind", method: "POST", path: "/sessions/:sessionId/checkpoints/:checkpointId/rewind" },
     { route_id: "coding.save-mcp", method: "POST", path: "/mcp" },

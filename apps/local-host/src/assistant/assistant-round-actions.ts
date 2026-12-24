@@ -84,6 +84,7 @@ export const assistantActionContext = (work: StoredWork, options: { call_id?: st
   actor_id: ASSISTANT_ACTOR, audit_actor_id: "assistant:" + work.work_id, call_id: options.call_id ?? newCallId(),
   ...(work.session_id ? { runtime_session_id: work.session_id } : {}), project_id: workPartition(work),
   audience: "agent", principal: { kind: "assistant" }, permissions: [], locale: options.locale, signal: options.signal,
+  ...(work.handed_for ? { pieces_of_work: work.handed_for } : {}),
   // An arranging conversation sees the arranging actions and no others; any other conversation never sees them.
   ...(work.arrangement ? { agent_session: ARRANGEMENT_SESSION } : {}),
   // The work speaks for itself in the platform's requirements and acceptance (S-acceptance-subject-owner, S-assistant-delivery-own-object).

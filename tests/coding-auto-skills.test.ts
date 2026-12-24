@@ -68,7 +68,7 @@ test("SKP-03 SKP-10: the Skills written for the caller come first and none is ke
 });
 
 const DIRECTORY = "/Users/tester/code/project";
-const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", name: "Reader", host_tools: ["read-file"] }] };
+const manifest: AgentManifest = { roles: [{ role_id: "reader", name: "Reader", host_tools: ["read-file"] }] };
 const skillRef = (id: string): SkillSelection => ({ source: { kind: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" },
   install_id: "notes-install", skill_id: id });
 const view = (_ref: SkillSelection): ActionView => ({ capability_id: "skills.body.read", operation: "query",

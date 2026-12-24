@@ -83,8 +83,7 @@ export async function suggestRound(t: TestContext, budgets: Partial<typeof DEFAU
       if (!action_tools) return host.start("prologue", request, base);
       const character: AgentFrozenCharacter = { ref: { kind: "project", member_id: "c", original: { kind: "personal", character_id: "c" } }, character_id: "c", title: "Clerk",
         instructions: "Keep notes.", host_tools: null, action_tools, project_id: owner.project_id, owner_actor_id: owner.actor_id, saved_at: "2026-09-26T00:00:00Z" };
-      return host.start("prologue", { ...request, character: { kind: "project", member_id: "c" } }, { ...base, resolveCharacter: () => structuredClone(character), readCharacter: () => structuredClone(character),
-        manifest: { ...base.manifest, characters: { selection: "optional-role", scope: "owner", role_ids: ["writer"] } } });
+      return host.start("prologue", { ...request, character: { kind: "project", member_id: "c" } }, { ...base, resolveCharacter: () => structuredClone(character), readCharacter: () => structuredClone(character) });
     },
     finished: (ref: Parameters<typeof adapter.read>[0]) => until(async () => { const run = await adapter.read(ref); return ["completed", "failed", "cancelled"].includes(run.phase) ? run : undefined; }),
     async reopen() { await adapter.close(); adapter = await make(); },

@@ -225,6 +225,21 @@ test("S-continuation-start a parked session whose model is gone when its wait en
   assert.equal(parked.requests.length, 4, "no model was asked");
 });
 
+// The person cannot write to a Coding session while it waits for a command, so its stopped round is told to the platform here as the runtime's side would
+// (`stoppedByPerson`; the whole way is in security-invariants-plugin-conversation.test.ts): from there on everything is Coding's own.
+test("S-continuation-start a parked session whose latest round the person stopped says so when its wait ends, and goes on when they start it", { timeout: 120_000 }, async t => {
+  const parked = await parkedSession(t), f = await parked.open(t), { project, session_id, page } = await park(f, parked.folder), plugins = f.plugins(), continueRound = plugins.continueRound.bind(plugins);
+  t.mock.method(plugins, "continueRound", (request: Parameters<typeof continueRound>[0]) => continueRound({ ...request, stopped: true }));
+  await parked.finish();
+  const held = async () => (await f.adapter.collaboration!.read(project.project_id))[0];
+  await until("nothing says why it waits", async () => (await held())?.continuation?.reason?.code === "agent.stopped_by_person", 30_000);
+  const { session } = await f.web.get<{ session: { queued: { note?: string } } }>(page);
+  assert.match(session.queued.note ?? "", /你停下过这个对话/);
+  assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id })).runs.length, 1, "nothing started by itself");
+  await f.web.post(page + "/queued", { action: "start", wait_id: (await held())!.wait!.wait_id });
+  await wentOn(f, project.project_id, session_id, parked.requests);
+});
+
 for (const asks of ["runtime", "Host"]) test(`S-continuation-start a wait whose round is being started, asked for by the ${asks}, can no longer be given up, and the person is told so`, { timeout: 120_000 }, async t => {
   const parked = await parkedSession(t), f = await parked.open(t), { project, session_id, page } = await park(f, parked.folder);
   const { wait } = (await f.adapter.collaboration!.read(project.project_id))[0]!, entered = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
@@ -280,8 +295,7 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   const material = executing.frozen.text_materials.find(item => item.source_version_uuid === confirmed.plan.confirmed.version_uuid);
   assert.deepEqual(material?.subject, { kind: "coding_plan", id: "A" });
   assert.equal(material?.read_revision, String(confirmed.plan.revision));
-  const acceptance = "New evidence: 完成条件：x < 10；由用户处理\n完成条件：x > 10";
-  await fixture.adapter.collaboration!.revise(execution, { kind: "insert", after: "step-1", title: "Inserted test", acceptance }, "user");
+  await fixture.adapter.collaboration!.revise(execution.session_id, { kind: "add", title: "Inserted test" }, "user");
   release.resolve(); await finished;
   const board = (await fixture.adapter.read(execution)).step_board!;
   assert.deepEqual(board.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"]]);
@@ -308,10 +322,9 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   assert.deepEqual(found.artifacts.map(entry => entry.reference), [saved.reference]);
   assert.ok(material?.title && saved.report.body_markdown.includes(material.title));
   assert.ok(!saved.report.body_markdown.includes(confirmed.plan.confirmed.version_uuid), "the report must show a title instead of a raw version UUID");
-  assert.deepEqual(saved.report.steps.board, board); const criterionLines = saved.report.body_markdown.split("Inserted test\n")[1]!.split("\n");
-  assert.ok(criterionLines[0]!.endsWith(acceptance.split("\n")[0]!));
-  assert.equal(criterionLines[1], acceptance.split("\n")[1]);
-  assert.deepEqual(board.nodes[1]!.inserted, { acceptance, author: { kind: "person", actor_id: "user" } });
+  assert.deepEqual(saved.report.steps.board, board);
+  assert.match(saved.report.body_markdown, /Inserted test\n/);
+  assert.deepEqual(board.nodes[1]!.inserted, { author: { kind: "person", actor_id: "user" } });
   // The report is worded in the reader's language; the verdict it fixes is read from its saved evidence.
   assert.equal(saved.report.steps.verdicts["user-1"]?.status, "accepted"); assert.equal(Object.hasOwn(saved.report.steps, "unavailable_reason"), false);
   body(await fixture.call(evaluation, { action: "needs-work", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 1, notes: "A later opinion." }));

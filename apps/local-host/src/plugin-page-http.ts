@@ -21,6 +21,7 @@ import { pageSendCard } from "./plugin-send-card-http.js";
 import { pageMountSelection, pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 import { PAGE_INSTALL_MAX_BYTES, pagePackageInstall } from "./plugin-page-install-http.js";
 import type { HostActionClients, HostProjects } from "./project-host-ports.js";
+import { runReader } from "./web-mcp-action-settings.js";
 import { runtimePanelView, runtimeStageOwner, stageEntryFor } from "./project-plugin-stages.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
 import { TEAM_PAGE_DRAFT_BODY_BYTES, teamPageDraft } from "./team-page-drafts.js";
@@ -160,21 +161,23 @@ export async function changePageWorkspace(context: WebRequestContext, project: L
  * page reads. The session must be this page's: same project, plugin, installation and person. The page's grant is checked again before
  * every frame; a revoked grant, a switched account or a closed page ends the stream without `end`. Nothing queues behind a slow page:
  * once it has read, the next frame carries everything since the last one it got. The stream ends with `end` once the round has ended.
+ * `readable` gives each view as the page's reader sees it (`runReader`).
  */
-export async function followPluginRun(page: StreamPage, adapter: AgentRuntimeAdapter, session: AgentSessionRef, run: AgentRunRef, response: ServerResponse): Promise<void> {
+export async function followPluginRun(page: StreamPage, adapter: AgentRuntimeAdapter, session: AgentSessionRef, run: AgentRunRef, response: ServerResponse,
+  readable: (view: AgentRunView) => AgentRunView = view => view): Promise<void> {
   const held = await adapter.readSession(session);
   if (!samePageOwner(page, held.owner) || run.session_id !== session.session_id || !held.runs.some(entry => entry.run_id === run.run_id)) {
     throw new ActionError("actions.forbidden", "Run does not belong to the current plugin page", { text_key: "common.error.forbidden" });
   }
-  let latest: AgentRunView | undefined, sent: AgentRunView | undefined;
+  let latest: AgentRunView | undefined, sent: AgentRunView | undefined, shown: AgentRunView | undefined;
   await pumpPluginPageSse(
     page,
     response,
     notify => adapter.observe(run, view => { latest = view; notify(); }),
     () => latest !== sent,
     async (write, signal) => {
-      const current = latest!, next = sent ? agentRunPatch(sent, current) : { type: "view" as const, view: current };
-      sent = current;
+      const current = latest!, view = readable(current), next = shown ? agentRunPatch(shown, view) : { type: "view" as const, view };
+      sent = current; shown = view;
       if (next) await write(next);
       // A restored ledger can prove the ending even when its separate display timestamp was lost.
       if (isTerminalAgentPhase(current.phase)) {
@@ -356,7 +359,7 @@ async function handlePluginPageStreamOrDirect(
       throw new ActionError("actions.forbidden", "Run stream requires the current plugin page", { text_key: "common.error.forbidden" });
     markSyncUnchanged(response);
     await context.agentReady();
-    await followPluginRun(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, { session_id: session, run_id: run }, response);
+    await followPluginRun(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, { session_id: session, run_id: run }, response, await runReader(localHost, project));
     return true;
   }
   if (routes.boardStream) {

@@ -143,6 +143,19 @@ const hostOnly = {
   named_skills: {}, skill_round: {}, calling_plugin_uuid: OTHER, calling_install_id: "other", field_added_tomorrow: "host secret",
 };
 
+test("S-surface-round the person's switch for one plugin's AI and the side panel shows only where the plugin asks for it, and touches nothing else", async t => {
+  const { permissions } = context(t), asking = plugins.map(plugin => ({ ...plugin, side_panel: plugin.plugin_uuid !== OTHER }));
+  const shown = async () => (await readPluginContextSettings(permissions, asking)).plugins.map(plugin => [plugin.title, plugin.enabled, plugin.side_panel]);
+  assert.deepEqual(await shown(), [["Reader", true, true], ["Other", true, undefined]]);
+  await switchPluginContext(permissions, asking, { plugin_uuid: UNUSED, side_panel: true, enabled: false });
+  assert.deepEqual(await shown(), [["Reader", true, true], ["Other", true, undefined], ["Unused", true, false]], "listed while something is off for it");
+  await switchPluginContext(permissions, asking, { plugin_uuid: UNUSED, side_panel: true, enabled: true });
+  assert.deepEqual(await shown(), [["Reader", true, true], ["Other", true, undefined]]);
+  for (const wrong of [{ side_panel: true, enabled: false }, { plugin_uuid: READER, side_panel: false, enabled: false }, { plugin_uuid: READER, side_panel: true, item: "page", enabled: false }]) {
+    await assert.rejects(switchPluginContext(permissions, asking, wrong), { code: "actions.input_invalid" });
+  }
+});
+
 test("S-plugin-context PCX-06 C-05 a Host field reaches no handler, no availability check and no further call, listed or not", async t => {
   const seen: Record<string, object> = {}, registrations: ActionProviderRegistration[] = [];
   const action: ActionDefinition = { capability_id: "pluginctx.read", operation: "query", action: { title: "Read", description: "Read", kind: "query", effect: "read", scope: "project",

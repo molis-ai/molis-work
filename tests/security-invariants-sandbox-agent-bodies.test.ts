@@ -124,6 +124,18 @@ test("SKP-08 SKC-03 a packaged method whose body file is missing is refused nami
   assert.deepEqual(problems, [{ skill_id: METHOD, path: METHOD_BODY, reason: "包里找不到" }]);
 });
 
+test("S-105 an unknown field of the conversation declaration is refused by name before any install effect", async () => {
+  const h = await previewHarness();
+  try {
+    const { payload } = textPackage(undefined, (manifest, files) => {
+      Object.assign(manifest, { agent: { roles: [{ role_id: "reviewer", name: "审阅" }], conversation: { takes_everything: true } }, prompts: [REVIEWER] });
+      files["prompts/reviewer.md"] = "逐条审阅。";
+    });
+    await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), declarationRefusal(/agent\.conversation\.takes_everything is not a field of the conversation declaration/));
+    h.unchanged();
+  } finally { await h.close(); }
+});
+
 test("RAC-2637 S-105 extra Agent fields permit preview and supply neither prompt bodies nor permissions", async () => {
   const agent = (stray: boolean) => ({
     roles: [{ role_id: "reviewer", name: "审阅", ...(stray ? { grants: "all" } : {}) }],

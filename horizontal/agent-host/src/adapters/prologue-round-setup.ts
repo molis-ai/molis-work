@@ -27,6 +27,7 @@ import { emptySurfaceAttachment, type SurfaceAttachment } from "./prologue-surfa
 import type { PrologueStartInput } from "./prologue.js";
 import { prologueToolName, stageInstructions, stageTextResource, type DispatchGuards, type RoundState } from "./prologue-node-kit.js";
 import { latestPlan, type SessionIndex } from "./prologue-session-index.js";
+import { goesOnFrom } from "./prologue-work-graphs.js";
 import type { RunDeps, Session, ChildRole } from "./prologue-node-port.js";
 
 /** Fixed tools have an immutable name. Discovered capabilities share a tool and instead have
@@ -201,7 +202,8 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
     blocks.push({ text: fillPrompt(BOARD_IDS.body, { conversation: ids.conversation, project: ids.project }), label: "agent-boards" });
   }
   let goal: ReturnType<typeof goalOf>;
-  const keepAtSteps = onBoard && !index.parent_run ? stepKeeper(runtime, session, () => conversationBoards.read(session.ref.id), stepBoard?.prefix, reports) : undefined;
+  // Every round of the conversation's own is held to the goal it has; one that can report on steps is kept to those as well.
+  const keepAtSteps = !index.parent_run ? stepKeeper(runtime, session, () => conversationBoards.read(session.ref.id), stepBoard?.prefix, reports, input.stuck_after) : undefined;
   if (keepAtSteps) {
     await keepAtSteps();
     goal = goalOf(await session.objective());
@@ -286,15 +288,25 @@ export async function roundFocus(deps: RunDeps, input: PrologueStartInput, sessi
 }
 
 /**
- * The project's side panel browser, for this session only: its tools join the round and the round is told how to use
- * them. Only a round the Host's trusted caller gave the panel gets it (`side_panel`); a round that may not operate only looks;
- * a page another live round holds is not shared, and the round is told why.
+ * Whether this round is given the side panel. One a job of the plugin starts has nobody there of its own: it gets the panel only while the
+ * Host is having this very session go on, and then no more than the round that waited had. A round queued for later stands as its queueing.
  */
-export async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, control: NonNullable<ReturnType<DispatchGuards["getStore"]>>): Promise<SurfaceAttachment> {
+export function roundPanel(deps: RunDeps, input: PrologueStartInput, index: SessionIndex): PrologueStartInput["side_panel"] {
+  if (!input.side_panel || input.started_by !== "job") return input.side_panel;
+  const from = goesOnFrom(deps.runtime, index.ref.id);
+  return from && ("queued" in from || index.attempts.some(attempt => attempt.run_id === from.run && attempt.side_panel)) ? input.side_panel : undefined;
+}
+
+/**
+ * The side panel's browser and the computer, for this session only: their tools join the round and the round is told how to use
+ * them. Only a round given the panel gets it (`roundPanel`); a round that may not operate only looks. Its first look takes the
+ * page or the computer; while another live round holds it, that look is answered so.
+ */
+export async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, control: NonNullable<ReturnType<DispatchGuards["getStore"]>>, allowed: PrologueStartInput["side_panel"]): Promise<SurfaceAttachment> {
   const surfaceHost = deps.surfaces();
-  if (!surfaceHost || !input.side_panel) return emptySurfaceAttachment();
+  if (!surfaceHost || !allowed) return emptySurfaceAttachment();
   return surfaceHost.attach(session, index.owner.project_id, input.session_id, { readOnly: input.provenance.frozen.execution !== "operate",
-    control, goal: input.task, projectId: index.owner.project_id, selectPrompt: input.selectPrompt })
+    allowed, pluginId: index.owner.plugin_id, control, goal: input.task, projectId: index.owner.project_id, selectPrompt: input.selectPrompt })
     .catch((error: unknown) => {
       requireSynchronous(control.assertCurrent());
       if (error instanceof AggregateError) throw error;

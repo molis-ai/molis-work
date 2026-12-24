@@ -179,7 +179,7 @@ export function inputReceipts({ api, refresh, show, q, find, landed, identified,
   /** Each session's last request for a round that is not known to have been taken: asked again unchanged, it is the same one. */
   const initials = new Map<string, { readonly signature: string; readonly id: string; lost?: true }>();
   const start = async <Result>(id: string, command: Record<string, unknown>): Promise<Result> => {
-    const direct = typeof command.task === "string" && command.task.trim() && ["material_notice_offsets", "repeat_run_id", "continued_from", "reask", "plan_revision", "plan_version_uuid", "continue_plan_of", "origin_task", "wait_for"].every(key => command[key] === undefined);
+    const direct = typeof command.task === "string" && command.task.trim() && ["material_notice_offsets", "repeat_run_id", "continued_from", "reask", "board_go_on", "plan_revision", "plan_version_uuid", "continue_plan_of", "origin_task", "wait_for"].every(key => command[key] === undefined);
     const signature = JSON.stringify([id, command]);
     if (direct && initials.get(id)?.signature !== signature) initials.set(id, { signature, id: crypto.randomUUID() });
     // Only the words being asked for now are this request's; those of an earlier one, still in doubt, are not (a round continued meanwhile).

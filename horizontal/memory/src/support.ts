@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Stats } from "node:fs";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   AgentMemoryCandidateCapability, AgentMemoryCandidateEntry, AgentMemoryCapability, AgentMemoryCaller,
   AgentMemoryChange, AgentMemoryClassPolicy, AgentMemoryEntry, AgentMemoryFormationInput, AgentMemoryFormationResult,
@@ -39,6 +39,13 @@ export const isErrorCode = (error: unknown, code: string): boolean =>
 /** One stored row that cannot be read, damaged or written in a newer shape. The rows next to it still can. */
 export const isUnreadableRow = (error: unknown): boolean =>
   ["MEMORY_NOT_ACCEPTED", "MEMORY_META_INVALID", "REGISTRY_SHAPE_AHEAD"].some(code => isErrorCode(error, code));
+
+/**
+ * Words carrying a provider's key, found before anything is written. The store refuses them under this same code, as it does much
+ * else (C-02): `details.outcome` is what tells this refusal, whose reason is known, from a write whose outcome is not.
+ */
+export const vendorKeyRefused = (message: string): ActionError =>
+  new ActionError("MEMORY_NOT_ACCEPTED", message, { kind: "invalid", text_key: "workbench.memory.refused.vendor-key", details: { outcome: "refused" } });
 
 export const sdkScope = (scope: MemoryScope): "user" | "project" | "character" =>
   scope === "personal" ? "user" : scope;

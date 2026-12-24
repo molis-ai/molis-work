@@ -78,11 +78,11 @@ test("F1: a download that cannot be read, or that the page stops taking, ends th
   assert.equal((await whole.arrayBuffer()).byteLength, 32 * 1024 * 1024);
 });
 
-test("P2-02: /api/browser/sites and /api/browser/assistant preserve 413/400/500 statuses and structured error codes", async t => {
+test("P2-02: /api/browser/sites and /api/browser/ai preserve 413/400/500 statuses and structured error codes", async t => {
   let failSet: Error | null = null;
   const sites = {
-    assistantEnabled: true,
-    setAssistantEnabled() {},
+    enabled: true,
+    setEnabled() {},
     list: () => [],
     set: () => {
       if (failSet) throw failSet;
@@ -133,8 +133,8 @@ test("P2-02: /api/browser/sites and /api/browser/assistant preserve 413/400/500 
   assert.equal(failedSite.body.code, "actions.execution_failed");
   assert.ok(!String(failedSite.body.error).includes("/Users/secret"));
 
-  // /api/browser/assistant also preserves 413 actions.input_too_large instead of swallowing body errors into 400.
-  const oversizedAssistant = await post("/api/browser/assistant", { enabled: true, pad: "b".repeat(1_500) });
+  // /api/browser/ai also preserves 413 actions.input_too_large instead of swallowing body errors into 400.
+  const oversizedAssistant = await post("/api/browser/ai", { enabled: true, pad: "b".repeat(1_500) });
   assert.equal(oversizedAssistant.status, 413);
   assert.equal(oversizedAssistant.body.code, "actions.input_too_large");
 });

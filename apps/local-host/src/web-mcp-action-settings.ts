@@ -4,13 +4,14 @@ import { ActionError, isIrreversible, LOCAL_PERSON_ACTOR_ID, platformErrorKind, 
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability, isHostAgentClient, type PermissionDecision, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activeLocale, localizeWebErrorMessage, pluginRefusalWords, readErrorWord, readText, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { pluginRaised } from "@molis-ai/molis-work-plugin-runtime";
 import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { MIN_CALL_ID_PREFIX, type ActionCallLog, type ActionCallRecord } from "./action-call-log.js";
-import { actionUsageActions, localizeCallRecords, resolveActionLibraryWords, type ActionLocaleReaders, type ActionUsagesResult } from "./action-words.js";
+import { actionUsageActions, capabilityStepReader, localizeCallRecords, resolveActionLibraryWords, type ActionLocaleReaders, type ActionUsagesResult } from "./action-words.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
@@ -21,7 +22,7 @@ import {
 } from "./mcp-action-client.js";
 import { mcpErrors } from "./mcp-authority.js";
 import { recordGrantChanges } from "./observation-host.js";
-import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
+import type { HostHomeParts, HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import { actionProviderReaders } from "./ui-text-provider.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { currentLocale, WEB_LOCALES } from "./web-locale.js";
@@ -81,6 +82,12 @@ export async function projectActionLocaleReaders(
     }
   }).catch(() => undefined);
   return readers;
+}
+
+/** Reads a run's views as one page's reader sees them: its capability steps with their titles in the page's language. */
+export async function runReader(host: Partial<Pick<HostProjects, "withProject">> & Pick<HostHomeParts, "shelf">, reference?: LocalHostProjectReference): Promise<(run: AgentRunView) => AgentRunView> {
+  const read = capabilityStepReader({ host, projectReaders: await projectActionLocaleReaders(host, reference) });
+  return run => ({ ...run, activity: [...read(run.activity)] });
 }
 
 function offeredIn(directory: readonly ActionView[], selected: ActionView, providers: ReadonlyMap<ActionView, string>): { provider: string; title: string }[] {

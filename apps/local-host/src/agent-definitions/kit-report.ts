@@ -10,6 +10,7 @@ import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/ass
 import { KIT_AGENT_DEFINITIONS_PROVIDER_ID, KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
 import { PROMPT_HASH_PATTERN, promptErrors, type PromptOverridesFile, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import { compareChange, type DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
+import { withDefaults } from "@molis-ai/molis-work-service-agent-host";
 import { isPromptEditBody, PROMPT_USES_KEPT, type PromptEditor, type PromptRegister } from "@molis-ai/molis-work-service-prompts";
 import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID } from "../assistant/assistant-agent.js";
 import type { ProjectPluginHost } from "../project-plugin-ports.js";
@@ -164,9 +165,9 @@ function words(locale = workbenchPlatformText.default) {
 /** Where a role is managed, for every reporter of roles (these and Characters' own). */
 export const charactersManageLink = (locale?: string): KitManageLink => ({ href: "/settings/characters", label: words(locale).characters });
 
-/** The tool names a manifest's role or child role declares (`host_tools`). */
+/** The tool names a manifest's role or child role holds (`host_tools`, the platform's default included). */
 const manifestTools = (agent: AgentManifest | undefined) => (role: AgentRoleRegistration) =>
-  [...[...agent?.roles ?? [], ...agent?.subagents?.roles ?? []].find(row => row.role_id === role.role_id)?.host_tools ?? []];
+  [...[...agent ? withDefaults(agent).roles : [], ...agent?.subagents?.roles ?? []].find(row => row.role_id === role.role_id)?.host_tools ?? []];
 
 /** One owner's prompts and roles in one pack (ids carry the pack: one plugin may be installed in the Home and the project): a role points at its prompts; an instruction at its `role_id`; the rest are the assistant's. */
 function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegistration, placed: Placed, counts: ReadonlyMap<string, { count: number; last_at: string }>, say: ReturnType<typeof words>, locale?: string): KitReportedEntry[] {

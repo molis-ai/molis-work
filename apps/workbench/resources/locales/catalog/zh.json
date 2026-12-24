@@ -2945,6 +2945,8 @@
     "workbench.catalog-board.ws.spec-marks": "八种记号",
     "workbench.catalog-board.ws.spec-offline": "断线",
     "workbench.catalog-board.ws.spec-unread": "没读到",
+    "workbench.catalog-board.ws.spec-change": "改还没开始的一步",
+    "workbench.catalog-board.ws.spec-step-work": "点开一步，先看做了什么",
     "workbench.catalog-board.ws.spec-glance": "旁边放不下时，对话末尾的一句",
     "workbench.catalog-board.ws.spec-conversation": "点一件，在对话自己的标签里看它的过程",
     "workbench.catalog-board.ws.spec-deep": "四级路径",

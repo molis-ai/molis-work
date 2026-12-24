@@ -1,3 +1,4 @@
+import { frozenCompactionOf } from "./fixtures/compaction.js";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { agentPrompt, declarationsOf, bodiesOf, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -19,14 +20,17 @@ import {
 import { agentHostCapabilities, agentWriteCheckerActions, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentSessionOwner, type AgentStartExecution, type AgentStartInput, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PluginAgentRunInput, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { AGENT_SIDE_PANEL_PERMISSION, type PluginAgentRunInput, type PluginDefinition, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { JELLY_PLUGIN_ID, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
 import { createFeedContentHandlers, FEED_PLUGIN_ID, feedContentActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { allowClientActions } from "./fixtures/mcp-client-grants.js";
+import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { startedBy } from "../apps/local-host/dist/agent-host-composition.js";
+import { switchPluginContext } from "../apps/local-host/dist/plugin-context-settings-http.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -537,7 +541,7 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
   });
   const composition = localHost.ensureAgentService(home, () => { throw new Error("The Host binds its Home's Agent service when it is built"); });
   served = await serveTestHost(null, { home, host: localHost });
-  const rounds: Array<{ gateway: AgentActionClient | undefined; tools: boolean; title: string; task: string }> = [];
+  const rounds: Array<{ gateway: AgentActionClient | undefined; tools: boolean; title: string; task: string; panel: (() => boolean) | undefined }> = [];
   const sessions = new Map<string, AgentSessionView>();
   let during: RoundCalls | undefined;
   await composition.ready;
@@ -564,14 +568,14 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
       const frozenRole = given.role;
       assert.ok(frozenRole, "the Host froze the role");
       const gateway = frozenRole.action_gateway?.client;
-      rounds.push({ gateway, tools: frozenRole.actions !== undefined, title: sessions.get(given.session.session_id)!.title, task: given.task });
+      rounds.push({ gateway, tools: frozenRole.actions !== undefined, title: sessions.get(given.session.session_id)!.title, task: given.task, panel: frozenRole.side_panel });
       await during?.(gateway, frozenRole.action_gateway?.report);
       const ref = { run_id: `r${rounds.length}`, session_id: given.session.session_id };
       return { ref, frozen: { role_id: frozenRole.role_id, execution: frozenRole.execution,
         directory: given.directory, model_id: "probe",
         prompts: frozenRole.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, hash: prompt.hash, layer: promptLayerOf(prompt) })),
         host_tools: [...frozenRole.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, action_tools: given.action_tools,
-        ...(frozenRole.action_gateway ? { action_gateway: true as const } : {}), ...(frozenRole.reply_locale ? { reply_locale: frozenRole.reply_locale } : {}) } };
+        ...(frozenRole.action_gateway ? { action_gateway: true as const } : {}), ...frozenCompactionOf(frozenRole), ...(frozenRole.reply_locale ? { reply_locale: frozenRole.reply_locale } : {}) } };
     },
   };
   Object.assign(composition.agentHost.adapter(PROLOGUE), probe);
@@ -659,6 +663,33 @@ test("S-task-grant-subjects a reader can report only to its own installation for
   });
   assert.ok(!Object.hasOwn(revoked as object, "report"));
   assert.deepEqual(w.handled.map(call => call.capability_id), [roundReport.capability_id]);
+});
+
+test("S-surface-round only a plugin's own conversation gets the side panel, and only while the plugin holds the permission", { timeout: 120_000 }, async t => {
+  const w = await roundWorld(t, [AGENT_SIDE_PANEL_PERMISSION], async () => ({}));
+  const a = await w.open("Side panel");
+  const panelOf = async (input: Parameters<typeof a.run>[0]) => { await a.run(input); return w.rounds.at(-1)!.panel; };
+  await grantPartitionFixture(w.localHost, a.project, ROUND_PLUGIN, ["agent:run", "materials:fetch", "storage:private"]);
+  assert.equal(await panelOf({ role_id: "operator", gateway: true }), undefined, "asked for in the Manifest and not agreed to");
+  await grantPartitionFixture(w.localHost, a.project, ROUND_PLUGIN);
+  const given = await panelOf({ role_id: "operator", gateway: true });
+  assert.equal(given?.(), true);
+  // A round the plugin runs for itself, and one that reports to it, are no conversation the person follows.
+  assert.equal(await panelOf({ role_id: "operator" }), undefined);
+  assert.equal(await panelOf({ role_id: "brief", report_action: roundReport.capability_id }), undefined);
+  const { service } = w.localHost.permissions!, letPlugin = (enabled: boolean) => switchPluginContext(service, [{ plugin_uuid: ROUND_PLUGIN }], { plugin_uuid: ROUND_PLUGIN, side_panel: true, enabled });
+  await letPlugin(false);
+  assert.equal(given!(), false, "taken back, a round under way is refused its next look");
+  assert.equal(await panelOf({ role_id: "operator", gateway: true }), undefined);
+  await letPlugin(true);
+  assert.equal(given!(), true);
+});
+
+test("S-surface-round a round is started by the person's own action or a job of the plugin's, and by nobody for a scheduled request, an Agent's call or a start outside both", () => {
+  const by = (audience: "user" | "agent") => ({ definition: roundBrief, caller: { actor_id: "a", project_id: "p", audience, principal: simulatedPrincipal(audience), permissions: [] } });
+  assert.deepEqual([startedBy(by("user"), false), startedBy(by("user"), true), startedBy(by("agent"), false), startedBy(undefined, false)], ["person", undefined, undefined, undefined]);
+  // The name says nothing: a plugin may keep a job called `continue` itself. Whether the platform has the session go on is asked where that is known.
+  assert.deepEqual([startedBy({ job: "continue" }, false), startedBy({ job: "due" }, false)], ["job", "job"]);
 });
 
 test("S-15 C-08 C-09 a round that may act is shown a send out and a deletion, and runs one only with the person's approval of that call, still good when it is sent", { timeout: 120_000 }, async t => {

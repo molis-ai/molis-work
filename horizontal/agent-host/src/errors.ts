@@ -49,8 +49,10 @@ export const agentErrors = defineErrorCodes("agent", {
   pending_unknown: "invalid",
   plan_input_invalid: "invalid",
   plan_not_admitted: "invalid",
-  /** A change to a confirmed plan's step the step's current state does not allow: the message says why. */
+  /** A change to a step of the board its current state does not allow: the message says why. */
   plan_step_refused: "conflict",
+  /** The step is under way or has ended, so it stays as it is: the person adds a new one instead. */
+  board_step_started: "conflict",
   plan_step_unknown: "not_found",
   pinned_revision_mismatch: "conflict",
   /** The person cannot settle this unfinished operation the way they asked: the message says why. */

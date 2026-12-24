@@ -30,11 +30,14 @@ const STATE_WORD = {
   off: "workbench.plugin-context-settings.state-off",
 };
 
-/** 「插件能看到的工作内容」: one switch for every plugin, then each plugin's own, then its items. Only what the person turned off is kept. */
+/**
+ * 「插件能看到的工作内容」: one switch for every plugin, then each plugin's own, then its items; under it, whether each plugin's AI may use the
+ * side panel's browser and the computer. Only what the person turned off is kept.
+ */
 export function pluginContextView(part: (name: string) => HTMLElement) {
   const ui = globalThis.t.text;
   const section = part("context"), all = part("context-all") as HTMLInputElement, hint = part("context-hint"), fold = part("context-plugins") as HTMLDetailsElement;
-  const list = part("context-list"), records = part("context-records"), error = part("context-error");
+  const list = part("context-list"), records = part("context-records"), error = part("context-error"), panel = part("side-panel"), panelList = part("side-panel-list");
   let state: PluginContextSettings | null = null, reads: ReadonlyMap<string, LastRead> = new Map();
   let saving = false, readsAsked = false;
 
@@ -47,6 +50,13 @@ export function pluginContextView(part: (name: string) => HTMLElement) {
     return last ? ui("workbench.plugin-context-settings.last-read", { state: now, item: ui(ITEM_WORD[last.item]), time: { kind: "date", at: last.at, style: "datetime" } }) : now;
   };
 
+  /** Draws the rows again and leaves the keyboard on the switch it was on. */
+  function redraw(box: HTMLElement, rows: string) {
+    const focused = [...box.querySelectorAll("input")].indexOf(document.activeElement as HTMLInputElement);
+    box.innerHTML = rows;
+    if (focused >= 0) box.querySelectorAll("input")[focused]?.focus({ preventScroll: true });
+  }
+
   function paint() {
     section.hidden = !state && error.hidden;
     if (!state) return;
@@ -54,20 +64,22 @@ export function pluginContextView(part: (name: string) => HTMLElement) {
     all.checked = enabled;
     all.disabled = saving;
     hint.textContent = ui(enabled ? "workbench.plugin-context-settings.all-on" : "workbench.plugin-context-settings.all-off");
+    const asking = plugins.filter(plugin => plugin.side_panel !== undefined);
+    panel.hidden = !asking.length;
+    redraw(panelList, asking.map(({ plugin_uuid, title, side_panel }) => renderSettingRow({ name: title, label: true,
+      control: renderSwitch({ checked: side_panel, disabled: saving, attrs: { "data-context-plugin": plugin_uuid, "data-context-side-panel": true } }) })).join(""));
     if (!fold.open) return;
     const open = new Set([...list.querySelectorAll<HTMLDetailsElement>("details[open]")].map(node => node.dataset.pluginContext));
-    const focused = document.activeElement instanceof HTMLInputElement ? [...list.querySelectorAll("input")].indexOf(document.activeElement) : -1;
     // First what the person turned off, then the plugins that read lately, the rest by name as the Host lists them.
     const at = ({ plugin_uuid }: PluginRow) => reads.get(plugin_uuid)?.at ?? "", touched = ({ enabled, off }: PluginRow) => Number(!enabled || off.length > 0);
-    list.innerHTML = [...plugins].sort((a, b) => touched(b) - touched(a) || at(b).localeCompare(at(a))).map(plugin => renderSettingRow({
+    redraw(list, [...plugins].sort((a, b) => touched(b) - touched(a) || at(b).localeCompare(at(a))).map(plugin => renderSettingRow({
       name: plugin.title, hint: summaryOf(plugin), attrs: { "data-plugin-context": plugin.plugin_uuid },
       fold: { label: ui("workbench.plugin-context-settings.adjust"), open: open.has(plugin.plugin_uuid), body: toggle(ui("workbench.plugin-context-settings.one"), plugin.enabled, saving || !enabled, plugin.plugin_uuid)
         + PLUGIN_CONTEXT_ITEM_IDS.map(item => toggle(ui(ITEM_WORD[item]), !plugin.off.includes(item), saving || !enabled || !plugin.enabled, plugin.plugin_uuid, item)).join("") },
-    })).join("");
-    if (focused >= 0) list.querySelectorAll("input")[focused]?.focus({ preventScroll: true });
+    })).join(""));
   }
 
-  async function save(body: { plugin_uuid?: string; item?: string; enabled: boolean }) {
+  async function save(body: { plugin_uuid?: string; item?: string; side_panel?: true; enabled: boolean }) {
     if (saving) return;
     saving = true;
     error.hidden = true;
@@ -97,9 +109,9 @@ export function pluginContextView(part: (name: string) => HTMLElement) {
   }
 
   all.addEventListener("change", () => void save({ enabled: all.checked }));
-  list.addEventListener("change", event => {
-    const input = event.target as HTMLInputElement, { contextPlugin: plugin_uuid, contextItem: item } = input.dataset;
-    if (plugin_uuid) void save({ plugin_uuid, ...(item ? { item } : {}), enabled: input.checked });
+  for (const box of [list, panelList]) box.addEventListener("change", event => {
+    const input = event.target as HTMLInputElement, { contextPlugin: plugin_uuid, contextItem: item, contextSidePanel } = input.dataset;
+    if (plugin_uuid) void save({ plugin_uuid, ...(item ? { item } : {}), ...(contextSidePanel === undefined ? {} : { side_panel: true as const }), enabled: input.checked });
   });
   fold.addEventListener("toggle", () => { paint(); void readRecords(); });
 

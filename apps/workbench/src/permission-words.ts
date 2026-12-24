@@ -62,6 +62,8 @@ function permissionTable(): { readonly exact: Readonly<Record<string, Permission
       "terminal:run": entry("terminal", "amber", "workbench.permission-words.run-programs-on-your-computer", "workbench.permission-words.meaning-terminal-run"),
       // Any package may use Git (user decision 130): it is its own line, agreed once at install, kept as a lasting allow the person can take back.
       "vcs:run": entry("git-branch", "amber", "workbench.permission-words.use-git", "workbench.permission-words.meaning-vcs-run"),
+      // What the plugin's AI does on the person's screen, not what its page shows (`surface:browser`). The person turns it off in 设置 › 权限.
+      "agent:side-panel": entry("globe", "amber", "workbench.permission-words.use-side-panel", "workbench.permission-words.meaning-agent-side-panel"),
       // The package's own code, not a platform service, touches this computer (spec §3.4).
       "local:files": entry("folder", "amber", "workbench.permission-words.use-files-on-your-computer"),
       "local:network": entry("globe", "amber", "workbench.permission-words.go-online-on-its-own", "", { online: true }),

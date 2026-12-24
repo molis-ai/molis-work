@@ -27,7 +27,7 @@ test("WAS-01 WAS-02 real workbench pages exclude Host credentials and require bo
   // The standalone Home plugin page went with the Home runtime in batch 109-3; a plugin's content shows inside the project's workbench page.
   const f = await serveHomeRuntime(t);
   const a = await readPage(f.origin), b = await readPage(f.origin);
-  assert.equal((await f.request("/api/browser/assistant", { method: "POST", body: { enabled: false } })).status, 200);
+  assert.equal((await f.request("/api/browser/ai", { method: "POST", body: { enabled: false } })).status, 200);
   assert.ok(a.cookie); assert.match(a.cookies[0]!, /HttpOnly; SameSite=Strict/);
   assert.notEqual(a.proof, f.token); assert.notEqual(a.proof, b.proof);
   const project = await f.project("Session HTML coverage");
@@ -37,21 +37,21 @@ test("WAS-01 WAS-02 real workbench pages exclude Host credentials and require bo
     assert.doesNotMatch(page.html, /<meta[^>]+name=["']molis-work-control-token["']/);
     assert.equal(page.proof, a.proof, "ordinary refresh retains the same current session");
   }
-  const request = (headers: Record<string, string>, key = randomUUID()) => fetch(f.origin + "/api/browser/assistant", {
+  const request = (headers: Record<string, string>, key = randomUUID()) => fetch(f.origin + "/api/browser/ai", {
     method: "POST", headers: { origin: f.origin, "content-type": "application/json", "x-molis-work-idempotency-key": key, ...headers }, body: '{"enabled":true}',
   });
   const valid = { cookie: a.cookie, [HEADER]: a.proof };
-  assert.equal((await fetch(f.origin + "/api/browser/assistant", { headers: { "sec-fetch-site": "same-origin" } })).status, 403, "browser API reads require a current session");
+  assert.equal((await fetch(f.origin + "/api/browser/ai", { headers: { "sec-fetch-site": "same-origin" } })).status, 403, "browser API reads require a current session");
   for (const headers of ([{ [HEADER]: a.proof }, { cookie: a.cookie }, { cookie: b.cookie, [HEADER]: a.proof },
     { ...valid, [HEADER]: f.token }, { ...valid, origin: "http://127.0.0.1:1" }, { ...valid, origin: "null" },
     { cookie: a.cookie + "; " + a.cookie, [HEADER]: a.proof }, { cookie: a.cookie, "x-molis-work-control-token": f.token }] as Array<Record<string, string>>)) {
     const response = await request(headers);
     assert.equal(response.status, 403, JSON.stringify(Object.keys(headers)) + ": " + await response.text());
-    assert.deepEqual(await (await f.request("/api/browser/assistant")).json(), { enabled: false }, "refusal must precede the setting write");
+    assert.deepEqual(await (await f.request("/api/browser/ai")).json(), { enabled: false }, "refusal must precede the setting write");
   }
   const key = randomUUID();
   assert.equal((await request(valid, key)).status, 200);
-  assert.deepEqual(await (await f.request("/api/browser/assistant")).json(), { enabled: true });
+  assert.deepEqual(await (await f.request("/api/browser/ai")).json(), { enabled: true });
   assert.equal((await request(valid, key)).status, 409);
 });
 
@@ -301,7 +301,7 @@ test("WAS-09 concurrent first documents in one browser retain both original sess
   // Two tabs of one browser can navigate before either response's cookie has arrived.
   const [a, b] = await Promise.all([readPage(f.origin), readPage(f.origin)]);
   const cookie = cookieJar(a.cookie, b.cookie);
-  const request = (proof: string, method = "POST", path = "/api/browser/assistant") => fetch(f.origin + path, { method,
+  const request = (proof: string, method = "POST", path = "/api/browser/ai") => fetch(f.origin + path, { method,
     headers: { origin: f.origin, cookie, [HEADER]: proof, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID() },
     ...(method === "POST" ? { body: '{"enabled":false}' } : {}) });
   assert.equal((await request(a.proof)).status, 200, "the later Set-Cookie must not invalidate the first document");
@@ -315,7 +315,7 @@ test("WAS-04 WAS-05 all real socket entries require the paired cookie and close 
   const sockets = new Set<WebSocket>();
   t.after(() => { for (const socket of sockets) socket.terminate(); });
   const f = await serveHomeRuntime(t), a = await readPage(f.origin), b = await readPage(f.origin);
-  assert.equal((await f.request("/api/browser/assistant", { method: "POST", body: { enabled: false } })).status, 200);
+  assert.equal((await f.request("/api/browser/ai", { method: "POST", body: { enabled: false } })).status, 200);
   const open = async (path: string, cookie: string, proof: string) => {
     const socket = new WebSocket(f.origin.replace("http:", "ws:") + path, { origin: f.origin, headers: { cookie } });
     sockets.add(socket);
@@ -346,8 +346,8 @@ test("WAS-04 WAS-05 all real socket entries require the paired cookie and close 
   const closed = live.map(socket => once(socket, "close"));
   const response = await fetch(f.origin + "/api/web-session", { method: "DELETE", headers: { origin: f.origin, cookie: a.cookie, [HEADER]: a.proof, "x-molis-work-idempotency-key": randomUUID() } });
   assert.equal(response.status, 200); await Promise.all(closed);
-  assert.equal((await fetch(f.origin + "/api/browser/assistant", { method: "POST", headers: { origin: f.origin, cookie: a.cookie, [HEADER]: a.proof, "x-molis-work-idempotency-key": randomUUID() }, body: '{"enabled":true}' })).status, 403);
-  assert.deepEqual(await (await f.request("/api/browser/assistant")).json(), { enabled: false });
+  assert.equal((await fetch(f.origin + "/api/browser/ai", { method: "POST", headers: { origin: f.origin, cookie: a.cookie, [HEADER]: a.proof, "x-molis-work-idempotency-key": randomUUID() }, body: '{"enabled":true}' })).status, 403);
+  assert.deepEqual(await (await f.request("/api/browser/ai")).json(), { enabled: false });
   assert.equal((await open("/pty", b.cookie, b.proof)).message.type, "ready", "another browser session survives");
 });
 

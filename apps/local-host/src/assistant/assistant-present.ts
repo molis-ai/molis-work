@@ -1,14 +1,13 @@
 import { personalInputText, type AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { tryUiText, format, textArgs, listArg, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantTokenUsage } from "./assistant-usage-ledger.js";
-import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
-import { actionKey, actionReference } from "./assistant-round-actions.js";
-import { hostLog, activeLocale, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { type ActionView, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { workPartition } from "./assistant-service-shared.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryKey, roundMaterialId } from "./assistant-external-sessions.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { AGENT_TOOLS, ROUND_TEXT_READER, reviewText } from "@molis-ai/molis-work-service-agent-host";
-import { isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStopCategory, type AgentToolActivity, type AgentTurnView, readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { capabilityStepName, isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStopCategory, type AgentToolActivity, type AgentTurnView, readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/services/models";
 import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics, type AssistantActivityFailure, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import { drawReviewDocument } from "../ui-text-provider.js";
@@ -32,30 +31,6 @@ export function stateOf(phase: AgentRunView["phase"] | null | undefined, recover
     case "cancelled": case "stopped": return "stopped";
     case "reconcile-required": return "needs-check";
   }
-}
-
-/** Titles of the capabilities a scope offered at its latest round start, to name them in the activity. */
-export type CapabilityTitles = Map<string, { title: string; provider: string; plugin_id?: string }>;
-
-export const activityLocale = (work: StoredWork) => JSON.stringify([workPartition(work), activeLocale()]);
-
-/** Scope display names to this language and exact installation. A plain id is sufficient only if unambiguous. */
-export async function activityTitles(ports: AssistantServicePorts, work: StoredWork, views: readonly ActionView[]): Promise<CapabilityTitles> {
-  // A broken locale pack must not prevent the work from starting. The
-  // owner's declared names remain available when its translation cannot load.
-  let labels;
-  try { labels = await ports.activityWords?.(work, views); }
-  catch (error) { hostLog.warn("assistant", "activity_words_unavailable", error); }
-  const titles: CapabilityTitles = new Map(), seen = new Set<string>();
-  for (const view of views) {
-    const words = { title: labels?.titles.get(view) ?? view.action.title, provider: labels?.providers.get(view) ?? view.provider.title,
-      ...(view.provider.plugin_id ? { plugin_id: view.provider.plugin_id } : {}) };
-    titles.set(actionKey(actionReference(view)), words);
-    if (seen.has(view.capability_id)) titles.delete(view.capability_id);
-    else titles.set(view.capability_id, words);
-    seen.add(view.capability_id);
-  }
-  return titles;
 }
 
 /** The opening comes from the round's original, never the model task (which
@@ -269,9 +244,6 @@ const ACTIVITY_VERBS: Readonly<Record<string, string>> = { ...TOOL_ACTIVITY_VERB
  */
 const NOT_OWN_STEPS: ReadonlySet<AgentActivityKind> = new Set(["subagent", "message", "board", "plan-step"]);
 
-/** A business capability read, changed or offered as a button: named by its provider and title, not by a tool. */
-const CAPABILITY_STEPS: ReadonlySet<AgentActivityKind> = new Set(["capability-read", "capability-change", "suggest"]);
-
 function readTarget(id: string | undefined, materials?: StoredRound["materials"]) {
   if (!id) return "";
   const key = directoryKey(id);
@@ -288,16 +260,16 @@ function readTarget(id: string | undefined, materials?: StoredRound["materials"]
 }
 
 /** Activity in the person's terms: what was looked up, read or changed — not the tool log. */
-export function presentActivity(activity: readonly AgentToolActivity[], titles: CapabilityTitles | undefined, ended = false, materials?: StoredRound["materials"]): AssistantActivity[] {
+export function presentActivity(activity: readonly AgentToolActivity[], ended = false, materials?: StoredRound["materials"]): AssistantActivity[] {
   return activity.flatMap(item => {
     if (item.name === "reasoning" || item.name === "context-remaining") return [];
     if (item.activity_kind && NOT_OWN_STEPS.has(item.activity_kind)) return [];
     const source = item.name === ROUND_TEXT_READER;
     const verb = item.skill ? "skill" : source ? "read" : desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
-    const isCapability = !source && !item.skill && item.activity_kind !== undefined && CAPABILITY_STEPS.has(item.activity_kind);
-    const named = isCapability ? titles?.get(item.provider_id ? actionKey({ capability_id: item.target, provider_id: item.provider_id }) : item.target) : undefined;
+    // A business capability read, changed or offered as a button: named by its provider and title, not by a tool.
+    const capabilityName = !source && !item.skill ? capabilityStepName(item) : undefined, isCapability = capabilityName !== undefined, provider = isCapability ? item.capability?.provider : undefined;
     const compaction = compactionActivityWords(item);
-    const target = item.skill ? item.skill.name ?? "" : source ? readTarget(item.read_material_id, materials) : isCapability ? (named ? `${named.provider} · ${named.title}` : "") : compaction ? compaction.target : item.target;
+    const target = item.skill ? item.skill.name ?? "" : source ? readTarget(item.read_material_id, materials) : isCapability ? capabilityName : compaction ? compaction.target : item.target;
     // Sent and not finished: it may have happened, so it is neither done nor a failure to retry.
     const uncertain = item.state === "failed" && (item.error_code === "EFFECT_RECONCILE_REQUIRED" || item.error_code === "actions.outcome_unknown");
     const reason = item.state === "failed" && !uncertain ? (item.failure_reason ?? failureReason(item)) : undefined;
@@ -311,14 +283,14 @@ export function presentActivity(activity: readonly AgentToolActivity[], titles: 
       : failedStep(item);
     const capability = isCapability && item.target ? { capability_id: item.target } : {};
     // Where it went, for the page showing this conversation: read out of the plugin into it, or out of it into the plugin.
-    const plugin = named?.plugin_id && state === "completed" ? { kind: "plugin" as const, plugin_id: named.plugin_id } : undefined, here = { kind: "assistant-composer" as const };
+    const plugin = provider?.plugin_id && state === "completed" ? { kind: "plugin" as const, plugin_id: provider.plugin_id } : undefined, here = { kind: "assistant-composer" as const };
     const hint = plugin && verb === "read" ? { transfer_hint: { from: plugin, to: here } } : plugin && verb === "change" ? { transfer_hint: { from: here, to: plugin } } : {};
     // The folder has a one-turn receipt. It cannot be carried to a successor as a lasting decision.
     const answer = verb === "ask" && item.state === "completed" && !(item.answers?.length === 1 && item.answers[0]?.question_id === PROJECT_FOLDER_QUESTION)
       ? item.answers?.map(({ values }) => values.length === 1 ? values[0] : format.list.text([...values])).filter(Boolean).join("\n")
       : undefined;
     const code = state === "failed" && item.error_code ? { error_code: item.error_code } : {};
-    return [{ call_id: item.call_id, verb, ...(item.child_run ? { child_run: item.child_run, target: "" } : { target }), state, ...capability, ...hint, ...(named ? { provider: named.provider } : {}),
+    return [{ call_id: item.call_id, verb, ...(item.child_run ? { child_run: item.child_run, target: "" } : { target }), state, ...capability, ...hint, ...(provider ? { provider: provider.title } : {}),
       ...(item.skill ? { skill: item.skill } : {}), ...(item.read_material_id ? { read_material_id: item.read_material_id } : {}), ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}), ...(item.answered_by_parent ? { answered_by_parent: true as const } : {}),
       ...memoryActivityResult(item),
       ...(item.at ? { at: item.at } : {}), ...(item.sequence !== undefined ? { sequence: item.sequence } : {}) }];

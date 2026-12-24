@@ -35,9 +35,11 @@ const run = { type: "object", properties: { run_id: text, workflow_id: text, tit
 const runView = object({ run, steps: { type: "array" }, imported: { type: "boolean" }, items: { type: "object" } });
 const read = ["workflows:read"], write = ["workflows:write"], carry = [...write, "model:invoke"], tells = [...carry, "notifications:write"];
 
-const start = { type: ["object", "null"], description: "When it starts by itself, once the person has turned that on: `{ time: { rule, start, time, time_zone } }`. Writing it down turns nothing on. Null takes it away.", properties: { time: { anyOf: [recurrenceTimingSchema, { type: "null" }] } } } as const;
+const start = { type: ["object", "null"], description: "When it starts by itself, once the person has turned that on: `time: { rule, start, time, time_zone }` at a time, `watch: { owner, kind, id, title }` when that object of a plugin changes, or both. Writing it down turns nothing on. Null takes it away.", properties: { watch: { type: ["object", "null"], properties: { owner: text, kind: text, id: text, title: text }, required: ["owner", "kind", "id", "title"], additionalProperties: false }, time: { anyOf: [recurrenceTimingSchema, { type: "null" }] } } } as const;
 const createInput = object({ title: text, steps, start }, []);
 const updateInput = object({ id, revision: { type: "integer", minimum: 1 }, title: text, steps, start }, ["id"]);
+/** How many of one source are read at a time. */
+const OBJECTS_AT_ONCE = 200;
 const objectsInput = object({ source: reference, cursor: { type: ["string", "null"] } }, ["source"]);
 const runsInput = object({ id, ...pageFields }, ["id"]);
 const item = { ...text, minLength: 1, description: "Which thing, by its id in `items`, when the step is done for each one." } as const;
@@ -180,7 +182,8 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   /** The run as it really stands: one that says it runs, with nothing carrying it on here, was interrupted. */
   const standing = (store: WorkflowsStore, runId: string): WorkflowRun => {
     const stored = store.run(runId);
-    if (lapsed(store, runId)) return stoppedRun(stored, stored.updated_at);
+    // While what the person pressed is under way it is shown as that, and can be stopped.
+    if (lapsed(store, runId)) return pressed(runId) ? stored : stoppedRun(stored, stored.updated_at);
     return active.has(runId) || moving.has(runId) || beingSent(stored) || store.isImported(runId) ? stored : interruptedRun(stored);
   };
   /** The step done for each thing that this step is, or stands in. */
@@ -189,7 +192,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     return found ?? movedOn();
   };
   const standingItem = (store: WorkflowsStore, stored: WorkflowRun, step: EachStep, one: RunItem): WorkflowRun => {
-    const small = runOf(stored, step, lapsed(store, stored.run_id) ? stoppedItem(runOf(stored, step, one)) : one);
+    const small = runOf(stored, step, lapsed(store, stored.run_id) && !active.has(keyOf(stored.run_id, step.step_id, one.id)) ? stoppedItem(runOf(stored, step, one)) : one);
     return one.state === "queued" || active.has(stored.run_id) || moving.has(stored.run_id) || active.has(keyOf(stored.run_id, step.step_id, one.id)) || store.isImported(stored.run_id) ? small : interruptedRun(small);
   };
   /** The run a step stands in: the whole, or the small one of the thing that is named. */
@@ -223,8 +226,9 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         finally {
           over();
           try { ports.moved(stored); } catch { /* the plugin is stopping, and its page with it */ }
-          // A notice that is refused or lost leaves the run as it is.
+          // A notice that is refused or lost, or a run owed that cannot begin, leaves this one as it is.
           await rested?.().catch(() => undefined);
+          await auto.over(stored.workflow_id).catch(() => undefined);
         }
       }, { signal: controller.signal });
       void execution.result.then(over, over);
@@ -257,11 +261,13 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     const used = await usedBy(reach, definition);
     flatSteps(definition).forEach(step => assertReady(definition, step, used(step)));
   };
+  /** The person dealt with something of a workflow: what was said about it is over, and where that ended the run, a change that came meanwhile is taken up. */
+  const dealtWith = async (workflowId: string): Promise<void> => { await auto.dealt(workflowId); await auto.over(workflowId).catch(() => undefined); };
   /** Stops a run and whatever carries it on or is being sent from it. */
   const halt = async (runId: string): Promise<WorkflowRun> => {
     const { working, stopped } = await ports.write(store => stopIn(store, runId));
     await letGo(runId, working);
-    await auto.dealt(stopped.workflow_id);
+    await dealtWith(stopped.workflow_id);
     return stopped;
   };
   /** Ends what a workflow had going by itself. What the person pressed themselves comes to its own end first; the last of that ends the run. */
@@ -332,7 +338,11 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
           over();
           try { ports.moved(place); } catch { /* the plugin is stopping, and its page with it */ }
           executor.answered(run_id);
-          if (!own.signal.aborted) await goesOnFrom(place).catch(() => undefined);
+          if (!own.signal.aborted) {
+            await goesOnFrom(place).catch(() => undefined);
+            // Nothing came after it: the run is over with it.
+            await auto.over(place.workflow_id).catch(() => undefined);
+          }
         }
       }, { signal: own.signal });
       void execution.result.then(over, over);
@@ -394,7 +404,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.objects, async (input, _caller, reach) => {
       const source = await reach.find(input.source);
       if (!source?.action.search_source) throw workflowsErrors.unavailable("Object source is not available", { key: "workflows.step.action-unavailable" });
-      const { entries, next_cursor } = await reach.invoke(input.source, { cursor: input.cursor ?? null, limit: 50 }) as SearchEntriesPage;
+      const { entries, next_cursor } = await reach.invoke(input.source, { cursor: input.cursor ?? null, limit: OBJECTS_AT_ONCE }) as SearchEntriesPage;
       return { items: entries, next_cursor };
     }),
     bind(workflowsActions.judgments, async (input, _caller, reach) => choicePage(judgeRulesOf(await reach.discover()), input, one => [one.title, one.action.provider_id, one.action.capability_id])),
@@ -410,7 +420,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const answer = await ports.write(store => {
         const previous = input.revision === undefined ? undefined : store.get(input.id);
         const saved = store.update(input.id, { ...(input.title === undefined ? {} : { title: input.title }), ...(definition ? { steps: definition } : {}), ...(start === undefined ? {} : { start }) });
-        if (keys) auto.edited(store, input.id, caller, keys);
+        if (keys) auto.edited(store, input.id, caller, keys, before.start);
         return { workflow: saved, ...(previous && input.revision !== previous.revision ? { previous } : {}) };
       });
       // More to do than the person agreed to, or changed by someone else: what it was doing by itself stops with it.
@@ -461,7 +471,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
           return store.mergeRun(stored, withStep(stored, index, { state: "done", ended_at: at, ...(input.text === undefined ? {} : { output: { text: input.text } }) }));
         }
         // It is still being sent: what came of it is told by the send itself.
-        if (active.has(keyOf(input.id, stored.outer?.step.step_id ?? input.step, stored.outer?.item.id))) return movedOn();
+        if (active.has(keyOf(input.id, stored.outer?.step.step_id ?? input.step, stored.outer?.item.id))) throw workflowsErrors.conflict("It is still being sent", { key: "workflows.error.still-sending" });
         if (input.answer === "done") return store.mergeRun(stored, withStep(stored, stepToAnswer(stored, input.step, ["checking"]), { state: "done", ended_at: at, output: null }, ["attempted_at", "problem", "send"]));
         const index = stepToAnswer(stored, input.step, ["checking", "held", "failed"]), step = stored.steps[index]!;
         // A send is never repeated from here: it waits for the person's nod again, over what it would send.
@@ -489,7 +499,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         if (left) await ports.release(left).catch(() => undefined);
         if (theirs) await doneByPerson(answered, input.step);
         else if (answered.outer ? on : answered.state === "running") await goesOnAfter(on ?? answered);
-        await auto.dealt(answered.workflow_id);
+        await dealtWith(answered.workflow_id);
         return view(answered.outer ? ports.read(store => store.run(input.id)) : answered);
       });
     }),
@@ -523,12 +533,12 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       // While it is on its way nobody is asked what became of it, and another window cannot send it again.
       // The rest goes on meanwhile: only this step, or this one thing, is taken.
       const key = keyOf(stored.run_id, stored.outer?.step.step_id ?? input.step, stored.outer?.item.id);
-      if (active.has(key)) throw workflowsErrors.conflict("The run is under way", { key: "workflows.error.run-changed" });
+      if (active.has(key)) throw workflowsErrors.conflict("It is still being sent", { key: "workflows.error.still-sending" });
       const sending = new AbortController(), control = controlOf(caller);
       active.set(key, sending);
       let sent: WorkflowRun;
       try {
-        sent = await executor.perform({ ...control, signal: control.signal ? AbortSignal.any([control.signal, sending.signal]) : sending.signal }, reach, agreed, index, target, input.input as Record<string, unknown>, stored);
+        sent = await executor.perform({ ...control, signal: control.signal ? AbortSignal.any([control.signal, sending.signal]) : sending.signal }, ports.reach({ ...control, work: input.id }), agreed, index, target, input.input as Record<string, unknown>, stored);
         await ports.report(sent, index, sent.steps[index]!.state === "done" ? "succeeded" : "failed");
       }
       // Whoever asks from here on finds the run over, standing, or already carried on below: never as cut off.
@@ -536,11 +546,11 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       executor.answered(input.id);
       // The person's nod was for this one send.
       await goesOnFrom(sent);
-      await auto.dealt(sent.workflow_id);
+      await dealtWith(sent.workflow_id);
       return view(ports.read(store => store.run(input.id)));
     }),
     bind(workflowsActions.stop, async input => view(await halt(input.id))),
-    bind(workflowsActions.undoStep, (input, _caller, reach) => undo(input, reach)),
+    bind(workflowsActions.undoStep, (input, caller) => undo(input, ports.reach({ ...controlOf(caller), work: input.id }))),
     bind(workflowsActions.autoLook, (input, caller, reach) => auto.look(input.id, controlOf(caller), reach)),
     bind(workflowsActions.autoReview, (input, _caller, reach) => auto.review(input.request_id, reach)),
     bind(workflowsActions.autoOpen, (input, caller, reach) => auto.open(input, controlOf(caller), reach)),

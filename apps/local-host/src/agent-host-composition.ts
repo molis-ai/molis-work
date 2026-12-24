@@ -12,7 +12,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { recoverPluginSubagents } from "./plugin-subagent-recovery.js";
 import { realpathSync, statSync } from "node:fs";
-import { currentPluginInvocation, enclosingPluginsOf } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, enclosingPluginsOf, workBehind } from "@molis-ai/molis-work-plugin-runtime";
 import { artifactReadCallers } from "./plugin-callers.js";
 import type { PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
 import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
@@ -25,6 +25,7 @@ import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-wor
 import {
   AgentHost,
   createPrologueNodeAdapter,
+  goOn,
   registerAgentHostCapabilities,
   type AgentHostWorktree,
   type AgentMaterialReaders,
@@ -38,7 +39,7 @@ import { readCurrentRole, resolveRoleCharacter } from "./characters-host.js";
 import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import { projectGuidanceEntries } from "./project-guidance-actions.js";
-import { capability, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, isDirectHuman, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { storedSandboxConsent } from "./board-permission.js";
 import { ActionError, actionErrorFromAvailability, bindActionClient, LOCAL_PERSON_ACTOR_ID, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type BoundActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -66,12 +67,17 @@ import {
 } from "./agent-continuation-starts.js";
 import { continuePluginRound } from "./partition-plugin-hosts.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
+import { AGENT_SIDE_PANEL_PERMISSION, type PluginContinuation, type PluginJobControl } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { projectPluginRoles } from "./plugin-local-tools-service.js";
-import { servicePermission } from "./permission-host.js";
+import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
+import { actionPermission, servicePermission } from "./permission-host.js";
 import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions, hostServiceEffect } from "./plugin-callers.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";
+import { runReader } from "./web-mcp-action-settings.js";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
 /**
@@ -121,6 +127,11 @@ export interface AgentHostComposition {
   preparePlugin(caller: HostPluginCaller, reads?: boolean, report?: PluginRoundReport): Promise<{ authority: AgentStartAuthority; workspaces: readonly ProjectWorkspaceRef[]; output: ProjectWorkspaceRef | null }>;
   /** A plugin runs: the children its rounds queued and the sessions of its that may go on are taken up, once the runtime has started. */
   resumeAgents(caller: HostPluginCaller): void;
+  /**
+   * Starts the next round of one of the plugin's own conversations, the way its last one was started, for a plugin that brings no `onContinue`
+   * (S-continuation-start). Called in the job the platform runs for it, whose checks hold until the round is accepted.
+   */
+  goOn(caller: HostPluginCaller, session: PluginContinuation, control: PluginJobControl): Promise<AgentContinuationStartAnswer>;
   readonly inference: PrologueInferenceClient;
   readonly savedHistory: Awaited<ReturnType<typeof createPrologueNodeAdapter>>["savedHistory"];
   mcpLibrary(): Promise<AgentMcpLibrary | undefined>;
@@ -145,6 +156,11 @@ export interface AgentHostComposition {
    * once; a runtime not started yet reads the saved decisions when it starts.
    */
   decideSurfaceSite(decision: { scope: string; decision: "allow" | "block" | "forget" }): void;
+  /**
+   * The person gave the side panel's page back to the round of this session. A plugin's round still under way is told to look again; after
+   * one that ended nothing starts. The Assistant's own page tells its work (`browser-handback.ts`).
+   */
+  browserHandedBack(sessionId: string): Promise<void>;
   /** Synchronous count of currently live Prologue AI runs (never starts the runtime). */
   activeRunCount(): number;
   /** Unregisters the Capabilities this composition added. */
@@ -254,6 +270,11 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     // A block also withdraws any standing approval there; the driver refuses the site from now on.
     prologue?.surfaces?.decide(decision.decision === "block" ? { scope: decision.scope, decision: "forget" } : decision);
   };
+  const browserHandedBack = async (session_id: string) => {
+    if (!prologue?.surfaces) return;
+    const { owner } = await prologue.readSession({ runtime_id: "prologue", session_id });
+    if (owner.plugin_id !== ASSISTANT_PLUGIN_ID) await prologue.surfaces.handedBack(session_id);
+  };
   // C-09 (D-28): withdrawing the consent to run commands without a sandbox, from 「命令执行」 or the permissions list, stops the commands
   // still running without one before the withdrawal answers.
   const offUnsandboxedRevoked = options.localHost.permissions?.service.onRevoked((event, waitUntil) => {
@@ -281,7 +302,22 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     inHostContext(() => recoverPluginSubagents(caller, agentHost, started, options.localHost.assistantStore!,
       async () => (await preparePluginAgent(options, caller)).authority));
   };
-  return { resumeAgents, preparePlugin: (caller, reads, report) => preparePluginAgent(options, caller, reads, report), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory: { async read(id, owner, authorize) { authorize(); await initialize(); authorize(); if (!prologue) throw hostErrors.agent_runtime_unavailable("Session history service not configured", { key: "common.error.unavailable" }); return prologue.savedHistory.read(id, owner, authorize); } }, restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
+  const goPluginOn: AgentHostComposition["goOn"] = async (caller, session, control) => {
+    await initialize();
+    const { authority } = await preparePluginAgent(options, caller, { conversation: true });
+    // Asked what the plugin's own `agent.run.start` is asked: now, again before the start, and once more in the step that hands it over.
+    const permits = actionPermission(() => options.localHost.permissions?.service);
+    const assertCurrent = () => {
+      control.assert_authority_current();
+      if (!permits({ actor_id: caller.actor_id, project_id: caller.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: caller.plugin_id }, permissions: [] },
+        agentHostCapabilities.startRun, { provider_id: HOST_PROVIDER_ID, title: "", kind: "system" })) throw new ActionError("actions.plugin_permission", "Plugin lacks an action grant", { text_key: "workbench.kernel.error.plugin-permission" });
+    };
+    const beforeEffect = async () => { await control.beforeEffect(); assertCurrent(); };
+    await beforeEffect();
+    return goOn(agentHost, session, { project_id: caller.project_id!, plugin_id: caller.plugin_id, install_id: caller.install_id, actor_id: caller.actor_id },
+      { ...authority, beforeStart: beforeEffect, assertBeforeStart: assertCurrent });
+  };
+  return { resumeAgents, goOn: goPluginOn, preparePlugin: (caller, reads, report) => preparePluginAgent(options, caller, { reads, report }), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory: { async read(id, owner, authorize) { authorize(); await initialize(); authorize(); if (!prologue) throw hostErrors.agent_runtime_unavailable("Session history service not configured", { key: "common.error.unavailable" }); return prologue.savedHistory.read(id, owner, authorize); } }, restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, decideSurfaceSite, browserHandedBack, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;
     offSiteRevoked?.();
@@ -323,8 +359,10 @@ function registerAgentCompositionActions(
         return original && { ...original, delivery: executorDelivery(caller)?.supplement };
       },
       relayedInput: (_runtime, caller) => executorDelivery(caller)?.relayed,
-      authority: (runtime, pluginId, caller) => startAuthority(runtime, pluginId, options, caller),
+      authority: (runtime, pluginId, caller) => startAuthority(runtime, pluginId, options, caller, { conversation: true }),
       projectId: runtime => runtime.project_id,
+      readableRun: async (runtime, run) => run.activity.some(step => step.capability)
+        ? (await runReader(options.localHost, { project_id: runtime.project_id, storage_key: runtime.store.path }))(run) : run,
       mcpChanged: (runtime, runtimeId, library, owner, check) => externalMcp.sync(runtime, runtimeId, library, owner, check),
       answerAside: (runtime, aside, invocation) => answerAside({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: ownInference }, aside,
         {
@@ -470,7 +508,8 @@ async function bindRoundReport(host: RoundHost, owner: HostPluginCaller, project
   } };
 }
 
-async function preparePluginAgent(options: AgentHostCompositionOptions, caller: HostPluginCaller, reads?: boolean, report?: PluginRoundReport) {
+async function preparePluginAgent(options: AgentHostCompositionOptions, caller: HostPluginCaller, round: PluginRoundKind = {}) {
+  const { report } = round;
   caller.assertActive();
   if (!caller.project_id || !options.projectReference) throw new ActionError("actions.unavailable", "Agent requires a project connection catalog", { text_key: "common.error.unavailable" });
   if (report) {
@@ -483,7 +522,7 @@ async function preparePluginAgent(options: AgentHostCompositionOptions, caller: 
   const reference = await options.projectReference(caller.project_id);
   caller.assertActive();
   const authority = await options.localHost.withProject(reference, runtime =>
-    startAuthority(runtime, caller.plugin_id, options, caller, reads, report));
+    startAuthority(runtime, caller.plugin_id, options, caller, round));
   const workspaces = await workspaceGrants(options, caller.project_id), output = await options.workspaceFor(caller.project_id);
   caller.assertActive();
   return { authority, workspaces, output };
@@ -522,13 +561,27 @@ function revokedUnlessHostClosing(signal: AbortSignal, localHost: Pick<HostProje
   return revoked;
 }
 
+/**
+ * Who starts a round of a plugin's conversation, which says whether it may use the side panel: the person's own action, who is then there to
+ * watch; or a job of the plugin's, whatever its name, which gets the panel only as the platform has that session go on (`roundPanel`). Nobody
+ * for a scheduled request handed over, an Agent's call, or a start outside every action and job. The Assistant's own rounds are asked about by
+ * `roundGetsSidePanel`.
+ */
+export function startedBy(invocation: { readonly job: string } | { readonly definition: unknown; readonly caller: ActionCallContext } | undefined, scheduled: boolean): "person" | "job" | undefined {
+  if (!invocation) return undefined;
+  if ("job" in invocation) return "job";
+  return isDirectHuman(invocation.caller) && !scheduled ? "person" : undefined;
+}
+
+/** What sort of round is prepared. `conversation`: one of the plugin's own conversations (`agent.run.start`, `goOn`), the only sort that may be given the side panel. */
+interface PluginRoundKind { conversation?: true; reads?: boolean; report?: PluginRoundReport }
+
 async function startAuthority(
   runtime: MolisWorkProjectRuntime,
   pluginId: string,
   options: AgentHostCompositionOptions,
   caller?: HostPluginCaller,
-  reads?: boolean,
-  report?: PluginRoundReport,
+  { conversation, reads, report }: PluginRoundKind = {},
 ): Promise<AgentStartAuthority> {
   const { localHost, homeDirectory } = options;
   const locale = currentCallLocale(caller) ?? modelRoundLocale(homeDirectory);
@@ -539,8 +592,8 @@ async function startAuthority(
   // listing actions) gets none: it lists what it may call, and a run of a plugin role finds no role and is refused.
   const declared = caller ? { manifest: caller.declaration.manifest.agent, prompts: pluginPrompts(caller.declaration), skills: caller.declaration.agent_skills } : undefined;
   const manifest = caller?.declaration.manifest ?? shippedOwnerManifest(pluginId);
-  // A plugin whose Agent block takes a role (Manifest `agent.characters`) gets the Host's role resolver; the role is the person's own.
-  const pluginRoles = manifest?.agent?.characters ? projectPluginRoles(homeDirectory ?? resolveConfiguredHome(), runtime.project_id,
+  // The Host's role resolver, for every plugin whose Agent runs here: a role its declaration keeps (`own_role_only`) is refused where the round starts.
+  const pluginRoles = manifest?.agent ? projectPluginRoles(homeDirectory ?? resolveConfiguredHome(), runtime.project_id,
     pluginInstallRecords(runtime.store.db), () => localHost.shelf?.records() ?? []) : null;
   const original = currentOriginalInput(caller);
   const places = await runPlaces(options, runtime.project_id);
@@ -558,10 +611,12 @@ async function startAuthority(
   // `dependencyCaller`): the plugins it came through stay in the question (C-11) and the installations whose artifacts it may read stay
   // as they were, so what the Host reads for it is never wider than the plugin's own call.
   const invocation = currentPluginInvocation(), outer = invocation && invocation.install_id === caller?.install_id ? invocation : undefined;
+  const starter = startedBy(invocation, !!handed?.scheduled);
+  const holds = servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null);
   // The installation's own call with its own grants: how a round reads as the plugin that starts it, never as the round or the person.
   const asPlugin: ActionCallContext | undefined = caller && record ? { actor_id: caller.actor_id, project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal,
     // What the installation holds now, as the permission service answers it in its space (perm-11b).
-    permissions: carriedPermissions(record.grants, permission => servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null)(record, permission)),
+    permissions: carriedPermissions(record.grants, permission => holds(record, permission)),
     host_plugin: caller, plugin_install_id: caller.install_id, call_id: callId, locale, ...enclosingPluginsOf(outer?.caller, pluginId), ...artifactReadCallers(outer?.caller, caller) } : undefined;
   // A read of the person's picks ends when the plugin stops or when the call that asked for it does.
   const readSignals = [caller?.signal, outer?.signal].filter((signal): signal is AbortSignal => signal !== undefined);
@@ -577,6 +632,10 @@ async function startAuthority(
     },
     ...(caller?.signal ? { revocationSignal: revokedUnlessHostClosing(caller.signal, localHost) } : {}),
     ...(original ? { original_input: original } : {}),
+    // Read again before each look and act, so the person taking it back holds for a round under way.
+    ...(conversation && record && starter && holds(record, AGENT_SIDE_PANEL_PERMISSION)
+      ? { sidePanel: () => holds(record, AGENT_SIDE_PANEL_PERMISSION) } : {}),
+    ...(starter ? { startedBy: starter } : {}),
     ...(caller && record ? { sessionInstallation: {
       generation: record.installation_generation,
       ...(declared?.manifest?.subagents && localHost.assistantStore ? {
@@ -637,7 +696,7 @@ async function startAuthority(
       const asks = reads || report ? {} : { asks_person: true as const };
       const baseCaller = (signal?: AbortSignal, memorySelection?: { assert_current(): void }): ActionCallContext => ({
         actor_id: `agent:${runtimeId}`, call_id: callId,
-        project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale,
+        project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...workBehind(outer?.caller),
         ...(skillRound ? { skill_round: { ...structuredClone(skillRound), ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } } : {}),
         ...(memorySelection ? { memory_context_selection: memorySelection } : {}), ...(runtimeMemory ? { runtime_memory: structuredClone(runtimeMemory) } : {}),
         ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}), ...(signal ? { signal } : {}),
@@ -664,7 +723,7 @@ async function startAuthority(
         discover: async () => { const authorized = await current(); return authorized.service.discover(authorized.context); },
         discoverOne: async action => { const authorized = await currentOne(action); return authorized.service.discoverOne(authorized.context, action); },
         prepareReview: (view, input) => prepareMcpActionReview(localHost, { actor_id: `agent:${runtimeId}`, call_id: callId,
-          project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...asks, ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) }, view, input, reference,
+          project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...workBehind(outer?.caller), ...asks, ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) }, view, input, reference,
           checkBefore, () => {
             caller?.assertActive(); if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });
           }),

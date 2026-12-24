@@ -9,7 +9,7 @@ import { isStepValue, TEST_OPERATORS, type AbilityStep, type EachStep, type Json
 import type { RunSummary, WorkflowSummary } from "../store.js";
 import { changeInside, changeList, changeOne, flatSteps, insideOf, listsIn, stepsBefore } from "../tree.js";
 import { drawFlow, drawList, foldKey, isLive, isOver, needsPerson, sameSteps } from "./draw.js";
-import { abilityFor, createPage, loadAbilities, loadObjects, loadRules, mountWorkflows, type Menu, type WorkflowsHost, type WorkflowsPage } from "./page.js";
+import { abilityFor, createPage, loadAbilities, loadObjects, seekObjects, loadRules, mountWorkflows, type Menu, type WorkflowsHost, type WorkflowsPage } from "./page.js";
 import { answersMenu, doingMenu, howMenu, moreMenu, onlyMenu, otherwiseMenu, outMenu, passMenu, pickerHtml, pickerRows, startMenu, stepMenu, valueMenu, whoMenu } from "./picker.js";
 import { settleStart, startPressed, type StartHands } from "./start.js";
 import { answersLeft, handedBy } from "./words.js";
@@ -267,7 +267,7 @@ function fill(page: WorkflowsPage, menu: Extract<Menu, { kind: "value" }>, sourc
 function menuHtml(page: WorkflowsPage, menu: Menu): string {
   const { ui } = page, steps = ui.flow!.steps, step = "step" in menu ? stepOf(page, menu.step) : undefined;
   if (menu.kind === "start") return startMenu(ui);
-  if (menu.kind === "add" || menu.kind === "swap") return `<div class="wf-picker">${pickerHtml(ui)}</div>`;
+  if (menu.kind === "add" || menu.kind === "swap" || menu.kind === "thing") return `<div class="wf-picker">${pickerHtml(ui)}</div>`;
   if (!step) return "";
   if (menu.kind === "value") return valueMenu(ui, steps, step, menu.field);
   if (menu.kind === "how") return howMenu(ui, step);
@@ -359,9 +359,10 @@ const handsOf = (page: WorkflowsPage): StartHands => ({
     if (!ui.flow || ui.past || isLive(ui)) return;
     flush(page);
     const { start: _before, ...flow } = ui.flow;
-    ui.flow = { ...flow, ...(start?.time ? { start } : {}), ...(steps ? { steps } : {}) };
+    const begins = start?.time || start?.watch ? start : null;
+    ui.flow = { ...flow, ...(begins ? { start: begins } : {}), ...(steps ? { steps } : {}) };
     Object.assign(ui, { asking: null, timing: false, ...(steps ? { gaps: {}, undo: null } : {}) });
-    draw(page); save(page, flow.workflow_id, { start: start?.time ? start : null, ...(steps ? { steps } : {}) });
+    closeMenu(page); draw(page); save(page, flow.workflow_id, { start: begins, ...(steps ? { steps } : {}) });
   },
   ready: () => nothingMissing(page),
   reread: async () => { const id = page.ui.flow?.workflow_id; if (id) await openFlow(page, id); await readList(page); drawList(page); },
@@ -381,6 +382,7 @@ const openedItem = ({ ui }: WorkflowsPage) => ui.opened && (ui.run?.items[ui.ope
 function openItem(page: WorkflowsPage, step: string, item: string): void {
   const { ui } = page, closes = ui.opened?.step === step && ui.opened.item === item, one = ui.run?.items[step]?.find(one => one.id === item);
   ui.opened = closes ? null : { step, item, ...(one && needsPerson(one) ? { asked: true } : {}) };
+  page.picked = !closes;
   drawRun(page); readItem(page);
 }
 function readItem(page: WorkflowsPage): void {
@@ -399,7 +401,10 @@ const answer = (page: WorkflowsPage, body: Record<string, unknown>) => act(page,
  * page then reads what came of it, or stops the run when they do not want it sent.
  */
 function openSend(page: WorkflowsPage): void {
-  const places = [...page.view.querySelectorAll<HTMLElement>("[data-wf-send]")], place = page.ui.asking ? undefined : places.find(one => one === page.sending) ?? places[0];
+  const places = [...page.view.querySelectorAll<HTMLElement>("[data-wf-send]")], { opened, asking } = page.ui, picked = page.picked && opened ? places.find(one => one.dataset.step === opened.step && one.dataset.item === opened.item) : undefined;
+  // The one the person has just opened comes first; one that opened by itself waits for the one they are at.
+  const place = asking ? undefined : picked ?? places.find(one => one === page.sending) ?? places[0];
+  if (picked) page.picked = false;
   // The platform shows one at a time, and the one the person is at stays: any other says that it comes next.
   for (const other of places) if (other !== place) other.innerHTML = `<div class="wf-note">${t("workflows.page.send-next")}</div>`;
   if (!place) page.sending = undefined;
@@ -468,7 +473,7 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     case "undo": if (ui.undo) { const before = ui.undo; ui.undo = null; change(page, before, { undo: false }); } return;
     case "word": {
       if (button.dataset.about === "when") return openTiming(page);
-      if (button.dataset.about === "start") return openMenu(page, { kind: "start" }, button);
+      if (button.dataset.about === "start" || button.dataset.about === "thing") return openMenu(page, { kind: button.dataset.about }, button);
       const about = button.dataset.about!, field = about.startsWith("value:") ? about.slice("value:".length) : undefined;
       if (about.startsWith("answers:")) return openMenu(page, { kind: "answers", step, path: about.slice("answers:".length) }, button);
       return openMenu(page, field === undefined ? { kind: about as "swap", step } : { kind: "value", step, field }, button);
@@ -500,7 +505,12 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     case "choose-ability": return chooseAbility(page, button.dataset.capability!, button.dataset.provider!);
     case "choose-own": return chooseOwn(page, button.dataset.own!);
     // On a time, or not: choosing one opens the editor for it in place.
-    case "start-time": closeMenu(page); return ui.flow?.start?.time ? handsOf(page).change(null) : openTiming(page);
+    case "start-time": {
+      if (!ui.flow?.start?.time) { closeMenu(page); return openTiming(page); }
+      const { time: _time, ...rest } = ui.flow.start;
+      return handsOf(page).change(rest);
+    }
+    case "start-watch": return openMenu(page, { kind: "thing" }, page.view.querySelector<HTMLElement>('[data-wf="word"][data-about="thing"], [data-wf="word"][data-about="start"]') ?? button);
     default: if (menu && "step" in menu) chosen(page, menu, button);
   }
 }
@@ -511,7 +521,7 @@ function openTiming(page: WorkflowsPage): void { page.ui.timing = true; page.ui.
 const free = (page: WorkflowsPage, judge: JudgeStep) => answersLeft(page.ui, judge).slice(0, 1);
 
 /** A press inside the menu of one step. */
-function chosen(page: WorkflowsPage, menu: Exclude<Menu, { kind: "add" | "start" }>, button: HTMLElement): unknown {
+function chosen(page: WorkflowsPage, menu: Exclude<Menu, { kind: "add" | "start" | "thing" }>, button: HTMLElement): unknown {
   const { ui } = page, data = button.dataset, steps = ui.flow!.steps;
   if (data.wf === "take" && menu.kind === "value") return fill(page, menu, { step: data.from!, path: data.path! });
   if (data.wf === "fix" && menu.kind === "value") return fill(page, menu, { value: JSON.parse(data.json!) as JsonValue, ...(data.label ? { label: data.label } : {}) });
@@ -610,7 +620,7 @@ function decided(step: JudgeStep, how: Pick<JudgeStep, "uses" | "rule" | "test">
 
 function typed(page: WorkflowsPage, target: HTMLElement): void {
   const { ui } = page;
-  if (target.matches("[data-wf-query]")) { ui.query = (target as HTMLInputElement).value; refreshPicker(page); return; }
+  if (target.matches("[data-wf-query]")) { ui.query = (target as HTMLInputElement).value; refreshPicker(page); if (ui.query.trim() && ui.rest.length) void seekObjects(page, () => refreshPicker(page)); return; }
   if (target.matches("[data-wf-title]")) { const title = target.textContent ?? "", flow = ui.flow = { ...ui.flow!, title }; drawList(page); later(page, () => save(page, flow.workflow_id, { title })); return; }
   const ask = target.dataset.wfAsk;
   if (ask) {

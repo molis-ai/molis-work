@@ -2969,6 +2969,8 @@
     "workbench.catalog-board.ws.spec-marks": "Eight states",
     "workbench.catalog-board.ws.spec-offline": "Offline",
     "workbench.catalog-board.ws.spec-unread": "Couldn’t read",
+    "workbench.catalog-board.ws.spec-change": "Changing a step nobody has begun",
+    "workbench.catalog-board.ws.spec-step-work": "What was done at a step",
     "workbench.catalog-board.ws.spec-glance": "No room beside: one line at the end of the conversation",
     "workbench.catalog-board.ws.spec-conversation": "Press a task and its record opens in a tab of the conversation",
     "workbench.catalog-board.ws.spec-deep": "A four-level path",

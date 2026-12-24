@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, collectPagesSync, finishMappedPage, isRecord, mergeUnseenItems, pageWindow, sha256Json, spreadsheetCell, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, collectPagesSync, finishMappedPage, isRecord, mergeUnseenItems, ObjectChanges, pageWindow, sha256Json, spreadsheetCell, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameCarriedRecord, type WorkflowAppendColumn, type WorkflowAppendInput, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
@@ -78,6 +78,8 @@ export interface DatasetStores {
 /** One partition's tables: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
 export class DatasetStore {
   private readonly records: DatasetRows;
+  /** What this write did to the tables, for whoever waits for one of them. A saved version beside a table is no change to it. */
+  readonly changes = new ObjectChanges();
 
   constructor(private readonly db: DatasetSql, readonly partition: string, private readonly atomically: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}) {
     this.records = new DatasetRows(db);
@@ -335,6 +337,7 @@ export class DatasetStore {
       if (!row) return false;
       if (this.exportRecord(id).revision !== revision) throw datasetErrors.conflict("The source dataset changed during the move", { key: "dataset.error.changed-before-move" });
       clearDatasetChildren(this.db, id);
+      this.changes.gone("dataset", id);
       return this.db.run("DELETE FROM datasets WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
     });
   }
@@ -394,6 +397,7 @@ export class DatasetStore {
       this.get(id);
       clearDatasetChildren(this.db, id);
       this.db.run("DELETE FROM datasets WHERE id = ?", [id]);
+      this.changes.gone("dataset", id);
     });
   }
 
@@ -465,6 +469,7 @@ export class DatasetStore {
 
   /** The table's own record; its rows are written by `records`. */
   private write(record: Omit<DatasetTable, "row_count">, insert: boolean): void {
+    this.changes.changed("dataset", record.id);
     if (insert) {
       this.db.run("INSERT INTO datasets (id, title, description, status, columns_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         [record.id, record.title, record.description, record.status, JSON.stringify(record.columns), record.created_at, record.updated_at, record.version]);

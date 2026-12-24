@@ -59,7 +59,7 @@ export function createCogniaPlugin(): PluginDefinition {
     const database = context.services?.database, actions = context.services?.actions;
     if (!database) throw new ActionError("actions.unredeemed", "Cognia needs its plugin database", { text_key: "common.error.unavailable" });
     if (!actions) throw new ActionError("actions.unredeemed", "Cognia needs the action service", { text_key: "common.error.unavailable" });
-    const stores: CogniaStores = createPartitionStores(database, db => new CogniaStore(db), { label: "Cognia" });
+    const stores: CogniaStores = createPartitionStores(database, db => new CogniaStore(db), { label: "Cognia", afterWrite: store => store.changes.tell(context.services?.ui) });
     const model = (): CogniaAiPorts => {
       const service = context.services?.model, availability = service?.availability();
       return availability?.available ? { availability,

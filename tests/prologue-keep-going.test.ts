@@ -20,7 +20,7 @@ import test, { type TestContext } from "node:test";
  * from there, the person can ask for it at any time, and a step that was reduced can be read back by its call id.
  */
 const owner = { project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test" };
-const compaction = { prompt: "Keep verification results.", above_tokens: 9_000 };
+const WINDOW = 64_000, compaction = { prompt: "Keep verification results.", window_ratio: 9_000 / WINDOW };
 /** Only in the middle of a file, where no excerpt reaches. */
 const inside = (n: number) => `MIDDLE-${n}.`;
 type Step = { name: string; input: object };
@@ -51,17 +51,17 @@ async function lab(t: TestContext, { asks = false }: { /** The person is asked a
   const queue = new AgentReviewQueue({ permissions: testPermissionService(asks ? { cautious: ["test"] } : {}) });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, reviewQueue: queue, boardPermission: sameProjectBoards,
     app: { appId: "io.molis.keep-going-test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "first", credential_ref: "first", context_tokens: 64_000, max_output_tokens: 2_000 }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "first", credential_ref: "first", context_tokens: WINDOW, max_output_tokens: 2_000 }),
     resolveCredential: () => "test", observeRun: () => ({ record: fact => { facts.push(fact); } }) });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const session = await adapter.createSession({ ...owner, title: "Long work" });
-  const begin = async (task: string, wanted: Step[], above_tokens = compaction.above_tokens, live?: (n: number) => void, commands = false, more: { execution?: AgentStartExecution; actions?: { tools: ActionView[]; client: AgentActionClient }; session?: typeof session } = {}) => {
+  const begin = async (task: string, wanted: Step[], above_tokens = 9_000, live?: (n: number) => void, commands = false, more: { execution?: AgentStartExecution; actions?: { tools: ActionView[]; client: AgentActionClient }; session?: typeof session } = {}) => {
     steps = [...wanted]; onRequest = live;
     return adapter.start({ ...owner, session: more.session ?? session, directory: { canonical_path: root, realpath_verified: true }, role_id: "reader", task,
       model_selection: { provider_id: "p", model_id: "first" },
       ...(more.actions && { action_tools: more.actions.tools.map(({ capability_id, provider }) => ({ capability_id, provider_id: provider.provider_id })) }),
       role: { role_id: "reader", ...(commands ? { execution: "operate", host_tools: ["read-file", "run-command", "edit-file"] } : { execution: "read-only", host_tools: ["read-file"] }), prompts: [],
-        ...(more.actions && { actions: more.actions }), compaction: { above_tokens, prompt: resolvedPrompt("compact", compaction.prompt, { layer: "base" }) } } }, more.execution);
+        ...(more.actions && { actions: more.actions }), compaction: { window_ratio: above_tokens / WINDOW, prompt: resolvedPrompt("compact", compaction.prompt, { layer: "base" }) } } }, more.execution);
   };
   const round = async (...asked: Parameters<typeof begin>) => {
     const handle = await begin(...asked);

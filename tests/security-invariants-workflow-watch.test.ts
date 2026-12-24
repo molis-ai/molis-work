@@ -17,7 +17,7 @@ const TODO = builtinPluginUuid("todo");
 const PAGES = builtinPluginUuid("pages"), RISK = builtinPluginUuid("risk"), COGNIA = builtinPluginUuid("cognia"), JELLY = builtinPluginUuid("jelly"), LINGGUANG = builtinPluginUuid("lingguang"), FEED = builtinPluginUuid("feed"), DATASET = builtinPluginUuid("dataset"), FORM = builtinPluginUuid("form"), PPT = builtinPluginUuid("ppt"), BRIEF = builtinPluginUuid("work-brief");
 interface Item { readonly id: string; readonly title: string; readonly notes: string }
 
-async function world(t: TestContext, fixtures?: PluginDefinition[], more: Pick<Parameters<typeof openWorkflowsHome>[1], "targets" | "handle"> = {}) {
+async function world(t: TestContext, fixtures?: PluginDefinition[], more: Pick<NonNullable<Parameters<typeof openWorkflowsHome>[1]>, "targets" | "handle"> = {}) {
   const s = await openWorkflowsHome(t, { plugins: ["todo"], ...(fixtures ? { fixtures } : {}), ...more });
   const todo = async <T = { item: Item }>(action: string, input: object) => await s.client.invoke(await s.host.localPersonContext(s.project.reference), { capability_id: `todo.items.${action}`, provider_id: TODO }, input) as T;
   const make = async (title: string) => (await todo("create", { title })).item.id;

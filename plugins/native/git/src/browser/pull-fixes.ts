@@ -12,7 +12,7 @@ const GOING_MS = 3_000;
 /** What the fixing needs of the page that reads. */
 export interface FixingPage {
   readonly page: GitPage;
-  readonly state: FixState & { readonly workspace: string; readonly open: number | null; readonly detail: PullDetail | null; fixTimer: ReturnType<typeof setTimeout> | undefined; card: WritesState["card"];
+  readonly state: FixState & { readonly workspace: string; readonly open: number | null; detail: PullDetail | null; fixTimer: ReturnType<typeof setTimeout> | undefined; card: WritesState["card"];
     readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null }; /** The review that commits a fix, while it may wait. */ shipping: { readonly fix: string; readonly review: string } | null };
   current(): boolean;
   draw(atOnce?: boolean): void;
@@ -105,13 +105,22 @@ function inPlace(on: FixingPage, fix: PullFix, inFile: boolean): NonNullable<Git
 }
 /** Asks to commit what the fix changed, with the message as it is written here, and to push it. */
 async function ship(on: FixingPage, fix: PullFix, inFile: boolean): Promise<void> {
-  const { page, state } = on, message = messageOf(state, fix), remote = state.fixes?.local.remote, { open } = state;
-  if (state.card || state.waits !== null || page.busy || !remote || !message.trim()) return;
+  const { page, state } = on, message = messageOf(state, fix), remote = state.fixes?.local.remote, { open, detail } = state;
+  if (state.card || state.waits !== null || page.busy || !remote || !detail || !message.trim()) return;
   const asked = page.inPlace = inPlace(on, fix, inFile);
   state.card = { place: shipPlace(fix), stage: "asked", inFile }; state.fixTrouble = null;
   on.draw(true);
   // The fix, and whatever else went on meanwhile, moved the repository since the page last read it: the card is asked for as it is now.
   await page.hooks.loadSource(page.generation);
+  // Not any more on the branch this is about, which the page may not have read yet: it would be committed and pushed where it does not belong.
+  if (page.inPlace === asked && page.summary && page.summary.branch !== detail.head) {
+    page.inPlace = null;
+    if (!on.current() || state.open !== open) return;
+    // Drawn as it is, the place says why, with the way back to the branch over it.
+    state.card = null; state.detail = { ...detail, here: false };
+    on.draw(true); on.reveal(`fix:${fixPlace(fix)}`);
+    return on.again();
+  }
   if (page.inPlace === asked) await page.hooks.prepare({ action: "commit-push", paths: fix.left, message, remote }, uiText.text("git.fix.ship-title", { number: open! }));
   // It could not be asked now, or the person went elsewhere meanwhile: nothing is left standing here.
   if (page.inPlace === asked && state.card?.stage === "asked") { page.inPlace = null; state.card = null; if (on.current()) on.draw(); }

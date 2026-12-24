@@ -43,7 +43,7 @@ const GONE = { state: "gone", doing: null, files: [], session: null };
 
 test("C-11 only what the person started hands work on the project's files over, and only through a plugin", async t => {
   const b = await bench(t);
-  for (const caller of [{ principal: { kind: "external_mcp" } }, { principal: { kind: "assistant" } }, { principal: { kind: "plugin", plugin_uuid: GIT } }, { principal: { kind: "system" } }, { delegated_by: undefined }, { judgment_use: { use_id: "use-1" } }] as unknown as Partial<ActionExecutionContext>[])
+  for (const caller of [{ principal: { kind: "external_mcp" } }, { principal: { kind: "assistant" } }, { principal: { kind: "plugin", plugin_uuid: GIT } }, { principal: { kind: "system" } }, { principal: { kind: "workflow" } }, { delegated_by: undefined }, { judgment_use: { use_id: "use-1" } }] as unknown as Partial<ActionExecutionContext>[])
     for (const ask of [() => b.run({}, caller), () => b.takers(caller), () => b.read(caller), () => b.stop(caller)]) await assert.rejects(ask(), refused("actions.forbidden"), JSON.stringify(caller));
   assert.deepEqual(b.called, [], "a refusal asks nobody");
 });

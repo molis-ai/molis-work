@@ -6,7 +6,10 @@ import { BrowserSurfaceRound, OBSERVATION_ID_PREFIX } from "./surface-round.js";
 import { observeBrowserSurface, withSurfaceField } from "./surface-observation.js";
 import { performBrowserSurface } from "./surface-input.js";
 
-/** The shared side-panel page admits one exact round. An old cleanup never looks up a replacement by session id. */
+/**
+ * The shared side-panel page admits one exact round: the first that looks, once nothing stands in its way, until that round ends or, no
+ * longer allowed here, another asks. An old cleanup never looks up a replacement by session id.
+ */
 export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: string) => boolean = () => false, enabled: () => boolean = () => true): HostSurfaceDriver {
   let active: BrowserSurfaceRound | undefined, closed = false;
   const released = new WeakSet<HostSurfaceContext>();
@@ -20,16 +23,31 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
     requireSynchronous(expected?.assertCurrent()); requireSynchronous(context.assertCurrent());
     await Promise.all([...retiring].map(round => round.drainInputs()));
     requireSynchronous(expected?.assertCurrent()); requireSynchronous(context.assertCurrent());
-    if (closed || released.has(context)) throw browserErrors.load_failed("Browser round released", { key: "workbench.prologue.error.surface-released" });
-    if (active && active.context !== context) throw browserErrors.load_failed("Another round holds the browser", { key: "workbench.prologue.error.surface-busy" });
-    const round = active ??= new BrowserSurfaceRound(page, context, enabled, blocked);
-    await round.ready(); requireSynchronous(expected?.assertCurrent()); round.assertCurrent(); return round;
+    const assertFree = () => {
+      if (closed || released.has(context)) throw browserErrors.load_failed("Browser round released", { key: "workbench.prologue.error.surface-released" });
+      if (active && active.context !== context && !active.context.withdrawn?.()) throw browserErrors.busy("Another round holds the browser", { key: "workbench.prologue.error.surface-busy" });
+    };
+    assertFree();
+    const asking = active?.context === context ? active : new BrowserSurfaceRound(page, context, enabled, blocked);
+    await asking.ready(); requireSynchronous(expected?.assertCurrent()); asking.assertCurrent(); assertFree();
+    if (active?.context === context) return active;
+    const last = active;
+    active = asking;
+    if (last) {
+      // Not marked released: allowed again, the last holder looks anew and takes its turn. What it had under way ends first.
+      void letGo(last).catch(() => undefined); await last.drainInputs();
+      requireSynchronous(expected?.assertCurrent()); asking.assertCurrent();
+    }
+    return asking;
   };
   const release = (context: HostSurfaceContext): Promise<void> => {
     released.add(context);
     const round = active;
     if (!round || round.context !== context) return Promise.resolve();
     active = undefined;
+    return letGo(round);
+  };
+  const letGo = (round: BrowserSurfaceRound): Promise<void> => {
     retiring.add(round);
     // release invalidates its state synchronously before the first cleanup wait.
     const cleanup = round.release(); releasing.add(cleanup);

@@ -77,6 +77,29 @@ test("APR-11: desktop drivers are stable but records and targets belong to the e
   assert.ok(f.records.get(oldId)?.ended_at);
 });
 
+test("S-surface-computer-round a holder no longer allowed gives the computer to the next round that asks, unless the person has it", { timeout: 15_000 }, async t => {
+  const f = await fixture(t), holder = context(), other = context(); let allowed = true;
+  const { assertCurrent } = holder.control;
+  Object.assign(holder.control, { withdrawn: () => !allowed, assertCurrent() { assertCurrent(); if (!allowed) throw new Error("switched off"); } });
+  const held = await f.open(holder), seen = await surfaceTarget(f.surface, holder.control);
+  assert.equal((await f.surface.readiness!(other.control).catch(error => error))?.refusal, "driver-unavailable", "in use while it is allowed");
+  allowed = false; f.desk.takeOver();
+  await assert.rejects(f.open(other), error => isHostSurfaceRefusal(error), "the person has it: nobody else gets it");
+  assert.equal(f.desk.state().record_id, held);
+  f.desk.handBack();
+  assert.equal(await f.surface.readiness!(other.control), null);
+  const next = await f.open(other);
+  assert.notEqual(next, held); assert.equal(f.records.get(held)?.outcome, "stopped"); assert.equal(f.records.get(next)?.outcome, null);
+  allowed = true;
+  await assert.rejects(f.open(holder), error => isHostSurfaceRefusal(error), "allowed again, it waits like any other");
+  await f.surface.release!(other.control, "completed");
+  const before = f.inputs().length;
+  await assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, holder.control, seen), error => isHostSurfaceRefusal(error), "what it saw before is void");
+  assert.equal(f.inputs().length, before);
+  const again = await f.open(holder);
+  assert.equal(f.records.get(again)?.goal, "Edit original document", "its new record still names what it is for");
+});
+
 test("APR-11: an old desktop observation cannot record or deliver into the replacement round", { timeout: 15_000 }, async t => {
   const f = await fixture(t), old = context(), next = context(), oldId = await f.open(old);
   const barrier = f.holdNext("observe.screenshot");

@@ -70,7 +70,7 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   /** Reads each object a person picked for a reference question again from its owner before the answer goes on, for its label (S-26); absent: refused. */
   readReferences?: import("./prologue-questions.js").ReferenceReader;
   /**
-   * The side panel's browser pages (specs/archive/side-panel): attached to a round its Host caller gave the panel (`side_panel`) in their project, looked at and
+   * The side panel's browser pages (specs/archive/side-panel): attached to a round the Host gave the panel (`side_panel`) in their project, looked at and
    * driven only through Prologue's interface control. Absent: no round gets the surface tools.
    */
   surfaces?: PrologueSurfacePorts;
@@ -449,8 +449,10 @@ export interface PrologueStartInput {
   /** The supplements waiting in the session that this round takes (agent-inputs). */ queued?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInputs;
   /** The session's name as the person sees it. */
   session_title?: string;
-  /** The Host's trusted caller gave the round the project's side panel (`AgentFrozenRole.side_panel`). */
-  side_panel?: true;
+  /** The Host gave the round the side panel's browser and the computer, for as long as this says so (`AgentFrozenRole.side_panel`). */
+  side_panel?: () => boolean;
+  /** A job of the plugin starts the round (`AgentFrozenRole.started_by_job`). */
+  started_by_job?: true;
 }
 
 /** Host observation times only; the SDK ledger owns content and execution state. */

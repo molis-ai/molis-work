@@ -72,6 +72,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
     checked = false;
     value = "";
     textContent = "";
+    innerHTML = "";
     className = "";
     dataset: Record<string, string> = {};
     options: Array<{ value: string; textContent: string }> = [];
@@ -145,6 +146,8 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
       "context-list": new StubNode("div"),
       "context-records": Object.assign(new StubNode("p"), { hidden: true }),
       "context-error": Object.assign(new StubNode("p"), { hidden: true }),
+      "side-panel": Object.assign(new StubNode("div"), { hidden: true }),
+      "side-panel-list": new StubNode("div"),
     };
     const root = {
       dataset: {} as Record<string, string>,
@@ -195,6 +198,12 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
   const contextFail = await runScenario({ ...calm, context: async () => { throw new Error("context-load-failed"); } });
   assert.deepEqual([contextFail.context!.hidden, contextFail["context-all"]!.checked, contextFail["context-error"]!.textContent], [false, false, "context-load-failed"]);
   assert.equal(contextFail.error!.hidden, true, "the rest of the page stands");
+  assert.equal(contextOff["side-panel"]!.hidden, true, "no plugin asks for the side panel");
+  const plugin = (title: string, more: object = {}) => ({ plugin_uuid: title, title, enabled: true, off: [], ...more });
+  const sidePanel = await runScenario({ ...calm, context: async () => ({ enabled: true, plugins: [plugin("Coding", { side_panel: false }), plugin("Pages")] }) });
+  assert.equal(sidePanel["side-panel"]!.hidden, false);
+  assert.match(sidePanel["side-panel-list"]!.innerHTML, /Coding/);
+  assert.doesNotMatch(sidePanel["side-panel-list"]!.innerHTML, /Pages| checked/, "only plugins that ask for it, as the person left them");
 
   // 1. Authorizations failure hides empty box and shows error banner.
   const authFail = await runScenario({

@@ -67,7 +67,7 @@ export interface SessionIndex {
   handoff_effects?: string[];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */
   attempts: Array<PrologueStartInput["provenance"] & { refused?: { code: string; at: string }; /** The revision of the confirmed plan this round admitted or continued: its cells' ids carry it (prologue-confirmed-plan.ts). */
-    plan_revision?: number; /** The Host started this round because a wait was over, not the person. */ by_itself?: true; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
+    plan_revision?: number; /** The Host started this round because a wait was over, not the person. */ by_itself?: true; /** The round was given the side panel (`roundPanel`). */ side_panel?: true; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
     /** The first occurrence owns text; later attempts refer to that immutable input in this same Session. */
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
@@ -87,6 +87,8 @@ export interface SessionIndex {
     /** The owner's structured refusal, recorded before the runtime converts it to words. */
     tool_refusals?: import("./prologue-stream-helpers.js").ToolFailureRecords;
     skill_read_pages?: import("./prologue-action-tools.js").SkillReadPages;
+    /** What people call each capability this round used, as it was called then. */
+    capability_words?: import("./prologue-stream-helpers.js").CapabilityWords;
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */
     memory_context?: { class_restrictions?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryClassPolicy; consumer: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
     /** The round's after-write checks, by the SDK's key for each: which checker answered (prologue-write-checks.ts). */

@@ -45,7 +45,7 @@ import { pluginModelFor } from "./plugin-model-service.js";
 import { startPartitionPeer } from "./partition-plugin-hosts.js";
 import { activePermissionService } from "./permission-host.js";
 import { pluginUnattendedFor } from "./plugin-unattended.js";
-import { pluginDueFor, pluginPersonSettingsFor } from "./partition-platform-services.js";
+import { partitionObjectsChanged, pluginDueFor, pluginPersonSettingsFor } from "./partition-platform-services.js";
 import { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 import { pluginPageFiles } from "./plugin-owner-files.js";
 import { pluginOwnerFilesFor } from "./plugin-owner-files.js";
@@ -98,13 +98,16 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
   const settingsLifetime = new AbortController();
   let active = true, stopped = false;
   const ui = createPluginUiClient(options.ui, context, definition.manifest,
-    { invalidate: target => {
+    { invalidate: said => {
       assertPluginActionCurrent(context);
       if (options.record && options.record(context.install_id)?.state !== "running") return;
       if (options.home) {
         const pages = pluginPagesFor(options.home.directory);
         const live = pages.refreshOwner(context.plugin_id, options.project_id);
-        if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {}, context.plugin_id)?.origin_page);
+        const caller = currentPluginInvocation()?.caller;
+        const { objects, ...target } = said ?? {};
+        if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(caller ?? {}, context.plugin_id)?.origin_page);
+        if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, caller, objects === "gone");
       }
     }, active: () => active });
   let disposeArtifacts = () => {};
@@ -455,7 +458,7 @@ function guardPluginControl(
     const {
       signal, beforeEffect, locale, assert_authority_current,
       retainBackgroundAuthority, query_only, assert_memory_sources_current,
-      project_id, project_title,
+      project_id, project_title, work,
     } = control;
     const guardedSignal = signal !== undefined ? bridgeSignal(signal) : undefined;
     return {
@@ -464,6 +467,7 @@ function guardPluginControl(
       ...(query_only !== undefined ? { query_only } : {}),
       ...(project_id !== undefined ? { project_id } : {}),
       ...(project_title !== undefined ? { project_title } : {}),
+      ...(typeof work === "string" && work ? { work } : {}),
       beforeEffect: typeof beforeEffect === "function" ? wrap(() => beforeEffect.call(control)) : beforeEffect,
       ...(typeof assert_authority_current === "function"
         ? { assert_authority_current: wrap(() => assert_authority_current.call(control)) }

@@ -44,6 +44,7 @@ async function fixture(t: TestContext, blocked: (origin: string) => boolean = ()
 }
 
 const loadFailure = (text_key: string) => ({ code: "browser.load_failed", kind: "invalid", text_key });
+const taken = { code: "browser.busy", kind: "conflict", text_key: "workbench.prologue.error.surface-busy" };
 const partial = (error: unknown) => isHostSurfaceRefusal(error) && error.partial === true
   && error instanceof ActionError && error.code === "browser.load_failed" && error.text_key === "workbench.browser.error.check-result";
 const tokenOf = (bytes: Uint8Array) => { const match = /node=(node_\w+)/u.exec(new TextDecoder().decode(bytes)); assert.ok(match); return match[1]!; };
@@ -67,7 +68,7 @@ test("APR-11: the CDP send fence runs after serialization and refuses an asynchr
 test("APR-11: a delayed old node release leaves the new same-session round's nodes and activity intact", { timeout: 15_000 }, async t => {
   const f = await fixture(t), old = context(), next = context();
   const oldToken = tokenOf(await observeSurface(f.surface, "accessibility-tree", old.control));
-  await assert.rejects(f.surface.identity(next.control), loadFailure("workbench.prologue.error.surface-busy"));
+  await assert.rejects(f.surface.identity(next.control), taken);
   const barrier = f.holdNext("Runtime.releaseObjectGroup"), released = f.surface.release!(old.control);
   await barrier.reached;
   const newToken = tokenOf(await observeSurface(f.surface, "accessibility-tree", next.control));
@@ -77,6 +78,37 @@ test("APR-11: a delayed old node release leaves the new same-session round's nod
   await assert.rejects(surfaceTarget(f.surface, old.control).then(expected => f.surface.describeNode!(oldToken, old.control, expected)), loadFailure("workbench.prologue.error.surface-released"));
   await f.surface.release!(old.control);
   assert.equal(await surfaceTarget(f.surface, next.control).then(expected => f.surface.describeNode!(newToken, next.control, expected)), "Original button");
+});
+
+test("S-surface-browser-round the first look takes the page until its round ends, and a refused one takes nothing", { timeout: 15_000 }, async t => {
+  let blocked = true;
+  const f = await fixture(t, () => blocked), first = context(), second = context();
+  await assert.rejects(observeSurface(f.surface, "dom", first.control), { code: "actions.forbidden" });
+  blocked = false;
+  await observeSurface(f.surface, "dom", second.control);
+  await assert.rejects(observeSurface(f.surface, "dom", first.control), taken);
+  await assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, first.control), taken);
+  assert.deepEqual(f.inputs(), []);
+  await f.surface.release!(second.control);
+  await observeSurface(f.surface, "dom", first.control);
+});
+
+test("S-surface-browser-round a holder no longer allowed gives the page to the next round that asks, and takes its turn again", { timeout: 15_000 }, async t => {
+  const f = await fixture(t), other = context(), holder = context(); let allowed = true;
+  const { assertCurrent } = holder.control;
+  Object.assign(holder.control, { withdrawn: () => !allowed, assertCurrent() { assertCurrent(); if (!allowed) throw new Error("switched off"); } });
+  await observeSurface(f.surface, "dom", holder.control);
+  const seen = await surfaceTarget(f.surface, holder.control);
+  await assert.rejects(observeSurface(f.surface, "dom", other.control), taken, "in use while it is allowed");
+  allowed = false;
+  await observeSurface(f.surface, "dom", other.control);
+  assert.equal(f.page.snapshot().control.work_id, other.control.session_id);
+  allowed = true;
+  await assert.rejects(observeSurface(f.surface, "dom", holder.control), taken, "allowed again, it waits like any other");
+  await f.surface.release!(other.control);
+  await assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, holder.control, seen), loadFailure("workbench.prologue.error.surface-changed"), "what it saw before is void");
+  await observeSurface(f.surface, "dom", holder.control);
+  assert.deepEqual(f.inputs(), []);
 });
 
 test("APR-11: an old screenshot removes only its own mask and cannot authorize bytes after release", { timeout: 15_000 }, async t => {

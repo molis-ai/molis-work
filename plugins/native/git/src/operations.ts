@@ -8,6 +8,7 @@ import type { GitFileMode, GitIndexInput, GitOperation, WorkspaceGitSummary } fr
 import { conflictBlocks, hasConflictBlock } from "./conflict-blocks.js";
 import { gitChanged, gitErrors, gitRefusal, gitText } from "./errors.js";
 import { parsePorcelainStatus } from "./porcelain.js";
+import { type PushAttempt, pushProblem, pushRefusal } from "./push-notices.js";
 import { NO_AUTHORSHIP, type Authorship } from "./signing.js";
 import { apartFrom, coreAutocrlf, currentBranch, folder, gitRunFailed, headCommit, inBatches, indexRecords, optionalGit, reaches, readDiffs, readRepository, remoteBranch, repoTopLevel, runFailure, runGit, statusWithoutHelpers, uncertainGitResult, wasNotDispatched, wasUncertainRun, type GitDiffRead, type GitReadContext, type GitReadFailure } from "./vcs.js";
 
@@ -331,6 +332,8 @@ export interface PreparedGitOperation {
   document?: PluginFileChangesReviewDocument;
   /** The review's kind, where the document alone does not say it. */
   kind?: "git-commit-push";
+  /** For what pushes: how far it got, as it goes. */
+  push?: PushAttempt;
 }
 
 const field = (label: string, value: string): PluginReviewField => ({ label_text: gitText(label), value });
@@ -580,11 +583,13 @@ async function pushRoute({ context, workspaceId, summary, check }: OperationEnv,
     await check(client);
     if (await configured(client, workspaceId, `remote.${name}.fetch`) !== fetch) throw gitChanged("Remote fetch configuration changed during review", { key: "git.error.push-config-changed" });
   };
+  const attempt: PushAttempt = { remote: name, branch, head: summary.head_commit, commit: null, state: "not-sent", problem: null };
   return {
-    branch, sameTarget, setUpstream, check: checkPush,
+    attempt, branch, sameTarget, setUpstream, check: checkPush,
     remote: worded("git.review.field.remote", gitText("git.review.value.remote", { remote: name, urls: targets.map(target => target.url).join("\n") })),
     async push(writer: PluginVcsWriteClient, commit: string): Promise<OwnedTextRef> {
       let out;
+      attempt.state = "sent";
       // `pinned_push_remote`: the platform builds an alias from this remote's own configuration (S-git-plugin-command-scope 7).
       try {
         out = await writer.run({
@@ -592,10 +597,16 @@ async function pushRoute({ context, workspaceId, summary, check }: OperationEnv,
           args: ["push", "--no-force", "--no-follow-tags", "--recurse-submodules=no", "--end-of-options", name, `${commit}:refs/heads/${branch}`],
         });
       } catch (error) {
-        if (wasNotDispatched(error)) throw error;
+        if (wasNotDispatched(error)) { attempt.state = "not-sent"; throw error; }
         throw uncertainGitResult("Push outcome is unknown", { key: "git.error.uncertain-push" }, error);
       }
-      if (out.exit_code !== 0) throw uncertainGitResult(`Push exited with status ${out.exit_code} and delivery is unconfirmed`, { key: "git.error.uncertain-push" }, null);
+      if (out.exit_code !== 0) {
+        // Of several addresses one may have taken it, whatever was said of another.
+        attempt.problem = targets.length === 1 ? pushProblem(out.stderr) : null;
+        if (attempt.problem) throw gitRefusal("The push was refused", pushRefusal(attempt, attempt.problem), gitErrors.run_failed);
+        throw uncertainGitResult(`Push exited with status ${out.exit_code} and delivery is unconfirmed`, { key: "git.error.uncertain-push" }, null);
+      }
+      attempt.state = "landed";
       if (setUpstream) {
         if (await configured(writer, workspaceId, `branch.${branch}.remote`) !== branchRemote || await configured(writer, workspaceId, `branch.${branch}.merge`) !== branchMerge
           || await configured(writer, workspaceId, `remote.${name}.fetch`) !== fetch) return gitText("git.host.push-kept", { name });
@@ -613,8 +624,9 @@ async function preparePush(env: OperationEnv, operation: Extract<GitOperation, {
   const { summary, where } = env, name = operation.remote, route = await pushRoute(env, name, operation.set_upstream), commit = summary.head_commit;
   if (!commit) throw gitRefusal("Branch has no commit to push", { key: "git.error.push-no-commits" });
   if (route.sameTarget && summary.ahead === 0) throw gitRefusal("No commits ahead of the push target", { key: "git.error.push-nothing" });
+  route.attempt.commit = commit;
   return {
-    tool: ACTION_TOOL.push, action_text: gitText("git.host.sum-push", { branch: route.branch, name }),
+    push: route.attempt, tool: ACTION_TOOL.push, action_text: gitText("git.host.sum-push", { branch: route.branch, name }),
     boundary_text: gitText(route.setUpstream ? "git.review.boundary.push-set-upstream" : "git.review.boundary.push", { commit: commit.slice(0, 12) }), check: route.check,
     fields: [...where, route.remote,
       worded("git.review.field.commits", route.sameTarget && summary.upstream ? gitText("git.review.value.commits-ahead", { count: summary.ahead, upstream: summary.upstream }) : gitText("git.review.value.commits-new-branch")),
@@ -678,7 +690,7 @@ async function prepareCommitPush(env: OperationEnv, op: Extract<GitOperation, { 
   };
   const boundary_text = gitText("git.review.boundary.commit-push", { count: files.length });
   return {
-    tool: ACTION_TOOL["commit-push"], kind: "git-commit-push", action_text, boundary_text, fields: [], check,
+    push: route.attempt, tool: ACTION_TOOL["commit-push"], kind: "git-commit-push", action_text, boundary_text, fields: [], check,
     document: {
       shape: "file-changes", action_text, boundary_text, before_label_text: gitText("git.review.commit-before"), after_label_text: gitText("git.review.commit-after"),
       fields: [...where, field("git.review.field.message", message), ...authorship.fields, route.remote,
@@ -698,6 +710,7 @@ async function prepareCommitPush(env: OperationEnv, op: Extract<GitOperation, { 
         throw why ? gitRefusal("The repository refused the commit", { key: "git.error.commit-files.refused", args: { why } }, gitErrors.run_failed) : error;
       });
       const [id, ...parents] = commit, short = id!.slice(0, 8);
+      route.attempt.commit = id!;
       // Someone else committed in the same moment: this commit took their files back, and it stays here for the person to look at.
       if (parents.join() !== (summary.head_commit ?? "")) throw uncertainGitResult("Another commit was made during this one", { key: "git.error.commit-files.crossed", args: { commit: short } }, null);
       const followed = await followCommit(writer, workspaceId, files.map(file => file.path)).then(() => true, () => false);
@@ -705,7 +718,10 @@ async function prepareCommitPush(env: OperationEnv, op: Extract<GitOperation, { 
       const shown = new Set(files.map(file => file.path)), more = (await changedBetween(writer, workspaceId, summary.head_commit, id!)).filter(path => !shown.has(path));
       if (more.length) throw uncertainGitResult("A hook committed files the review did not show", { key: "git.error.commit-files.more", args: { commit: short, files: listArg(more.slice(0, NAMED_FILES)), count: more.length } }, null);
       try { await route.push(writer, id!); }
-      catch (error) { throw uncertainGitResult("Committed, and the push is unconfirmed", { key: "git.error.commit-files.not-pushed", args: { commit: short, name } }, error); }
+      catch (error) {
+        if (route.attempt.state === "not-sent" || route.attempt.problem) throw gitRefusal("Committed, and the push did not go through", { key: "git.error.commit-files.push-refused", args: { commit: short, name } }, gitErrors.run_failed);
+        throw uncertainGitResult("Committed, and the push is unconfirmed", { key: "git.error.commit-files.not-pushed", args: { commit: short, name } }, error);
+      }
       return gitText(followed ? "git.host.done-commit-push" : "git.host.done-commit-push-staged", { commit: short, name, branch });
     },
   };

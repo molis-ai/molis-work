@@ -1,9 +1,9 @@
 /**
- * The Assistant's use of the person's Mac (specs/computer-use), as the side panel's 「电脑」 tab sees it. One computer per
+ * AI's use of the person's Mac (specs/computer-use), as the side panel's 「电脑」 tab sees it. One computer per
  * Home: one work at a time may use it, and the person can pause, stop, take over and hand back at any time. The tab
  * hears state and the target app's pictures over one socket at `COMPUTER_SOCKET_PATH`, authenticated like the browser's.
  *
- * Binary socket messages are pictures (PNG) of the app the Assistant is looking at — only that app's window (captures showing
+ * Binary socket messages are pictures (PNG) of the app AI is looking at — only that app's window (captures showing
  * another process or an uncovered password field are refused before leaving the helper); everything else is JSON.
  */
 export const COMPUTER_SOCKET_PATH = "/computer";
@@ -23,7 +23,7 @@ export type ComputerAppTier = "forbidden" | "look-and-click" | "ask";
 
 export interface ComputerActivity {
   readonly unchanged_repeats?: number;
-  /** What the Assistant is doing, in the person's words (「在「备忘录」点击「新建」」). */
+  /** What AI is doing, in the person's words (「在「备忘录」点击「新建」」). */
   readonly summary: string;
   /** Where in the target app's window, in points from its top-left corner, for the pointer marker. */
   readonly point: { readonly x: number; readonly y: number } | null;
@@ -56,7 +56,7 @@ export interface ComputerState {
     readonly paused_reason: "person-input" | "person" | null;
     readonly activity: ComputerActivity | null;
   };
-  /** The app the Assistant is looking at; null before it chose one. */
+  /** The app AI is looking at; null before it chose one. */
   readonly target: ComputerAppView | null;
   /** Ordinary desktop apps permanently allowed by the person in UnifiedPermissionService (Decision 70). */
   readonly allowed_apps: readonly string[];

@@ -214,7 +214,7 @@ test("115-9 commit-push commits only the named files as the card shows them, lea
   // The remote is newer and nobody here knows yet: it is committed, the push is refused there, and both are said.
   await exec("git", ["--git-dir", bare, "update-ref", "refs/heads/feature", await git("rev-parse", "origin/feature")]).catch(() => undefined);
   await git("push", "-q", "origin", "origin/feature:refs/heads/feature"); await git("update-ref", "refs/remotes/origin/feature", "HEAD");
-  await assert.rejects((await ask(["fix.txt"])).execute(), uncertain("git.error.commit-files.not-pushed"));
+  await assert.rejects((await ask(["fix.txt"])).execute(), refused("git.error.commit-files.push-refused", "git.run_failed"));
   assert.equal(await git("show", "HEAD:fix.txt"), "four");
 });
 

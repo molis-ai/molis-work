@@ -246,9 +246,9 @@ const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "
 /** These wait for a model or another plugin after saving, so they do not hold up the project's other work. */
 const WAITS_FOR_OTHERS: ReadonlySet<string> = new Set(["questions.draft", "submit", "answers.import", "table.link", "table.new", "table.fill"]);
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
-  createActionDefinition<InferActionInput<S>, O>(`form.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["form"], input_schema: input, output_schema: output, permissions, ...(WAITS_FOR_OTHERS.has(name) ? { scheduling: "concurrent" as const } : {}) });
+  createActionDefinition<InferActionInput<S>, O>(`form.${name}`, operation, { title, description, ...commandRefresh[name], ...(name === "delete" ? { removes_subject: true as const } : {}), ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["form"], input_schema: input, output_schema: output, permissions, ...(WAITS_FOR_OTHERS.has(name) ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("form.artifacts.pin", "form", "问卷", [...write, "artifact:write"]);
-const searchEntriesBase = defineSearchEntriesAction("form.search.entries", [{ kind: "form", title: "问卷", surface: FORM_PLUGIN_ID, glyph: "note" }], "forms", read);
+const searchEntriesBase = defineSearchEntriesAction("form.search.entries", [{ kind: "form", title: "问卷", surface: FORM_PLUGIN_ID, glyph: "note", watchable: true }], "forms", read);
 const subjectReaderBase = defineSubjectContextAction("form.subject.read", "form", "form", read);
 
 export const formActions = {

@@ -1,5 +1,5 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
-import type { ActionDefinition, ExactActionReference } from "../platform/actions.js";
+import type { ActionDefinition, ActionMetadata, ActionProvider, ExactActionReference } from "../platform/actions.js";
 import type { ModelProviderCheckReason } from "./models.js";
 import type { AgentRunRef, AgentRunPhase, AgentSessionRef, AgentStopCategory, AgentStepBoard } from "./agent-host-runtime.js";
 import type { AgentFrozenStart, AgentSessionOwner } from "./agent-host-start.js";
@@ -188,9 +188,9 @@ export const isAgentPeerNotice = (notice: AgentPeerNotice | AgentPlatformNotice 
 
 /**
  * What the Host itself tells the person: a round it closed after an interruption, history it held back, a message from another
- * conversation, another conversation given priority over shared files, a changed plan. Every page words these.
+ * conversation, another conversation given priority over shared files, a changed plan, the browser given back. Every page words these.
  */
-export const AGENT_HOST_NOTICES = ["recovered", "history-omitted", "session-message", "session-priority", "plan-updated"] as const;
+export const AGENT_HOST_NOTICES = ["recovered", "history-omitted", "session-message", "session-priority", "plan-updated", "browser-returned"] as const;
 export type AgentHostNotice = typeof AGENT_HOST_NOTICES[number];
 export const isAgentHostNotice = (notice: AgentPeerNotice | AgentPlatformNotice | undefined): notice is AgentHostNotice =>
   (AGENT_HOST_NOTICES as readonly string[]).includes(notice ?? "");
@@ -200,7 +200,7 @@ export const isAgentHostNotice = (notice: AgentPeerNotice | AgentPlatformNotice 
  * wording, the fenced data and the ids the model reads are never part of a run's record.
  */
 export type AgentHostNoteFacts =
-  | { readonly notice: "review-declined" | "plan-updated" }
+  | { readonly notice: "review-declined" | "plan-updated" | "browser-returned" }
   | { readonly notice: "session-message" | "session-priority"; readonly other_session?: { readonly title: string } };
 
 export type AgentRecoveredOperationOutcome = "completed" | "failed" | "not-dispatched" | "unknown";
@@ -225,6 +225,7 @@ export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recove
   if (turn.notice === "session-message") return turn.other_session ? read("common.agent.note.session-message", { ...turn.other_session }) : read("common.agent.note.session-message-untitled");
   if (turn.notice === "session-priority") return turn.other_session ? read("common.agent.note.session-priority", { ...turn.other_session }) : read("common.agent.note.session-priority-untitled");
   if (turn.notice === "plan-updated") return read("common.agent.note.plan-updated");
+  if (turn.notice === "browser-returned") return read("common.agent.note.browser-returned");
   return undefined;
 }
 
@@ -236,7 +237,7 @@ export interface AgentTurnView {
    * Localized presentation for an empty notice only; never authorship, authority or a model instruction. `repeat`: the runtime noted
    * that the round keeps repeating itself (`repeat`); `execution-reminder`: the platform reminded the round of something it did
    * (`reminder`, 62-4B-1f); `review-declined`: the model was told of a refusal; `recovered`, `history-omitted`,
-   * `session-message`, `session-priority` and `plan-updated`: the Host's own notices (`recovered`, `history`, `other_session`), worded
+   * `session-message`, `session-priority`, `plan-updated` and `browser-returned`: the Host's own notices (`recovered`, `history`, `other_session`), worded
    * through `agentHostNoticeText`; `host-note`: a note to the model with nothing for people.
    */
   notice?: AgentPeerNotice | AgentPlatformNotice;
@@ -284,6 +285,22 @@ export const AGENT_ACTIVITY_KINDS = [
 ] as const;
 export type AgentActivityKind = typeof AGENT_ACTIVITY_KINDS[number];
 
+/**
+ * What a capability is called for people: its action's title and its provider's, as the Host found them when a step used it, with the keys
+ * they are read by. A page that asks for the run gets both titles in its reader's language.
+ */
+export interface AgentCapabilityWords extends Pick<ActionMetadata, "title" | "title_text"> {
+  readonly provider: Pick<ActionProvider, "provider_id" | "kind" | "title" | "title_text" | "title_args" | "text_prefix" | "plugin_id">;
+}
+
+/** A capability read, changed or offered as a button: such a step is named by its capability, never by an id. */
+const CAPABILITY_STEPS: ReadonlySet<AgentActivityKind | undefined> = /* @__PURE__ */ new Set<AgentActivityKind>(["capability-read", "capability-change", "suggest"]);
+
+/** The capability a step is about, as people know it: empty while the Host does not know the capability; undefined for any other step. */
+export function capabilityStepName({ activity_kind, capability }: Pick<AgentToolActivity, "activity_kind" | "capability">): string | undefined {
+  return CAPABILITY_STEPS.has(activity_kind) ? capability ? `${capability.provider.title} · ${capability.title}` : "" : undefined;
+}
+
 export interface AgentToolActivity {
   /** A returned Skill invocation, on its original tool call. Reading a Skill is not an invocation. */
   skill?: {
@@ -302,6 +319,8 @@ export interface AgentToolActivity {
   activity_kind?: AgentActivityKind;
   /** Provider named in the structured capability call. A display hint only, never a grant. */
   provider_id?: string;
+  /** The capability of a capability step, for people. Absent when nothing by that identity was there to call. */
+  capability?: AgentCapabilityWords;
   /** Safe target summary (path, command, query). Never raw credentials. */
   target: string;
   /** The round used its desktop surface for this activity. */

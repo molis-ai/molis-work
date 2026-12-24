@@ -133,6 +133,7 @@ export function defineObjectPutAction(capabilityId: string, kinds: readonly stri
 export function defineObjectRemoveAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementRemoveInput, PlacementRemoved> {
   return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions),
     description: "Remove the source only after the object has been moved to another location.", effect: "local_write",
+    ...(kinds.length === 1 ? { input_subject: { id: "subject.id" }, removes_subject: true as const } : {}),
     input_type: PLACEMENT_REMOVE_INPUT_TYPE, output_type: PLACEMENT_REMOVE_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementRemoveInput>()(PLACEMENT_REMOVE_INPUT_SCHEMA), output_schema: PLACEMENT_REMOVED_SCHEMA } };
 }
 

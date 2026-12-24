@@ -204,6 +204,8 @@ test("one read action serves everyone: the whole file is for plugins, and a call
       gitActions.integrationPrepare, gitActions.integrationResults,
       // Which repository a folder's pull requests are in is read from its remotes; they take an account as well.
       gitActions.pullsList, gitActions.pullsHere, gitActions.pullsRead, gitActions.pullsDiscussion, gitActions.pullsFile, gitActions.pullsAsk, gitActions.pullsSends, gitActions.pullsFix, gitActions.pullsFixes,
+      // Whether a branch told as not pushed is on its remote by now.
+      gitActions.pushesFollow,
       // Who a commit here will be by is read from the repository's configuration.
       gitActions.signingRead, gitActions.signingSet];
     const others = GIT_ACTIONS.filter(definition => ![...reading, ...alsoReading].includes(definition as never));

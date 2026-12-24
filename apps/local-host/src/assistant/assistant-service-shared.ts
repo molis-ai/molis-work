@@ -1,3 +1,4 @@
+import type { CapabilityStepReader } from "../action-words.js";
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { AgentSubjectReader, AgentHost, AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
@@ -79,10 +80,9 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   homeDirectory?: string;
   /** The person's own client in the work's partition, to drive the plugin that carries it as its page would; a dispatch's (a Send, a follow-up's round) is its own. */
   personActions?(work: Pick<StoredWork, "project_ref">, use?: "dispatch", handed?: ExecutorHanded, executorPluginId?: string): Promise<BoundActionClient>;
+  /** A run's capability steps with their titles in the reader's language (`capabilityStepReader`). */
+  stepWords?(work: StoredWork): Promise<CapabilityStepReader>;
   /** The person's own actions in a work's scope. An effect carries the current workbench decision. */
-  activityWords?(work: StoredWork, views: readonly ActionView[]): Promise<{
-    titles: ReadonlyMap<ActionView, string>; providers: ReadonlyMap<ActionView, string>;
-  }>;
   scopeActions?(work: Pick<StoredWork, "project_ref"> & Partial<Pick<StoredWork, "work_id">>, decision?: AssistantPersonDecision, signal?: AbortSignal): Promise<PersonActions>;
   prepareConnectionAnswer?(work: StoredWork, questions: readonly AgentQuestion[], answers: readonly AgentQuestionAnswer[] | undefined): Promise<() => void>;
   /**

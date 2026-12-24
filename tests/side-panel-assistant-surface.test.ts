@@ -434,7 +434,7 @@ test("Stop in the Computer panel ends the round that holds the computer, an Assi
     const owner = { project_id: "board", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "web-user" };
     const other = await f.adapter.createSession({ ...owner, role_id: "helper", title: "Another Agent" });
     const run = await f.adapter.start({ ...owner, session: other, role_id: "helper", task: "Look at the notes.", budget: { max_turns: 8 },
-      role: { role_id: "helper", execution: "operate", prompts: [], host_tools: ["context-remaining"], side_panel: true } });
+      role: { role_id: "helper", execution: "operate", prompts: [], host_tools: ["context-remaining"], side_panel: () => true } });
     const second = await held(6);
     assert.equal(desk.state().control.session_id, other.session_id);
     await stop(); await freed(second);

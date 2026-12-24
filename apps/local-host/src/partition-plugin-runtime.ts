@@ -145,7 +145,8 @@ export interface PartitionHostState {
   readonly rounds: Map<string, Promise<void>>;
   readonly releasing: Map<string, number>;
   readonly peers: Map<string, PartitionPeers>;
-  readonly installing: Map<string, number>;
+  /** Installs and enables under way: how many hold the instance, and who is told when the last lets go. */
+  readonly installing: Map<string, { holds: number; readonly released: (() => void)[] }>;
   readonly bindStoreHost: (store: LocalProjectDatabase) => void;
   readonly closeHost: () => Promise<void>;
 }
@@ -261,6 +262,7 @@ async function deliverDue(state: PartitionHostState, entry: DueEntryRecord): Pro
   const late = nowMs - Date.parse(entry.due_at) > REMINDER_LATE_MS;
   const outcome = await platform.deliverDue(entry.plugin_id, {
     entry_key: entry.entry_key, due_at: entry.due_at, source: entry.source, late, delivered_at: new Date(nowMs).toISOString(),
+    ...(entry.change ? { change: { works: entry.change.works, others: entry.change.others, ...(entry.change.gone ? { gone: true } : {}) } } : {}),
   });
   if (entry.source === "plugin" && entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) return false;
   // An overview reminder the plugin does not speak for shows its overview row; `null` says it no longer stands.
@@ -419,7 +421,9 @@ export async function openPluginInstance(state: PartitionHostState, pluginId: st
 
 export function holdPartitionInstall(state: PartitionHostState, pluginId: string, partitionId: string): () => void {
   const key = JSON.stringify([pluginId, partitionId]);
-  state.installing.set(key, (state.installing.get(key) ?? 0) + 1);
+  const install = state.installing.get(key) ?? { holds: 0, released: [] };
+  install.holds += 1;
+  state.installing.set(key, install);
   const opened = state.open.get(partitionId);
   opened?.off.get(pluginId)?.();
   opened?.off.delete(pluginId);
@@ -427,10 +431,29 @@ export function holdPartitionInstall(state: PartitionHostState, pluginId: string
   return () => {
     if (released) return;
     released = true;
-    const remaining = (state.installing.get(key) ?? 1) - 1;
-    if (remaining <= 0) state.installing.delete(key);
-    else state.installing.set(key, remaining);
+    install.holds -= 1;
+    if (install.holds > 0) return;
+    state.installing.delete(key);
+    for (const tell of install.released) tell();
   };
+}
+
+/** The switch as the catalog holds it now; a Host without a catalog, or a partition the catalog does not list, switches nothing off. */
+function switchedOnIn(state: PartitionHostState, pluginId: string, partitionId: string): boolean {
+  const reach = readPartitionReachSync(state.host.home, partitionId);
+  return !reach || partitionReachesPlugin(pluginId, manifestOf(state, pluginId), reach.reachable, reach.disabled, state.fixtureIds.has(pluginId));
+}
+
+/**
+ * An install or enable starts the plugin first and writes the partition's switch once the start stands. Until then the plugin's own actions are
+ * refused there, so what it does by itself as it starts waits for that install to let go, and is not done when the switch did not come on.
+ */
+export function partitionEnabling(state: PartitionHostState, pluginId: string, partitionId: string): Promise<void> | undefined {
+  const install = state.installing.get(JSON.stringify([pluginId, partitionId]));
+  if (!install || switchedOnIn(state, pluginId, partitionId)) return undefined;
+  return new Promise<void>(resolve => { install.released.push(resolve); }).then(() => {
+    if (!switchedOnIn(state, pluginId, partitionId)) throw new ActionError("actions.plugin_unavailable", "Plugin was not switched on in this partition", { text_key: "common.error.plugin-unavailable" });
+  });
 }
 
 export async function stopPartitionPlugin(

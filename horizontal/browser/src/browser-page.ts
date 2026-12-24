@@ -3,7 +3,7 @@ import path from "node:path";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type {
-  BrowserAssistantActivity, BrowserClientMessage, BrowserControlMode, BrowserDownload,
+  BrowserClientMessage, BrowserControlMode, BrowserDownload,
   BrowserLifted, BrowserLoadFailureDetail, BrowserPageCapture, BrowserPageProblem, BrowserPageState, BrowserPicture, BrowserViewport,
 } from "@molis-ai/molis-work-contracts/services/browser";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -24,7 +24,7 @@ export interface BrowserListener {
 type BrowserDialogType = "alert" | "confirm" | "prompt" | "beforeunload";
 interface Layer { readonly targetId: string; readonly sessionId: string }
 type LoadProblem = BrowserPageProblem & { readonly detail: BrowserLoadFailureDetail };
-type PageControl = { mode: BrowserControlMode; work_id: string | null; activity: BrowserAssistantActivity | null };
+type PageControl = BrowserPageState["control"];
 
 export interface BrowserPageSession {
   send(method: string, params?: CdpParams, beforeSend?: () => void): Promise<Record<string, unknown>>;

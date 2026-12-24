@@ -106,7 +106,7 @@ export function renderSideBrowser({ icon }: SidePanelPrimitives): string {
         <div class="side-browser-actions-row" data-search-choices></div>
       </div>
       <div class="side-browser-sites" data-browser-sites hidden role="dialog" aria-label="${uiText("workbench.side-panel-browser.what-assistant-may-do-sites")}"></div>
-      <div class="side-browser-approval" data-browser-approval hidden role="alertdialog" aria-live="assertive" aria-label="${uiText("workbench.side-panel-browser.assistant-asks-confirm")}"></div>
+      <div class="side-browser-approval" data-browser-approval hidden role="alertdialog" aria-live="assertive" aria-labelledby="side-browser-approval-title"></div>
       <div class="side-browser-strip" data-browser-strip hidden></div>
       <div class="side-browser-view" data-browser-view role="application" aria-roledescription="${uiText("workbench.side-panel-browser.web-page")}" aria-label="${uiText("workbench.side-panel-browser.web-page")}">
         <canvas data-browser-canvas aria-hidden="true"></canvas>
@@ -235,7 +235,7 @@ export function renderSideComputer({ icon }: SidePanelPrimitives): string {
   const control = (action: string, label: string, glyph: Parameters<SidePanelPrimitives["icon"]>[0]) =>
     `<button class="side-computer-btn" type="button" data-computer-action="${action}" hidden>${icon(glyph)}<span>${label}</span></button>`;
   return `<div class="side-computer" data-computer>
-      <div class="side-computer-approval" data-computer-approval hidden role="alertdialog" aria-live="assertive" aria-label="${uiText("workbench.side-panel-computer.assistant-asks-confirm")}"></div>
+      <div class="side-computer-approval" data-computer-approval hidden role="alertdialog" aria-live="assertive" aria-labelledby="side-computer-approval-title"></div>
       <div class="side-computer-view" data-computer-view role="application" aria-roledescription="${uiText("workbench.side-panel-computer.computer-screen")}" aria-label="${uiText("workbench.side-panel-computer.computer-screen")}">
         <canvas data-computer-canvas aria-hidden="true"></canvas>
         <span class="side-computer-marker" data-computer-marker hidden aria-hidden="true"></span>

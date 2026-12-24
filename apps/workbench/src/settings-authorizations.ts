@@ -157,15 +157,18 @@ function renderUnsandboxedConsent(): string {
 
 /**
  * 「插件能看到的工作内容」 (62-4B-2c, the person's decision of 2026-12-20): on for every plugin until the person turns it off, for all of them,
- * for one, or for one item. Drawn once; the client (`browser/settings/authorizations/plugin-context.ts`) fills in the switches and the last reads.
+ * for one, or for one item. Under it, for each plugin that asks for it, whether its AI may use the side panel's browser and the computer
+ * (`agent:side-panel`). Drawn once; the client (`browser/settings/authorizations/plugin-context.ts`) fills in the switches and the last reads.
  */
 function renderPluginContextSection(): string {
-  return `<div class="up-tier-section" data-authorization-context hidden>${renderSettingsSection({ title: uiText.text("workbench.plugin-context-settings.title"), id: "plugin-context-title", body:
+  return `<div data-authorization-context hidden><div class="up-tier-section">${renderSettingsSection({ title: uiText.text("workbench.plugin-context-settings.title"), id: "plugin-context-title", body:
     renderSettingRow({ name: uiText.text("workbench.plugin-context-settings.all"), hint: "", hintAttrs: { "data-authorization-context-hint": true }, label: true,
       control: renderSwitch({ attrs: { "data-authorization-context-all": true } }) })
     + renderSettingRow({ name: uiText.text("workbench.plugin-context-settings.by-plugin"), attrs: { "data-authorization-context-plugins": true }, fold: { label: uiText.text("workbench.plugin-context-settings.show"),
-      body: `<p class="mw-settings-section__note" data-authorization-context-records role="status" hidden></p><div data-authorization-context-list></div>` } })
-    + `<p class="settings-form-error" data-authorization-context-error role="alert" hidden></p>` })}</div>`;
+      body: `<p class="mw-settings-section__note" data-authorization-context-records role="status" hidden></p><div data-authorization-context-list></div>` } }) })}</div>
+    <div class="up-tier-section" data-authorization-side-panel hidden>${renderSettingsSection({ title: uiText.text("workbench.plugin-side-panel-settings.title"), id: "plugin-side-panel-title", body:
+      `<p class="mw-settings-section__note">${escapeHtml(uiText.text("workbench.plugin-side-panel-settings.hint"))}</p><div data-authorization-side-panel-list></div>` })}</div>
+    <p class="settings-form-error" data-authorization-context-error role="alert" hidden></p></div>`;
 }
 
 /**

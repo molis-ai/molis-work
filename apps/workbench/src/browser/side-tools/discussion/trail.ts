@@ -16,7 +16,7 @@ import {
   type Search,
   type Stop,
 } from "./room.js";
-import { onPhone, setDrawer, showMessages, turnSide, uncover, type Steps } from "./steps.js";
+import { atRest, onPhone, setDrawer, showMessages, turnSide, uncover, type Steps } from "./steps.js";
 
 const inputs = () =>
   document.querySelectorAll<HTMLInputElement>("[data-discussion-search], [data-discussion-dock-search]");
@@ -61,7 +61,7 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
   /** Whatever had the focus may have left the page with what it stood in. */
   const keepFocus = (next: () => HTMLElement | null | undefined) => {
     const active = document.activeElement;
-    if (!active || active === document.body || !active.checkVisibility()) next()?.focus({ preventScroll: true });
+    if (atRest(active) || !active!.checkVisibility()) next()?.focus({ preventScroll: true });
   };
   /** Where looking for something starts: the box itself while it is in view, or the button that opens it. */
   const searchStart = () =>
@@ -117,7 +117,7 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     paint();
     // Reading it back can take a while: someone who has gone on to write or press something else keeps their place.
     const now = document.activeElement;
-    if (now && now !== from && now !== document.body && now.checkVisibility()) return;
+    if (now !== from && !atRest(now) && now!.checkVisibility()) return;
     const { message, act } = stop.from;
     // It was opened from the list of conclusions: that list is what comes back, unless it is still beside the messages.
     if (act.startsWith("conclusion-") && ![...document.querySelectorAll("[data-discussion-conclusions]")].some((node) => node.checkVisibility())) openLists();

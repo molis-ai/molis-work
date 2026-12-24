@@ -5,7 +5,7 @@ import type { ImMessage, ImMessagePage } from "@molis-ai/molis-work-contracts/se
 import type { Drafts, NoteDraft, NoteSource } from "./drafts.js";
 import { canCite, sourceLine, sourceOf, type NoteActions, type Recorder } from "./notes.js";
 import { conversationKey, el, imApi, showError, type DiscussionState } from "./room.js";
-import { focusBox, uncover } from "./steps.js";
+import { atRest, focusBox, uncover } from "./steps.js";
 
 const PLACES = ["[data-discussion-dock]", "[data-discussion-bottom]"] as const;
 /** Below this height the messages would keep hardly a line, so what is ticked is one line until it is asked for. */
@@ -68,7 +68,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
   /** Whether the person is still at the form, not writing somewhere else while it is on its way. */
   const attended = () => {
     const active = document.activeElement;
-    return !active || active === document.body || Boolean(place()?.querySelector("[data-discussion-note]")?.contains(active));
+    return atRest(active) || Boolean(place()?.querySelector("[data-discussion-note]")?.contains(active));
   };
   /** Takes it off the page. Its draft was kept as it was written. */
   const clear = () => {
@@ -403,7 +403,10 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     paint();
     actions.paintNotices();
     actions.yieldPrimary();
-    place()?.querySelector<HTMLElement>("[data-discussion-note-text]")?.focus({ preventScroll: true });
+    const field = place()?.querySelector<HTMLElement>("[data-discussion-note-text]");
+    field?.focus({ preventScroll: true });
+    // In a low window the form scrolls: where they write is what is seen of it.
+    field?.scrollIntoView({ block: "nearest" });
     if (message) holdInView(message);
     // Begun while live updates are down: whether it can be saved is found out now.
     if (state.lost) actions.recheck();

@@ -631,9 +631,13 @@ test("IM-04 picking a word in an input method does not send, and a draft that ca
   await page.command("Input.imeSetComposition", { text: "你好", selectionStart: 2, selectionEnd: 2 });
   await page.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Process", code: "Enter", windowsVirtualKeyCode: 229 });
   await page.command("Input.insertText", { text: "你好" });
-  // The Enter that confirmed the word can reach the page just after the composition ended.
-  await page.evaluate(`document.querySelector('${railInput}').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
-  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "你好");
+  // The Enter that confirmed the word can reach the page just after the composition ended. It breaks no line; the next one sends.
+  assert.deepEqual(await page.evaluate(`(box => {
+    const enter = () => { const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }); box.dispatchEvent(event); return event.defaultPrevented; };
+    box.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    box.dispatchEvent(new CompositionEvent('compositionend', { data: '你好', bubbles: true }));
+    return [enter(), box.value];
+  })(document.querySelector('${railInput}'))`), [true, "你好"]);
   assert.deepEqual(await page.evaluate("readMessages()"), []);
 
   await page.evaluate(`globalThis.setItem = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) {
@@ -3519,6 +3523,73 @@ test("IM-13 by touch on a phone a chosen topic shows its messages, what goes alo
   await tap(page, `${below} .mw-disc-step-acts button:not([type=submit])`);
   await pointOf(page, bottomInput);
   assert.equal(await page.evaluate("[...document.querySelectorAll('[data-discussion-subjects] > *')].filter(one => one.checkVisibility()).length"), 6);
+});
+
+test("IM-13 with a phone turned sideways a conclusion is written and saved without scrolling to either, at the bottom and on the right", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  const { agreed, topic } = await decided(page, kim);
+  await onPhone(page);
+  await page.command("Emulation.setDeviceMetricsOverride", { width: 852, height: 393, mobile: true, deviceScaleFactor: 2 });
+  const whole = (place: string, inner: string) => page.wait(`(() => {
+    const host = document.querySelector('${place} [data-discussion-note]').getBoundingClientRect(), box = document.querySelector('${place} ${inner}').getBoundingClientRect();
+    return box.height > 0 && box.top >= host.top && box.bottom <= Math.min(host.bottom, innerHeight);
+  })()`);
+  await page.evaluate("document.querySelector('[data-discussion-return-bottom]').click()");
+  await page.wait(`${said(bottom, agreed)}?.checkVisibility()`);
+  await act(page, agreed, "note", bottom);
+  await pointOf(page, `${below} ${noteText}`);
+  await whole(below, noteText);
+  await page.command("Input.insertText", { text: "Desktop ships Friday." });
+  await whole(below, noteSave);
+  assert.ok(await page.evaluate<number>(`document.querySelector('${bottom}').clientHeight`) >= 32, "a line of what it is about stays");
+  // On the right it is as narrow as ever: the words are in view, and what finishes it is under them.
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  await pointOf(page, `${rail} ${noteText}`);
+  await whole(rail, noteText);
+  await page.evaluate(`document.querySelector('${rail} ${noteSave}').scrollIntoView({ block: 'nearest' })`);
+  await tap(page, `${rail} ${noteSave}`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && document.querySelector('${side}').textContent.includes('Desktop ships Friday.') && !document.querySelector('${noteForm}')`);
+});
+
+test("IM-08 the keyboard stays with the messages: pressed among them, Escape still goes back a step, and the button to the newest hands them over", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const ids = kim.say(numbered("line", 40));
+  const quoting = await page.evaluate<string>(`imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'about that',quote_id:'${ids[2]}'}}).then(r => r.message.id)`);
+  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${quoting}'}}).then(() => molisWorkDiscussion.openInSide())`);
+  await page.wait(`${said(side, quoting)}`);
+  await act(page, quoting, "open-quote");
+  await page.wait(`${highlighted(side)} === '${ids[2]}' && ${backTo(rail)}.checkVisibility()`);
+  await page.click(`${side} > [data-message="${ids[2]}"] .mw-disc-msg-body`);
+  const onMessages = `document.activeElement === document.querySelector('${side}')`;
+  assert.ok(await page.evaluate(onMessages));
+  await press(page, "Escape");
+  await page.wait(`${backTo(rail)}.hidden && document.querySelector('${rail}').checkVisibility()`);
+
+  await wheel(page, side, -900);
+  await page.wait("document.querySelector('[data-discussion-dock-latest]').checkVisibility()");
+  await page.evaluate("document.querySelector('[data-discussion-dock-latest]').focus()");
+  await press(page, "Enter");
+  await page.wait(`document.querySelector('[data-discussion-dock-latest]').hidden && ${onMessages}`);
+});
+
+test("IM-13 a notice with a button stands clear of the discussion wherever it is open, and stays put while what is said there changes", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  await page.viewport(1024, 768);
+  const above = (button: boolean) => page.evaluate<boolean>(`(async () => {
+    molisToast('kept', ${button ? "{ undo() {} }" : "{}"});
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return document.querySelector('[data-toast]').getBoundingClientRect().bottom < innerHeight / 2;
+  })()`);
+  assert.deepEqual([await above(true), await above(false)], [true, false], "on the right");
+  // Folded to its title it has no box to stand clear of.
+  await page.click(fold);
+  await page.wait("document.querySelector('[data-side-block=discussion]').hasAttribute('data-folded')");
+  assert.equal(await above(true), false);
+  await page.click(fold);
+  await returnToBottom(page);
+  assert.ok(await page.evaluate(`${bottomNotice}.hidden`));
+  assert.equal(await above(true), true, "at the bottom, also with nothing said beside the messages");
 });
 
 test("IM-13 by touch on a phone's right side the lists make way for the topic that was chosen", { timeout: 90_000 }, async t => {

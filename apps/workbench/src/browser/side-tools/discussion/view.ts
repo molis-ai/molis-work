@@ -486,7 +486,21 @@ export function createView(
       state.dockedRight &&
         document.querySelector<HTMLElement>("[data-discussion-dock]")?.checkVisibility({ visibilityProperty: true }),
     );
+  /** While the lists of topics are folded, the button that opens them says that another conversation has something new. */
+  const markLists = () => {
+    const elsewhere = Object.entries(state.unread || {}).some(([id, count]) => id !== state.target.threadId && Boolean(count));
+    for (const [buttons, here] of [
+      ["[data-discussion-dock-topics-toggle]", state.dockedRight],
+      ["[data-assistant-side-toggle], [data-assistant-info-toggle]", state.bottomActive],
+    ] as const)
+      for (const button of document.querySelectorAll<HTMLElement>(buttons)) {
+        button.toggleAttribute("data-discussion-elsewhere", here && elsewhere);
+        if (here && elsewhere) button.setAttribute("aria-describedby", "discussion-unread-elsewhere");
+        else button.removeAttribute("aria-describedby");
+      }
+  };
   const emitState = () => {
+    markLists();
     const unreadCount = totalUnreadCount();
     const visibleAnywhere = state.bottomActive || visibleInSide();
     document.dispatchEvent(
@@ -631,6 +645,7 @@ export function createView(
     checkAttached,
     paintTopics,
     emitState,
+    markLists,
     setError,
     syncPrimaryYield,
     activeTitle,

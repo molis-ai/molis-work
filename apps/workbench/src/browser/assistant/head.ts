@@ -309,7 +309,7 @@ function createHeadBar(options: Pick<Options, "display" | "side" | "island" | "r
       if (headTitle && next !== headShown) { headShown = next; if (headMark) headMark.innerHTML = messageGlyph || sparkle; headTitle.textContent = title; headTitle.title = title; headNote.textContent = note; headNote.title = note; }
       if (pageTakes) pageTakes.hidden = true; island.querySelector<HTMLElement>(".assistant-main")?.removeAttribute("data-page-takes");
       if (thread) thread.hidden = true; if (stripEl) stripEl.hidden = true;
-      if (discBottomEl) discBottomEl.hidden = false; if (discSideEl) discSideEl.hidden = false; if (discDockRightBtn) discDockRightBtn.hidden = false;
+      if (discBottomEl) discBottomEl.hidden = false; if (discSideEl) discSideEl.hidden = false; if (discDockRightBtn) discDockRightBtn.hidden = !document.querySelector("[data-discussion-dock]");
       if (infoTabsEl) infoTabsEl.hidden = true; if (infoPaneEl) infoPaneEl.hidden = true; if (infoListsEl) infoListsEl.hidden = true;
       disc?.syncPrimaryYield?.();
       return;
@@ -357,7 +357,7 @@ export function createHead(options: Options) {
   const tabMark = (mark: string, work?: AssistantWork | null) => { const node = el("span", "assistant-tab-mark"); if (mark) node.dataset.mwState = mark === "waiting" ? (work && WAITING.has(work.state) ? ringState(work.state) : "answer") : mark; node.setAttribute("aria-hidden", "true"); return node; };
   bindMoreMenu(island, session.signal);
   island.querySelector<HTMLElement>("[data-assistant-ask-assistant]")?.addEventListener("click", () => { leaveDiscussion(); askAssistant(); input.focus(); });
-  discDockRightBtn?.addEventListener("click", () => { leaveDiscussion(); void globalThis.molisWorkDiscussion?.dockRight?.(); });
+  discDockRightBtn?.addEventListener("click", () => { void globalThis.molisWorkDiscussion?.dockRight?.(); });
   const jump = island.querySelector<HTMLElement>("[data-assistant-jump]");
   const paintJump = () => {
     if (!jump) return;

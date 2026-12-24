@@ -353,11 +353,14 @@ export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTML
       const shown = rect(card.getBoundingClientRect()), slot = rect(holder.getBoundingClientRect());
       return slot.right - slot.left >= FRAMED_AREA_MIN_WIDTH && within(shown, geom.measureFrame().clip) && within(shown, slot) && !crossed(holder, shown) && uncovered(card, shown, LOOK_EVERY.waiting) ? shown : null;
     };
-    /** Looks at a card now. It is as steady as the time since it was last not whole, moved, said something else, or went unlooked at. */
+    /**
+     * Looks at a card now. It is as steady as the time since it was last not whole, moved, said something else, or went unlooked at. How long the
+     * looking itself takes, as on a slow computer, is no time unlooked at.
+     */
     const look = (card: HTMLElement): Seen | null => {
-      const shown = whole(card), now = performance.now(), before = seen.get(card);
+      const from = performance.now(), shown = whole(card), now = performance.now(), before = seen.get(card);
       if (!shown) { seen.delete(card); press = null; return null; }
-      const goesOn = before && same(before.at, shown) && now - before.looked <= UNSEEN_MS && before.since >= changedAt;
+      const goesOn = before && same(before.at, shown) && from - before.looked <= UNSEEN_MS && before.since >= changedAt;
       if (!goesOn) press = null;
       const found: Seen = goesOn ? { ...before, looked: now } : { at: shown, since: now, looked: now };
       seen.set(card, found);
@@ -370,7 +373,10 @@ export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTML
     const pressedOn = (event: Event): { control: HTMLButtonElement; card: HTMLElement; shown: Rect } | null => {
       const control = (event.target as Element).closest("button"), card = control?.closest<HTMLElement>("[data-agent-review-item]");
       const found = event.isTrusted && control && card && look(card);
-      return found && event.timeStamp - found.since >= FRAMED_AREA_STEADY_MS && geom.controlInView(card, control) && bare(card, found.at) ? { control, card, shown: found.at } : null;
+      if (!found || event.timeStamp - found.since < FRAMED_AREA_STEADY_MS || !geom.controlInView(card, control) || !bare(card, found.at)) return null;
+      // The close look is the longest: it has only ended now.
+      seen.set(card, { ...found, looked: performance.now() });
+      return { control, card, shown: found.at };
     };
     const options = { capture: true, signal };
     holder.addEventListener("pointerdown", event => { const on = pressedOn(event); press = on && { shown: on.shown, control: on.control }; }, options);

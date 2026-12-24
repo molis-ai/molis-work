@@ -33,7 +33,7 @@ export function createWorkflowsPlugin(): PluginDefinition {
       release: work_id => services.actions!.invoke(assistantHandedActions.stop, { work_id }),
       report: stepReport(services.actions!),
       ...(services.unattended ? { unattended: services.unattended } : {}), ...(services.due ? { due: services.due } : {}),
-      ...(services.notifications ? { notify: input => services.notifications!.send(input) } : {}),
+      ...(services.notifications ? { notifications: services.notifications } : {}),
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch(); return model.complete(prompt, options); } } : {}) };
     // Its times leave the registry while the plugin is turned off, a run may have been cut off, and another computer may have changed a workflow
     // with nobody here to act on it: each start looks after what was ever turned on.

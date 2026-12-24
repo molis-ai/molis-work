@@ -3,10 +3,11 @@ import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/pl
 import { visibleText } from "@molis-ai/molis-work-plugin-sdk/visible-text";
 import type { DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { pullId } from "./changes.js";
+import { GIT_PLUGIN_ID } from "./manifest.js";
 import { gitErrors, gitRefusal } from "./errors.js";
 import { GITHUB_SLOT } from "./github-slot.js";
 import { handledComments } from "./pull-handled.js";
-import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullStanding, PullSummary, PullTalk } from "./pull-schemas.js";
+import type { PullCheck, PullDetail, PullFile, PullMessage, PullHere, PullsAnswer, PullStanding, PullSummary, PullTalk } from "./pull-schemas.js";
 import { currentBranch, folder, notRepository, optionalGit, runGit, type GitPlatform } from "./vcs.js";
 
 /** `alias`: the host is a name from the person's own SSH settings, which say where it leads and are not read here. */
@@ -21,16 +22,16 @@ export function remotePlace(address: string): RemotePlace {
   return { kind: "github", owner: named[1]!, name: named[2]! };
 }
 
-interface FolderPlace { readonly place: RemotePlace | null; readonly branch: string | null }
+interface FolderPlace { readonly place: RemotePlace | null; readonly branch: string | null; /** What Git calls that remote here. */ readonly name: string | null }
 /** The repository a folder's pull requests are in: `upstream` when it has one (a fork's own remote is `origin`), else the remote its branch follows, else `origin`, else the first. */
 async function folderPlace(vcs: PluginVcsClient, workspaceId: string): Promise<FolderPlace> {
   const [listed, head] = await Promise.all([runGit(vcs, folder(workspaceId), ["remote"]), currentBranch(vcs, workspaceId)]);
   const names = listed.split("\n").filter(Boolean), branch = head.startsWith("refs/heads/") ? head.slice("refs/heads/".length) : null;
   const follows = branch === null ? "" : (await optionalGit(vcs, folder(workspaceId), ["config", "--get-all", `branch.${branch}.remote`], 1))?.trim() ?? "";
   const name = ["upstream", follows, "origin"].find(wanted => names.includes(wanted)) ?? names[0];
-  if (name === undefined) return { place: null, branch };
+  if (name === undefined) return { place: null, branch, name: null };
   const address = (await runGit(vcs, folder(workspaceId), ["remote", "get-url", "--", name])).split("\n")[0]!;
-  return { place: remotePlace(address), branch };
+  return { place: remotePlace(address), branch, name };
 }
 
 /** GitHub's own word on whether it would merge now. `unstable`: only checks that are not required did not pass; `has_hooks`: it can merge, and the server runs hooks. */
@@ -51,7 +52,7 @@ export function standingOf(pull: FromGitHub<PullSummary>): PullStanding {
 }
 
 /** Where a project says how an AI works in it. A pull request that changes one is only read, never followed. */
-const RULE_FILE = /(?:^|\/)(?:AGENTS\.md|CLAUDE\.md|\.mcp\.json)$|(?:^|\/)\.molis\//u;
+const RULE_FILE = /(?:^|\/)(?:AGENTS\.md|CLAUDE\.md|\.mcp\.json)$|(?:^|\/)\.(?:molis|prologue)\//iu;
 const MEMBERS = new Set(["owner", "member", "collaborator"]);
 
 type FromGitHub<T> = Omit<T, "standing" | "here" | "can_merge" | "hidden" | "rules" | "read_at">;
@@ -86,15 +87,15 @@ export function gitPulls(platform: GitPlatform) {
     return actions.invoke<T>({ capability_id: action }, input);
   };
   const place = async (workspaceId: string): Promise<FolderPlace> => {
-    const vcs = platform.vcs(), none = { place: null, branch: null };
+    const vcs = platform.vcs(), none = { place: null, branch: null, name: null };
     // A folder that is not made yet, or holds no repository, has no pull requests.
     if ((await platform.folderOf(workspaceId))?.state !== "ok" || !vcs || !await vcs.available("git")) return none;
     try { return await folderPlace(vcs, workspaceId); }
     catch (error) { if (notRepository(error)) return none; throw error; }
   };
   const remote = async (workspaceId: string) => {
-    const { place: found, branch } = await place(workspaceId);
-    return found?.kind === "github" ? { owner: found.owner, repository: found.name, branch } : null;
+    const { place: found, branch, name } = await place(workspaceId);
+    return found?.kind === "github" ? { where: { owner: found.owner, repository: found.name } satisfies Where, branch, remote: name } : null;
   };
   const repository = async (workspaceId: string) => {
     const found = await remote(workspaceId);
@@ -117,12 +118,18 @@ export function gitPulls(platform: GitPlatform) {
     }
   };
 
-  /** Whose turn it is in each folder's repository, as Git's page last read it. */
-  const yours = new Map<string, DirectoryListSection["rows"]>();
+  interface Known { readonly read_at: string; /** What its branch on the remote was then, as this folder knows it; left out for one whose branch the folder was not on. */ readonly pushed?: string | null }
+  /** What each folder's repository had, as Git's page last read it; `known`: of each pull request, for the one read again since has its own. */
+  const last = new Map<string, Extract<PullsAnswer, { state: "ready" }> & { readonly known: ReadonlyMap<number, Known> }>();
+  /** Only what the folder has noted already: to look for a commit it does not hold could fetch it. */
+  const pushedTo = async (workspaceId: string, { branch, name }: Pick<FolderPlace, "branch" | "name">): Promise<string | null> => {
+    const vcs = platform.vcs();
+    return vcs && branch && name ? (await optionalGit(vcs, folder(workspaceId), ["rev-parse", "-q", "--verify", "--end-of-options", `refs/remotes/${name}/${branch}`], 1))?.trim() ?? null : null;
+  };
   const list = async (workspaceId: string): Promise<PullsAnswer> => {
-    const { place: found, branch } = await place(workspaceId);
+    const at = await place(workspaceId), { place: found, branch } = at, pushed = found?.kind === "github" ? await pushedTo(workspaceId, at) : null;
     const answer: PullsAnswer = !found || found.kind === "local" ? { state: "none" } : found.kind === "elsewhere" ? { state: "elsewhere", host: found.host, alias: found.alias } : await listAt({ owner: found.owner, repository: found.name }, branch);
-    yours.set(workspaceId, answer.state === "ready" ? answer.open.filter(pull => pull.standing.turn === "you").map(pull => ({ id: pullId(pull.number), title: pull.title })) : []);
+    if (answer.state === "ready") last.set(workspaceId, { ...answer, known: new Map(answer.open.map(pull => [pull.number, { read_at: answer.read_at, ...(pull.head === branch ? { pushed } : {}) }])) }); else last.delete(workspaceId);
     return answer;
   };
   const readAt = async (where: Where, number: number, branch: string | null = null): Promise<PullDetail> => {
@@ -156,14 +163,31 @@ export function gitPulls(platform: GitPlatform) {
      * the directory says what it read last.
      */
     directory(workspaceId: string): DirectoryListSection[] {
-      const rows = yours.get(workspaceId) ?? [];
+      const rows = (last.get(workspaceId)?.open ?? []).filter(pull => pull.standing.turn === "you").map(pull => ({ id: pullId(pull.number), title: pull.title }));
       return rows.length ? [{ title_text: { key: "git.pulls.your-turn" }, rows }] : [];
     },
-    async read(workspaceId: string, number: number): Promise<PullDetail> { const { branch, ...where } = await repository(workspaceId); return readAt(where, number, branch); },
-    async talk(workspaceId: string, number: number): Promise<PullTalk> { const { branch: _branch, ...where } = await repository(workspaceId); return talkAt(where, number); },
+    /** The one the folder's branch belongs to, from what was read last. */
+    async here(workspaceId: string): Promise<PullHere | null> {
+      const read = last.get(workspaceId);
+      if (!read) return null;
+      const at = await place(workspaceId), { place: found, branch } = at, pull = read.open.find(one => !one.from_fork && one.head === branch), known = pull && read.known.get(pull.number);
+      if (!pull || !known || found?.kind !== "github" || found.owner !== read.repository.owner || found.name !== read.repository.name) return null;
+      const pushed = await pushedTo(workspaceId, at);
+      return { surface: GIT_PLUGIN_ID, item_id: pullId(pull.number), number: pull.number, title: pull.title, branch: pull.head, state: pull.standing.state, checks: pull.checks, checks_unreadable: pull.checks_unreadable,
+        open_threads: pull.open_threads, moved: pushed !== known.pushed && pushed !== pull.head_sha, read_at: known.read_at };
+    },
+    async read(workspaceId: string, number: number): Promise<PullDetail> {
+      const { branch, where, remote: name } = await repository(workspaceId), listed = last.get(workspaceId)?.open.find(one => one.number === number);
+      const pushed = listed ? await pushedTo(workspaceId, { branch: listed.head, name }) : null, pull = await readAt(where, number, branch), read = last.get(workspaceId);
+      // The open one is read more often than the list: what is told of it elsewhere is as new.
+      if (read && read.repository.owner === where.owner && read.repository.name === where.repository)
+        last.set(workspaceId, { ...read, open: read.open.flatMap(one => one.number !== number ? [one] : pull.state === "open" ? [pull] : []), known: new Map([...read.known, [number, { read_at: pull.read_at, pushed }]]) });
+      return pull;
+    },
+    async talk(workspaceId: string, number: number): Promise<PullTalk> { const { where } = await repository(workspaceId); return talkAt(where, number); },
     handle: handled.mark,
     async file(workspaceId: string, number: number, path: string, position: number): Promise<PullFile> {
-      const { branch: _branch, ...where } = await repository(workspaceId);
+      const { where } = await repository(workspaceId);
       try { return await github<PullFile>("github.pull.file", { ...where, number, path, position }); }
       catch (error) {
         // The list was read before the pull request moved: another file stands at this place now.

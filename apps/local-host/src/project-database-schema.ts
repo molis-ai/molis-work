@@ -10,7 +10,7 @@ import {
 } from "@molis-ai/molis-work-module-projects";
 import { shareReplicaTriggerDefinitions } from "@molis-ai/molis-work-module-sync-replication";
 import {
-  PLUGIN_EVENTS_SCHEMA_SQL, PLUGIN_NOTIFICATIONS_SCHEMA_SQL,
+  PLUGIN_EVENTS_SCHEMA_SQL,
   PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_WIRING_SCHEMA_SQL,
 } from "@molis-ai/molis-work-plugin-runtime";
 import type { SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
@@ -137,7 +137,6 @@ const PROJECT_DATABASE_SCHEMA = [
   ATTENTION_SYNC_TRACKING_SQL,
   PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL,
   PLUGIN_EVENTS_SCHEMA_SQL,
-  PLUGIN_NOTIFICATIONS_SCHEMA_SQL,
   PLUGIN_WIRING_SCHEMA_SQL,
   MATERIAL_RECENT_USES_SCHEMA_SQL,
   PROJECT_REPLICATION_SCHEMA_SQL,

@@ -16,7 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, withRoundSkillHandles } from "@molis-ai/molis-work-service-agent-host";
 import { resolveSkillHandleInput } from "@molis-ai/molis-work-service-agent-host/testing";
-import { gatewayProblem } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
+import { gatewayProblem, prologueActionGateway } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAutoChars, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
@@ -152,7 +152,7 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     const listedSkill = skills.find(row => row.name === skill.name);
     assert.ok(listedSkill);
     assert.equal(listedSkill.handle, `s${skills.indexOf(listedSkill) + 1}`);
-    assert.equal(listedSkill.provider_id, skill.ref.source.plugin_id, "the public provider identity stays stable even if it equals this installation's id");
+    assert.ok(!("provider_id" in listedSkill), "the header holds the only provider id");
     assert.ok(skills.every(row => !("install_id" in row) && !("ref" in row)), "only the host keeps verbose selections");
     const header = JSON.parse(catalog.split("\n")[0]!);
     assert.deepEqual(header.role.read_input, { plugin_id: "<plugin_id>", role_id: "<role_id>" });
@@ -334,6 +334,8 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   const catalog = first.materials[methodsIndex]!;
   assert.equal(catalog.delivery, "on-demand");
   assert.deepEqual(methodRows(catalog.text).map(row => [row.name, row.handle]), skills.map((skill, i) => [skill.name, `s${i + 1}`]));
+  // A model that reads only the start still learns every method there is: the first line names them all, by the handle each is read with.
+  assert.deepEqual(JSON.parse(catalog.text.split("\n")[0]!).names, { skills: Object.fromEntries(skills.map((skill, i) => [`s${i + 1}`, skill.name])), roles: [] });
   // The first round's list is still in the conversation: naming one Skill takes it off this round's list and leaves the others' handles as they were.
   const picked = await roundMaterials([{ material_id: "picked", kind: "method", title: skills[0]!.name, explicit: true, text: "body", method: { kind: "skill", ref: skills[0]!.ref, name: skills[0]!.name } }]);
   assert.deepEqual([...picked.skillHandles!], [...first.skillHandles!].slice(1));
@@ -431,6 +433,15 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
     assert.equal(declared, 0, "the contract is not put on the tool either");
   }
   assert.equal((await refused(readBodiesRef, { input: { refs: ["s1"] } })).problem, null);
+  // Looked up, the two reads show the handle where the contract asks for the whole reference; a round without handles is shown the contract.
+  const lookedUp = async (client: object) => JSON.parse(await prologueActionGateway({ client, operate: true } as never).executors["find-capabilities"]!({ args: { provider_id: SKILLS_PROVIDER_ID } } as never) as string) as { capabilities: { capability_id: string; input_schema: { properties: Record<string, { type?: unknown; items?: { type?: unknown } }>; required: string[] } }[] };
+  const plainClient = { discover: async () => catalogViews, invoke: async () => ({}) };
+  const byHandle = await lookedUp(withRoundSkillHandles(plainClient as never, handles)), [bodies, resource] = [readBodiesRef, readResourceRef].map(({ capability_id }) => byHandle.capabilities.find(row => row.capability_id === capability_id)!.input_schema);
+  assert.deepEqual([bodies!.properties.refs!.items!.type, resource!.properties.ref!.type, resource!.required], [["string", "object"], ["string", "object"], ["ref", "path"]]);
+  assert.doesNotMatch(JSON.stringify(byHandle), /install_id/u);
+  assert.match(JSON.stringify(await lookedUp(plainClient)), /install_id/u);
+  // A role's own Skills have no handle: the round lists them with the whole reference, which the same read takes as it is.
+  assert.equal((await refused(readBodiesRef, { input: { refs: [fullRef] } })).problem, null);
 });
 
 test("BL-1002 a named method from an installed code package reaches the SDK reader through the final sentence", { timeout: 90_000 }, async t => {

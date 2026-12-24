@@ -62,7 +62,7 @@
 
 第 `91B-1` 批（工作台整体设计落地）合入后登记的三项交接余项见 [BL-b91b1-characters-edit-permission-actions](backlog/BL-b91b1-characters-edit-permission-actions.md)（本人明确要求助理修改指定角色即授权本次修改，无需单独设置权限）、[BL-b91b1-side-files-binary-original-export](backlog/BL-b91b1-side-files-binary-original-export.md)（工作台文件阅读器与助理共读，主内容区查看原件，助理按需读取 Markdown 正文并引用原文）与 [BL-b91b1-sessions-workbench-organize-entry](backlog/BL-b91b1-sessions-workbench-organize-entry.md)（[131-1](post-anticorruption-roadmap/reference/batches/131.md#batch-131-item-1) 已实现工作台内选择、核对、保存和重开整理稿，待实物验收）。
 
-118-3 的场景包新旧版本差异对比（ONB-55）用户定为发 1.0 前再定，见 [BL-scene-upgrade-diff](backlog/BL-scene-upgrade-diff.md)。同一步发现、还没补的两项缺口：[BL-search-quota-words](backlog/BL-search-quota-words.md)（内置搜索额度用完只说「请稍后再试」）与 [BL-written-source-links](backlog/BL-written-source-links.md)（助理写进文稿的原文链接偶尔抄错）。
+118-3 的场景包新旧版本差异对比（ONB-55）用户定为发 1.0 前再定，见 [BL-scene-upgrade-diff](backlog/BL-scene-upgrade-diff.md)。同一步发现、还没补的一项缺口：[BL-written-source-links](backlog/BL-written-source-links.md)（助理写进文稿的原文链接偶尔抄错）。
 
 第 111 批 111-3b（成果库的版本一律是引用）合入时登记的三项：[BL-library-orphan-bodies](backlog/BL-library-orphan-bodies.md)（成果库自存的正文没有行指向时由谁放掉）、[BL-work-assets-large-export](backlog/BL-work-assets-large-export.md)（接近 256 MiB 的资产包导出可能超时）、[BL-studio-sandbox-fixed-versions](backlog/BL-studio-sandbox-fixed-versions.md)（Studio 沙箱里试不了固定版本和发布）。
 

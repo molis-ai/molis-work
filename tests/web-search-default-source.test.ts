@@ -169,6 +169,48 @@ test("the built-in search says its free quota is used up, and stops saying so on
   }
 });
 
+test("the used-up notice goes away once the person chooses another source, and a search still out does not bring it back", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-work-web-search-"));
+  const before = process.env.MOLIS_WORK_HOME;
+  process.env.MOLIS_WORK_HOME = home;
+  const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false, hold: true, text: QUOTA_ANSWER });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+  try {
+    await homeIntegrationRegistry(home);
+    const search = searchActions(host), other = connect(home, "tavily", "tvly-test-key");
+    const builtin = async () => { const view = (await search.settings()).sources.find(source => source.source_id === WEB_SEARCH_BUILTIN_SOURCE)!; return [view.state, view.refused_at !== undefined]; };
+    /** Sends a search, does `meanwhile` before AnySearch answers it, and returns what the search was refused with. */
+    const refusedAfter = async (meanwhile?: () => Promise<unknown>) => {
+      const sent = seen.calls.length;
+      let ended = false;
+      const outcome = search.query({ query: "interview evidence" }).then(() => "answered", (error: { code?: string }) => error.code).finally(() => { ended = true; });
+      while (seen.calls.length === sent && !ended) await new Promise(resolve => setImmediate(resolve));
+      assert.equal(ended, false, "the search went out before it was answered");
+      await meanwhile?.();
+      seen.answer();
+      return outcome;
+    };
+    assert.equal(await refusedAfter(), WEB_SEARCH_QUOTA_EXHAUSTED);
+    assert.deepEqual(await builtin(), ["quota_exhausted", true]);
+    const left = await search.choose(other);
+    assert.deepEqual(await builtin(), ["ready", false], "no search asks it any more, so nothing would ever take the notice back");
+    assert.doesNotMatch(runWithLocale("en", () => renderWebSearchSentence(left, [])), /quota/u, "Settings stops saying it too");
+
+    await search.choose(WEB_SEARCH_BUILTIN_SOURCE);
+    assert.equal(await refusedAfter(() => search.choose(other)), WEB_SEARCH_QUOTA_EXHAUSTED, "the search that was out still says why it failed");
+    assert.deepEqual(await builtin(), ["ready", false], "and leaves no notice on a source the person has left");
+
+    await search.choose(WEB_SEARCH_BUILTIN_SOURCE);
+    assert.equal(await refusedAfter(), WEB_SEARCH_QUOTA_EXHAUSTED);
+    assert.deepEqual(await builtin(), ["quota_exhausted", true], "chosen again, its next search says how it stands");
+  } finally {
+    await host.close();
+    if (before === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = before;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 test("one-character queries and the provider's complete formatted excerpt survive the public action", async t => {
   const snippet = "# 標題\n\n短。\n\n" + "本來的換行與 [連結](https://example.org)。 ".repeat(24);
   await withBuiltin(t, { snippet }, async (seen, search) => {

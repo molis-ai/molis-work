@@ -54,6 +54,7 @@ export const gitManifest: PluginManifest = {
     { permission: "review:git-index", reason: "发起暂存或取消暂存的操作审阅，经你明确批准后才修改暂存区", reason_text: { key: "git.permission.review-git-index.reason" } },
     { permission: "review:git-operation", reason: "发起提交、分支、推送、合并、拉取与解决冲突的操作审阅，经你明确批准后才执行", reason_text: { key: "git.permission.review-git-operation.reason" } },
     // A writer's worktree and bringing a child's result back, for a plugin that runs rounds (Coding), moved here with the Host's service (109-2).
+    { permission: "review:git-commit-push", reason: "发起只提交指定文件并推送的审查，逐个文件给你看过、经你批准后才执行", reason_text: { key: "git.permission.review-git-commit-push.reason" } },
     { permission: "review:git-worktree-remove", reason: "发起移除独立工作树审查，经你批准后才删除目录", reason_text: { key: "git.permission.review-git-worktree-remove.reason" } },
     { permission: "review:git-worktree", reason: "发起创建独立工作树的审查，经你批准后才创建目录", reason_text: { key: "git.permission.review-git-worktree.reason" } },
     { permission: "review:git-integration", reason: "发起把子任务或在独立工作树里运行的会话的文件改动应用回主工作区的审查，经你批准后才写入", reason_text: { key: "git.permission.review-git-integration.reason" } },
@@ -62,7 +63,8 @@ export const gitManifest: PluginManifest = {
     { permission: "connections:use", reason: "用你选的 GitHub 账号读取这个仓库的 PR", reason_text: { key: "git.permission.connections-use.reason" } },
     { permission: "actions:invoke", reason: "请 GitHub 插件读取 PR、检查和评论", reason_text: { key: "git.permission.actions-invoke.reason" } },
     // What the person approved on the platform's card goes out as their own act, through the action directory (S-plugin-send-card).
-    { permission: "actions:delegate", reason: "发出你在平台的卡上看过并按下发出的内容", reason_text: { key: "git.permission.actions-delegate.reason" } },
+    { permission: "actions:delegate", reason: "发出你在平台的卡上看过并按下发出的内容，或把你点了「去修复」的事交给别的插件做", reason_text: { key: "git.permission.actions-delegate.reason" } },
+    { permission: "agent:run", reason: "你点「去修复」时，请能改项目文件的插件新开一段对话去修", reason_text: { key: "git.permission.agent-run.reason" } },
     { permission: "vcs:run", reason: "经平台的受限通道运行 git：读取仓库，或执行你批准过的操作", reason_text: { key: "git.permission.vcs-run.reason" } },
   ],
   databases: { partition: GIT_DATABASE },
@@ -73,6 +75,7 @@ export const gitManifest: PluginManifest = {
     { kind: "git-index", document: "file-changes", title_text: { key: "git.review.git-index.title" }, writes_workspace: true,
       reconcile_action: { capability_id: gitActions.reconcileIndex.capability_id } },
     { kind: "git-operation", document: "operation", title_text: { key: "git.review.git-operation.title" }, writes_workspace: true },
+    { kind: "git-commit-push", document: "file-changes", title_text: { key: "git.review.git-commit-push.title" }, writes_workspace: true },
     // A worktree is made beside the output, never in it: other writers of the output are not told the folder is busy.
     { kind: "git-worktree-remove", document: "operation", title_text: { key: "git.review.git-worktree-remove.title" }, writes_workspace: true },
     { kind: "git-worktree", document: "operation", title_text: { key: "git.review.git-worktree.title" }, writes_workspace: false },
@@ -147,6 +150,9 @@ export const gitManifest: PluginManifest = {
     { route_id: "git.pulls.handle", method: "POST", path: "/pulls/handled" },
     { route_id: "git.pulls.file", method: "GET", path: "/pulls/file" },
     { route_id: "git.pulls.check", method: "GET", path: "/pulls/check" },
+    { route_id: "git.pulls.fix", method: "POST", path: "/pulls/fixes" },
+    { route_id: "git.pulls.fixes", method: "GET", path: "/pulls/fixes" },
+    { route_id: "git.pulls.fix-stop", method: "POST", path: "/pulls/fixes/stop" },
     { route_id: "git.pulls.ask", method: "POST", path: "/pulls/sends", max_body_bytes: CHUNKED_JSON_POST_BYTES },
     { route_id: "git.pulls.sends", method: "GET", path: "/pulls/sends" },
     { route_id: "git.pulls.check-send", method: "POST", path: "/pulls/sends/check" },

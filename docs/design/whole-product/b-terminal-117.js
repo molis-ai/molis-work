@@ -53,7 +53,7 @@ REG.term = {
   render: id => { const m = TERMS(); m.on = true; return `${hd(id, ib("chat", L("放回对话旁边", "Back beside the conversation", "会話の横に戻す"), "tmdock"))}<div class="sc tmv">${tmBody(m)}</div>`; }
 };
 
-POPS.tmend = () => ({ at: "#tmx", w: 300, h: `<div class="tmask">${L("还有东西在跑，结束就停了。", "Something is still running and will stop.", "まだ実行中です。終了すると止まります。")}${bt(L("结束", "End", "終了"), "tmkill", "", "s")}</div>` });
+POPS.tmend = () => ({ at: "#tmx", w: 300, h: `<div class="tmask">${L("还有程序没结束，结束终端可能会停掉它们。", "Something here has not finished. Ending the terminal may stop it.", "まだ終わっていないプログラムがあります。ターミナルを終了すると止まることがあります。")}${bt(L("结束", "End", "終了"), "tmkill", "", "s")}</div>` });
 
 /* ---- 对话里：请你来、读了什么、接着办 ---- */
 const tmRead = (x, i) => { const n = x.l.filter(([c]) => c === "u").length, k = x.l.filter(([, t]) => tmHide(t) !== t).length, on = TERMS().open[i]; return `<div class="bd"><button class="tmr" data-a="tmlines" data-v="${i}" aria-expanded="${!!on}">${I("term")}<span>${L(`看了终端最近 ${x.l.length} 行`, `Read the last ${x.l.length} lines of the terminal`, `ターミナルの直近 ${x.l.length} 行を確認`)}${k ? L(` · 遮掉 ${k} 处密钥`, ` · ${k} secret hidden`, ` · 秘密情報 ${k} 件を伏せました`) : ""}</span>${I(on ? "down" : "chev")}</button>${on ? `<div class="df tms">${x.l.map(([c, t]) => tmRow([c, tmHide(t)])).join("")}</div>` : ""}</div>`; };

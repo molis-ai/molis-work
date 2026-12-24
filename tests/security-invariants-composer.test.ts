@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, defineSubjectContextAction, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import * as composer from "@molis-ai/molis-work-contracts/platform/composer";
 import { composerDraftKey } from "@molis-ai/molis-work-design-system";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AssistantHandoffPreview, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -239,12 +241,29 @@ test("S-composer-source-call N42–N56: a pick the page let go of is cancelled a
 test("UIC-10 the start-up sweep names the drafts whose project or plugin is gone, and nothing else", async (t) => {
   const { f, project, mount } = await composerHome(t);
   const key = (place: string, install: string) => composerDraftKey({ project: place, install, entry: "comment", conversation: "c1" });
-  const kept = [key(project.project_id, mount.id), key(project.project_id, "workbench"), key("home", "69ce165b-6b5a-4034-98c5-bb64a975990b"), "mw.other:x", "unrelated"];
+  const recycled = await f.project("回收站里的");
+  const bin = openTestSqlite(join(f.home, "projects", "catalog.db"));
+  bin.prepare("INSERT INTO project_recycle(project_id,recycled,generation,observed_at) VALUES(?,1,1,?)").run(recycled.project_id, new Date().toISOString());
+  bin.close();
+  const kept = [key(recycled.project_id, mount.id), key(recycled.project_id, "workbench"), key(project.project_id, mount.id), key(project.project_id, "workbench"), key("home", "69ce165b-6b5a-4034-98c5-bb64a975990b"), "mw.other:x", "unrelated"];
   const gone = [key("p-deleted", mount.id), key("p-deleted", "workbench"), `molis-plugin-page:h:${mount.id}:p-deleted:${key("p-deleted", mount.id)}`];
   const response = await f.request("/api/composer/drafts/sweep", { method: "POST", body: { keys: [...kept, ...gone, 7] } });
   assert.equal(response.status, 200, await response.clone().text());
-  assert.deepEqual(await response.json(), { remove: gone }, "a project no longer in the Home goes whole, a framed page's too; this project's plugin, the Workbench's own, Home drafts and other keys stay");
+  assert.deepEqual(await response.json(), { remove: gone }, "a project no longer in the Home goes whole, a framed page's too; one in the recycle bin keeps what it can come back to; this project's plugin, the Workbench's own, Home drafts and other keys stay");
   assert.equal((await f.request("/api/composer/drafts/sweep", { method: "GET" })).status, 405);
+  // A catalog refused for its version gives the Home's own pages an empty project list, which says nothing of what is gone.
+  const version = (value?: string) => {
+    const db = openTestSqlite(join(f.home, "projects", "catalog.db"));
+    const { value: was } = db.prepare("SELECT value FROM catalog_meta WHERE key='schema_version'").get() as { value: string };
+    if (value !== undefined) db.prepare("UPDATE catalog_meta SET value=? WHERE key='schema_version'").run(value);
+    db.close();
+    return was;
+  };
+  const current = version("99999");
+  const refused = await f.request("/api/composer/drafts/sweep", { method: "POST", body: { keys: [...kept, ...gone] } });
+  assert.ok(refused.status >= 400, String(refused.status));
+  assert.equal("remove" in await refused.json(), false);
+  version(current);
 });
 
 test("S-composer-source-call item 4: a picked note the target cannot read stops the send; nothing is written", async (t) => {

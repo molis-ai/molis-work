@@ -581,8 +581,6 @@
     "feed.actions.briefs-read.description": "Reads titles, source names, and summaries by ID for display labels without loading full bodies.",
     "feed.actions.items-admit.title": "Admit item to Inbox",
     "feed.actions.items-admit.description": "Adds a Feed item to Inbox (reopening it if already handled) and runs the active next-step rule.",
-    "feed.actions.notifications-receive.title": "Receive plugin notifications",
-    "feed.actions.notifications-receive.description": "Receives plugin notifications into the Plugin notifications source and runs active rules, keeping the message even if evaluation fails.",
     "feed.actions.subject-read.title": "Read Feed item and links",
     "feed.actions.subject-read.description": "Reads a Feed item’s current text, version, and links for accurate reference.",
     "feed.actions.source-subject-read.title": "Read source status and links",
@@ -660,7 +658,6 @@
     "feed.hand-in.workflow.name": "Workflows",
     "feed.hand-in.workflow.description": "Items handed to Feed or Inbox by workflows",
     "feed.hand-in.other.name": "Added items",
-    "feed.hand-in.other.description": "Items added to Feed or Inbox through placement, the floating bar, the assistant, or MCP",
-    "feed.notification.source-description": "Notifications sent by plugins"
+    "feed.hand-in.other.description": "Items added to Feed or Inbox through placement, the floating bar, the assistant, or MCP"
   }
 }

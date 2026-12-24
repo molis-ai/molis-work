@@ -131,6 +131,8 @@ export interface WorkTasks {
   waiting(): { key: string; provider: string; title: string; event: WorkLineEvent }[];
   loose(): BackgroundTaskRow[];
   unreadable(): ReadonlySet<string>;
+  /** The tasks, by id, whose own state could not be read this time. */
+  unread(): string[];
   questions(of: ActionSubject | BackgroundTaskRow): { task: string; id: string; ask: string; answers: BackgroundTaskRow["decisions"][number]["answers"][number]["role"][]; hasChanges: boolean; busy: boolean }[];
   open(id: string): void;
   close(): boolean;
@@ -289,6 +291,7 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     waiting: () => st[0].filter(taskAsks).flatMap(task => { const event = servedBy(task); return event ? [{ key: `${keyOf(task.subject)}|${task.decisions[0]?.id ?? ""}`, provider: task.source.provider_id, title: task.title, event }] : []; }),
     loose: () => orderedTasks(st[0].filter(task => taskAsks(task) && !taskEnded(task) && !servedBy(task))),
     unreadable: () => unread,
+    unread: () => st[0].filter(task => task.state === "unavailable").map(task => task.subject.id),
     questions: of => ("subject" in of ? [of] : orderedTasks(serving(of)).filter(taskAsks))
       .flatMap(task => task.decisions.map(decision => ({ task: task.id, id: decision.id, ask: decision.ask, answers: decision.answers.map(answer => answer.role), hasChanges: decisionHasChanges(decision), busy: answers.busy(task, decision.id) }))),
     asking: subject => st[0].filter(task => taskAsks(task) && !taskEnded(task) && [task.subject, ...task.serves].some(one => keyOf(one) === keyOf(subject))),

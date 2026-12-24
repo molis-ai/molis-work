@@ -67,10 +67,10 @@ export class SurfaceCompositionService {
     const deadline = retainedDeadline ?? startDeadline(ports.signal);
     try {
       checkCurrent(ports);
-      const checked = await deadline.wait(ports.beforeEffect().then(() => true));
+      const checked = await deadline.prepare(ports.beforeEffect().then(() => true));
       checkCurrent(ports);
       if (!checked) throw surfaceErrors.compose_failed("Surface position lookup failed", { key: "common.error.internal" });
-      const catalog = await deadline.wait(Promise.resolve(ports.catalog()));
+      const catalog = await deadline.prepare(Promise.resolve(ports.catalog()));
       checkCurrent(ports);
       if (!catalog) throw surfaceErrors.compose_failed("Plugin catalog unavailable", { key: "common.error.internal" });
       const plugins = home ? catalog.filter(plugin => plugin.home && plugin.state !== "uninstalled") : catalog;
@@ -87,7 +87,7 @@ export class SurfaceCompositionService {
       const delivered = deliveredSubjects(request);
       current();
       if (!deadline.active) throw surfaceErrors.compose_failed("Action discovery deadline expired", { key: "common.error.internal" });
-      const discovered = await deadline.wait(Promise.resolve(ports.discover()));
+      const discovered = await deadline.prepare(Promise.resolve(ports.discover()));
       current();
       if (!discovered) throw surfaceErrors.compose_failed("Action directory unavailable", { key: "common.error.internal" });
       const views = home ? discovered.views.filter(view => view.provider.project_id === undefined || view.provider.project_id === ports.caller.project_id) : discovered.views;

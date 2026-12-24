@@ -6,19 +6,20 @@ import test from "node:test";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { DatabaseSync } from "node:sqlite";
 import { AssistantStore, onPartitionReminder, tellPartitionReminder, type PartitionReminder } from "@molis-ai/molis-work-app-local-host";
-import { tellReminder } from "../apps/local-host/dist/notifications/reminders.js";
+import { overviewRemindersRead, ownReminderMoved, tellReminder } from "../apps/local-host/dist/notifications/reminders.js";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 
 const reminder = (over: Partial<PartitionReminder>): PartitionReminder => ({ partition_id: "project-a", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", install_id: "todo-install",
-  entry_key: "task:t1", due_at: "2026-09-29T09:03:00Z", late: false, source_title: "待办", title: "给王总回电话", open: { surface: builtinPluginUuid("todo"), id: "t1" }, ...over });
+  entry_key: "task:t1", source: "overview", due_at: "2026-09-29T09:03:00Z", late: false, title: "给王总回电话", open: { surface: builtinPluginUuid("todo"), id: "t1" }, ...over });
 
 const tell = (store: AssistantStore, item: PartitionReminder) => tellReminder(store.notices, item, "Asia/Shanghai");
 
@@ -45,8 +46,8 @@ test("a reminder that fell due in a partition is told once, where to open it; on
 
   // B2R-05 / UPP-32. The same saved interruption still has the original subject when the reader changes language.
   for (const late of [false, true]) {
-    const entry = reminder({ plugin_id: imagesManifest.plugin_uuid, install_id: installIdentity(imagesManifest), entry_key: `job:${late}`, late,
-      interrupted: true, source_title: imagesManifest.name, title: "🌃 海报", open: { surface: builtinPluginUuid("images"), id: "poster" } });
+    const entry = reminder({ plugin_id: imagesManifest.plugin_uuid, install_id: installIdentity(imagesManifest), entry_key: `job:${late}`, source: "plugin", late,
+      interrupted: true, title: "🌃 海报", open: { surface: builtinPluginUuid("images"), id: "poster" } });
     assert.equal(tell(store, entry), true);
     assert.equal(tell(store, entry), false);
     const saved = toldNow(store.notices).find(n => n.open?.id === "poster");
@@ -57,6 +58,37 @@ test("a reminder that fell due in a partition is told once, where to open it; on
     assert.match(noticeText(saved, "ja"), late ? /🌃 海报\n中断しました（予定/u : /🌃 海报\n.*に中断しました/u);
     assert.equal(store.notices.settle({ notice_id: saved.notification_id }, "seen"), 1);
   }
+});
+
+// 125-3a: a reminder is over with its time, whoever took the time away, and nothing else of that plugin goes with it.
+test("a reminder told is taken down when its row loses or moves the time, and when the plugin cancels or moves its own entry", async t => {
+  const home = await mkdtemp(join(tmpdir(), "reminder-over-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  ensureStorageSpace(home);
+  const told = () => (withPersonNotices(home, false, ({ all }) => all.current()) ?? []).map(row => row.key).sort();
+  const say = (over: Partial<PartitionReminder>) => withPersonNotices(home, true, notices => tellReminder(notices, reminder(over), "Asia/Shanghai"))!;
+  const at = "2026-09-29T09:03:00Z", owner = reminder({}), row = (id: string) => `reminder:overview:"task:${id}"@${at}`, own = (key: string) => `reminder:plugin:"${key}"@${at}`;
+  for (const entry_key of ["task:t1", "task:t2", "task:t3"]) say({ entry_key });
+  for (const entry_key of ["job", "job:2"]) say({ entry_key, source: "plugin" });
+  say({ entry_key: "task:t1", partition_id: "elsewhere" });
+  assert.equal(told().length, 6);
+
+  const times = new Map([["task:t1", "2026-09-29T09:03:00.000Z"], ["task:t2", "2026-10-01T09:00:00.000Z"]]);
+  overviewRemindersRead(home, owner, key => times.get(key) ?? null);
+  assert.deepEqual(told(), [row("t1"), row("t1"), own("job"), own("job:2")].sort(), "the one that moved and the one that has no time are over; another space's stands");
+  ownReminderMoved(home, owner, "job", at);
+  assert.equal(told().length, 4, "the same time again changes nothing");
+  ownReminderMoved(home, owner, "job", "2026-09-30T09:03:00Z");
+  assert.deepEqual(told(), [row("t1"), row("t1"), own("job:2")].sort(), "an entry whose key begins the same stands");
+  ownReminderMoved(home, owner, "job:2");
+  assert.deepEqual(told(), [row("t1"), row("t1")]);
+});
+
+test("a reminder under a kind of the plugin's own carries that kind's level and the plugin's sentence", () => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"), () => new Date("2026-09-29T09:04:00Z"));
+  const body = { owner: builtinPluginUuid("todo"), key: "todo.notification.nudge-reply" };
+  assert.equal(tell(store, reminder({ channel: { channel_id: "nudge", recommended: "gentle" }, body })), true);
+  assert.deepEqual(store.notices.all.current().map(row => [row.channel_id, row.level, row.content.detail]), [["nudge", "gentle", body]]);
 });
 
 // Decision 91: the entry's name as the person wrote it is kept whole in the saved notice text and the open target (a page shortens it on screen only).
@@ -123,6 +155,12 @@ test("W2-18-S8-TODO-01: a real Todo reminder automatically produces one Assistan
     assert.equal(notices[0]!.open?.project_id, PERSONAL_SPACE_PROJECT_ID, "the notice opens the todo where it is");
     await new Promise(resolve => setTimeout(resolve, 500));
     assert.deepEqual((await noticesOf()).map(notice => notice.notification_id), [notices[0]!.notification_id], "a settled entry is not told again");
+    // Done before it was seen: there is nothing left to be reminded of.
+    await request(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items/${created.item.id}/status`, { status: "done" });
+    for (const end = Date.now() + 15_000; (await noticesOf()).length;) {
+      assert.ok(Date.now() < end, "the reminder outlived its todo");
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
   } finally {
     server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous;

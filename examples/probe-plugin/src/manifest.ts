@@ -44,6 +44,8 @@ export const probeManifest: PluginManifest = {
     "attention:write": { reason: "Mark shared notes", key: "probe.permission.attention-write" },
     "notifications:write": { reason: "Notify you about shared notes", key: "probe.permission.notifications-write" },
   }),
+  notifications: { channels: [{ channel_id: "shared", name: "Note shared", name_text: { key: "probe.notification.shared" },
+    description: "A note was shared", description_text: { key: "probe.notification.shared-about" }, recommended: "gentle" }] },
   ...service,
   actions: [readNotes.definition, ...localizeManifestActions(PROBE_ACTIONS, actionKeys)],
   artifacts: { produces: [{ ...NOTE_TYPE, title: "探针笔记", preview: { capability_id: probeActions.preview.capability_id } }], consumes: [NOTE_TYPE] },

@@ -12,26 +12,26 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, JUDGMENT_RESULT_TYPE, intakeMaterial, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderPort, PluginBackgroundClient, PluginDatabase, PluginDatabaseTransaction, PluginDefinition, PluginJobControl, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ATTENTION_ENTRIES_TABLE, OVERVIEW_TABLE, PLUGIN_NOTIFICATION_DELIVERY_ACTOR } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ATTENTION_ENTRIES_TABLE, OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { PluginEvidenceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import {
-  closeHomeExtensionHost, createNotificationDelivery, createPluginPlatform, declaredNotificationReceivers, DEMO_PROJECT_ID, existingPartitionPluginHost,
+  closeHomeExtensionHost, createPluginPlatform, DEMO_PROJECT_ID, existingPartitionPluginHost,
   LocalProjectDatabase, openHomePluginStore, PartitionPlatformServices, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard,
   withFunctionsService,
 } from "@molis-ai/molis-work-app-local-host";
 import { connectorPluginSlotActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { captureHostLog, runWithLocale, runWithRegisteredText, type HostLogEntry } from "@molis-ai/molis-work-host-base";
-import { installIdentity, PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { homeIntegrationRegistry, installHostUiText, MolisWorkLocalHost, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
 import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretStore, ensureStorageSpace, LocalSqliteStorage, openPartitionLibrary, releaseHeldHomeSqlite, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { goalEntryActions, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { createConnectionWatch, createFeedContentHandlers, createFeedInboxHandlers, createFeedItemHandlers, createFeedPlugin, createFeedSourceSyncLease, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID, assembleFeedApplication, feedCaptureUse, feedContentActions, feedInboxActions, feedItemActions, feedNotificationActions, feedQueryActions, feedRuleActions, feedManifest, feedSourceActions, feedSubjectAction, keepFeedReconcile, type FeedApplication, type FeedDirectorySnapshot } from "@molis-ai/molis-work-plugin-feed";
+import { createConnectionWatch, createFeedContentHandlers, createFeedInboxHandlers, createFeedItemHandlers, createFeedPlugin, createFeedSourceSyncLease, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID, assembleFeedApplication, feedCaptureUse, feedContentActions, feedInboxActions, feedItemActions, feedQueryActions, feedRuleActions, feedManifest, feedSourceActions, feedSubjectAction, keepFeedReconcile, type FeedApplication, type FeedDirectorySnapshot } from "@molis-ai/molis-work-plugin-feed";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { artifactsActions, ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
@@ -220,7 +220,7 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
   }
   feedStorage = new LocalSqliteStorage(scope.libraryPath());
   const feedDb = feedStorage.db;
-  const projectOnlyTable = /\b(artifacts|artifact_versions|plugin_notifications)\b/u;
+  const projectOnlyTable = /\b(artifacts|artifact_versions)\b/u;
   const count = (sql: string, ...parameters: unknown[]) => {
     const target = projectOnlyTable.test(sql) ? store.db : feedDb;
     return (target.prepare(sql).get(...parameters as never[]) as { n: number }).n;
@@ -1202,108 +1202,18 @@ test("RAC-1025 each Runtime Feed action that uses an account declares what it ne
   assert.ok(declared(feedInboxActions.material).includes("connections:use"));
   // 4e-2f: the actions that give an item's retained text, and those that judge a new item by it, declare evidence:read; the status of accounts does not.
   for (const definition of [feedQueryActions.snapshot, feedQueryActions.item, feedInboxActions.material, feedInboxActions.content, feedContentActions.read, feedRuleActions.previewJudgment,
-    feedSourceActions.sync, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate, feedNotificationActions.receive,
+    feedSourceActions.sync, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate,
     // FI-C-03: a promotion takes the item's text as the Goal's input, the Goal's linked material is that text, and a recommendation holds only for the text judged.
     feedItemActions.promote, feedQueryActions.linkedContext, feedRuleActions.recommendations]) assert.ok(declared(definition).includes("evidence:read"), definition.capability_id);
   assert.ok(!declared(feedQueryActions.connections).includes("evidence:read"));
   // The actions that wait for a scene's judgment are concurrent, and the scene is declared with what its callbacks write.
   const scheduling = (definition: ActionDefinition) => feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.scheduling;
-  for (const definition of [feedSourceActions.sync, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate, feedNotificationActions.receive]) assert.equal(scheduling(definition), "concurrent", definition.capability_id);
+  for (const definition of [feedSourceActions.sync, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate]) assert.equal(scheduling(definition), "concurrent", definition.capability_id);
   assert.deepEqual(feedManifest.judgment_uses!.map(use => use.use_id), ["feed.capture"]);
   for (const permission of ["judgments:use", "judgments:read", "judgments:write", "actions:delegate"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), permission);
   // The status is a pure read, asked of the permission service as one (总规范 §5.9 统筹口径二十四): it names no pull permission, no source and nothing of an account.
   assert.ok(!declared(feedQueryActions.connections).includes("sources:pull_connector"), "the status names no pull permission");
   assert.ok(!declared(feedQueryActions.connections).includes("connections:use"), "the status names no source and nothing of an account");
-  // 4e-2e: the platform finds the receiver by its action's declaration (an intake of notifications, batch 44), and the action is for the platform's own delivery only. W1-f: the reference names Feed as its provider, so a same-named action of another plugin never receives the delivery.
-  assert.deepEqual(feedManifest.actions!.filter(action => intakeMaterial(action.action.intake, "notification")).map(action => action.capability_id), ["feed.notifications.receive"]);
-  assert.deepEqual([RECEIVER.reference, feedManifest.actions!.find(action => action.capability_id === RECEIVER.reference.capability_id)!.action.audiences], [{ capability_id: "feed.notifications.receive", provider_id: feedManifest.plugin_uuid }, ["workflow"]]);
-  assert.ok(RECEIVER.permissions.includes("attention:write"), "the delivery is given what admitting the item to the Inbox needs");
-});
-
-// RAC-1027 .. RAC-1028 (4e-2e; provisional numbers): the platform's notifications reach a Runtime Feed as the platform's own delivery, in one commit.
-const RECEIVER = declaredNotificationReceivers([feedManifest])[0]!;
-const SENDER = "7d418963-cccf-4266-9875-c361543d8e29";
-const delivery = (key: string, sender = SENDER) => ({ notification_id: `n-${key}`, sender_plugin_id: sender, sender_name: "Sender", sender_install_id: "install-1", sender_generation: "g1",
-  key, title: `Title ${key}`, summary: "A summary", body: `Body of ${key}`, open_plugin_id: sender, created_at: "2026-10-26T12:00:00.000Z" });
-/** The platform's notification service as a caller: the workflow audience under its own identity, holding what the receiving action declares. */
-function platformCaller(refuseFrom?: number, identity: Pick<ActionCallContext, "actor_id" | "audience" | "principal"> = { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "workflow", principal: { kind: "system" } }) {
-  let checks = 0;
-  const context: ActionCallContext = { ...identity, project_id: DEMO_PROJECT_ID, permissions: [...RECEIVER.permissions],
-    assert_authority_current: () => { checks += 1; if (refuseFrom !== undefined && checks >= refuseFrom) throw new ActionError("actions.forbidden", "the caller was revoked", { text_key: "" }); } };
-  return { context, checks: () => checks };
-}
-
-test("RAC-1027 a Runtime Feed takes the platform's notification as one write: the plugin's source, the item and its Inbox entry, once per key", async t => {
-  const f = await platform(t);
-  const receive = (key: string, sender = SENDER) => f.client.invoke(platformCaller().context, RECEIVER.reference, delivery(key, sender)) as Promise<{ item_id: string; created: boolean }>;
-  const first = await receive("one");
-  assert.equal(first.created, true);
-  assert.equal(f.count("SELECT count(*) AS n FROM feed_sources WHERE source_id = ?", `plugin-notifications:${SENDER}`), 1);
-  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE item_id = ? AND title = ?", first.item_id, "Title one"), 1);
-  assert.equal(f.count(`SELECT count(*) AS n FROM ${ATTENTION_ENTRIES_TABLE} WHERE subject_type = 'feed_item' AND subject_id = ?`, first.item_id), 1, "the item is in the Inbox as it is received");
-  assert.ok(f.count("SELECT count(*) AS n FROM events WHERE object_id = ? AND actor_id = ?", first.item_id, PLUGIN_NOTIFICATION_DELIVERY_ACTOR) >= 1, "the journal names the platform's delivery");
-  // The same key is the same notification; another key from the same sender is another item in the same source.
-  const again = await receive("one");
-  assert.deepEqual([again.created, again.item_id], [false, first.item_id]);
-  const second = await receive("two");
-  assert.equal(second.created, true);
-  assert.deepEqual([f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", `plugin-notifications:${SENDER}`), f.count("SELECT count(*) AS n FROM feed_sources WHERE kind = 'plugin'")], [2, 1]);
-  // Another sender has a source of its own.
-  await receive("one", "ec816a07-64a6-4a90-a5d1-0df59fc85458");
-  assert.equal(f.count("SELECT count(*) AS n FROM feed_sources WHERE kind = 'plugin'"), 2);
-});
-
-test("RAC-1027 only the platform's notification service delivers: a person, a workflow or an Agent under another identity is refused, and nothing is written", async t => {
-  const f = await platform(t);
-  const written = () => f.count(`SELECT (SELECT count(*) FROM feed_sources WHERE kind = 'plugin') + (SELECT count(*) FROM feed_items) + (SELECT count(*) FROM ${ATTENTION_ENTRIES_TABLE}) AS n`);
-  const before = written();
-  for (const identity of [{ actor_id: OWNER, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } }, { actor_id: OWNER, audience: "workflow" as const, principal: { kind: "workflow" as const, workflow_id: OWNER } }, { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } },
-    { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "agent" as const, principal: { kind: "assistant" as const } }]) {
-    await assert.rejects(f.client.invoke(platformCaller(undefined, identity).context, RECEIVER.reference, delivery("refused")), { code: "actions.forbidden" }, JSON.stringify(identity));
-  }
-  // The platform's identity without the permissions the action declares is refused too.
-  await assert.rejects(f.client.invoke({ ...platformCaller().context, permissions: ["feed:read"] }, RECEIVER.reference, delivery("no-permissions")), { code: "actions.forbidden" });
-  assert.equal(written(), before);
-});
-
-test("RAC-1028 a notification delivered by a caller who is revoked at any point is all there or not there: the source, the item and the Inbox entry together", async t => {
-  const f = await platform(t);
-  const probe = platformCaller();
-  await f.client.invoke(probe.context, RECEIVER.reference, delivery("probe", "65b41545-0e29-478d-833b-1c2d053ba665"));
-  const asked = probe.checks();
-  assert.ok(asked >= 2, "a delivery asks its caller more than once: " + asked);
-  // A later delivery asks a few more times than the first (the Inbox has more in it), so the sweep covers a good way past what the probe asked.
-  let cutOff = 0, committedFirst = 0;
-  for (let from = 1; from <= asked * 2; from += 1) {
-    const sender = `44489f94-5dcd-4bd2-b55b-11ba5a1106bf${from}`, source = `plugin-notifications:${sender}`;
-    const outcome = await f.client.invoke(platformCaller(from).context, RECEIVER.reference, delivery(`sweep-${from}`, sender)).then(() => "done" as const, () => "refused" as const);
-    const parts = [f.count("SELECT count(*) AS n FROM feed_sources WHERE source_id = ?", source), f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", source),
-      f.count(`SELECT count(*) AS n FROM ${ATTENTION_ENTRIES_TABLE} WHERE subject_type = 'feed_item' AND subject_id IN (SELECT item_id FROM feed_items WHERE source_id = ?)`, source)];
-    // All of it or none of it; a caller revoked after the commit has delivered (the call is refused, the notification is there).
-    assert.ok(parts.every(count => count === parts[0]) && parts[0]! <= 1, `revoked at check ${from}: ${parts}`);
-    if (outcome === "done") assert.deepEqual(parts, [1, 1, 1]);
-    else if (parts[0] === 0) cutOff += 1; else committedFirst += 1;
-  }
-  assert.ok(cutOff >= 1 && committedFirst >= 1, `the sweep reached both sides of the commit (cut off before ${cutOff}, after ${committedFirst})`);
-});
-
-test("RAC-1028 the platform's own delivery hands a queued notification to the Runtime Feed, and keeps it queued while Feed is stopped", async t => {
-  const f = await platform(t);
-  const queue = new PluginNotificationQueue(f.store.db);
-  const row = (key: string) => ({ project_id: DEMO_PROJECT_ID, sender_plugin_id: SENDER, sender_install_id: "install-1", sender_generation: "g1", key, title: `Queued ${key}`, summary: "s",
-    body: `Body of ${key}`, open_plugin_id: SENDER, created_at: "2026-10-26T12:00:00.000Z" });
-  const flush = () => createNotificationDelivery({ project_id: DEMO_PROJECT_ID, queue, client: f.client, receivers: () => declaredNotificationReceivers([feedManifest]), senderName: () => "Sender" }).flush();
-  const delivered = (key: string) => f.store.db.prepare("SELECT item_id, delivered_at, last_error_code FROM plugin_notifications WHERE key = ?").get(key) as { item_id: string | null; delivered_at: string | null; last_error_code: string | null };
-  queue.enqueue(row("live"));
-  await flush();
-  const live = delivered("live");
-  assert.ok(live.delivered_at && live.item_id, JSON.stringify(live));
-  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE item_id = ? AND title = ?", live.item_id!, "Queued live"), 1);
-  // Feed is stopped: the notification waits in the platform's queue, not lost and not written anywhere else.
-  await f.running.runtime.stop(f.installId());
-  queue.enqueue(row("waiting"));
-  await flush();
-  assert.deepEqual([delivered("waiting").delivered_at, f.count("SELECT count(*) AS n FROM feed_items WHERE title = ?", "Queued waiting")], [null, 0]);
 });
 
 // RAC-1029 (4e-2f; provisional number)
@@ -1433,75 +1343,40 @@ test("RAC-1215 a judgment of the Inbox that fails after a committed sync reports
   assert.equal(f.count("SELECT count(*) AS n FROM feed_source_runs WHERE source_id = ? AND phase = 'interrupted'", f.sourceId), 0);
 });
 
-// RAC-1028 (FI-6, D6-2; provisional number): what a delivered notification brings in is judged after its commit, as the delivery's own call,
-// like any other item Feed takes in. These replace the Host's own Feed hooks that tests/schedule-operations.test.ts used to bind.
-async function delivering(t: TestContext) {
-  const f = await judging(t), queue = new PluginNotificationQueue(f.store.db);
-  const send = async (key: string) => {
-    queue.enqueue({ project_id: DEMO_PROJECT_ID, sender_plugin_id: SENDER, sender_install_id: "install-1", sender_generation: "g1", key, title: `Title ${key}`, summary: "s",
-      body: `Body of ${key}: 用户的笔记正文`, open_plugin_id: SENDER, created_at: "2026-10-26T12:00:00.000Z" });
-    await createNotificationDelivery({ project_id: DEMO_PROJECT_ID, queue, client: f.client, receivers: () => declaredNotificationReceivers([feedManifest]), senderName: () => "Sender" }).flush();
-    return f.store.db.prepare("SELECT notification_id, item_id, delivered_at, last_error_code FROM plugin_notifications WHERE key = ?").get(key) as
-      { notification_id: string; item_id: string | null; delivered_at: string | null; last_error_code: string | null };
-  };
-  const judgedSubjects = () => f.seen.home.flat().map(subject => `${subject.kind}:${subject.id}`).sort();
-  return { ...f, send, judgedSubjects };
-}
+// RAC-1028 D4-d: a hand-in is judged after its commit, so a judgment that fails then takes neither the item nor its Inbox entry back, and the
+// judgments still to come run. The Inbox's own failure is the call's; the capture rule's is Feed's to record (RAC-1121).
+const NOTE = "用户的笔记正文";
+const handIn = (key: string) => ({ request_id: key, title: `Title ${key}`, body: `Body of ${key}: ${NOTE}` });
+const judgedSubjects = (f: Awaited<ReturnType<typeof judging>>) => f.seen.home.flat().map(subject => `${subject.kind}:${subject.id}`).sort();
 
-test("RAC-1028 a notification the platform delivers is judged after its commit as the delivery's call: the capture rule, then the Inbox and Home on what it opened", async t => {
-  const f = await delivering(t);
+test("RAC-1028 D4-d: the Inbox's judgment failing after a hand-in keeps the item and its entry, and Home still judges both", async t => {
+  const f = await judging(t);
   await f.rule({ contains: "judged" });
-  const row = await f.send("judged-1");
-  assert.ok(row.delivered_at && row.item_id && row.last_error_code === null, JSON.stringify(row));
-  assert.equal(f.seen.judged.length, 1, "the capture rule asked the model once");
-  assert.ok(f.seen.judged[0]!.includes("Body of judged-1"), "it read the item");
-  const recorded = f.ledger().filter(entry => entry.use_id === feedCaptureUse.use_id);
-  assert.deepEqual(recorded.map(entry => [entry.subject.kind, entry.subject.id, entry.outcome]), [["feed_item", row.item_id, "ok"]]);
-  const entries = f.entriesOf(row.item_id!);
-  assert.equal(entries.length, 1, "the item is in the Inbox once");
-  assert.deepEqual(f.seen.inbox.flat(), [feedKey(entries[0]!.entry_id)], "the Inbox judged the entry the delivery opened");
-  assert.deepEqual(f.judgedSubjects(), [`feed_item:${row.item_id}`, `inbox_entry:${feedKey(entries[0]!.entry_id)}`].sort(), "Home judged the item and the entry");
-});
-
-test("RAC-1028 D4-d: a judgment that fails after a delivered notification keeps the item, the other judgments still run, and the platform logs only the code", async t => {
-  const f = await delivering(t);
-  await f.rule({ contains: "judged" });
-  f.seen.onInbox = async () => { throw new ActionError("inbox.rule_store_down", "rule store: 用户的笔记正文", { text_key: "" }); };
-  const log: HostLogEntry[] = [], restore = captureHostLog(log);
-  let row: Awaited<ReturnType<typeof f.send>>;
-  try { row = await f.send("judged-2"); } finally { restore(); }
-  // Delivered, not left queued to be offered again: the item and its entry were committed before the judgments started.
-  assert.ok(row.delivered_at && row.item_id && row.last_error_code === null, JSON.stringify(row));
-  const entries = f.entriesOf(row.item_id!);
+  f.seen.onInbox = async () => { throw new ActionError("inbox.rule_store_down", "rule store", { text_key: "" }); };
+  await assert.rejects(f.client.invoke(caller(JUDGING).context, feedContentActions.receive, handIn("judged-2")), { code: "inbox.rule_store_down" });
+  const { item_id: itemId } = f.feedDb.prepare("SELECT item_id FROM feed_items WHERE external_id = ?").get("judged-2") as { item_id: string };
+  const entries = f.entriesOf(itemId);
   assert.equal(entries.length, 1, "the item and its Inbox entry are kept");
   assert.equal(f.seen.judged.length, 1, "the capture rule judged the item");
   assert.deepEqual(f.seen.inbox.flat(), [feedKey(entries[0]!.entry_id)], "the Inbox was asked, and failed");
-  assert.deepEqual(f.judgedSubjects(), [`feed_item:${row.item_id}`, `inbox_entry:${feedKey(entries[0]!.entry_id)}`].sort(), "Home still judged both after the Inbox failed");
-  const failed = log.filter(line => line.event === "judgment_failed");
-  assert.deepEqual(failed.map(line => [line.level, line.area, line.error, line.fields]), [["warn", "plugin_notifications", undefined,
-    { project_id: DEMO_PROJECT_ID, notification_id: row.notification_id, receiver: FEED_PLUGIN_ID, error_code: "inbox.rule_store_down" }]]);
-  assert.ok(!JSON.stringify(log).includes("笔记正文"), "neither the failure's message nor the notification's text is logged");
+  assert.deepEqual(judgedSubjects(f), [`feed_item:${itemId}`, `inbox_entry:${feedKey(entries[0]!.entry_id)}`].sort(), "Home still judged both after the Inbox failed");
 });
 
-// RAC-1121 (T-007): the other half of the old D4-d, the capture rule's own judgment failing. Feed records the failure in the Home's
-// ledger as a judgment that needs review, with its code only; the delivery is not failed by it, and the Inbox and Home judge as usual.
-test("RAC-1121 RAC-1028 D4-d: a capture rule whose judgment fails after a delivered notification records the failure in the ledger by its code, and the Inbox and Home still judge", async t => {
-  const f = await delivering(t);
+test("RAC-1121 RAC-1028 D4-d: a capture rule whose judgment fails after a hand-in records the failure in the ledger by its code, and the Inbox and Home still judge", async t => {
+  const f = await judging(t);
   await f.rule({ contains: "judged" });
-  f.seen.onJudge = async () => { throw new ActionError("functions.model_down", "模型不可用：用户的笔记正文", { text_key: "" }); };
+  f.seen.onJudge = async () => { throw new ActionError("functions.model_down", `模型不可用：${NOTE}`, { text_key: "" }); };
   const log: HostLogEntry[] = [], restore = captureHostLog(log);
-  let row: Awaited<ReturnType<typeof f.send>>;
-  try { row = await f.send("judged-3"); } finally { restore(); }
-  assert.ok(row.delivered_at && row.item_id && row.last_error_code === null, JSON.stringify(row));
+  let written: ReturnType<typeof itemOf>;
+  try { written = await f.client.invoke(caller(JUDGING).context, feedContentActions.receive, handIn("judged-3")).then(itemOf); } finally { restore(); }
   assert.equal(f.seen.judged.length, 1, "the capture rule asked the model once, and it failed");
   const recorded = f.ledger().filter(entry => entry.use_id === feedCaptureUse.use_id);
-  assert.deepEqual(recorded.map(entry => [entry.subject.kind, entry.subject.id, entry.outcome, entry.error_code]), [["feed_item", row.item_id, "needs_review", "functions.model_down"]]);
-  const entries = f.entriesOf(row.item_id!);
-  assert.equal(entries.length, 1, "the item and its Inbox entry are kept");
+  assert.deepEqual(recorded.map(entry => [entry.subject.kind, entry.subject.id, entry.outcome, entry.error_code]), [["feed_item", written.item_id, "needs_review", "functions.model_down"]]);
+  const entries = f.entriesOf(written.item_id);
+  assert.equal(entries.length, 1, "the item is in the Inbox once, for the person to look at");
   assert.deepEqual(f.seen.inbox.flat(), [feedKey(entries[0]!.entry_id)], "the Inbox still judged the entry");
-  assert.deepEqual(f.judgedSubjects(), [`feed_item:${row.item_id}`, `inbox_entry:${feedKey(entries[0]!.entry_id)}`].sort(), "Home still judged the item and the entry");
-  assert.deepEqual(log.filter(line => line.event === "judgment_failed"), [], "a failure Feed recorded is not the delivery's");
-  assert.ok(!JSON.stringify([recorded, log]).includes("笔记正文"), "neither the ledger nor the log keeps the failure's message");
+  assert.deepEqual(judgedSubjects(f), [`feed_item:${written.item_id}`, `inbox_entry:${feedKey(entries[0]!.entry_id)}`].sort(), "Home still judged the item and the entry");
+  assert.ok(!JSON.stringify([recorded, log]).includes(NOTE), "neither the ledger nor the log keeps the failure's message");
 });
 
 // FI-C-03 (specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §13): the promotion, the Goal's linked material and the capture
@@ -1668,7 +1543,7 @@ test("RAC-510 a hand-in a capture rule matches is kept as a version of the messa
   const written = await f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, { request_id: "pin-1", title: "Please pin me", body: "b" }).then(itemOf);
   assert.deepEqual(pinned(written.item_id), [{ plugin: feedManifest.plugin_uuid, signature: feedManifest.plugin_uuid, author: OWNER }]);
   assert.equal(f.count(`SELECT count(*) AS n FROM ${ATTENTION_ENTRIES_TABLE} WHERE subject_id = ? AND reason = 'artifact_out_failed'`, written.item_id), 0, "the capture did not fail");
-  for (const definition of [feedContentActions.receive, feedNotificationActions.receive, feedRuleActions.evaluate, feedSourceActions.sync, feedSourceActions.wake]) {
+  for (const definition of [feedContentActions.receive, feedRuleActions.evaluate, feedSourceActions.sync, feedSourceActions.wake]) {
     const declared = feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.permissions;
     assert.ok(declared.includes("artifact:write"), `${definition.capability_id}: ${JSON.stringify(declared)}`);
   }
@@ -2291,31 +2166,30 @@ test("F-pm3-03 Runtime Feed validates Gmail source scopes without throwing not-i
   assert.equal((JSON.parse(persisted.config_json) as { scope?: string }).scope, "in:inbox is:unread");
 });
 
-test("F-pm3-09 notification delivery judges only its own ingested item and entry without draining other queued work", async t => {
-  const f = await delivering(t);
+test("F-pm3-09 a hand-in judges only its own item and entry without draining other queued work", async t => {
+  const f = await judging(t);
   await f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, {
     request_id: "existing-queued-item",
     title: "PR #418",
-    body: "Existing queued item before notification",
+    body: "Existing queued item before the hand-in",
   });
   f.seen.judged.length = 0;
   f.seen.inbox.length = 0;
   f.seen.home.length = 0;
   await f.rule({ contains: "PR #418" }, "demo-rule");
-  await f.rule({ contains: "judged" }, "notif-rule");
+  await f.rule({ contains: "judged" }, "hand-in-rule");
   assert.deepEqual([f.seen.judged.length, f.seen.inbox.length, f.seen.home.length], [0, 0, 0]);
 
-  const row = await f.send("judged-isolated");
-  assert.ok(row.delivered_at && row.item_id && row.last_error_code === null, JSON.stringify(row));
-  assert.equal(f.seen.judged.length, 1, "only the notification's item is judged");
+  const written = await f.client.invoke(caller(JUDGING).context, feedContentActions.receive, handIn("judged-isolated")).then(itemOf);
+  assert.equal(f.seen.judged.length, 1, "only the new item is judged");
   assert.ok(f.seen.judged[0]!.includes("Body of judged-isolated"));
-  const entries = f.entriesOf(row.item_id!);
+  const entries = f.entriesOf(written.item_id);
   assert.equal(entries.length, 1);
-  assert.deepEqual(f.seen.inbox.flat(), [feedKey(entries[0]!.entry_id)], "only the notification's Inbox entry is judged");
+  assert.deepEqual(f.seen.inbox.flat(), [feedKey(entries[0]!.entry_id)], "only the new item's Inbox entry is judged");
   assert.deepEqual(
-    f.judgedSubjects(),
-    [`feed_item:${row.item_id}`, `inbox_entry:${feedKey(entries[0]!.entry_id)}`].sort(),
-    "Home judges only the notification's item and entry",
+    judgedSubjects(f),
+    [`feed_item:${written.item_id}`, `inbox_entry:${feedKey(entries[0]!.entry_id)}`].sort(),
+    "Home judges only the new item and entry",
   );
 });
 
@@ -2342,7 +2216,7 @@ test("F-pm3-09 feed.items.inbox flushes the exact manual Inbox entry rather than
   assert.deepEqual(f.seen.inbox.flat(), [feedKey(manualEntry.entry_id)], "manual admission judges the manual entry, not the older source_rule entry");
 });
 
-test("F-pm3-09 a step that throws inside its write leaves neither its item nor anything to judge", async t => {
+test("F-pm3-09 a judged step whose write is undone leaves neither its item nor anything to judge", async t => {
   const directory = mkdtempSync(join(tmpdir(), "feed-judgeown-rollback-"));
   const file = join(directory, "project.db");
   seedDemoBoard(file);
@@ -2379,20 +2253,22 @@ test("F-pm3-09 a step that throws inside its write leaves neither its item nor a
     imported_at: now,
     updated_at: now,
   });
+  let pending: Promise<unknown> | undefined;
   assert.throws(() => feedDatabaseOf(store.db, DEMO_PROJECT_ID).transaction(() => {
-    void feed.ingestItemJudged({
+    pending = feed.ingestItemJudged({
       source,
       externalId: "rollback-ext-1",
       title: "Should not linger",
       summary: "summary",
       occurredAt: now,
       attention: { reason: "source_rule" },
-    }, undefined, () => {
-      throw new ActionError("actions.cancelled", "aborted inside step", { text_key: "" });
     });
+    throw new ActionError("actions.cancelled", "aborted inside the write", { text_key: "" });
   })(), { code: "actions.cancelled" });
 
+  await pending;
   await feed.flushPendingJudgments();
+  assert.deepEqual(feed.snapshot(DEMO_PROJECT_ID).feed_items.filter(item => item.source_id === source.source_id), []);
   assert.deepEqual(judgedItems, []);
   assert.deepEqual(judgedEntries, []);
 });

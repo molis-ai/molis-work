@@ -226,6 +226,7 @@ export interface UiPageReviewQuery {
   readonly sessionId?: string | null;
   readonly workspaceId?: string | null;
   readonly runSession?: string;
+  /** At most this many that are settled, the newest first, beside every one that still waits; `0`: only what waits. */
   readonly limit?: number;
 }
 /** Completion only; detailed review contents and receipts remain in the trusted Host. */

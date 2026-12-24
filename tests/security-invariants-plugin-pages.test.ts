@@ -17,6 +17,7 @@ import { deferred, homeProbe, pageIssuer, serveHomeRuntime } from "./fixtures/ho
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
+import { shouldNotifySync } from "../apps/local-host/dist/web-http.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -268,8 +269,11 @@ test("SYS-15 S-47 page actions use the real definition, the permission service a
   const { page_id } = await opened.json();
   const invoke = (reference: { capability_id: string; provider_id?: string }, input: unknown = {}) =>
     f.request("/api/host/plugin-page-actions", { method: "POST", headers: { "x-molis-plugin-page": page_id }, body: { reference, input } });
+  // A page may ask the same thing every few seconds: only what can have changed something is a reason to sync.
+  const syncs: boolean[] = []; f.server.on("request", (_request, response) => { response.once("finish", () => syncs.push(shouldNotifySync(response))); });
   const own = await invoke(source.save, { text: "own-page" }); assert.equal(own.status, 200, await own.clone().text());
   assert.equal((await (await invoke(source.state)).json()).value, "own-page");
+  assert.deepEqual(syncs, [true, false]);
   // 113 W1-e C-05: the page is the plugin's own script, so its own calls speak as the plugin for the person, never as the person acting directly.
   assert.deepEqual(source.seen.at(-1)?.principal, { kind: "plugin", plugin_uuid: source.id });
   assert.equal(source.seen.at(-1)?.audience, "user");

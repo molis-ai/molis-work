@@ -1,3 +1,4 @@
+import "./fixtures/own-home.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentPrompt, bodiesOf, declarationsOf, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";

@@ -443,7 +443,7 @@ test("P2-96: probe-plugin uses distinct locale keys, English methods, safe route
       events: { publish() {} },
       outputs: { select: () => ({ version_uuid: FIXED_UUID }) },
       fixedVersions: { fix: async () => ({ version: { version_uuid: FIXED_UUID, ordinal: 1 } }), readJson: async () => ({}) },
-      notifications: { send: async () => ({ created: true }) },
+      notifications: { send: async () => ({ notification_id: "notice-1", outcome: "new" }), settle: async () => {} },
       due: { list: () => ({ items: [] }), register() {} },
       actions: { invoke: async () => { throw new Error("should not invoke action for invalid route body"); } },
     },

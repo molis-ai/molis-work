@@ -43,6 +43,7 @@ import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 
 // PEQ-05 (specs/plugin-equal-standing/contract-design.md §5): the repository's third-party sample uses only contracts and the plugin SDK, and
 // declares what the built-in plugins declare. The Host offers each to the person as it offers a built-in one, and MCP reads its resume summary.
@@ -520,11 +521,15 @@ test("the sample's helper goes on until the sample's own check finds the note, w
     const write = (body.tools as Array<{ name: string; description: string }>).find(tool => /Write one sample note/.test(tool.description));
     return turn === 2 ? { name: write!.name, input: { title: "周五前交报名表" } } : "写好了：周五前交报名表。";
   }, home.withCatalog);
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["storage:private", "agent:run"] };
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["storage:private", "agent:run", "notifications:write"] };
   const call = async <O>(name: string, input: unknown) => await home.host.actionClient(project.reference).invoke(caller, { capability_id: id(name), provider_id: PLUGIN }, input) as O;
   assert.equal((await call<{ phase: string }>("helper.run", { request: "记一下周五前交报名表" })).phase, "completed");
   assert.equal(model.requests.length, 3, "the reply that only claimed the note did not end the run");
-  assert.deepEqual((await call<{ items: Array<{ title: string }> }>("notes.list", {})).items.map(note => note.title), ["周五前交报名表"]);
+  const { items: notes } = await call<{ items: Array<{ id: string; title: string }> }>("notes.list", {});
+  assert.deepEqual(notes.map(note => note.title), ["周五前交报名表"]);
+  // 125-3a: a plugin from outside tells the person under the kind it declares, with nothing of it known to the platform.
+  assert.deepEqual(withPersonNotices(home.home, false, ({ all }) => all.current())!.filter(row => row.owner_id === PLUGIN).map(row => [row.channel_id, row.level, row.content.text, row.content.detail, row.content.open]),
+    [["helper-done", "gentle", { owner: PLUGIN, key: "notes.notification.helper-wrote" }, { literal: "周五前交报名表" }, { surface: PLUGIN, id: notes[0]!.id, project_id: project.project_id }]]);
 });
 
 test("Home dock judges with the joins enabled in each project, across install and disable", sandboxTimeout, async t => {

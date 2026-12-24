@@ -258,6 +258,7 @@ test("QEA-43: unavailable materials leave no input, and a long personal suppleme
   assert.equal(later.phase, "completed", later.stop_reason);
   assert.equal(again, false, "the compacted conversation still says how to read the long supplement");
   const messages = f.requests.slice(mark).filter(request => namedTool(request, "read-round-text")).map(request => JSON.stringify(request.messages));
-  assert.ok(!messages[0]!.includes(tail), "the later round starts with that pointer only");
+  // What the last round read of it stands with that round's own steps, as they were.
+  assert.ok(!messages[0]!.includes(text.slice(0, 200)), "the later round starts with the pointer, never the whole");
   assert.ok(messages.at(-1)!.includes(tail), "and reads the long original's last line by the same id");
 });

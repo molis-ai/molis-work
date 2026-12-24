@@ -143,12 +143,13 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     assert.ok(round.run_id);
     assert.equal(uses[0]!.run_ref, round.run_id, "the named Skill is traceable to its accepting round");
 
-    // The next round does not carry it; the Skill is listed with a compact per-round handle (sN) instead of its verbose SkillSelection.
+    // The next round does not carry it: it is told that the choice no longer holds. The Skill is listed with a compact per-round handle (sN) instead of its verbose SkillSelection.
     await service.send({ text: "再补一条：李四负责预算", request_id: "method-send-2", work_id: sent.work.work_id }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
     const second = requests.at(-1)!;
     const catalog = methods(second)!;
-    assert.equal(roundMaterialText(second, "material-method-1"), undefined);
+    assert.equal(roundMaterialText(second, "material-method-1"), undefined, "its words stand where they were said, and are said to hold no longer");
+    assert.equal((await service.read(sent.work.work_id)).rounds[1]!.materials.length, 0);
     assert.ok(!catalog.includes("先读 references/template.md"), "a chosen method is for its own round only");
     const skills = methodRows(catalog).filter(row => row.kind === "skill");
     const listedSkill = skills.find(row => row.name === skill.name);
@@ -769,7 +770,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     await until(async () => (await service.read(sentB.work.work_id)).work.state === "completed", "case B");
     assert.deepEqual(deliveredActions(), Array.from({ length: 1100 }, (_, idx) => actionFor(idx)));
     assert.ok(store.undos("web-user", workB.work_id).every(u => u.told), "all delivered undos are marked told");
-    assert.deepEqual(JSON.parse(joinedParts("unsettled")), ["pending", "completed"].map(state => ({ action: actionFor(state), state })));
+    for (const [id, state] of [["unsettled-pending", "pending"], ["unsettled", "completed"]] as const) assert.deepEqual(JSON.parse(joinedParts(id)), [{ action: actionFor(state), state }]);
     assert.ok(!joinedParts("undone").includes(longUndoTitle), "display names stay on the work view");
     assert.deepEqual(store.unsettled("web-user", workB.work_id, true).map(change => change.change_id), ["change-pending"]);
 

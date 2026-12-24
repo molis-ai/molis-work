@@ -3563,7 +3563,7 @@
     "workbench.account-verification.verification-incomplete-cancel-start-again": "確認が完了しませんでした。キャンセルしてからやり直してください。",
     "workbench.account-verification.verify-sign-method": "サインイン方法を確認",
     "workbench.account.accept-ownership": "オーナー権限を引き継ぐ",
-    "workbench.account.account-service-not-configured-local-features-remain-available": "アカウントサービスは未設定ですが、ローカル機能は引き続き利用できます。",
+    "workbench.account.account-service-not-configured": "アカウントサービスが設定されていないため、まだログインできません。",
     "workbench.account.account-state-changed-go-back-reload-before-continuing": "アカウント状態が変更されました。戻って再読み込みしてから続行してください。",
     "workbench.account.admin": "管理者",
     "workbench.account.allow-sign-window-open-try-again": "サインインウィンドウが開くのを許可してから再度お試しください。",

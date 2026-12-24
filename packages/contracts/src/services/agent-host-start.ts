@@ -68,6 +68,11 @@ export interface AgentStartExecution extends ActionCallOrigin {
    * with the round, and never given to a child.
    */
   readHeldText?(id: string, signal: AbortSignal): Promise<string | undefined>;
+  /**
+   * Which of these sources the caller can no longer read: deleted, archived, kept from it now, or its owner is off. Asked as a round
+   * starts, of what earlier rounds of the conversation were told (`AgentTextMaterial.quotes`). Absent: none of them can be.
+   */
+  goneSources?(quotes: readonly MaterialRef[]): Promise<readonly MaterialRef[]>;
   /** Host-delivered child question pending IDs included in this round's opening materials, for durable delivery receipts. */
   delivered_questions?: readonly string[];
   /** The work owner's exact subject for this Run, supplied only by the trusted Host. */
@@ -138,6 +143,26 @@ export type AgentTextMaterial = MaterialNotices & {
   text: string;
   /** Offer this immutable original by range for this run, outside the initial model context. */
   read_by_range?: true;
+  /**
+   * The sources whose content this text repeats, each as it is read again. What a round is told stays in the conversation, so once the
+   * caller can no longer read one of them the Host takes the text out of it, with the summaries made from it. A picked piece names itself.
+   */
+  quotes?: readonly MaterialRef[];
+  /**
+   * Told once and true for good: what the person sent with this message, a result, a letter. A later round does not give it again and it still
+   * stands. Any other material is how things are now: give it every round it holds, and the first round without it is told it no longer does.
+   */
+  told_once?: true;
+  /**
+   * Lent to this round alone: no later one is sent it, and it is taken back before the next one starts. Say it only of what may not stay, because
+   * the next round then reads the steps of this one at full price and what the model thought is dropped.
+   */
+  this_round_only?: true;
+  /**
+   * This text says that something could not be read for this round: what goes under the material ids that start with this. What the
+   * conversation was told under them stands as it was, for a failed read is no ending.
+   */
+  unread?: string;
   /**
    * Optional registered instruction prompt ID owned by the calling plugin (`request.plugin_id`). When set, the Agent
    * Host resolves the effective prompt (user override or declared default) at run start, prepends it whole ahead of `text`
@@ -255,6 +280,13 @@ const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(mat
 export function onDemandTextMaterial(material: AgentTextMaterial): AgentTextMaterial {
   return { ...material, read_by_range: true, delivery: "on-demand", total_chars: material.text.length, delivered_chars: 0 };
 }
+
+/** Said of what could not be read for a round: a failed read is no ending. */
+export const UNREAD_NOW = { unavailable: true, told_before: "stands" } as const;
+
+/** What a round is told instead of something that could not be read for it: what goes under the material ids that start with `under` (`AgentTextMaterial.unread`). */
+export const unreadMaterial = (under: string, title: string): AgentTextMaterial =>
+  ({ material_id: `${under}:unread`, title, text: JSON.stringify(UNREAD_NOW), unread: under });
 
 /** Keep a material whole through the range reader when its header and verbatim body exceed the inline budget. */
 export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): AgentTextMaterial {
@@ -843,11 +875,12 @@ interface AgentStartInputFields extends MaterialNotices {
   /** What the caller does with a live pick whose file changed since it was picked (absent: `refuse`), unless the pick says its own (`changed`). */
   materials_changed?: AgentPickChangedPolicy;
   /**
-   * This send's name for its picks' citation addresses (91-4 CUI-11), eight lowercase hex digits (SDK `citationPrefix`). Each pick that
-   * travels with its text is addressed `#ref-<materials_cite>-<n>`, n its place among `materials` from 1: its header gives the model its
+   * The answer cites the picks (91-4 CUI-11). Each pick that travels with its text is addressed `#ref-<name>-<n>`, n its place among
+   * `materials` from 1 and the name taken from the picks and the revisions read: the same texts keep their addresses in every round, and
+   * an address never names two texts. Its header gives the model its
    * first line's address and how many lines it has, and the round's frozen material records the address as `cite`. Absent: none is.
    */
-  materials_cite?: string;
+  materials_cite?: boolean;
   /** Images for the model to see in this Run; refused when the selected model is marked as not seeing images. */
   image_materials?: AgentImageMaterial[];
   /**

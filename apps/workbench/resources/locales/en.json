@@ -3779,7 +3779,7 @@
     "workbench.account-verification.verification-incomplete-cancel-start-again": "Verification incomplete. Cancel and start again.",
     "workbench.account-verification.verify-sign-method": "Verify sign-in method",
     "workbench.account.accept-ownership": "Accept ownership",
-    "workbench.account.account-service-not-configured-local-features-remain-available": "Account service is not configured. Local features remain available.",
+    "workbench.account.account-service-not-configured": "Account service is not configured, so signing in is not possible yet.",
     "workbench.account.account-state-changed-go-back-reload-before-continuing": "Account state changed. Go back and reload before continuing.",
     "workbench.account.admin": "Administrator",
     "workbench.account.allow-sign-window-open-try-again": "Allow the sign-in window to open and try again.",

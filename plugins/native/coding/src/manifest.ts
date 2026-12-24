@@ -247,7 +247,7 @@ export const codingManifest: PluginManifest = {
   overview_projection: { kinds: ["background_task"] },
   // What waits for an approval needs no kind here: the platform tells that for every plugin.
   notifications: { channels: [
-    { channel_id: "asks", name: "问你一句", name_text: { key: "coding.notice.asks" }, description: "AI 停下来问你，回答了才接着做", description_text: { key: "coding.notice.asks-about" }, recommended: "strong" },
+    { channel_id: "asks", name: "问你一句", name_text: { key: "coding.notice.asks" }, description: "AI 停下来问你，或等你决定接不接着做", description_text: { key: "coding.notice.asks-about" }, recommended: "strong" },
     { channel_id: "round-done", name: "这一轮办完了", name_text: { key: "coding.notice.round-done" }, description: "交给 Coding 的一轮办完了，或没办成停下了", description_text: { key: "coding.notice.round-done-about" }, recommended: "gentle" },
   ] },
   // What runs on after the call that set it off, each stopping with the activation. PG-038: an accepted round is followed until it

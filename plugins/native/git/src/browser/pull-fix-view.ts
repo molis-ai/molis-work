@@ -1,5 +1,5 @@
 import { escapeHtml as esc, icon, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { fixBlock, type FixBlock } from "../pull-fix-block.js";
+import { checkNameOf, fixBlock, type FixBlock } from "../pull-fix-block.js";
 import type { PullFix, PullFixes } from "../pull-fix-schemas.js";
 import type { PullDetail } from "../pull-schemas.js";
 import { baseName, type WritesState } from "./pull-writes-view.js";
@@ -53,7 +53,7 @@ function told({ executor, state, doing, files, left, commit }: PullFix): string 
 }
 
 /** What a commit of a fix is called until the person says otherwise. */
-const messageFor = ({ kind, target, files }: PullFix): string => kind === "check" ? uiText.text("git.fix.message-check", { name: target }) : uiText.text("git.fix.message-talk", { files: format.list.text(files.map(baseName)) });
+const messageFor = ({ kind, target, files }: PullFix): string => kind === "check" ? uiText.text("git.fix.message-check", { name: checkNameOf(target) }) : uiText.text("git.fix.message-talk", { files: format.list.text(files.map(baseName)) });
 export const messageOf = (state: FixState, fix: PullFix): string => state.messages.get(fix.id) ?? messageFor(fix);
 
 /**
@@ -76,8 +76,8 @@ function shipPart(state: FixState, pull: PullDetail, fix: PullFix, inFile: boole
 export function fixPart(state: FixState, pull: PullDetail, kind: PullFix["kind"], target: string, inFile = false): { readonly act: string; readonly below: string } {
   const with_ = offered(state, pull), place = fixPlace({ kind, target });
   if (!with_) return { act: "", below: "" };
-  // A check is one of a commit: what was done about it on an earlier one is not told of this one.
-  const fix = with_.fixes.find(one => fixPlace(one) === place && one.state !== "gone" && (kind !== "check" || one.head_sha === pull.head_sha)), starting = state.starting === place;
+  // A check is one of a commit: what was done about it on an earlier one is not told of this one, unless it is still to be committed.
+  const fix = with_.fixes.find(one => fixPlace(one) === place && one.state !== "gone" && (kind !== "check" || one.head_sha === pull.head_sha || one.left.length > 0)), starting = state.starting === place;
   const act = !fix || !goes(fix) ? fixBlock(pull, with_) === null && !starting && !(fix && state.card?.place === shipPlace(fix)) ? button("fix", uiText(fix ? "git.fix.again" : "git.fix.start"), place, !fix && kind === "check" ? "primary" : fix ? "ghost" : "secondary", state.starting !== null) : "" : "";
   const trouble = state.fixTrouble?.place === place ? `<p class="pr-hint" role="alert" data-fix-trouble></p>` : "";
   if (starting) return { act, below: `<p class="pr-hint" role="status" data-pull-anchor="fix:${esc(place)}">${uiText("git.fix.starting", { executor: with_.taker.title })}</p>` };

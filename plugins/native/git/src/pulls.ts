@@ -8,7 +8,7 @@ import { gitErrors, gitRefusal } from "./errors.js";
 import { GITHUB_SLOT } from "./github-slot.js";
 import { handledComments } from "./pull-handled.js";
 import type { PullCheck, PullDetail, PullFile, PullMessage, PullHere, PullsAnswer, PullStanding, PullSummary, PullTalk } from "./pull-schemas.js";
-import { currentBranch, folder, notRepository, optionalGit, runGit, type GitPlatform } from "./vcs.js";
+import { currentBranch, folder, notRepository, optionalGit, remoteBranch, runGit, type GitPlatform } from "./vcs.js";
 
 /** `alias`: the host is a name from the person's own SSH settings, which say where it leads and are not read here. */
 export type RemotePlace = { readonly kind: "github"; readonly owner: string; readonly name: string } | { readonly kind: "elsewhere"; readonly host: string; readonly alias: boolean } | { readonly kind: "local" };
@@ -124,7 +124,7 @@ export function gitPulls(platform: GitPlatform) {
   /** Only what the folder has noted already: to look for a commit it does not hold could fetch it. */
   const pushedTo = async (workspaceId: string, { branch, name }: Pick<FolderPlace, "branch" | "name">): Promise<string | null> => {
     const vcs = platform.vcs();
-    return vcs && branch && name ? (await optionalGit(vcs, folder(workspaceId), ["rev-parse", "-q", "--verify", "--end-of-options", `refs/remotes/${name}/${branch}`], 1))?.trim() ?? null : null;
+    return vcs && branch && name ? remoteBranch(vcs, workspaceId, name, branch) : null;
   };
   const list = async (workspaceId: string): Promise<PullsAnswer> => {
     const at = await place(workspaceId), { place: found, branch } = at, pushed = found?.kind === "github" ? await pushedTo(workspaceId, at) : null;

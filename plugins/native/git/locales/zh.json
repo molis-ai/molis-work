@@ -259,6 +259,7 @@
     },
     "git.review.value.commits-new-branch": "整个分支（远端还没有这个分支）",
     "git.review.value.commits-with": "这一个，和本机还没推送的 {count} 个",
+    "git.review.value.commits-with-some": "这一个，和本机还没推送的其他提交",
     "git.review.value.behind": {
       "plural_arg": "count",
       "forms": {
@@ -763,6 +764,7 @@
     "git.fix.mixed": "{files} 里原来就有别的没提交的修改，和这次改的混在一起了，不能只提交它改的。看过以后，在下面的文件列表里自己暂存、提交。",
     "git.fix.beside": "这期间 {files} 也变了，不知道是不是它改的，不会一起提交。",
     "git.fix.beside-more": "这期间 {files} 等 {count} 个文件也变了，不知道是不是它改的，不会一起提交。",
+    "git.fix.stray": "{count} 处改好了，还没提交",
     "git.fix.stop": "停下",
     "git.fix.open": "去对话里看",
     "git.fix.answer": "去对话里回答",

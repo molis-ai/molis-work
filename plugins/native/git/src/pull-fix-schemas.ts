@@ -20,7 +20,7 @@ const fix = objectSchema({ id, kind, target: id, head_sha: text, executor: text,
   session: nullableSchema(objectSchema({ kind: text, id: text })) });
 /** Who would do it, or `null` when no plugin here can; and the folder as it is, for `fixBlock`. `remote`: where a push for the pull request goes. */
 const taker = nullableSchema(objectSchema({ title: text, problem: nullableSchema(text), here: flag }));
-const local = objectSchema({ head: nullableSchema(text), upstream: nullableSchema(text), behind: { type: "integer", minimum: 0 }, merging: flag, remote: nullableSchema(text) });
+const local = objectSchema({ head: nullableSchema(text), upstream: nullableSchema(text), behind: flag, merging: flag, remote: nullableSchema(text) });
 export const pullFixOutput = objectSchema({ fix }), pullFixesOutput = objectSchema({ taker, local, fixes: arraySchema(fix) }), pullFixStopOutput = objectSchema({ stopped: { const: true } });
 export type PullFixes = InferActionInput<typeof pullFixesOutput>;
 export type PullFix = PullFixes["fixes"][number];

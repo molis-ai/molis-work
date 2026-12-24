@@ -175,7 +175,7 @@ test("classification, trusted session identity and disabled state survive the pu
 
 test("settling a versioned candidate changes formal text and metadata with one CAS and replays only the same decision", async t => {
   const f = await fixture(t), formal = await f.bound().write(save);
-  const proposed = await f.bound().candidates.propose({ ...where, text: "Use a short release checklist", origin: "person", expected_version: 0, operation_id: "propose-checklist" });
+  const proposed = await f.bound().candidates.propose({ ...where, text: "Use a short release checklist", origin: "person", meta: here, expected_version: 0, operation_id: "propose-checklist" });
   assert.ok(proposed.version > 0);
   const command = { ...where, candidate_id: proposed.candidate_id, candidate_expected_version: proposed.version, operation_id: "settle-checklist",
     target: { memory_id: formal.memory_id, expected_version: formal.version,

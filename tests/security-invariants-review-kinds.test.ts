@@ -411,7 +411,7 @@ test("PG035-GIT-03 the inputs are the actions' schemas: an extra field is droppe
   assert.deepEqual(h.reviews.list(h.projectId).map(review => review.review_id), [staged.review_id], "only the staging review was started");
 });
 
-test("S-35 S-50 PG035-GIT-04 a staging review whose call is withdrawn, or whose caller stops, before it is created is never created", { timeout: 60_000 }, async t => {
+test("S-35 S-50 PG035-GIT-04 a staging, branch or push review whose call is withdrawn, or whose caller stops, before it is created is never created", { timeout: 60_000 }, async t => {
   const h = await openGitHost(t);
   const holder = await h.start("holder", [...GIT_ACTION_GRANTS, READ]);
   const revision = await h.revisions(holder.actions);
@@ -422,6 +422,19 @@ test("S-35 S-50 PG035-GIT-04 a staging review whose call is withdrawn, or whose 
   // The calling installation stops while the review reads the project's folders: its last check refuses, and no review is published.
   h.duringRead(1, () => holder.runtime.stop(holder.install_id, { preserve_enabled: true }));
   await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-stopped")), CALLER_STOPPED);
+  // A local operation and a push are held to the same: withdrawn, aborted, or their caller stopped on the way, neither is ever created.
+  h.git("init", "-q", "--bare", join(h.root, "remote.git")); h.git("remote", "add", "origin", join(h.root, "remote.git"));
+  const push = (operationRevision: string, operation_id: string) => ({ workspace_id: h.workspaceId, operation_id, revision: operationRevision, operation: { action: "push" as const, remote: "origin", set_upstream: true } });
+  for (const [name, ask] of [
+    ["branch", (actions: typeof holder.actions, at: string, id: string, control?: Parameters<typeof actions.invoke>[2]) => actions.invoke(gitActions.prepareOperation, h.branch(at, id), control)],
+    ["push", (actions: typeof holder.actions, at: string, id: string, control?: Parameters<typeof actions.invoke>[2]) => actions.invoke(gitActions.prepareRemoteOperation, push(at, id), control)],
+  ] as const) {
+    const caller = await h.start(`holder-${name}`, [...GIT_ACTION_GRANTS, READ]), { operation } = await h.revisions(caller.actions);
+    await assert.rejects(ask(caller.actions, operation, `${name}-withdrawn`, { beforeEffect: async () => { throw new ActionError("actions.cancelled", "Call withdrawn", { text_key: "common.error.cancelled" }); } }), { code: "actions.cancelled" }, name);
+    await assert.rejects(ask(caller.actions, operation, `${name}-aborted`, { signal: aborted.signal, beforeEffect: async () => {} }), { name: "AbortError" }, name);
+    h.duringRead(1, () => caller.runtime.stop(caller.install_id, { preserve_enabled: true }));
+    await assert.rejects(ask(caller.actions, operation, `${name}-stopped`), CALLER_STOPPED, name);
+  }
   assert.deepEqual(h.reviews.list(h.projectId), []);
   assert.equal(h.git("show", ":README.md"), "fixture\n");
 });

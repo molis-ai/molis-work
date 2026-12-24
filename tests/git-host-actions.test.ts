@@ -60,7 +60,7 @@ test("Git's actions keep fixed ownership and reject impersonation", { timeout: 3
 });
 
 // Asked of Git again, everything else in the Host waits until Git's own process answers. The page waited longer for that than for git itself.
-test("what Git's page reads is answered without asking Git again and again what it depends on", { timeout: 60_000 }, async t => {
+test("what Git's page reads, and what it prepares for approval, is answered without asking Git again and again what it depends on", { timeout: 60_000 }, async t => {
   // Which of Git's running actions asked, and what for. From before the Home opens: its plugins keep the client they are started with.
   const asked: { readonly by: string; readonly about: string }[] = [], client = LocalHost.prototype.client;
   t.mock.method(LocalHost.prototype, "client", function (this: LocalHost<unknown>, project: Parameters<typeof client>[0]): ReturnType<typeof client> {
@@ -84,10 +84,19 @@ test("what Git's page reads is answered without asking Git again and again what 
   assert.equal((await page.invoke(gitActions.selectDiff, { workspace_id, path: ["README.md"], side: "worktree" })).result.outcome, "diff");
   assert.equal((await page.invoke(gitActions.conflict, { workspace_id, path: "README.md" })).outcome, "error", "nothing is in conflict here");
   assert.ok(JSON.stringify(await page.invoke(gitActions.directoryList, { limit: 20 })).includes("README.md"));
-  // A staging still names what it needs: this count sees it, so nothing counted for the others is nothing asked.
-  assert.ok((await page.invoke(gitActions.prepareIndex, { workspace_id, action: "stage", operation_id: randomUUID() })).review_id);
-  assert.ok(asked.some(({ by, about }) => by === gitActions.prepareIndex.capability_id && about === projectDirectoryActions.get.capability_id), "a staging is held to its dependencies as it goes");
-  for (const read of [gitActions.state, gitActions.summary, gitActions.operations, gitActions.results, gitActions.selectDiff, gitActions.conflict, gitActions.directoryList]) {
+  // A folder has one review waiting at a time: each is taken back before the next is asked for.
+  const takeBack = async ({ review_id }: { review_id: string }) => assert.equal((await page.invoke(gitActions.withdrawOperation, { review_id })).withdrawn, true);
+  await takeBack(await page.invoke(gitActions.prepareIndex, { workspace_id, action: "stage", operation_id: randomUUID() }));
+  f.git("init", "-q", "--bare", join(f.root, "remote.git")); f.git("remote", "add", "origin", join(f.root, "remote.git"));
+  // The repository read every caller shares still names what it needs: this count sees it, so nothing counted for the others is nothing asked.
+  const read = await page.invoke(gitActions.inspect, { workspace_id, kind: "summary" });
+  assert.ok(read.outcome === "summary");
+  assert.ok(asked.some(({ by, about }) => by === gitActions.inspect.capability_id && about === projectDirectoryActions.get.capability_id), "the count sees an action that names its dependencies");
+  const { revision } = read;
+  await takeBack(await page.invoke(gitActions.prepareOperation, { workspace_id, operation_id: randomUUID(), revision, operation: { action: "branch-create", name: "next", checkout: false } }));
+  await takeBack(await page.invoke(gitActions.prepareRemoteOperation, { workspace_id, operation_id: randomUUID(), revision, operation: { action: "push", remote: "origin", set_upstream: true } }));
+  for (const read of [gitActions.state, gitActions.summary, gitActions.operations, gitActions.results, gitActions.selectDiff, gitActions.conflict, gitActions.directoryList,
+    gitActions.prepareIndex, gitActions.prepareOperation, gitActions.prepareRemoteOperation]) {
     assert.deepEqual(asked.filter(({ by }) => by === read.capability_id), [], read.capability_id);
     // Without it the comparison with the owner would run in Git's own process, with the same wait.
     assert.equal(read.action.owner_only, true, read.capability_id);
@@ -95,5 +104,6 @@ test("what Git's page reads is answered without asking Git again and again what 
 
   // And a folder that is not the project's is still refused.
   for (const read of [() => page.invoke(gitActions.summary, { workspace_id: "gone" }), () => page.invoke(gitActions.operations, { workspace_id: "gone" }),
-    () => page.invoke(gitActions.selectDiff, { workspace_id: "gone", path: ["README.md"], side: "worktree" })]) await assert.rejects(read(), { code: "git.workspace_unavailable" });
+    () => page.invoke(gitActions.selectDiff, { workspace_id: "gone", path: ["README.md"], side: "worktree" }), () => page.invoke(gitActions.prepareIndex, { workspace_id: "gone", action: "stage", operation_id: randomUUID() }),
+    () => page.invoke(gitActions.prepareOperation, { workspace_id: "gone", operation_id: randomUUID(), revision, operation: { action: "merge-abort" } })]) await assert.rejects(read(), { code: "git.workspace_unavailable" });
 });

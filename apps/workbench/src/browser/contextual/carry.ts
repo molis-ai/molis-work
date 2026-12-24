@@ -174,8 +174,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, pic
       reached = mine;
       if (!landing) { settle({ refused: refused ?? globalThis.t.text("workbench.carry.nowhere") }); return; }
       const found: Answer = { landing: { ...landing, aimed: true } };
-      // Nothing goes into the object it came from, also where that is open a second time beside itself.
-      if (landing.object.kind === focus.object.kind && landing.object.id === focus.object.id) { settle({ refused: globalThis.t.text("workbench.carry.nowhere") }); return; }
+      // From the work area nothing goes into the object it came from, also where that is open a second time beside itself.
+      if ((focus.place ?? "main") === "main" && landing.object.kind === focus.object.kind && landing.object.id === focus.object.id) { settle({ refused: globalThis.t.text("workbench.carry.nowhere") }); return; }
       if (!named(focus)) { settle(found); return; }
       if (several(focus)) { settle({ refused: globalThis.t.text("workbench.carry.one-only") }); return; }
       // A page with a place for words may take no objects: asked once for each page, and what fails is said when it is let go.
@@ -405,10 +405,9 @@ const files: CarryClient["files"] = (ports, dropped) => {
     boxes.look();
     const place = row.at(cell) ?? ownPlace(hit, "files", ports);
     light(place?.element ?? null);
-    // Between two places too it is over the row: left to the browser, a file let go there is opened in place of the workbench.
-    if (place || hit.closest(".mw-carry-row")) {
+    if (place) {
       event.preventDefault(); event.stopImmediatePropagation();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = !place || place.place.refused ? "none" : "copy";
+      if (event.dataTransfer) event.dataTransfer.dropEffect = place.place.refused ? "none" : "copy";
     }
     if (type !== "drop") return;
     const inside = new Map([...event.dataTransfer?.items ?? []].flatMap(item => { const entry = item.webkitGetAsEntry?.(); return entry?.isDirectory ? [[entry.name, entry as FileSystemDirectoryEntry]] : []; }));

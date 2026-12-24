@@ -3,7 +3,7 @@ import { toastFailure } from "../browser-utils.js";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { createContextApi, visible, type ContextApi, type ContextHost, type InHand, type KnownSurface, type KnownSurfaces, type SelectionOnly, type ShowError, type SideFrame } from "./api.js";
 import { createBar, createBus, createLanding, tell, type Bar, type Bus, type Landing } from "./bus.js";
-import { atEdge, barAsking, CARRY_EDGE_EVENT, filesFromOutside, isCarriedItem, isCarryStep, isDroppedFiles, MOST_ROWS, putIn, reportCarry, rowOf, stepIn, type CarriedItem, type CarriedRow, type CarryDetail, type CarryStep, type DroppedFiles } from "./carry-source.js";
+import { atEdge, barAsking, CARRY_EDGE_EVENT, fileField, filesFromOutside, isCarriedItem, isCarryStep, isDroppedFiles, MOST_ROWS, putIn, reportCarry, rowOf, stepIn, type CarriedItem, type CarriedRow, type CarryDetail, type CarryStep, type DroppedFiles } from "./carry-source.js";
 import { createCarrying, loadCarry, type CarryClient, type CarryPorts, type Carrying } from "./carry-loader.js";
 import { createCards, createChoices, focusFor, listenToIntake, listenToNew, listenToStarters, type Cards, type Choices } from "./choices.js";
 import { listenToSelection, observeObjects, type MakeToolbar } from "./view.js";
@@ -109,6 +109,12 @@ function listenToFiles(ports: CarryPorts) {
   const bring = (dropped?: Parameters<CarryClient["files"]>[1]) => void loadCarry().then(client => client.files(ports, dropped)).catch(ports.failed);
   const outside = filesFromOutside();
   window.addEventListener("dragover", event => { if (outside(event)) bring(); }, true);
+  // Where nobody takes them they go nowhere: left to the browser, a file is opened in place of the workbench.
+  for (const type of ["dragover", "drop"] as const) window.addEventListener(type, event => {
+    if (event.defaultPrevented || !outside(event) || fileField(event.target)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+  });
   document.addEventListener("molis:files", event => bring((event as CustomEvent).detail ?? undefined));
 }
 

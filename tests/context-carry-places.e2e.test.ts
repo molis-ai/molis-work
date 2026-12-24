@@ -364,14 +364,17 @@ test("files from another app go where the bar says, each for itself, and a page 
   await said("先留在 Shelf 里", "密钥");
   assert.deepEqual([todos(), await shelf()], [["资料"], ["密钥", "资料", "压缩.zip", ...kept]]);
 
-  // Between two of the places it is nowhere, and it stays the workbench's: left to the browser, the file would be opened instead of it.
+  // Between two of the places, or where there is nothing at all, it goes nowhere and stays the workbench's: left to the browser, the file would be opened instead of it.
   await evaluate("window.addEventListener('dragover', event => { setTimeout(() => { window.overRow = [event.defaultPrevented, Boolean(event.target.closest('.mw-carry-row')), Boolean(event.target.closest('[data-carry-place]'))]; }); }, true)");
   await drag("dragEnter", [zip], page);
   await hold([zip], page, "document.querySelector('.mw-carry-row:not([hidden]) [data-carry-place]')");
   const gap = await evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('.mw-carry-row').getBoundingClientRect(); return { x: r.left + 2, y: r.top + r.height / 2 }; })()");
-  await drag("dragOver", [zip], gap);
-  await waitFor("window.overRow?.[1]");
+  // The first step onto another part only enters it; the ones after that are over it.
+  for (let turn = 0; turn < 50 && !await evaluate("Boolean(window.overRow?.[1])"); turn++) { await drag("dragOver", [zip], gap); await new Promise(resolve => setTimeout(resolve, 100)); }
   assert.deepEqual(await evaluate("window.overRow"), [true, true, false]);
+  const corner = await evaluate<{ x: number; y: number }>("({ x: innerWidth - 3, y: innerHeight - 3 })");
+  for (let turn = 0; turn < 50 && await evaluate("window.overRow[1]"); turn++) { await drag("dragOver", [zip], corner); await new Promise(resolve => setTimeout(resolve, 100)); }
+  assert.deepEqual(await evaluate("window.overRow"), [true, false, false]);
   await drag("dragCancel", [zip], gap);
   await waitFor("!document.querySelector('.mw-carry-row')");
 

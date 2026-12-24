@@ -258,7 +258,7 @@ test("119-4: a drag out of a side tool's page reaches the workbench from the too
   assert.deepEqual(page.dragged.slice(3).map(entry => (entry as { phase: string }[])[2]!.phase), ["start", "cancel"]);
 });
 
-test("119-4: M on the bar of a side tool asks the workbench where what is in hand there can go", t => {
+test("119-4: M on the bar of a side tool asks the workbench where what is in hand there can go", () => {
   const window = Object.assign(new EventTarget(), { parent: {} }), document = Object.assign(new EventTarget(), { body: { dataset: {}, matches: () => true } }), said: Record<string, unknown>[] = [];
   class Button { constructor(readonly bar: object | null) {} closest() { return this.bar; } }
   const parent = { postMessage(message: Record<string, unknown>) { said.push(message); } }, tool = { show() {}, hide() {}, hidden: () => true, busy: () => false, place() {}, focus: () => true, pinned: () => [], pointed: () => [] };

@@ -44,8 +44,8 @@ export function carryBox(t: TestContext, options: CarryBoxSetup) {
     document: { querySelector: (selector: string) => selector.includes("mw-composer__to") ? now.named ? { textContent: now.named } : null : selector === "[data-assistant-island]" ? island : ["[data-assistant-composer]", "[data-discussion-dock-input]"].includes(selector) ? field : options.dock && selector === "[data-discussion-dock-form]" ? { checkVisibility: () => true, getAnimations: () => [] } : null, body: { dataset: { routePrefix: "/projects/p1" } }, dispatchEvent: (event: CustomEvent) => {
       const detail = event.detail as Record<string, unknown>;
       opened.push(detail);
-      const files = detail.files as File[] | undefined, materials = detail.materials as { subject?: { id: string } }[] | undefined;
-      const fresh = files?.filter(file => !options.holds?.includes(file.name)) ?? materials?.filter(one => !one.subject || !options.holds?.includes(one.subject.id)) ?? [];
+      const files = detail.files as File[] | undefined, materials = detail.materials as { text?: string; subject?: { id: string } }[] | undefined;
+      const fresh = files?.filter(file => !options.holds?.includes(file.name)) ?? materials?.filter(one => one.subject ? !options.holds?.includes(one.subject.id) : one.text) ?? [];
       if ((files || materials?.length) && options.box !== false) (detail.placed as ((undo: () => void, added: number) => void) | undefined)?.(() => { opened.splice(opened.indexOf(detail), 1); }, fresh.length);
       return true;
     } },

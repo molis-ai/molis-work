@@ -214,6 +214,10 @@ test("what the Assistant's message has already is said to be there, and so is a 
   const none = setup(t, { box: false });
   await messageBox(whole(), none.ports).put();
   assert.deepEqual([none.said, none.refused], [[], ["desktop-shelf.no-message-box"]]);
+  // A picture picked in a document has no words, and has not been put there before.
+  const empty = setup(t, {}), { selection_text: _words, ...picture } = passage;
+  await messageBox({ ...picture, targets: [{ kind: "block", text: "" }] }, empty.ports).put();
+  assert.deepEqual([empty.said, empty.refused], [[], ["context-bus.there-nothing-put"]]);
 });
 
 test("with nobody else in front the Assistant takes it as before: words as a material, a whole object as itself", async t => {

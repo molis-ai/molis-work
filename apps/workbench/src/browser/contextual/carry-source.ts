@@ -67,6 +67,8 @@ export function filesFromOutside(signal?: AbortSignal): (event: DragEvent) => bo
   // One that was refused never began, and never ends either: it is followed by its pointer instead.
   return event => !(own && !own.defaultPrevented) && !!event.dataTransfer?.types.includes("Files");
 }
+/** A file field takes what is let go on it by itself, a folder too, and nothing on the event says so. */
+export const fileField = (target: EventTarget | null) => target instanceof HTMLInputElement && target.type === "file";
 /** Files let go where nothing took them, and where that was. */
 export interface DroppedFiles { readonly files: readonly File[]; readonly x: number; readonly y: number }
 export const isDroppedFiles = (value: unknown): value is DroppedFiles => {
@@ -202,8 +204,8 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
   /** The link the drag stands for: the one whose words were lifted, or the one that was pressed with nothing selected on it. */
   const linkOf = (event: DragEvent, from: Element | null) => {
     // Of a link that is a picture the browser drags the picture.
-    const target = event.target instanceof HTMLImageElement ? event.target.closest("a[href]") : event.target;
-    const pulled = from || !event.isTrusted || !pressed || !(target instanceof HTMLAnchorElement) || target.closest(OWN_DRAG) ? null : target;
+    const hit = event.target instanceof Element ? event.target : null, target = hit instanceof HTMLImageElement ? hit.closest("a[href]") : hit;
+    const pulled = from || !event.isTrusted || !pressed || !(target instanceof HTMLAnchorElement) || hit!.closest(OWN_DRAG) ? null : target;
     const link = carriedLink(from ? selectedLink() : pulled, origin);
     return link && { link, element: from ?? pulled! };
   };

@@ -45,6 +45,19 @@ test("a link in a page goes by itself: to the message box with its address, into
   assert.match((await evaluate<string[]>(strip))[0]!, /报名状态/);
   await undo();
 
+  // One of the workbench's own page stays in the hand when what it stood in is drawn again, as a reply still being written is.
+  const own = await evaluate<Point>("(() => { document.body.insertAdjacentHTML('beforeend', '<a id=\"own\" href=\"https://example.com/own\" style=\"position:fixed;left:45%;top:120px;z-index:99999;padding:8px;background:#fff\">回复里的链接</a>'); const r = document.getElementById('own').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+  await mouse("mousePressed", own.x, own.y);
+  await carry(own, box);
+  await chip("回复里的链接");
+  await evaluate("document.getElementById('own').remove()");
+  await new Promise(resolve => setTimeout(resolve, 400));
+  await mouse("mouseMoved", box.x + 1, box.y);
+  await chip("回复里的链接");
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${taken} === 1 && ${clean}`);
+  await undo();
+
   // The document beside it: shown first, and what is written leads to the address.
   const line = await right.evaluate<Point>("(() => { const r = document.querySelectorAll('.ProseMirror p')[1].getBoundingClientRect(); return { x: r.left + 2, y: r.top + r.height / 2 }; })()"), frame = await frameAt(pages), to = { x: frame.left + line.x, y: frame.top + line.y };
   await lift("web", to);

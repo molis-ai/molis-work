@@ -10,6 +10,8 @@ type ConversationRuntime = Pick<AgentRuntimeAdapter, "background" | "collaborati
 export interface HandedConversation {
   /** Its latest round is not the end of it: it goes on by itself once what it waits for is there (`running`), or once the person says so (`waiting`). */
   readonly next: "running" | "waiting" | null;
+  /** Which of its waits that is, another each time. */
+  readonly wait: string | undefined;
   /** The round somebody last started there; those after it, up to the latest, came by themselves. */
   readonly started: string | undefined;
   readonly latest: string | undefined;
@@ -34,7 +36,7 @@ export async function handedConversation(runtime: ConversationRuntime, projectId
   // In this order: a round that begins meanwhile has let go of the wait, and then is still being started or is the latest.
   const view = own(first), starting = runtime.sessionTransitionPending?.(at) === true, rounds = await graphs?.lastStarted(sessionId);
   return {
-    next: starting ? "running" : !view ? null : held(view) ? "waiting" : "running", started: rounds?.started, latest: rounds?.latest,
+    next: starting ? "running" : !view ? null : held(view) ? "waiting" : "running", wait: view?.wait.wait_id, started: rounds?.started, latest: rounds?.latest,
     async end(rounds) {
       const failures: unknown[] = [], attempt = async (work: () => Promise<unknown>) => { try { await work(); } catch (error) { failures.push(error); } };
       // One that is stopped is waited for: only then is it known what it leaves.

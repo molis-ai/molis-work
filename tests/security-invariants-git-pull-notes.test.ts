@@ -82,14 +82,20 @@ test("S-git-pull-notes the person's own words are handed over once, in their nam
   assert.equal(s.coding.given.length, before + 1);
   // What it waited for failed, and only the person can say whether it goes on: they are told of that once, and the next one waits still.
   s.end("completed");
-  const run_id = s.coding.runs[0]!.ref.run_id as string, stands = t.mock.method(handedWorksOf.get(s.home.home)!.ports, "conversation", async () => ({ next: "waiting" as const, started: run_id, latest: run_id, end: async () => {} }));
+  let wait = "wait-1";
+  const run_id = s.coding.runs[0]!.ref.run_id as string, stands = t.mock.method(handedWorksOf.get(s.home.home)!.ports, "conversation", async () => ({ next: "waiting" as const, wait, started: run_id, latest: run_id, end: async () => {} }));
   await s.look(); await s.look(); await s.look();
-  assert.deepEqual([s.told(), s.coding.given.length], [[["note-stopped", "git.notes.notice.held", "pull:18"]], before + 1]);
+  const held = ["note-stopped", "git.notes.notice.held", "pull:18"];
+  assert.deepEqual([s.told(), s.coding.given.length], [[held], before + 1]);
+  // They let it go on, and it came to that again.
+  wait = "wait-2";
+  for (let times = 0; times < 5 && s.told().length === 1; times++) await s.look();
+  assert.deepEqual([s.told(), s.coding.given.length], [[held, held], before + 1]);
   stands.mock.restore();
   // How a long one goes is asked less and less often.
   for (let times = 0; times < 5 && s.coding.given.length === before + 1; times++) await s.look();
   assert.deepEqual([s.coding.given.length, s.coding.given.at(-1)!.task.includes("再把标题改短")], [before + 2, true]);
-  assert.deepEqual(s.told().map(([, key]) => key).sort(), ["git.notes.notice.done", "git.notes.notice.held"]);
+  assert.deepEqual(s.told().map(([, key]) => key).sort(), ["git.notes.notice.done", "git.notes.notice.held", "git.notes.notice.held"]);
   assert.deepEqual(s.world.writes, [], "nothing was written to GitHub");
   assert.equal(s.run("log", "--format=%s", "-1"), "init", "and nothing committed");
 });

@@ -90,8 +90,8 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       if (fix === undefined) continue;
       if (fix?.state === "running" || fix?.state === "waiting") {
         going = true;
-        // It goes on only by their word, and holds up every later note until then. Said once: the same words under the same key change nothing.
-        if (fix.held) await tell("note-stopped", `${comment_id}:held`, { text_key: "git.notes.notice.held", text_args: { number } }, { text_key: "git.notes.notice.held-why", text_args: { executor: fix.executor } }, number);
+        // It goes on only by their word, and holds up every later note until then. Said once each time it comes to that: the same words under the same key change nothing.
+        if (fix.held) await tell("note-stopped", `${comment_id}:held:${fix.held}`, { text_key: "git.notes.notice.held", text_args: { number } }, { text_key: "git.notes.notice.held-why", text_args: { executor: fix.executor } }, number);
         continue;
       }
       // Nothing was begun: it was refused, or this computer stopped right then.

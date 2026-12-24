@@ -21,14 +21,14 @@ async function bench(t: TestContext) {
   t.after(() => rm(home, { recursive: true, force: true }));
   const awake: string[] = [], watched: string[] = [], works = new Map<string, AbortController>(), called: { role: string; input: Record<string, any> }[] = [], world = { workspace_id: FOLDER as string | null, runs: [] as Record<string, unknown>[], refuse: null as Error | null, deleted: false, /** What happens as a round is accepted, before its answer is given. */ accepts: null as (() => void) | null, views: roleViews(CODER, "Coder", "coder_session"), gate: null as Promise<void> | null,
     begins: "run-1", /** The conversation as the platform holds it; none as for a plugin whose rounds are not the platform's. */
-    held: null as Pick<HandedConversation, "next" | "started"> | null, ended: [] as string[][], /** Since when each piece of work may run by itself. */ standing: new Map<string, string>() };
+    held: null as Pick<HandedConversation, "next" | "started"> | null, /** The conversation is to be checked after a restart. */ recovery: null as { message: string } | null, ended: [] as string[][], /** Since when each piece of work may run by itself. */ standing: new Map<string, string>() };
   const client = { discover: async () => world.views, discoverOne: async () => undefined, invoke: async ({ capability_id }: { capability_id: string }, input: Record<string, unknown>) => {
     const role = roleOfCapability(CODER, capability_id);
     called.push({ role, input });
     if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false, workspace_id: world.workspace_id };
     if (role === "session.open") { await world.gate; return { session_id: `session-${called.filter(one => one.role === "session.open").length}` }; }
     if (role === "session.read" && world.deleted) throw new ActionError("coding.session_unknown", "Session not found", { kind: "not_found", text_key: "common.error.not-found" });
-    if (role === "session.read") return { session_id: input.session_id, title: "", mode: null, runs: world.runs, runtime_session_id: null, recovery: null };
+    if (role === "session.read") return { session_id: input.session_id, title: "", mode: null, runs: world.runs, runtime_session_id: null, recovery: world.recovery };
     if (role === "run.control") return { accepted: true };
     if (role === "run.start") { world.accepts?.(); if (world.refuse) throw world.refuse; return { run_id: world.begins }; }
     throw new Error(role);
@@ -37,7 +37,7 @@ async function bench(t: TestContext) {
   t.after(() => leave());
   const started = () => { const handed = new ExecutorHandedWorks({ homeDirectory: home, project: async id => molisWorkHostProjectReference({ databasePath: `/tmp/${id}.db`, projectId: id }), person: () => client,
     standing: (_project, by, id) => by === GIT ? world.standing.get(id) ?? null : null,
-    conversation: async () => world.held ? { ...world.held, latest: (world.runs.at(-1)?.ref as { run_id: string } | undefined)?.run_id, end: async rounds => { world.ended.push(rounds.map(({ run_id }) => run_id)); world.held = { ...world.held!, next: null }; world.runs = world.runs.map(run => run.phase === "running" ? { ...run, phase: "stopped" } : run); } } : undefined, awake: async (_project, pluginId) => { awake.push(`+${pluginId}`); return { release: () => { awake.push(`-${pluginId}`); } }; }, takenBack: (_project, id, ended) => { watched.push(id); ended.addEventListener("abort", () => { watched.splice(watched.indexOf(id), 1); }); return works.get(id)!.signal; } });
+    conversation: async () => world.held ? { ...world.held, wait: "wait-1", latest: (world.runs.at(-1)?.ref as { run_id: string } | undefined)?.run_id, end: async rounds => { world.ended.push(rounds.map(({ run_id }) => run_id)); world.held = { ...world.held!, next: null }; world.runs = world.runs.map(run => run.phase === "running" ? { ...run, phase: "stopped" } : run); } } : undefined, awake: async (_project, pluginId) => { awake.push(`+${pluginId}`); return { release: () => { awake.push(`-${pluginId}`); } }; }, takenBack: (_project, id, ended) => { watched.push(id); ended.addEventListener("abort", () => { watched.splice(watched.indexOf(id), 1); }); return works.get(id)!.signal; } });
     leave(); leave = handedWorksOf.bind(home, handed);
     return executorHandedRegistration(handed).handlers; };
   let handlers = started();
@@ -145,11 +145,22 @@ test("C-09 S-executor-handed S-continuation-start work that waits to go on by it
   assert.equal(await first.state(), "running", "still at it, not done");
   b.world.held = { next: "waiting", started: first.id };
   assert.equal(await first.state(), "waiting", "the person is to say whether it goes on");
-  assert.equal((await b.read(caller, `check:${first.id}`)).held, true, "and nobody else tells them");
+  assert.equal((await b.read(caller, `check:${first.id}`)).held, "wait-1", "and nobody else tells them");
   assert.deepEqual(b.watched, ["w"], "held on to until it has come to its end");
   back(); await untied();
   assert.deepEqual([b.world.ended, await first.state()], [[[first.id]], "failed"], "what it waits for goes too, and it was not done");
   assert.deepEqual([await b.goOn(goes()), went], [STOPPED, 0]);
+
+  // The computer was started again: a question takes its answer still and is no end of it, unless it was stopped; an approval, or a write nobody knows the end of, is.
+  let_run();
+  const asked = await parked();
+  b.world.held = { next: null, started: asked.id }; b.world.recovery = { message: "check" };
+  for (const [phase, state] of [["awaiting-input", "waiting"], ["reconcile-required", "failed"]] as const) { b.world.runs = [round(asked.id, phase)]; assert.deepEqual([await asked.state(), (await b.read(caller, `check:${asked.id}`)).held], [state, undefined]); }
+  b.world.runs = [round(asked.id, "awaiting-input")];
+  await asked.stop();
+  assert.equal(await asked.state(), "failed");
+  b.world.recovery = null; b.world.ended.pop();
+  back(); await untied();
 
   // The round it went on in by itself is as little the person's as the first.
   let_run();

@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { executorHandedActions, type ExecutorHandedWork } from "@molis-ai/molis-work-contracts/services/executor-handed";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { executorHandedRegistration, handedWorksOf } from "../apps/local-host/dist/assistant/executor-handed.js";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { parkedSession } from "./fixtures/parked-session.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
@@ -14,14 +16,19 @@ import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js"
 const CODING = codingManifest.plugin_uuid, GIT = builtinPluginUuid("git"), WORK = "git-pull-notes";
 const until = async (what: string, holds: () => boolean | Promise<boolean>) => { for (const last = Date.now() + 60_000; !await holds(); await new Promise(resolve => setTimeout(resolve, 20))) assert.ok(Date.now() < last, what); };
 
+/** Git's calls as that work, which hands `note-1` over and hears how it goes. */
+const PERSON = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" } };
+const calling = (f: { readonly home: string }, project_id: string) => async <O>(definition: { capability_id: string }, input: object, by: object = { kind: "workflow", workflow_id: WORK }): Promise<O> =>
+  await executorHandedRegistration(handedWorksOf.get(f.home)!).handlers.find(entry => entry.capability_id === definition.capability_id)!.handle({ ...PERSON, audience: "workflow", principal: by, project_id,
+    delegated_by: GIT, permissions: ["agent:run"], beforeEffect: async () => {} } as unknown as ActionExecutionContext, { request_id: "note-1", ...input }) as O;
+const reading = (f: { readonly home: string }, project_id: string) => () => calling(f, project_id)<ExecutorHandedWork>(executorHandedActions.read, {});
+
 async function letRun(t: TestContext, parked: Awaited<ReturnType<typeof parkedSession>>) {
   const f = await parked.open(t), project = await f.createProject("Coding", [CODING]), { workspace_id } = await setProjectDefaultFolder(f.web, project.project_id, parked.folder);
-  const { service } = f.host.permissions!, person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" } }, scope = { kind: "partition", partitionId: project.project_id } as const;
+  const { service } = f.host.permissions!, person = PERSON, scope = { kind: "partition", partitionId: project.project_id } as const;
   await service.recordActionGrant(person as never, { scope, subjectKey: `workflow:${WORK}`, capability: "run:by-itself", source: "approval_card", coverage: { plugin_uuid: GIT, version: "v1", uses: [], asks: [] } });
-  const { handlers } = executorHandedRegistration(handedWorksOf.get(f.home)!);
-  const call = async <O>(definition: { capability_id: string }, input: object, by: object = { kind: "workflow", workflow_id: WORK }): Promise<O> => await handlers.find(entry => entry.capability_id === definition.capability_id)!.handle({ ...person, audience: "workflow", principal: by, project_id: project.project_id,
-    delegated_by: GIT, permissions: ["agent:run"], beforeEffect: async () => {} } as unknown as ActionExecutionContext, { request_id: "note-1", ...input }) as O;
-  const read = () => call<ExecutorHandedWork>(executorHandedActions.read, {}), waits = async () => (await f.adapter.collaboration!.read(project.project_id))[0]?.wait, commands = async () => (await f.adapter.background!.read(project.project_id)).map(({ state }) => state);
+  const call = calling(f, project.project_id), read = reading(f, project.project_id);
+  const waits = async () => (await f.adapter.collaboration!.read(project.project_id))[0]?.wait, commands = async () => (await f.adapter.background!.read(project.project_id)).map(({ state }) => state);
   const run = (text: string, more?: object, by?: object) => call<{ session_id: string; run_id: string }>(executorHandedActions.run, { plugin_id: CODING, workspace_id, title: "note", text, ...more }, by);
   const back = () => service.revoke(person as never, service.listGrantsSync({ capabilityPrefix: "run:" })[0]!.grantId);
   return { f, project, workspace_id, read, waits, commands, run, back };
@@ -87,4 +94,25 @@ test("S-surface-round S-executor-handed work begun with nobody there gets no sid
   await run("BY_THEM look at the label", { request_id: "check-1" }, { kind: "human", entry: "workbench" });
   await until("both did not begin", () => panel.size === 2);
   assert.deepEqual([panel.get("note"), panel.get("person")!.length > 0], [[], true]);
+});
+
+test("S-executor-handed a question it stopped on is still waited for after a restart: told once, not as an end, and done once it is answered", { timeout: 240_000 }, async t => {
+  let asks = 0;
+  const parked = await parkedSession(t, undefined, () => asks++ === 0 ? codingToolResponse("ask-user", { why: "way", questions: [{ id: "way", type: "text", prompt: "Which way?" }] }) as never : "Done.");
+  const told = () => (withPersonNotices(parked.home, false, ({ all }) => [...all.current(), ...all.earlier(null, 20).items]) ?? []).filter(row => row.owner_id === CODING).map(row => row.channel_id);
+  let page = "";
+  await t.test("asked", async step => {
+    const { project, read, run } = await letRun(step, parked), { session_id } = await run("HANDED_OVER look at the label");
+    page = `/projects/${project.project_id}/api/plugins/${CODING}/sessions/${session_id}`;
+    await until("it did not ask", async () => (await read()).state === "waiting" && told().length > 0);
+    assert.deepEqual(told(), ["asks"]);
+  });
+  await t.test("after a restart", async step => {
+    const f = await parked.open(step), read = reading(f, page.split("/")[2]!);
+    assert.deepEqual([(await read()).state, (await read()).held, told()], ["waiting", undefined, ["asks"]]);
+    const { runs } = await f.web.get<{ runs: AgentRunView[] }>(page), asked = runs.at(-1)!, [question] = asked.awaiting_input;
+    await f.web.post(page + "/control", { run_id: asked.ref.run_id, kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision, answers: [{ question: 0, value: "this one" }] });
+    await until("it did not go on", async () => (await read()).state === "succeeded");
+    await until("the question is still told", () => told().length === 0);
+  });
 });

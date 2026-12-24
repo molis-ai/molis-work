@@ -180,9 +180,11 @@ export class ExecutorHandedWorks {
   async read(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<ExecutorHandedWork> {
     const { handed, found } = await this.#asked(requestId, project, caller), latest = found?.rounds.at(-1);
     if (!found || !latest) return NOTHING;
-    const { executor, rounds, recovery, own, next } = found;
-    return { state: recovery || !isTerminalAgentPhase(latest.phase) ? HOSTED_STATE[stateOf(latest.phase, recovery !== null)] : own && handed!.stopped ? "failed" : next ?? HOSTED_STATE[stateOf(latest.phase, false)],
-      ...(next === "waiting" && !recovery ? { held: true as const } : {}), doing: doingOf(latest), files: filesOf(rounds), session: { kind: executor.provider.session_kind, id: handed!.session_id } };
+    const { executor, rounds, own, next, conversation } = found, over = isTerminalAgentPhase(latest.phase), stopped = own && handed!.stopped !== null;
+    // A round that stopped on a question outlives a restart: it takes its answer still, though nothing else is begun there before that. All else in a conversation to be checked is not done.
+    const recovery = found.recovery !== null && latest.phase !== "awaiting-input";
+    return { state: stopped && (over || found.recovery) ? "failed" : recovery || !over ? HOSTED_STATE[stateOf(latest.phase, recovery)] : next ?? HOSTED_STATE[stateOf(latest.phase, false)],
+      ...(next === "waiting" && !recovery && conversation?.wait ? { held: conversation.wait } : {}), doing: doingOf(latest), files: filesOf(rounds), session: { kind: executor.provider.session_kind, id: handed!.session_id } };
   }
 
   async stop(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ stopped: true }> {

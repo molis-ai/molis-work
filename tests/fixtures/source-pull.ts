@@ -1,3 +1,4 @@
+import "./own-home.js";
 import { installHostUiText, createSourcePullPort, IntegrationRegistry, type SourcePullPortOptions } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import type { PluginSourcePullClient, SourcePullMaterial, SourcePullOptions, SourcePullRequest, SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";

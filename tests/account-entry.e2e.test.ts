@@ -8,7 +8,6 @@ import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
 import { trialAccountConfig } from "../examples/personal-trial-tools/mock-auth.mjs";
 import { accountPeer } from "./fixtures/account-peer.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { completeInstallationLogin } from "./fixtures/installation-login.js";
 
 const chrome = sharedGoalChrome();
 
@@ -46,30 +45,38 @@ async function openEntry(t: TestContext, auth: Server, configure: (origin: strin
   return { browser, page, origin };
 }
 
+/** Auth as the sign-in page first meets it: the public list of methods and nothing else. */
+const methodList = (methods: () => string[]) => createServer((request, response) => {
+  if (!request.url?.startsWith("/api/v1/auth/capabilities?")) return response.writeHead(404).end();
+  response.writeHead(200, { "content-type": "application/json" });
+  response.end(JSON.stringify({ data: { methods: methods() }, requestId: crypto.randomUUID() }));
+});
+const configuration = (origin: string, authOrigin: string) => JSON.stringify(trialAccountConfig(authOrigin, origin, "work", "web-test"));
+/** With nobody signed in, the home address takes the person to sign in. */
+const arrive = ({ browser, page, origin }: NonNullable<Awaited<ReturnType<typeof openEntry>>>) => Promise.all([
+  browser.event("Page.frameNavigated", ({ frame }) => new URL((frame as { url: string }).url).searchParams.get("accountEntry") === "1"),
+  page.command("Page.navigate", { url: origin + "/" }),
+]);
+/** The other ways to sign in: the one in use is pressed. */
+const alternatives = "[...document.querySelectorAll('.login-methods button[aria-pressed=false], .login-methods [data-method]')].filter(button => button.checkVisibility())";
+
 test("standalone sign-in retries an unavailable method list and uses only the offered methods", { timeout: 60_000 }, async t => {
   let methods: string[] = [];
-  const auth = createServer((request, response) => {
-    if (!request.url?.startsWith("/api/v1/auth/capabilities?")) return response.writeHead(404).end();
-    response.writeHead(200, { "content-type": "application/json" });
-    response.end(JSON.stringify({ data: { methods }, requestId: crypto.randomUUID() }));
-  });
-  const entry = await openEntry(t, auth, (origin, authOrigin) => JSON.stringify(trialAccountConfig(authOrigin, origin, "work", "web-test")));
+  const entry = await openEntry(t, methodList(() => methods), configuration);
   if (!entry) return;
-  const { browser, page, origin } = entry;
-  await Promise.all([
-    browser.event("Page.frameNavigated", ({ frame }) => new URL((frame as { url: string }).url).searchParams.get("accountEntry") === "1"),
-    page.command("Page.navigate", { url: origin + "/" }),
-  ]);
-  await page.wait("document.querySelector('.account-message')?.textContent && document.querySelector('[data-account-entry-retry]')?.checkVisibility()");
-  assert.equal(await page.evaluate("document.activeElement?.hasAttribute('data-account-entry-retry')"), true);
+  const { page } = entry;
+  await arrive(entry);
+  await page.wait("document.querySelector('.account-message')?.textContent && document.querySelector('.account-form button')?.checkVisibility()");
+  assert.equal(await page.evaluate("document.querySelectorAll('.account-form button').length"), 1);
+  assert.equal(await page.evaluate("document.activeElement?.matches('.account-form button')"), true);
   assert.equal(await page.evaluate("document.querySelector('.account-form input')"), null);
 
   methods = ["PHONE_OTP"];
-  await page.click("[data-account-entry-retry]");
+  await page.click(".account-form button");
   await page.wait("document.activeElement?.matches('.account-form input[type=tel]')");
+  await page.wait("document.querySelector('.account-form button[type=submit]')?.disabled === false");
   assert.equal(await page.evaluate("document.querySelector('dialog[open], input[type=password]')"), null);
-  const visibleMethods = "[...document.querySelectorAll('.login-methods button')].filter(button => button.checkVisibility())";
-  assert.equal(await page.evaluate(visibleMethods + ".length"), 0);
+  assert.equal(await page.evaluate(alternatives + ".length"), 0);
   assert.equal(await page.evaluate("document.querySelector('.account-message').textContent"), "");
   await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
   await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape" });
@@ -93,15 +100,19 @@ test("standalone sign-in retries an unavailable method list and uses only the of
         submit.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2));
     })()`), true, `Submit reachable at ${width}×${height}`);
   }
+});
 
-  methods = ["ACCOUNT_PASSWORD", "PHONE_OTP"];
-  await page.command("Page.reload");
-  await page.wait("document.querySelector('.account-form input[type=password]')?.checkVisibility()");
+test("standalone sign-in offers the other methods beside the one in use", { timeout: 60_000 }, async t => {
+  const entry = await openEntry(t, methodList(() => ["ACCOUNT_PASSWORD", "PHONE_OTP"]), configuration);
+  if (!entry) return;
+  const { page } = entry;
+  await arrive(entry);
+  await page.wait("document.querySelector('.account-form input[type=password]')?.checkVisibility() && document.querySelector('.account-form button[type=submit]')?.disabled === false");
   const switchMethod = ".account-modes button:not([hidden])[aria-pressed=false]";
-  assert.equal(await page.evaluate(visibleMethods + ".length"), 1, "only the alternative is offered");
+  assert.equal(await page.evaluate(alternatives + ".length"), 1, "only the alternative is offered");
   await page.click(switchMethod);
   await page.wait("document.activeElement?.matches('.account-form input[type=tel]')");
-  assert.equal(await page.evaluate(visibleMethods + ".length"), 1);
+  assert.equal(await page.evaluate(alternatives + ".length"), 1);
   await page.click(switchMethod);
   await page.wait("document.querySelector('.account-form input[type=password]')?.checkVisibility()");
 });
@@ -111,26 +122,17 @@ test("a confirmed standalone sign-in lands in the person's own space, and its fi
   const entry = await openEntry(t, auth.server, auth.configure);
   if (!entry) return;
   const { browser, page, origin } = entry;
-  // Hold the form on retry while the same window finishes sign-in using the public installation flow.
-  await page.command("Network.enable");
-  await page.command("Network.setBlockedURLs", { urls: ["*/api/account/auth/capabilities*"] });
-  await Promise.all([
-    browser.event("Page.frameNavigated", ({ frame }) => new URL((frame as { url: string }).url).searchParams.get("accountEntry") === "1"),
-    page.command("Page.navigate", { url: origin + "/" }),
-  ]);
-  await page.wait("document.querySelector('[data-account-entry-retry]')?.checkVisibility()");
-  await page.command("Network.setBlockedURLs", { urls: [] });
-  const result = await completeInstallationLogin(async (path, init) => {
-    const options = { control: true, headers: init?.headers, body: JSON.parse(String(init?.body)) };
-    return Response.json(await page.evaluate(`molisWorkRequest(${JSON.stringify(path)}, ${JSON.stringify(options)})`));
-  }, await page.evaluate<string>("location.href"));
-  assert.equal(result.status, 200);
+  await arrive(entry);
+  await page.wait("document.querySelector('.account-form input[type=password]')?.checkVisibility() && document.querySelector('.account-form button[type=submit]')?.disabled === false");
+  assert.equal(await page.evaluate("new URL(location.href).searchParams.has('accountLogin')"), false, "showing the form begins no sign-in");
+  await page.fill(".account-form input[name=address]", "alice@example.test");
+  await page.fill(".account-form input[name=password]", "synthetic-disposable-password");
   await Promise.all([
     browser.event("Page.frameNavigated", ({ frame }) => {
       const url = new URL((frame as { url: string }).url);
-      return url.origin === origin && !url.searchParams.has("accountLogin");
+      return url.origin === origin && !url.searchParams.has("accountEntry");
     }, 30_000),
-    page.click("[data-account-entry-retry]"),
+    page.click(".account-form button[type=submit]"),
   ]);
   await page.wait("document.querySelector('[data-first-run-start]')?.checkVisibility() && document.readyState === 'complete'");
   assert.equal(await page.evaluate("location.pathname"), "/projects/personal/");

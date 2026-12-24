@@ -502,7 +502,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request: IncomingMes
       if (request.method === "POST" && url.pathname === "/api/personal/space") return await handlePersonalSpaceSwitch(url, response, service, desktop, session, refreshPages, environment);
       if (startingLogin) {
         const fromForm = url.pathname === "/api/personal/login" && url.searchParams.get("entry") === "1";
-        let local = url.searchParams.get("space") === "local" || (url.pathname === "/api/personal/switch" && !!environment?.status().localSpace);
+        let local = url.pathname === "/api/personal/switch" && !!environment?.status().localSpace;
         if (fromForm && state.pendingNavigation && !state.pendingNavigation.complete && state.pendingNavigation.expires > Date.now()) {
           if (!state.loginNonce || request.headers["x-molis-account-login"] !== state.loginNonce ||
               navigation !== state.pendingNavigation || state.pendingNative !== desktop || (!desktop && session !== state.pendingBrowser)) {
@@ -568,7 +568,6 @@ export function createPersonalAccountHttp(isNativeRequest: (request: IncomingMes
       state.localOwner = local ? lease.signal : undefined;
     },
     cachedCapabilities: () => state.auth?.cachedCapabilities(),
-    hasStoredOwner() { return !!getAuth()?.sessions.localOwner(); },
     async drained() { await state.auth?.drained(); },
     async restore() { await getAuth()?.currentIdentity(); },
     revokeSpacePages: (lease: ReturnType<PersonalAuth["accountLease"]>) => refreshPages.revokeSpace(lease),

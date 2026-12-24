@@ -447,7 +447,7 @@ test("PR-08 / P2-11: native control-token WS authority binds to nativeCaller rev
   sessions.close();
 });
 
-test("S-web-sessions P0-1a: signed-out stored-owner mode never mints a business sessions cookie on GET / and refuses /api/* with 401 and zero state change", { timeout: 60_000 }, async t => {
+test("S-web-sessions P0-1a: signed out, with a stored owner or without one, the Host never mints a business sessions cookie on GET / and refuses /api/* with 401 and zero state change", { timeout: 60_000 }, async t => {
   const closeHttp = (server: Server) => {
     server.closeAllConnections();
     return new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
@@ -562,7 +562,7 @@ test("S-web-sessions P0-1a: signed-out stored-owner mode never mints a business 
   assert.equal(coreOpened, 0, "unauthenticated requests must not open the local Home while a stored owner exists");
   assert.equal(coreRequests, 0, "no business request may execute in signed-out stored-owner mode");
 
-  // 3. Sign in and explicitly log out to clear localOwner() and return to local-only mode.
+  // 3. Sign in and explicitly log out, which also clears the stored owner.
   accountCookie = "";
   const secondBegin = await authRequest("/api/personal/login?returnTo=%2F", { method: "POST", body: "{}" });
   assert.equal(secondBegin.status, 200, await secondBegin.clone().text());
@@ -577,40 +577,25 @@ test("S-web-sessions P0-1a: signed-out stored-owner mode never mints a business 
   const loggedOut = await authRequest(`/api/personal/logout?page=owner-gate&preparation=${prepId}`, { method: "POST", body: "{}" });
   assert.equal(loggedOut.status, 200, await loggedOut.clone().text());
 
-  // 4. Even after returning to local-only mode, the earlier GET / cookie from owner-entry mode is NOT a business sessions cookie.
-  const replayed = await fetch(reserved.origin + "/api/settings/projects", {
-    method: "POST",
-    headers: headers(true),
-    body: JSON.stringify({ display_name: "Replayed owner-entry cookie", user_confirmed: true }),
-  });
-  assert.equal(replayed.status, 401, "owner-entry cookie must never authenticate against business sessions");
-
-  // 5. Local-only / no-account mode (!current && !hasStoredOwner) remains unchanged.
-  const localPage = await readPage(reserved.origin);
-  assert.match(localPage.html, /<meta name="molis-local-workbench" content="true">/, "local-only mode still opens the local workbench");
-  assert.doesNotMatch(localPage.html, /data-owner-gate-entry/, "local-only mode does not render the owner-gate account entry");
-  assert.notEqual(
-    landing.cookie.slice(0, landing.cookie.lastIndexOf("-")),
-    localPage.cookie.slice(0, localPage.cookie.lastIndexOf("-")),
-    "signed-out stored-owner GET / must never mint into the business sessions cookie namespace",
-  );
-  const localHeaders = {
-    Origin: reserved.origin,
-    Cookie: localPage.cookie,
-    "content-type": "application/json",
-    [HEADER]: localPage.proof,
-    "x-molis-work-idempotency-key": randomUUID(),
-  };
-  const created = await fetch(reserved.origin + "/api/settings/projects", {
-    method: "POST",
-    headers: localHeaders,
-    body: JSON.stringify({ display_name: "Legitimate local project", user_confirmed: true }),
-  });
-  assert.equal(created.status, 201, await created.clone().text());
-  const listed = await fetch(reserved.origin + "/api/settings/projects", {
-    headers: { Cookie: localPage.cookie, [HEADER]: localPage.proof },
-  });
-  assert.equal(listed.status, 200);
-  const { projects } = await listed.json() as { projects: Array<{ display_name: string }> };
-  assert.deepEqual(projects.map(project => project.display_name), ["Legitimate local project"]);
+  // 4. Signed out, with no owner stored either: the same sign-in page and the same refusals (decision 70, ASR-02). Neither the page left
+  // open from before nor a new one, nor the installation's control token, reaches the device's own space.
+  const opened = coreOpened, answered = coreRequests;
+  const signedOut = await readPage(reserved.origin);
+  assert.match(signedOut.html, /data-owner-gate-entry/);
+  const page = ({ cookie, proof }: { cookie: string; proof: string }) => ({ Cookie: cookie, [HEADER]: proof });
+  for (const [held, credentials] of Object.entries<Record<string, string>>({
+    "the earlier sign-in page": page(landing), "a new sign-in page": page(signedOut), "the control token": { "x-molis-work-control-token": rootToken },
+  })) {
+    const written = await fetch(reserved.origin + "/api/settings/projects", {
+      method: "POST",
+      headers: { Origin: reserved.origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), ...credentials },
+      body: JSON.stringify({ display_name: "Nobody signed in", user_confirmed: true }),
+    });
+    assert.equal(written.status, 401, held);
+    for (const path of ["/api/settings/projects", "/api/spaces", "/projects/personal/api/events"])
+      assert.equal((await fetch(reserved.origin + path, { headers: { Origin: reserved.origin, ...credentials } })).status, 401, `${held}: ${path}`);
+    assert.equal((await fetch(reserved.origin + "/api/sync", { headers: { Origin: reserved.origin, ...credentials } })).status, 403, held);
+  }
+  assert.equal(coreOpened, opened, "nobody signed in must not open the device's own space");
+  assert.equal(coreRequests, answered);
 });

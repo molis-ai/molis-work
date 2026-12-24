@@ -58,33 +58,48 @@ async function setup(t: TestContext, failOpen?: (home: string) => boolean) {
     assert.equal(state.identity.userId, user);
     assert.equal((await json('/api/spaces')).current.kind, kind);
   };
-  const signIn = async (user: string, switchUser = false) => {
+  /** A switch keeps the kind of space the person was in; a sign-in opens their own, and `device` then chooses the device's. */
+  const signIn = async (user: string, {switchUser = false, device = false} = {}) => {
     f.setAuthUser(user);
-    const path = switchUser ? 'switch?returnTo=%2F' + await prepare() : 'login?entry=1&space=local';
+    const path = switchUser ? 'switch?returnTo=%2F' + await prepare() : 'login?entry=1';
     await json('/api/personal/' + path, 'POST');
     assert.equal((await f.complete(f.loginState)).status, 200);
+    if (switchUser) return;
+    useProof('personal', user);
+    if (device) await select('local', user);
+  };
+  const signOut = async () => {
+    await json('/api/personal/logout?' + (await prepare('logout')).slice(1), 'POST');
+    useProof('local');
   };
   const create = async () => (await json('/api/settings/projects', 'POST', {display_name:'Same name', user_confirmed:true}, 201)).project.project_id;
   const projects = async () => (await json('/api/settings/projects')).projects.map((project: {project_id: string}) => project.project_id);
-  return {f, proof, call, json, status, prepare, select, signIn, create, projects, personalHome, useProof};
+  return {f, proof, call, json, status, prepare, select, signIn, signOut, create, projects, personalHome, useProof};
 }
 
-test('Local login retains device projects, does not start sync, and round trips without merging same-name projects', async t => {
-  const {f, proof, call, json, status, prepare, select, signIn, create, projects, personalHome} = await setup(t);
+test('The device space opens only to someone signed in, does not start sync, and round trips without merging same-name projects', async t => {
+  const {f, proof, call, json, status, prepare, select, signIn, signOut, create, projects} = await setup(t);
+  const closed = async () => {
+    for (const path of ['/api/settings/projects', '/api/spaces', '/projects/personal/api/events']) assert.equal((await call(path)).status, 401, path);
+    assert.equal((await call('/api/settings/projects', 'POST', {display_name:'Nobody signed in', user_confirmed:true})).status, 401);
+    assert.equal((await call('/api/sync')).status, 403);
+    assert.match(await (await call('/')).text(), /data-account-entry/);
+  };
+  await closed();
+  await signIn('alice');
+  assert.equal((await status()).space, 'account', 'a sign-in opens the person\'s own space');
+  await select('local');
+  assert.deepEqual(await projects(), [], 'nothing was kept while nobody was signed in');
   const local = await create();
   assert.ok(local);
-  assert.equal((await json('/api/sync')).loginRequired, true);
-  await signIn('alice');
-  const state = await status();
-  assert.equal(state.identity.userId, 'alice');
-  assert.equal(state.space, 'local');
-  assert.equal(state.ready, true);
-  assert.equal(existsSync(personalHome('alice')), false, 'local login does not open the cloud replica');
-  assert.deepEqual(await projects(), [local]);
   const sync = await json('/api/sync');
   assert.equal(sync.available, false);
-  assert.equal(sync.loginRequired, false);
   assert.ok(sync.reason);
+  for (const path of ['/api/sync/purge-trash', '/api/sync/history/purge']) {
+    const refused = await call(path, 'POST', {namespace:'any', key:'original', revision:1, confirm:true});
+    assert.equal(refused.status, 409);
+    assert.match((await refused.json()).error, /永久清理暂未开放/, 'PTR-01 S-124: the device space has nothing in the cloud to clean up');
+  }
   assert.equal((await json('/api/sync?view=indicator')).available, false);
   assert.deepEqual((await json('/api/spaces')).spaces.map((s: {kind: string}) => s.kind), ['local', 'personal']);
   assert.equal((await json('/api/spaces?view=teams')).current.kind, 'local');
@@ -112,25 +127,25 @@ test('Local login retains device projects, does not start sync, and round trips 
   assert.deepEqual(await projects(), [personal]);
   await select('local');
   assert.deepEqual(await projects(), [local]);
-  await json('/api/personal/logout?' + (await prepare('logout')).slice(1), 'POST');
+  await signOut();
   assert.equal((await status()).identity, null);
-  assert.equal((await json('/api/sync')).loginRequired, true);
-  assert.deepEqual(await projects(), [local]);
+  await closed();
+  await signIn('bob', {device:true});
+  assert.deepEqual(await projects(), [local], 'what the device space holds is kept, for whoever signs in here next');
 });
 
 test('A → B → A keeps the shared device Home separate from both personal replicas and retires the old browser', async t => {
   const {f, signIn, status, select, proof, create, projects, useProof} = await setup(t);
-  await signIn('alice');
-  await status();
+  await signIn('alice', {device:true});
   const local = await create(), cookie = f.cookie;
-  await signIn('bob', true);
+  await signIn('bob', {switchUser:true});
   assert.equal((await status()).identity.userId, 'bob');
   assert.equal((await status()).space, 'local');
   assert.deepEqual(await projects(), [local]);
   assert.equal((await f.request('/api/settings/projects', 'GET', {Cookie:cookie, ...proof()})).ok, false);
   await select('personal', 'bob');
   const bob = await create(), old = proof();
-  await signIn('alice', true);
+  await signIn('alice', {switchUser:true});
   useProof('personal');
   assert.equal((await status()).identity.userId, 'alice');
   assert.equal((await status()).space, 'account');
@@ -138,7 +153,7 @@ test('A → B → A keeps the shared device Home separate from both personal rep
   assert.equal((await f.request('/api/settings/projects', 'GET', old)).status, 409);
   await select('local');
   assert.deepEqual(await projects(), [local]);
-  await signIn('bob', true);
+  await signIn('bob', {switchUser:true});
   await select('personal', 'bob');
   assert.deepEqual(await projects(), [bob]);
 });
@@ -158,8 +173,7 @@ test('Discussions know the person signed in: nobody gives a name, and each accou
     assert.equal(room.member_count, 1);
     return (await ask('/im/api/session', 'GET')).member as {id: string; display_name: string};
   };
-  await signIn('alice');
-  await status();
+  await signIn('alice', {device:true});
   const device = await open(await create());
   assert.equal(device.display_name, 'alice');
   await select('personal');
@@ -170,14 +184,14 @@ test('Discussions know the person signed in: nobody gives a name, and each accou
   assert.deepEqual(await open(await create()), alice, 'a browser new to discussions, in a project never opened before');
   assert.deepEqual(await open(own), alice);
 
-  await signIn('bob', true);
+  await signIn('bob', {switchUser:true});
   useProof('personal', 'bob');
   await status();
   assert.equal((await open(await create())).display_name, 'bob');
 });
 
 test('An unavailable team or failed personal Home never strands the device workspace, and an active team can return to local', async t => {
-  let fail = true, active = false;
+  let fail = false, active = false;
   const {json, status, signIn, call, prepare, create, projects, select} = await setup(t, home => fail && home.includes('/spaces/'));
   const original = fetch;
   const origin = 'https://sync.example.test';
@@ -196,9 +210,9 @@ test('An unavailable team or failed personal Home never strands the device works
     return Response.json({teamId, role:'MEMBER', active:true, syncEnabled:true, readOnly:false, seatAssigned:true,
       usedBytes:0, limitBytes:1000, abilities:{createProject:false, deleteProject:false, restoreProject:false, purgeProject:false, manageProjectPlugins:false}});
   }) as typeof fetch);
-  await signIn('alice');
-  await status();
+  await signIn('alice', {device:true});
   const deviceProject = await create();
+  fail = true;
   assert.equal((await call('/api/personal/space?kind=personal' + await prepare(), 'POST')).ok, false);
   assert.equal((await status()).preparation, null);
   assert.deepEqual(await projects(), [deviceProject]);
@@ -216,11 +230,10 @@ test('An unavailable team or failed personal Home never strands the device works
 });
 
 test('Native login retries and the WebView attachment retain the explicitly selected device Home', async t => {
-  const {f, status, projects, create, select} = await setup(t);
-  const local = await create();
+  const {f, status, projects, create, select, useProof} = await setup(t);
   const native = {[NATIVE_SESSION_HEADER]:readFileSync(join(f.home, NATIVE_SESSION_FILE), 'utf8').trim()};
   assert.equal((await f.request('/api/settings/projects', 'GET', {...native, Cookie:''})).status, 401, 'the desktop shell acts for nobody before the first sign-in');
-  const first = await f.request('/api/personal/login?entry=1&space=local', 'POST', native);
+  const first = await f.request('/api/personal/login?entry=1', 'POST', native);
   assert.equal(first.status, 200);
   const nonce = f.loginState;
   const replaced = await f.request('/api/personal/login?entry=1', 'POST', {...native, 'x-molis-account-login':nonce});
@@ -230,9 +243,15 @@ test('Native login retries and the WebView attachment retain the explicitly sele
   const finish = (url: string) => completeInstallationLogin((path, init) => f.request(path, 'POST',
     {...native, ...Object.fromEntries(new Headers(init?.headers))}, JSON.parse(String(init?.body))), url, 'alice@example.test');
   assert.equal((await finish(started.loginUrl)).status, 200);
-  const state = await (await f.request('/api/personal/status?attempt=' + started.loginAttempt, 'GET', native)).json();
-  assert.equal(state.identity.userId, 'alice');
-  assert.equal(state.loginCompleted, true);
+  const opened = await (await f.request('/api/personal/status?attempt=' + started.loginAttempt, 'GET', native)).json();
+  assert.equal(opened.identity.userId, 'alice');
+  assert.equal(opened.loginCompleted, true);
+  assert.equal(opened.space, 'account');
+  assert.equal((await f.request('/api/personal/native-attach?ticket=' + opened.browserSessionTicket, 'POST')).status, 200);
+  useProof('personal');
+  await select('local');
+  const local = await create();
+  const state = await (await f.request('/api/personal/status', 'GET', native)).json();
   assert.equal(state.space, 'local');
   assert.equal((await f.request('/api/settings/projects', 'GET', {Cookie:''})).ok, false);
   // S-14: signed in, the desktop shell reaches the space the person chose, the device's own too.
@@ -249,7 +268,6 @@ test('Native login retries and the WebView attachment retain the explicitly sele
   assert.equal((await f.request('/api/personal/native-attach?ticket=' + expired.browserSessionTicket, 'POST')).status, 200);
   const paused = await (await f.request('/api/sync')).json();
   assert.equal(paused.expired, true);
-  assert.equal(paused.loginRequired, false);
   const renewal = await f.request('/api/personal/login?returnTo=%2F', 'POST', native);
   assert.equal(renewal.status, 200);
   assert.equal((await finish((await renewal.json()).loginUrl)).status, 200);
@@ -264,7 +282,7 @@ test('Native login retries and the WebView attachment retain the explicitly sele
 });
 
 test('Same-name Pages documents stay independent, only the personal edit reaches a second device', {timeout:60000}, async t => {
-  const {f, call, json, signIn, status, select, create, personalHome} = await setup(t);
+  const {f, call, json, signIn, select, create, personalHome} = await setup(t);
   const remote = personalSyncFixture(t);
   const plugin = pagesSyncSelection.plugin_uuid;
   const previous = process.env.MOLIS_WORK_SYNC_LOCAL;
@@ -295,10 +313,9 @@ test('Same-name Pages documents stay independent, only the personal edit reaches
     assert.ok(JSON.stringify(edited.body).includes(text));
     return {id, path, docId:doc.id, body:edited.body};
   };
+  await signIn('alice', {device:true});
   const local = await write('Only on the original device', await create());
   const unfiledLocal = await write('Device inbox', PERSONAL_SPACE_PROJECT_ID);
-  await signIn('alice');
-  await status();
   assert.deepEqual((await json(local.path)).document.body, local.body);
   assert.deepEqual((await json(unfiledLocal.path)).document.body, unfiledLocal.body);
   assert.equal((await json('/api/sync')).available, false);

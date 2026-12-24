@@ -59,7 +59,7 @@ export interface Surface {
   token: string;
   server: SpaceWebSurface;
   readOnly(): boolean;
-  owner?: AbortSignal;
+  owner: AbortSignal;
   teamRealtime?: PluginRealtimeRooms;
   releaseAuthority?: () => void;
   finishBootstrap?: () => void;
@@ -130,7 +130,6 @@ export const spaceChangedError = (message = "SPACE_CHANGED") =>
 
 /** A delayed surface open must not borrow a newer account's lease for an older selected directory. */
 export function accountSurfaceLease(home: string, { space, directory, session, lease }: SelectedSpace) {
-  if (space.kind === "local" && !session && !lease && directory === home) return undefined;
   if (!lease || !session || session.space !== "account" || session.auth.accountLease().signal !== lease.signal) throw spaceChangedError();
   lease.assertCurrent();
   if (space.kind === "local") {
@@ -210,14 +209,14 @@ function selectRequestSpace(state: SpaceState, request: IncomingMessage): Select
   if (space.kind !== "local" && (state.options.localHost || state.options.databasePath)) throw new Error("SPACE_FIXTURE_NOT_SUPPORTED");
   const revision = state.spaceRevision;
   const current = () => !state.stopping && revision === state.spaceRevision && state.account.context(request) === session &&
-    (lease ? !lease.signal.aborted && selectedAccountSpace(state, lease).spaceId === space.spaceId : !state.account.current());
+    !!lease && !lease.signal.aborted && selectedAccountSpace(state, lease).spaceId === space.spaceId;
   return { space, directory, session, lease, current };
 }
 
 function tokenForSpace(state: SpaceState, selected: SelectedSpace): string {
   const { directory, space } = selected;
   if (space.kind === "local") return state.rootToken;
-  const lease = accountSurfaceLease(state.home, selected)!;
+  const lease = accountSurfaceLease(state.home, selected);
   const known = state.surfaces.get(space.spaceId) ?? state.retiring.get(space.spaceId);
   if (known) return known.token;
   const issued = state.credentials.get(space.spaceId);
@@ -337,20 +336,20 @@ function openSpaceSurface(state: SpaceState, selected: SelectedSpace): Surface {
   if (existing) return existing;
   const { directory, space } = selected;
   const retired = new AbortController();
-  const readOnly = () => space.kind === "team" && (state.teamChoice?.owner !== initialLease?.signal || state.teamChoice?.id !== space.teamId || state.teamChoice.status?.readOnly !== false);
+  const readOnly = () => space.kind === "team" && (state.teamChoice?.owner !== initialLease.signal || state.teamChoice?.id !== space.teamId || state.teamChoice.status?.readOnly !== false);
   const assertAccountCurrent = () => {
     if (state.stopping) throw new ActionError("actions.unavailable", "the service is stopping", { text_key: "common.error.service-stopping" });
-    initialLease?.assertCurrent();
+    initialLease.assertCurrent();
     if (retired.signal.aborted) throw spaceChangedError();
-    if (initialLease && selectedAccountSpace(state, initialLease).spaceId !== space.spaceId) throw spaceChangedError();
+    if (selectedAccountSpace(state, initialLease).spaceId !== space.spaceId) throw spaceChangedError();
   };
-  const surfaceLease = initialLease ? { ...initialLease, assertCurrent: assertAccountCurrent, signal: AbortSignal.any([initialLease.signal, retired.signal]) } : undefined;
-  const auth = selected.session?.auth, teamId = space.kind === "team" ? space.teamId : null;
-  const onTeamRevoked = teamId && initialLease ? () => {
+  const surfaceLease = { ...initialLease, assertCurrent: assertAccountCurrent, signal: AbortSignal.any([initialLease.signal, retired.signal]) };
+  const { auth } = selected.session!, teamId = space.kind === "team" ? space.teamId : null;
+  const onTeamRevoked = teamId ? () => {
     try { assertAccountCurrent(); } catch { return; }
     void handleTeamRevocation(state, initialLease, space).catch(() => { /* The durable fence is retried on account recovery. */ });
   } : undefined;
-  const teamRealtime = teamId && initialLease && surfaceLease && auth ? new PluginRealtimeRooms(() => {
+  const teamRealtime = teamId ? new PluginRealtimeRooms(() => {
     const endpoint = cloudServiceEndpoint()?.endpoint;
     assertAccountCurrent();
     if (!endpoint || auth.expired() || !isAccountReadyState(state, space.spaceId)) throw spaceChangedError();
@@ -361,29 +360,29 @@ function openSpaceSurface(state: SpaceState, selected: SelectedSpace): Surface {
   }) : undefined;
   const coreOptions = space.kind === "local" ? { ...state.options, homeDirectory: directory } : { homeDirectory: directory };
   const token = tokenForSpace(state, selected);
-  const releaseManaged = surfaceLease ? bindManagedAccount(directory, { lease: surfaceLease, assertCurrent: assertAccountCurrent }) : undefined;
+  const releaseManaged = bindManagedAccount(directory, { lease: surfaceLease, assertCurrent: assertAccountCurrent });
   let core: SpaceWebSurface;
   try {
     core = runWithMolisWorkHome(directory, () => state.createCore({
-    ...coreOptions, controlToken: token, webSessions: state.options.webSessions, accountRegistration: !!initialLease, localWorkbench: space.kind === "local", teamReadOnly: readOnly, teamRealtime, onTeamRevoked,
-    ...(auth ? { account: { environment: auth.config, session: auth.sessions } } : {}),
+    ...coreOptions, controlToken: token, webSessions: state.options.webSessions, accountRegistration: true, localWorkbench: space.kind === "local", teamReadOnly: readOnly, teamRealtime, onTeamRevoked,
+    account: { environment: auth.config, session: auth.sessions },
     mcpCredentialHomeDirectory: state.home, runtimeIntegrationService: state.options.runtimeIntegrationService,
     listener: { address: state.address },
     webServiceManager: state.options.webServiceManager, installationDiagnostics: state.options.installationDiagnostics,
-    ...(surfaceLease && space.kind !== "local" ? { cloudImLease: surfaceLease } : {}),
-    ...(auth && initialLease ? { accountName: () => {
+    ...(space.kind !== "local" ? { cloudImLease: surfaceLease } : {}),
+    accountName: () => {
       const person = auth.identity();
       return person?.userId === initialLease.userId ? person.displayName : undefined;
-    } } : {}),
-    ...(surfaceLease ? { isNativeAccountRequest: request => !!state.account.context(request, true), assertAccountCurrent } : {}),
+    },
+    isNativeAccountRequest: request => !!state.account.context(request, true), assertAccountCurrent,
     }));
   } catch (error) {
     retired.abort();
-    releaseManaged?.();
+    releaseManaged();
     throw error;
   }
-  const result: Surface = { home: directory, space, token, server: core, readOnly, owner: initialLease?.signal, teamRealtime, users: new Map(), connections: new Map(), responses: new Map() };
-  if (space.kind === "local") result.releaseAuthority = () => { retired.abort(); releaseManaged?.(); };
+  const result: Surface = { home: directory, space, token, server: core, readOnly, owner: initialLease.signal, teamRealtime, users: new Map(), connections: new Map(), responses: new Map() };
+  if (space.kind === "local") result.releaseAuthority = () => { retired.abort(); releaseManaged(); };
   else {
     let bootstrapping = true;
     result.finishBootstrap = () => { bootstrapping = false; };
@@ -391,10 +390,10 @@ function openSpaceSurface(state: SpaceState, selected: SelectedSpace): Surface {
       assertAccountCurrent();
       if (state.stopping || state.surfaces.get(space.spaceId) !== result) throw spaceChangedError("REPLICA_ACCOUNT_MISMATCH");
       if ([...result.users.values()].some(valid => valid())) return;
-      if (bootstrapping && selected.session!.space === "account") { initialLease!.assertCurrent(); return; }
+      if (bootstrapping && selected.session!.space === "account") { initialLease.assertCurrent(); return; }
       throw spaceChangedError("REPLICA_ACCOUNT_MISMATCH");
     });
-    const releaseAi = teamId && surfaceLease ? bindTeamAi(directory, state.home, {
+    const releaseAi = teamId ? bindTeamAi(directory, state.home, {
       lease: surfaceLease, teamId, assertCurrent: () => {
         assertAccountCurrent();
         const page = webSurfaceSession();
@@ -402,8 +401,8 @@ function openSpaceSurface(state: SpaceState, selected: SelectedSpace): Surface {
         if (page.aborted) throw spaceChangedError();
       },
     }) : undefined;
-    const releaseCatalog = teamId && surfaceLease ? bindTeamCatalogAuthority(directory, { readStatus: () => readTeamStatus(surfaceLease, teamId), assertCurrent: assertAccountCurrent }) : undefined;
-    result.releaseAuthority = () => { retired.abort(); releaseCatalog?.(); releaseAi?.(); releaseManaged?.(); release(); };
+    const releaseCatalog = teamId ? bindTeamCatalogAuthority(directory, { readStatus: () => readTeamStatus(surfaceLease, teamId), assertCurrent: assertAccountCurrent }) : undefined;
+    result.releaseAuthority = () => { retired.abort(); releaseCatalog?.(); releaseAi?.(); releaseManaged(); release(); };
   }
   state.surfaces.set(space.spaceId, result);
   return result;
@@ -487,9 +486,9 @@ function sweepSpaceSurfaces(state: SpaceState): void {
 
 function attachSurfaceRequest(state: SpaceState, entry: Surface, request: IncomingMessage): () => boolean {
   const selected = selectRequestSpace(state, request);
-  if (entry.space.kind === "local" && !selected.session) return () => !state.stopping && state.surfaces.get(entry.space.spaceId) === entry && !state.account.current() && selectRequestSpace(state, request).space.spaceId === entry.space.spaceId;
-  if (selected.space.spaceId !== entry.space.spaceId) throw spaceChangedError();
-  const session = selected.session!, lease = session.auth.accountLease();
+  const { session } = selected;
+  if (!session || selected.space.spaceId !== entry.space.spaceId) throw spaceChangedError();
+  const lease = session.auth.accountLease();
   const valid = () => {
     try { lease.assertCurrent(); const current = selectRequestSpace(state, request); return !state.stopping && current.session === session && state.surfaces.get(entry.space.spaceId) === entry && current.space.spaceId === entry.space.spaceId; }
     catch { return false; }
@@ -503,11 +502,7 @@ function attachSurfaceRequest(state: SpaceState, entry: Surface, request: Incomi
 }
 
 async function resolveSurfaceFor(state: SpaceState, selected: SelectedSpace): Promise<Surface> {
-  if (!selected.session) {
-    if (state.transition || state.activeLease || state.retiring.size) await settleSpaceAccount(state);
-    if (state.stopping || state.transitionError || state.activeLease || state.account.current() || state.retiring.size) throw spaceChangedError();
-    return openSpaceSurface(state, selected);
-  }
+  if (!selected.session) throw spaceChangedError();
   await settleSpaceAccount(state);
   if (state.activeSpaceId !== selected.space.spaceId || state.activeLease?.signal !== selected.lease?.signal) throw spaceChangedError();
   accountSurfaceLease(state.home, selected);
@@ -524,7 +519,7 @@ async function createSpaceSyncFor(state: SpaceState, selected: SelectedSpace, re
   old?.service?.close(); state.syncs.delete(id);
   const auth = selected.session!.auth;
   if (auth.expired()) return null;
-  const owner = accountSurfaceLease(state.home, selected)!, lease = { ...owner, signal: AbortSignal.any([owner.signal, auth.cloudSignal()]) };
+  const owner = accountSurfaceLease(state.home, selected), lease = { ...owner, signal: AbortSignal.any([owner.signal, auth.cloudSignal()]) };
   const active = () => { try { lease.assertCurrent(); return !lease.signal.aborted && !!selected.current?.(); } catch { return false; } };
   const start = (async () => {
     const entry = await resolveSurfaceFor(state, selected);
@@ -680,7 +675,7 @@ export function createSpaceContext(
     activeSurface: () => state.activeSpaceId ? state.surfaces.get(state.activeSpaceId) : undefined,
     isStopping: () => state.stopping,
     async teamSpaces(selected: SelectedSpace) {
-      const lease = accountSurfaceLease(home, selected)!;
+      const lease = accountSurfaceLease(home, selected);
       const [teams, status] = await Promise.allSettled([
         listTeamSpaces(selected.session!),
         selected.space.kind === "team" ? refreshSpaceTeam(state, lease) : Promise.resolve(),

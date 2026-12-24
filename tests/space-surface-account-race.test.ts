@@ -298,8 +298,13 @@ test('ASR-01/02/03/08 account handoff keeps the public listener and waits for ev
   assert.equal((await gateway(currentToken)).status,200,'an explicit new connection can read the current credential');
   assert.equal((await(await fetch(f.origin+'/api/personal/status',{headers:{Cookie:oldCookie}})).json()).identity,null,'old A cannot revive when A logs in again');
   assert.equal((await f.logout()).status,200);assert.equal((await f.status()).identity,null);
-  assert.equal((await f.request('/probe')).status,409,'old credentials cannot reach device data');
-  assert.equal(await(await fetch(f.origin+'/probe')).text(),f.home,'fresh navigation opens the device Home');
+  const cores=opened.length;
+  assert.equal((await f.request('/probe')).status,200,'logged out navigation receives the login shell');
+  assert.match(await(await f.request('/probe')).text(),/data-account-entry/);
+  assert.match(await(await fetch(f.origin+'/probe')).text(),/data-account-entry/);
+  for(const headers of [{'x-molis-work-control-token':f.rootToken},{Cookie:oldCookie,'x-molis-work-control-token':currentToken}] as Record<string,string>[])
+   assert.equal((await fetch(f.origin+'/api/probe',{headers})).status,401,'nobody signed in: no credential reaches a space');
+  assert.equal(opened.length,cores,'nor opens one');
  }finally{release();await f.close();}
 });
 
@@ -359,8 +364,7 @@ test('ASR-06 active account dispatch retains the synchronous core request-guard 
  f.server.on('request',request=>{if(request.url==='/probe')order.push('outer-return');});
  try{
   await f.login('alice');await f.request('/probe');assert.deepEqual(order,['core','outer-return'],'no await precedes cached core body guards');
-  await f.logout();order.length=0;assert.equal((await f.request('/probe')).status,409);assert.deepEqual(order,['outer-return'],'revoked credentials never reach a core');
-  assert.equal(await(await fetch(f.origin+'/probe')).text(),f.home);
+  await f.logout();order.length=0;assert.match(await(await f.request('/probe')).text(),/data-account-entry/);assert.deepEqual(order,['outer-return'],'revoked account never reaches old core');
  }finally{await f.close();}
 });
 

@@ -65,6 +65,26 @@ for (const kind of ["password", "code"])
     }
   });
 
+test("LOGIN-02 an empty list of methods is asked for again, not kept", async (t) => {
+  const f = await accountRefreshFixture(t, (home) => accountProbeCore(home));
+  const dispatch = fetch;
+  let count = 0;
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await dispatch(input, init);
+    if (new URL(String(input)).pathname !== "/api/v1/auth/capabilities" || ++count > 1) return response;
+    const body = (await response.json()) as { data: { methods: string[] } };
+    return Response.json({ ...body, data: { ...body.data, methods: [] } });
+  });
+  try {
+    const read = async () => (await fetch(f.origin + "/api/personal/login?entry=1")).json();
+    assert.deepEqual(await read(), { methods: [] });
+    assert.deepEqual(await read(), { methods: ["ACCOUNT_PASSWORD"] });
+    assert.equal(count, 2);
+  } finally {
+    await f.close();
+  }
+});
+
 test("LOGIN-02 concurrent reads coalesce, failures retry and successful methods expire after five minutes", async (t) => {
   const f = await accountRefreshFixture(t, (home) => accountProbeCore(home));
   const dispatch = fetch;

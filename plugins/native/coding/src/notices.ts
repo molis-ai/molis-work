@@ -12,7 +12,7 @@ import { sessionTitleFor } from "./words.js";
 /** The job that tells the person. It alone holds `notifications:write`: a round is followed all the same once that is taken back. */
 export const CODING_TELL_JOB = "tell";
 
-type Run = Pick<AgentRunView, "ref" | "phase" | "awaiting_input" | "stop_reason_code">;
+type Run = Pick<AgentRunView, "ref" | "phase" | "awaiting_input" | "stop_reason_code" | "stop_category">;
 type Host = Pick<PluginStartContext, "services">;
 
 const about = (session: CodingSessionRecord, key: `coding.notice.${string}`) => {
@@ -22,12 +22,12 @@ const about = (session: CodingSessionRecord, key: `coding.notice.${string}`) => 
 
 /**
  * What there is to tell of a round as it stands: the question it is stopped on, or how it ended. One the person stopped is no news to them, and one
- * to be checked first has not ended. `cancelled` is not the person's stop, which reads `stopped`: the app closed or Coding was turned off while it went on.
+ * to be checked first has not ended: it ends as `interrupted` when they close it. `cancelled` is not the person's stop, which reads `stopped`: the app closed or Coding was turned off while it went on.
  */
 function newsOf(run: Run): WorkExecutorNews | undefined {
   const asked = run.phase === "awaiting-input" ? run.awaiting_input[0] : undefined;
   if (asked) return { what: "asks", key: `asks:${run.ref.run_id}:${asked.pending_id}:${asked.pending_revision ?? 0}` };
-  const done = run.phase === "completed", unfinished = run.phase === "failed" || run.phase === "cancelled" || run.phase === "stopped" && run.stop_reason_code === "host";
+  const done = run.phase === "completed", unfinished = run.phase === "failed" && run.stop_category !== "interrupted" || run.phase === "cancelled" || run.phase === "stopped" && run.stop_reason_code === "host";
   return done || unfinished ? { what: done ? "done" : "unfinished", key: `round-done:${run.ref.run_id}` } : undefined;
 }
 

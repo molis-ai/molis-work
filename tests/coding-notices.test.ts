@@ -180,7 +180,7 @@ test("each question is told once, the next one after it is answered; only an end
   await notices.asks(run("running"));
   await notices.asks(run("running"));
   assert.deepEqual(calls.splice(0), ["asks | asks:r1:q1:0 | coding.notice.asking | q1", "over s", "asks | asks:r1:q2:0 | coding.notice.asking | q2", "over s"]);
-  for (const [phase, more] of [["stopped", { stop_reason_code: "person" }], ["reconcile-required", {}]] as const) await notices.ended(run(phase, [], more));
+  for (const [phase, more] of [["stopped", { stop_reason_code: "person" }], ["reconcile-required", {}], ["failed", { stop_category: "interrupted" }]] as const) await notices.ended(run(phase, [], more));
   assert.deepEqual(calls.splice(0), []);
   await notices.ended(run("failed"));
   await notices.ended(run("cancelled"));

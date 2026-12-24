@@ -14,9 +14,8 @@ export function createLingguangPlugin(): PluginDefinition {
     prompt_bodies: promptBodies, async start(context) {
     // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3),
     // so a page fetch the person has not allowed (or turned off) is refused on its own and the rest of Lingguang runs.
-    const database = context.services?.database, actions = context.services?.actions;
+    const database = context.services?.database;
     if (!database) throw new ActionError("actions.unredeemed", "Lingguang needs its plugin database", { text_key: "common.error.unavailable" });
-    if (!actions) throw new ActionError("actions.unredeemed", "Lingguang needs the action service", { text_key: "common.error.unavailable" });
     // One instance per partition (the personal space or a project), each with that partition's own library.
     const partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "Lingguang needs a personal or project partition", { text_key: "common.error.invalid" });
@@ -33,7 +32,7 @@ export function createLingguangPlugin(): PluginDefinition {
       ...(materials?.readSource ? { readSource: (input, caller) => materials.readSource!(input.url, { signal: caller.signal }) } : {}),
     };
     return { views: [lingguangUiContribution],
-      actions: [...createLingguangActionHandlers(ports), ...createLingguangContentHandlers(actions)], routes: lingguangRoutes(context) };
+      actions: [...createLingguangActionHandlers(ports), ...createLingguangContentHandlers(ports)], routes: lingguangRoutes(context) };
   } };
 }
 

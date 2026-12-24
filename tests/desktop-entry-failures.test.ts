@@ -223,7 +223,17 @@ test("the desktop shell's own requests reach the signed-in person's space with b
   const leaving = await prepare("logout");
   assert.equal((await personal(`prepare?action=ack&page=main-window&id=${leaving}`)).status, 200);
   assert.equal((await personal(`logout?page=main-window&preparation=${leaving}`)).status, 200);
-  await refused(shell, 401, "after signing out");
+  // What the shell still holds opens nothing: not the space just left, and not the device's own, which every account on this computer shares.
+  const own = readFileSync(join(f.businessHome, "config", "web-control-token"), "utf8").trim();
+  for (const [held, credentials] of Object.entries({
+    "both of its credentials": shell, "the native one alone": f.identityHeaders, "a wrong native one": { ...shell, "x-molis-work-native-session": "x".repeat(43) },
+    "the token of the space just left": { "x-molis-work-control-token": own }, "that token and the native one": { ...f.identityHeaders, "x-molis-work-control-token": own },
+  })) {
+    await refused(credentials, 401, "after signing out: " + held);
+    const read = await send("GET", "/api/platform/shelf/", credentials);
+    assert.equal(read.status, 401, "after signing out, reading: " + held);
+  }
+  assert.equal(existsSync(join(f.directory, "plugin-files")), false, "and nothing it carried was kept in the device's own space");
 });
 
 /** Two windows of the signed-in person, each with its own page session, and Shelf pages opened in them. */
@@ -330,6 +340,7 @@ test("PG-113 files a page registered for the desktop shell are not given during 
   assert.equal((await personal(`prepare?action=ack&page=main-window&id=${leaving}`)).status, 200);
   assert.equal((await personal(`logout?page=main-window&preparation=${leaving}`)).status, 200);
   assert.equal((await ask(page, "open", [file])).status, 401);
+  assert.equal((await register(window, page, "open", [file])).status, 403, "the window's own session ended with it");
 });
 
 test("RAC-119 Desktop Web normal signal waits for real HTTP and Host cleanup, then exits 0", async t => {

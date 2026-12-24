@@ -16,6 +16,7 @@ import { pluginUnattendedFor } from "../apps/local-host/dist/plugin-unattended.j
 import { invokeProjectReviewManagement } from "../apps/local-host/dist/project-review-entry.js";
 import { openForReading } from "../apps/local-host/dist/unattended-reading.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
@@ -66,11 +67,22 @@ test("S-unattended-work a workflow runs at its time only once the person turned 
   const run = await until(async () => (await s.runs(workflow_id))[0], "a run begins");
   assert.equal((await s.settled(run.run_id)).run.state, "done");
   assert.equal(run.by?.kind, "time");
-  assert.deepEqual(s.reached.map(row => [row.capability_id, row.actor_id, row.audience, row.delegated_by]), [[NOTE.capability_id, `workflow:${workflow_id}`, "workflow", WORKFLOWS_PLUGIN_ID]]);
+  assert.deepEqual(s.reached.map(row => [row.capability_id, row.actor_id, row.audience, row.delegated_by]), [[NOTE.capability_id, `workflow:${WORKFLOWS_PLUGIN_ID}:${workflow_id}`, "workflow", WORKFLOWS_PLUGIN_ID]]);
   // Their press is good for one write, and all of turning it on is in that one.
   assert.deepEqual(s.log(w.autoOpen.capability_id).map(row => row.ok), [true]);
   // The Host never called anything as the person for it.
-  assert.ok(s.log(w.begin.capability_id).every(row => row.actor_id === `workflow:${workflow_id}` && row.audience === "workflow"));
+  assert.ok(s.log(w.begin.capability_id).every(row => row.actor_id === `workflow:${WORKFLOWS_PLUGIN_ID}:${workflow_id}` && row.audience === "workflow"));
+});
+
+test("S-unattended-work work of two plugins that goes by the same id is two pieces of work: each is turned on, and taken back, by itself", { timeout: 120_000 }, async t => {
+  const s = await desk(t), { workflow_id } = await s.save("早上记一笔", [deskStep(NOTE)], start), { service } = s.host.permissions!, other = testPluginUuid("other");
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" } } as never, stands = () => service.listGrantsSync({ capabilityPrefix: "run:" }).filter(row => row.effect === "allow");
+  await service.recordActionGrant(person, { scope: { kind: "partition", partitionId: s.projectId }, subjectKey: `workflow:${other}:${workflow_id}`, capability: "run:by-itself", source: "approval_card", coverage: { plugin_uuid: other, version: "v1", uses: [], asks: [] } });
+  assert.equal((await s.auto(workflow_id))?.on, false, "the other's is not this one's");
+  assert.deepEqual((await s.allow(workflow_id)).body, { decided: true });
+  assert.deepEqual([(await s.auto(workflow_id))?.on, stands().map(row => row.subjectKey).sort()], [true, [`workflow:${WORKFLOWS_PLUGIN_ID}:${workflow_id}`, `workflow:${other}:${workflow_id}`].sort()]);
+  await service.revoke(person, stands().find(row => row.subjectKey.startsWith(`workflow:${other}:`))!.grantId);
+  assert.equal((await s.auto(workflow_id))?.on, true, "nor is it taken back with it");
 });
 
 test("S-unattended-work nothing but the platform's card turns it on: not another page, the project's approvals, the command line, or a card that showed something else", { timeout: 120_000 }, async t => {
@@ -111,7 +123,7 @@ test("C-08 S-irreversible-callers S-unattended-work a letter waits for the perso
   assert.deepEqual(told().map(row => [row.partition_id, row.channel_id, row.level, row.content.text, row.content.open]), [[s.projectId, "waits", "gentle",
     { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.auto.notice.waits", args: [{ name: "title", kind: "text", text: "早上发传单" }] }, { surface: WORKFLOWS_PLUGIN_ID, id: workflow_id, title: "早上发传单", project_id: s.projectId }]]);
   // The kernel refuses it to such a caller whatever the caller says it holds.
-  const itself: ActionCallContext = { actor_id: `workflow:${workflow_id}`, audience: "workflow", principal: { kind: "workflow", workflow_id }, project_id: s.projectId, permissions: [], allowed_actions: [deskRef(LEAFLET)] };
+  const itself: ActionCallContext = { actor_id: `workflow:${WORKFLOWS_PLUGIN_ID}:${workflow_id}`, audience: "workflow", principal: { kind: "workflow", workflow_id: `${WORKFLOWS_PLUGIN_ID}:${workflow_id}` }, project_id: s.projectId, permissions: [], allowed_actions: [deskRef(LEAFLET)] };
   await assert.rejects(s.client.invoke(itself, deskRef(LEAFLET), { title: "传单" }), { code: "actions.person_required" });
   assert.deepEqual(s.reached.map(row => row.capability_id), [NOTE.capability_id]);
 
@@ -220,7 +232,7 @@ test("S-unattended-work a step written as one of the person's roles reads that r
   const card = await s.read((await s.save("早上写一段", [{ step_id: "step-write", type: "ai", how: "write", instructions: "写早报\n第二行也要让人看到", uses: [], role: { ref: { kind: "personal", character_id }, title: "别的名字" } }], start)).workflow_id);
   assert.deepEqual(card.lines.map((line: { group: string; role?: string; about?: string }) => [line.group, line.role, line.about]), [["reads", "编辑", undefined], ["model", undefined, "写早报\n第二行也要让人看到"]]);
   const again = openCharacters(s.home, LOCAL_PERSON_ACTOR_ID), other = again.service.create({ title: "私人", instructions: "只给我看", host_tools: null }).character_id; again.close();
-  const named = `personal:${character_id}`, work = { actor_id: `workflow:${workflow_id}`, project_id: s.projectId, audience: "workflow" as const, principal: { kind: "workflow" as const, workflow_id }, permissions: characterRoleActions.content.action.permissions, role_visible: (role: string) => role === named };
+  const named = `personal:${character_id}`, work = { actor_id: `workflow:${WORKFLOWS_PLUGIN_ID}:${workflow_id}`, project_id: s.projectId, audience: "workflow" as const, principal: { kind: "workflow" as const, workflow_id }, permissions: characterRoleActions.content.action.permissions, role_visible: (role: string) => role === named };
   const reads = (id: string, caller: ActionCallContext = work) => s.client.invoke(caller, characterRoleActions.content, { role: { kind: "personal", character_id: id } }) as Promise<{ instructions: string }>;
   assert.equal((await reads(character_id)).instructions, "说话短，不催人。");
   await assert.rejects(reads(other), { code: "actions.forbidden" });
@@ -252,7 +264,7 @@ test("S-unattended-work a step that looks through other plugins without saying s
   // Pressed by the person, that step is done as them, and what comes after it as the workflow again.
   await s.ok("POST", `/workflows/runs/${over.run.run_id}/answer`, { step: first!.step_id, answer: "again" });
   assert.equal((await s.settled(over.run.run_id)).run.state, "done");
-  assert.deepEqual([seen.length, s.reached.map(row => row.actor_id)], [1, [`workflow:${workflow_id}`, LOCAL_PERSON_ACTOR_ID, `workflow:${workflow_id}`]]);
+  assert.deepEqual([seen.length, s.reached.map(row => row.actor_id)], [1, [`workflow:${WORKFLOWS_PLUGIN_ID}:${workflow_id}`, LOCAL_PERSON_ACTOR_ID, `workflow:${WORKFLOWS_PLUGIN_ID}:${workflow_id}`]]);
 });
 
 test("S-unattended-work S-partition-wake-scope a search with nobody there finds what the person can see in the project, as the card said, with the project closed; a plugin turned on since is not left out without a word", { timeout: 160_000 }, async t => {
@@ -526,7 +538,7 @@ test("S-43 S-unattended-work the work reaches the actions of its grant as they w
   const s = await desk(t), { service } = s.host.permissions!, seen: ActionCallContext[] = [];
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } };
   const uses: UnattendedCoverage["uses"] = [{ action: deskRef(NOTE), effect: "local_write", permissions: ["desk:write"], account: "mine", role: "personal:mine" }], work = randomUUID();
-  const give = (id: string, plugin_uuid = WORKFLOWS_PLUGIN_ID) => service.recordActionGrant(person as never, { scope: { kind: "partition", partitionId: s.projectId }, subjectKey: `workflow:${id}`, capability: "run:by-itself", source: "approval_card", coverage: { plugin_uuid, version: "v1", uses, asks: [deskRef(LEAFLET)] } });
+  const give = (id: string, plugin_uuid = WORKFLOWS_PLUGIN_ID) => service.recordActionGrant(person as never, { scope: { kind: "partition", partitionId: s.projectId }, subjectKey: `workflow:${plugin_uuid}:${id}`, capability: "run:by-itself", source: "approval_card", coverage: { plugin_uuid, version: "v1", uses, asks: [deskRef(LEAFLET)] } });
   let effect = "local_write", permissions = ["desk:write"];
   const client = { discoverOne: async (_: ActionCallContext, reference: ActionReference) => ({ ...reference, action: { effect, permissions } }), invoke: async (caller: ActionCallContext) => { seen.push(caller); return {}; } };
   const own = { capability_id: "fixture.begin", operation: "command" as const, action: { ...NOTE.action, permissions: ["desk:own"], trusted_grant: { id: "id", title: "title", version: "version", uses: "uses" } } };
@@ -534,13 +546,13 @@ test("S-43 S-unattended-work the work reaches the actions of its grant as they w
   const run = (id: string, version = "v1", command: unknown = own) => port.run(id, version, command as never, {});
 
   await assert.rejects(run(work), { code: "actions.forbidden" });
-  await give(work); await give("another", "another-plugin");
+  await give(work); await give("another", "another-plugin"); await give(work, "another-plugin");
   assert.deepEqual([port.standing(work)?.version, port.standing("another")], ["v1", null]);
   for (const refused of [() => run("another"), () => run(work, "v2"), () => run(work, "v1", NOTE)]) await assert.rejects(refused(), { code: "actions.forbidden" });
   assert.equal(seen.length, 0);
   await run(work);
   const [caller] = seen, beyond = { code: "actions.forbidden" };
-  assert.deepEqual([caller!.actor_id, caller!.audience, caller!.principal, caller!.delegated_from_person], [`workflow:${work}`, "workflow", { kind: "workflow", workflow_id: work }, undefined]);
+  assert.deepEqual([caller!.actor_id, caller!.audience, caller!.principal, caller!.delegated_from_person], [`workflow:${WORKFLOWS_PLUGIN_ID}:${work}`, "workflow", { kind: "workflow", workflow_id: `${WORKFLOWS_PLUGIN_ID}:${work}` }, undefined]);
   assert.deepEqual([caller!.permissions, caller!.allowed_actions], [["desk:own", "desk:write"], [{ capability_id: own.capability_id, provider_id: WORKFLOWS_PLUGIN_ID }, deskRef(NOTE), deskRef(LEAFLET)]]);
   assert.deepEqual([["mine", "other"].map(account => caller!.account_visible!(account)), ["personal:mine", "personal:other"].map(role => caller!.role_visible!(role))], [[true, false], [true, false]]);
 
@@ -554,11 +566,11 @@ test("S-43 S-unattended-work the work reaches the actions of its grant as they w
   await assert.rejects(Promise.resolve(held()), beyond, "what one action was agreed to need is not lent to another");
   permissions = ["desk:write"];
   await held();
-  await service.revoke(person as never, service.listGrantsSync({ capabilityPrefix: "run:" }).find(row => row.subjectKey === `workflow:${work}`)!.grantId);
+  await service.revoke(person as never, service.listGrantsSync({ capabilityPrefix: "run:" }).find(row => row.subjectKey === `workflow:${WORKFLOWS_PLUGIN_ID}:${work}`)!.grantId);
   assert.equal(held.signal!.aborted, true);
   await give(work);
   assert.throws(() => held.assertCurrent!(), beyond, "given again at once is a new permission, not the old one");
   assert.equal(port.standing(work)?.version, "v1");
   await port.withdraw("another"); await port.withdraw(work);
-  assert.deepEqual([port.standing(work), service.listGrantsSync({ capabilityPrefix: "run:" }).filter(row => row.effect === "allow").map(row => row.subjectKey)], [null, ["workflow:another"]], "it takes away its own and no other plugin's");
+  assert.deepEqual([port.standing(work), service.listGrantsSync({ capabilityPrefix: "run:" }).filter(row => row.effect === "allow").map(row => row.subjectKey).sort()], [null, [`workflow:another-plugin:${work}`, "workflow:another-plugin:another"].sort()], "it takes away its own and no other plugin's, also of the same id");
 });

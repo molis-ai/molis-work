@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { ActionError, type ActionExecutionContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { unattendedWorkId } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabase, PluginDatabaseTransaction, UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { executorHandedActions } from "@molis-ai/molis-work-contracts/services/executor-handed";
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -187,7 +188,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
 
   const itself = ({ principal, delegated_by }: ActionExecutionContext): Watch => {
     const watch = watched();
-    if (principal.kind !== "workflow" || principal.workflow_id !== NOTES_WORK || delegated_by !== undefined || !watch || !stands(watch)) throw new ActionError("actions.forbidden", "Only the work the person let run looks by itself", { text_key: "common.error.forbidden" });
+    if (principal.kind !== "workflow" || principal.workflow_id !== unattendedWorkId(GIT_PLUGIN_ID, NOTES_WORK) || delegated_by !== undefined || !watch || !stands(watch)) throw new ActionError("actions.forbidden", "Only the work the person let run looks by itself", { text_key: "common.error.forbidden" });
     return watch;
   };
   let looking: Promise<void> | undefined;

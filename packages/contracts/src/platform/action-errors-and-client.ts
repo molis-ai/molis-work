@@ -35,8 +35,10 @@ export interface ActionErrorText {
  * - `check_result`: whether it was done is not known; look at the result before doing anything again. Never offered with `retry`.
  * - `open_model_settings`, `reconnect`: the person's model or service connection needs fixing first.
  * - `adjust_materials`: what was sent is too large for the model; change what is sent and try again.
+ * - `ask_person`: it is the person's own to do, and was asked for with nobody there. Nothing went wrong and nothing was done: it waits for their
+ *   press, which does it as them. A page has no button for it; whoever runs work with nobody there offers the press.
  */
-export const ACTION_RECOVERY_NAMES = ["retry", "retry_save", "check_result", "open_model_settings", "reconnect", "adjust_materials"] as const;
+export const ACTION_RECOVERY_NAMES = ["retry", "retry_save", "check_result", "open_model_settings", "reconnect", "adjust_materials", "ask_person"] as const;
 export type ActionRecovery = (typeof ACTION_RECOVERY_NAMES)[number];
 
 export function isActionRecovery(value: unknown): value is ActionRecovery {

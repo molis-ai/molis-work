@@ -20,7 +20,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { pressWhileSettling, STEADY_MS } from "./fixtures/steady-press.js";
+import { STEADY_MS } from "./fixtures/steady-press.js";
 
 // SYS-15-V2: local media is allowed while independent network, socket and owner-credential access is refused.
 
@@ -240,9 +240,18 @@ test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selecte
     assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='shelf_find_files').at(-1).input.query"), term);
   }
   // The page brings the list up when it likes: a press as it comes up is not one on a name the person has read.
-  const putAway = async () => { await browser.click("[data-native-file-cancel]"); await browser.waitFor("!document.querySelector('[data-native-file-picker]')"); };
-  await putAway();
-  await pressWhileSettling(browser, { surface: "[data-native-file-picker]", locate: "document.querySelector('[data-native-file-choice]')", scene: () => find(), reset: putAway });
+  await browser.click("[data-native-file-cancel]"); await browser.waitFor("!document.querySelector('[data-native-file-picker]')");
+  await browser.evaluate(`void (() => { window.landed = 0; addEventListener("pointerdown", event => { if (event.target.closest("[data-native-file-choice]")) landed++; }, true);
+    new MutationObserver((_, watch) => { if (document.querySelector("[data-native-file-choice]")) { watch.disconnect(); window.pickerAt = performance.timeOrigin + performance.now(); } }).observe(document.body, { childList: true }); })()`);
+  await find();
+  // Until the browser has drawn the list, a press there still goes to the page under it, which is a process of its own. However late it lands, it was made as the list came up.
+  const timestamp = (await browser.evaluate<number>("pickerAt") + STEADY_MS / 10) / 1000;
+  for (let tries = 0; tries < 50 && !await browser.evaluate<number>("landed"); tries++) {
+    const name = await browser.evaluate<{ x: number; y: number }>("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => { const box = document.querySelector('[data-native-file-choice]').getBoundingClientRect(); resolve({ x: box.x + box.width / 2, y: box.y + box.height / 2 }); })))");
+    await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...name, button: "left", clickCount: 1, timestamp }, browser.sessionId);
+    await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...name, button: "left", clickCount: 1 }, browser.sessionId);
+  }
+  assert.equal(await browser.evaluate("landed"), 1, "one press reached the name in the list");
   await browser.waitFor("document.querySelector('[data-native-file-picker] [role=status]').textContent === '刚移动过，请再点一次'");
   assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='platform_read_selected_file').length"), 0, "a press just as the list comes up does not read bytes");
   const refusedAt = await browser.evaluate<number>("performance.now()");

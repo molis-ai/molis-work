@@ -534,8 +534,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:context-carry", kind: "request", owner: "context-actions", on: "element", bubbles: true,
-    detail: "{ phase: start | move | drop, x, y, item? } | { phase: cancel } | { phase: put, item }",
-    summary: "The thing in hand is being dragged, in the workbench's own viewport. Raised on the element that reported it in hand; a plugin frame's adapter and the side panel relay the pointer from their documents, never what is dragged. The workbench's own tabs and directory rows name theirs as an item ({ plugin, id, title }), on the document; a row of a plugin's page (`record_row`, `search_row`) is named the same way, as an object of that plugin (119-4).",
+    detail: "{ phase: start | move | drop, x, y, item?, link?, held? } | { phase: cancel } | { phase: put, item | link | held, to?, at? }",
+    summary: "The thing in hand is being dragged, in the workbench's own viewport. Raised on the element that reported it in hand; a plugin frame's adapter and the side panel relay the pointer from their documents, never what is dragged. The workbench's own tabs and directory rows name theirs as an item ({ plugin, id, title }), on the document; a row of a plugin's page (`record_row`, `search_row`) is named the same way, as an object of that plugin; a link is named by its address and its words ({ href, title }), and what the side panel's browser is dragged from by the words or the link its page gave up (`held`, a SurfaceFocus) (119-4).",
   },
   {
     name: "molis:files", kind: "request", owner: "context-actions", on: "element", bubbles: true,

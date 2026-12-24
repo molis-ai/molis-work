@@ -65,6 +65,9 @@ const underway = new Map<string, AbortController>();
 /** A send whose answer was lost can still arrive for this long after it was lost: GitHub gives up on a request after ten seconds. Until then, not being there says nothing. */
 const SETTLING_MS = 15_000;
 
+/** Whether it can still be on its way. */
+const settling = (row: Row): boolean => Date.now() - Date.parse(row.lost_at ?? row.attempted_at!) < SETTLING_MS;
+
 /** The refusals in which GitHub, or the platform before it, says for sure that nothing happened. */
 const surelyNotSent = (error: unknown): boolean => {
   const { code, recovery } = error as { code?: unknown; recovery?: unknown };
@@ -201,16 +204,17 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
     },
     /** Looks for what may have gone out. `absent`: the person looked themselves, and what they say of it stands. */
     async check(id: string, absent: boolean): Promise<PullSend> {
-      const row = stores().read(store => store.must(id)), lost_at = row.lost_at ?? row.attempted_at!, early = Date.now() - Date.parse(lost_at) < SETTLING_MS;
+      const row = stores().read(store => store.must(id)), early = settling(row);
       if (row.state !== "unknown" && row.state !== "sending" || row.state === "sending" && early) return shown(row);
       // One GitHub never answered is ended before another can go. What has left this computer already is not taken back by that.
       if (absent && !early) underway.get(id)?.abort();
       if (absent && !early) return shown(await move(row, { state: "waiting", version: row.version + 1, problem: null }));
-      const found = await arrived(row);
+      // Its answer can be lost while it is looked for: then it was looked for too soon.
+      const found = await arrived(row), now = stores().read(store => store.must(id)), soon = settling(now);
       if (found.state === "there") return shown(await move(row, { state: "sent", problem: null, result: found.result }));
       // Not there: that settles it once nothing can arrive any more, and nobody here still waits for GitHub's answer.
-      if (found.state === "absent" && !early && !underway.has(id)) return shown(await move(row, { state: "waiting", version: row.version + 1, problem: "not-there" }));
-      return shown(await move(row, { state: "unknown", problem: early && (absent || found.state === "absent") ? "soon" : "unsure", lost_at }));
+      if (found.state === "absent" && !soon && !underway.has(id)) return shown(await move(row, { state: "waiting", version: row.version + 1, problem: "not-there" }));
+      return shown(await move(row, { state: "unknown", problem: soon && (absent || found.state === "absent") ? "soon" : "unsure", lost_at: now.lost_at ?? now.attempted_at }));
     },
   };
 }

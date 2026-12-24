@@ -614,6 +614,8 @@ async function startAuthority(
       // class restrictions, and the selection a memory read is held to, travel the same way.
       // The text budget of the Skills the round picks for itself, from its model's window once the Runtime froze it (D-15; `budgetSkills`).
       let autoChars: number | undefined;
+      // What it finds, checks and puts before the person includes what must be asked each time (C-08); only the call the person approved runs it.
+      const asks = reads || report ? {} : { asks_person: true as const };
       const baseCaller = (signal?: AbortSignal, memorySelection?: { assert_current(): void }): ActionCallContext => ({
         actor_id: `agent:${runtimeId}`, call_id: callId,
         project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale,
@@ -627,12 +629,12 @@ async function startAuthority(
         caller?.assertActive(); signal?.throwIfAborted(); memorySelection?.assert_current();
         if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });
       };
-      const current = async (signal?: AbortSignal, action?: ExactActionReference, memorySelection?: { assert_current(): void }) => {
-        const authorized = await authorizeMcpActions(source, baseCaller(signal, memorySelection), reference, checkBefore, checkSync(signal, memorySelection));
+      const current = async (signal?: AbortSignal, action?: ExactActionReference, memorySelection?: { assert_current(): void }, asking = true) => {
+        const authorized = await authorizeMcpActions(source, { ...baseCaller(signal, memorySelection), ...(asking && asks) }, reference, checkBefore, checkSync(signal, memorySelection));
         return { ...authorized, context: action?.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
       };
       const currentOne = async (action: ActionReference, signal?: AbortSignal, memorySelection?: { assert_current(): void }) => {
-        const authorized = await authorizeMcpAction(source, baseCaller(signal, memorySelection), action, reference, checkBefore, checkSync(signal, memorySelection));
+        const authorized = await authorizeMcpAction(source, { ...baseCaller(signal, memorySelection), ...asks }, action, reference, checkBefore, checkSync(signal, memorySelection));
         return { ...authorized, context: action.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
       };
       return {
@@ -643,13 +645,13 @@ async function startAuthority(
         discover: async () => { const authorized = await current(); return authorized.service.discover(authorized.context); },
         discoverOne: async action => { const authorized = await currentOne(action); return authorized.service.discoverOne(authorized.context, action); },
         prepareReview: (view, input) => prepareMcpActionReview(localHost, { actor_id: `agent:${runtimeId}`, call_id: callId,
-          project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) }, view, input, reference,
+          project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...asks, ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) }, view, input, reference,
           checkBefore, () => {
             caller?.assertActive(); if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });
           }),
         invoke: async (action, input, signal, memorySelection, review, holdRead) => {
           memorySelection?.assert_current();
-          const authorized = await current(signal, action, memorySelection);
+          const authorized = await current(signal, action, memorySelection, review !== undefined);
           const { context } = authorized;
           return authorized.service.invoke({ ...context, reviewed_account: review?.reviewedAccount,
             ...(holdRead && context.skill_round ? { skill_round: { ...context.skill_round, hold_read: holdRead } } : {}),

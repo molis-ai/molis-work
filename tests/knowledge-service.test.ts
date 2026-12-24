@@ -223,7 +223,7 @@ test("PMAT-36 a Coding round that carries 「列出项目资料」 gets the cata
     asked.push(input as KnowledgeListRequest);
     if (fail) throw new Error("来源暂时读不到");
     const limit = (input as KnowledgeListRequest).limit ?? 30;
-    const response: KnowledgeListResponse = { total, sources: [], listing: false, pieces: Array.from({ length: Math.min(total, limit) }, (_, index) => piece(index + 1)) };
+    const response: KnowledgeListResponse = { total, sources: [], listing: false, next_cursor: limit < total ? limit : null, pieces: Array.from({ length: Math.min(total, limit) }, (_, index) => piece(index + 1)) };
     return response as Output;
   } });
   const list = [{ capability_id: "knowledge.list", provider_id: "system.knowledge" }];

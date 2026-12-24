@@ -121,10 +121,10 @@ const afterPressCode = buildSync({
 
 function createWorkBarVm() {
   const doc = new FakeDocument();
-  const timers = new Map<number, () => void>();
+  const timers = new Map<number, { fn: () => void; ms: number }>();
   let nextTimer = 0;
   const win = Object.assign(new FakeNode(), {
-    setTimeout(fn: () => void) { const id = ++nextTimer; timers.set(id, fn); return id; },
+    setTimeout(fn: () => void, ms = 0) { const id = ++nextTimer; timers.set(id, { fn, ms }); return id; },
     clearTimeout(id: number) { timers.delete(id); },
   });
   const context = createContext({
@@ -151,8 +151,9 @@ function createWorkBarVm() {
     installStack(parts: Record<string, unknown>, read: Record<string, unknown>): { paint(prefer?: string): void; close(give?: boolean): void; open(): void };
     installLists(parts: Record<string, unknown>, read: Record<string, unknown>): { draw(fresh?: (event: { id: string }) => boolean): void; show(tab: string, give?: boolean): void };
   };
-  const flushTimers = () => {
-    for (const [id, fn] of [...timers.entries()]) { timers.delete(id); fn(); }
+  /** Runs what is due within `ms`; everything without it. */
+  const flushTimers = (within = Infinity) => {
+    for (const [id, { fn, ms }] of [...timers.entries()]) if (ms <= within) { timers.delete(id); fn(); }
   };
   return { doc, win, flushTimers, afterPress, installStack, installLists };
 }
@@ -324,4 +325,27 @@ test("installLists passes a stable callback to afterPress so queued list updates
   } finally {
     life.abort();
   }
+});
+
+test("what waits for a press waits for a finger's click too, which comes some turns after its release", () => {
+  const env = createWorkBarVm(), button = new FakeElement(env.doc), settled = env.afterPress(target => button.contains(target));
+  let drawn = 0;
+  const draw = () => { drawn += 1; }, press = (pointerType: string) => {
+    env.win.dispatch("pointerdown", { target: button, pointerType });
+    settled(draw);
+    env.win.dispatch("pointerup", { target: button, pointerType });
+    env.flushTimers(0);
+  };
+  press("touch");
+  assert.equal(drawn, 0, "the button is still where the finger pressed it");
+  env.win.dispatch("click", { target: button });
+  assert.equal(drawn, 0, "what the click does comes first");
+  env.flushTimers(0);
+  assert.equal(drawn, 1);
+  press("touch");
+  assert.equal(drawn, 1);
+  env.flushTimers();
+  assert.equal(drawn, 2, "one that was held down brings no click, and what waited is drawn all the same");
+  press("mouse");
+  assert.equal(drawn, 3, "a mouse's click has come by then");
 });

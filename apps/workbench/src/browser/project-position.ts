@@ -315,7 +315,8 @@ function paintPositionError(
 
 type NamedObjects = { items: Array<ActionSubject & { label: string; owner?: string }> };
 export interface DiscussionObjectBridge {
-  search(room: string, query: string, signal: AbortSignal): Promise<NamedObjects>;
+  /** `more`: not everything that matches is among them. */
+  search(room: string, query: string, signal: AbortSignal): Promise<{ items: Array<ActionSubject & { label: string; owner?: string; updated_at?: string }>; more: boolean }>;
   /** What these are called now, for those that can go into a message. */
   named(room: string, objects: readonly ActionSubject[], signal: AbortSignal): Promise<NamedObjects>;
   /** Where words taken from these come from, one answer for each. */
@@ -328,7 +329,7 @@ type DiscussionPart = "message" | "quote" | "share";
 type DiscussionPartEntry = [DiscussionPart, string, HTMLElement, PositionView, boolean, boolean, boolean];
 type DiscussionDefaults = [HTMLElement, PositionView, [string, DiscussionPart]?];
 type DiscussionState = [string, HTMLElement | null, AbortController | undefined, DiscussionDefaults | undefined];
-type DiscussionApi = <Result>(path: string, body: unknown, signal?: AbortSignal) => Promise<Result>;
+type DiscussionApi = <Result>(path: string, body: object, signal?: AbortSignal) => Promise<Result>;
 
 const discussionSurfacePath = (id: string) => "/im/api/rooms/" + encodeURIComponent(id) + "/surfaces";
 

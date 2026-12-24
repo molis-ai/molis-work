@@ -4,7 +4,7 @@
  * - It names an icon-only control: the circles and tools of the bottom bar, the input's two keys, the top strip's, and any `[data-craft-tip]`.
  *   A control whose name is already written beside its icon gets none.
  * - It shows text cut short: a control or row holding a name, path or summary cut by an ellipsis or a line clamp shows the
- *   whole text, so a long name is read in full without opening it.
+ *   whole text, so a long name is read in full without opening it; of a long text, the first dozen lines.
  * - A pointer shows it after a short rest (at once while another was just shown), keyboard focus (`:focus-visible`) at once,
  *   and a touch by press and hold, since touch has no hover; it stays a moment after the finger lifts.
  * - It goes on leaving, a press, a scroll that moves what it is about (not another box following its output), Escape or the

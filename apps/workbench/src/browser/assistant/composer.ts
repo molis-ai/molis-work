@@ -60,7 +60,8 @@ function buildReceiverAndControls(opts: Options, leaveDiscussion: () => void, st
     return label ? { open, icon: "sparkles" as const, label, reset: startNew, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") } : null;
   };
   const controlsNow = (): ComposerControl[] => {
-    if (display.discussionMode) return [{ kind: "button", id: "object", icon: "package", label: readText("workbench.discussion.add-object"), run: () => void globalThis.molisWorkDiscussion?.addObject() }];
+    // The picker is part of the discussion's place on the right, which the list of projects does not have.
+    if (display.discussionMode) return !document.querySelector("[data-discussion-object-dialog]") ? [] : [{ kind: "button", id: "object", icon: "package", label: readText("workbench.discussion.add-object"), run: () => void globalThis.molisWorkDiscussion?.addObject() }];
     const work = getWork(), list: ComposerControl[] = [], needsTo = Boolean(session.project) && !receiverNow();
     const page = materials.pageToAdd();
     if (page) list.push({ kind: "button", id: "page:" + page.key, icon: "file", label: readText("workbench.assistant-composer.quote-page"), title: page.title, disabled: page.disabled, run: () => { page.add(); input.focus(); } });
@@ -262,8 +263,11 @@ export function createComposer(options: Options) {
       toAssistant();
       const held = composer && !editorState.boundPage ? composer.files() : [], fresh = chosen.filter(file => !held.some(one => sameFile(one, file)));
       if (!fresh.length) return { added: 0, undo: () => {} };
-      const into = addFiles(fresh) ? composer : null;
-      return into && { added: fresh.length, undo: () => into.attach([], fresh) };
+      const into = addFiles(fresh) ? composer : null, draft = draftHere;
+      return into && { added: fresh.length, undo: () => {
+        into.attach([], fresh);
+        if (draft && draft !== draftHere && !into.files().length && !into.materials().length) withFiles.delete(draft);
+      } };
     },
     pickFile: () => compose.querySelector<HTMLElement>("[data-composer-add]")?.click(),
     getDraft: () => draftHere, toAssistant, unsent, enterDiscussion, openConversation, say, checkingReceipt: sender.checkingReceipt, destroyComposer: () => composer?.destroy() };

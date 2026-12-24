@@ -453,6 +453,8 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
         } else if (parts[0] === "rooms" && parts[1]) {
           const roomId = parts[1];
           assertRoomMember(db, roomId, member.id);
+          // Asked again inside the write: it can wait for the database while another process withdraws the access (C-09).
+          const stillMember = () => { identity.requireMember(current); assertRoomMember(db, roomId, member.id); };
           const threadId = parts[2] === "threads" && parts[3] ? parts[3] : null;
           const createsThread = parts.length === 3 && parts[2] === "threads" && !get;
           const isMessages = (parts.length === 3 && parts[2] === "messages") || (parts.length === 5 && threadId && parts[4] === "messages");
@@ -488,7 +490,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
                 DO UPDATE SET sequence=excluded.sequence WHERE excluded.sequence > im_read_positions.sequence`).run(member.id, roomId, message.thread_id ?? "", message.sequence);
               if (!changed.changes) unchanged();
               return readPositions(db, roomId, member.id);
-            });
+            }, stillMember);
           } else if (parts.length === 3 && parts[2] === "invite" && get) {
             result = inviteState(db, roomId, member.id);
           } else if (parts.length === 4 && parts[2] === "invite" && parts[3] === "rotate" && !get) {
@@ -498,7 +500,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
             // A successful old receipt must never present its superseded link as current.
             result = inviteState(db, roomId, member.id);
           } else if (createsThread) {
-            result = runMutation(() => createThread(db, events, roomId, member.id, body, subjects, excerpts), assertObjects);
+            result = runMutation(() => createThread(db, events, roomId, member.id, body, subjects, excerpts), assertObjects ?? stillMember);
           } else if (parts.length === 4 && threadId && get) {
             result = readThreadState(db, roomId, threadId);
           } else if (isMessages) {
@@ -507,12 +509,12 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
                 if (threadId) readThread(db, roomId, threadId);
                 const quote = body.quote_id ? readMessage(db, roomId, textInput(body.quote_id, "id", 100)) : null;
                 return insertMessage(db, events, roomId, threadId, member.id, messageBody(body.body, subjects.length + excerpts.length > 0, "message"), null, subjects, excerpts, quote?.id ?? null);
-              }, assertObjects);
+              }, assertObjects ?? stillMember);
           } else if (parts.length === 3 && parts[2] === "conclusions" && get) {
             result = listConclusions(db, roomId, integerQuery(url.searchParams, "cursor", null),
               integerQuery(url.searchParams, "page_size", LIST_PAGE_SIZE)!, id => readMessage(db, roomId, id));
           } else if (((parts.length === 3 && parts[2] === "conclusions") || (parts.length === 5 && threadId && parts[4] === "conclusions")) && !get) {
-            result = runMutation(() => recordConclusion(db, events, roomId, threadId, member.id, conclusionInput(body)));
+            result = runMutation(() => recordConclusion(db, events, roomId, threadId, member.id, conclusionInput(body)), stillMember);
           } else if (parts.length === 5 && threadId && parts[4] === "share" && !get) {
             result = runMutation(() => {
               readThread(db, roomId, threadId);
@@ -520,7 +522,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
               if (reply.thread_id !== threadId) throw new ImError("im.invalid_reply", "Reply belongs to another thread", 400, { text_key: "workbench.local-collab.error.invalid-reply" });
               const note = body.body === undefined || body.body === "" ? "" : textInput(body.body, "note");
               return insertMessage(db, events, roomId, null, member.id, note, reply.id, []);
-            });
+            }, stillMember);
           } else throw new ImError("im.route_not_found", "IM route not found", 404, { text_key: "common.error.endpoint-not-found" });
           assertObjects?.();
         } else throw new ImError("im.route_not_found", "IM route not found", 404, { text_key: "common.error.endpoint-not-found" });

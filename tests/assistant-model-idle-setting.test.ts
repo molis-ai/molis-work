@@ -8,32 +8,40 @@ import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_MODEL_IDLE_MINUTES, MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
+import { savedModelIdleMinutes } from "../apps/local-host/dist/model-settings.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
-test("the Assistant settings route saves whole idle minutes, rejects a look-alike string and restores the default", async t => {
-  const { web, host } = await openTestHome(t);
-  const route = "/api/assistant/preferences";
+test("the model preferences route saves whole idle minutes, rejects a look-alike string and restores the default", async t => {
+  const { web, home } = await openTestHome(t);
+  const route = "/api/settings/model-preferences";
   const entry = async () => {
     const result = (await web.get<SettingsValues>(route)).values.find(item => item.key === MODEL_IDLE_SETTING);
     assert.ok(result?.state === "ok");
     return result;
   };
-  const store = host.assistantStore!().preferences;
   const initial = await entry();
   assert.equal(initial.value, DEFAULT_MODEL_IDLE_MINUTES);
-  const write = async (change: { set: number | string } | { inherit: true }) => web.post<SettingsValues>(route, {
-    key: MODEL_IDLE_SETTING, layer: "personal", expected_revision: (await entry()).revision, request_id: randomUUID(), change,
+  const write = async (change: { set: number | string } | { inherit: true }, request_id: string = randomUUID(), expected_revision?: string) => web.post<SettingsValues>(route, {
+    key: MODEL_IDLE_SETTING, layer: "personal", expected_revision: expected_revision ?? (await entry()).revision, request_id, change,
   });
-  await write({ set: 23 });
+  const request = randomUUID();
+  await write({ set: 23 }, request, initial.revision);
   assert.equal((await entry()).source, "personal");
-  assert.equal(store.modelIdleMinutes(LOCAL_PERSON_ACTOR_ID), 23);
+  assert.equal(savedModelIdleMinutes(home), 23);
+  await write({ set: 23 }, request, initial.revision);
+  assert.equal((await entry()).revision, "1", "the same request sent again changes nothing");
+  const later = await write({ set: 40 }, randomUUID(), initial.revision);
+  assert.deepEqual(later.values.map(item => item.state === "ok" && [item.value, item.revision]), [[40, "2"]], "the person's latest save wins, whatever page it came from");
+  await write({ set: 23 });
   for (const value of ["23", 0, 1.5]) {
-    await assert.rejects(write({ set: value }), { code: "assistant.setting_invalid" }, `${String(value)} is refused as an invalid idle setting`);
-    assert.equal(store.modelIdleMinutes(LOCAL_PERSON_ACTOR_ID), 23);
+    await assert.rejects(write({ set: value }), { code: "model_settings.setting_invalid" }, `${String(value)} is refused as an invalid idle setting`);
+    assert.equal(savedModelIdleMinutes(home), 23);
   }
   await write({ inherit: true });
   assert.equal((await entry()).source, "provider_default");
-  assert.equal(store.modelIdleMinutes(LOCAL_PERSON_ACTOR_ID), DEFAULT_MODEL_IDLE_MINUTES);
+  assert.equal(savedModelIdleMinutes(home), DEFAULT_MODEL_IDLE_MINUTES);
+  const assistant = (await web.get<SettingsValues>("/api/assistant/preferences")).values.map(item => item.key);
+  assert.equal(assistant.some(key => key.startsWith("model.")), false, "the Assistant keeps none of the model settings");
 });
 
 test("personal run budgets accept a turn count above the old ceiling, reject fractional counts and restore inherited values", async t => {

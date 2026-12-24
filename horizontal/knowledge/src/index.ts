@@ -206,8 +206,9 @@ export class KnowledgeService {
     }
     const kept = seen.filter(card => matchesFilter(card, input));
     const all = relatedFirst(kept, input.related_to ? this.related(project, kept, input.related_to) : []);
-    const offset = input.offset ?? 0, limit = input.limit ?? DEFAULT_LIST;
-    return { total: all.length, sources: [...sources.values()], listing, pieces: await this.activeResults(access, all.slice(offset, offset + limit).map(entryOf), views) };
+    const offset = input.offset ?? 0, limit = input.limit ?? DEFAULT_LIST, next = offset + limit;
+    // Counted in the catalog, not in what this page gives: a piece whose owner no longer has it active takes up a place and is left out.
+    return { total: all.length, sources: [...sources.values()], listing, next_cursor: next < all.length ? next : null, pieces: await this.activeResults(access, all.slice(offset, offset + limit).map(entryOf), views) };
   }
 
   /** A round's catalog of the project's knowledge (§6.4): whole when small, otherwise most related to the round's words. */

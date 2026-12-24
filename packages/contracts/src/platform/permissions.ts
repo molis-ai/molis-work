@@ -65,6 +65,9 @@ export function subjectKeyOf(subject: PermissionSubject): string {
  */
 export type GrantLifespan = "permanent" | "once" | "conversation";
 
+/** Whether a client is the Host's own Agent (always enabled where its round runs) rather than an outside client with a switch per space. */
+export const isHostAgentClient = (clientId: string) => clientId.startsWith("agent:");
+
 /**
  * An external Runtime (a Codex or Claude Code session) reaches the Host as `runtime:<id>`; it is the client that has a Session to name or lack.
  * Only these local Runtime clients can raise or answer a personal-space card. The Host decides its built-in Agent's access for its own round.

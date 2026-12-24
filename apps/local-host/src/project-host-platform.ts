@@ -23,6 +23,7 @@ import { agentReviewProvider } from "./agent-review-http.js";
 import { assistantDelegationProvider } from "./assistant/assistant-delegation-actions.js";
 import { assistantPanelProvider } from "./assistant/assistant-http.js";
 import { assistantSettingsProvider } from "./assistant/assistant-setting-records.js";
+import { modelSettingsProvider } from "./model-settings.js";
 import type { SharedAssistantStore } from "./assistant/assistant-store.js";
 import { authorizationManagementProvider } from "./authorization-management.js";
 import { automationAdoptionProvider } from "./automation-adoption.js";
@@ -199,6 +200,7 @@ export function buildHostPlatformProviders(parts: {
       acceptanceProvider(callerClient, localHost, resolveProject),
       pluginDataActionProvider({ homeDirectory: home, resolveProject }),
       appearanceForHome(home).provider(),
+      modelSettingsProvider(home),
       pluginStudioActionProvider(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioAgentFor(localHost), sandbox: () => pluginStudioSandboxFor(home) }),
       skillCatalogProviderFor(home, plugins, options.systemSkillsDirectory, options.completeText),
       pluginConsentProvider(new HomeConsentLedger(home), home),

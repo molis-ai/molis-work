@@ -1,5 +1,5 @@
 import { SURFACE_LANDING_AT_EVENT, SURFACE_PUT_EVENT, type ContextActionChosen, type SurfaceLanding, type SurfaceLandingAt, type SurfacePut } from "@molis-ai/molis-work-contracts/services/contextual";
-import { CARRY_EDGE_EVENT, filesFromOutside, filesOf, isCarryStep, isDroppedFiles, putIn, reportCarry, stepIn, type CarryDetail, type CarryStep } from "../contextual/carry-source.js";
+import { CARRY_EDGE_EVENT, filesFromOutside, filesOf, isCarryStep, isDroppedFiles, putIn, reportCarry, stepIn, type CarriedLink, type CarryDetail, type CarryStep } from "../contextual/carry-source.js";
 import { playToEditor } from "./editor-playback.js";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import { createPortRpc, errorMessage, plainRecord } from "./port-rpc.js";
@@ -233,7 +233,7 @@ export type ContextUp = { type: "context-key" } | { type: "context-report"; repo
   | { type: "context-landing-answer"; id: number; value: unknown; refused?: unknown }
   /** The first step carries the credential of the press it comes from. */
   | { type: "context-carry"; step: CarryStep; credential?: string }
-  | ({ type: "context-put"; x: number; y: number; credential?: string } & SurfacePut)
+  | ({ type: "context-put"; x: number; y: number; credential?: string } & (SurfacePut | { link: CarriedLink }))
   | { type: "context-files"; files?: readonly File[]; x: number; y: number }
   | { type: "context-placement-flushed"; id: number; error?: string };
 export type ContextDown = { type: "context-choice"; choice: string; value: Omit<ContextActionChosen, "prepare" | "run" | "handled">; runnable: boolean }
@@ -383,7 +383,7 @@ export function frameContext(
     }
     if (message.type === "context-put") {
       const { credential, type: _type, ...asked } = message, put = putIn(asked, pluginId, frame.getBoundingClientRect());
-      // Like a drag, it begins with a press of the person's in this page, and what it names is that page's own plugin's.
+      // Like a drag, it begins with a press of the person's in this page, and a row it names is that page's own plugin's.
       if (put && scope.visible && (options?.consumeGesture ?? fallbackGestureCheck)(credential, { requirePress: true })) root.dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { bubbles: true, detail: put }));
       return;
     }
@@ -420,7 +420,7 @@ export function frameContext(
 }
 
 /** Surface events stay in the child; only their data and callbacks for a choice the shell actually offered cross the port. */
-export function childContext(port: MessagePort, scope: FrameScope, root: HTMLElement, takeCredential?: TakeInteractionCredential, rows?: FrameConfig["recordRow"]): void {
+export function childContext(port: MessagePort, scope: FrameScope, root: HTMLElement, takeCredential?: TakeInteractionCredential, rows?: FrameConfig["recordRow"], origin?: string): void {
   let returnFocus: HTMLElement | null = null, inHand = false;
   let landing: Element | null = null, tools: Element | null = null;
   const send = (message: ContextUp) => port.postMessage(message);
@@ -458,25 +458,30 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
     tools = event.target instanceof Element ? event.target : null;
     send({ type: "context-report", report: "tools", value: (event as CustomEvent).detail });
   });
-  const carried = reportCarry(step => { const credential = step.phase === "start" ? takeCredential?.() : undefined; send({ type: "context-carry", step, ...(credential ? { credential } : {}) }); }, scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null,
-    target => { const row = recordRowAt(target, rows); return row && !row.control ? { ...row, more: pickedWith(row.element, rows!) } : null; },
-    id => [...document.querySelectorAll<HTMLElement>(rows!.selector)].find(row => row.dataset[rows!.idDataset] === id) ?? null);
-  // The keyboard's way (DESIGN: every drag has one): M on the row itself asks where it can go. A page that uses the key keeps it.
-  const put = (items: SurfacePut["items"], to: SurfacePut["to"], from: Element) => {
-    const { left: x, bottom: y } = from.getBoundingClientRect(), credential = takeCredential?.();
-    send({ type: "context-put", items, to, x, y, ...(credential ? { credential } : {}) });
+  const put = (asked: SurfacePut | { link: CarriedLink }, { x, y }: { readonly x: number; readonly y: number }) => {
+    const credential = takeCredential?.();
+    send({ type: "context-put", ...asked, x, y, ...(credential ? { credential } : {}) });
   };
+  const carried = reportCarry(step => {
+    if (step.phase === "put") { put({ link: step.link! }, step.at!); return; }
+    const credential = step.phase === "start" ? takeCredential?.() : undefined;
+    send({ type: "context-carry", step, ...(credential ? { credential } : {}) });
+  }, scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null,
+    target => { const row = recordRowAt(target, rows); return row && !row.control ? { ...row, more: pickedWith(row.element, rows!) } : null; },
+    id => [...document.querySelectorAll<HTMLElement>(rows!.selector)].find(row => row.dataset[rows!.idDataset] === id) ?? null, origin);
+  // The keyboard's way (DESIGN: every drag has one): M on the row itself asks where it can go. A page that uses the key keeps it.
+  const under = (from: Element) => { const { left: x, bottom: y } = from.getBoundingClientRect(); return { x, y }; };
   scope.listen(window, "keydown", event => {
     const key = event as KeyboardEvent;
     if (key.key.toLowerCase() !== "m" || key.metaKey || key.ctrlKey || key.altKey || key.shiftKey || key.repeat || key.isComposing || key.defaultPrevented) return;
     const row = rowWithFocus(key.target, rows);
     if (!row) return;
     key.preventDefault();
-    put([{ id: row.id, title: row.title }, ...pickedWith(row.element, rows!)], undefined, row.element);
+    put({ items: [{ id: row.id, title: row.title }, ...pickedWith(row.element, rows!)] }, under(row.element));
   });
   scope.listen(document, SURFACE_PUT_EVENT, event => {
     const { items, to } = (event as CustomEvent<SurfacePut>).detail;
-    if (event.target instanceof Element) put(items, to, event.target);
+    if (event.target instanceof Element) put({ items, to }, under(event.target));
   });
   // Files from another app: a page that wants them takes them. Of the rest the workbench is told, a few times a second while they are over it.
   const files = filesFromOutside(scope.signal), outside = (event: DragEvent) => event.isTrusted && files(event);

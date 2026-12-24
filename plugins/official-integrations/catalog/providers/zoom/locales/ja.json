@@ -6,7 +6,7 @@
     "zoom.meeting.list": "Zoom ミーティングを確認",
     "zoom.meeting.list.description": "選択した Zoom アカウントで予約したミーティングを確認します。",
     "zoom.recording.list": "Zoom の録画と字幕の一覧を表示",
-    "zoom.recording.list.description": "Zoom ミーティングの録画、文字起こし、字幕ファイルの状態をダウンロードせずに確認します。",
+    "zoom.recording.list.description": "Zoom ミーティングの録画、文字起こし、字幕ファイルの状態をダウンロードせずに確認します。字幕とタイムラインのファイルには、Zoom から状態が返されません。",
     "zoom.meeting.create": "Zoom ミーティングを予約",
     "zoom.meeting.create.description": "UTC の開始日時と所要時間（分）を指定して Zoom ミーティングを予約します。",
     "zoom.connection.auth-help": "Zoom の OAuth ユーザーアクセストークンを入力してください。アカウント確認には /v2/users/me を使います。Server-to-Server トークンは /users/me にアクセスできず接続確認に失敗するため、ユーザーコンテキストのトークンを使ってください。",

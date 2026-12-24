@@ -26,7 +26,7 @@ const search = serviceAction("slack.message.search", {
   title_text: { key: "slack.message.search" }, description_text: { key: "slack.message.search.description" },
   account: { service_id: "slack", methods: ["token"], scopes: searchScopes }, effect: "read", finds: true, result_items: { ...byTime, title: "text" },
   input: objectSchema({ query: str, cursor }, ["query"]),
-  output: objectSchema({ items: arraySchema(match), next_cursor: cursor, omitted: { type: "integer" } }),
+  output: objectSchema({ items: arraySchema(match), next_cursor: cursor, more: { type: "boolean" }, omitted: { type: "integer" } }),
 }, async ({ query }, { request, cursor, refuse }) => {
   // Slack search supports 100 results per page and up to 100 pages.
   const page = Number(cursor.read() ?? "1");
@@ -36,8 +36,9 @@ const search = serviceAction("slack.message.search", {
   const { data } = await request(`/api/search.messages?${params}`, { response: objectSchema({ ...status, messages }, ["ok"]) });
   if (!data.ok || !data.messages) return refuse(failures.get(data.error ?? "") ?? "upstream");
   const { matches, paging: { pages, total } } = data.messages;
+  const goes = page < pages && page < 100, omitted = Math.max(0, total - 10_000);
   return { items: matches.map(({ ts, text, user, channel, permalink }) => ({ ts, text, ...(user && { user }), channel: { id: channel.id }, permalink })),
-    next_cursor: page < pages && page < 100 ? cursor.next(String(page + 1)) : null, omitted: Math.max(0, total - 10_000) };
+    next_cursor: goes ? cursor.next(String(page + 1)) : null, more: goes || omitted > 0, omitted };
 });
 
 const channels = serviceAction("slack.channel.list", {

@@ -114,7 +114,8 @@ function actionExecutionContext(context: ActionCallContext, reference: ExactActi
       } } : {}),
     });
   };
-  return { ...context, retain_background_authority: undefined, current_action: Object.freeze({ capability_id: reference.capability_id, provider_id: reference.provider_id }),
+  // The approval was of this one call: what its handler calls on asks for its own (S-15).
+  return { ...context, retain_background_authority: undefined, asks_person: undefined, current_action: Object.freeze({ capability_id: reference.capability_id, provider_id: reference.provider_id }),
     ...(context.plugin_round_report ? { query_only: true as const } : {}),
     ...(parent ? { parent_action: parent } : {}),
     ...effectGuard(context, reference, permissions, assertCurrent, effect),

@@ -49,8 +49,8 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
     async observe(kind, context, expected) {
       const round = await forExpected(context, expected), bytes = await observeBrowserSurface(round, kind, expected); requireSynchronous(expected.assertCurrent()); round.assertCurrent(); return bytes;
     },
+    holdsObservationText: id => id.startsWith(OBSERVATION_ID_PREFIX),
     async readObservationText(id, offset, length, context) {
-      if (!id.startsWith(OBSERVATION_ID_PREFIX)) return undefined;
       const round = active;
       if (round?.context !== context) throw browserErrors.load_failed("Browser observation belongs to another round", { key: "workbench.computer.error.observation-expired" });
       await round.ready();

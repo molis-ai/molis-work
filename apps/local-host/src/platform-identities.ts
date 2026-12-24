@@ -17,6 +17,7 @@ import {
 import { assistantSettingOwner } from "./assistant/assistant-setting-records.js";
 import { computerRecordActions } from "./computer/computer-record-source.js";
 import { HOME_PROVIDER_DEFINITIONS, HOME_JUDGMENT_USES } from "./home-actions.js";
+import { modelSettingOwner } from "./model-settings.js";
 import { PROJECT_GUIDANCE_DEFINITIONS } from "./project-guidance-actions.js";
 import { RUNTIME_SETTING_DEFINITIONS, projectRuntimeSettingOwner } from "./project-guidance-actions.js";
 import { PROJECT_WORKSPACE_DEFINITIONS } from "./project-workspace-actions.js";
@@ -56,4 +57,4 @@ export const platformActions = (): readonly Identity[] => [
 export const platformJudgmentUses = (): readonly string[] => HOME_JUDGMENT_USES.map(use => use.use_id);
 
 /** The same host declarations reserve setting keys at installation and identify them in the live action directory. */
-export const systemSettingOwners = [projectRuntimeSettingOwner, observationSettingOwner, memorySettingOwner, assistantSettingOwner];
+export const systemSettingOwners = [projectRuntimeSettingOwner, observationSettingOwner, memorySettingOwner, assistantSettingOwner, modelSettingOwner];

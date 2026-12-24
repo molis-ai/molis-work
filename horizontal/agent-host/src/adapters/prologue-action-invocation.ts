@@ -23,7 +23,18 @@ import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/executi
 import { createPrologueError, isPrologueError, type ToolRunner } from "@prologue/sdk";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 
-type Gateway = NonNullable<AgentFrozenRole["action_gateway"]>;
+type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & {
+  /** The round's role may suggest (its `suggest-action`): with no caller keeping the suggestions, the run itself does (`AgentRunView.offers`). */
+  suggests?: boolean };
+
+/** Whether this round may suggest: into the caller's own record, or into the run's where its role may change things. */
+export const maySuggest = (gateway: Pick<Gateway, "client" | "suggests" | "operate">): boolean => !!gateway.client.offer || !!gateway.suggests && gateway.operate;
+
+/**
+ * The person is asked about each call of it, on the Host's own card: a send out, a deletion, a program. A plugin's button is no proof of
+ * their click (C-08), so a suggestion the run keeps never names one: clicking it would only be refused.
+ */
+export const asksEachTime = (view: ActionView): boolean => isIrreversible(view.action.effect) || view.action.effect === "exec";
 
 /** One exact identity as the round saw it offered: capability and provider together. */
 export const identityKey = (args: ExactActionReference) => JSON.stringify([args.provider_id, args.capability_id]);
@@ -113,7 +124,7 @@ export function declaredCapabilities(gateway: Gateway) {
   const fits = (tool: Tool, row: { view: ActionView; direct: boolean }) => {
     const reads = actionReads(row.view);
     if (tool === "read-capability") return reads;
-    if (tool === "suggest-action") return !!gateway.client.offer;
+    if (tool === "suggest-action") return maySuggest(gateway) && (!!gateway.client.offer || !asksEachTime(row.view));
     return gateway.operate && !reads && (tool === "change-capability" || row.direct);
   };
   // One bounded projection at a time. Match the entire declared branch when the SDK hands back

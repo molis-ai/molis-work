@@ -135,7 +135,12 @@ test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real 
   assert.deepEqual([compacted.status, compacted.body], [200, { status: "compacted" }]);
   const current = await f.ended(await s.start({ task: "继续核查" }));
   assert.equal(current.phase, "completed", current.stop_reason);
-  assert.equal(JSON.stringify(f.requests.at(-1)).split("本人补充：请带上来源").length - 1, 1, "a compacted conversation keeps a material-backed personal supplement in the person's words, once");
+  // As it was delivered: its own line end included, only the blank at its two ends trimmed (decision 91), however deep in the app's envelope it
+  // travels. Read from the round's own request, the only kind that offers tools: a background memory request carries the words too.
+  const sentAgain = JSON.stringify(f.requests.filter(request => (request as { tools?: unknown[] }).tools?.length).at(-1)), quoted = (text: string) => JSON.stringify(text).slice(1, -1);
+  let depth = raw.trim(), said = 0;
+  for (let level = 0; level < 3; level++) { depth = quoted(depth); said += sentAgain.split(depth).length - 1; }
+  assert.equal(said, 1, "a compacted conversation keeps a material-backed personal supplement in the person's words, once");
 });
 
 test("Decision 91: a selected document keeps its full title when it is too long for inline delivery", { timeout: 60_000 }, async t => {
@@ -255,7 +260,7 @@ test("QEA-43: unavailable materials leave no input, and a long personal suppleme
   const mark = f.requests.length, later = await f.ended(await s.start({ task: "核查补充末句" }));
   assert.equal(later.phase, "completed", later.stop_reason);
   assert.equal(again, false, "the compacted conversation still says how to read the long supplement");
-  const messages = f.requests.slice(mark).map(request => JSON.stringify(request.messages));
+  const messages = f.requests.slice(mark).filter(request => namedTool(request, "read-round-text")).map(request => JSON.stringify(request.messages));
   assert.ok(!messages[0]!.includes(tail), "the later round starts with that pointer only");
   assert.ok(messages.at(-1)!.includes(tail), "and reads the long original's last line by the same id");
 });

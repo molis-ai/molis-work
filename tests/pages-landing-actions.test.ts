@@ -85,7 +85,7 @@ test("119-4: a whole object goes into a document as a link back to it, once its 
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const post = async (path: string, body: unknown) => {
       const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/contextual/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      return { status: response.status, body: await response.json() as { code?: string; plan?: { candidates: { key: string; takes?: string }[] } } };
+      return { status: response.status, body: await response.json() as { code?: string; plan?: { candidates: { key: string; title: string; takes?: string }[] } } };
     };
     const stored = async () => (await bound.invoke(actions.get, { id: document.id })).document.body;
     try {
@@ -96,6 +96,19 @@ test("119-4: a whole object goes into a document as a link back to it, once its 
       assert.equal((await post("attach", { pane_id: "p", focus, landing: at, key, request_id: "r3" })).status, 200);
       assert.deepEqual((((await stored()) as Block).content![0]!.content as (Block & { marks?: unknown })[]).map(node => [node.text, node.marks]), [["Hello", undefined],
         ["开放东门", [{ type: "link", attrs: { href: "/projects/a/?openObject=goal&openItem=V1%2F%E7%94%B2" } }]], [" world", undefined]]);
+      // A page of the web has no owner to ask. A link to it is its address, and a quote from it leads back there; anything that is no address of the web is asked for like any object.
+      const { version } = (await bound.invoke(actions.get, { id: document.id })).document, web = { kind: "web_page", id: "https://example.com/a?b=1", title: "报名说明" }, now = { ...at, version };
+      asked.length = 0;
+      const page = { ...focus, context_id: "carry:2", plugin_id: "browser", object: web, targets: [{ kind: "object", role: "object", text: web.title }] };
+      assert.equal((await post("attach", { pane_id: "p", focus: page, landing: now, key, request_id: "r4" })).status, 200);
+      assert.deepEqual(asked, [[{ kind: "pages_document", id: document.id }]]);
+      assert.match(JSON.stringify(await stored()), /"href":"https:\/\/example\.com\/a\?b=1"/);
+      gone = "web_page";
+      assert.equal((await post("attach", { pane_id: "p", focus: { ...page, object: { ...web, id: "javascript:alert(1)" } }, landing: now, key, request_id: "r5" })).body.code, "contextual.reference_unavailable");
+      const words = { ...page, context_id: "carry:3", activity: "selecting", granularity: "range", targets: [{ kind: "text_range", role: "paragraph", text: "东门集合。" }], selection_text: "东门集合。" };
+      const quote = (await post("candidates", { pane_id: "p", focus: words, landing: now, request_id: "r6" })).body.plan!.candidates.find(item => item.title === "作为引用插入")!.key;
+      const prepared = (await post("prepare", { pane_id: "p", focus: words, landing: now, key: quote, request_id: "r7" })).body as { input?: { source?: unknown } };
+      assert.deepEqual(prepared.input?.source, { title: "报名说明", url: "https://example.com/a?b=1" });
     } finally { server.close(); }
   });
 });

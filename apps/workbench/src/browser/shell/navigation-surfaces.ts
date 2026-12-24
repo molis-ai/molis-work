@@ -412,7 +412,10 @@ function mountEditingWorkspace(
         }),
       returned: () => page.workRecords?.returned(),
       discussionObjects: (container) =>
-        page.projectPositions?.discussion(container, (path, body, signal) => molisWorkRequest(path, { body, signal })),
+        page.projectPositions?.discussion(container, (path, body, signal) =>
+          // Looking at an object or opening it is asked with a body too. Only what changes one may leave it open whether that was done.
+          molisWorkRequest(path, { body, signal, readOnly: !("correct" in body || "offer" in body) }),
+        ),
       publishing: () => page.publishing,
       showToast,
       route: page.route,

@@ -641,7 +641,7 @@ export function createRoom(
     try {
       if (state.booted || state.projectId !== projectId()) await reread();
       // Access had ended and something moved again: connecting says whether it is back, and as whom.
-      else if (!(await handedOn())) await ensureReady();
+      else if (!(await handedOn()) && state.projectId === projectId()) await ensureReady();
     } finally {
       refreshInFlight = false;
       if (refreshPending && state.room) {

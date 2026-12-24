@@ -1,3 +1,4 @@
+import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { FeedSourceRunRecord } from "./projection.js";
 import type { FeedUiSourceRun } from "./ui.js";
 
@@ -42,7 +43,7 @@ export function isHandInSource(sourceId: string): boolean {
  * Why a pull did not bring anything new, as a person reads it; each caller says it from its own key table.
  * Keep this module SDK-free so browser bundles never pull extra runtime text helpers.
  */
-export type FeedRunFailure = "kept" | "refused" | "not_feed" | "unusable" | "unavailable";
+export type FeedRunFailure = "kept" | "refused" | "not_feed" | "unusable" | "unavailable" | "search_quota";
 
 export function feedRunHttpStatus(receipt: FeedSourceRunRecord["receipt"]): number | undefined {
   if (typeof receipt?.http_status === "number") return receipt.http_status;
@@ -52,6 +53,7 @@ export function feedRunFailure(run: Pick<FeedUiSourceRun, "phase" | "outcome" | 
   if (run.phase === "running") return null;
   if (run.phase === "interrupted") return "kept";
   if (!run.error_code && run.outcome !== "failed" && run.outcome !== "cancelled" && run.outcome !== "reconciliation_required") return null;
+  if (run.error_code === WEB_SEARCH_QUOTA_EXHAUSTED) return "search_quota";
   if (run.http_status === 401 || run.http_status === 403) return "refused";
   if (run.error_code === "protocol_invalid" || run.error_code === "provider_protocol_invalid" || run.error_code === "feed_parse_failed") {
     return run.http_status !== undefined && run.http_status >= 200 && run.http_status < 300 ? "not_feed" : "unusable";

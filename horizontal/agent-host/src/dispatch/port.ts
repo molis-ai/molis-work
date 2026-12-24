@@ -1,5 +1,5 @@
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { WorkExecutorRunControl, WorkExecutorRunStart, WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
+import { WORK_EXECUTOR_TELLINGS, type WorkExecutorRunControl, type WorkExecutorRunStart, type WorkExecutorSession, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentHandout, AgentHandoutPending, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentDelegatedWork, AgentDelegation, AgentParentAnswer, AgentRunRef, AgentStartRequest, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -66,12 +66,17 @@ export interface DispatchTakers {
   standing(space: string, plugin_id: string): Promise<DispatchPermission & { readonly title: string; readonly session_kind: string }>;
   /** `assertCurrent` is asked at each of that plugin's own steps, here and in what follows. */
   open(space: string, place: DispatchPlace, given: { readonly title: string; readonly done_when: string }, assertCurrent: () => void): Promise<{ readonly session_id: string; readonly runtime_session_id: string }>;
-  start(space: string, part: DispatchTaken, given: Pick<WorkExecutorRunStart, "task" | "resume_answer"> & { readonly materials?: DispatchInput["materials"]; /** Whose words the task is, for a round told in its own words. */ readonly original_input?: AgentStartRequest["original_input"] }, assertCurrent: () => void): Promise<{ readonly run_id: string }>;
+  start(space: string, part: DispatchTaken, given: Pick<WorkExecutorRunStart, "task" | "resume_answer" | "caller_tells"> & { readonly materials?: DispatchInput["materials"]; /** Whose words the task is, for a round told in its own words. */ readonly original_input?: AgentStartRequest["original_input"] }, assertCurrent: () => void): Promise<{ readonly run_id: string }>;
   read(space: string, part: DispatchTaken): Promise<WorkExecutorSession>;
   /** Keeps that plugin running until released, starting it when it is asleep; none when nothing has to. */
   awake(space: string, plugin_id: string): Promise<{ release(): void } | undefined>;
   control(space: string, part: DispatchTaken, run_id: string, control: DispatchTakenControl, assertCurrent: () => void): Promise<void>;
 }
+/**
+ * What the platform tells the person of a round it starts at a taker (`news.ts`; the Assistant for its own). How an exchange the person started in
+ * the part ends is not among it: nothing goes on from that, so the plugin that does it tells.
+ */
+export const tellsOf = (person: boolean): WorkExecutorTelling[] => person ? ["asks"] : [...WORK_EXECUTOR_TELLINGS];
 export type DispatchTakenControl = { readonly kind: "stop" } | Omit<Extract<WorkExecutorRunControl, { kind: "answer" }>, "session_id" | "run_id">;
 
 /** What a conversation may do now. A version that changed is another permission, and never carries on what the former one was given. */

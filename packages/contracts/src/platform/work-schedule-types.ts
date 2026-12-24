@@ -433,9 +433,7 @@ export interface WorkExecutorSessionOpen {
   role_id?: string;
   /** The folder its rounds work in, one of `workspaces`; left out, the executor's current one. */
   workspace_id?: string;
-  /** A worktree that is already there for that folder. */
-  worktree_id?: string;
-  /** What counts as done, in words: each round of the conversation is told it. */
+  /** What counts as done, in words: each round started for this work is told it, and what goes on from one. One the person opens there in their own words is not. */
   done_when?: string;
 }
 /** `runtime_session_id`: the Agent Host session its rounds will run in, there from the start, so a step on another conversation's board can be handed to it. */
@@ -499,7 +497,6 @@ export interface WorkExecutorRunStart extends MaterialNotices {
 }
 export interface WorkExecutorRunStarted { run_id: string }
 type RoundRef = { session_id: string; run_id: string };
-/** A `stop` of the latest round also ends what the conversation waits for after it (`waiting`): nothing of it goes on by itself then. */
 export type WorkExecutorRunControl = RoundRef & ({ kind: "stop" | "pause" | "resume" } | (AgentAnswerControl & { pending_revision: number; continue_after_answer?: false })
   | ({ kind: "steer" } & AgentInputSend) | { kind: "withdraw"; input_id: string });
 export interface WorkExecutorRunControlResult { accepted: boolean; receipt?: AgentSteerReceipt }
@@ -552,7 +549,7 @@ const role = (name: WorkExecutorRole, operation: "query" | "command", input_sche
 export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecutorRoleContract>> = /* @__PURE__ */ (() => ({
   state: role("state", "query", inputSchemaFor<WorkExecutorCalls["state"]["input"]>()(closed({})), closed({ modes: { ...list(closed({ id: MODE, title: words, role_id: words })), minItems: 1 }, default_mode: MODE, images: { type: "boolean" },
     workspace_id: nullable(executorId), workspaces: list(closed({ workspace_id: executorId, name: words, path: { ...words, maxLength: 4096 } })), mcp: list({ type: "object" }) }, ["modes", "default_mode", "images"])),
-  "session.open": role("session.open", "command", inputSchemaFor<WorkExecutorSessionOpen>()(closed({ title: { type: "string" }, mode: MODE, role_id: words, workspace_id: executorId, worktree_id: executorId, done_when: words }, ["title"])),
+  "session.open": role("session.open", "command", inputSchemaFor<WorkExecutorSessionOpen>()(closed({ title: { type: "string" }, mode: MODE, role_id: words, workspace_id: executorId, done_when: words }, ["title"])),
     closed({ session_id: executorId, runtime_session_id: executorId })),
   // A run is an `AgentRunView` (services/agent-host); its own fields are the Agent Host's contract, not this protocol's.
   "session.read": role("session.read", "query", inputSchemaFor<WorkExecutorSessionReadInput>()(closed({ session_id: executorId, window: { type: "integer", minimum: 1 } }, ["session_id"])),

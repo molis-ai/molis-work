@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentBoardCell, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentHandoutInput, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { boardsOf, checked, followUps, handoutChanged, handoutOf, handoutRequest, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, permissionOf, personStep, unstartedOf } from "./parts.js";
 import type { DispatchConversation, DispatchScene } from "./port.js";
-import { holdPermit, permitAgain, permitFor, placeOf, roleNamed } from "./hand-over.js";
+import { holdPermit, openThere, permitAgain, permitFor, placeOf, roleNamed } from "./hand-over.js";
 import { DispatchReturns, partReply, type MayGoOn } from "./returns.js";
 import { DispatchStarts } from "./starts.js";
 
@@ -167,6 +167,8 @@ export class Dispatches {
     const { scene, starts, returns } = this;
     // Its board is opened just before its first round, after these tools were given to it.
     const now = () => scene.conversation(parent.id) ?? parent;
+    // As many texts as one send carries: more is said, never dropped.
+    const fits = ({ materials = [] }: Partial<Pick<AgentHandoutInput, "materials">>) => { const { materials: most } = scene.limits(); if (materials.length > most) throw refusal.materials(most); };
     const open = async () => {
       const at = await boardsOf(scene), { board, session_id } = now();
       if (!board || !session_id) throw agentErrors.capability_unavailable("No task graph for delegation", { key: "common.error.invalid" }, { reason: "delegateBoard" });
@@ -198,16 +200,17 @@ export class Dispatches {
           // One that will not be sent on anyway is refused without asking them.
           return part.taken && !part.gone && !part.taken_back && part.held !== "stopped" ? permitAgain(scene, now(), { ...part, taken: part.taken }, handout, input.text, signal) : undefined;
         }
+        fits(input);
         const from = now(), { ref, title, works } = await roleNamed(scene, from, input.role);
         // Without a step to wait on, nothing would be handed out: the person is not asked first.
         const { boards, board, session_id } = await open();
         if (!boards.standing(board, session_id)) throw refusal.step();
-        return works && ref.kind === "plugin" ? permitFor(scene, from, works, { ...input, role: title, role_id: ref.role_id }, signal) : undefined;
+        if (!works || ref.kind !== "plugin") return undefined;
+        const { role: _role, ...given } = input;
+        return permitFor(scene, from, works, given, { id: ref.role_id, title }, signal);
       } } : {}),
       start: async (input, signal) => {
-        // As many texts as one send carries: more is said, never dropped.
-        const { materials: most } = scene.limits();
-        if ((input.materials?.length ?? 0) > most) throw refusal.materials(most);
+        fits(input);
         const { adapter, boards, board, session_id } = await open(), from = now(), holdParent = await scene.holdParent(from, signal);
         // A professional role, when asked for: exactly one that can be chosen here now, never a stand-in.
         const role = input.role ? await roleNamed(scene, from, input.role) : undefined;
@@ -292,7 +295,8 @@ export class Dispatches {
         const assertCurrent = () => { assertParent(); permission.assertCurrent(); permission.assertSettled?.(); if (scene.conversation(id)?.taken_back) throw refusal.takenBack(); };
         const under = boards.standing(board, session_id);
         if (openSteps(steps).some(step => step.session_id !== part.session_id)) throw refusal.elsewhere();
-        if (openSteps(steps).length || !part.session_id) throw refusal.running();
+        // One another plugin took may be at something of the person's own there: that is not steered, and nothing begins beside it.
+        if (openSteps(steps).length || !part.session_id || part.taken && await openThere(adapter, part.space, part.session_id)) throw refusal.running();
         const { followUps: most } = scene.limits();
         if (used >= most) throw refusal.followUps(most);
         if (!under) throw refusal.step();

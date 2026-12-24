@@ -6,7 +6,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type MethodHandoff, carriesPrivateSessionInput, chosenFile, sourceMaterials, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
 import { threadReplyMaterials } from "./assistant-threads.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
-import { agentActions, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { agentActions, tellsOf, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { requireSynchronous, WORK_EXECUTOR_TELLINGS, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ensureRootWorkGraph, type AssistantDelegations } from "./assistant-delegation.js";
@@ -19,7 +19,7 @@ import { ExecutorSessions } from "./assistant-executor.js";
 import { identity } from "./assistant-relations.js";
 import { changeIdentity, type AssistantStore, type StoredRound, type StoredWork } from "./assistant-store.js";
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
-import { assistantErrors, controlRefused, reaskBusy, savedFailure, assistantFailure } from "./assistant-errors.js";
+import { assistantErrors, controlRefused, delegationError, reaskBusy, savedFailure, assistantFailure } from "./assistant-errors.js";
 import { assertSendCurrent, assertStoredCharacter, type AssistantServicePorts, conversationOf, ownerOf, recoveryAction, roundGetsSidePanel, type RoundMaterials, roundStartInput, RUNTIME, sessionRef } from "./assistant-service-shared.js";
 import { randomUUID } from "node:crypto";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
@@ -163,15 +163,15 @@ export class AssistantDispatch {
     assertAssistantSessionSettled(host, work);
     const ending = assistantWorkEnding(host, work);
     const change = await ending?.begin("executor-changed", control);
-    let sessionId = this.store.relations.forWork(identity(work)).filter(row => row.relation === "session" && row.object.kind === provider.session_kind).at(-1)?.object.id ?? null;
+    let sessionId = this.store.relations.forWork(identity(work)).filter(row => row.relation === "session" && row.object.kind === provider.session_kind).at(-1)?.object.id ?? null, runtime = sessionId ? (await executor.read(sessionId, 1)).runtime_session_id : null;
     if (!sessionId) {
-      ({ session_id: sessionId } = await executor.open(work.title, mode ? { mode } : {}));
+      ({ session_id: sessionId, runtime_session_id: runtime } = await executor.open(work.title, mode ? { mode } : {}));
       await control.beforeEffect(); control.assertCurrent();
       this.store.relations.link(identity(work), "session", { kind: provider.session_kind, id: sessionId, revision: null }, `助理把这项工作交给「${provider.title}」继续`);
     } else if (mode) await executor.setMode(sessionId, mode);
     await change?.finish();
     await control.beforeEffect(); control.assertCurrent();
-    this.store.update(this.actorId, work.work_id, null, { executor: { kind: "plugin", plugin_id: provider.plugin_id, title: provider.title, session_id: sessionId }, pending_handover: true });
+    this.store.update(this.actorId, work.work_id, null, { executor: { kind: "plugin", plugin_id: provider.plugin_id, title: provider.title, session_id: sessionId, ...(runtime ? { runtime_session_id: runtime } : {}) }, pending_handover: true });
   }
 
   /** What the executor is told when the Assistant hands it a work: the person's requests, where it got to, and its objects. */
@@ -522,6 +522,8 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
   if (read.recovery) throw assistantErrors.needs_check("Executor session needs reconciliation", { key: "workbench.assistant.error.executor-check" }, { action: uiText.text("workbench.assistant-dispatch.check-executor-s-page") });
   const latest = read.runs.at(-1);
   assertDispatchTarget(latest, intent);
+  // What a work hands on, or asks to do more, begins a round of its own: whatever else goes on there is the person's, and is not steered.
+  if (latest && !isTerminalAgentPhase(latest.phase) && intent?.event?.source === "delegation") throw delegationError("state", "delegateRunning", "The person is at work there", { key: "workbench.agent-host.error.handout-running" });
   if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
     if (skills.length) throw assistantErrors.invalid("Named skills require a new executor turn", { key: "workbench.assistant.error.skills-next" });
     const outcome = await deps.inputs.deliver(latest, text, materials, context, {
@@ -548,7 +550,7 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
   deps.startingRuns.add(call);
   let runId: string;
   try {
-    runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material, WORK_EXECUTOR_TELLINGS).catch(async error => {
+    runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material, work.delegated_by ? tellsOf(!intent?.byHost) : WORK_EXECUTOR_TELLINGS).catch(async error => {
       if (intent?.unsent && await executor.read(sessionId, 1).then(now => now.runs.at(-1)?.ref.run_id === latest?.ref.run_id, () => false)) intent.unsent();
       throw error;
     });

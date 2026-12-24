@@ -10,7 +10,7 @@ import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { pickScopedRole, pluginTitleOf, type ScopedRole } from "../plugin-local-tools-service.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantContinuations } from "./assistant-continuations.js";
-import { takenState, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { standingThere, takenState, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { type AgentRunView, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, type ActionSubjectContext, type ActionView, type WorkExecutorNews, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import { describeReview, projectAssistantReview, stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity } from "./assistant-present.js";
@@ -282,7 +282,11 @@ export class AssistantWorkReads {
         const state = starting ? "running" : takenState(read);
         // The person stopped it while it only waited there: its last round is over, and it is not done.
         return state === "completed" && work.continuation_hold === "stopped" ? "stopped" : state;
-      } catch (error) { return this.unreadable(work, error); }
+      } catch (error) {
+        // Its plugin is off: what was done there stands, by the record of the runtime that ran it.
+        const { runtime_session_id: held } = work.executor;
+        return held ? await standingThere(host.adapter(RUNTIME), workPartition(work), held).then(state => state as AssistantWorkState, () => this.unreadable(work, error)) : this.unreadable(work, error);
+      }
     }
     if (!work.session_id) return "idle";
     const adapter = host.adapter(RUNTIME);

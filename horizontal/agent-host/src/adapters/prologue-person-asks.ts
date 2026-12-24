@@ -70,12 +70,15 @@ export async function askPerson({ state, queue }: { readonly state: Pick<RoundSt
 
 /** Whether a part of a round's work may go to another plugin, and into which of its folders when nobody said (dispatch/hand-over.ts). */
 export function askHandout(index: Pick<SessionIndexStore, "read">, state: Pick<RoundState, "activeRuns" | "personAsks">, queue: AgentReviewQueue): NonNullable<AgentCollaborationPort["askHandout"]> {
-  return async (run, { title, document, hands_to }) => {
-    const saved = await index.read(run.session_id);
-    if (!saved) return undefined;
-    const { yes, decision, kept } = await askPerson({ state, queue }, saved.owner, run, { about: "hand", document, target: title, ...(hands_to ? { lasting: handWorkPermission(saved.owner, hands_to) } : {}) });
-    // Only a folder the card offered: any other answer keeps to the one it said it would be.
-    const { folders } = document, folder = folders?.items.find(item => item.workspace_id === decision?.folder)?.workspace_id ?? folders?.chosen;
-    return yes ? { lasting: kept === true, ...(folder ? { folder } : {}) } : undefined;
+  // The plugins a round was told no for, for as long as it runs: it does not ask again.
+  const refused = new WeakMap<object, Set<string>>();
+  return async (run, { title, document, hands_to, lasting }) => {
+    const saved = await index.read(run.session_id), round = state.activeRuns.get(run.run_id);
+    if (!saved || !round || refused.get(round)?.has(hands_to.plugin_id)) return undefined;
+    const { yes, decision, kept } = await askPerson({ state, queue }, saved.owner, run, { about: "hand", document, target: title, ...(lasting ? { lasting: handWorkPermission(saved.owner, hands_to) } : {}) });
+    if (!yes) { refused.set(round, (refused.get(round) ?? new Set()).add(hands_to.plugin_id)); return undefined; }
+    // One the card did not offer was refused as the answer came (`executeRespondOne`): without one, it is the one the card showed.
+    const folder = decision?.folder ?? document.folders?.chosen;
+    return { lasting: kept === true, ...(folder ? { folder } : {}) };
   };
 }

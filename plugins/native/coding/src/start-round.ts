@@ -24,7 +24,7 @@ import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { checkCarried, checkPicks, codingMaterialKey, leftOutMentions, worktreeReads, worktreeSplit } from "./materials.js";
 import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation.js";
-import { checkRoundNotices, chosenEffort, chosenModel, doneWhenKey, text } from "./run-inputs.js";
+import { checkRoundNotices, chosenEffort, chosenModel, text } from "./run-inputs.js";
 import { continuedBody } from "./waits.js";
 import { sessionNotices } from "./notices.js";
 import { codingWriterAssignments } from "./writers.js";
@@ -308,8 +308,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const text_materials: AgentTextMaterial[] = [];
   if (plan) text_materials.push(planMaterial(plan));
   if (goal) text_materials.push(goal.material);
-  const done = context.services?.storage?.get(doneWhenKey(record.session_id));
-  if (typeof done === "string") text_materials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: done }));
+  if (typeof body.done_when === "string") text_materials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: body.done_when }));
   // The person's picks go as they are: the Host reads each as the round starts and puts them here, after the plan and the Goal. A live
   // file changed since it was picked is refused, as the person picked that revision (C13); one named with @ says it is read as it is now.
   // Each one that travels with its text gets the address this send's answer cites it by (CUI-11), recorded with the round's frozen material.
@@ -383,6 +382,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       ...(chosenMcpSources.length ? { mcp_sources: chosenMcpSources } : {}),
       ...(body.auto_skills === false ? { auto_skills: false } : {}),
       ...(body.caller_tells === undefined ? {} : { caller_tells: body.caller_tells }),
+      ...(body.done_when === undefined ? {} : { done_when: body.done_when }),
       ...savedOrigin, origin_run_id: run.ref.run_id });
     receipted = true;
     return { run, ...(cleared_input_revision===undefined?{}:{cleared_input_revision}) };

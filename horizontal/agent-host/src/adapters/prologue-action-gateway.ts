@@ -673,12 +673,14 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
         const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
         return { statement: requireText(feedback, item.statement, `requirements[${index}].statement`), ...(item.expected === undefined ? {} : { expected: requireText(feedback, item.expected, `requirements[${index}].expected`) }), ...(item.requires_person === true ? { requires_person: true } : {}) };
       });
-      const asked = { title: requireText(feedback, args.title, "title"), brief: requireText(feedback, args.brief, "brief"), acceptance: requireText(feedback, args.acceptance, "acceptance") };
+      // What the person reads before it goes to another plugin is this, and this is what goes.
+      const handed = { title: requireText(feedback, args.title, "title"), brief: requireText(feedback, args.brief, "brief"), acceptance: requireText(feedback, args.acceptance, "acceptance"),
+        ...(materials.length ? { materials } : {}), ...(requirements.length ? { requirements } : {}) };
       const folder = args.folder === undefined ? undefined : requireText(feedback, args.folder, "folder");
       // The person's yes comes before anything is written: a round they stop meanwhile leaves nothing in doubt.
-      const permit = role ? await delegate.permit?.({ ...asked, role, ...(folder ? { folder } : {}) }, signal) : undefined;
-      const started = await dispatchWrite(DELEGATION_TOOLS.start, () => delegate.start({ ...asked, ...(materials.length ? { materials } : {}), ...(role ? { role } : {}), ...(permit ? { permit } : {}),
-        ...(for_event ? { for_event } : {}), ...(args.track === true ? { track: true } : {}), ...(requirements.length ? { requirements } : {}) }, signal));
+      const permit = role ? await delegate.permit?.({ ...handed, role, ...(folder ? { folder } : {}) }, signal) : undefined;
+      const started = await dispatchWrite(DELEGATION_TOOLS.start, () => delegate.start({ ...handed, ...(role ? { role } : {}), ...(permit ? { permit } : {}),
+        ...(for_event ? { for_event } : {}), ...(args.track === true ? { track: true } : {}) }, signal));
       return JSON.stringify({ delegated: receipt(started), ...(started.taken_back ? {} : { note: feedback("delegated") }) });
     }),
     [DELEGATION_TOOLS.check]: tool(async (delegate, args, { signal }) => {

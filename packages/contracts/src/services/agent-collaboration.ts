@@ -83,6 +83,17 @@ export interface AgentCollaborationSessionView {
   continuation?: AgentContinuationView;
 }
 
+/** What a session still waits for or is held at after its last round, when there is any: what it read last may be a wait that is over and gone on from. */
+export const openWait = (view: AgentCollaborationSessionView | undefined): (AgentCollaborationSessionView & { readonly wait: AgentCollaborationWait }) | undefined => {
+  if (!view?.wait) return undefined;
+  const held = view.continuation && ["armed", "eligible", "claimed", "blocked", "needs-reconciliation"].includes(view.continuation.state);
+  return view.wait.state === "waiting" || held ? { ...view, wait: view.wait } : undefined;
+};
+
+/** Whether a session goes on from its wait only by the person's word: it failed, was refused, or may not by itself. */
+export const heldForPerson = ({ continuation }: Pick<AgentCollaborationSessionView, "continuation">): boolean => !!continuation && (["blocked", "needs-reconciliation"].includes(continuation.state)
+  || continuation.state === "eligible" && (!!continuation.reason || !continuation.auto));
+
 export type AgentCollaborationControl =
   /**
    * The person gives the wait up: the step stops waiting and its continuation is cancelled. A wait already over whose
@@ -156,11 +167,11 @@ export interface AgentCollaborationPort {
   boards?: AgentConversationBoardPort;
   /**
    * Ask the person, in the review queue, whether a part of a round under way may go to another plugin, or into which folder there: the round
-   * waits for them like at any approval. Their yes with the folder they chose, or undefined for a no, a stopped round or a closed queue. With
-   * `hands_to`, the card also offers to let this conversation's plugin hand work to that one for good, kept (`capability.handWork`) before the
-   * answer is given back.
+   * waits for them like at any approval. Their yes with the folder they chose, or undefined for a no, a stopped round or a closed queue. A no
+   * stands for that round: asked again in it, it is given back without a card. With `lasting`, the card also offers to let this conversation's
+   * plugin hand work to that one for good, kept (`capability.handWork`) before the answer is given back.
    */
-  askHandout?(run: AgentRunRef, question: { title: string; document: import("./agent-host-reviews.js").AgentToolOperationReviewDocument; hands_to?: { plugin_id: string; title: string } }):
+  askHandout?(run: AgentRunRef, question: { title: string; document: import("./agent-host-reviews.js").AgentToolOperationReviewDocument; hands_to: { plugin_id: string; title: string }; lasting: boolean }):
     Promise<{ folder?: string; lasting: boolean } | undefined>;
 }
 
@@ -291,9 +302,9 @@ export interface AgentHandoutsPort {
   /** What the conversation's rounds were handed, oldest first. */
   told(session_id: string): readonly AgentHandedBack[];
   tell(session_id: string, back: AgentHandedBack): Promise<void>;
-  /** A plugin's conversation itself, for one that was loaded, and the conversation a board is of. */
+  /** A plugin's conversation itself, for one that was loaded, and the conversation a board is of: null once that was deleted. */
   session(session_id: string): AgentHandoutSession | undefined;
-  conversationOf(taskboard_id: string): string | undefined;
+  conversationOf(taskboard_id: string): string | null | undefined;
   /** Say whose part this conversation is, before anything of it runs. */
   adopt(session_id: string, from: AgentHandedFrom): Promise<void>;
   /** This installation's conversations that handed something out, themselves and their parts loaded: what a restart takes up again. */

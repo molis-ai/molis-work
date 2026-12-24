@@ -536,7 +536,7 @@ test("a part that may go to another plugin is asked in the words for it on both 
   const review = row(), words = (key: string, literal: string) => ({ key, label_text: [{ owner: "workbench", key: `workbench.assistant-review.field.${key}` }], value: literal });
   review.request.remember_tool = true;
   review.request.document = { kind: "tool-operation", tool: "delegate-work", summary_text: [{ owner: "workbench", key: "workbench.assistant-review.hand-over", args: textArgs({ title: "按钮", plugin: "Coding" }) }],
-    fields: [words("hand-role", "执行"), words("hand-task", "把按钮改成蓝色")], folders: { chosen: "main", items: [{ workspace_id: "main", name: "官网" }, { workspace_id: "docs", name: "<文档>" }] } } as never;
+    fields: [words("hand-way", "执行"), words("hand-task", "把按钮改成蓝色")], folders: { chosen: "main", items: [{ workspace_id: "main", name: "官网" }, { workspace_id: "docs", name: "<文档>" }] } } as never;
   const pending = projectAssistantReview(review.request, () => null, review.decisions);
   pending.remember_tool = true;
   assert.equal(pending.fields.at(-1)!.value, "官网", "where nothing can be picked, the card says which folder a yes means");

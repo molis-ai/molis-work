@@ -9,6 +9,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { heldForPerson, openWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginControlActions } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -18,6 +19,7 @@ import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { handOut, OWNER, said, step, world, type Body } from "./fixtures/dispatch-world.js";
 import { MAKER, TAKER } from "./fixtures/work-taker.js";
+import { takenFor } from "@molis-ai/molis-work-service-agent-host";
 import { mayHandWork } from "../horizontal/agent-host/dist/review-decisions.js";
 
 const executorRoles = codingManifest.actions!.filter(row => workExecutorRoleOf(row.action));
@@ -28,6 +30,7 @@ type Reply = (said: string, request: CodingProviderRequest) => string | Call | P
 const hand = (more: object = {}): Call => ({ name: "delegate-work", input: { title: "登录页按钮", brief: "把登录页按钮改成蓝色", acceptance: "按钮是蓝色的", role: BUILDER, ...more } });
 const paint = (color: string): Call => ({ name: "run-command", input: { executable: "node", argv: ["-e", `require("node:fs").writeFileSync("button.css", "${color}")`] } });
 
+const NOTE = "只动登录页这一个按钮";
 const problems: unknown[] = [];
 /** What a script did not expect is said at once, not after a wait for what will never come. */
 async function until<T>(read: () => Promise<T>, stands: () => unknown = () => ""): Promise<NonNullable<T>> {
@@ -71,16 +74,16 @@ async function chain(t: TestContext, script: { assistant: Reply[]; coding: Reply
 test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, done in Coding, its approval answered from here, the result back, and called back once", { timeout: 300_000 }, async t => {
   const h = await chain(t, { assistant: [
     () => ({ name: "read-round-text", input: { id: "roles", offset: 0, length: 4000 } }),
-    said => { assert.match(said, new RegExp(`${BUILDER}[^}]*works[^}]*Coding`, "u"), "the role says where it works"); return hand(); },
+    said => { assert.match(said, new RegExp(`${BUILDER}[^}]*works[^}]*Coding`, "u"), "the role says where it works"); return hand({ materials: [{ title: "备注", text: `${NOTE}\n${"很长的说明。".repeat(40)}` }], requirements: [{ statement: "字号不变" }] }); },
     () => "交给 Coding 了。",
     said => { assert.match(said, /按钮改成蓝色了/u, "the result comes back by itself"); const [, id] = /work_id\\+": ?\\+"(work-[0-9a-f-]{36})/u.exec(said) ?? []; assert.ok(id); return { name: "follow-up-delegated-work", input: { work_id: id, text: "再深一点" } }; },
     () => "让它再改深一点。",
     said => { assert.match(said, /改成深蓝了/u); return "都好了。"; }],
-  coding: [() => paint("blue"), () => "按钮改成蓝色了。", said => { assert.match(said, /再深一点/u); return paint("navy"); }, () => "改成深蓝了。"] });
+  coding: [said => { assert.ok(said.includes(NOTE) && said.includes("字号不变"), "what the card showed is what it is told"); return paint("blue"); }, () => "按钮改成蓝色了。", said => { assert.match(said, /再深一点/u); return paint("navy"); }, () => "改成深蓝了。"] });
   const id = await h.say("把登录页按钮改成蓝色");
   const card = await h.card(id);
   assert.deepEqual([card.kind, card.hand_over, card.remember_tool, card.summary], ["tool-operation", {}, true, "把「登录页按钮」交给 Coding 做"]);
-  assert.deepEqual(card.fields.map(field => field.value).slice(1, 3), ["work", "把登录页按钮改成蓝色"]);
+  assert.deepEqual(card.fields.map(({ label, value }) => [label, value]), [["由谁做", "Coding"], ["怎么做", "执行"], ["在哪个文件夹", "work"], ["要做的事", "把登录页按钮改成蓝色"], ["做到什么算完", "按钮是蓝色的\n- 字号不变"], ["一起交过去的 · 备注", `${NOTE}\n${"很长的说明。".repeat(40)}`]]);
   assert.deepEqual([await h.sessions(), await h.parts(id)], [[], []], "nothing exists before the yes");
   assert.equal((await h.decide(id, "approve")).status, 200);
   // It runs in Coding, in the project's folder, and its own approval is on this conversation's part.
@@ -172,7 +175,7 @@ test("S-agent-handover any plugin's Agent hands a part to any plugin that takes 
     part: [() => "Two figures have no source."] }, { taker: true });
   const { ref: from } = await w.start("WRITE_THE_REPORT"), { document } = await card(w);
   assert.ok(document.kind === "tool-operation" && !document.folders, "it works in one folder: there is nothing to pick");
-  assert.deepEqual(document.fields.map(({ key, value }) => [key, value]), [["hand-role", "Maker"], ["hand-folder", "main"], ["hand-task", "CHECK_THE_FIGURES in the draft."], ["hand-done", "Each figure has a source."]]);
+  assert.deepEqual(document.fields.map(({ key, value }) => [key, value]), [["hand-to", "Workshop"], ["hand-way", "Maker"], ["hand-folder", "main"], ["hand-task", "CHECK_THE_FIGURES in the draft."], ["hand-done", "Each figure has a source."]]);
   assert.deepEqual(w.taker.opened, []);
   await answer(w, "approve");
   await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
@@ -330,19 +333,50 @@ test("S-agent-handover C-09 a part that waits for its turn does not start once �
   assert.deepEqual([w.taker.started.length, w.seen.part.length], [1, 1]);
 });
 
-test("S-agent-handover the folder is the one there is, the one the person named, or the one they pick on the card; one it has not is refused and nobody is asked", { timeout: 120_000 }, async t => {
+test("S-agent-handover the AI does not choose among folders: the card asks, beginning with the one it named, also under 「以后都行」; one that is not there is refused, from it and from the page", { timeout: 120_000 }, async t => {
   const inFolder = (folder: string) => ({ ...handOut(MAKER), input: { ...handOut(MAKER).input, folder } });
-  const w = await world(t, { parent: [() => step, () => inFolder("attic"), body => { assert.match(last(body), /handout_invalid/u); return inFolder("docs"); }, () => handOut(MAKER), () => "Handed over."], part: [() => "One.", () => "Two."] }, { taker: true });
+  const w = await world(t, { parent: [() => step, () => inFolder("attic"), body => { assert.match(last(body), /handout_invalid/u); return inFolder("docs"); }, () => inFolder("docs"), () => handOut(MAKER), () => "Handed over."], part: [() => "One.", () => "Two.", () => "Three."] }, { taker: true });
   w.taker.folders = [{ workspace_id: "main", name: "main" }, { workspace_id: "docs-id", name: "docs" }];
-  const { ref } = await w.start("WRITE_THE_REPORT"), named = (await card(w)).document;
-  assert.ok(named.kind === "tool-operation" && !named.folders && named.fields.some(field => field.value === "docs"), "a folder that was named is said, not asked");
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  const asked = async (chosen: string) => { const { document, reference } = await card(w); assert.ok(document.kind === "tool-operation"); assert.deepEqual([document.folders, document.fields.some(field => field.key === "hand-folder")], [{ chosen, items: w.taker.folders }, false]); return reference.lasting_grant !== undefined; };
+  await asked("docs-id");
+  await assert.rejects(answer(w, "approve", { folder: "attic" }), { code: "agent.answer_invalid" });
+  assert.deepEqual([w.queue.list(OWNER.project_id, "pending").length, w.taker.opened], [1, []], "the card is still theirs to answer");
+  await answer(w, "approve", { folder: "main", remember: "permanent" });
+  await until(async () => w.taker.opened.length === 1);
+  await asked("docs-id");
   await answer(w, "approve");
-  const open = (await until(async () => w.queue.list(OWNER.project_id, "pending").find(review => review.document.kind === "tool-operation" && review.document.folders))).document;
-  assert.ok(open.kind === "tool-operation");
-  assert.deepEqual(open.folders, { chosen: "main", items: w.taker.folders });
+  await until(async () => w.taker.opened.length === 2);
+  await asked("main");
   await answer(w, "approve", { folder: "docs-id" });
   await w.ended(ref);
-  assert.deepEqual(w.taker.opened.map(({ place }) => place.workspace_id), ["docs-id", "docs-id"]);
+  assert.deepEqual(w.taker.opened.map(({ place }) => place.workspace_id), ["main", "docs-id", "docs-id"]);
+});
+
+test("S-agent-handover C-08 the card shows all that goes there, a text by its title and in full, and too much is refused before anybody is asked", { timeout: 120_000 }, async t => {
+  const long = `Only March counts.\n${"The ledger says so. ".repeat(60)}END_OF_THE_NOTE`, given = (count: number) => ({ ...handOut(MAKER), input: { ...handOut(MAKER).input, materials: Array.from({ length: count }, (_, at) => ({ title: `Note ${at + 1}`, text: long })) } });
+  let cards = -1;
+  const w = await world(t, { parent: [() => step, () => given(4), body => { assert.match(last(body), /handout_limit/u); cards = w.queue.list(OWNER.project_id, "pending").length; return given(1); }, () => "Handed over."], part: [body => { assert.match(said(body), /END_OF_THE_NOTE/u); return "March it is."; }] }, { taker: true });
+  const { ref } = await w.start("WRITE_THE_REPORT"), { document } = await card(w);
+  assert.equal(cards, 0, "nobody was asked for what cannot go");
+  assert.deepEqual(document.kind === "tool-operation" && document.fields.filter(field => field.opens !== undefined).map(({ key, opens, value }) => [key, opens, value]), [["hand-material", "Note 1", long]]);
+  await answer(w, "approve");
+  await w.ended(ref);
+  await until(async () => w.seen.part.length);
+});
+
+test("S-agent-handover C-08 a no stands for the round it was said in: asked again there, it is the same no without a card, and the next round may ask again", { timeout: 120_000 }, async t => {
+  const refused: string[] = [], hears = (then: object) => (body: Body) => { refused.push(/handout_\w+/u.exec(last(body))?.[0] ?? last(body)); return then as ReturnType<typeof handOut>; };
+  const ends = Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Then not.");
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), hears(handOut(MAKER, "CHECK_THE_FIGURES, asked otherwise.")), hears(step), ...ends], part: [] }, { taker: true });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await answer(w, "reject");
+  await w.ended(ref);
+  w.script.parent.splice(0, Infinity, () => ({ name: "board-open", input: { id: "again", title: "Again", onFailure: "block-for-human" } }), () => handOut(MAKER), hears(step), ...ends);
+  const { ref: next } = await w.start("WRITE_THE_REPORT again");
+  await answer(w, "reject");
+  await w.ended(next);
+  assert.deepEqual([refused, w.taker.opened], [["handout_scope", "handout_scope", "handout_scope"], []]);
 });
 
 test("S-agent-handover C-09 calling back goes to the same conversation under the yes it went out with; one let for good is asked again once that is gone", { timeout: 120_000 }, async t => {
@@ -388,4 +422,112 @@ test("S-agent-handover a part another plugin took is answered and stopped from t
     await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
     assert.deepEqual(w.failures, []);
   });
+});
+
+/** The person's own words in the conversation there, sent on that plugin's page. */
+const theyAsk = (w: Awaited<ReturnType<typeof world>>, part_id: string, task: string) => w.takers.start(OWNER.project_id, { plugin_id: TAKER, session_id: `made:${part_id}` },
+  { task, caller_tells: [], original_input: { input_id: randomUUID(), text: task, written_by: "person", occurred_at: new Date().toISOString() } } as never, () => {});
+/** One part that Workshop did, and is over. */
+const handedOver = async (t: TestContext, more: { parent?: Array<(body: Body) => ReturnType<Parameters<typeof world>[1]["parent"][number]>>; part?: Parameters<typeof world>[1]["part"] } = {}) => {
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over.", ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready.")], part: [() => "March is right.", ...more.part ?? []] }, { taker: true });
+  const { ref: from } = await w.start("WRITE_THE_REPORT");
+  await answer(w, "approve");
+  await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
+  const { part_id } = (await w.parts())[0]!;
+  w.script.parent.splice(0, Infinity, ...more.parent ?? []);
+  return { w, from, part_id, there: { runtime_id: "prologue" as const, session_id: part_id } };
+};
+const mayPutAway = { beforeEffect: async () => {}, assertCurrent: () => {} };
+
+test("S-agent-handover S-surface-round what the person asks there themselves is theirs: it has the side panel, may hand work out and is told nothing of the assignment; what the platform starts there is a part's", { timeout: 120_000 }, async t => {
+  let id = "";
+  const { w, part_id } = await handedOver(t, { part: [() => "The title too.", () => "April too."],
+    parent: [() => ({ name: "board-open", input: { id: "again", title: "Again", onFailure: "block-for-human" } }), () => ({ name: "follow-up-delegated-work", input: { work_id: id, text: "April is missing." } }), ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready.")] });
+  id = part_id;
+  const starts = t.mock.method(w.adapter, "start");
+  await theyAsk(w, part_id, "CHECK_THE_FIGURES in the title too.");
+  await until(async () => (await w.rounds(part_id))[1]?.ended_at);
+  await w.start("WRITE_THE_REPORT with April.");
+  await until(async () => (await w.rounds(part_id))[2]?.ended_at);
+  const theirs = starts.mock.calls.flatMap(({ arguments: [request] }) => (request as { session: { session_id: string } }).session.session_id === part_id ? [request as { role: object }] : []);
+  const hands = (body: Body) => body.tools!.some(tool => tool.name === "follow-up-delegated-work"), assigned = (body: Body) => JSON.stringify(body.system).includes("scope the assigned task");
+  assert.deepEqual(w.seen.part.map(body => [hands(body), assigned(body)]), [[false, true], [true, false], [false, true]]);
+  assert.deepEqual(theirs.map(request => "side_panel" in request.role), [true, false]);
+  assert.deepEqual(w.failures, []);
+});
+
+test("S-agent-handover a part is not called back into what the person has going on there: it is refused as running, and their round is not steered", { timeout: 120_000 }, async t => {
+  const mine = Promise.withResolvers<void>();
+  t.after(() => mine.resolve());
+  let id = "", told = "";
+  const { w, part_id } = await handedOver(t, { part: [async () => { await mine.promise; return "The title is done."; }],
+    parent: [() => ({ name: "follow-up-delegated-work", input: { work_id: id, text: "ASKED_FROM_ABOVE" } }), body => { told = last(body); return "Later."; }] });
+  id = part_id;
+  await theyAsk(w, part_id, "CHECK_THE_FIGURES in the title too.");
+  await until(async () => w.seen.part.length === 2);
+  const { ref } = await w.start("WRITE_THE_REPORT with April.");
+  await w.ended(ref);
+  assert.match(told, /handout_[a-z]+[^}]*(still|running)/iu);
+  mine.resolve();
+  const all = await until(async () => { const rounds = await w.rounds(part_id); return rounds[1]?.ended_at ? rounds : undefined; });
+  assert.deepEqual([all.length, w.taker.started.length, JSON.stringify(all).includes("ASKED_FROM_ABOVE"), w.seen.part.some(body => said(body).includes("ASKED_FROM_ABOVE"))], [2, 2, false, false]);
+});
+
+test("S-agent-handover one part whose plugin is off keeps nothing else back: the others are told, and the conversation goes on and is put away", { timeout: 120_000 }, async t => {
+  let told = "";
+  const { w, from } = await handedOver(t, { parent: [() => ({ name: "check-delegated-work", input: {} }), body => { told = last(body); return "Seen."; }] });
+  w.taker.on = false;
+  assert.deepEqual((await w.subtasks().list(from)).map(part => part.state), ["completed"], "it ended, whoever can be asked now");
+  const { ref } = await w.start("WRITE_THE_REPORT: how do they stand?");
+  await w.ended(ref);
+  assert.match(told, /March is right/u);
+  await w.dispatches.end(w.session.session_id, mayPutAway);
+  assert.deepEqual(w.failures, []);
+});
+
+for (const how of ["is turned off", "only sleeps"] as const) test(`S-agent-handout S-agent-handover C-09 when the plugin that handed work out ${how}, what another plugin does of it ${how === "only sleeps" ? "goes on" : "ends there"}`, { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over."], part: [async () => { await held.promise; return "March is right."; }] }, { taker: true });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await answer(w, "approve", { remember: "permanent" });
+  await w.ended(ref);
+  const { part_id } = (await w.parts())[0]!;
+  await until(async () => w.seen.part.length);
+  w.stopPlugin(how === "only sleeps");
+  if (how === "only sleeps") { await new Promise(resolve => setTimeout(resolve, 300)); held.resolve(); }
+  const [round] = await until(async () => { const all = await w.rounds(part_id); return all[0]?.ended_at ? all : undefined; });
+  assert.deepEqual([round!.phase, w.taker.started.length], [how === "only sleeps" ? "completed" : "stopped", 1]);
+});
+
+test("S-agent-handover S-agent-network once the conversation that handed it out is deleted, what is left there is the person's own: it goes on by itself and has its own network switch", { timeout: 120_000 }, async t => {
+  const { w, part_id, there } = await handedOver(t, { part: [() => ({ name: "board-open", input: { id: "sources", title: "Sources", onFailure: "block-for-human" } }), () => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES: find the sources", idempotencyKey: "sources", background: true } } }),
+    ...Array.from({ length: 6 }, () => (body: Body) => !body.tools!.some(tool => tool.name === "delegate-work") ? "Sources listed." : said(body).includes("Sources listed") ? finishSteps(body.messages as never) ?? "All sourced." : "The helper is looking.")] });
+  const talk = w.adapter.conversation!;
+  await talk.setNetwork!(w.session, "off");
+  assert.equal((await talk.read(there)).network, "off");
+  await w.dispatches.end(w.session.session_id, mayPutAway);
+  await w.adapter.sessionLifecycle!.remove(w.session);
+  assert.equal(await takenFor(w.adapter.collaboration!.boards!, part_id), undefined);
+  await talk.setNetwork!(there, "on");
+  assert.equal((await talk.read(there)).network, "on");
+  await theyAsk(w, part_id, "CHECK_THE_FIGURES once more.");
+  const all = await until(async () => { const rounds = await w.rounds(part_id); return rounds[2]?.ended_at ? rounds : undefined; });
+  assert.deepEqual([all.map(round => round.phase), w.failures], [["completed", "completed", "completed"], []]);
+});
+
+test("S-agent-handover C-09 what is held there for the person waits no more once the work it is for is put away", { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over."], part: [() => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES: find the sources", idempotencyKey: "sources", background: true } } }),
+    ...Array.from({ length: 3 }, () => async (body: Body) => { if (body.tools!.some(tool => tool.name === "delegate-work")) return "The helper is looking."; await held.promise; return "Sources listed."; })] }, { taker: true });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await answer(w, "approve");
+  await w.ended(ref);
+  const { part_id } = (await w.parts())[0]!, waits = async () => openWait((await w.adapter.collaboration!.read(OWNER.project_id, part_id))[0]);
+  await until(async () => (await waits())?.wait.state === "waiting");
+  // It may not go on by itself any more as its helper comes back: the runtime holds it for the person.
+  w.takeBack(); held.resolve();
+  await until(async () => { const open = await waits(); return open && heldForPerson(open); });
+  await w.dispatches.end(w.session.session_id, mayPutAway);
+  assert.equal(await waits(), undefined);
 });

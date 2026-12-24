@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { agentContinuationStarts, AssistantService, AssistantStore, assistantRoundActions, installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -19,7 +20,7 @@ import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
-import { MAKER, workTaker } from "./fixtures/work-taker.js";
+import { MAKER, TAKER, workTaker } from "./fixtures/work-taker.js";
 
 installHostUiText();
 
@@ -221,4 +222,66 @@ for (const whole of [false, true]) test(`a part that waits for something of its 
   if (whole) return;
   await b.say("怎么样了？", id);
   await b.ended(id, 2);
+});
+
+for (const whose of ["the Assistant's AI handed over", "the person gave it"] as const) test(`a plugin that was turned off holds nothing up once what ${whose} is over there: the conversation is stopped, put away and closed with its project`, { timeout: 90_000 }, async t => {
+  const given = whose === "the person gave it", replying = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>();
+  t.after(() => reply.resolve());
+  const b = await bench(t, { assistant: [...given ? [] : [() => HAND, () => "交出去了。", () => "收到。"], async () => { replying.resolve(); await reply.promise; return "太晚了。"; }], maker: [() => "蓝色好了。"] });
+  let id: string;
+  if (given) {
+    id = (await b.service.send({ text: "PAINT_THE_BUTTON 蓝色", request_id: randomUUID(), executor: { kind: "plugin", plugin_id: TAKER } }, { project_ref: PROJECT })).work.work_id;
+    await b.ended(id, 1);
+  } else {
+    id = await b.say("把按钮改成蓝色");
+    await b.allow(id);
+    await b.ended(id, 2);
+  }
+  b.taker.on = false;
+  if (!given) {
+    void b.say("再写一段长的", id).catch(() => {});
+    await replying.promise;
+    await b.service.control(id, { kind: "stop" });
+    await until(async () => (await b.read(id)).rounds.at(-1)!.phase === "stopped", "the stopped reply");
+    assert.equal((await b.part(id))!.state, "completed", "what was done there stands");
+  }
+  await b.service.archive(id, true);
+  await b.service.closeForProjectDeletion(id);
+});
+
+test("a part still going on when its plugin cannot be reached any more does not keep its project from being deleted", { timeout: 90_000 }, async t => {
+  const running = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。"], maker: [async () => { running.resolve(); await held.promise; return "太晚了。"; }] });
+  const id = await b.say("把按钮改成蓝色");
+  await b.allow(id);
+  await running.promise;
+  await b.ended(id, 1);
+  b.taker.on = false;
+  await assert.rejects(b.service.control(id, { kind: "stop" }), { code: "assistant.executor_unavailable" }, "the person is told what still runs cannot be stopped");
+  await b.service.closeForProjectDeletion(id);
+});
+
+test("what the person has going on in a conversation that was taken is theirs: the work's AI is told it runs, and nothing of it is steered into their round", { timeout: 90_000 }, async t => {
+  const mine = Promise.withResolvers<void>(), running = Promise.withResolvers<void>();
+  t.after(() => mine.resolve());
+  let answer = "";
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "收到。", said => FOLLOW(said, "ASSISTANT_SAYS 再深一点"), said => { answer = said.slice(-900); return "等它。"; }],
+    maker: [() => "蓝色好了。", async () => { running.resolve(); await mine.promise; return "标题好了。"; }] });
+  const id = await b.say("把按钮改成蓝色");
+  await b.allow(id);
+  await b.ended(id, 2);
+  const { work_id } = (await b.part(id))!;
+  const text = "PERSON_SAYS 标题也改", input_id = randomUUID();
+  void b.service.send({ text, request_id: input_id, work_id }, { project_ref: PROJECT, original_input: { input_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } }).catch(() => {});
+  await running.promise;
+  await b.say("再改改", id);
+  await b.ended(id, 3);
+  assert.match(answer, /handout_[a-z]+[^}]*(still|running)/iu);
+  mine.resolve();
+  await until(async () => (await b.read(work_id)).rounds.at(-1)!.phase === "completed", "the person's round");
+  const { rounds } = await b.read(work_id);
+  assert.deepEqual([rounds.length, JSON.stringify(rounds).includes("ASSISTANT_SAYS")], [2, false]);
+  // What it asks is the work's to tell; how it ended is that plugin's, for an exchange the person began.
+  assert.deepEqual(b.taker.tells, [["asks", "end"], ["asks"]]);
 });

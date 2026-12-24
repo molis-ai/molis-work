@@ -124,8 +124,8 @@ const MCP_RESOURCE_TOOLS: ReadonlySet<string> = new Set(["list-mcp-resources", "
 export function createRoundNetwork(deps: {
   readonly permissions: UnifiedPermissionService;
   readonly index: Pick<SessionIndexStore, "peek" | "read" | "update">;
-  /** The conversation a board is of. */
-  readonly conversationOf: (board: string) => string | undefined;
+  /** The conversation a board is of: null once that was deleted. */
+  readonly conversationOf: (board: string) => string | null | undefined;
   readonly state: Pick<RoundState, "runRoots" | "runSessions" | "activeRuns">;
   readonly commands: Pick<NetworkCommands, "running" | "portsOpened">;
   readonly sandboxed: () => boolean;
@@ -133,8 +133,12 @@ export function createRoundNetwork(deps: {
 }): RoundNetwork {
   const { permissions, index, state } = deps;
   const askedBy = new AsyncLocalStorage<{ readonly session: string | undefined }>();
-  /** What a sub-task, or a part that was handed out, works for; `null` for a conversation of its own. */
-  const above = (at: Pick<SessionIndex, "parent_run" | "handed_from">) => at.parent_run?.session_id ?? (at.handed_from ? deps.conversationOf(at.handed_from.board) : null);
+  /** What a sub-task, or a part that was handed out, works for; `null` for a conversation of its own, and what another plugin took is that once the one that handed it out is deleted. */
+  const above = ({ parent_run, handed_from }: Pick<SessionIndex, "parent_run" | "handed_from">) => {
+    if (parent_run || !handed_from) return parent_run?.session_id ?? null;
+    const of = deps.conversationOf(handed_from.board);
+    return of === null && !handed_from.taken_as ? undefined : of;
+  };
   /** The session the person sees: a sub-task and a part answer to the conversation they work for. One that cannot be told is none. */
   const conversationOf = (sessionId: string) => {
     for (let at = index.peek(sessionId); at; ) {

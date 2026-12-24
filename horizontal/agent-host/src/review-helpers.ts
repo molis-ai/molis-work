@@ -542,6 +542,8 @@ export async function executeRespondOne(ctx: RespondOneContext) {
     const key = "key" in decision.reason ? decision.reason.key : "workbench.agent-review.cannot-decide";
     throw refuse("Review cannot accept this decision", { key }, { review_decision: decision });
   }
+  if (input.folder !== undefined && !(request.document.kind === "tool-operation" && request.document.folders?.items.some(item => item.workspace_id === input.folder)))
+    throw agentErrors.answer_invalid("The card offered no such folder", { key: "workbench.agent-host.error.handout-folder" });
   const permission = handler.permission;
   const keptRule = resolveKeptRule(input, source, request, permission);
   await boundary?.beforeEffect?.();

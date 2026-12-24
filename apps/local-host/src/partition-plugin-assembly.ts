@@ -220,7 +220,7 @@ const keyOf = (pluginId: string, partitionId: string) => JSON.stringify([pluginI
 export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = PartitionPluginHandle> {
   private readonly running = new Map<string, Running<Handle>>();
   /** Instances whose stop has begun and not finished: a new instance of the same pair starts only after it (two never overlap). */
-  private readonly stopping = new Map<string, { scope: PartitionPluginScope; done: Promise<void>; restoreOnFailure: boolean }>();
+  private readonly stopping = new Map<string, { scope: PartitionPluginScope; done: Promise<void>; reason: PartitionStopReason; restoreOnFailure: boolean }>();
   /** Only a stop of the same plugin or partition can invalidate a pending membership read. */
   private readonly reads = new Set<{ plugin_id: string; partition_id: string; stale: boolean }>();
   private closed = false;
@@ -423,6 +423,12 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
     return [...this.running.values()].map(entry => ({ plugin_id: entry.scope.plugin_id, partition_id: entry.scope.partition_id }));
   }
 
+  /** Whether an instance is being stopped only for now, with its project or the Host, or for want of anything to do: nobody turned it off. */
+  sleeps(pluginId: string, partitionId: string): boolean {
+    const reason = this.stopping.get(keyOf(pluginId, partitionId))?.reason;
+    return reason !== undefined && reason !== "plugin";
+  }
+
   /** Stops every instance with no lease or pending waiter whose last use is older than the idle time; returns how many stopped. */
   async sweep(): Promise<number> {
     const due = [...this.running.values()].filter(entry => entry.leases === 0 && entry.pending === 0 && this.now() - entry.lastUsed >= this.idleMs);
@@ -484,7 +490,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
       })();
       const tracked = {
         scope: entry.scope,
-        restoreOnFailure: reason === "plugin",
+        reason, restoreOnFailure: reason === "plugin",
         done: stop.then(
           () => { if (this.stopping.get(entry.key) === tracked) this.stopping.delete(entry.key); },
           error => {

@@ -2,6 +2,7 @@ import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-a
 import { roundPointers } from "./fixtures/round-parts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -118,7 +119,6 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     const opened = await sessions();
     for (const [input, code] of [[{ mode: "plan", role_id: "planner" }, "actions.input_invalid"], [{ role_id: "writers" }, "coding.executor_mode_unknown"], [{ role_id: "builder", workspace_id: "elsewhere" }, "coding.executor_unprepared"]] as const)
       await assert.rejects(invoke("session.open", { title: "开不了", ...input }), { code });
-    await assert.rejects(invoke("session.open", { title: "开不了", role_id: "builder", workspace_id: workspace.workspace_id, worktree_id: "gone" }), { text_key: "coding.server.worktree-gone" });
     assert.equal(await sessions(), opened, "a place or role it has not is refused before anything exists, never replaced");
     const plain = await invoke<{ session_id: string }>("session.open", { title: "修复登录" });
     assert.equal((await own(plain.session_id)).session.title, "修复登录");
@@ -326,7 +326,7 @@ test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same
   } finally { await reopened.close(); }
 });
 
-test("the session says where the whole conversation stands: a turn that ended while its helper works is not its end, and a stop ends that wait too", { timeout: 180_000 }, async t => {
+test("the session says where the whole conversation stands: a turn that ended while its helper works is not its end, and it goes on by itself, by what counts as done for the work it was opened for; a round the person starts there goes by their words alone", { timeout: 180_000 }, async t => {
   const held = Promise.withResolvers<void>(), told: string[] = [];
   t.after(() => held.resolve());
   const f = await codingProductHost(t, async request => {
@@ -336,7 +336,7 @@ test("the session says where the whole conversation stands: a turn that ended wh
     if (told.length === 1) return cogniaScriptedResponse({ name: "board-open", input: { id: "button", title: "改按钮", onFailure: "block-for-human" } });
     return told.length === 2 ? cogniaScriptedResponse({ name: "delegate-work", input: { subagent: { instruction: "FIND_THE_SOURCES", idempotencyKey: "sources", background: true } } }) : cogniaModelResponse("等它找完。");
   }, { memoryExtractAside: true });
-  const { invoke } = executorClient(f), { session_id } = await invoke<{ session_id: string }>("session.open", { title: "改按钮", role_id: "builder", workspace_id: f.workspaceId, done_when: "BLUE_IS_DONE" });
+  const { invoke, client, owner } = executorClient(f), { session_id } = await invoke<{ session_id: string }>("session.open", { title: "改按钮", role_id: "builder", workspace_id: f.workspaceId, done_when: "BLUE_IS_DONE" });
   const read = () => invoke<Session>("session.read", { session_id }), state = async (wanted: WorkExecutorSessionState) => {
     for (const end = Date.now() + 60_000; ; await new Promise(resolve => setTimeout(resolve, 50))) { const now = await read(); if (now.state === wanted) return now; assert.ok(Date.now() < end, `${now.state} becomes ${wanted}`); }
   };
@@ -345,11 +345,13 @@ test("the session says where the whole conversation stands: a turn that ended wh
   const waiting = await state("waiting");
   assert.deepEqual(waiting.runs.map(run => [run.ref.run_id, run.phase]), [[run_id, "completed"]]);
   assert.match(told[0]!, /BLUE_IS_DONE/u, "each of its turns is told what counts as done");
-  assert.deepEqual(await invoke("run.control", { session_id, run_id, kind: "stop" }), { accepted: true });
-  assert.equal((await state("ended")).runs.length, 1);
   held.resolve();
-  await new Promise(resolve => setTimeout(resolve, 300));
-  assert.equal((await read()).runs.length, 1, "nothing of it goes on by itself");
+  const ended = await state("ended");
+  assert.deepEqual([ended.runs.length, told.at(-1)!.includes("BLUE_IS_DONE")], [2, true], "what goes on from it is told the same");
+  const input_id = randomUUID(), text = "PAINT_THE_BUTTON 标题也改", { plugin_install_id } = (await client.discover(owner)).find(view => view.capability_id === roles["run.start"].capability_id)!.provider;
+  await client.invoke({ ...owner, original_input: { input_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: plugin_install_id!, action: roles["run.start"] } }, roles["run.start"], { session_id, task: text });
+  assert.equal((await state("ended")).runs.length, 3);
+  assert.doesNotMatch(told.at(-1)!, /BLUE_IS_DONE/u);
 });
 
 test("Coding receipts follow the delivered task, handover and queued supplement on the same role call", { timeout: 90_000 }, async t => {

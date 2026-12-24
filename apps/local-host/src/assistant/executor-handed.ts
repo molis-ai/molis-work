@@ -308,7 +308,7 @@ interface Going { readonly works: ExecutorHandedWorks; readonly project: LocalHo
 /** What was handed over that a conversation is at work for, as of that round of it or now. Throws while the Host is only starting, or closing: nobody can say then whether it may go on. */
 async function handedIn(home: string, runtime: Pick<AgentRuntimeAdapter, "collaboration">, project_id: string, pluginId: string, { session_id, run_id }: { readonly session_id: string; readonly run_id?: string }): Promise<Going | undefined> {
   // One another plugin took works for the round it was handed out for: the question is that one's.
-  const boards = runtime.collaboration?.boards, from = boards && await takenFor(boards, session_id);
+  const boards = runtime.collaboration?.boards, from = boards && await takenFor(boards, session_id, run_id);
   if (from) return from.round && handedIn(home, runtime, project_id, from.plugin_id, from.round);
   const rounds = await runtime.collaboration?.lastStarted(session_id, run_id), request = rounds && requestOf(home, project_id, pluginId, rounds.started), works = handedWorksOf.get(home);
   if (!request) return undefined;

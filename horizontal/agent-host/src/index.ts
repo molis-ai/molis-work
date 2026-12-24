@@ -26,6 +26,7 @@ import { childInformation } from "./delegation-facts.js";
 export { deliverSubagentAnswer, factualQuestion, questionInformation, verifiedAnswer } from "./delegation-facts.js";
 export * from "./dispatch/index.js";
 import { backgroundReturnGuard, handsOut, sessionBinding, subagentExecution } from "./run-start.js";
+import { roundOfPart } from "./dispatch/parts.js";
 import type { PluginDispatches } from "./dispatch/plugin-scene.js";
 import { agentErrors } from "./errors.js";
 import { onDemandTextMaterial, planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -521,7 +522,8 @@ export class AgentHost implements AgentHostApi {
     const characterTools = authority.one_call ? heldTools.filter(tool => tool !== "board-wait") : heldTools;
     // A round of a plugin's conversation hands work to roles and is told what came back, whichever plugin it is (dispatch/plugin-scene.ts). One whose
     // children each write in a directory of their own hands work to those alone; one that belongs to a single call has nobody to tell later.
-    const handing = request.action_gateway ? await this.dispatches(session.owner)?.round(session.session, characterTools.some(handsOut) && !role.subagent_workspaces && !authority.one_call, () => questions) : undefined;
+    const handouts = adapter.collaboration?.boards?.handouts, part = handouts !== undefined && roundOfPart(handouts, session.session.session_id, request.original_input);
+    const handing = request.action_gateway ? await this.dispatches(session.owner)?.round(session.session, part, characterTools.some(handsOut) && !role.subagent_workspaces && !authority.one_call, () => questions) : undefined;
     if (handing) resolvedTextMaterials.push(...handing.materials);
     if (request.background_wait_id && (request.queued !== "leave" || request.queued_wait_id || request.resume_answer || request.original_input || request.continued_from))
       throw agentErrors.capability_unavailable("A background return cannot take personal input", { key: "common.error.invalid" });
@@ -621,9 +623,8 @@ export class AgentHost implements AgentHostApi {
     }
     const tailAt = prompts.at(-1)?.position === "round_tail" ? prompts.length - 1 : prompts.length;
     const instructions = [...authority.round_instructions ?? []];
-    // One that another plugin's conversation handed out is told what an assignment is, as its own parts are when they are started, and like them it has no side panel (S-surface-round).
-    const taken = adapter.collaboration?.boards?.handouts.session(session.session.session_id)?.handed_from?.taken_as !== undefined;
-    if (taken) instructions.push(ASSIGNMENT);
+    // A round for what another plugin's conversation handed over is told what an assignment is, as its own parts are when they are started, and like them it has no side panel (S-surface-round).
+    if (part) instructions.push(ASSIGNMENT);
     if (character?.import_snapshot && !instructions.includes(CHARACTER_IMPORT)) instructions.push(CHARACTER_IMPORT);
     if (request.reask) instructions.push(REASK_QUESTION);
     if (request.resume_answer && !instructions.includes(PARKED_ANSWER)) instructions.push(PARKED_ANSWER);
@@ -675,7 +676,7 @@ export class AgentHost implements AgentHostApi {
           && (directories.execution.kind === "worktree" || directories.execution.workspace_id === directories.default) ? { instructions_trusted: true as const } : {}),
         ...(character ? { character, character_instructions: importedCharacterInstructions(character, request.directory?.canonical_path, characterSkillIds) } : {}),
         ...(characterSkillIds === undefined ? {} : { character_skill_ids: characterSkillIds }),
-        ...(authority.sidePanel && !taken ? { side_panel: authority.sidePanel } : {}), ...(authority.startedBy ? { started_by: authority.startedBy } : {}), ...(authority.one_call ? { one_call: true as const } : {}),
+        ...(authority.sidePanel && !part ? { side_panel: authority.sidePanel } : {}), ...(authority.startedBy ? { started_by: authority.startedBy } : {}), ...(authority.one_call ? { one_call: true as const } : {}),
         prompts: prompts.map((prompt) => ({ ...prompt })),
         ...(memory ? { memory: structuredClone(memory) } : {}),
         skills,

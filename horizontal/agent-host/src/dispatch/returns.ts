@@ -1,6 +1,6 @@
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentBoardCell, AgentConversationBoardPort, AgentHandedBack, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { planTextMaterial, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, planTextMaterial, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { factualQuestion, questionInformation, verifiedAnswer } from "../delegation-facts.js";
 import { agentErrors } from "../errors.js";
 import { boardsOf, checked, handoutChanged, handoutOf, inHandoutEffect, lastEnded, NO_LONGER_HANDED, openSteps, partSteps, personsOwn, receiptOf, unstartedOf } from "./parts.js";
@@ -160,6 +160,13 @@ export class DispatchReturns {
   async asksParent(part: DispatchConversation): Promise<boolean> {
     const parent = this.scene.parentOf(part);
     return Boolean(parent && !parent.gone && parent.held !== "paused" && parent.held !== "stopped" && await this.question(parent, part));
+  }
+
+  /** Whether it is the person's to answer: the conversation above cannot tell it from what it knows, or was told of it, had its turn, and did not. */
+  async asksPerson(part: DispatchConversation): Promise<boolean> {
+    if (!await this.asksParent(part)) return true;
+    const parent = this.scene.parentOf(part)!, question = await this.question(parent, part), latest = await this.latest(parent), { boards } = await boardsOf(this.scene);
+    return question !== undefined && handedTo(boards.handouts.told(parent.session_id!)).has(questionReceipt(question.pending)) && (!latest || isTerminalAgentPhase(latest.phase));
   }
 
   /**

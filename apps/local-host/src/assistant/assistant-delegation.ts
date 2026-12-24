@@ -1,8 +1,8 @@
 import { textArgs, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
-import { Dispatches, eachRound, openThere, replyIn, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
+import { Dispatches, eachRound, openPart, replyIn, stopThere, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentConversationBoardPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegation, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegation, type AgentHandoutInput, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -85,7 +85,6 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
   // What a part in another plugin has done is in the runtime's own record, whoever started it: read in the tick a check asks it in.
   let boards: AgentConversationBoardPort | undefined;
   const host = async () => { const now = await ports.host(); boards = now.adapter(RUNTIME).collaboration?.boards; return now; };
-  const latestIn = async (session_id: string) => (await (await host()).adapter(RUNTIME).readSession({ runtime_id: RUNTIME, session_id })).latest_run;
   return {
     plugin_id: ASSISTANT_PLUGIN_ID, ...(takers ? { takers } : {}),
     slots: store.dispatchSlots(actorId), host,
@@ -136,7 +135,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       try {
         // Decision 107 (3C #22, resolving work-line/spec.md:639): subtasks dispatched from a Character conversation belong to
         // the project/partition work line with only a Character origin label; only an explicit `role` assigns one.
-        const assigned = there && input.as ? await handedThere(child, from, { title: input.title, acceptance: [input.acceptance, ...(input.requirements ?? []).map(({ statement, expected }) => `- ${statement}${expected ? ` (${expected})` : ""}`)].join("\n") }, input.as, there, assertCurrent)
+        const assigned = there && input.as ? await handedThere(child, from, input, input.as, there, assertCurrent)
           : input.as ? await ports.chooseCharacter(child, input.as.ref, assertCurrent) : child;
         // Written as the sub-task itself, before its first round: what it is measured against stands before it starts.
         if (listed.length) await hangRequirements(ports, child, listed, assertCurrent, signal);
@@ -167,18 +166,18 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
         && (receipt.state !== "sent" || receipt.result.run_id === run) ? "this" : "other";
     },
     async stop(part, assertCurrent) {
-      const child = work(part), latest = part.session_id ? await latestIn(part.session_id) : null, active = Boolean(latest && !isTerminalAgentPhase(latest.phase));
-      if (part.taken && latest && (active || (await takers!.read(part.space, part.taken)).state === "waiting")) {
-        const { run_id } = latest.ref;
-        if (active) stopping.add(run_id);
-        try { await takers!.control(part.space, part.taken, run_id, { kind: "stop" }, assertCurrent); } catch (error) { stopping.delete(run_id); throw error; }
-        return active ? undefined : ended(part);
+      const child = work(part), agents = await host(), adapter = agents.adapter(RUNTIME);
+      if (part.taken) {
+        let run: string | undefined;
+        try { if (await stopThere(adapter, { takers: takers!, actor_id: actorId }, part, { beforeEffect: async () => assertCurrent(), assertCurrent }, ({ run_id }) => { stopping.add(run = run_id); }) === "wait") await ended(part); }
+        catch (error) { if (run) stopping.delete(run); throw error; }
+        return;
       }
-      if (!latest || !active) return;
-      const host = await ports.host();
-      await stopOriginalRun(host.adapter(RUNTIME), latest.ref, assistantEndControl(store, child, { assertCurrent, beforeEffect: async () => assertCurrent() }));
+      const latest = part.session_id ? (await adapter.readSession({ runtime_id: RUNTIME, session_id: part.session_id })).latest_run : null;
+      if (!latest || isTerminalAgentPhase(latest.phase)) return;
+      await stopOriginalRun(adapter, latest.ref, assistantEndControl(store, child, { assertCurrent, beforeEffect: async () => assertCurrent() }));
       // The stopped child loses its pending approvals even if the parent stopped during settlement.
-      host.reviews.cancelPending(latest.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-review.child-stopped" });
+      agents.reviews.cancelPending(latest.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-review.child-stopped" });
       assertCurrent();
     },
     hold: part => { store.update(actorId, part.id, null, { continuation_hold: "stopped" }); },
@@ -207,8 +206,8 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       inform: (parent, ...input) => ports.sdkSubtasks.inform(work(parent), ...input), queued: () => ports.sdkSubtasks.pending() },
   };
   /** The part's conversation in the plugin that takes it: a session of that plugin's this work is carried by. */
-  async function handedThere(child: StoredWork, from: DispatchConversation, given: { title: string; acceptance: string }, as: DispatchRole, there: DispatchPlace, assertCurrent: () => void): Promise<StoredWork> {
-    const standing = await takers!.standing(from.space, there.plugin_id), { session_id, runtime_session_id } = await openThere({ host, takers: takers! }, from, given, as, there, assertCurrent);
+  async function handedThere(child: StoredWork, from: DispatchConversation, given: AgentHandoutInput, as: DispatchRole, there: DispatchPlace, assertCurrent: () => void): Promise<StoredWork> {
+    const standing = await takers!.standing(from.space, there.plugin_id), { session_id, runtime_session_id } = await openPart({ host, takers: takers! }, from, given, as, there, assertCurrent);
     return carriedIn(store, actorId, child, standing, { session_id, runtime_session_id });
   }
 }

@@ -361,13 +361,15 @@ const FIELD_KEYS = {
   capability: "workbench.assistant-review.field.capability",
   provider: "workbench.assistant-review.field.provider",
   arguments: "workbench.assistant-review.field.arguments",
-  "hand-role": "workbench.assistant-review.field.hand-role",
+  "hand-to": "workbench.assistant-review.field.hand-to",
+  "hand-way": "workbench.assistant-review.field.hand-way",
   "hand-folder": "workbench.assistant-review.field.hand-folder",
   "hand-task": "workbench.assistant-review.field.hand-task",
   "hand-done": "workbench.assistant-review.field.hand-done",
+  "hand-material": "workbench.assistant-review.field.hand-material",
 } as const;
 
-type FieldBody = Pick<AgentToolReviewField, "format" | "subject">
+type FieldBody = Pick<AgentToolReviewField, "format" | "subject" | "opens">
   & ({ value: string; value_text?: AgentReviewWords } | { value?: never; value_text: AgentReviewWords });
 
 /** A field labelled with the platform's word for what it is. */

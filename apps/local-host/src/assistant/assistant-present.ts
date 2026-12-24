@@ -371,7 +371,7 @@ export function describeReview(document: Document): RawReview {
   switch (document.kind) {
     // Where the folder cannot be picked (a chat line), the card says which one a yes means.
     case "tool-operation": return drawReviewDocument(document, () => ({ summary: reviewWordsText(document.summary_text),
-      fields: [...document.fields.map(field => ({ label: reviewWordsText(field.label_text), value: field.value ?? reviewWordsText(field.value_text) })),
+      fields: [...document.fields.map(field => ({ label: reviewWordsText(field.label_text) + (field.opens === undefined ? "" : ` · ${field.opens}`), value: field.value ?? reviewWordsText(field.value_text) })),
         ...(document.folders ? [{ label: say.text(reviewText("workbench.assistant-review.field.hand-folder")), value: document.folders.items.find(item => item.workspace_id === document.folders!.chosen)?.name ?? "" }] : [])] }));
     case "text-edit": {
       const change = reviewTextChange(document);
@@ -415,6 +415,7 @@ function displayReview(document: Document, raw: RawReview, titleOf: (value: stri
       const fields = document.fields.map((field): AssistantReviewField => {
         if (field.format) return { label: field.label_text, value: field.value ?? reviewWordsText(field.value_text), format: field.format };
         if (field.value_text || field.value === undefined) return { label: field.label_text, value: field.value_text ?? [] };
+        if (field.opens !== undefined) return { label: field.label_text, value: [field.value], opens: field.opens };
         const title = field.subject ? titleOf(field.value.trim()) : null;
         return { label: field.label_text, value: [title ? quoted(title) : field.value] };
       });

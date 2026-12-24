@@ -1,4 +1,4 @@
-import type { ActionReference, ActionUserAction, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionReference, ActionUserAction, ActionView, ExactActionReference, WorkExecutorSessionOpened } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WorkExecutor } from "../work-executor.js";
 import { assistantErrors, originalDecisionRequired, whenThere } from "./assistant-errors.js";
 import { identity } from "./assistant-relations.js";
@@ -51,28 +51,28 @@ function sessionHolder(store: SessionStore, actorId: string, projectId: string, 
 export async function adoptSession(store: SessionStore, actorId: string, work: StoredWork, executor: WorkExecutor, sessionId: string, assertCurrent?: () => void): Promise<StoredWork> {
   if (work.executor.kind !== "plugin") throw assistantErrors.invalid("Existing session requires new plugin work", { key: "workbench.assistant.error.new-session-only" });
   const { provider } = executor;
-  await executor.read(sessionId, 1);
+  const { runtime_session_id } = await executor.read(sessionId, 1);
   assertCurrent?.();
   const holder = sessionHolder(store, actorId, identity(work).project_id, { kind: provider.session_kind, id: sessionId }, work.work_id);
   if (holder) throw assistantErrors.conflict("Session already assigned to another work", { key: "workbench.assistant.error.session-taken", args: { title: holder.title } });
-  const adopted = store.update(actorId, work.work_id, null, { executor: { ...work.executor, session_id: sessionId } });
+  const adopted = store.update(actorId, work.work_id, null, { executor: { ...work.executor, session_id: sessionId, ...(runtime_session_id ? { runtime_session_id } : {}) } });
   store.relations.link(identity(adopted), "session", { kind: provider.session_kind, id: sessionId, revision: null }, `接着用户在「${provider.title}」里开始的会话`);
   return adopted;
 }
 
 /** A session the executor just opened for this work is its own from here on, and linked to it. */
-export function carriedIn(store: SessionStore, actorId: string, work: StoredWork, { title, session_kind }: Pick<WorkExecutor["provider"], "title" | "session_kind">, session: { session_id: string; runtime_session_id?: string }): SessionWork {
+export function carriedIn(store: SessionStore, actorId: string, work: StoredWork, { title, session_kind }: Pick<WorkExecutor["provider"], "title" | "session_kind">, { session_id, runtime_session_id }: WorkExecutorSessionOpened): SessionWork {
   if (work.executor.kind !== "plugin") throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
-  const opened = store.update(actorId, work.work_id, null, { executor: { ...work.executor, ...session } });
-  store.relations.link(identity(opened), "session", { kind: session_kind, id: session.session_id, revision: null }, `「${title}」的会话承接这项工作`);
+  const opened = store.update(actorId, work.work_id, null, { executor: { ...work.executor, session_id, runtime_session_id } });
+  store.relations.link(identity(opened), "session", { kind: session_kind, id: session_id, revision: null }, `「${title}」的会话承接这项工作`);
   return opened as SessionWork;
 }
 
 /** The executor's new session for a plugin-carried work that has none yet, linked to the work; opened in `mode` when one is given. */
 async function openSession(store: SessionStore, actorId: string, work: StoredWork, executor: WorkExecutor, mode?: string, assertCurrent?: () => void): Promise<SessionWork> {
-  const { session_id } = await executor.open(work.title, mode ? { mode } : {});
+  const session = await executor.open(work.title, mode ? { mode } : {});
   assertCurrent?.();
-  return carriedIn(store, actorId, work, executor.provider, { session_id });
+  return carriedIn(store, actorId, work, executor.provider, session);
 }
 
 /** Choosing a mode and sending for the first time share the opening, even across windows. */

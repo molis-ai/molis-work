@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { queuedByPerson, type AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { heldForPerson, queuedByPerson, type AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentRunRef, AgentRuntimeAdapter, AgentSessionOwner, AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginDispatches } from "@molis-ai/molis-work-service-agent-host";
 import { stopOriginalRun } from "./assistant-work-permissions.js";
@@ -27,9 +27,6 @@ export interface HandedConversation {
   end(rounds: readonly AgentRunRef[]): Promise<void>;
 }
 
-/** Over, or never to go on without the person: it failed, was refused, or is not allowed to by itself. */
-const held = ({ continuation }: AgentCollaborationSessionView): boolean => !!continuation && (["blocked", "needs-reconciliation"].includes(continuation.state)
-  || continuation.state === "eligible" && (!!continuation.reason || !continuation.auto));
 /** How a role's work stands once it is over, whichever way (`PluginDispatches.parts`). */
 const PART_ENDED: readonly string[] = ["completed", "failed", "stopped", "cancelled", "withdrawn", "not-started"];
 /** The person took it back or stopped it: nobody else is asked. */
@@ -57,7 +54,7 @@ export async function handedConversation(runtime: ConversationRuntime, projectId
   };
   return {
     // One wait of a conversation is seen at a time, and a round the person queued there can stand before what a role is still at.
-    next: starting || busy && !view ? "running" : !view ? null : held(view) ? "waiting" : "running", busy, came, wait: view?.wait.wait_id, started: rounds?.started, latest: rounds?.latest,
+    next: starting || busy && !view ? "running" : !view ? null : heldForPerson(view) ? "waiting" : "running", busy, came, wait: view?.wait.wait_id, started: rounds?.started, latest: rounds?.latest,
     async wrote(rounds) {
       const [first] = rounds, folder = async (run: AgentRunRef) => (await runtime.read(run)).frozen.directories?.execution, here = first && await folder(first);
       // A part another plugin took can be done in another folder: what it wrote there is no file of this one.

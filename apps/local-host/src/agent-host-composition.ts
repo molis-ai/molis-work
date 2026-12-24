@@ -203,7 +203,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   if (options.homeDirectory) tellReviews(options.homeDirectory, agentHost.reviews, session => {
     // The person knows the conversation they started: a part it handed to a role is asked about there, like a sub-task.
     const handouts = prologue?.collaboration?.boards?.handouts, from = handouts?.session(session)?.handed_from;
-    return prologue?.subagents?.parentSession?.(session) ?? (from && handouts!.conversationOf(from.board));
+    return prologue?.subagents?.parentSession?.(session) ?? (from && handouts!.conversationOf(from.board)) ?? undefined;
   });
 
   let prologue: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
@@ -314,7 +314,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     const store = options.localHost.assistantStore;
     void started.then(() => {
       if (disposed || caller.signal?.aborted) return;
-      if (store && caller.declaration.manifest.agent) inHostContext(() => bindPluginDispatches(caller, project_id, options.homeDirectory ?? resolveConfiguredHome(), agentHost, store, () => assertMayStart(caller), async () => (await preparePluginAgent(options, caller)).authority, takers));
+      if (store && caller.declaration.manifest.agent) inHostContext(() => bindPluginDispatches(caller, project_id, options.homeDirectory ?? resolveConfiguredHome(), agentHost, store, () => assertMayStart(caller), async () => (await preparePluginAgent(options, caller)).authority, () => options.localHost.lifecycle?.() ?? "running", takers));
       agentHost.adapter("prologue").collaboration?.ownerRuns({ project_id, plugin_id, install_id });
     });
     if (!store || !caller.declaration.manifest.agent) return;

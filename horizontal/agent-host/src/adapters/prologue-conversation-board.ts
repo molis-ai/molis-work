@@ -102,7 +102,11 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   /** Whether a conversation has a main round running now. */
   live: (session: string) => boolean) {
   const owners = new Map<string, BoardOwner>();
-  const conversationOf = (board: string) => { const owner = owners.get(board); return owner?.kind === "conversation" ? owner.session : undefined; };
+  const conversationOf = (board: string): string | null | undefined => {
+    const owner = owners.get(board);
+    // A conversation's board goes with it. One that is there and nobody is known to have is not told of.
+    return owner ? owner.kind === "conversation" ? owner.session : undefined : runtime.boards.refs().some(ref => ref.id === board) ? undefined : null;
+  };
   const scopes = new Map<string, Record<string, ConversationScope>>();
   const writes = new Map<string, Promise<unknown>>();
   // One project's scopes change one after another.
@@ -247,7 +251,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const saved = await index.read(session).catch(() => undefined);
         if (!saved) continue;
         // A part a conversation handed out is that conversation's work, and so are the files it works on.
-        if (isPart(saved)) { parts.push({ of: conversationOf(saved.handed_from!.board), scope }); continue; }
+        if (isPart(saved)) { parts.push({ of: conversationOf(saved.handed_from!.board) ?? undefined, scope }); continue; }
         const mine = await conversation(session), cell = cells.find(node => node.id === mine.id);
         const { nodes } = runtime.boards.get(mine), queued = scope.queue && nodes.find(node => node.id === scope.queue!.cell && !ENDED_CELL.includes(node.state));
         // A session of another tool goes on by itself: only one that asks is the person's.
@@ -396,7 +400,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
 
   return {
     owner: (board: string): BoardOwner | undefined => owners.get(board),
-    /** The conversation a board is of. */
+    /** The conversation a board is of: null once that was deleted. */
     conversationOf,
     /** The board a conversation has, once one was opened for it. */
     boardOf: (session: string): string | undefined => { for (const [board, owner] of owners) if (owner.kind === "conversation" && owner.session === session) return board; return undefined; },

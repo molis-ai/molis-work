@@ -108,6 +108,8 @@ export type AgentToolReviewField = {
   format?: "diff" | "sh" | "json" | "exact";
   /** `value` names an object the reader may know by its title. */
   subject?: true;
+  /** `value` is a text of this title that can be long: shown by the title and how it begins, and opened in full. */
+  opens?: string;
 } & ({ value: string; value_text?: AgentReviewWords } | { value?: never; value_text: AgentReviewWords });
 
 export interface AgentToolOperationReviewDocument {

@@ -6,7 +6,8 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { ActionError, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AgentFrozenCharacter, AgentRunRef, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -41,7 +42,7 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
   });
   const worked: AgentRunRef[] = [];
-  let active = true, takenBack = false, leave = true, chosen = true, asks: Partial<AgentStartRequest> = {}, extra: Partial<AgentStartAuthority> = {}, limit = more.limit ?? 3, limitChanged = () => {};
+  let active = true, asleep = false, takenBack = false, leave = true, chosen = true, asks: Partial<AgentStartRequest> = {}, extra: Partial<AgentStartAuthority> = {}, limit = more.limit ?? 3, limitChanged = () => {};
   let stop = new AbortController();
   const failures: unknown[] = [];
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
@@ -59,12 +60,16 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
     roles: catalog, resolveCharacter: snapshot, readCharacter: snapshot,
     actions: async () => ({ discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }), ...extra });
   let host!: AgentHost, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, dispatches!: PluginDispatches;
-  const { taker, takers, goOn: theyGoOn } = workTaker(() => ({ host, adapter }), home, OWNER);
+  const theirs = workTaker(() => ({ host, adapter }), home, OWNER), { taker, takers, goOn: theyGoOn } = theirs;
+  const told = new Map<string, WorkExecutorNews>(), toldEver: Array<[string, WorkExecutorNews["what"]]> = [];
   const onward = async <T,>(round: AgentRunRef, start: () => Promise<T>): Promise<T | undefined> => { worked.push(round); return takenBack ? undefined : start(); };
   const bind = () => {
     const bound = new PluginDispatches(host, { owner: OWNER, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive, assertMayStart, authorize: authority, ...(more.taker ? { takers } : {}),
-      onward }, stop.signal);
+      onward, tell: (_of, part, news) => { if (news) told.set(part.id, news); else told.delete(part.id); if (news) toldEver.push([part.id, news.what]); }, sleeps: () => active || asleep }, stop.signal);
     host.bindDispatches(OWNER, bound, stop.signal);
+    // The plugin that takes work hands some on itself, when the person works there.
+    if (more.taker) host.bindDispatches(theirs.owner, new PluginDispatches(host, { owner: theirs.owner, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive: () => {}, assertMayStart: () => {},
+      authorize: async () => ({ ...theirs.authority(), roles: catalog, resolveCharacter: snapshot, readCharacter: snapshot }), onward: async (_round, start) => start(), tell: () => {}, sleeps: () => true }));
     return bound;
   };
   const open = async () => {
@@ -74,7 +79,10 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
       modelConfiguration: async chosen => ({ protocol: "anthropic-compatible", endpoint, model: chosen?.model_id ?? "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
     host.register(adapter);
     dispatches = bind();
-    adapter.collaboration!.serveStarts!(async request => {
+    // What cannot start for good is refused and held for the person, as the platform answers it (`continueRound`).
+    adapter.collaboration!.serveStarts!(request => served(request).catch(error => { if (/^agent\./u.test(error?.code)) return { refused: { code: error.code as string } }; throw error; }));
+  };
+  const served = async (request: AgentContinuationStartRequest): Promise<AgentContinuationStartAnswer> => {
       assertActive();
       if (request.stopped) return { refused: { code: "agent.stopped_by_person" } };
       if (await dispatches.carries(request.session_id)) return dispatches.goOn(request);
@@ -84,17 +92,17 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
         return from?.round ? await onward(from.round, () => theyGoOn(request)) ?? { refused: { code: "agent.continuation_stopped" } } : theyGoOn(request);
       }
       return goOn(host, request, OWNER, { ...await authority(), startedBy: "job", assertBeforeStart: () => { assertActive(); assertMayStart(); } });
-    });
   };
   const start = async (session: AgentSessionRef, task: string) => host.start("prologue", { ...OWNER, session, role_id: "editor", task, action_gateway: true, directory: { canonical_path: home, realpath_verified: true }, ...asks }, await authority());
   await open();
   t.after(async () => { dispatches.close(); await adapter.close(); slots.close(); await rm(home, { recursive: true, force: true }); });
   const session = await host.createSession("prologue", { ...OWNER, title: "Report", role_id: "editor" }, await authority());
   const parts = async () => { const { boards } = adapter.collaboration!; await boards!.handouts.load(session.session_id); return boards!.handouts.of(session.session_id); };
-  return { script, seen, failures, taker, takers, /** For which rounds a part was to start, and that their work was stopped or taken back. */ worked, takeBack() { takenBack = true; }, slots, session, start: (task: string, at = session) => start(at, task), parts, queue,
+  return { script, seen, failures, taker, takers, theirs, /** What the person is told of each part now, and every time they were. */ told, toldEver, /** For which rounds a part was to start, and that their work was stopped or taken back. */ worked, takeBack() { takenBack = true; }, slots, session, start: (task: string, at = session) => start(at, task), parts, queue,
     get adapter() { return adapter; }, get dispatches() { return dispatches; }, asks(more: Partial<AgentStartRequest>) { asks = more; }, holds(more: Partial<AgentStartAuthority>) { extra = more; }, choose(yes: boolean) { chosen = yes; }, subtasks: () => withParts(adapter.subagents, adapter, dispatches),
     async restart() { dispatches.close(); await adapter.close(); await open(); },
-    stopPlugin() { active = false; stop.abort(new Error("stopped")); },
+    /** It is turned off, or only sleeps. */
+    stopPlugin(sleeps = false) { active = false; asleep = sleeps; stop.abort(new Error("stopped")); },
     async startPlugin() { active = true; stop = new AbortController(); dispatches = bind(); }, letStart(yes: boolean) { leave = yes; }, allow(n: number) { limit = n; limitChanged(); },
     rounds: async (id = session.session_id) => { const view = await adapter.readSession({ runtime_id: "prologue", session_id: id }); return Promise.all(view.runs.map(run => adapter.read(run))); },
     ended: async (ref: AgentRunRef) => until(async () => { const view = await adapter.read(ref); return view.ended_at ? view : undefined; }) };

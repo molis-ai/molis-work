@@ -37,6 +37,9 @@ export async function startPartitionPeer(home: string | undefined, partitionId: 
   return host.assembly.acquire(pluginId, partitionId, "call");
 }
 
+/** Asked as an instance ends: whether it only sleeps (`PartitionPluginAssembly.sleeps`), and was not turned off, changed or removed. */
+export const pluginSleeps = (home: string, partitionId: string, pluginId: string): boolean => existingPartitionPluginHost(home)?.assembly.sleeps(pluginId, partitionId) === true;
+
 /**
  * Runs `work` with the plugins up that it goes through without calling them: the one a source, a web search, or the reader of a site or a document is
  * from. A plugin woken alone, and work that runs with the project closed, would find them asleep (S-partition-wake-scope). Only plugins enabled in this

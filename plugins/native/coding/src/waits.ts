@@ -8,7 +8,7 @@ import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { ActionError, pluginMayNameTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginContinuation, PluginJobControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { AGENT_ROUNDS_ALONE, agentCollaborationActions as collaboration, queuedByPerson, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { AGENT_ROUNDS_ALONE, agentCollaborationActions as collaboration, openWait, queuedByPerson, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentHostCapabilities as agent, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
@@ -22,11 +22,6 @@ export type CodingWaitView = AgentCollaborationSessionView & { wait: AgentCollab
 const waitWord = (key: string, fallback: string, values?: Record<string, string | number>) => tryUiText(key, values) ?? fallback;
 
 /** The wait still holds the session: it is going on, or it is over and its continuation was not taken up yet. */
-export const openWait = (view: AgentCollaborationSessionView | undefined): CodingWaitView | undefined => {
-  if (!view?.wait) return undefined;
-  const going = view.continuation && ["armed", "eligible", "claimed", "blocked", "needs-reconciliation"].includes(view.continuation.state);
-  return view.wait.state === "waiting" || going ? view as CodingWaitView : undefined;
-};
 /** What it waits on, for a person, in the active UI language. */
 const waitingOnUi = (wait: AgentCollaborationWait) => wait.conditions.map(one => one.label)
   .join(wait.mode === "any" ? waitWord("coding.wait.join-any", "，或") : waitWord("coding.wait.join-all", "，以及"));

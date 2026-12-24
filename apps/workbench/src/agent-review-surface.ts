@@ -11,7 +11,7 @@ import type {
 import { readReviewNotice, readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { compareTexts, isOwnedTextRef, isReviewDocumentReadable, isReviewWords, reviewTextChange, type ReviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
-import { refusedAsUnreadable, renderReviewFields, renderTextDiff, reviewChecks } from "./agent-review-diff.js";
+import { refusedAsUnreadable, renderReviewFields, renderTextDiff, reviewChecks, renderOpens } from "./agent-review-diff.js";
 
 /**
  * The Host's review surface: where a user decides whether an Agent's side
@@ -80,6 +80,8 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-doc dt { color:var(--muted); }
 .agent-review-doc dd { margin:0; }
 .agent-review-fields dd { white-space:pre-wrap; max-height:220px; overflow:auto; }
+.agent-review-text > summary { cursor:pointer; }
+.agent-review-text__body { margin-top:var(--space-1); max-height:320px; overflow:auto; white-space:pre-wrap; }
 .agent-review-target { color:var(--ink); }
 .agent-review-meta { color:var(--muted); margin:4px 0 0; }
 .agent-review-concurrent { margin:8px 0 0; padding:8px 8px; border-radius:6px; color:var(--ink); background:color-mix(in srgb, var(--amber) 14%, transparent); }
@@ -712,7 +714,7 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
       const isExact = (field: { key?: string }) => field.key === "exact-arguments";
       const exact = document.fields.filter(isExact), readable = document.fields.filter(field => !isExact(field));
       return `<div class="agent-review-doc" data-agent-review-kind="tool-operation">${ownerCard}<p class="agent-review-meta">${wordsHtml(document.summary_text, p.escape)}</p>${readable.length ? `<dl class="agent-review-fields">${readable.map(field => `<dt>${wordsHtml(field.label_text, p.escape)}</dt>${field.value_text
-        ? `<dd>${wordsHtml(field.value_text, p.escape)}</dd>` : `<dd translate="no">${p.escape(field.value)}</dd>`}`).join("")}</dl>` : ""}${exact.map(field => `<details class="agent-review-bounds" data-review-detail="arguments"><summary>${p.escape(uiText.text("workbench.agent-review.arguments"))}</summary><pre>${p.escape(field.value ?? "")}</pre></details>`).join("")}</div>`;
+        ? `<dd>${wordsHtml(field.value_text, p.escape)}</dd>` : `<dd translate="no">${field.opens === undefined ? p.escape(field.value) : renderOpens(field.opens, field.value ?? "", p.escape)}</dd>`}`).join("")}</dl>` : ""}${exact.map(field => `<details class="agent-review-bounds" data-review-detail="arguments"><summary>${p.escape(uiText.text("workbench.agent-review.arguments"))}</summary><pre>${p.escape(field.value ?? "")}</pre></details>`).join("")}</div>`;
     }
     case "mcp": return `<div class="agent-review-doc" data-agent-review-kind="mcp"><p>${p.escape(document.server + " · " + document.tool)}</p><pre translate="no">${p.escape(document.arguments_json)}</pre></div>`;
     case "rewind": return `<div class="agent-review-doc" data-agent-review-kind="rewind">

@@ -314,8 +314,8 @@ export async function artifactHandoffExecutors(
     .map(provider => ({ plugin_id: provider.plugin_id, title: provider.title }));
 }
 
-/** Every provider with its state: as recorded while nothing it says could have changed, and read anew when any is not. `null`: it cannot be used now. */
+/** Every provider with its state: as recorded while nothing it says could have changed, and read anew when any is not. One that could not be read says nothing: it is asked again. `null`: it cannot be used now. */
 export async function knownExecutors(actions: BoundActionClient, scope: ExecutorOfferScope): Promise<Array<{ provider: ExecutorProvider; state?: WorkExecutorState | null }>> {
-  const observed = observedExecutorOffers(scope), known = executorProviders(await actions.discover()).map(provider => ({ provider, state: blockedRole(provider) ? null : recordedState(observed, provider) }));
+  const observed = observedExecutorOffers(scope), known = executorProviders(await actions.discover()).map(provider => ({ provider, state: blockedRole(provider) ? null : recordedState(observed, provider) ?? undefined }));
   return known.some(row => row.state === undefined) ? readExecutors(actions, scope) : known;
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout, AgentUnstartedReason } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentActionReviewControl, AgentRunRef, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout, AgentHandoutSession, AgentUnstartedReason } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentActionReviewControl, AgentOriginalInputDraft, AgentRunRef, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
 import type { DispatchConversation, DispatchPermission, DispatchScene } from "./port.js";
@@ -89,6 +89,21 @@ export const handoutOf = (boards: AgentConversationBoardPort, parent: DispatchCo
 export const calledBy = ({ called_by, instruction_run, instruction_session }: AgentHandout): AgentRunRef | undefined =>
   called_by ?? (instruction_run && instruction_session ? { session_id: instruction_session, run_id: instruction_run } : undefined);
 
-/** The round a part (`session`) is at work for. None once the person went on with it in their own words, until it is called back. */
-export const worksFor = ({ handouts }: AgentConversationBoardPort, session: string, handout: AgentHandout): AgentRunRef | undefined =>
-  !handout.pending && handouts.session(session)?.rounds.filter(round => round.given).at(-1)?.given?.person ? undefined : calledBy(handout);
+/** The round a part (`session`) is at work for, now or as of its round `upTo`. None once the person went on with it in their own words, until it is called back. */
+export const worksFor = ({ handouts }: Pick<AgentConversationBoardPort, "handouts">, session: string, handout: AgentHandout, upTo?: string): AgentRunRef | undefined =>
+  (upTo !== undefined || !handout.pending) && openedByPerson(handouts.session(session)?.rounds ?? [], upTo) ? undefined : calledBy(handout);
+
+/** Whether the words the latest round goes by, its own or those it goes on from, are the person's (`upTo`: as of that round). */
+export const openedByPerson = (rounds: AgentHandoutSession["rounds"], upTo?: string): boolean =>
+  (upTo === undefined ? rounds : rounds.slice(0, rounds.findIndex(round => round.run_id === upTo) + 1)).filter(round => round.given).at(-1)?.given?.person === true;
+
+/**
+ * Whether a round about to start in a conversation another plugin took is one for the part: what it was handed, a call-back, or what goes on
+ * from those. One the person opens there in their own words is theirs, like any of that plugin's, and so is everything once the
+ * conversation that handed it out is deleted. `original`: the words it opens with, where it opens with any.
+ */
+export function roundOfPart(handouts: AgentConversationBoardPort["handouts"], session: string, original?: Pick<AgentOriginalInputDraft, "written_by">): boolean {
+  const at = handouts.session(session), from = at?.handed_from;
+  if (!from?.taken_as || handouts.conversationOf(from.board) === null) return false;
+  return !(original ? original.written_by === "person" : openedByPerson(at!.rounds));
+}

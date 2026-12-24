@@ -132,7 +132,7 @@ test("a fix is told as pushed by the branch it goes to, a refused try leaves the
 
   await s.fix("thread", "t1"); await put("a.ts", "a\n"); done({ "a.ts": "a\n" });
   s.coding.refuses = true;
-  await assert.rejects(s.fix("thread", "t1"));
+  await assert.rejects(s.fix("thread", "t1"), { message: "No work is taken now" });
   const { state, left } = await ended("thread");
   assert.deepEqual([state, left], ["succeeded", ["a.ts"]], "what the last try left can still be committed");
   s.coding.refuses = false;

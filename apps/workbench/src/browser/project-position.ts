@@ -325,8 +325,11 @@ export interface DiscussionObjectBridge {
 }
 
 type DiscussionPart = "message" | "quote" | "share";
-/** What one part of a message brings along. `read`: what it says is current; `painted`: something is drawn; `failed`: not asked about again until someone asks for it. */
-type DiscussionPartEntry = { part: DiscussionPart; id: string; root: HTMLElement; view: PositionView; read: boolean; painted: boolean; failed: boolean };
+/**
+ * What one part of a message brings along. `read`: what it says is current; `painted`: how many objects are drawn; `failed`: not asked about again
+ * until someone asks for it; `slow`: time ran out on it before, so it is asked about alone and keeps nothing else waiting.
+ */
+type DiscussionPartEntry = { part: DiscussionPart; id: string; root: HTMLElement; view: PositionView; read: boolean; painted: number; failed: boolean; slow: boolean };
 type DiscussionDefaults = { root: HTMLElement; view: PositionView; source?: Pick<DiscussionPartEntry, "id" | "part"> };
 type DiscussionState = { room: string; stream: HTMLElement | null; request?: AbortController; defaults?: DiscussionDefaults };
 type DiscussionApi = <Result>(path: string, body: object, signal?: AbortSignal) => Promise<Result>;
@@ -348,7 +351,7 @@ function discussionParts(row: HTMLElement, room: string, api: DiscussionApi, mou
       if (readLate(answer)) throw new Error("");
       return answer;
     }, { source: () => ({}), batched: true, defaults: false });
-    return [{ part, id, root, view, read: false, painted: false, failed: false }];
+    return [{ part, id, root, view, read: false, painted: 0, failed: false, slow: false }];
   });
 }
 
@@ -429,36 +432,43 @@ export function mountDiscussionObjects(container: HTMLElement, api: DiscussionAp
   const docOf = () => container instanceof HTMLIFrameElement ? container.contentDocument : container.ownerDocument;
   const schedule = () => { if (!frameId) frameId = requestAnimationFrame(() => { frameId = 0; refresh(); }); };
   const every = () => [...entries.values()].flat();
-  const settleUnread = () => { if (unread && !every().some(entry => entry.failed)) { unread.remove(); unread = undefined; } };
-  const retry = () => {
+  const dropUnread = () => {
     const held = unread?.contains(unread.ownerDocument.activeElement);
-    for (const entry of every()) entry.failed = false;
-    settleUnread();
+    unread?.remove(); unread = undefined;
     if (held) scroller?.focus({ preventScroll: true });
-    refresh();
+  };
+  /** Only once nothing is on its way: said again a moment later, it would come and go under the person's hands. */
+  const settleUnread = () => { if (unread && !st.request && !every().some(entry => entry.failed)) dropUnread(); };
+  const retry = () => {
+    for (const entry of every()) entry.failed = false;
+    dropUnread(); refresh();
   };
   /**
    * Said once above the messages, however many of them it is about. Which of them bring something along is told to nobody (S-im-discussion-objects),
    * so said under each it would stand under those that bring nothing too, and read as if they had not gone out.
    */
   const fail = (parts: readonly DiscussionPartEntry[], error?: unknown) => {
-    for (const entry of parts) entry.failed = true;
+    for (const entry of parts) { entry.read = false; entry.failed = true; }
     if (!scroller) return;
-    const doc = scroller.ownerDocument;
+    const doc = scroller.ownerDocument, what = doc.createElement("span"), why = doc.createElement("span"), said = [what, why];
+    what.textContent = uiText.text("workbench.discussion.objects-unread");
+    if (error !== undefined) molisWorkRequest.show(why, error, "", { retry });
+    if (stepOf(error) !== "retry") {
+      const again = doc.createElement("button");
+      again.type = "button"; again.className = "mw-btn mw-btn--ghost mw-btn--sm"; again.dataset.imObjectRetry = "";
+      again.textContent = uiText.text("common.control.retry"); again.addEventListener("click", retry);
+      said.push(again);
+    }
+    // Already said in the same words: it is not said, nor read out, again.
+    if (unread?.textContent === said.map(node => node.textContent).join("")) return;
+    const held = unread?.contains(doc.activeElement);
     if (!unread) {
       unread = doc.createElement("div");
       unread.className = "mw-disc-status is-error"; unread.dataset.imObjectError = ""; unread.setAttribute("role", "alert");
       scroller.before(unread);
     }
-    const what = doc.createElement("span"), why = doc.createElement("span");
-    what.textContent = uiText.text("workbench.discussion.objects-unread");
-    if (error !== undefined) molisWorkRequest.show(why, error, "", { retry });
-    unread.replaceChildren(what, why);
-    if (stepOf(error) === "retry") return;
-    const again = doc.createElement("button");
-    again.type = "button"; again.className = "mw-btn mw-btn--ghost mw-btn--sm"; again.dataset.imObjectRetry = "";
-    again.textContent = uiText.text("common.control.retry"); again.addEventListener("click", retry);
-    unread.append(again);
+    unread.replaceChildren(...said);
+    if (held) unread.querySelector("button")?.focus({ preventScroll: true });
   };
   const clear = () => {
     st.request?.abort(); st.request = undefined; cancelAnimationFrame(frameId); frameId = 0;
@@ -492,38 +502,44 @@ export function mountDiscussionObjects(container: HTMLElement, api: DiscussionAp
     const shown = batch.map(([row, { root }]) => visible(root) && inViewport(row));
     for (const [index, [, entry]] of batch.entries()) {
       if (!shown[index]) continue;
-      const missing = readLate(data, index);
+      const missing = readLate(data, index), count = data.groups[index]?.items.length ?? 0;
+      entry.slow = missing;
       if (missing) late.push(entry);
       // What was read before stays: that there was no time to read it again says nothing against it.
-      if (missing && entry.painted) continue;
-      entry.view.paint(data, index); entry.painted = true; entry.read = !missing;
+      if (missing && count < entry.painted) continue;
+      entry.view.paint(data, index); entry.painted = count; entry.read = !missing;
       if (!missing && entry.view.recovery()) void entry.view.update();
     }
-    if (late.length) fail(late); else settleUnread();
+    if (late.length) fail(late);
     if (scroller && anchor?.isConnected && anchorTop !== undefined) scroller.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
   };
   /** One request at a time, each for what is in sight as it goes out: scrolling neither takes back what was asked nor asks for it twice. */
   const readOn = async () => {
     const request = st.request = new AbortController(), current = () => st.request === request && !request.signal.aborted;
     // A page may be asked for just before it counts as shown, and is by the time of the answer. What could not be drawn even then is not asked for over and over.
-    const asked = new Set<DiscussionPartEntry>(), next = () => waiting().filter(([, entry]) => !asked.has(entry) || visible(entry.root)).slice(0, PARTS_AT_ONCE);
-    for (let first = true, batch = next(); batch.length; first = false, batch = next()) {
-      for (const [, entry] of batch) asked.add(entry);
-      let data: SurfaceHomeDisplay;
-      try {
-        data = await api<SurfaceHomeDisplay>(discussionSurfacePath(st.room), { views: batch.map(([, { id, part, view }]) =>
-          ({ message_id: id, part, ...(view.expanded() ? { expanded: true } : {}) })) }, request.signal);
-      } catch (error) {
-        if (!current()) return;
-        // The rest in sight would go the same way.
-        fail([...batch, ...waiting()].map(([, entry]) => entry), error);
-        continue;
+    const asked = new Set<DiscussionPartEntry>();
+    const next = () => {
+      const left = waiting().filter(([, entry]) => !asked.has(entry) || visible(entry.root)), quick = left.filter(([, entry]) => !entry.slow);
+      return quick.length ? quick.slice(0, PARTS_AT_ONCE) : left.slice(0, 1);
+    };
+    try {
+      for (let first = true, batch = next(); batch.length; first = false, batch = next()) {
+        for (const [, entry] of batch) asked.add(entry);
+        try {
+          const data = await api<SurfaceHomeDisplay>(discussionSurfacePath(st.room), { views: batch.map(([, { id, part, view }]) =>
+            ({ message_id: id, part, ...(view.expanded() ? { expanded: true } : {}) })) }, request.signal);
+          if (!current() || !st.stream) return;
+          if (first) paintDiscussionDefaults(st, st.stream, data, batch[0]![1], api, mount);
+          paint(batch, data);
+        } catch (error) {
+          if (!current()) return;
+          // The rest in sight would go the same way.
+          fail([...batch, ...waiting()].map(([, entry]) => entry), error);
+        }
       }
-      if (!current() || !st.stream) return;
-      if (first) paintDiscussionDefaults(st, st.stream, data, batch[0]![1], api, mount);
-      paint(batch, data);
+    } finally {
+      if (st.request === request) { st.request = undefined; settleUnread(); }
     }
-    st.request = undefined;
   };
   const refresh = () => {
     if (!st.stream?.isConnected || docOf() !== st.stream.ownerDocument || container.closest("[hidden]")) { clear(); return; }
@@ -532,9 +548,9 @@ export function mountDiscussionObjects(container: HTMLElement, api: DiscussionAp
       for (const entry of parts) entry.view.destroy();
       entries.delete(row);
     }
-    settleUnread();
     quoted.read(st.room, rows.filter(inViewport));
-    if (!st.request && waiting().length) void readOn();
+    if (st.request) return;
+    if (waiting().length) void readOn(); else settleUnread();
   };
   if (container instanceof HTMLIFrameElement) container.contentWindow?.addEventListener("pagehide", clear, { once: true });
   const bridge: DiscussionObjectBridge = {
@@ -557,7 +573,7 @@ export function mountDiscussionObjects(container: HTMLElement, api: DiscussionAp
     quoted.stale(entries.keys(), inViewport);
     st.defaults?.view.suspend();
     for (const [row, parts] of entries) for (const entry of parts) {
-      if (inViewport(row)) entry.view.suspend(); else { entry.view.clear(); entry.painted = false; }
+      if (inViewport(row)) entry.view.suspend(); else { entry.view.clear(); entry.painted = 0; }
       entry.read = entry.failed = false;
     }
     refresh();

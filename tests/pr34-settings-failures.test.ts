@@ -1180,7 +1180,7 @@ test("project-position shows error with retry on failure and keeps last good row
 });
 
 /** A stream of messages in sight, and what the server says to each request about them. */
-function discussionObjects(ids: string[], answer: (views: { message_id: string }[], signal: AbortSignal) => unknown, shown = () => true) {
+function discussionObjects(ids: string[], answer: (views: { message_id: string }[], signal: AbortSignal) => unknown, shown = () => true, drawing = () => {}) {
   const container = doc.createElement("div"), stream = doc.createElement("div");
   const rows = ids.map(id => {
     const row = doc.createElement("div"), body = doc.createElement("p");
@@ -1191,7 +1191,7 @@ function discussionObjects(ids: string[], answer: (views: { message_id: string }
   const asked: string[][] = [], cleared: FakeElement[] = [];
   const mounted = mountDiscussionObjects(container as unknown as HTMLElement,
     (async (_path: string, body: { views: { message_id: string }[] }, signal: AbortSignal) => { asked.push(body.views.map(view => view.message_id)); return answer(body.views, signal); }) as never,
-    ((root: FakeElement) => ({ paint: () => { root.textContent = "CHIP_OK"; }, clear: () => { cleared.push(root); root.replaceChildren(); }, destroy: () => {}, expanded: () => false, suspend: () => {}, recovery: () => undefined, update: async () => {} })) as never,
+    ((root: FakeElement) => ({ paint: (data: { groups: { items: unknown[] }[] }, index: number) => { drawing(); root.textContent = `CHIP_OK ${data.groups[index]!.items.length}`; }, clear: () => { cleared.push(root); root.replaceChildren(); }, destroy: () => {}, expanded: () => false, suspend: () => {}, recovery: () => undefined, update: async () => {} })) as never,
     shown);
   mounted.bridge.update("r1", stream as unknown as HTMLElement, true);
   return { mounted, rows, stream, asked, cleared, said: () => container.querySelectorAll("[data-im-object-error]") };
@@ -1233,6 +1233,59 @@ test("project-position-discussion a message whose objects were not read in time 
   await flush();
   assert.equal(f.said().length, 0);
   assert.deepEqual(f.asked, [["m1", "m2"], ["m2"]]);
+});
+
+test("project-position-discussion an object that is always slow keeps the others from being read only once", async () => {
+  resetEnv();
+  const f = discussionObjects(["m1", "m2", "m3"], views => { const late = (views as { message_id: string }[]).some(({ message_id }) => message_id === "m2"); return { groups: views.map(() => late ? { state: "unreadable", items: [] } : { state: "ok", items: [1] }) }; });
+  await flush();
+  assert.ok(f.rows.every(row => !row.textContent.includes("CHIP_OK 1")));
+  f.said()[0]!.querySelector("[data-im-object-retry]")!.click();
+  await flush();
+  assert.deepEqual(f.asked, [["m1", "m2", "m3"], ["m1"], ["m2"], ["m3"]]);
+  assert.deepEqual(f.rows.map(row => row.textContent.includes("CHIP_OK 1")), [true, false, true]);
+  assert.equal(f.said().length, 1);
+});
+
+test("project-position-discussion what was read in time is drawn, and stays when less is read the next time", async () => {
+  resetEnv();
+  let items = [1];
+  const f = discussionObjects(["m1"], () => ({ groups: [{ state: "unreadable", items }] })), again = async () => { f.said()[0]!.querySelector("[data-im-object-retry]")!.click(); await flush(); };
+  await flush();
+  assert.ok(f.rows[0]!.textContent.includes("CHIP_OK 1"));
+  items = []; await again();
+  assert.ok(f.rows[0]!.textContent.includes("CHIP_OK 1"));
+  items = [1, 2]; await again();
+  assert.ok(f.rows[0]!.textContent.includes("CHIP_OK 2"));
+});
+
+test("project-position-discussion a card that cannot be drawn is said to be unread and can be asked for again", async () => {
+  resetEnv();
+  let broken = true;
+  const f = discussionObjects(["m1", "m2"], allRead, () => true, () => { if (broken) throw new TypeError("not a card"); });
+  await flush();
+  assert.equal(f.said().length, 1);
+  broken = false;
+  f.said()[0]!.querySelector("[data-im-object-retry]")!.click();
+  await flush();
+  assert.ok(f.rows.every(row => row.textContent.includes("CHIP_OK")));
+  assert.equal(f.said().length, 0);
+});
+
+test("project-position-discussion reading everything again takes the word about it away only once it was read", async () => {
+  resetEnv();
+  let fails = true;
+  const f = discussionObjects(["m1"], views => { if (fails) throw makeError("surfaces down"); return allRead(views); });
+  await flush();
+  const [said] = f.said();
+  f.mounted.invalidate();
+  assert.equal(f.said()[0], said, "still there while it is read again");
+  await flush();
+  assert.equal(f.said()[0], said, "the same word is not said anew");
+  fails = false;
+  f.mounted.invalidate();
+  await flush();
+  assert.equal(f.said().length, 0);
 });
 
 test("project-position-discussion what is asked for before the page counts as shown is drawn once it does, and not asked for over and over while it does not", async () => {

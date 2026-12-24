@@ -163,9 +163,10 @@ async function composeGroup(read: ComposeRead) {
   if (request.slot.kind === "discussion" && read.ports.discussion) {
     const { views, keep } = read.ports.discussion;
     const reasons: Array<SurfaceDescription["reason"]> = [];
-    const proved = new Set(objects.readable.map(row => subjectKey(row.item.subject)));
-    // Time running out says nothing about a message that brings nothing along, nor about one whose objects were all read by then.
-    const unread = (subjects: readonly ActionSubject[]) => !deadline.active && subjects.some(subject => !proved.has(subjectKey(subject)));
+    // Read, or answered with a no: either way its owner has spoken.
+    const answered = new Set([...objects.readable, ...objects.visible.filter(row => row.item.state !== "stale")].map(row => subjectKey(row.item.subject)));
+    // Time running out says nothing about a message that brings nothing along, nor about one whose objects were all answered for by then.
+    const unread = (subjects: readonly ActionSubject[]) => !deadline.active && subjects.some(subject => !answered.has(subjectKey(subject)));
     const groups = views.map(({ subjects, expanded }): SurfaceGroup => {
       const rows = objects.forDiscussion(subjects);
       const selected = expanded ? rows : rows.slice(0, position.max);

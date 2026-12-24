@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { createLocalCollabService } from "@molis-ai/molis-work-module-local-collab";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -17,7 +17,16 @@ async function json<T>(response: Response, status = 200): Promise<T> {
   return value;
 }
 
+/** However busy the machine is, a read has time enough: its three seconds pass twenty times as slowly. Its time is up only where a test says so. */
+function readClock(t: TestContext) {
+  const now = performance.now.bind(performance), start = now(), wait = globalThis.setTimeout, clock = { up: false };
+  t.mock.method(performance, "now", () => start + (now() - start) / 20 + (clock.up ? 60_000 : 0));
+  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number, ...given: []) => wait(run, ms === 3_000 ? 60_000 : ms, ...given)) as typeof setTimeout);
+  return clock;
+}
+
 test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the original message and require both current authorities", { timeout: 60_000 }, async t => {
+  readClock(t);
   const f = await serveHomeRuntime(t), project = await f.project("Discussion references", [builtinPluginUuid("ppt")]), prefix = "/projects/" + project.project_id;
   const http = (...args: Parameters<typeof f.request>) => f.request(...args).catch(cause => {
     throw new Error("Transport refused " + (args[1]?.method ?? "GET") + " " + args[0], { cause });
@@ -303,17 +312,16 @@ test("S-im-discussion-objects a reference there was no time to read is said to b
   const messages = `/im/api/rooms/${room.id}/messages`, surfaces = `/im/api/rooms/${room.id}/surfaces`;
 
   // The owner answers, but only after the time for the whole read is up.
-  const log = f.host.callLog!, { record } = log, now = performance.now.bind(performance);
-  let slow = false, late = false;
-  t.mock.method(performance, "now", () => now() + (late ? 60_000 : 0));
+  const log = f.host.callLog!, { record } = log, clock = readClock(t);
+  let slow = 0;
   log.record = function (caller, action, outcome) {
-    if (slow && action.capability_id === "goals.presentation.values") late = true;
+    if (slow && action.capability_id === "goals.presentation.values" && !--slow) clock.up = true;
     return record.call(this, caller, action, outcome);
   };
   t.after(() => { log.record = record; });
-  const slowly = async (path: string, body: unknown) => {
-    slow = true;
-    try { const answer = await post(path, body); assert.ok(late, "the owner was asked"); return answer; } finally { slow = late = false; }
+  const slowly = async (path: string, body: unknown, read = 1) => {
+    slow = read;
+    try { const answer = await post(path, body); assert.ok(clock.up, "the owner was asked"); return answer; } finally { slow = 0; clock.up = false; }
   };
 
   const message = { client_id: randomUUID(), body: "see this", subjects: [subject] };
@@ -329,5 +337,14 @@ test("S-im-discussion-objects a reference there was no time to read is said to b
   const views = { views: [sent, plain].map(({ id }) => ({ message_id: id, part: "message" })) };
   const states = ({ groups }: SurfaceHomeDisplay) => groups.map(({ state, items }) => [state, items.length]);
   assert.deepEqual(states(await json<SurfaceHomeDisplay>(await slowly(surfaces, views))), [["unreadable", 0], ["ok", 0]], "only a message that brings something along has something missing");
+  assert.deepEqual(states(await json<SurfaceHomeDisplay>(await slowly(surfaces, views, 2))), [["unreadable", 0], ["ok", 0]], "found in time, and not drawn in time");
   assert.deepEqual(states(await json<SurfaceHomeDisplay>(await post(surfaces, views))), [["ok", 1], ["ok", 0]]);
+
+  // Looked for, found, and not read in time: nobody is told that there is nothing by that name.
+  type Found = { items: { label: string }[]; more: boolean };
+  const look = async () => json<Found>(await post(surfaces, { query: "Launch" }));
+  let found = await look();
+  for (let turn = 0; !found.items.length && turn < 100; turn++) { await new Promise(resolve => setTimeout(resolve, 50)); found = await look(); }
+  assert.deepEqual(found.items.map(({ label }) => label), ["Launch"]);
+  assert.equal((await json<{ code: string }>(await slowly(surfaces, { query: "Launch" }), 504)).code, "actions.timeout");
 });

@@ -3756,9 +3756,9 @@ test("IM-03 while the lists are folded their button says that another conversati
   const words = await page.evaluate<string>("t.text('workbench.discussion.unread-elsewhere')"), none = ["none", null];
   assert.deepEqual(await mark(right), none);
   // Something new where the person is, is said among the messages.
-  kim.say(numbered("here", 3));
+  const here = kim.say(numbered("here", 30));
   await page.evaluate("molisWorkDiscussion.openInSide()");
-  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 3`);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 30 && molisWorkDiscussion.unread()[''] > 0`);
   assert.deepEqual(await mark(right), none);
   kim.say(["there"], topic);
   await page.evaluate("molisWorkDiscussion.openInSide()");
@@ -3771,6 +3771,8 @@ test("IM-03 while the lists are folded their button says that another conversati
   await page.click(right);
   assert.equal((await mark(right))[0], '""');
 
+  await page.click("[data-discussion-dock-latest]");
+  await readsTo(kim, here.at(-1)!, "and here to the end");
   // Spread over the page, the panel has a button of its own, put there and taken away with that.
   const spread = "[data-assistant-info-toggle]", folded = async () => {
     if (await page.evaluate(`document.querySelector('${spread}').getAttribute('aria-expanded') === 'true'`)) await page.click(spread);

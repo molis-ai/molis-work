@@ -6,7 +6,7 @@ import { sessionTitle } from "../dom.js";
 import { childIdOf } from "../task-lines.js";
 import { subtaskRecord } from "../subagents.js";
 import { boardVerified, drawBoardTab, tasksOf, tellColumn } from "./board.js";
-import { api, controls, following, sessionPath, status } from "./helpers.js";
+import { api, controls, focusWhenHere, following, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
 import { closeReport } from "./report.js";
 
@@ -57,7 +57,7 @@ function drawTabs(page: Page) {
   root.toggleAttribute("data-coding-tabs", Boolean(html));
   if (held) focusTab(page);
 }
-const focusTab = (page: Page) => page.q("[data-coding-records]").querySelector<HTMLElement>("[role=tab][aria-selected=true]")?.focus({ preventScroll: true });
+const focusTab = (page: Page) => focusWhenHere(page, () => page.q("[data-coding-records]").querySelector<HTMLElement>("[role=tab][aria-selected=true]"));
 
 /** From the conversation down to the task whose record is open; a task above it with a record of its own can be gone back to. */
 function drawPath(page: Page, tab: RecordTab | undefined) {

@@ -21,6 +21,19 @@ export function toInput(page: Page, node?: HTMLElement | null) {
   (node || page.input).focus({ preventScroll: true });
 }
 
+/**
+ * Puts the keyboard on what `find` gives, once this page has it. A press in the right column is told here before the browser has brought
+ * the keyboard over, and that arrival clears whatever was focused before it. A hand on this page first keeps what it chose.
+ */
+export function focusWhenHere(page: Page, find: () => HTMLElement | null | undefined) {
+  const { lifetime, s } = page, place = () => find()?.focus({ preventScroll: true });
+  s.keyboardDue?.abort();
+  if (document.hasFocus()) { place(); return; }
+  const due = s.keyboardDue = new AbortController(), { signal } = due;
+  lifetime.listen(window, "focus", () => { due.abort(); place(); }, { signal });
+  for (const hand of ["pointerdown", "keydown"]) lifetime.listen(document, hand, () => due.abort(), { capture: true, signal });
+}
+
 /** A round's state as the ring of the state mark draws it. */
 export function phaseRing(phase: string): string {
   const rings: Readonly<Record<string, string>> = {

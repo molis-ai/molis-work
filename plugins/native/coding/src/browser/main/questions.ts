@@ -29,6 +29,7 @@ interface Asking {
   client: HostInteraction | null;
 }
 
+const controlsOf = (card: HTMLElement) => [...card.querySelectorAll<HTMLElement>("input,textarea,select,button")];
 const answerable = (card: HTMLElement) => card.dataset.answerable === "true";
 const lock = (card: HTMLElement, on: boolean) => card.querySelectorAll<HTMLButtonElement | HTMLFieldSetElement>("fieldset,button").forEach(node => {
   node.disabled = on;
@@ -119,11 +120,8 @@ function questionCard(page: Page, block: HTMLElement, run: QuestionRun, question
   const cards = [...block.querySelectorAll<QuestionCard>("[data-coding-question]")];
   let form = cards.find(node => node.dataset.questionKey === key) ?? null;
   const html = question.view && renderInteractionQuestion(question.view);
-  if (form && !form.dataset.busy && html && form.dataset.questionDefinition !== html) {
-    form.ix?.destroy();
-    form.remove();
-    form = null;
-  }
+  const old = form && !form.dataset.busy && html && form.dataset.questionDefinition !== html ? form : null;
+  if (old) form = null;
   if (form || !html) return form;
   const template = document.createElement("template");
   template.innerHTML = html;
@@ -132,8 +130,12 @@ function questionCard(page: Page, block: HTMLElement, run: QuestionRun, question
   made.dataset.codingQuestion = "";
   made.dataset.questionKey = key;
   made.dataset.questionDefinition = html;
-  block.append(made);
+  // The keyboard stays on the control it was on; in the old card's place, the new one is not moved again, which would lose it.
+  const at = old ? controlsOf(old).indexOf(document.activeElement as HTMLElement) : -1;
+  old?.ix?.destroy();
+  if (old) old.replaceWith(made); else block.append(made);
   bind(page, made, key, run, question);
+  if (at >= 0) controlsOf(made)[at]?.focus({ preventScroll: true });
   return made;
 }
 

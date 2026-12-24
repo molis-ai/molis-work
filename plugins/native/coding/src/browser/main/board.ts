@@ -7,7 +7,7 @@ import { sessionTitle } from "../dom.js";
 import { boardActions, childIdOf, drawTasks, glanceHtml, type OpenedStages } from "../task-lines.js";
 import { loadEarlier, readCurrent } from "./read.js";
 import type { Page } from "./page.js";
-import { api, roundActive, sessionPath, status } from "./helpers.js";
+import { api, focusWhenHere, roundActive, sessionPath, status } from "./helpers.js";
 import { continueRound } from "./configuration.js";
 import type { SessionData } from "./shapes.js";
 
@@ -125,9 +125,9 @@ async function loadRound(page: Page, run: string) {
 
 /**
  * Where a task's record is: its subtask's conversation, its card where it waits for the person, the plan it is a step of, the round doing
- * it, or the other conversation it was handed to.
+ * it, or the other conversation it was handed to. `asks`: the column showed it waiting for the person, whatever this page's board says yet.
  */
-export async function openTask(page: Page, id: string): Promise<void> {
+export async function openTask(page: Page, id: string, asks = false): Promise<void> {
   const { s } = page, task = tasksOf(page).find(one => one.id === id), session = s.current;
   if (!task || !boardVerified(page)) return;
   // A session of another tool is on the platform's page for those; the board only says where it stands.
@@ -148,8 +148,13 @@ export async function openTask(page: Page, id: string): Promise<void> {
   const run = attempt?.session_id === s.runtimeSessionId ? attempt.run_id : undefined;
   if (run) await loadRound(page, run);
   if (s.current !== session) return;
-  // What waits for the person is decided on its own card in the conversation.
-  if (task.state === "waiting" && run && toCard(page, run)) return;
+  // What waits for the person is decided on its own card in the conversation. The board hears of it before a read of the session brings
+  // the card: read again, then look.
+  if (run && (asks || task.state === "waiting")) {
+    if (toCard(page, run)) return;
+    await readCurrent(page);
+    if (s.current !== session || toCard(page, run)) return;
+  }
   const plan = planOf(page, id);
   if (plan) { await page.refs.hooks.openRecord(page, { kind: "plan", run: plan.run }, task.title, { task: id, step: plan.step }); return; }
   if (run) { await page.refs.hooks.openRecord(page, { kind: "round", run }, task.title, { task: id }); return; }
@@ -160,12 +165,12 @@ export async function openTask(page: Page, id: string): Promise<void> {
 
 /** Brings the question or the approval a round waits on into view, in the conversation. */
 function toCard(page: Page, run: string): boolean {
-  const { s, turns } = page, card = turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(run)}"] :is([data-coding-question], [data-coding-inline-review])`);
+  const { s, turns } = page, find = () => turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(run)}"] :is([data-coding-question], [data-coding-inline-review])`), card = find();
   if (!card) return false;
   page.refs.hooks.showRecord(page, "");
   s.follow.release();
   card.scrollIntoView({ block: "center" });
-  (card.querySelector<HTMLElement>("input,textarea,select,button") ?? card).focus({ preventScroll: true });
+  focusWhenHere(page, () => find()?.querySelector<HTMLElement>(":is(input,textarea,select,button):enabled"));
   return true;
 }
 
@@ -186,7 +191,7 @@ export function goOnBoard(page: Page) {
 /** What the column asks, the line at the conversation's end, and the board in its tab. */
 export function mountBoard(page: Page) {
   const { host, lifetime, q, s } = page, place = q("[data-coding-record-tasks]"), empty: OpenedStages = {};
-  const open = (task: string) => void openTask(page, task).catch(error => status(page, { error }));
+  const open = (task: string, asks = false) => void openTask(page, task, asks).catch(error => status(page, { error }));
   // Hidden, the page cannot hear the column go; the column asks again when the two are side by side once more.
   lifetime.whenVisible(() => () => { s.boardBeside = false; s.boardAsk = null; drawBoard(page); });
   lifetime.own(host.messages.listen((message: UiPageMessage) => {
@@ -195,7 +200,7 @@ export function mountBoard(page: Page) {
     s.boardBeside = command.kind !== "away";
     if (command.kind === "watch") { s.boardAsk = { request_id: command.request_id, known: JSON.stringify(command.known) }; tellColumn(page); }
     else {
-      if (command.kind === "open") open(command.task);
+      if (command.kind === "open") open(command.task, command.asks);
       if (command.kind === "go-on") void goOnBoard(page);
       host.messages.send({ type: "molis:side-context-result", object_id: s.current, request_id: command.request_id });
     }
@@ -203,7 +208,7 @@ export function mountBoard(page: Page) {
   }));
   const none: BoardHand = {};
   boardActions(place, lifetime, () => s.board?.opened ?? empty, () => s.board?.hand ?? none,
-    { open, redraw: () => drawBoardTab(page), readAgain: () => s.board?.readAgain(), change: change => changeStep(page, change), goOn: () => goOnBoard(page) });
+    { open: task => open(task), redraw: () => drawBoardTab(page), readAgain: () => s.board?.readAgain(), change: change => changeStep(page, change), goOn: () => goOnBoard(page) });
   // How long a task has run is said in minutes.
   lifetime.poll(() => { if (s.board) drawBoard(page); }, 30_000);
 }

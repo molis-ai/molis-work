@@ -45,6 +45,8 @@ export interface State {
   boardBeside: boolean;
   /** The sessions whose board has been put beside them once. */
   boardOffered: Set<string>;
+  /** The keyboard is on its way to this page; aborted once it came or a hand was on the page first (`focusWhenHere`). */
+  keyboardDue: AbortController | null;
   changeItem: string;
   characterSelections: Map<string, CharacterRef | null>;
   characterSkills: Map<string, readonly string[]>;

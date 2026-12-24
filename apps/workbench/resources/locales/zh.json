@@ -3967,7 +3967,7 @@
     "workbench.agent-review.hand-always": "以后都行",
     "workbench.agent-review.hand-always-desc": "在这个项目里，以后把活交给它不再问你，有好几个文件夹时只问在哪个里做；随时能在「设置 › 权限」里收回",
     "workbench.agent-review.hand-no": "不行",
-    "workbench.agent-review.hand-no-desc": "这件不交给它，AI 会知道，它这一轮里也不会再要求交给它",
+    "workbench.agent-review.hand-no-desc": "这件不交给它。AI 会知道，这一轮里也不会再问你能不能交给它",
     "workbench.agent-review.deck-fix-desc": "先不写入，把查到的 {n} 个新错误交给 AI，修好再来",
     "workbench.agent-review.deck-other-label": "其他：写给 AI 的话",
     "workbench.agent-review.deck-other-hint": "写了就不执行这一项，这句话交给 AI。",

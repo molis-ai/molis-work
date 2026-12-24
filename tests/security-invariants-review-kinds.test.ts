@@ -415,25 +415,29 @@ test("S-35 S-50 PG035-GIT-04 a staging, branch or push review whose call is with
   const h = await openGitHost(t);
   const holder = await h.start("holder", [...GIT_ACTION_GRANTS, READ]);
   const revision = await h.revisions(holder.actions);
-  // The caller's own fence refuses (its route's call was withdrawn) right before the review would be created.
+  // Withdrawn or aborted already, the call is turned away before Git starts.
   await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "Call withdrawn", { text_key: "common.error.cancelled" }); } }), { code: "actions.cancelled" });
   const aborted = new AbortController(); aborted.abort();
   await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-aborted"), { signal: aborted.signal, beforeEffect: async () => {} }), { name: "AbortError" });
   // The calling installation stops while the review reads the project's folders: its last check refuses, and no review is published.
   h.duringRead(1, () => holder.runtime.stop(holder.install_id, { preserve_enabled: true }));
   await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-stopped")), CALLER_STOPPED);
-  // A local operation and a push are held to the same: withdrawn, aborted, or their caller stopped on the way, neither is ever created.
+  // Withdrawn, aborted, or their caller stopped while the review reads the project's folders, a local operation and a push are not created either.
   h.git("init", "-q", "--bare", join(h.root, "remote.git")); h.git("remote", "add", "origin", join(h.root, "remote.git"));
   const push = (operationRevision: string, operation_id: string) => ({ workspace_id: h.workspaceId, operation_id, revision: operationRevision, operation: { action: "push" as const, remote: "origin", set_upstream: true } });
-  for (const [name, ask] of [
-    ["branch", (actions: typeof holder.actions, at: string, id: string, control?: Parameters<typeof actions.invoke>[2]) => actions.invoke(gitActions.prepareOperation, h.branch(at, id), control)],
-    ["push", (actions: typeof holder.actions, at: string, id: string, control?: Parameters<typeof actions.invoke>[2]) => actions.invoke(gitActions.prepareRemoteOperation, push(at, id), control)],
-  ] as const) {
-    const caller = await h.start(`holder-${name}`, [...GIT_ACTION_GRANTS, READ]), { operation } = await h.revisions(caller.actions);
-    await assert.rejects(ask(caller.actions, operation, `${name}-withdrawn`, { beforeEffect: async () => { throw new ActionError("actions.cancelled", "Call withdrawn", { text_key: "common.error.cancelled" }); } }), { code: "actions.cancelled" }, name);
-    await assert.rejects(ask(caller.actions, operation, `${name}-aborted`, { signal: aborted.signal, beforeEffect: async () => {} }), { name: "AbortError" }, name);
+  for (const name of ["staging", "branch", "push"] as const) {
+    const caller = await h.start(`holder-${name}`, [...GIT_ACTION_GRANTS, READ]), revision = await h.revisions(caller.actions);
+    const ask = (id: string, control?: Parameters<typeof caller.actions.invoke>[2]): Promise<{ review_id: string }> => name === "staging" ? caller.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, id), control)
+      : name === "branch" ? caller.actions.invoke(gitActions.prepareOperation, h.branch(revision.operation, id), control) : caller.actions.invoke(gitActions.prepareRemoteOperation, push(revision.operation, id), control);
+    let withdrawn = false, reached = 0;
+    h.duringRead(1, async () => { reached++; withdrawn = true; });
+    await assert.rejects(ask(`${name}-withdrawn`, { beforeEffect: async () => { if (withdrawn) throw new ActionError("actions.cancelled", "Call withdrawn", { text_key: "common.error.cancelled" }); } }), { code: "actions.cancelled" }, name);
+    const midway = new AbortController();
+    h.duringRead(1, async () => { reached++; midway.abort(); });
+    await assert.rejects(ask(`${name}-aborted`, { signal: midway.signal, beforeEffect: async () => {} }), { name: "AbortError" }, name);
+    assert.equal(reached, 2, `${name}: both ended on the way, not before Git started`);
     h.duringRead(1, () => caller.runtime.stop(caller.install_id, { preserve_enabled: true }));
-    await assert.rejects(ask(caller.actions, operation, `${name}-stopped`), CALLER_STOPPED, name);
+    await assert.rejects(ask(`${name}-stopped`), CALLER_STOPPED, name);
   }
   assert.deepEqual(h.reviews.list(h.projectId), []);
   assert.equal(h.git("show", ":README.md"), "fixture\n");

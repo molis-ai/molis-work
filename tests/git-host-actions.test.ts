@@ -105,5 +105,6 @@ test("what Git's page reads, and what it prepares for approval, is answered with
   // And a folder that is not the project's is still refused.
   for (const read of [() => page.invoke(gitActions.summary, { workspace_id: "gone" }), () => page.invoke(gitActions.operations, { workspace_id: "gone" }),
     () => page.invoke(gitActions.selectDiff, { workspace_id: "gone", path: ["README.md"], side: "worktree" }), () => page.invoke(gitActions.prepareIndex, { workspace_id: "gone", action: "stage", operation_id: randomUUID() }),
-    () => page.invoke(gitActions.prepareOperation, { workspace_id: "gone", operation_id: randomUUID(), revision, operation: { action: "merge-abort" } })]) await assert.rejects(read(), { code: "git.workspace_unavailable" });
+    () => page.invoke(gitActions.prepareOperation, { workspace_id: "gone", operation_id: randomUUID(), revision, operation: { action: "merge-abort" } }),
+    () => page.invoke(gitActions.prepareRemoteOperation, { workspace_id: "gone", operation_id: randomUUID(), revision, operation: { action: "pull" } })]) await assert.rejects(read(), { code: "git.workspace_unavailable" });
 });

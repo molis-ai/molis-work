@@ -54,7 +54,7 @@
 - **信任边界**（用户 10-19 定 U1、U2）：
   - `input_id` 不核对，作为 AI 的说法存，页面标「AI 说」。
   - 外部 MCP 会话也能提议，页面标「AI 转述」。
-  - 认可关联不等于批准变更：变更仍由本人在现有的决定界面里定。`goals.inputs.confirm` 不改（D12）。
+  - 认可关联不等于批准变更：变更仍由本人在现有的决定界面里定。来源由谁认可不改（D12；`goals.inputs.confirm` 已由 124-6 并进 `goals.attach.create` 与 `goals.inputs.bind`，非本人关联的一律等本人认可）。
 - **页面。**
   - 声明了这类关联的对象页（Goals 装着时即 Goal 页）的「来自对话的输入」显示四样：待确认、AI 说、会话来源、挂着的提议「等你决定」。没有 Goals 的项目里，同一条输入仍可关联到待办等对象。
   - 新的页面请求用 `molisWorkRequest`（照 `plugins/native/goals/src/event-document-deliverables.ts`）。

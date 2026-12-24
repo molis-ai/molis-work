@@ -127,7 +127,7 @@ export function createGoalsAttachActionHandlers(windowed: readonly ActionHandler
         goalId = made.goal.goal_id;
         if (!made.replayed || await directoryItem(caller, { goal_id: goalId })) break;
       }
-      await bind(caller, { goal_id: goalId, subject: input.subject, title: source || input.subject.id, propose: true,
+      await bind(caller, { goal_id: goalId, subject: input.subject, title: source || input.subject.id,
         ...(input.read?.revision ? { read_revision: input.read.revision } : {}) });
       return targets(caller, input.subject, goalId);
     }),

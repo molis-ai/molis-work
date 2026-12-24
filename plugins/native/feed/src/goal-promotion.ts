@@ -1,11 +1,15 @@
-import { ActionError, findSubjectReader, isPlacementRelationPart, placementRelationType, type ActionReference, type ActionView, type PlacementRelationCreateInput, type PlacementRelationResult } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, findSubjectReader, isPlacementRelationPart, placementRelationType, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionReference, type ActionView, type PlacementRelationCreateInput, type PlacementRelationResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FeedApplication } from "./application.js";
 import { feedErrors } from "./contract/feed.js";
 import { feedDisplayTitle } from "./helpers.js";
 
-/** The call every promotion writes through: the part of a 「挂到…」 relation that makes a new target from an object. */
-export const GOAL_CREATION_ROLE = { input_type: placementRelationType("create", "input"), output_type: placementRelationType("create", "output") } as const;
+/**
+ * What a promotion needs of whoever keeps goals, declared so a client is asked for both at once: reading an object, and the part of a
+ * 「挂到…」 relation that makes a new target from one. Which plugin that is, `findGoalCreation` says.
+ */
+export const GOAL_KEEPER_ROLES = [{ input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE },
+  { input_type: placementRelationType("create", "input"), output_type: placementRelationType("create", "output") }] as const;
 
 /** Whoever keeps goals here and can make one from an object: the provider that reads `goal` objects, by its relation's `create` part. */
 export function findGoalCreation(views: readonly ActionView[]): ActionReference | null {
@@ -31,7 +35,7 @@ export interface FeedGoalPromotionPorts {
  * Promote an item to a goal, or reuse the live goal it already has. The goal's owner makes the goal, takes the item as its input and decides
  * from the trusted caller whether the person asked; Feed keeps only the item's link. The two writes are separate, so a failure between them
  * leaves a goal no item points to; the retry at the same revision sends the same request and gets that goal again. Only the item's title goes
- * along: its text was written by others and never becomes the goal's own words. Once the goal is made, the item is linked to it whatever
+ * along, as the goal's name; its text was written by others and stays in the item. Once the goal is made, the item is linked to it whatever
  * happened to the item meanwhile: edited (spec slimming §5.8, no version check on one machine) or ignored (the promotion was asked first).
  */
 export async function promoteFeedItemToGoal(ports: FeedGoalPromotionPorts, projectId: string, itemId: string) {

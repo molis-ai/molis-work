@@ -38,7 +38,7 @@ const bound = object({ binding_id: text, goal_id: text, subject, title: text, st
   snapshot_digest: nullable(text), ref: MATERIAL_REF_SCHEMA, readable: boolean }, ["binding_id", "goal_id", "subject", "title", "state", "created_at"]);
 /** Bind a live object (with what was read of it, when known), or a version the platform's materials service fixed, by its exact reference. */
 const bindInput = { oneOf: [
-  object({ goal_id: identifier, subject, title: identifier, read_revision: { ...identifier, maxLength: 200 }, propose: { ...boolean, description: "Leave it for the person to accept. A person's own call links it at once." } }, ["goal_id", "subject", "title"]),
+  object({ goal_id: identifier, subject, title: identifier, read_revision: { ...identifier, maxLength: 200 } }, ["goal_id", "subject", "title"]),
   object({ goal_id: identifier, ref: MATERIAL_REF_SCHEMA, title: identifier }, ["goal_id", "ref"]),
 ] } as const;
 type MaterialBinding = Extract<InferActionInput<typeof bindInput>, { ref: unknown }>;
@@ -55,7 +55,7 @@ function userOnly<Input, Output>(definition: ActionDefinition<Input, Output>): A
  * subject; it neither copies nor moves the object, and releasing keeps the receipt as history (specs/archive/work-placement §3.2).
  */
 export const goalsInputActions = {
-  bind: usingServices(goalAction<{ binding: GoalBoundObject; replayed: boolean }>()("goals.inputs.bind", "把资料关联到目标", "Link a material or pinned snapshot or selection to a goal without copying or moving it. Goals checks pinned references and stores the ID and version. Rebinding returns the same record.", "local_write",
+  bind: usingServices(goalAction<{ binding: GoalBoundObject; replayed: boolean }>()("goals.inputs.bind", "把资料关联到目标", "Link a material or pinned snapshot or selection to a goal without copying or moving it. Goals checks pinned references and stores the ID and version. Rebinding returns the same record. Only the person's own call links it at once. Any other call proposes it for them to accept.", "local_write",
     bindInput, object({ binding: bound, replayed: boolean })), []),
   accept: userOnly(goalAction<{ binding: GoalBoundObject; replayed: boolean }>()("goals.inputs.accept", "认可待确认的输入", "Only the person can accept a proposed input. A confirmed input returns the same record and a removed one cannot be accepted.", "local_write",
     object({ goal_id: identifier, binding_id: identifier }), object({ binding: bound, replayed: boolean }))),
@@ -132,6 +132,15 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       return entry?.ref ? { ...item, subject: { kind: entry.ref.subject.kind, id: entry.ref.subject.id }, ref: entry.ref, readable: true } : item;
     });
   };
+  /** What is linked already stays as it is, but the person linking what was only proposed to them accepts it. */
+  const settle = (existing: GoalBoundObject, person: boolean, caller: ActionExecutionContext) => {
+    if (existing.state !== "proposed" || !person) return { binding: existing, replayed: true };
+    inputs.accept(existing.binding_id, goalActor(caller).actor_id);
+    return { binding: { ...existing, state: "confirmed" as const }, replayed: false };
+  };
+  /** Only the person's own call settles what a Goal takes as input (user decision 2026-10-10); anyone else's waits for them. */
+  const standing = (person: boolean, linked: string): Pick<GoalInputBindingRecord, "state" | "reason"> => person ? { state: "confirmed", reason: linked }
+    : { state: "proposed", reason: tryUiText("goals.input.reason-proposed") ?? "Proposed for the person to accept" };
   /** A fixed version, checked with the materials service as the caller before anything is written: it must be its own snapshot, readable now. */
   const bindFixed = async (caller: ActionExecutionContext, value: MaterialBinding) => {
     const ref = value.ref;
@@ -144,10 +153,11 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       requireGoal(value.goal_id);
       const existing = active().find(item => item.goal_id === value.goal_id && item.subject.kind === GOAL_MATERIAL_SNAPSHOT_SOURCE && item.subject.id === locator);
       const shown = (item: GoalBoundObject) => ({ ...item, subject: { kind: ref.subject.kind, id: ref.subject.id }, ref: read.ref, readable: true });
-      if (existing) return { binding: shown(existing), replayed: true };
+      const person = personAsked(caller, ref.subject.kind), settled = existing && settle(existing, person, caller);
+      if (settled) return { ...settled, binding: shown(settled.binding) };
       const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: value.title || read.title,
-        source_type: GOAL_MATERIAL_SNAPSHOT_SOURCE, source_ref: locator, snapshot_digest: read.read_revision, state: "confirmed",
-        reason: tryUiText("goals.input.reason-fixed-material") ?? "Fixed material linked by user", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
+        source_type: GOAL_MATERIAL_SNAPSHOT_SOURCE, source_ref: locator, snapshot_digest: read.read_revision,
+        ...standing(person, tryUiText("goals.input.reason-fixed-material") ?? "Fixed material linked by user"), created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
       inputs.register(record);
       return { binding: shown(view(record)!), replayed: false };
     });
@@ -159,13 +169,10 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
         requireGoal(value.goal_id);
         const existing = active().find(item => item.goal_id === value.goal_id && item.subject.kind === value.subject.kind && item.subject.id === value.subject.id);
         const person = personAsked(caller, value.subject.kind);
-        // The person linking what was only proposed to them accepts it.
-        if (existing?.state === "proposed" && person) { inputs.accept(existing.binding_id, goalActor(caller).actor_id); return { binding: { ...existing, state: "confirmed" }, replayed: false }; }
-        if (existing) return { binding: existing, replayed: true };
-        const proposed = value.propose === true && !person;
+        const settled = existing && settle(existing, person, caller);
+        if (settled) return settled;
         const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: value.title,
-          source_type: GOAL_PLUGIN_OBJECT_SOURCE, source_ref: goalPluginObjectRef(value.subject), snapshot_digest: digestOf(value.read_revision), state: proposed ? "proposed" : "confirmed",
-          reason: proposed ? tryUiText("goals.input.reason-proposed") ?? "Proposed for the person to accept" : tryUiText("goals.input.reason-linked-material") ?? "Material linked by user", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
+          source_type: GOAL_PLUGIN_OBJECT_SOURCE, source_ref: goalPluginObjectRef(value.subject), snapshot_digest: digestOf(value.read_revision), ...standing(person, tryUiText("goals.input.reason-linked-material") ?? "Material linked by user"), created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
         inputs.register(record);
         return { binding: view(record)!, replayed: false };
       });

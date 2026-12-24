@@ -173,7 +173,7 @@ test("P0-03: Goals refuses delegated and scene-bound human callers even when aud
       outcome: "Ship milestone",
       requirements: [{ requirement_id: "req-1", title: "Sign-off required", completion_effect: true }],
     });
-    const linking = { subject: { kind: "feed_item", id: item.item_id }, title: "A message", propose: true };
+    const linking = { subject: { kind: "feed_item", id: item.item_id }, title: "A message" };
     const confirmedInput = await client.invoke(basePerson, goalsActions.inputsBind, { goal_id: g1, ...linking }) as { binding: { binding_id: string; state: string } };
     assert.equal(confirmedInput.binding.state, "confirmed");
     const proposedInput = await client.invoke({ ...basePerson, audience: "agent", principal: { kind: "assistant" } }, goalsActions.inputsBind, { goal_id: g2, ...linking }) as { binding: { binding_id: string; state: string } };

@@ -393,6 +393,12 @@ test("a conclusion written again becomes its own next version, and each version 
   assert.deepEqual(again(store), []);
   store.updateMaterial(place.id, { title: "场地说明", body: "三" });
   assert.deepEqual(again(store), [[conclusion.id, [["场地说明", 2, 3]]]]);
+  // A name the person gave it since stays, whatever the next answer calls itself.
+  const kept = store.read(conclusion.id);
+  store.updateMaterial(conclusion.id, { title: "座位数", body: kept.body });
+  const renamed = store.saveDraft(conclude(store, "renamed", [place], { title: "只能坐 90 人", replaces: conclusion.id }).id);
+  assert.deepEqual([renamed.title, renamed.revision], ["座位数", kept.revision + 2]);
+  assert.equal(store.saveDraft(conclude(store, "renamed-again", [place], { title: "只能坐 80 人", replaces: conclusion.id }).id).title, "座位数");
   // Without the conclusion there is nothing to replace: the draft says so, and makes a new one.
   const late = conclude(store, "three", [place], { replaces: conclusion.id });
   store.deleteMaterial(conclusion.id);

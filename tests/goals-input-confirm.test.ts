@@ -96,7 +96,7 @@ test("an input an Agent proposed waits for the person, who alone accepts it, and
     audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: PERMISSIONS };
   const actions = host.actionClient(ref), asPerson = bindActionClient(actions, () => person), asAgent = bindActionClient(actions, () => agent);
   const receipts = (goal_id: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goal_id));
-  const input = (id: string) => ({ goal_id: "ACCEPT-GOAL", subject: message(id), title: "一条消息", propose: true });
+  const input = (id: string) => ({ goal_id: "ACCEPT-GOAL", subject: message(id), title: "一条消息" });
   const sourceOf = (id: string) => goalPluginObjectRef(message(id));
   try {
     await asPerson.invoke(goalsActions.create, { goal_id: "ACCEPT-GOAL", title: "接收提议", idempotency_key: "create" });

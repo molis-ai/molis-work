@@ -439,8 +439,9 @@ export class CogniaStore {
         [JSON.stringify({ ...draft, ...saved, ...(draft.saved_id ? { earlier_ids: [...(draft.earlier_ids ?? []), draft.saved_id] } : {}) } satisfies StoredDraft), id]);
       const bytes = Buffer.from(draft.body);
       if (draft.replaces && revisionOf(this.db, draft.replaces) !== null) {
-        const current = this.read(draft.replaces);
-        const next: Material = { ...current, ...metadata(draft.body, draft.title), title: draft.title, body: draft.body, hash: contentHash(bytes), bytes: bytes.length, revision: current.revision + 1, updated_at: new Date().toISOString() };
+        // A name the person gave the conclusion since stays; one still as the answer before it was called follows the new answer.
+        const current = this.read(draft.replaces), title = draftOf(this.db, current)?.title === current.title ? draft.title : current.title;
+        const next: Material = { ...current, ...metadata(draft.body, title), title, body: draft.body, hash: contentHash(bytes), bytes: bytes.length, revision: current.revision + 1, updated_at: new Date().toISOString() };
         this.put(next, bytes.toString("base64"));
         adopt({ saved_id: next.id, saved_revision: next.revision });
         return next;

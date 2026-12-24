@@ -134,8 +134,9 @@ export async function load(page: CogniaPage, signal?: AbortSignal, more = false)
   const sources = append ? [...previous.sources] : [], drafts = append ? [...previous.drafts] : [];
   let cursor = append ? page.nextCursor : null;
   if (!append && filterKey === page.filterKey && previous.materials.length > 50) query.set("page_size", String(previous.materials.length));
-  // Other filters show other materials, not other conclusions to look at.
-  const asked = append || filterChanged ? Promise.resolve(previous.rechecks) : readRechecks(page, signal);
+  // Other filters show other materials, not other conclusions to look at; but a reload this load overtakes is still owed.
+  if (!append && !filterChanged) page.rechecksDue = true;
+  const asked = page.rechecksDue ? readRechecks(page, signal) : Promise.resolve(previous.rechecks);
   asked.catch(() => {});
   let next: WorkspacePage;
   do {
@@ -153,6 +154,7 @@ export async function load(page: CogniaPage, signal?: AbortSignal, more = false)
   if (signal?.aborted || id !== page.seq) return;
   page.nextCursor = cursor;
   page.filterKey = filterKey;
+  page.rechecksDue = false;
   if (filterChanged) page.picks.clear();
   const visible = new Set(materials.map(material => material.id));
   for (const picked of page.picks) if (!visible.has(picked)) page.picks.delete(picked);

@@ -70,6 +70,8 @@ export interface CogniaPage {
   picks: Set<string>;
   /** The person asked for every conclusion to look at again, not only the first few. */
   allRechecks: boolean;
+  /** The conclusions to look at again are to be read with the next load: they may have changed since. */
+  rechecksDue: boolean;
   /** Draws the rows' selection and the bar that goes with it. */
   paintPicks(): void;
   /** The material open in the reader, and what came with it. */
@@ -171,7 +173,7 @@ export function cogniaPage(host: CogniaClientHost, root: HTMLElement): CogniaPag
   const page: CogniaPage = {
     host, root, api: cogniaApi(host), work: createPageWork(root), drafts: new DraftStore(host.drafts, { changed: () => page.editing?.follow() }), dialog: part<HTMLDialogElement>(root, "[data-cognia-dialog]"),
     state: { materials: [], domains: [], sources: [], drafts: [], rechecks: [], ai_available: false, ai_unavailable_reason: null },
-    picks: new Set(), allRechecks: false, paintPicks: () => {}, cur: null, drawn: "", draft: null, editing: null, trail: [], asks: [], modelReady: false, loaded: false, listFailed: false, seq: 0, nextCursor: null, filterKey: "",
+    picks: new Set(), allRechecks: false, rechecksDue: true, paintPicks: () => {}, cur: null, drawn: "", draft: null, editing: null, trail: [], asks: [], modelReady: false, loaded: false, listFailed: false, seq: 0, nextCursor: null, filterKey: "",
     timer: undefined, listScroll: 0, listFocus: null,
   };
   return page;

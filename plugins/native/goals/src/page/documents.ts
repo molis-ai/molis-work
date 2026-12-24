@@ -61,7 +61,7 @@ export interface GoalsPagePorts<TView> {
  * A Goal's inputs in one place (specs/artifact-positioning 五.1, 「合成一种入口」): materials it follows as they change
  * (bound work objects) and versions it fixed (成果 taken as input), one list and one 「加输入」. New materials can still be
  * created straight into the project; plugin objects are filled in by the placement client from their owners. A source an assistant,
- * an Agent, a workflow or an MCP client only proposed reads 「待确认」 and carries 「认可」 and 「移除」: the person decides it here.
+ * an Agent, a workflow or an MCP client only proposed reads 「待确认」 and carries 「认可」: the person decides it here.
  */
 interface GoalInputsItem {
   readonly goal: { readonly goal_id: string };
@@ -93,10 +93,14 @@ export function renderGoalInputsHtml(item: GoalInputsItem, { escapeHtml }: GoalI
   const live = item.input_bindings.filter((binding) => binding.state !== "inactive").map((binding) => {
     // The buttons carry what they ask of the Goal's own route and what to say when it fails; one client handler serves them (placement.ts).
     const decide = (action: "accept" | "remove", label: string, fail: string, done = "") => `<button type="button" class="mw-btn mw-btn--${action === "accept" ? "secondary" : "ghost"} mw-btn--sm" data-placement-input-${action === "accept" ? "accept" : "release"} data-placement-input-post="${goalRoute}/inputs" data-placement-input-body="${escapeHtml(JSON.stringify({ binding_id: binding.binding_id, action }))}" data-placement-input-fail="${escapeHtml(fail)}"${done ? ` data-placement-input-done="${escapeHtml(done)}"` : ""}>${escapeHtml(label)}</button>`;
+    // What only waits for the person says so in place of how it is followed; accepting it is Goals' own button, opening and removing it are the row's as ever.
+    const waits = binding.state === "proposed";
+    const mode = (settled: string) => waits ? `<span class="goal-input-mode" data-placement-input-state="proposed">${uiText("goals.inputs.pending-confirmation")}</span>` : settled;
+    const answer = waits ? `<span class="goal-input-answer">${decide("accept", uiText.text("goals.inputs.accept-input"), uiText.text("goals.inputs.couldn-t-accept"), uiText.text("goals.inputs.confirmed"))}</span>` : "";
     // A version of a project-folder file the platform's materials service fixed: the Goal keeps only its version; the placement client asks
     // whether the person can still read it, and nothing of its path is on the page.
     if (binding.source_type === GOAL_MATERIAL_SNAPSHOT_SOURCE) {
-      return `<article class="placement-linked-material goal-input-fixed" data-placement-snapshot="${escapeHtml(binding.source_ref)}"><div><strong>${escapeHtml(binding.input_name)}</strong><span class="goal-input-mode" data-placement-input-mode="fixed">${uiText("goals.inputs.fixed-this-version")}</span><small data-placement-snapshot-state></small></div><span class="placement-linked-material-actions">${decide("remove", uiText.text("goals.inputs.remove"), uiText.text("goals.inputs.couldn-t-remove"))}</span></article>`;
+      return `<article class="placement-linked-material goal-input-fixed" data-placement-snapshot="${escapeHtml(binding.source_ref)}"><div><strong>${escapeHtml(binding.input_name)}</strong>${mode(`<span class="goal-input-mode" data-placement-input-mode="fixed">${uiText("goals.inputs.fixed-this-version")}</span>`)}<small data-placement-snapshot-state></small></div>${answer}<span class="placement-linked-material-actions">${decide("remove", uiText.text("goals.inputs.remove"), uiText.text("goals.inputs.couldn-t-remove"))}</span></article>`;
     }
     if (binding.source_type === "plugin_object") {
       let subject: [string, string] | null = null;
@@ -104,9 +108,7 @@ export function renderGoalInputsHtml(item: GoalInputsItem, { escapeHtml }: GoalI
       if (!subject) return "";
       const review = subject[0] === WORKSPACE_FILE_SUBJECT_KIND && binding.state === "confirmed" && binding.snapshot_digest
         ? ` data-placement-source-review-action="${escapeHtml(JSON.stringify({ capability_id: GOAL_INPUT_REVIEW_CHANGE, provider_id: GOALS_PLUGIN_ID }))}" data-placement-source-review-draft="${escapeHtml(JSON.stringify({ goal_id: goalId }))}"` : "";
-      const mode = binding.state === "proposed" ? `<span class="goal-input-mode" data-placement-input-state="proposed">${uiText("goals.inputs.pending-confirmation")}</span>` : follows;
-      const answer = binding.state === "proposed" ? `<span class="placement-linked-material-answer">${decide("accept", uiText.text("goals.inputs.accept-input"), uiText.text("goals.inputs.couldn-t-accept"), uiText.text("goals.inputs.confirmed"))}${decide("remove", uiText.text("goals.inputs.remove"), uiText.text("goals.inputs.couldn-t-remove"))}</span>` : "";
-      return `<article class="placement-linked-material" data-placement-material data-placement-kind="${escapeHtml(subject[0])}" data-placement-id="${escapeHtml(subject[1])}" data-placement-target-kind="goal" data-placement-target-id="${goalId}" data-placement-input-binding="${escapeHtml(binding.binding_id)}" data-placement-input-digest="${escapeHtml(binding.snapshot_digest ?? "")}"${review} data-goal-id="${goalId}"><div><strong>${escapeHtml(binding.input_name)}</strong>${mode}<small data-placement-material-state>${escapeHtml(uiText.text("goals.inputs.loading"))}</small></div>${answer}<span class="placement-linked-material-actions"></span></article>`;
+      return `<article class="placement-linked-material" data-placement-material data-placement-kind="${escapeHtml(subject[0])}" data-placement-id="${escapeHtml(subject[1])}" data-placement-target-kind="goal" data-placement-target-id="${goalId}" data-placement-input-binding="${escapeHtml(binding.binding_id)}" data-placement-input-digest="${escapeHtml(binding.snapshot_digest ?? "")}"${review} data-goal-id="${goalId}"><div><strong>${escapeHtml(binding.input_name)}</strong>${mode(follows)}<small data-placement-material-state>${escapeHtml(uiText.text("goals.inputs.loading"))}</small></div>${answer}<span class="placement-linked-material-actions"></span></article>`;
     }
     return "";
   });

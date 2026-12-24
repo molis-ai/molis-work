@@ -267,15 +267,15 @@ test("a promotion whose Feed action is withdrawn after Goals made the Goal links
 
 test("the promotion is unavailable where Feed may not delegate or the project keeps no goals, and says which", () => {
   const without = { available: false, code: "actions.plugin_disabled", reason: "Goals is off" } as const;
-  const availability = (ports: Pick<Parameters<typeof createFeedItemHandlers>[2], "promote" | "goalsAvailability">) => createFeedItemHandlers({} as never, PROJECT, { inboxActive: () => false, ...ports })
+  const availability = (ports: Pick<Parameters<typeof createFeedItemHandlers>[2], "promotion">) => createFeedItemHandlers({} as never, PROJECT, { inboxActive: () => false, ...ports })
     .find(binding => binding.capability_id === feedItemActions.promote.capability_id)?.availability?.({} as never);
-  assert.deepEqual(availability({ goalsAvailability: () => ({ available: true }) }), {
+  assert.deepEqual(availability({}), {
     available: false,
     code: "actions.plugin_unavailable",
     reason: "Goal promotion is unavailable in the project",
     text_key: "feed.error.goals-unavailable",
   });
-  assert.deepEqual(availability({ promote: () => assert.fail("not called"), goalsAvailability: () => without }), without);
+  assert.deepEqual(availability({ promotion: { run: () => assert.fail("not called"), offered: async () => assert.fail("not called"), availability: () => without } }), without);
 });
 
 /** Goals' own library takes no statement that fires a trigger, so the input is refused (`not authorized`) after the Goal itself was written. */

@@ -233,11 +233,11 @@ export function createFeedPlugin(): PluginDefinition {
       ...createFeedItemHandlers(feed, projectId, { inboxActive: itemId => feed.listInboxEntries(projectId)
         .some(entry => entry.subject_type === "feed_item" && entry.subject_id === itemId && (entry.status === "open" || entry.status === "in_progress")),
         // The goal is made through the caller's directory; without it (`actions:delegate` not given) there is nobody to ask, and the promotion stays unavailable.
-        promote: delegation ? (itemId, caller) => promoteFeedItemToGoal({ feed, goalLive: goalId => goalLive(caller, goalId),
-          createGoal: input => createGoalThroughDirectory(delegation, input),
-          transaction: operation => writer.commit(caller, operation), beforeEffect: () => caller.beforeEffect() }, projectId, itemId) : undefined,
-        goalsAvailability: () => services!.actions!.availability(GOAL_CONTRACT),
-        promoteAvailable: delegation ? async () => promoteOffered(await delegation.discover()) : undefined }),
+        ...(delegation ? { promotion: {
+          run: (itemId, caller) => promoteFeedItemToGoal({ feed, goalLive: goalId => goalLive(caller, goalId), createGoal: input => createGoalThroughDirectory(delegation, input),
+            transaction: operation => writer.commit(caller, operation), beforeEffect: () => caller.beforeEffect() }, projectId, itemId),
+          availability: () => services!.actions!.availability(GOAL_CONTRACT),
+          offered: async () => promoteOffered(await delegation.discover()) } } : {}) }),
     ];
     const declared = new Set(FEED_PROJECT_ACTIONS.map(idOf)), own = new Set([...SELF_COMMITTING].map(idOf));
     const mine = bindings.filter(binding => declared.has(idOf(binding)));

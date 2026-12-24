@@ -93,7 +93,6 @@ export const goalPublication = definePublishedKind<ReturnType<typeof publishedGo
   read: ["goals:read"], write: ["goals:write"],
 });
 
-/** The plugin whose items a Goal's confirmed inputs come from (`goal.input` edges), through its public contract. */
 import { goalRef, isGoalRef } from "./action-schema.js";
 export { goalRef, isGoalRef };
 

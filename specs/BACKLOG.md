@@ -20,7 +20,7 @@
 
 ## 1. 待你验收
 
-第 123-6 步待一骏试用。用一份新报名串起数据表、工作流和图表，再看模板、固定版导出与评测记录。见[文稿与数据整体验收](post-anticorruption-roadmap/reference/batches/123.md#batch-123-6-acceptance)。
+第 123-6 步的报名、工作流、图表、模板、固定版导出与评测记录待一骏试用。[BL-b123-6-acceptance](backlog/BL-b123-6-acceptance.md)
 
 第 91-3 批个人助理待一骏实机体验。用中文、日文输入法在桌面端选词、换行、发送和补话，在触屏上展开过程、核对原文再回来。离开长任务后重开，不展开详情，五秒内判断成果、进展、异常和待决定事项。见[对话验收 CUI-17～19、23](conversation-execution-ui/spec.md#run-and-material-acceptance)。
 

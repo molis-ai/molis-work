@@ -100,7 +100,7 @@ export function renderGoalInputsHtml(item: GoalInputsItem, { escapeHtml }: GoalI
     // A version of a project-folder file the platform's materials service fixed: the Goal keeps only its version; the placement client asks
     // whether the person can still read it, and nothing of its path is on the page.
     if (binding.source_type === GOAL_MATERIAL_SNAPSHOT_SOURCE) {
-      return `<article class="placement-linked-material goal-input-fixed" data-placement-snapshot="${escapeHtml(binding.source_ref)}"><div><strong>${escapeHtml(binding.input_name)}</strong>${mode(`<span class="goal-input-mode" data-placement-input-mode="fixed">${uiText("goals.inputs.fixed-this-version")}</span>`)}<small data-placement-snapshot-state></small></div>${answer}<span class="placement-linked-material-actions">${decide("remove", uiText.text("goals.inputs.remove"), uiText.text("goals.inputs.couldn-t-remove"))}</span></article>`;
+      return `<article class="placement-linked-material goal-input-fixed${waits ? " goal-input-waiting" : ""}" data-placement-snapshot="${escapeHtml(binding.source_ref)}"><div><strong>${escapeHtml(binding.input_name)}</strong>${mode(`<span class="goal-input-mode" data-placement-input-mode="fixed">${uiText("goals.inputs.fixed-this-version")}</span>`)}<small data-placement-snapshot-state></small></div>${answer}<span class="placement-linked-material-actions">${decide("remove", uiText.text("goals.inputs.remove"), uiText.text("goals.inputs.couldn-t-remove"))}</span></article>`;
     }
     if (binding.source_type === "plugin_object") {
       let subject: [string, string] | null = null;
@@ -108,7 +108,7 @@ export function renderGoalInputsHtml(item: GoalInputsItem, { escapeHtml }: GoalI
       if (!subject) return "";
       const review = subject[0] === WORKSPACE_FILE_SUBJECT_KIND && binding.state === "confirmed" && binding.snapshot_digest
         ? ` data-placement-source-review-action="${escapeHtml(JSON.stringify({ capability_id: GOAL_INPUT_REVIEW_CHANGE, provider_id: GOALS_PLUGIN_ID }))}" data-placement-source-review-draft="${escapeHtml(JSON.stringify({ goal_id: goalId }))}"` : "";
-      return `<article class="placement-linked-material" data-placement-material data-placement-kind="${escapeHtml(subject[0])}" data-placement-id="${escapeHtml(subject[1])}" data-placement-target-kind="goal" data-placement-target-id="${goalId}" data-placement-input-binding="${escapeHtml(binding.binding_id)}" data-placement-input-digest="${escapeHtml(binding.snapshot_digest ?? "")}"${review} data-goal-id="${goalId}"><div><strong>${escapeHtml(binding.input_name)}</strong>${mode(follows)}<small data-placement-material-state>${escapeHtml(uiText.text("goals.inputs.loading"))}</small></div>${answer}<span class="placement-linked-material-actions"></span></article>`;
+      return `<article class="placement-linked-material${waits ? " goal-input-waiting" : ""}" data-placement-material data-placement-kind="${escapeHtml(subject[0])}" data-placement-id="${escapeHtml(subject[1])}" data-placement-target-kind="goal" data-placement-target-id="${goalId}" data-placement-input-binding="${escapeHtml(binding.binding_id)}" data-placement-input-digest="${escapeHtml(binding.snapshot_digest ?? "")}"${review} data-goal-id="${goalId}"><div><strong>${escapeHtml(binding.input_name)}</strong>${mode(follows)}<small data-placement-material-state>${escapeHtml(uiText.text("goals.inputs.loading"))}</small></div>${answer}<span class="placement-linked-material-actions"></span></article>`;
     }
     return "";
   });

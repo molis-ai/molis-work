@@ -1,4 +1,6 @@
 import type { NotificationPage, PersonNotification, PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
+import { installedPluginDeclarations, partitionReachesPlugin } from "../effective-plugin-manifests.js";
+import { readPartitionReachSync } from "../partition-plugin-scope.js";
 import { notificationKinds } from "./kinds.js";
 import { noticeWords, type StoredNotice, withPersonNotices } from "./person-notices.js";
 
@@ -7,7 +9,7 @@ export type StillWaits = (notice: StoredNotice) => { readonly asks?: readonly st
 
 const EARLIER_PAGE = 30;
 
-/** What the page shows of the notifications now, with this page in front: nothing that no longer waits, nothing of a plugin that is off. */
+/** What the page shows of the notifications now, with this page in front: nothing that no longer waits, nothing of a plugin that is off, nothing from a project the person put away. */
 export function personNotifications(home: string, surface: string | null, stillWaits: StillWaits): PersonNotifications {
   return withPersonNotices(home, false, ({ all }) => {
     const pause = all.quietRules().find(rule => rule.kind === "pause" && rule.enabled && rule.until !== undefined && Date.parse(rule.until) > Date.now());
@@ -24,12 +26,25 @@ export function earlierNotifications(home: string, cursor: string | null): { ite
   }) ?? { items: [], next_cursor: null };
 }
 
+/** Whether the space it was said in can be opened, and its plugin is on there. A plugin turned on again, or a project taken back, shows it again. */
+function standsThere(home: string): (notice: StoredNotice) => boolean {
+  const spaces = new Map<string, ReturnType<typeof readPartitionReachSync>>(), manifests = new Map(installedPluginDeclarations(home).map(({ plugin_id, manifest }) => [plugin_id, manifest]));
+  return ({ partition_id, owner_id }) => {
+    if (partition_id === null) return true;
+    if (!spaces.has(partition_id)) spaces.set(partition_id, readPartitionReachSync(home, partition_id));
+    const space = spaces.get(partition_id);
+    // A Home that keeps no projects has none to be put away.
+    if (space === undefined) return true;
+    return space !== null && !space.recycled && (!manifests.has(owner_id) || partitionReachesPlugin(owner_id, manifests.get(owner_id) ?? undefined, space.reachable, space.disabled));
+  };
+}
+
 function shown(home: string, notices: readonly (StoredNotice & Pick<PersonNotification, "asks">)[], banner: (notice: StoredNotice) => boolean): PersonNotification[] {
   if (!notices.length) return [];
-  const groups = new Map(notificationKinds(home).map(group => [group.owner_id, group]));
+  const groups = new Map(notificationKinds(home).map(group => [group.owner_id, group])), stands = standsThere(home);
   return notices.flatMap((notice): PersonNotification[] => {
     const { level, content } = notice, group = groups.get(notice.owner_id), by = content.by === undefined ? group : groups.get(content.by);
-    if (level === "off" || group === undefined || group.plugin === "off") return [];
+    if (level === "off" || group === undefined || group.plugin === "off" || !stands(notice)) return [];
     const kind = group.kinds.find(one => one.channel_id === notice.channel_id);
     return [{ notification_id: notice.notification_id, owner_id: notice.owner_id, channel_id: notice.channel_id, partition_id: notice.partition_id, level,
       unseen: notice.state === "new", ...(notice.waits ? { waits: true } : {}), arrived_at: notice.arrived_at, from: by?.name ?? group.name, ...(kind ? { kind: kind.name } : {}),

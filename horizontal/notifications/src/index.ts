@@ -52,8 +52,8 @@ const NOTIFICATION_FRESH_MS = 48 * 60 * 60 * 1000;
 const CONTENT_KEPT_MS = 30 * 86_400_000;
 /** A banner says something is happening now: what arrived longer ago than this is only in the list. */
 const BANNER_MS = 60_000;
-/** The kind of the rows that only say something was put off where it waits. They are in no list. */
-const PUT_OFF = "later";
+/** The kind of the rows that only say something was put off where it waits. They are in no list, and no owner can declare a kind of this name. */
+const PUT_OFF = "(later)";
 interface PutOffContent { readonly mark: string; readonly also: readonly string[] }
 /** `?` is a JSON list of ids. */
 const OBJECTS = "object_id IN (SELECT value FROM json_each(?))";
@@ -143,7 +143,8 @@ export class Notifications<Content extends object> {
   close(target: NotificationTarget, state: Exclude<NotificationState, "new">): number {
     const [where, values] = condition(target);
     const from = state === "seen" ? "state = 'new'" : "state IN ('new', 'seen')";
-    const changed = Number(this.db.prepare(`UPDATE notifications SET state = ? WHERE ${from} AND ${where}`).run(state, ...values).changes);
+    // One that is over or put away comes back at no time, and its words go when they are old.
+    const changed = Number(this.db.prepare(`UPDATE notifications SET state = ?${state === "seen" ? "" : ", later_until = NULL"} WHERE ${from} AND ${where}`).run(state, ...values).changes);
     if (changed) this.options.changed?.();
     return changed;
   }

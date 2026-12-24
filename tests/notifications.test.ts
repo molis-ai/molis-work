@@ -152,6 +152,16 @@ test("something put off where it waits hides what its owner said about it, says 
   }
 });
 
+test("an owner's kind of any name is a kind like others: none is taken for what the person put off", t => {
+  const { all, clock, texts } = setup(t);
+  const { notification_id } = all.post(occurrence({ channel_id: "later", object_id: "42" }));
+  assert.deepEqual([texts(), all.putOffs()], [["No reply yet"], []]);
+  all.later(notification_id, new Date(clock.at + HOUR).toISOString());
+  clock.at += HOUR;
+  assert.equal(all.comeBackDue(), true);
+  assert.deepEqual(texts(), ["No reply yet"], "it comes back at its time, and is not deleted");
+});
+
 test("something else that waits about what was put off brings it back; news that waits for nobody does not", t => {
   const { all, clock, texts } = setup(t), until = new Date(clock.at + HOUR).toISOString(), of = { owner_id: OWNER };
   all.post(occurrence({ object_id: "work", waits: true, content: { text: "First question" } }));
@@ -250,6 +260,12 @@ test("after 30 days only the mark of its words stays: the same words are not tol
   assert.equal(all.post(occurrence()).outcome, "same");
   assert.deepEqual(all.post(occurrence({ content: { text: "Still no reply" } })), { notification_id, outcome: "changed" });
   assert.deepEqual(texts(), ["Still no reply", "Approve?"]);
+  // Put off to a time, and over before it: nothing comes back for it, so its words go like any other's.
+  const { notification_id: off } = all.post(occurrence({ key: "off", content: { text: "Later" } }));
+  all.later(off, new Date(clock.at + 90 * DAY).toISOString());
+  all.close({ notification_id: off }, "over");
+  clock.at += 31 * DAY;
+  assert.equal(all.prune(), 2);
 });
 
 test("a deleted project and a removed installation take their notifications with them, and nothing else", t => {

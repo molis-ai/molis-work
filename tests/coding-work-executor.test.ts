@@ -344,16 +344,20 @@ test("the session says where the whole conversation stands: a turn that ended wh
   const { run_id } = await invoke<{ run_id: string }>("run.start", { session_id, task: "PAINT_THE_BUTTON" });
   const waiting = await state("waiting");
   assert.deepEqual(waiting.runs.map(run => [run.ref.run_id, run.phase]), [[run_id, "completed"]]);
+  const OVER = /Nothing is given under this name now/u;
   assert.match(told[0]!, /BLUE_IS_DONE/u, "each of its turns is told what counts as done");
   held.resolve();
   // Looked at without a pause: in no moment between its wait and the round it goes on in is it over.
   let ended = await read();
   for (const end = Date.now() + 60_000; ended.state !== "ended"; ended = await read()) assert.ok(Date.now() < end, ended.state);
-  assert.deepEqual([ended.runs.length, told.at(-1)!.includes("BLUE_IS_DONE")], [2, true], "what goes on from it is told the same");
+  assert.deepEqual([ended.runs.length, told.at(-1)!.split("BLUE_IS_DONE").length, OVER.test(told.at(-1)!)], [2, 2, false], "what goes on from it goes by the same, told once");
   const input_id = randomUUID(), text = "PAINT_THE_BUTTON 标题也改", { plugin_install_id } = (await client.discover(owner)).find(view => view.capability_id === roles["run.start"].capability_id)!.provider;
   await client.invoke({ ...owner, original_input: { input_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: plugin_install_id!, action: roles["run.start"] } }, roles["run.start"], { session_id, task: text });
   assert.equal((await state("ended")).runs.length, 3);
-  assert.doesNotMatch(told.at(-1)!, /BLUE_IS_DONE/u);
+  assert.ok(told.at(-1)!.search(OVER) > told.at(-1)!.lastIndexOf("BLUE_IS_DONE"), "the person's own is told that it holds no more");
+  await invoke("run.start", { session_id, task: "PAINT_THE_BUTTON 再深一点" });
+  assert.equal((await state("ended")).runs.length, 4);
+  assert.ok(told.at(-1)!.lastIndexOf("BLUE_IS_DONE") > told.at(-1)!.search(OVER), "called back, it holds again");
 });
 
 test("Coding receipts follow the delivered task, handover and queued supplement on the same role call", { timeout: 90_000 }, async t => {

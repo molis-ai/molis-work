@@ -532,8 +532,10 @@ test("S-agent-handover S-surface-round what the person asks there themselves is 
   await w.start("WRITE_THE_REPORT with April.");
   await until(async () => (await w.rounds(part_id))[2]?.ended_at);
   const theirs = starts.mock.calls.flatMap(({ arguments: [request] }) => (request as { session: { session_id: string } }).session.session_id === part_id ? [request as { role: object }] : []);
-  const hands = (body: Body) => body.tools!.some(tool => tool.name === "follow-up-delegated-work"), assigned = (body: Body) => JSON.stringify(body.system).includes("scope the assigned task");
-  assert.deepEqual(w.seen.part.map(body => [hands(body), assigned(body)]), [[false, true], [true, false], [false, true]]);
+  const hands = (body: Body) => body.tools!.some(tool => tool.name === "follow-up-delegated-work"), assigned = (body: Body) => said(body).split("scope the assigned task").length - 1;
+  // What it is stands with each task that was handed over, ahead of its words, and stays there: it is no rule of a round, to come and go.
+  assert.deepEqual(w.seen.part.map(body => [hands(body), assigned(body)]), [[false, 1], [true, 1], [false, 2]]);
+  assert.ok(w.seen.part.every(body => !JSON.stringify(body.system).includes("scope the assigned task")));
   assert.deepEqual(theirs.map(request => "side_panel" in request.role), [true, false]);
   assert.deepEqual(w.failures, []);
 });
@@ -583,8 +585,11 @@ for (const how of ["is turned off", "only sleeps"] as const) test(`S-agent-hando
 });
 
 test("S-agent-handover S-agent-network once the conversation that handed it out is deleted, what is left there is the person's own: it goes on by itself and has its own network switch", { timeout: 120_000 }, async t => {
+  // The helper is back once the round that sent it is over: before that it is still taken up in it.
+  const over = Promise.withResolvers<void>();
+  t.after(() => over.resolve());
   const { w, part_id, there } = await handedOver(t, { part: [() => ({ name: "board-open", input: { id: "sources", title: "Sources", onFailure: "block-for-human" } }), () => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES: find the sources", idempotencyKey: "sources", background: true } } }),
-    ...Array.from({ length: 6 }, () => (body: Body) => !body.tools!.some(tool => tool.name === "delegate-work") ? "Sources listed." : said(body).includes("Sources listed") ? finishSteps(body.messages as never) ?? "All sourced." : "The helper is looking.")] });
+    ...Array.from({ length: 6 }, () => async (body: Body) => !body.tools!.some(tool => tool.name === "delegate-work") ? over.promise.then(() => "Sources listed.") : said(body).includes("Sources listed") ? finishSteps(body.messages as never) ?? "All sourced." : "The helper is looking.")] });
   const talk = w.adapter.conversation!;
   await talk.setNetwork!(w.session, "off");
   assert.equal((await talk.read(there)).network, "off");
@@ -594,6 +599,8 @@ test("S-agent-handover S-agent-network once the conversation that handed it out 
   await talk.setNetwork!(there, "on");
   assert.equal((await talk.read(there)).network, "on");
   await theyAsk(w, part_id, "CHECK_THE_FIGURES once more.");
+  await until(async () => (await w.rounds(part_id))[1]?.ended_at);
+  over.resolve();
   const all = await until(async () => { const rounds = await w.rounds(part_id); return rounds[2]?.ended_at ? rounds : undefined; });
   assert.deepEqual([all.map(round => round.phase), w.failures], [["completed", "completed", "completed"], []]);
 });

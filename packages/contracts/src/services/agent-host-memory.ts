@@ -13,6 +13,8 @@ export interface AgentMemoryFormationSlot {
 export interface AgentMemoryFormationContext {
   /** Existing operation identity; only used by deterministic filtering, never sent to the model. */
   replaying?: boolean;
+  /** What the person said before in this conversation, for what the sources mean. Not evidence: a draft cannot cite it. */
+  earlier?: readonly { text: string; occurred_at_ms: number }[];
   /** The cards what is drawn out may go on, and what belongs on each. */
   cards?: readonly import("./memory-cards.js").MemoryCardPlace[];
   existing: readonly { memory_id: string; version: number; used_in: import("./memory.js").MemoryUsedIn; kind: string; text: string }[];

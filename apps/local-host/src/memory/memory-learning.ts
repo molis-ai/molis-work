@@ -25,6 +25,8 @@ export interface MemoryLearningRequest {
   caller: MemoryCaller;
   said: string[];
   sources?: readonly AgentMemorySourceSnapshot[];
+  /** What the person said before in the same conversation: read for what the new messages mean, and drawn on already. */
+  earlier?: readonly AgentMemorySourceSnapshot[];
 }
 export interface MemoryLearningResult {
   ran: boolean;
@@ -40,7 +42,7 @@ export async function learnFromWork(service: MemoryService, request: MemoryLearn
   // Every original the caller gave is read whole (D-18): a window here would quietly make the oldest one not "their words".
   const said = request.said.map(text => text.trim()).filter(Boolean);
   if (!await stillWanted()) return { ran: false, reason: "Original inputs or learning permissions changed; nothing was saved.", learned: [] };
-  const result = await service.learnFromWork(request.caller, { said, ...(request.sources ? { sources: request.sources } : {}) });
+  const result = await service.learnFromWork(request.caller, { said, ...(request.sources ? { sources: request.sources } : {}), ...(request.earlier ? { earlier: request.earlier } : {}) });
   return { ran: result.formation.extraction.calls > 0,
     reason: result.formation.outcome === "completed" ? "Memory extraction completed." : result.formation.outcome === "skipped" ? "No memory signals were formed in this round." : "Memory formation did not fully complete; reconcile each item.",
     learned: result.learned, formation: result.formation, ...(result.recording_error ? { recording_error: result.recording_error } : {}) };

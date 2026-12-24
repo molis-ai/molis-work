@@ -157,7 +157,7 @@ export class MemoryService {
     });
     this.learning = createMemoryLearning({
       backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, cards, preferences: this.preferences, conversations: this.conversations, access: ports.access, operations: this.operations,
-      now, beforeEffect: ports.beforeEffect, bindFormationSources: ports.bindFormationSources,
+      now, beforeEffect: ports.beforeEffect, bindFormationSources: ports.bindFormationSources, sourceAllowed: this.promotions.sourceAllowed,
       isForgotten, offer: (caller, input) => this.writes.offer(caller, input),
     });
   }
@@ -227,7 +227,7 @@ export class MemoryService {
 
   worthLearning(caller: MemoryCaller, said: readonly string[]): boolean { return this.learning.worthLearning(caller, said); }
   learningContext(caller: MemoryCaller) { return this.learning.context(caller); }
-  learnFromWork(caller: MemoryCaller, input: { said: readonly string[]; sources?: readonly AgentMemorySourceSnapshot[] }) { return this.learning.learn(caller, input); }
+  learnFromWork(caller: MemoryCaller, input: { said: readonly string[]; sources?: readonly AgentMemorySourceSnapshot[]; earlier?: readonly AgentMemorySourceSnapshot[] }) { return this.learning.learn(caller, input); }
 
   signal(caller: MemoryCaller, report: MemorySignalReport): Promise<MemorySignalResult> { return this.writes.signal(caller, report); }
   async upkeep(caller: MemoryCaller, options: MemoryUpkeepOptions): Promise<MemoryUpkeepReport> {

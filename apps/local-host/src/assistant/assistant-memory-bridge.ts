@@ -478,7 +478,8 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
       refs.push({ run_id: ref.run_id, input_id: ref.input_id, version: "1", ...(original ? { original: { session_id: original.session_id as string, input_id: original.input_id as string, version: 1 as const } } : {}) });
     }
     if (new Set(refs.map(identity)).size !== refs.length) return null;
-    const said: string[] = [], snapshots = [];
+    // Each message is drawn on once, in the round that brought it; the ones before it only say what it is about.
+    const said: string[] = [], snapshots: AgentMemorySourceSnapshot[] = [], earlier: AgentMemorySourceSnapshot[] = [];
     for (const ref of refs) {
       const run = await readRun(ref.run_id);
       if (!run) return null;
@@ -487,8 +488,10 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
       const event = memoryInputSource({ actor_id: actor, session_id: task.session_id, kind: ref.original ? "original" : "supplement", input_id: ref.original?.input_id ?? ref.input_id! });
       const snapshot = memoryInputSnapshots(actor, [run]).find(item => item.event_id === event.event_id);
       if (!snapshot) return null;
+      if (ref.run_id !== trigger.run_id) { earlier.push(snapshot); continue; }
       said.push(source.text); snapshots.push(snapshot);
     }
+    if (!snapshots.length) return null;
     if ((await adapter.sessionLifecycle?.read({ session_id: task.session_id, runtime_id: adapter.descriptor.runtime_id }))?.view.state !== "active") return null;
     const current = store.get(actor, workId);
     if (current.archived || current.delegated_by || current.continuation_hold || current.session_id !== task.session_id
@@ -496,7 +499,7 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
     return { source: { actor_id: actor, work_id: workId, session_id: task.session_id, run_id: trigger.run_id, sources: refs },
       request: { caller: { current_scene: "assistant", spaces: [...spaces], actor_id: actor, project_id: projectId, consumer: "assistant", session_id: task.session_id, said_at: saidAt(snapshots), operation_id: task.key,
         work: { work_id: workId, title: current.title },
-        ...(current.character ? { character: { id: current.character.character_id, title: current.character.title } } : {}) }, said, sources: snapshots } };
+        ...(current.character ? { character: { id: current.character.character_id, title: current.character.title } } : {}) }, said, sources: snapshots, ...(earlier.length ? { earlier } : {}) } };
   } finally { db.close(); }
 }
 
@@ -512,6 +515,6 @@ export async function assistantMemorySources(home: string, adapter: AgentRuntime
     return now !== null && now.request.caller.project_id === first.request.caller.project_id
       && now.request.said.length === first.request.said.length && now.request.said.every((text, index) => text === first.request.said[index])
       && JSON.stringify(now.request.caller.spaces) === JSON.stringify(first.request.caller.spaces)
-      && JSON.stringify(now.request.sources) === JSON.stringify(first.request.sources);
+      && JSON.stringify([now.request.sources, now.request.earlier]) === JSON.stringify([first.request.sources, first.request.earlier]);
   } };
 }

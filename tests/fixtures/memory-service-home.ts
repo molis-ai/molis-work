@@ -24,14 +24,14 @@ export const STORE = memoryStorePlace(LOCAL_PERSON_ACTOR_ID);
 type Generation = NonNullable<ReturnType<NonNullable<Parameters<typeof memoryExtractor>[1]>>>;
 /** A bounded model response, passed through the production registered prompt, schema and extractor before the real SDK. */
 export function scriptedMemoryExtraction() {
-  let proposals: readonly (MemoryProposal & { replaces_text?: string; until?: string; check_first?: boolean })[] = [];
+  let proposals: readonly (MemoryProposal & { replaces_text?: string; until?: string; check_first?: boolean; card?: string })[] = [];
   /** What the Provider reported and whether a draft without a condition comes back with a blank one, as real models do. */
   /** promptIncludesCache is how the call's protocol reports input, as the Host gives it; left out, the fixture stands for no Host call. */
   let reply: { usage: Awaited<ReturnType<Generation>>["usage"]; blankTask: boolean; promptIncludesCache?: boolean } = { usage: [], blankTask: false };
   const generate: Generation = async (prompt, options) => {
     await options?.beforeDispatch?.();
     const data = parseFencedMaterials<{
-      sources: Array<{ id: string; text: string }>; existing?: Array<{ id: string; text: string }>;
+      sources: Array<{ id: string; text: string }>; existing?: Array<{ id: string; text: string }>; cards?: Array<{ id: string; name: string }>;
       destinations: Array<{ replacement?: string; task?: string; slots: Record<string, string> }>;
     }>(prompt);
     const drafts = proposals.map(proposal => {
@@ -43,6 +43,7 @@ export function scriptedMemoryExtraction() {
       if (!slot) throw new Error("Scripted draft has no authorized destination");
       const quoted = data.sources.filter(source => source.text.includes(proposal.quote));
       return { slot_id: slot, text: proposal.text, suggested_basis: proposal.basis, ...(proposal.until ? { until: proposal.until } : {}), ...(proposal.check_first ? { check_first: true } : {}),
+        ...(proposal.card ? { card: data.cards?.find(card => card.name === proposal.card)?.id ?? "none" } : {}),
         ...(proposal.applies_when ? { applies_when: { task: proposal.applies_when } } : reply.blankTask ? { applies_when: { task: "" } } : {}),
         evidence: (quoted.length ? quoted : data.sources.slice(0, 1)).map(source => ({ source_id: source.id, quote: proposal.quote })) };
     });

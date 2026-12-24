@@ -54,11 +54,11 @@ export function formationSlots(caller: MemoryCaller, snapshot: FormationSnapshot
 }
 
 /**
- * What the model sees beside the person's own words: the memories kept here and the cards, both the person's to read and change. Not the
+ * What the model sees beside the person's own words, new and before: the memories kept here and the cards, both the person's to read and change. Not the
  * title of the work nor what waits for them: either may come of what a page or a mail said, and what is drawn out here takes effect by itself.
  */
-export function formationContext(caller: MemoryCaller, snapshot: FormationSnapshot, cards: readonly MemoryCardPlace[] = [], replaying = false): NonNullable<MemoryFormationInput["context"]> {
-  return { replaying, ...(cards.length ? { cards: [...cards] } : {}),
+export function formationContext(caller: MemoryCaller, snapshot: FormationSnapshot, cards: readonly MemoryCardPlace[] = [], earlier: readonly AgentMemorySourceSnapshot[] = [], replaying = false): NonNullable<MemoryFormationInput["context"]> {
+  return { replaying, ...(cards.length ? { cards: [...cards] } : {}), ...(earlier.length ? { earlier: earlier.map(({ text, occurred_at_ms }) => ({ text, occurred_at_ms })) } : {}),
     existing: snapshot.existing.map(({ entry, meta }) => ({ memory_id: entry.memory_id, version: entry.version, used_in: memoryUsedIn(meta.spaces, spaceOf(caller)), kind: meta.kind, text: entry.text })) };
 }
 
@@ -117,6 +117,7 @@ interface LearningPorts {
     evidence?: MemoryEvidenceInput[]; from: MemoryCandidate["from"]; supersedes?: string | null; candidate_id?: string; candidate_version?: number }): Promise<MemoryWriteResult>;
   beforeEffect?(): void | Promise<void>;
   bindFormationSources?(refs: readonly AgentMemorySourceRef[]): void | Promise<void>;
+  sourceAllowed(actorId: string, refs: readonly AgentMemorySourceRef[]): boolean;
   isForgotten(kind: "memory" | "memory-candidate", id: string): boolean;
   now?: () => Date;
 }
@@ -176,10 +177,14 @@ export function createMemoryLearning(ports: LearningPorts) {
   const worthLearning = (caller: MemoryCaller, said: readonly string[]): boolean =>
     !!(said.at(-1) ?? "").trim() && !said.some(text => DO_NOT_REMEMBER.test(text)) && placeFor(caller) !== undefined;
 
+  /** What was said in 无痕, or made a memory the person forgot, is not shown to the model again. */
+  const earlierWords = (caller: MemoryCaller, earlier: readonly AgentMemorySourceSnapshot[]) => personOriginals(caller.actor_id, earlier).filter(source =>
+    ports.conversations.keeps({ ...caller, said_at: new Date(source.occurred_at_ms).toISOString() }) && ports.sourceAllowed(caller.actor_id, [source]) && !DO_NOT_REMEMBER.test(source.text));
+
   return {
     worthLearning,
     context: async (caller: MemoryCaller) => { const snap = await snapshot(caller); return formationContext(caller, snap, places(caller, snap)); },
-    learn: async (caller: MemoryCaller, input: { said: readonly string[]; sources?: readonly AgentMemorySourceSnapshot[] }): Promise<MemoryLearningResult> => {
+    learn: async (caller: MemoryCaller, input: { said: readonly string[]; sources?: readonly AgentMemorySourceSnapshot[]; earlier?: readonly AgentMemorySourceSnapshot[] }): Promise<MemoryLearningResult> => {
       caller = ports.operations.caller({ ...caller, source_use: "learning" });
       const backend = ports.backend.withCaller(caller);
       const skipped = async (): Promise<MemoryLearningResult> => ({ learned: [], formation: await backend.candidates.form({
@@ -193,7 +198,7 @@ export function createMemoryLearning(ports: LearningPorts) {
       if (!slots.length) return skipped();
       const changed = { context: false }, notes = new Map<string, AgentMemoryDraftNote>();
       const formation = await backend.candidates.form({ operation_id: mark.operation_id, trigger: "run-end", sources: refs,
-        slots, context: formationContext(caller, snap, places(caller, snap), !!retrying), noted: (slot, note) => { notes.set(slot, note); }, validate_context: answered => validateContext(caller, snap, changed, answered === true),
+        slots, context: formationContext(caller, snap, places(caller, snap), earlierWords(caller, input.earlier ?? []), !!retrying), noted: (slot, note) => { notes.set(slot, note); }, validate_context: answered => validateContext(caller, snap, changed, answered === true),
         ...optSignal(caller.signal) });
       const learned: MemoryLearned[] = [];
       try {
@@ -296,6 +301,7 @@ export interface PreparedMemoryExtraction {
   slots: Map<string, AgentMemoryExtractionRequest["slots"][number][]>;
   payload: {
     sources: Array<{ id: string; said_on: string; text: string }>;
+    earlier?: Array<{ said_on: string; text: string }>;
     existing?: Array<Omit<NonNullable<AgentMemoryExtractionRequest["context"]>["existing"][number], "memory_id" | "version"> & { id: string }>;
     destinations: Array<{ replacement?: string; task?: string; slots: Record<string, string> }>;
   };
@@ -333,6 +339,7 @@ export function prepareMemoryExtraction(
     slots,
     payload: {
       sources: input.sources.map((source, index) => ({ id: `s${index}`, said_on: saidOn(source.occurred_at_ms), text: source.text })),
+      ...(input.context?.earlier?.length ? { earlier: input.context.earlier.map(({ text, occurred_at_ms }) => ({ said_on: saidOn(occurred_at_ms), text })) } : {}),
       ...(input.context?.cards?.length ? { cards: input.context.cards.map(({ card_id: _id, ...card }, index) => ({ id: `c${index}`, ...card })) } : {}),
       ...(existing.length ? { existing: existing.map(({ memory_id, version: _version, ...entry }) => ({ id: memories.get(memory_id)!, ...entry })) } : {}),
       destinations: [...destinations.values()],

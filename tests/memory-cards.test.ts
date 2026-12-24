@@ -5,7 +5,7 @@ import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/moli
 import type { MemoryCardAccess, MemoryCardChange, MemoryKind, MemorySpaces } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryRuntimePolicy } from "@molis-ai/molis-work-app-local-host";
 import type { BroughtCategories, MemoryCaller, MemoryCardsPort } from "@molis-ai/molis-work-service-memory";
-import { memoryServiceHome, originalMemorySources, policyFacts, STORE, storedText } from "./fixtures/memory-service-home.js";
+import { memoryServiceHome, originalMemorySources, policyFacts, scriptedMemoryExtraction, STORE, storedText } from "./fixtures/memory-service-home.js";
 
 // Categories, cards and memories (116-3, decision 122): what a card is for, what goes on it, and who opens it. Through the real SDK store.
 const APP = "io.molis.work";
@@ -19,16 +19,16 @@ const films: BroughtCategories = { provider_id: FILMS, name: "放映", categorie
   cards: [{ card_id: "venue", ...guide("场地", "场地怎么进", "写指引时", "Venue") }, { card_id: "kit", ...guide("设备", "要借的设备", "安排设备时", "Equipment"), suggests_everywhere: true }] }] };
 
 async function home(t: Parameters<typeof memoryServiceHome>[0]) {
-  const brought: BroughtCategories[] = [films], opens = new Map<string, MemoryCardAccess>(), linked = new Set<string>(), originals = originalMemorySources(["project-a", "project-b"]);
+  const brought: BroughtCategories[] = [films], opens = new Map<string, MemoryCardAccess>(), linked = new Set<string>(), originals = originalMemorySources(["project-a", "project-b"]), extraction = scriptedMemoryExtraction();
   const cards: MemoryCardsPort = { brought: () => brought, opens: (at, reader) => opens.get(`${at.card_id} ${reader.plugin_id ?? reader.consumer}`) ?? "usual" };
-  const f = await memoryServiceHome(t, { projects: ["project-a", "project-b", PERSONAL_SPACE_PROJECT_ID], cards, sources: originals.port, access: { crosses: project => linked.has(project), projects: () => ["project-a", "project-b"] } });
+  const f = await memoryServiceHome(t, { projects: ["project-a", "project-b", PERSONAL_SPACE_PROJECT_ID], cards, sources: originals.port, generate: extraction.generate, access: { crosses: project => linked.has(project), projects: () => ["project-a", "project-b"] } });
   const service = await f.open();
   const change = (request: MemoryCardChange, who = person()) => service.changeCards(who, request);
   const keep = async (text: string, spaces: MemorySpaces, card_id?: string, kind: MemoryKind = "convention") => (await service.write(person(), { text, spaces, kind, ...(card_id ? { card_id } : {}) })).memory!;
   const on = async (id: string) => (await service.list(person(), { card_id: id })).items.map(item => item.text).sort();
   const given = async (caller: MemoryCaller) => { const { directory } = await service.list(caller);
     return { cards: directory!.cards.map(card => [card.name, card.count]), unfiled: directory!.unfiled }; };
-  return { ...f, service, brought, opens, linked, originals, change, keep, on, given };
+  return { ...f, service, brought, opens, linked, originals, extraction, change, keep, on, given };
 }
 
 test("a memory is on several cards and stays one; on none it is unfiled, and taking a card away never takes a memory", { timeout: 60_000 }, async t => {
@@ -105,6 +105,11 @@ test("what is filed on a card is used everywhere only once the person chose so f
   const pending = await f.service.propose(assistant(), { text: "备用灯泡放二楼", kind: "convention", basis: "inferred", why: "提过一次", from: "work", card_id: KIT });
   const kept = (await f.service.accept(person(), pending.candidate_id)).memory!;
   assert.deepEqual([kept.spaces, kept.cards], [["*"], [KIT]]);
+  // So does what the AI notes by itself there; on any other card it is used only where it was said, whatever the plugin suggests.
+  const noted = async (text: string, card: string) => { f.extraction.set([{ text, kind: "convention", basis: "explicit", quote: text, card }]);
+    const { learned } = await f.service.learnFromWork({ ...assistant(), operation_id: randomUUID() }, { said: [text], sources: [f.originals.add(randomUUID(), text)] });
+    assert.equal(learned[0]?.outcome, "written", learned[0]?.reason); const { spaces, cards } = (await f.service.list(person())).items.find(item => item.text === text)!; return [spaces, cards]; };
+  assert.deepEqual([await noted("设备当天清点一遍", "Equipment"), await noted("场地提前一小时开门", "Venue")], [[["*"], [KIT]], [["project-a"], [VENUE]]]);
 });
 
 test("an AI files only where it may; anything else stays unfiled and is kept all the same", { timeout: 60_000 }, async t => {

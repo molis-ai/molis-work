@@ -44,37 +44,30 @@ async function fixture(t: Parameters<typeof memoryServiceHome>[0], now?: () => D
 }
 
 // MEM-09: actual Node candidate queue, formal CAS, journal and undo must finish; no mocked promotion owner.
-test("MEM-09 two independent originals promote once; repeating an original under a new job is not evidence", { timeout: 20_000 }, async t => {
+test("MEM-09 an original promotes once, also under a new job, and undoing it keeps that message from forming the memory again", { timeout: 20_000 }, async t => {
   const env = await fixture(t), text = "以后发布前先跑全量回归";
-  const first = snapshot("person-input-1", text), second = snapshot("person-input-2", text);
-  const initial = await env.learn("first", [first]);
-  assert.equal(initial[0]!.outcome, "candidate");
-  assert.equal((await env.memory().list(person, { spaces: ["project-a"] })).items.length, 0);
+  const first = snapshot("person-input-1", text);
+  assert.deepEqual((await env.learn("first", [first])).map(item => item.outcome), ["written"]);
   assert.deepEqual(await env.learn("different-job-same-original", [first]), []);
-  assert.equal((await env.memory().candidates(person, { spaces: ["project-a"] })).length, 1);
-  const repeated = await env.learn("second", [second]);
-  assert.equal(repeated[0]!.outcome, "written");
   const [entry] = (await env.memory().list(person, { spaces: ["project-a"] })).items;
   assert.ok(entry);
-  assert.equal(entry.basis, "repeated");
+  assert.equal(entry.basis, "explicit");
   assert.deepEqual(entry.approved_by, { by: "policy", policy: "memory.write-gate", version: 1 });
   const changes = (await env.memory().changes(person)).filter(item => item.kind === "auto_kept");
   assert.equal(changes.length, 1);
   assert.equal(changes[0]!.undoable, true);
   assert.equal((await env.memory().history(person, entry.memory_id)).revisions.length, 1);
-  assert.ok(!("source_refs" in (await env.memory().candidates(person, { spaces: ["project-a"] }))[0]!), "internal source refs do not leak into Action views");
   await env.reopen();
   await env.memory().undo(person, changes[0]!.change_id);
   assert.equal((await env.memory().list(person, { spaces: ["project-a"] })).items.length, 0);
-  assert.equal(env.memory().sourceAllowed(actor, [first, second]), false, "undo removal suppresses every contributing original");
+  assert.equal(env.memory().sourceAllowed(actor, [first]), false, "undo removal suppresses the contributing original");
 });
 
 // MEM-21: extraction lands in the one durable candidate box; a candidate that waited past its 14 days can be neither
-// accepted nor promoted by a later independent original (repeats are not independent evidence: the MEM-09 case above and
-// memory-learning.test.ts MEM-SOURCE-07).
-test("MEM-21 an expired candidate cannot be accepted and a later independent original does not promote it", { timeout: 20_000 }, async t => {
+// accepted nor promoted by a later original.
+test("MEM-21 an expired candidate cannot be accepted, and a later original does not promote it", { timeout: 20_000 }, async t => {
   let clock = 1_795_000_000_000;
-  const env = await fixture(t, () => new Date(clock)), text = "以后发布前先写回滚步骤";
+  const env = await fixture(t, () => new Date(clock)), text = "以后发布前先写回滚步骤"; env.memory().savePrefs(person, "project", { auto: false });
   assert.equal((await env.learn("first", [snapshot("person-input-1", text)]))[0]!.outcome, "candidate");
   const [waiting] = await env.memory().candidates(person, { spaces: ["project-a"] });
   assert.ok(waiting); assert.equal(waiting.state, "pending");
@@ -87,18 +80,16 @@ test("MEM-21 an expired candidate cannot be accepted and a later independent ori
   assert.ok(!(await env.memory().changes(person)).some(item => item.kind === "auto_kept"));
 });
 
-test("MEM-09 whole-message meaning, unknown sources, non-person sources and duplicate source ids cannot promote", { timeout: 20_000 }, async t => {
-  const env = await fixture(t);
-  const text = "以后发布前先跑全量回归";
-  const quoted = "假设同事说“以后发布前先跑全量回归”，不要把它当成我的要求。";
-  const result = await env.learn("quoted", [snapshot("quote-1", quoted), snapshot("quote-2", quoted)], proposal(text));
-  assert.equal(result[0]!.outcome, "candidate");
-  assert.equal((await env.memory().candidates(person, { spaces: ["project-a"] }))[0]!.basis, "inferred");
+test("MEM-09 a scrap of a message, a claim with nothing behind it, and words that are not the person's cannot promote", { timeout: 20_000 }, async t => {
+  const env = await fixture(t), text = "以后发布前先跑全量回归";
+  const [scrap] = await env.learn("scrap", [snapshot("scrap-1", "发布的事明天再说，先看文档")], proposal(text, { quote: "发布" }));
+  assert.equal(scrap!.outcome, "candidate");
+  const [internal] = await env.memory().candidates(person, { spaces: ["project-a"] });
+  assert.ok(!("source_refs" in internal!), "internal source refs do not leak into Action views");
   assert.equal((await env.memory().offer(caller("naked-repeat"), { text: "以后邮件统一用中文", kind: "convention", basis: "repeated", why: "模型声称重复", from: "extraction" })).outcome, "candidate");
   const beforeModel = await env.raw(person).candidates.list();
   await assert.rejects(env.learn("model", [{ ...snapshot("model-1", "以后版本号写在标题"), speaker: { kind: "model", id: "assistant" } }]), { code: "MEMORY_NOT_ACCEPTED" });
   assert.deepEqual(await env.raw(person).candidates.list(), beforeModel, "non-person originals create no candidate");
-  await env.learn("duplicate-ids", [snapshot("only-one", "以后先列风险"), snapshot("only-one", "以后先列风险")]);
   assert.equal((await env.memory().list(person, { spaces: ["project-a"] })).items.length, 0);
 });
 
@@ -210,7 +201,7 @@ test("MEM-09 cancellation and current automatic/formation switches are rechecked
 });
 
 test("MEM-09 manual acceptance and explicit saves retain source identity for permanent forgetting", { timeout: 20_000 }, async t => {
-  const env = await fixture(t), text = "以后邮件只写确认过的数字";
+  const env = await fixture(t), text = "以后邮件只写确认过的数字"; env.memory().savePrefs(person, "project", { auto: false });
   const source = snapshot("accepted-source", text);
   const [suggestion] = await env.learn("manual-review", [source]);
   const accepted = await env.memory().accept(person, suggestion!.candidate_id!);

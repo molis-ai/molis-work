@@ -15,7 +15,7 @@ import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, DEMO_
 import { openTestShelfStore, saveShelfSettings, shelfStoreProvider, testShelfRoot } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
+import { mainlineActions, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
@@ -43,7 +43,7 @@ test("a long article put on the Shelf from its card arrives whole, though the li
     return createLocalFeedApplication(store.db).ingestItem({ source, externalId: "article", title: "长文章", summary: "一句话", body, occurredAt: new Date().toISOString(), attention: false }).item;
   });
   const now = Date.now(), owner = await f.host.localPersonContext(project.reference);
-  const line = await f.host.actionClient(project.reference).invoke(owner, mainlineActions.line, { from: new Date(now - 86_400_000).toISOString(), to: new Date(now + 86_400_000).toISOString(), now: new Date(now + 1_000).toISOString() });
+  const line = await f.host.actionClient(project.reference).invoke(owner, mainlineActions.line, { from: new Date(now - 86_400_000).toISOString(), to: new Date(now + 86_400_000).toISOString(), now: new Date(now + 1_000).toISOString() }) as WorkLineReadResult;
   const event = line.events.find(one => one.subject.id === item.item_id)!;
   assert.equal(event.content, "一句话");
   const put = async (about: object | undefined) => {

@@ -78,7 +78,8 @@ export interface PluginNotificationClient {
   send(input: PluginNotificationPost): Promise<PluginNotificationReceipt>;
   /**
    * Over: what this plugin said about the object, its reminders included, is taken down wherever it stands. Any call of the plugin's own that
-   * may write can do it, so the action that deletes the object does, with no permission of its own.
+   * may write can do it, so the action that deletes the object does, with no permission of its own. It counts from when it is called: a `send`
+   * called before it is taken down too, though still on its way; something new said after it stands.
    */
   settle(target: PluginNotificationSettle): Promise<void>;
 }

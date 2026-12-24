@@ -56,13 +56,16 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
     }
     return { open: { surface: open.surface, id: open.id, project_id: projectId } };
   };
+  // Each call waits for its own caller's check, so a later one may write first. What counts is the order they were asked in: taking down
+  // reaches what was asked to be told before it, though not written yet, and nothing that was asked after it.
+  const telling = new Set<{ readonly about: string | undefined; over?: true }>(), taking = new Set<{ readonly about: string; readonly keep: string[] }>();
   /** Writes once the call's effect is allowed; everything is asked again after the wait. */
-  const write = async <T>(tells: boolean, run: (notices: Parameters<Parameters<typeof withPersonNotices>[2]>[0]) => T): Promise<T | undefined> => {
+  const write = async <T>(tells: boolean, run: () => T): Promise<T> => {
     const scope = currentPluginInvocation();
     check(scope, tells);
     await awaitPluginEffect();
     check(scope, tells);
-    return withPersonNotices(home, tells, run);
+    return run();
   };
   return Object.freeze<PluginNotificationClient>({
     async send(input) {
@@ -70,12 +73,29 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
       if (!filled(input.key)) throw invalid("key");
       const channel = declaredChannel(manifest, input.channel_id);
       const content = { text: words(input.title, "title"), ...(input.body === undefined ? {} : { detail: words(input.body, "body") }), ...target(input.open) };
-      const { notification_id, outcome } = (await write(true, notices => notices.say({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, partition_id: projectId }, channel, content, `own:${input.key}`)))!;
-      return Object.freeze({ notification_id, outcome });
+      const one: { readonly about: string | undefined; over?: true } = { about: input.open?.id }, earlier = [...taking].filter(({ about }) => about === one.about);
+      telling.add(one);
+      try {
+        const { notification_id, outcome } = await write(true, () => withPersonNotices(home, true, notices => {
+          const receipt = notices.say({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, partition_id: projectId }, channel, content, `own:${input.key}`);
+          if (one.over) notices.all.close({ notification_id: receipt.notification_id }, "over");
+          // The same said again is not news: it goes with what was said before.
+          if (receipt.outcome !== "same") for (const { keep } of earlier) keep.push(receipt.notification_id);
+          return receipt;
+        })!);
+        return Object.freeze({ notification_id, outcome });
+      } finally { telling.delete(one); }
     },
     async settle({ id }) {
       if (!filled(id)) throw invalid("id");
-      await write(false, notices => { notices.all.close({ owner_id: manifest.plugin_uuid, partition_id: projectId, object_id: id }, "over"); });
+      const one = { about: id, keep: [] as string[] }, earlier = [...telling].filter(({ about }) => about === id);
+      taking.add(one);
+      try {
+        await write(false, () => {
+          withPersonNotices(home, false, notices => notices.all.close({ owner_id: manifest.plugin_uuid, partition_id: projectId, object_id: id, keep: one.keep }, "over"));
+          for (const told of earlier) told.over = true;
+        });
+      } finally { taking.delete(one); }
     },
   });
 }

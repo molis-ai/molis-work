@@ -437,6 +437,14 @@ test("saving a model service of the person's own leaves the platform credit swit
   // Nobody is signed in: the service is there to be named, and a call that names none still has no model, so nothing that waits is told it is ready.
   assert.deepEqual([saved.first_model_ready, saved.platform_credits], [false, true]);
   assert.equal((await call("/api/settings/models")).default_ready, false);
+  // Signed in, the platform's model is there only while there are credits left.
+  const { controller } = bindLease(home, t, "alice-default-ready");
+  for (const [available_credits, ready] of [["0", false], ["50000", true]] as const) {
+    clearManagedStatusCache();
+    t.mock.method(globalThis, "fetch", async () => Response.json({ available_credits, reserved_credits: "0", monthly_used_credits: "0", models: [] }));
+    assert.equal((await call("/api/settings/models")).default_ready, ready, `${available_credits} credits`);
+  }
+  controller.abort();
   await postProvider("managed", { model_id: "molis/deepseek-v4-pro" });
   assert.deepEqual(readManagedPreferences(home), { active_track: "managed", model_id: "molis/deepseek-v4-pro" }, "changing the default platform model leaves the switch alone");
   assert.equal((await postProvider("managed", { active_track: "byok" })).default_ready, true, "turned off by the person, their own is the default");

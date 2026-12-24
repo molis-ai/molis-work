@@ -56,6 +56,10 @@ async function handleModelPricePost(
   sendLocalWebJson(response, 200, saved);
 }
 
+/** Whether a call that names no model can be answered now: one is chosen for it and, where that is the platform's, there are credits left. */
+const defaultReady = (chosen: boolean, managed: Awaited<ReturnType<typeof managedSettingsView>>): boolean =>
+  chosen && !(managed.active_track === "managed" && managed.balance_insufficient);
+
 async function handleModelListGet(
   response: ServerResponse, url: URL, withCatalog: LocalWebCatalogRunner, homeDirectory: string | undefined,
 ): Promise<void> {
@@ -71,7 +75,7 @@ async function handleModelListGet(
   });
   // Each provider's last real check comes with it, so the page can tell "never verified" from "verified" (PF-A04).
   const managed = await managedSettingsView(home, { preferences: read.preferences });
-  const listed = { providers, health: withModelChecks(homeDirectory, read.providers, read.health), managed, default_ready: read.default_ready };
+  const listed = { providers, health: withModelChecks(homeDirectory, read.providers, read.health), managed, default_ready: defaultReady(read.default_ready, managed) };
   if (url.searchParams.get("setup") !== "1") {
     sendLocalWebJson(response, 200, listed);
     return;
@@ -255,7 +259,8 @@ export async function handleModelSettingsHttp(
         return { preferences, default_ready: selectConfiguredTextModel(home, catalog.models) !== undefined };
       });
       control.assertCurrent();
-      sendLocalWebJson(response, 200, { managed: await managedSettingsView(home, { preferences }), default_ready });
+      const managed = await managedSettingsView(home, { preferences });
+      sendLocalWebJson(response, 200, { managed, default_ready: defaultReady(default_ready, managed) });
     } else if (request.method === "POST" && providerId && match[2] === "/models") {
       control.assertCurrent();
       // The models the service offers, to pick from (§13.2). Nothing is stored; the key is resolved inside the catalog,

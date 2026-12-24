@@ -2,6 +2,7 @@ import {
   isModelPrice,
   MODEL_FALLBACK_SETTING as FALLBACK_KEY,
   TEXT_MODEL_API_FORMATS,
+  type ModelApiFormat,
   type ModelFallbackSetting,
   type ModelPrice,
 } from "@molis-ai/molis-work-contracts/services/models";
@@ -17,6 +18,7 @@ interface ReleasedKey {
 }
 interface SavedProvider {
   checked: boolean;
+  provider: { api_format: ModelApiFormat };
   first_model_ready?: boolean;
   /** Platform credits are on: a call that names no model does not use this service. */
   platform_credits?: boolean;
@@ -584,7 +586,7 @@ async function saveModelProvider(view: ModelView, detail: HTMLElement, provider:
   if (adding) view.focusProvider(provider);
   view.status(
     globalThis.t.text(
-      saved.platform_credits ? "workbench.settings-models.saved-platform-credits-on"
+      saved.platform_credits && TEXT_MODEL_API_FORMATS.includes(saved.provider.api_format) ? "workbench.settings-models.saved-platform-credits-on"
         : saved.checked
         ? "workbench.settings-models.connection-check-passed-saved-applies-next-run"
         : "workbench.settings-models.saved-next-run-test-model-verify-its-response",
@@ -592,7 +594,12 @@ async function saveModelProvider(view: ModelView, detail: HTMLElement, provider:
   );
   view.released(saved.released_key);
   if (saved.first_model_ready) view.otherTabs?.postMessage("ready");
-  await view.options.saved?.({ first: Boolean(saved.first_model_ready), ready: !saved.platform_credits && saved.health?.status === "ready" });
+  tellSaved(view, { first: Boolean(saved.first_model_ready), ready: !saved.platform_credits && saved.health?.status === "ready" });
+}
+
+/** Tells what waited for a model. It may read the settings again first, so it is not waited for: the page can be used meanwhile. */
+function tellSaved(view: ModelView, status: { first: boolean; ready: boolean }) {
+  void Promise.resolve(view.options.saved?.(status)).catch(error => view.showFailure(error));
 }
 
 /** Turns platform credits on or off, or changes their default model; what waited for a model hears when one is there now. */
@@ -601,7 +608,7 @@ async function saveManaged(view: ModelView, change: { active_track?: "managed" |
   await view.refresh();
   if (change.active_track === undefined || !ready) return;
   view.otherTabs?.postMessage("ready");
-  await view.options.saved?.({ first: true, ready });
+  tellSaved(view, { first: true, ready });
 }
 
 async function handleModelClick(view: ModelView, button: HTMLButtonElement) {

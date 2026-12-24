@@ -293,5 +293,6 @@ test("Form: publishing shares questions only, even when collecting, and saves an
   await assert.rejects(mover.invoke(publishingActions.open, here), { code: "placement.publish_withdrawn" });
   await assert.rejects(save(), { code: "placement.publish_withdrawn" });
   assert.equal((await read()).title, "项目问卷");
-  assert.deepEqual((await personal.invoke(formActions.results, { id })).items.map(({ title: _title, ...answer }) => answer), [submission]);
+  assert.deepEqual((await personal.invoke(formActions.results, { id })).items,
+    [{ ...submission, title: "现场", answered: "参会方式：现场\n留言：private-answer" }]);
 });

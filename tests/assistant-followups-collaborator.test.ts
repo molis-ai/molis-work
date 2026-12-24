@@ -12,6 +12,7 @@ import type { AssistantSavedText, AssistantWorkState } from "@molis-ai/molis-wor
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { RECURRENCE_MAX_COUNT } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { AssistantFollowUpRecords, AssistantFollowUps, AssistantStore, type AssistantFollowUpPorts } from "@molis-ai/molis-work-app-local-host";
 import { dueClock } from "./fixtures/due-clock.js";
@@ -292,4 +293,35 @@ test("an Agent runtime that becomes ready long after startup attaches the timed 
   assert.equal(attempts, whenAttached);
   started.resolve();
   await turn();
+});
+
+test("assistant follow-ups reject invalid time_zone with coded ActionError instead of raw RangeError", async t => {
+  const h = harness("2026-10-15T08:00:00.000Z");
+  t.after(() => h.close());
+  const badZone = (error: unknown) =>
+    error instanceof ActionError && error.code === "assistant.invalid" && error.text_key === "workbench.assistant.error.report-zone";
+  const badRepeat = (error: unknown) =>
+    error instanceof ActionError && error.code === "assistant.invalid" && error.text_key === "workbench.assistant.error.schedule-repeat";
+
+  await assert.rejects(
+    h.followUps.save({ work_id: "w1", text: "检查进度", at: "2026-10-15T10:00:00.000Z", repeat: EVERY_DAY, label: "坏时区重复", time_zone: "Mars/Olympus" }),
+    badZone,
+  );
+  await assert.rejects(
+    h.followUps.save({ work_id: "w1", text: "检查进度", at: "2026-10-15T10:00:00.000Z", label: "坏时区单次", time_zone: "Not/A_Zone" }),
+    badZone,
+  );
+  await assert.rejects(
+    h.followUps.save({ work_id: "w1", text: "检查进度", at: "2026-10-15T10:00:00.000Z", repeat: { unit: "day", every: 1, count: RECURRENCE_MAX_COUNT + 1 }, label: "超限重复" }),
+    badRepeat,
+  );
+  assert.deepEqual([h.followUps.list("w1"), h.waiting()], [[], []]);
+
+  const badDefault = harness("2026-10-15T08:00:00.000Z", { timeZone: "Bad/Zone" });
+  t.after(() => badDefault.close());
+  await assert.rejects(
+    badDefault.followUps.save({ work_id: "w1", text: "检查进度", at: "2026-10-15T10:00:00.000Z", repeat: EVERY_DAY, label: "坏默认时区" }),
+    badZone,
+  );
+  assert.deepEqual([badDefault.followUps.list("w1"), badDefault.waiting()], [[], []]);
 });

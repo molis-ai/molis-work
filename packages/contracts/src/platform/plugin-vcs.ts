@@ -46,7 +46,7 @@ export type PluginVcsDirectory =
 export type PluginVcsPreset =
   | "no-hooks"
   | "no-content-filters"
-  /** Push through an alias the platform builds from the repository's own configuration of this remote. */
+  /** Push through an alias the platform builds from the repository's own configuration of this remote; `ls-remote` asks only through it. */
   | { readonly pinned_push_remote: string };
 
 export interface PluginVcsIdentity { readonly name: string; readonly email: string }
@@ -85,6 +85,8 @@ export interface PluginVcsRunInput {
   readonly scratch_index?: PluginVcsScratchIndex;
   /** Stream `cat-file blob` or `merge-file -p` stdout to a new file in this call's scratch area instead of returning it in memory. */
   readonly stdout_to?: { readonly scratch_id: string; readonly name: string };
+  /** How long to wait for a remote that is asked where a branch is (`ls-remote` only), 1 to 60 seconds; without an answer by then, `vcs.timeout`. */
+  readonly timeout_ms?: number;
 }
 
 /** What a run answered. A run the platform stopped (time, size, a cancelled call) is a refusal, not a result. */

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { nextRecurrenceTimes, recurrenceProblem, wallClockIn, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
+import { isTimeZone, nextRecurrenceTimes, recurrenceProblem, wallClockIn, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -130,6 +130,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     const at = new Date(String(input.at)), now = ports.now().getTime();
     if (Number.isNaN(at.getTime()) || at.getTime() <= now) throw assistantErrors.invalid("Follow-up must have a future date and time", { key: "workbench.assistant.error.schedule-time" });
     const time_zone = input.time_zone || ports.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (typeof time_zone !== "string" || !isTimeZone(time_zone)) throw assistantErrors.invalid("Follow-up has an unrecognized time zone", { key: "workbench.assistant.error.report-zone" });
     // A rule keeps time by the minute: a first time with seconds goes to the next whole one, so that it is not past already.
     const repeat = input.repeat ? timingOf(input.repeat, new Date(Math.ceil(at.getTime() / 60_000) * 60_000).toISOString(), time_zone) : null;
     if (repeat && recurrenceProblem(repeat.rule, repeat.start)) throw assistantErrors.invalid("Follow-up has an unusable repeat rule", { key: "workbench.assistant.error.schedule-repeat" });

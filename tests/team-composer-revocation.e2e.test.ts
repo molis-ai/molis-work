@@ -62,7 +62,7 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
   const document = pages.create({ title: "Shared page", body: {type:"doc",content:[{type:"paragraph", attrs:{note:sharedNote}, content:[{type:"text",text:"Shared paragraph"}]}]} });
   pages.comments.append({ page_id: document.id, thread_id: "posted", request_id: "seed", body: "Existing thread", anchor: { kind: "document" } });
   pages.close();
-  const key = "molis.assistant.new-draft:" + projectId;
+  const key = "molis.assistant.new-drafts:" + projectId;
   const participant = {kind:"human",userId,id:"member"};
   const lease = {signal:new AbortController().signal,assertCurrent:assertTeamCurrent,async accessToken(){return "test";}};
   // Authorize the page and accept its seed, then withhold acknowledgements across navigation.
@@ -229,12 +229,14 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
       globalThis.molisWorkRequest = Object.assign((path, options) => {
         const result = request(path, options);
         if (!path.endsWith("/api/assistant/composer-draft") || typeof options.body?.value !== "string") return result;
-        testComposerWrites.push(options.body.value);
+        // One list for every window: this one's draft is its only entry.
+        const { text } = JSON.parse(options.body.value).at(-1);
+        testComposerWrites.push(text);
         const gated = testComposerWrites.length === 1
           ? result.then(async saved => { await new Promise(resolve => window.releaseFirstComposerWrite = resolve); return saved; })
           : result;
-        gated.then(() => { window.testSavedComposerDraft = options.body.value; },
-          () => { window.testRefusedComposerDraft = options.body.value; });
+        gated.then(() => { window.testSavedComposerDraft = text; },
+          () => { window.testRefusedComposerDraft = text; });
         return gated;
       }, request);
     }`);
@@ -273,7 +275,7 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
   const assistant = recovered.find(file => file.source.owner === "assistant");
   assert.ok(assistant);
   assert.deepEqual(assistant.source, { teamId: team.teamId, spaceId: team.spaceId, userId, owner: "assistant",
-    projectId, key: JSON.stringify(["system", key, null]), revision: 2 });
+    projectId, key: JSON.stringify(["system", key, "0"]), revision: 2 });
   assert.equal(assistant.body, draft);
   const pageDrafts = recovered.filter(file => file.source.owner === "94020ba8-1177-4976-a21a-f2ee58b702e2");
   for (const pageDraft of pageDrafts) {

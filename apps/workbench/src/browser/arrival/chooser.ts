@@ -471,6 +471,7 @@ function mountChooser(host: Host): void {
     const id = state.selected && state.selected !== PERSONAL ? state.selected : "";
     document.body.dataset.routePrefix = id ? "/projects/" + encodeURIComponent(id) : "";
     document.body.dataset.projectId = id;
+    document.body.dataset.projectTitle = id && nameOf(id);
     return id ? { id, title: nameOf(id) } : null;
   };
   // Resolve the initial partition before reading its drafts, material kinds and executors.

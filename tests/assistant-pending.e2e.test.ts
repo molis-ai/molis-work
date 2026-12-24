@@ -375,6 +375,44 @@ for (const later of ["", "later words"]) test(`CUI-18: another window's new draf
   await second.wait(`document.querySelector('[data-assistant-head]')?.dataset.about === 'new' && ${field}.value === "B words"`);
 });
 
+test("CUI-18: a first message whose window closed before its answer is no longer offered once it is found to have arrived", { timeout: 120_000 }, async t => {
+  const browser = await projectPage(t); if (!browser) return;
+  const { targetId } = await browser.command<{ targetId: string }>("Target.createTarget", { url: `${browser.origin}/projects/${browser.projectId}/`, newWindow: true });
+  const second = await browser.openPage(targetId);
+  await second.wait(`window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`);
+  const barrier = await sendBarrier({ ...browser, sessionId: second.sessionId }, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
+  await second.evaluate(`(() => { const input = ${field}; input.value = ${JSON.stringify(a)}; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await second.click(send);
+  assert.equal((await barrier.next()).responseStatusCode, 200);
+  await browser.command("Target.closeTarget", { targetId });
+  await browser.command("Page.bringToFront", {}, browser.sessionId);
+  await newWords(browser, "my own words");
+  await reopened(browser, "my own words");
+  await browser.waitFor(`document.querySelector('${restore}')?.checkVisibility()`);
+  await browser.click("[data-assistant-composer] [data-composer-notice]");
+  await browser.waitFor(`!document.querySelector('${restore}') && !document.querySelector('[data-assistant-composer] .mw-composer__notice')`);
+  await reopened(browser, "my own words");
+  assert.equal(await browser.evaluate(`!!document.querySelector('${restore}')`), false);
+});
+
+test("CUI-18: two windows that write a new conversation at the same time each come back to their own words", { timeout: 120_000 }, async t => {
+  const browser = await projectPage(t); if (!browser) return;
+  const second = await otherWindow(t, browser), ready = `window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`;
+  await second.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` });
+  await second.wait(`location.pathname.startsWith("/projects/") && ${ready}`);
+  await browser.command("Page.bringToFront", {}, browser.sessionId);
+  await newWords(browser, "A words"); await browser.evaluate(flush);
+  await second.evaluate(`(() => { const input = ${field}; input.value = "B words"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await second.evaluate(flush);
+  await toDiscussion(browser); await toAssistant(browser);
+  await browser.waitFor(`${field}.value === "A words"`, 3_000);
+  await reopened(browser, "A words");
+  assert.equal(await browser.evaluate(`!!document.querySelector('${restore}')`), false, "what another window is writing is not offered here");
+  await second.evaluate("window.beforeReload = true");
+  await second.command("Page.reload");
+  await second.wait(`!window.beforeReload && ${ready} && ${field}.value === "B words"`);
+});
+
 test("CUI-18: a first message refused while the discussion has the box comes back beside later words, both after a reload too", { timeout: 90_000 }, async t => {
   const browser = await projectPage(t, false); if (!browser) return;
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
@@ -524,7 +562,7 @@ const flush = `(async () => {
   await Promise.all(writes);
 })()`;
 
-test("CUI-18: handing a saved edit to the loaded composer preserves another window's newer draft", { timeout: 120_000 }, async t => {
+test("CUI-18: handing a saved edit to the loaded composer leaves another window's draft alone, and each window comes back to its own", { timeout: 120_000 }, async t => {
   const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
   const second = await otherWindow(t, browser);
   await second.wait(`window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`);
@@ -545,8 +583,10 @@ test("CUI-18: handing a saved edit to the loaded composer preserves another wind
     await browser.evaluate(flush);
     await barrier.close();
     await browser.reloadPage();
-    await browser.waitFor(`window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`);
-    assert.equal(await browser.evaluate(`${field}.value`), b);
+    await browser.waitFor(`window.molisComposerProgram && ${field}?.value === ${JSON.stringify(a)}`);
+    await second.evaluate("window.beforeReload = true");
+    await second.command("Page.reload");
+    await second.wait(`!window.beforeReload && window.molisComposerProgram && ${field}?.value === ${JSON.stringify(b)}`);
   } finally { await barrier.close(); }
 });
 

@@ -1161,11 +1161,11 @@ for (const kept of ["on this machine", "in a team space"] as const) {
   });
 
   test(`words that could not be saved ${kept} are said to be so, stay in the box and are saved by the next try`, async () => {
-    const place = windows(), a = place.open("a");
+    const place = windows(), a = place.open("a"), unsaved = kept === "in a team space" ? { message: "offline" } : { text_key: "workbench.assistant.draft-save-failed" };
     await a.type("first words"); a.input.value = ""; const answered = a.drafts.sending(a.draft);
     place.offline = true;
-    await assert.rejects(a.type("later words"));
-    await assert.rejects(a.draft.write("later words"), undefined, "the same words are still not saved");
+    await assert.rejects(a.type("later words"), unsaved);
+    await assert.rejects(a.draft.write("later words"), unsaved, "the same words are still not saved");
     a.leave(); answered();
     assert.equal(await a.back(), "later words");
     place.offline = false;
@@ -1175,7 +1175,7 @@ for (const kept of ["on this machine", "in a team space"] as const) {
     assert.equal(await again.draft.read(), "later words");
     // Sent as it is in the box: the older version that was saved goes with it.
     place.offline = true;
-    await assert.rejects(again.type("later words, more"));
+    await assert.rejects(again.type("later words, more"), unsaved);
     place.offline = false;
     await again.draft.sent();
     assert.equal(await place.open("last").draft.read(), "");

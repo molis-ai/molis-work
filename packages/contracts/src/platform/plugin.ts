@@ -322,6 +322,10 @@ export interface IntegrationProviderItem {
   priority?: "low" | "medium" | "high" | "urgent";
   tags?: string[];
   author?: string;
+  /** The files it came with. Listed on every pull; read one by one, and only when asked for. */
+  attachments?: readonly import("../services/connector-host.js").SourceAttachment[];
+  /** Why `body` is not here although the item has one: the service sent more than one read may hold. `summary` still stands. */
+  body_omitted?: "too_large";
   /** Provider hint only. Feed owns the final Attention decision. */
   attention?: false | { reason: "source_rule"; detail?: Record<string, unknown> };
 }
@@ -388,4 +392,7 @@ export interface IntegrationProviderPort {
     cursor: unknown;
     mode?: "normal" | "rebuild_cursor";
   }, control: import("../services/connector-host.js").ConnectorCallControl): Promise<IntegrationProviderSyncResult>;
+  /** Where one of an item's files is (`IntegrationProviderItem.attachments`); a provider that lists none leaves it out. */
+  attachment?(input: { item_id: string; attachment_id: string }, control: import("../services/connector-host.js").ConnectorCallControl):
+    Promise<import("../services/connector-host.js").SourceAttachmentLocation | null>;
 }

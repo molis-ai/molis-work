@@ -1,3 +1,4 @@
+import { writeFeedAttachments } from "./attachments.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
@@ -65,11 +66,12 @@ export function ingestFeedItem(records: FeedRecords, attentionPort: FeedAttentio
         const at = records.now().toISOString();
         db.run(`
           UPDATE feed_items SET
-            signal_id = ?, signal_revision = ?, kind = ?, title = ?, summary = ?, body = ?,
+            signal_id = ?, signal_revision = ?, kind = ?, title = ?, summary = ?, body = ?, body_omitted = ?,
             source_kind = ?, source_label = ?, provider = ?, url = ?, priority = ?, tags_json = ?, author = ?,
             revision = revision + 1, source_created_at = COALESCE(source_created_at, ?), source_updated_at = COALESCE(?, source_updated_at), updated_at = ?
           WHERE item_id = ?
-        `, input.signal?.signal_id ?? existing.signal_id, input.signal?.revision ?? existing.signal_revision, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.source_kind, input.source_label, provider, input.url ?? null, input.priority ?? "medium", JSON.stringify(input.tags ?? [input.source_kind]), input.author ?? null, createdAt, updatedAt, at, existing.item_id);
+        `, input.signal?.signal_id ?? existing.signal_id, input.signal?.revision ?? existing.signal_revision, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.body_omitted ? 1 : 0, input.source_kind, input.source_label, provider, input.url ?? null, input.priority ?? "medium", JSON.stringify(input.tags ?? [input.source_kind]), input.author ?? null, createdAt, updatedAt, at, existing.item_id);
+        writeFeedAttachments(db, existing.item_id, input.attachments ?? []);
         records.appendEvent(
           input.project_id, existing.item_id, "feed_item.updated", "feed_item.updated",
           input.signal ? "Signal revision updated the feed item" : "Source content revision updated the feed item",
@@ -92,12 +94,13 @@ export function ingestFeedItem(records: FeedRecords, attentionPort: FeedAttentio
     db.run(`
       INSERT INTO feed_items (
         item_id, source_id, signal_id, signal_revision,
-        kind, title, summary, body, source_kind, source_label, provider, external_id,
+        kind, title, summary, body, body_omitted, source_kind, source_label, provider, external_id,
         url, origin_status, priority, tags_json, author, disposition,
         read_at, revision, source_created_at, source_updated_at,
         imported_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?, ?, ?, 'inbox', NULL, 1, ?, ?, ?, ?)
-    `, itemId, input.source_id, input.signal?.signal_id ?? null, input.signal?.revision ?? null, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.source_kind, input.source_label, provider, input.external_id, input.url ?? null, input.priority ?? "medium", JSON.stringify(input.tags ?? [input.source_kind]), input.author ?? null, createdAt, updatedAt, at, at);
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?, ?, ?, 'inbox', NULL, 1, ?, ?, ?, ?)
+    `, itemId, input.source_id, input.signal?.signal_id ?? null, input.signal?.revision ?? null, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.body_omitted ? 1 : 0, input.source_kind, input.source_label, provider, input.external_id, input.url ?? null, input.priority ?? "medium", JSON.stringify(input.tags ?? [input.source_kind]), input.author ?? null, createdAt, updatedAt, at, at);
+    if (input.attachments?.length) writeFeedAttachments(db, itemId, input.attachments);
     if (input.material) {
       upsertFeedMaterial(records, { ...input.material, project_id: input.project_id, item_id: itemId, imported_at: at, updated_at: at });
     }

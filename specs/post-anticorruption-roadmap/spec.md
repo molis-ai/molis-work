@@ -419,7 +419,7 @@
 |  | [`124-2` · 外部服务缺口收口与高频核心连接器＋通用 MCP 真实闭环验收](reference/batches/124.md#batch-124-item-2)（原 `62-1B`） |
 |  | [`124-3` · 判断选模型与工作流升级](reference/batches/124.md#batch-124-item-3)（原 `55-4`；[决定 112](reference/decisions.md#decision-112)） |
 |  | [`124-4` · 旧版 Office 文件离线提取](reference/batches/124.md#batch-124-item-4)（原 `55-7`） |
-|  | [`124-5` · Gmail 全文附件与 YouTube 字幕轨](reference/batches/124.md#batch-124-item-5)（原 `70-2`、`70-3`） |
+|  | [`124-5` · Gmail 全文与附件](reference/batches/124.md#batch-124-item-5)（原 `70-2`；`70-3` YouTube 字幕不做，用户 2026-12-24 定） |
 |  | [`124-6` · Cognia 材料变更后结论重看清单（暴露平台通用变更查询口）](reference/batches/124.md#batch-124-item-6)（原 `70-8`） |
 |  | [`124-8` · 工作流自己开始、分路与逐条做](reference/batches/124.md#batch-124-item-8)（2026-12-22 新增，[决定 112](reference/decisions.md#decision-112)、[119](reference/decisions.md#decision-119)） |
 |  | [`124-7` · 整项验收](reference/batches/124.md#batch-124-item-7) |

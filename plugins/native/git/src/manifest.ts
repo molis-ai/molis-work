@@ -86,7 +86,7 @@ export const gitManifest: PluginManifest = {
   ] },
   background: { jobs: [
     { job_id: GIT_PUSHES_JOB, reason: "启动时核对说过没推成的分支，推上去了或删掉了就撤下", permissions: ["storage:private"] },
-    // Kept at every start, so it names nothing the person can turn off: a job without what it names is refused, and Git would not start. What it asks for is Git's own action, each use of a service there checked as always.
+    // Kept at every start, where a job is refused while one of the permissions it names is not held, and Git with it. So it names only what it reads itself; Git's own action does the rest, and each use of a service there is checked as always.
     { job_id: GIT_NOTES_JOB, reason: "启动时看一眼有没有新的留话", permissions: ["storage:private"] },
   ] },
   vcs: { programs: ["git"] },

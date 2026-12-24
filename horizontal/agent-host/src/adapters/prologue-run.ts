@@ -430,7 +430,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // and is told once how the board is used.
     const roundTools = [...input.character.tools, ...(actionTools?.names ?? [])];
     const onBoard = Boolean(plan) || childRoles.size > 0 || worksOnBoard(roundTools);
-    const materials = await roundMaterials(deps, input, index, session, onBoard, plan, roundTools.includes("board-report"));
+    const materials = await roundMaterials(deps, input, index, session, plan, roundTools.includes("board-report"));
     stagedTextResources = materials.textResources;
     keepAtSteps = materials.keepAtSteps;
     const panel = roundPanel(deps, input, index);

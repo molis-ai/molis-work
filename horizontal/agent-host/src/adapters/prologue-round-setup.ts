@@ -172,7 +172,7 @@ export async function roundChecks(deps: RunDeps, input: PrologueStartInput, inde
  * What the round is given to read beside its task: the person's text materials, where its plan stands, where its boards
  * are, and in a main round the messages left for it.
  */
-export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, onBoard: boolean, plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"], reports: boolean) {
+export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"], reports: boolean) {
   const { runtime, stepBoards, conversationBoards, messages } = deps;
   const continued = input.provenance.frozen.continues_plan_of;
   // A confirmed plan's steps become cells on the conversation's board; a continued plan keeps its cells — with every

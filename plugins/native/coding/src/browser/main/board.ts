@@ -180,14 +180,28 @@ async function reachCard(page: Page, run: string, gone: () => boolean): Promise<
   return gone() || toCard(page, run);
 }
 
-/** Brings the question or the approval a round waits on into view, in the conversation. */
-function toCard(page: Page, run: string): boolean {
-  const { s, turns } = page, find = () => turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(run)}"] :is([data-coding-question], [data-coding-inline-review])`), card = find();
-  if (!card) return false;
+/** Brings a part of the conversation into view, whatever stands over the conversation or in its place. */
+function leadTo(page: Page, part: HTMLElement, block: ScrollLogicalPosition) {
   uncoverConversation(page);
   page.refs.hooks.showRecord(page, "");
-  s.follow.release();
-  card.scrollIntoView({ block: "center" });
+  page.s.follow.release();
+  part.scrollIntoView({ block });
+}
+
+/** Leads to a round in the conversation, with the keyboard on it. */
+export function showRound(page: Page, run: string) {
+  const round = page.turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(run)}"]`);
+  if (!round) return;
+  leadTo(page, round, "start");
+  round.tabIndex = -1;
+  round.focus({ preventScroll: true });
+}
+
+/** Brings the question or the approval a round waits on into view, in the conversation. */
+function toCard(page: Page, run: string): boolean {
+  const { turns } = page, find = () => turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(run)}"] :is([data-coding-question], [data-coding-inline-review])`), card = find();
+  if (!card) return false;
+  leadTo(page, card, "center");
   focusWhenHere(page, () => find()?.querySelector<HTMLElement>(":is(input,textarea,select,button):enabled"));
   return true;
 }

@@ -12,6 +12,7 @@ import { READ_ROLE_PROMPT, rolePromptDelivery } from "./prologue-model-switch.js
 import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote, ROLE_POINTER, DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE, TASKBOARD_PROMPT } from "../run-prompts.js";
 import { boardFocus, boardFocusText, hasFollowed } from "./prologue-plan-progress.js";
 import { conversationBoardPort, goalOf, stepKeeper } from "./prologue-board-view.js";
+import { isWorkPart } from "./prologue-work-graphs.js";
 import { fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { addMaterialBytes } from "./prologue-frozen.js";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
@@ -259,10 +260,12 @@ export async function stageMaterials(runtime: Runtime, blocks: ReadonlyArray<{ r
 /**
  * Where a round that works on the board stands (the user's 12-01 plan): on its conversation's board — under a
  * continuation's request key when one of its cells may go on now, so the round takes it up; a round of a work's own
- * session stands on the work's root step. A subtask session and a round that does not work on the board stand nowhere.
+ * session stands on the work's root step. A subtask session and a round that does not work on the board stand nowhere, except on what was
+ * handed to the conversation: that is done when its round is, whatever tools the round has.
  */
 export async function roundBinding(deps: RunDeps, index: SessionIndex, session: Session, onBoard: boolean, wait?: string) {
-  if (index.parent_run || !onBoard) return undefined;
+  if (index.parent_run || !onBoard && !deps.runtime.boards.assignedTo(session.ref).some(({ ref, nodes }) => ref.id !== deps.conversationBoards.boardOf(session.ref.id)
+    && nodes.some(node => isWorkPart(node, session.ref.id)))) return undefined;
   return deps.workGraphs.binding(session.ref.id, index.owner.actor_id ?? "user", wait);
 }
 

@@ -49,14 +49,12 @@ const ROLE_WORD = {
   reviewer: "coding.role.reviewer",
   writer: "coding.role.writer",
   builder: "coding.role.builder",
-  coordinator: "coding.role.coordinator",
   writers: "coding.role.writers",
 } as const;
 
 const settingsRoles = codingAgentManifest.roles.map(role => {
   const name = ROLE_WORD[role.role_id as CodingRoleId];
   const hint = role.role_id === "writers" ? "coding.settings.role.writers"
-    : role.role_id === "coordinator" ? "coding.settings.role.coordinator"
     : role.execution === "operate" ? "coding.settings.execution.command"
     : role.execution === "text-edit" ? "coding.settings.execution.text-edit" : "coding.settings.execution.read-only";
   return { name: { key: name }, hint: { key: hint } };

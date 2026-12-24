@@ -41,7 +41,7 @@ export function waitForRunChange(adapter: AgentRuntimeAdapter, run: AgentRunRef,
 }
 
 /** A wakeup reads the original SDK history. The subscription owns no messages or task state. */
-export async function waitForSubagentChange(port: AgentSubagentsCapability, run: AgentRunRef, id: string,
+export async function waitForSubagentChange(port: Pick<AgentSubagentsCapability, "conversation" | "subscribe">, run: AgentRunRef, id: string,
   since: string | null, timeoutMs: number, signal?: AbortSignal): Promise<{ version: string; view: AgentSubagentConversation }> {
   if (!port.conversation || !port.subscribe) throw agentErrors.capability_unavailable("Runtime does not provide subtask updates", { key: "common.error.invalid" });
   let wake = () => {};

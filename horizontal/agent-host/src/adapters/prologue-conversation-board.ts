@@ -385,6 +385,8 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
 
   return {
     owner: (board: string): BoardOwner | undefined => owners.get(board),
+    /** The board a conversation has, once one was opened for it. */
+    boardOf: (session: string): string | undefined => { for (const [board, owner] of owners) if (owner.kind === "conversation" && owner.session === session) return board; return undefined; },
     /** The conversation's board; the same key reopens it, and after a reset its first use makes it again. */
     open: (session: string) => conversation(session),
     /** The project's board. */
@@ -563,6 +565,12 @@ const personSpoke = (index: SessionIndex) => Date.parse([...index.attempts].reve
 const ownSessions = (index: SessionIndex) => new Set([index.ref.id,
   ...index.attempts.flatMap(attempt => [...(attempt.child_openings ?? []).map(opening => opening.session.id), ...Object.keys(attempt.subagent_nodes ?? {})])]);
 
+/** What a helper that is called back was handed, as its step says. */
+const helperStep = (runtime: Runtime, id: string) => {
+  const at = runtime.subagents.list().find(child => child.ref.id === id)?.authority;
+  return at && runtime.boards.get(at.board).nodes.find(node => node.id === at.node)?.title;
+};
+
 /**
  * The step this call would begin and the one finished before it, or undefined when it begins none or nothing was finished since the person
  * spoke. A dispatch names a step only when it hands over a ready one; otherwise its instruction says what the new step is. A work handed out
@@ -647,7 +655,7 @@ export function registerStepPause(deps: { readonly runtime: Runtime; readonly in
     if (!saved || saved.parent_run || saved.step_pause_mode !== "ask_before_next_step") return { kind: "allow" };
     const run = { session_id: saved.ref.id, run_id: origin!.run! }, held = () => ({ kind: "deny" as const, why: toolReply(TOOL_PROMPTS.stepHeld, state.activeRuns.get(run.run_id)?.selectPrompt) });
     const step = await nextStep(runtime, conversationBoards, saved, run.run_id, toolName, input as Parameters<typeof nextStep>[5],
-      async id => (await state.gatewayRuns.get(saved.ref.id)?.client.delegate?.status({ work_ids: [id] }))?.[0]?.title), after = step?.finished?.cell_id;
+      async id => (await state.gatewayRuns.get(saved.ref.id)?.client.delegate?.status({ work_ids: [id] }))?.[0]?.title ?? helperStep(runtime, id)), after = step?.finished?.cell_id;
     if (!step || !after) return { kind: "allow" };
     if (state.heldSteps.has(run.run_id)) return held();
     if (approved.get(run.run_id) === after) return { kind: "allow" };

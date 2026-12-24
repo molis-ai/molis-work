@@ -1,7 +1,7 @@
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
-import type { AssistantDelegations } from "./assistant-delegation.js";
+import { conversationOf, type AssistantDelegations } from "./assistant-delegation.js";
 import { assistantAsksPerson, assistantRoundOpen, assistantStateUnknown, type AssistantWorkState, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
@@ -18,7 +18,7 @@ import type { PersonActions } from "./assistant-executor.js";
 
 const SUBTASK_RESULT = "workbench.assistant-notice.subtask-result";
 
-export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "asksParent"> };
+export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches"> };
 
 /**
  * What a conversation has to tell the person: its change of state, new material elsewhere (one look at a time), and the timed work the Host attaches to when it starts. Only its ports reach the Host; the
@@ -65,7 +65,7 @@ export class AssistantNotices {
     if (work.delegated_by && !assistantAsksPerson(state)) return;
     if (work.delegated_by && state === "waiting-input") {
       // Not knowing whether the delegating work can answer is no reason to keep the question from the person.
-      void this.link.delegations.asksParent(work).catch(() => false).then(handled => {
+      void this.link.delegations.dispatches.returns.asksParent(conversationOf(work)).catch(() => false).then(handled => {
         if (!handled && !this.lifetime.aborted && this.store.observed.of(this.actorId, work.work_id) === state
           && this.store.rounds(work.work_id).at(-1)?.run_id === round) raise("confirm", "workbench.assistant-notice.waiting-input");
       }).catch(() => undefined);

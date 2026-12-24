@@ -37,7 +37,7 @@ const until = async (what: string, check: () => boolean | Promise<boolean>, ms =
 const planOf = (file: string) => ({ source: { version_uuid: randomUUID() }, title: `改 ${file}`, steps: [{ id: "step-1", title: `改 ${file}`, acceptance: `${file} 的测试通过` }] });
 const materialOf = (one: AgentExecutionPlan) => ({ material_id: "plan", source_version_uuid: one.source.version_uuid, title: one.title, text: JSON.stringify(one) });
 
-// 统筹 10-17 定 A (specs/prologue-adoption §6.0i), under the per-conversation board (PR-2): Coding's coordinator holds
+// 统筹 10-17 定 A (specs/prologue-adoption §6.0i), under the per-conversation board (PR-2): Coding's round that hands work out holds
 // board-read, board-open and board-report. It takes up a cell on its own conversation board, and a child it dispatches
 // under that cell gets the board tools for the step it was handed (a child never holds more than its parent, SDK T12).
 // A child it yields to reports its own step, and the parent's wait on that step is satisfied. The board rule still bounds
@@ -129,7 +129,7 @@ test("PA-11 (slice): a coordinator's yielded child reports the step it was hande
       execution_plan: neighbourPlan, text_materials: [materialOf(neighbourPlan)] } as never, authority);
     const peerBefore = (await ended(peerRound.ref)).step_board;
     const session = await adapter.createSession({ ...owner, title: "协作" });
-    const first = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "COORD_TASK 派一个子任务读 README，等它读完。" } as never, authority);
+    const first = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "COORD_TASK 派一个子任务读 README，等它读完。" } as never, authority);
     assert.equal((await ended(first.ref)).phase, "completed");
     assert.match(outsideRead, new RegExp(`TASKBOARD_ACCESS_DENIED: This session may not read task board ${literal(other.board)}`), outsideRead);
     assert.match(unheldReport, /TASKBOARD_NOT_BOUND: Reporting progress needs a step this run holds/, unheldReport);
@@ -146,7 +146,7 @@ test("PA-11 (slice): a coordinator's yielded child reports the step it was hande
     assert.deepEqual([ready.wait?.state, ready.wait?.conditions[0]?.last.status], ["satisfied", "satisfied"], JSON.stringify(ready.wait));
     // The next round takes the continuation up; the child's step is the child's, and once ended it stays as the child
     // reported it. The SDK (rc.4) refuses a report on a step held by another session before it looks at the step's state.
-    const next = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "NEXT_ 接着做。" } as never, authority);
+    const next = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "NEXT_ 接着做。" } as never, authority);
     assert.equal((await ended(next.ref)).phase, "completed");
     assert.match(endedReport, /TASKBOARD_NOT_ASSIGNED: \\".+\.read-readme\\" is assigned to session \S+, not your session/, endedReport);
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
@@ -181,7 +181,7 @@ test("PA-09: 协作 started with a confirmed plan is not refused; its session ho
   const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   try {
     const session = await adapter.createSession({ ...owner, title: "协作" });
-    const started = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "按计划执行。",
+    const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "按计划执行。",
       execution_plan: plan, text_materials: [materialOf(plan)] } as never, { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
     let done: AgentRunView;
     for (const deadline = Date.now() + 30_000; ;) {

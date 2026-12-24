@@ -119,8 +119,8 @@ function originalForStart(body: Record<string, unknown>, beforeWrite: CodingBefo
   return { input_id, text, written_by, occurred_at };
 }
 
-export function roleForIntent(intent: unknown): "writers" | "coordinator" | "planner" | "reviewer" | "builder" | "writer" | "reader" {
-  const role = intent === "parallel" ? "writers" : intent === "collaborate" ? "coordinator" : intent === "plan" ? "planner" : intent === "review" ? "reviewer" : intent === "execute" ? "builder" : intent === "edit" ? "writer" : intent === "discuss" ? "reader" : null;
+export function roleForIntent(intent: unknown): "writers" | "planner" | "reviewer" | "builder" | "writer" | "reader" {
+  const role = intent === "parallel" ? "writers" : intent === "plan" ? "planner" : intent === "review" ? "reviewer" : intent === "execute" ? "builder" : intent === "edit" ? "writer" : intent === "discuss" ? "reader" : null;
   if (!role) throw codingErrors.invalid("Missing or unsupported round intent", { key: "coding.server.pick-intent" });
   return role;
 }
@@ -226,7 +226,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     }
   }
   const background = body.resumes === "wait" && typeof body.background_wait_id === "string" ? body.background_wait_id : undefined;
-  // A report from an isolated writer must return to its read-only coordinator. The saved
+  // A report from an isolated writer must return to the read-only round that sent it. The saved
   // next-turn draft is for a person's later start and may select a different role.
   const previous = background && record.runtime_session_id && typeof body.origin_run_id === "string"
     ? (await codingActions(context, beforeWrite).invoke(agent.readRun, [

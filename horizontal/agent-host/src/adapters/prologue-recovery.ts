@@ -469,7 +469,8 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
       });
       const ids = checkFirst.map(item => item.effect.id);
       if (!await index.read(next.id)) await index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title: saved.title, owner: saved.owner, attempts: [], conversation, continues: saved.ref.id,
-        earlier_plan: latestPlan(saved), ...(saved.step_pause_mode ? { step_pause_mode: saved.step_pause_mode } : {}), ...(saved.network_off ? { network_off: true as const } : {}), ...(ids.length ? { handoff_effects: ids } : {}) });
+        earlier_plan: latestPlan(saved), ...(saved.step_pause_mode ? { step_pause_mode: saved.step_pause_mode } : {}), ...(saved.network_off ? { network_off: true as const } : {}), ...(ids.length ? { handoff_effects: ids } : {}),
+        ...(saved.handed_out ? { handed_out: saved.handed_out } : {}), ...(saved.handed_back ? { handed_back: saved.handed_back } : {}) });
       await boards.moved(saved.ref.id, next.id);
       await index.update(saved.ref.id, held => { held.continued_by = next.id; });
       state.sessions.set(next.id, next);

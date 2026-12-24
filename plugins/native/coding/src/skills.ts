@@ -57,8 +57,6 @@ export const codingPrompts: readonly PromptDeclaration[] = [
     title: { key: "coding.agent-prompt.coding-reviewer.title" } },
   { prompt_id: "coding-builder", kind: "agent", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-builder.title" } },
-  { prompt_id: "coding-coordinator", kind: "agent", class: "editable", reply_language: "follow",
-    title: { key: "coding.agent-prompt.coding-coordinator.title" } },
   { prompt_id: "coding-writers", kind: "agent", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-writers.title" } },
   { prompt_id: "coding-compaction", kind: "agent", class: "editable", reply_language: "none",

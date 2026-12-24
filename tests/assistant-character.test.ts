@@ -247,7 +247,7 @@ function toolReply(name: string, input: unknown, opening?: string): Response {
 test("a queued role disabled before a slot opens keeps the original assignment unexecuted", { timeout: 60_000 }, async t => {
   let calls = 0;
   const f = await fixture(t, async () => ++calls === 1
-    ? toolReply("delegate-work", { character: "project:m-editor", title: "润色", brief: "润色开头", acceptance: "一版" })
+    ? toolReply("delegate-work", { role: "project:m-editor", title: "润色", brief: "润色开头", acceptance: "一版" })
     : reply("后台任务排队中。"));
   try {
     const budget = (activeDelegations: number) => f.store.preferences.set("web-user", "budgets", JSON.stringify({ ...f.store.preferences.budgets("web-user"), activeDelegations }));
@@ -283,7 +283,7 @@ for (const state of ["disabled", "removed"] as const) test(`a ${state} role cann
       return reply("已收到另一份结果。");
     }
     turn++;
-    if (turn === 1) return toolReply("delegate-work", { character: "project:m-editor", title: "校对", brief: "查错字", acceptance: "一版" });
+    if (turn === 1) return toolReply("delegate-work", { role: "project:m-editor", title: "校对", brief: "查错字", acceptance: "一版" });
     if (turn === 2) return toolReply("delegate-work", { title: "核实报价", brief: "查报价", acceptance: "附出处" });
     if (turn === 4) { chat.resolve(); await proceed.promise; }
     return reply("正在处理。");
@@ -374,7 +374,7 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
     const result = messages.flatMap(m => typeof m.content === "string" ? [] : m.content).findLast(part => part.type === "tool_result");
     assert.ok(result);
     const reply = JSON.stringify(result);
-    assert.ok(reply.includes("assistant.not_found") && reply.includes("exact ID"));
+    assert.ok(reply.includes("agent.handout_unknown") && reply.includes("exact ID"));
   };
   const script: Array<(body: any) => Response> = [
     body => {
@@ -383,13 +383,13 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
     },
     body => {
       const editor = JSON.parse(roundCatalogResult(JSON.stringify(body), "roles")).find((entry: { id: string }) => entry.id === "project:m-editor");
-      assert.deepEqual(editor, { id: "project:m-editor", title: "严格的编辑" });
-      return toolReply("delegate-work", { title: "润色开头", brief: "把这句周报开头改得更精炼。", acceptance: "给出一版改写", character: editor.id });
+      assert.deepEqual(editor, { id: "project:m-editor", title: "严格的编辑", works: "here" });
+      return toolReply("delegate-work", { title: "润色开头", brief: "把这句周报开头改得更精炼。", acceptance: "给出一版改写", role: editor.id });
     },
-    () => toolReply("delegate-work", { title: "法务审阅", brief: "审一下。", acceptance: "有结论", character: "法务专员" }),
+    () => toolReply("delegate-work", { title: "法务审阅", brief: "审一下。", acceptance: "有结论", role: "法务专员" }),
     body => {
       assertMissingRole(body.messages);
-      return toolReply("delegate-work", { title: "同名测试", brief: "不应交给译名匹配的角色。", acceptance: "未启动", character: "严格的编辑" });
+      return toolReply("delegate-work", { title: "同名测试", brief: "不应交给译名匹配的角色。", acceptance: "未启动", role: "严格的编辑" });
     },
     body => {
       assertMissingRole(body.messages);
@@ -522,18 +522,18 @@ test("a Character that leaves out the tools a delegated part needs still runs it
   } finally { await f.close(); }
 });
 
-test("a Character that keeps the tools to hand work out but leaves out one a delegated part needs is not offered them: no child, no dispatch", { timeout: 60_000 }, async t => {
+test("a Character narrows what the round's helper holds, as it narrows the round", { timeout: 60_000 }, async t => {
   const f = await fixture(t);
   try {
-    // It keeps asking the person and the three hand-out tools, but not the rest the delegated part works with.
+    // It keeps asking the person and the three hand-out tools, and nothing else.
     f.tools(["ask-user", "dispatch-subagent", "await-subagents", "steer-subagent"]);
     const sent = await f.service.send({ text: "看看这份稿子的结构", request_id: "half-narrow-character", character: editorRef }, { project_ref: f.project });
     const view = await until(async () => { const read = await f.service.read(sent.work.work_id); return read.work.state === "completed" && read.rounds.length === 1 ? read : undefined; }, "the round");
     assert.equal(view.rounds[0]?.character?.title, "严格的编辑");
     const tools = (f.requests.at(-1)?.tools ?? []).map((tool: { name: string }) => tool.name);
-    assert.ok(tools.includes("ask-user"), "what the Character keeps and the round can use is offered");
-    assert.deepEqual(["dispatch-subagent", "await-subagents", "steer-subagent"].filter(tool => tools.includes(tool)), [], "nothing to hand out, so nothing to hand out with");
-    assert.doesNotMatch(JSON.stringify(f.requests.at(-1)?.system ?? ""), /可分派的固定子角色/, "no child role is listed");
+    assert.ok(tools.includes("ask-user") && tools.includes("delegate-work"), "what the Character keeps and the round can use is offered");
+    const row = JSON.stringify(f.requests.at(-1)?.system ?? "").match(/\{\\+"helper\\+":true.*?\]/u)?.[0].replaceAll("\\", "");
+    assert.match(row ?? "", /"tools":\["ask-user"\]/u, "the helper gets no tool the Character left out");
   } finally { await f.close(); }
 });
 

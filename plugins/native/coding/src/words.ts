@@ -140,7 +140,6 @@ export function codingComposerLabels(readText: (key: string) => string, mac: boo
 const INTENT_WORDS: Record<string, string> = {
   discuss: "coding.intent.discuss",
   plan: "coding.intent.plan",
-  collaborate: "coding.intent.collaborate",
   parallel: "coding.intent.parallel",
   edit: "coding.intent.edit",
   execute: "coding.intent.execute",

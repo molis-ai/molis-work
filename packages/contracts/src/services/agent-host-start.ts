@@ -26,7 +26,7 @@ export interface AgentStartExecution extends ActionCallOrigin {
   /** Live owner authority beyond startup; an optional same-call synchronous fence only tightens this check at transport. */
   beforeDispatch?(): void | (() => void) | Promise<void | (() => void)>;
   /** Only the Host can bind the exact factual questions that woke this parent. Never plugin input. */
-  informChild?(sender: import("./agent-host-runtime.js").AgentRunRef, workId: string, pendingId: string, facts: readonly string[], signal: AbortSignal): Promise<{ basis: string[] }>;
+  informChild?(sender: import("./agent-host-runtime.js").AgentRunRef, workId: string, pendingId: string, facts: readonly string[], signal?: AbortSignal): Promise<{ basis: string[] }>;
   /** Local Host owns one background budget across sessions and installations. The SDK owns the child and its run. */
   childSlot?(session: string): Promise<{
     readonly reservation: string;
@@ -513,9 +513,8 @@ export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOw
  * the only place allowed to decide what a Run is permitted to do.
  */
 export interface AgentFrozenSubagentRole {
+  /** `HELPER_ROLE_ID` is the platform's own: the one a dispatch that names no Character gets, and the only one that reads memory as its parent does. */
   role_id: string; name: string; execution: AgentRoleExecution;
-  /** The Host also uses this grant for a dispatch with no Character. Only that dispatch inherits the parent's memory reads. */
-  allow_roleless?: true;
   prompts: Array<AgentPromptText & { position?: "after_character" | "round_tail" }>; host_tools: string[];
 }
 
@@ -595,13 +594,15 @@ export interface AgentReportRange {
 }
 
 export interface AgentDelegation {
+  /** Its parts take requirements item by item and a place on the work line (`start`); absent, the tool does not offer them. */
+  readonly itemized?: true;
   inform?(workId: string, pendingId: string, facts: readonly string[], signal?: AbortSignal): Promise<{ basis: string[] }>;
   /**
-   * `character`: one of the professional roles offered this round (its id); the sub-task then runs as exactly that role.
+   * `role`: one of the roles offered this round (its id); the part is then done as exactly that role, else as the scene's own.
    * `for_event`: the event on the work line it is done for; `track`: it becomes an event of its own (specs/work-line §5). Neither: it belongs to no event.
    * `requirements`: what the result must satisfy, item by item; they are hung on the sub-task's own object and the person can go through them (specs/proactive-assistant §7.3.1).
    */
-  start(input: { title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>; character?: string; for_event?: { kind: string; id: string }; track?: true; requirements?: AgentDelegatedRequirement[] }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+  start(input: { title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>; role?: string; for_event?: { kind: string; id: string }; track?: true; requirements?: AgentDelegatedRequirement[] }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   /** The delegated works (all or selected). An explicit wait ends on the first return, queue, pause, question or review. */
   status(input: { work_ids?: string[]; wait_ms?: number }, signal?: AbortSignal): Promise<AgentDelegatedWork[]>;
   /** One page of a terminal report from a person's accepted request in this work's own child. */

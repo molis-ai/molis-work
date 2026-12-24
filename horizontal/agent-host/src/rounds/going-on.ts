@@ -33,7 +33,8 @@ function askedFor({ reasoning_effort, budget }: AgentRunView["frozen"], rules: A
 export function nextRound(waited: AgentRunView, wait: AgentCollaborationWait, rules: AgentConversationRules): Omit<AgentStartInput, "session"> {
   const { frozen } = waited, facts = factsOf(wait), model_selection = modelOf(waited);
   // What a sub-task hands back is taken up under its own proof: the person's waiting words stay for a round of theirs.
-  const subtasks = wait.background_subtasks && !wait.background_stopped;
+  // What was handed to a role is checked and told by the Host itself (dispatch/returns.ts).
+  const subtasks = wait.by !== "app" && wait.background_subtasks && !wait.background_stopped;
   const actions = frozen.action_tools?.filter((ref: ExactActionReference) => ref.provider_id !== SKILLS_PROVIDER_ID);
   return {
     task: facts.text, material_notice_offsets: facts.material_notice_offsets, role_id: frozen.role_id,
@@ -62,15 +63,15 @@ export async function goOn(host: AgentHost, { runtime_id, session_id, request_ke
   const adapter = host.adapter(runtime_id), session = { runtime_id, session_id }, view = (await adapter.collaboration?.read(owner.project_id, session_id, wait_id))?.[0];
   // Taken up or given up since the runtime asked.
   if (!view?.wait || view.continuation?.request_key !== request_key) return later("agent.continuation_settled");
-  // A round queued behind another conversation is known only to the plugin that queued it.
-  if (view.wait.by === "app" || !view.wait.run_id) return { refused: { code: "agent.continuation_unknown" } };
+  // A round queued behind another conversation is known only to the plugin that queued it. The Host's other wait is for what was handed to roles.
+  if (view.wait.by === "app" && !view.wait.background_subtasks || !view.wait.run_id) return { refused: { code: "agent.continuation_unknown" } };
   const { title, latest_run: last, recovery } = await adapter.readSession(session);
   if (recovery || last && !isTerminalAgentPhase(last.phase)) return later("agent.session_busy", true);
   const waited = await adapter.read({ session_id, run_id: view.wait.run_id });
   // One call of the plugin's owned that round, and it is answered: what is left of it goes on for nobody.
   if (waited.frozen.one_call) return later("agent.continuation_not_own");
   const request = { ...nextRound(waited, view.wait, withDefaults(authority.manifest).conversation), ...owner, session, session_title: title } as AgentStartInput & AgentSessionOwner;
-  const start = () => host.start(runtime_id, request, { ...authority, round_instructions: [CONTINUATION_RESUME] });
+  const start = () => host.start(runtime_id, request, { ...authority, round_instructions: [...authority.round_instructions ?? [], CONTINUATION_RESUME] });
   try {
     const { ref } = await (adapter.withEffect
       ? adapter.withEffect({ beforeEffect: async () => { await authority.beforeStart?.(); }, assert_current: () => { authority.assertBeforeStart?.(); } }, start) : start());

@@ -10,7 +10,7 @@ import type { AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/
 import { codingExecutorActions } from "./executor-actions.js";
 import type { CodingActivation } from "./route-activation.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { nextConfiguration } from "./run-inputs.js";
+import { savedConfiguration, type nextConfiguration } from "./run-inputs.js";
 import { projectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import type { ReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
@@ -55,10 +55,7 @@ const currentWorkspace = async (api: PluginActionClient) => {
   return directories ? outputOf(directories) : null;
 };
 /** The session's next-round settings as Coding keeps them, or null when none were chosen. */
-const kept = (a: CodingActivation, sessionId: string): Settings | null => {
-  const saved = a.execution.sessions.configuration(sessionId);
-  return saved === null ? null : nextConfiguration(JSON.parse(saved));
-};
+const kept = (a: CodingActivation, sessionId: string): Settings | null => savedConfiguration(a.execution.sessions.configuration(sessionId));
 /**
  * Settings a round starts with: the session's own, in the mode given; with none, Coding's defaults (execute, the current directory). Nobody
  * chose a model then, so none is named and the person's own default holds.

@@ -2,6 +2,7 @@ import type { SupplementContext } from "../material-instructions.js";
 import { isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import type { ExactRef, PurgePreview, ModelEvent, SessionOpeningReader } from "@prologue/sdk";
+import type { AgentHandedBack, AgentHandout, AgentHandoutPending, AgentHandoutsPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentRunRef, AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueModelConfiguration, PrologueRestoredSession, PrologueRunTiming, PrologueStartInput } from "./prologue.js";
 import type { PrologueRewindIntent } from "./prologue-checkpoints.js";
@@ -103,6 +104,12 @@ export interface SessionIndex {
    */
   living_documents?: Record<string, { bytes: number; digest: string; appends: number }>;
   rewinds?: PrologueRewindIntent[];
+  /** What this conversation was handed itself, and by whom, when a plugin's Agent handed it out (dispatch/). */
+  handed_from?: import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandedFrom;
+  /** What this conversation handed to others, each a step of its board (dispatch/). */
+  handed_out?: AgentHandout[];
+  /** What came back from them, or was asked by them, as its rounds were told it, oldest first. */
+  handed_back?: AgentHandedBack[];
   /** The SDK purge decision, kept before the purge starts so a purge cut short is finished with the same one (prologue-session-purge.ts). */
   purge_preview?: PurgePreview;
   /** Purge decisions for the sub-tasks this conversation opened that keep no index of their own, by session id; they go with it. */
@@ -125,6 +132,8 @@ export interface SessionIndexStore {
   ownedBy(projectId: string): Promise<SessionIndex[]>;
   /** The session was purged: its index goes too. One already gone is fine. */
   remove(id: string): Promise<void>;
+  /** All of it but what only the boards know: which board is whose. */
+  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "parents"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
 }
 
 /** A round of this session the Host accounts for: one it started, or one carried over when the conversation branched off another. */
@@ -252,7 +261,34 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     indexes.delete(id);
   };
   const supplement = (id: string, identity: string) => indexes.get(id)?.value.supplements?.[identity];
-  return { save, read, update, peek, supplement, ownedBy, remove };
+  const handouts: SessionIndexStore["handouts"] = {
+    async load(id) { await read(id); },
+    of: id => structuredClone(indexes.get(id)?.value.handed_out ?? []),
+    write: (id, part, change, check) => update(id, saved => {
+      const held = saved.handed_out ?? [], at = held.findIndex(one => one.part_id === part), next = change(at < 0 ? undefined : held[at]);
+      check?.();
+      saved.handed_out = at < 0 ? [...held, ...(next ? [next] : [])] : held.flatMap((one, index) => index !== at ? [one] : next ? [next] : []);
+    }),
+    pending: () => [...indexes].flatMap(([session_id, { value }]) => (value.handed_out ?? []).flatMap(one =>
+      one.pending ? [{ session_id, handout: structuredClone(one) as AgentHandout & { pending: AgentHandoutPending } }] : [])),
+    told: id => structuredClone(indexes.get(id)?.value.handed_back ?? []),
+    async tell(id, back) {
+      if (back.delivered.length || back.unread.length) await update(id, saved => { (saved.handed_back ??= []).push(structuredClone(back)); });
+    },
+    session(id) {
+      const held = indexes.get(id)?.value;
+      if (!held) return undefined;
+      const written = (attempt: SessionIndex["attempts"][number]) => attempt.original_input
+        ?? held.attempts.find(one => one.original_input?.ref.input_id === (attempt.original_input_ref?.input_id ?? ""))?.original_input;
+      return structuredClone({ title: held.title, owner: held.owner, ...(held.handed_from ? { handed_from: held.handed_from } : {}),
+        rounds: held.attempts.flatMap(attempt => {
+          const given = written(attempt);
+          return attempt.refused || !attempt.run_id ? [] : [{ run_id: attempt.run_id, role_id: attempt.frozen.role_id, ...(given ? { given: { text: given.text, person: given.written_by === "person" } } : {}) }];
+        }) });
+    },
+    adopt: (id, from) => update(id, saved => { saved.handed_from = structuredClone(from); }),
+  };
+  return { save, read, update, peek, supplement, ownedBy, remove, handouts };
 }
 
 function validRunTiming(value: unknown): value is PrologueRunTiming {

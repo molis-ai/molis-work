@@ -269,13 +269,13 @@ test("A4-1 软链根目录归一相对路径，目录外 URI 只报文件名不�
   }
 });
 
-test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角色沿系统工具上限不挂会话包工具且 coordinator 分派不升级越界", { timeout: 45_000 }, async (t) => {
-  for (const roleId of ["reader", "coordinator", "planner", "reviewer", "writers", "builder", "writer"]) {
+test("A4-1 Coding 全部 6 个主角色开放 find-symbol，目录模式子角色沿系统工具上限不挂会话包工具且分派不升级越界", { timeout: 45_000 }, async (t) => {
+  for (const roleId of ["reader", "planner", "reviewer", "writers", "builder", "writer"]) {
     const role = codingAgentManifest.roles.find((entry) => entry.role_id === roleId);
     assert.ok(role?.host_tools?.includes("find-symbol"), `${roleId} declares find-symbol`);
   }
   const childRoles = codingAgentManifest.subagents?.roles ?? [];
-  for (const childId of ["coding-reader", "coding-reviewer", "coding-builder"]) {
+  for (const childId of ["coding-reviewer", "coding-builder"]) {
     assert.equal(childRoles.find((entry) => entry.role_id === childId)?.host_tools?.includes("find-symbol"), false, `${childId} stays within system tools`);
   }
 
@@ -314,13 +314,13 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     if (isChild) {
       childVisited = true;
       assert.equal(body.tools!.some((tool) => tool.name.includes("find-symbol")), false, "workspace child does not carry session pack tools");
-      return doneText("Verified src/a.ts via child reader.");
+      return doneText("Verified src/a.ts via the child.");
     }
     parentStep += 1;
     const symbol = body.tools!.find((tool) => tool.name.includes("find-symbol"));
     symbolDescription = symbol?.description ?? "";
     const symbolTool = symbol?.name;
-    assert.ok(symbolTool, "coordinator parent receives scoped coding.find-symbol tool");
+    assert.ok(symbolTool, "the parent receives the scoped coding.find-symbol tool");
     if (parentStep > 1) lookups.push(JSON.stringify(body.messages.at(-1)));
     if (parentStep === 1) return callTool(symbolTool, { path: "src/b.py" }, "no-server");
     if (parentStep === 2) return callTool(symbolTool, { path: "src/missing.ts" }, "missing-file");
@@ -330,17 +330,17 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     if (parentStep === 5) return callTool(symbolTool, { path: "src/a.ts", symbol: "greet" }, "parent-sym-1");
     if (parentStep === 6) {
       parentSymbolResult = JSON.stringify(body.messages);
-      const readerRef = offeredChild(body.system, tools => !tools.includes("run-command"));
-      assert.ok(readerRef, "coding-reader character ref is published in system prompt");
+      const reviewer = offeredChild(body.system, tools => tools.includes("run-command"));
+      assert.ok(reviewer, "the reviewer's character ref is published in the system prompt");
       return callTool("dispatch-subagent", {
         instruction: "CHILD_READ_CHECK: inspect src/a.ts.",
         tools: ["read"],
-        character: readerRef,
-        idempotencyKey: "reader-check",
+        character: reviewer,
+        idempotencyKey: "child-check",
         maxTurns: 2,
       }, "parent-dispatch-1");
     }
-    return doneText("Coordinator finished.");
+    return doneText("Parent finished.");
   });
 
   const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["proj-sym"] }) });
@@ -358,8 +358,8 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     const host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);
     const directory = { canonical_path: home.root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, title: "Coordinator symbol + child" });
-    const handle = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Locate greet and dispatch child reader." }, {
+    const session = await adapter.createSession({ ...owner, title: "Parent symbol + child" });
+    const handle = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Locate greet and dispatch a child." }, {
       manifest: codingAgentManifest,
       prompts: codingPrompts,
       authorizedDirectories: [home.root],
@@ -373,16 +373,16 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
         assert.equal(view.phase, "completed", JSON.stringify(view));
         break;
       }
-      if (Date.now() > deadline) assert.fail(`coordinator run timed out in phase ${view.phase}`);
+      if (Date.now() > deadline) assert.fail(`the round timed out in phase ${view.phase}`);
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     // CLS-01 A4: the round records which languages it could understand when it started; Python has a file but no server configured here.
     assert.deepEqual((await adapter.read(handle.ref)).frozen.code_intelligence,
       { languages: [{ language: "typescript", command: process.execPath, state: "ready", source: "this_machine" }] });
     assert.match(parentSymbolResult, /src\/a\.ts:3:10/);
-    assert.equal(childVisited, true, "coordinator dispatched coding-reader cleanly alongside session pack symbol tool");
+    assert.equal(childVisited, true, "the child was dispatched cleanly alongside the session pack symbol tool");
     const uses = prompts.uses("system:agent-host/tool.symbol-page");
-    assert.equal(uses.length, 1, "only the coordinator saw the paging extension");
+    assert.equal(uses.length, 1, "only the parent saw the paging extension");
     assert.ok(symbolDescription.endsWith(prompts.inForce("system:agent-host", "tool.symbol-page").body));
     for (const [index, suffix] of ["no-server", "no-file", "none", "list", "locations"].entries()) {
       const id = `tool.symbol.${suffix}`;

@@ -850,6 +850,8 @@ A plugin that wants its own AI conversation declares roles (`agent.roles`) and t
 
 A plugin that writes nothing more has the whole conversation: a full window goes on in the same turn, and compacting on request works; the person may choose a role of their own for it; a session goes on by itself when what it waited for is over; and a role that leaves `host_tools` out holds the conversation tools (`CONVERSATION_HOST_TOOLS`: asking the person, the task board, looking up tools, the room left). `host_tools: []` still means none.
 
+To let a role hand parts of its work to helpers, give it the three hand-out tools (`dispatch-subagent`, `await-subagents`, `steer-subagent`). Nothing else is declared: the helper is the platform's, works in the same folder with the turn's own tools, and hands nothing on. In a turn that uses the capability gateway the same tools also hand a part to a role of the space: the turn is told which roles can take work, and the platform opens that role's conversation, starts and continues it, and brings its result, questions and approvals back to the turn's step. It appears with the sub-tasks your page already lists (`agent.subagents.*`); the plugin never starts it. Declare `agent.subagents` only for a child that needs a prompt or a directory of its own; the name `helper` is taken.
+
 `agent.conversation` is where the plugin tunes it. Every field is optional, and so is the block.
 
 | Field | What it does | Without it |

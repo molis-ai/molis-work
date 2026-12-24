@@ -6,7 +6,7 @@ import { planForExecution } from "./plans.js";
 import { type Capabilities, type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite, bodyOf, skillSelection, mcpSources, unlessMissing, projectDirectories, projectFolders } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
-import { checkRoundNotices, roundImages, chosenEffort, chosenModel, nextConfiguration, runControl, text, filled, codingBudgetSelection } from "./run-inputs.js";
+import { checkRoundNotices, roundImages, chosenEffort, chosenModel, nextConfiguration, runControl, savedConfiguration, text, filled, codingBudgetSelection } from "./run-inputs.js";
 import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
 import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } from "./start-round.js";
 import { codingSkillChoices } from "./skills.js";
@@ -14,7 +14,7 @@ import { sessionNotices } from "./notices.js";
 import { codingHeldChange, codingInputPatch } from "./inputs.js";
 import { codingWriterAssignments } from "./writers.js";
 import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessionRecord } from "./store.js";
-import type { CodingWaitView } from "./waits.js";
+import { queuedRound, type CodingWaitView } from "./waits.js";
 import { stateFromStatus, type CodingSessionState, sessionState } from "./projection.js";
 import { inspectCodingEnvironment } from "./executor.js";
 import { ActionError, defineErrorCodes, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -447,7 +447,7 @@ const ROUTES: RouteMaker[] = [
       if (action === "cancel") {
         // Its round is being started this moment, whoever asked for it: nothing is left to give up, only a round to stop. One the person
         // queued is given up at the Host, which refuses that start.
-        if (wait!.wait.by !== "app" && (busy.has(record.session_id) || wait!.continuation?.starting || wait!.continuation?.state === "claimed"))
+        if (!queuedRound(wait!.wait) && (busy.has(record.session_id) || wait!.continuation?.starting || wait!.continuation?.state === "claimed"))
           throw codingSessionErrors.not_waiting("The round is already starting", { key: "coding.server.not-waiting" });
         await giveUp(wait!);
         return { cancelled: true };
@@ -613,8 +613,7 @@ export async function codingSessionSubject(a: CodingActivation, request: PluginR
   };
   current();
   if (record.goal_id) await execution.goalTitles.read([record.goal_id], beforeWrite);
-  const saved = execution.sessions.configuration(record.session_id);
-  const intent = saved === null ? undefined : (JSON.parse(saved) as { intent?: string }).intent;
+  const intent = savedConfiguration(execution.sessions.configuration(record.session_id))?.intent;
   const entry = codingSessionEntry(record, record.goal_id ? execution.goalTitles.known(record.goal_id) : undefined), summary = entry.summary;
   const lines = [`Status: ${record.state}${intent ? `; next turn mode: ${intent}` : ""}`, summary];
   // A copied session keeps its historical requests and answers even before it has a local runtime binding.

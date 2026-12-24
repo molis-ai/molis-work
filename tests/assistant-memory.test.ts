@@ -697,7 +697,7 @@ test("remember cannot turn a memory the gate kept itself into the person's words
   } finally { service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("91-2: only an Assistant dispatch without a character reads the parent's memories, within its child tool grant", { timeout: 60_000 }, async t => {
+test("91-2: the helper of a round reads the parent's memories, within its child tool grant", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-clone-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "project-a", storage_key: "memory:a" };
@@ -716,11 +716,6 @@ test("91-2: only an Assistant dispatch without a character reads the parent's me
     }
     parents.push(body);
     if (parents.length === 1) return reply({ name: "delegate-work", input: { subagent: { instruction: "整理材料", idempotencyKey: "clone" } } });
-    if (parents.length === 2) {
-      const character = JSON.stringify(body.system).match(/molis-child-[a-f0-9-]+/)?.[0];
-      assert.ok(character);
-      return reply({ name: "delegate-work", input: { subagent: { character, instruction: "检查材料", idempotencyKey: "named" } } });
-    }
     return reply(undefined, "已完成。");
   });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy,
@@ -742,20 +737,19 @@ test("91-2: only an Assistant dispatch without a character reads the parent's me
       return (await service.read(sent.work.work_id)).work.state === "completed";
     });
     const tasks = await service.sdkSubtasks.list(sent.work.work_id);
-    assert.deepEqual(tasks.map(child => child.state), ["completed", "completed"]);
-    assert.equal(children.length, 3);
+    assert.deepEqual(tasks.map(child => child.state), ["completed"]);
+    assert.equal(children.length, 2);
     assert.match(JSON.stringify(children[1]!.messages), /AGENT_TOOL_NOT_ALLOWED.*board-wait/u);
     const clone = tasks.find(child => child.task === "整理材料");
     assert.ok(clone?.child_run);
     const text = "再精简些", request_id = "clone-continue";
     await service.sdkSubtasks.command(sent.work.work_id, clone.parent_run.run_id, clone.subagent_id, { kind: "continue", child_run: clone.child_run, text, request_id },
       { beforeEffect: async () => {}, assertCurrent() {}, original: { input_id: request_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } });
-    await until(async () => children.length === 4 && (await service.sdkSubtasks.list(sent.work.work_id)).every(task => task.state === "completed"), "clone continuation");
+    await until(async () => children.length === 3 && (await service.sdkSubtasks.list(sent.work.work_id)).every(task => task.state === "completed"), "clone continuation");
     for (const text of [preference, fact]) {
       assert.ok(JSON.stringify(parents[0]!.messages).includes(text), "the parent recalled " + text);
       assert.ok(JSON.stringify(children[0]!.messages).includes(text), "the clone recalled " + text);
-      assert.ok(!JSON.stringify(children[2]!.messages).includes(text), "the named role has no automatic recall");
-      assert.ok(JSON.stringify(children[3]!.messages).includes(text), "the continuation recalled " + text);
+      assert.ok(JSON.stringify(children[2]!.messages).includes(text), "the continuation recalled " + text);
     }
     const names = (request: Request) => request.tools.map(tool => tool.name);
     const parent = names(parents[0]!);

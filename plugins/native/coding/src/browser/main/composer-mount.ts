@@ -69,7 +69,7 @@ export async function stopRound(page: Page) {
 }
 
 const wayIcon: Record<string, Extract<ComposerControl, { kind: "select" }>["icon"]> = {
-  discuss: "message", plan: "list", collaborate: "review", parallel: "git-branch", edit: "edit", execute: "play", review: "search",
+  discuss: "message", plan: "list", parallel: "git-branch", edit: "edit", execute: "play", review: "search",
 };
 
 /** The mode is fixed during a round. Keep its full name and current model in the picker and tooltip. */

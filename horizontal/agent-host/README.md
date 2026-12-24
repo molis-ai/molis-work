@@ -1,6 +1,6 @@
 # Agent Host
 
-`@molis-ai/molis-work-service-agent-host` is the **only package in Molis Work that depends on `@prologue/sdk`**. It owns Agent Runtime registration, the capability matrix, the frozen start authority (`AgentStartAuthority`), the Host review queue (`AgentReviewQueue`), the sub-task collaboration boundary, and the Prologue inference and memory adapters.
+`@molis-ai/molis-work-service-agent-host` is the **only package in Molis Work that depends on `@prologue/sdk`**. It owns Agent Runtime registration, the capability matrix, the frozen start authority (`AgentStartAuthority`), the Host review queue (`AgentReviewQueue`), the sub-task collaboration boundary, what conversations hand to each other (`src/dispatch/`), and the Prologue inference and memory adapters.
 
 ## Core duties and boundaries
 
@@ -21,7 +21,7 @@ The business meaning of Coding or the assistant, the content of a plugin's own r
 ### The sub-task reconciliation tree and inheritance for role-less stand-ins
 
 - **The whole session tree stops writes for reconciliation (`C-08`)**: when any sub-task has an external write side effect with an unknown result (`reconcile-required`), all non-read-only writes and new dispatches in the same session tree pause at once (reads continue). The root session's reconciliation card asks the person to rule "it happened / it did not happen", and then work resumes.
-- **A role-less sub-task inherits by default**: dispatching a sub-task without naming a role is allowed. It then acts as an assistant stand-in that inherits the person's memory, preferences and facts automatically, and its tools and permissions strictly do not exceed its parent's (the trimming of a child role's tools is decided in one place, [src/tool-catalog.ts](src/tool-catalog.ts)).
+- **A sub-task without a role is the platform's helper**: every role that holds the hand-out tools gets it, and no plugin declares it (`frozenSubagents` in [src/run-start.ts](src/run-start.ts)). It works in the round's folder with the round's own memory and tools, without handing out, waiting for what was handed out, or keeping a memory; what a child may hold is decided in one place, [src/tool-catalog.ts](src/tool-catalog.ts). A folder the person lent to one round alone is not passed on (`folder_for_round_only`), and a role whose children each write in a directory of their own names the child instead.
 
 ### Model-address key rebinding, same-origin reuse and the A2 `U-03` guard (`C-02`)
 

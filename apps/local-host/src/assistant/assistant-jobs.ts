@@ -412,7 +412,7 @@ async function openJobWorkGraph(ports: JobPorts, isClosed: () => boolean, initia
     }
     await effectControl.beforeEffect();
     effectControl.assertCurrent();
-    const opened = await ensureRootWorkGraph(async () => graphs, ports.store, ports.actorId, current, effectControl.assertCurrent);
+    const opened = await ensureRootWorkGraph(graphs, ports.store, ports.actorId, current, effectControl.assertCurrent);
     return AssistantJobs.graphOf(opened) ?? null;
   } finally {
     inputHold.release();

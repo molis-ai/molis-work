@@ -4,7 +4,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionP
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { CHARACTER_PLUGIN_ID, characterErrors, type CharacterChoiceRef, type CharacterRoleRef } from "@molis-ai/molis-work-contracts/modules/characters";
+import { CHARACTER_PLUGIN_ID, characterErrors, type CharacterChoiceRef, type CharacterRoleCatalog, type CharacterRoleRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
@@ -107,6 +107,12 @@ export function resolveRoleCharacter(homeDirectory: string | undefined, actorId:
     if (resolved.kind !== "role") throw characterErrors.invalid("Missing role selection", { key: "workbench.characters.error.select-role" });
     return handle.service.roles.snapshot(projectId, resolved.role);
   } finally { handle.close(); }
+}
+
+/** The roles of a space as they are now, each with whether it can be chosen. */
+export function spaceRoles(homeDirectory: string | undefined, actorId: string, projectId: string, pluginRoles: PluginRoleSource): CharacterRoleCatalog {
+  const handle = charactersOwner.open(resolveConfiguredHome(homeDirectory), actorId, pluginRoles);
+  try { return handle.service.roles.catalog(projectId, handle.service.list()); } finally { handle.close(); }
 }
 
 export function readCurrentRole(homeDirectory: string | undefined, actorId: string, projectId: string, ref: CharacterRoleRef, pluginRoles: PluginRoleSource): AgentFrozenCharacter {

@@ -193,6 +193,84 @@ export interface AgentWorkJobQuery {
   failed: string[];
 }
 
+/** One accepted hand-out waiting for its turn: what it starts with. The board owns the step, the scene the receipt of the start. */
+export interface AgentHandoutPending {
+  node_id: string;
+  generation: number;
+  accepted_at: string;
+  /** The conversation that handed it out, as it was then: work that moved to another one is not started for it. */
+  parent_session: string;
+  brief: string;
+  /** What counts as done, on the first start: a follow-up only says what to change. */
+  acceptance?: string;
+  materials: Array<{ title: string; text: string }>;
+  /** What the scene wants back when it starts the part, as it gave it (JSON). */
+  scene?: Record<string, unknown>;
+}
+
+/** What a conversation handed to another one, kept with the conversation that did (`SessionIndex.handed_out`). */
+export interface AgentHandout {
+  /** The step it was handed out as, on that conversation's board. Following it up adds steps named after this one. */
+  node_id: string;
+  /** How the scene, and the model that handed it out, name the conversation that does it. */
+  part_id: string;
+  title: string;
+  acceptance: string;
+  /** The catalogue id of the role it was given to; null for the scene's own. */
+  role: string | null;
+  /** The round whose instruction it carries out: a fact the person wrote there may answer a question of the part. */
+  instruction_run?: string;
+  /** The two permissions it was handed out under. A later grant of either never takes it up. */
+  parent_version: string;
+  child_version: string;
+  pending?: AgentHandoutPending;
+}
+
+/** Endings and questions, by receipt, that a round was handed (`delivered`), or told of without being able to read them (`unread`). */
+export interface AgentHandedBack { delivered: string[]; unread: string[] }
+
+/** Where a plugin's conversation that was handed work got it: kept with that conversation (`SessionIndex.handed_from`). */
+export interface AgentHandedFrom {
+  /** The board it was handed out on: that of the conversation that did. */
+  board: string;
+  /** The role of the plugin's its rounds run in, the one it was handed out from. */
+  role_id: string;
+  /** The role it does the work as: its catalogue id, whose content that is, and its name as it was then; null for the plugin's own. */
+  as: { id: string; character_id: string; title: string } | null;
+  /** The person stopped it, or it could not start: nothing of it goes on until they go on with it themselves. */
+  stopped?: true;
+}
+
+/** A plugin's conversation as this process holds it now, for a check that reads in the tick it writes in. */
+export interface AgentHandoutSession {
+  readonly title: string;
+  readonly owner: import("./agent-host-start.js").AgentSessionOwner;
+  readonly board?: string;
+  readonly handed_from?: AgentHandedFrom;
+  /** Its rounds, oldest first: the plugin's role each ran in, and the words it was started with (`person`: theirs). One it went on with by itself has none. */
+  readonly rounds: readonly { readonly run_id: string; readonly role_id: string; readonly given?: { readonly text: string; readonly person: boolean } }[];
+}
+
+/** The durable record of what conversations handed out. Reads are synchronous over what `load` brought in: a guard asks in the tick it writes in. */
+export interface AgentHandoutsPort {
+  load(session_id: string): Promise<void>;
+  of(session_id: string): readonly AgentHandout[];
+  /** Change one, add it, or (answering undefined) forget it. `check` runs last, before anything is kept. */
+  write(session_id: string, part_id: string, change: (now: AgentHandout | undefined) => AgentHandout | undefined, check?: () => void): Promise<void>;
+  /** Every loaded conversation that has a hand-out waiting for its turn. */
+  pending(): ReadonlyArray<{ session_id: string; handout: AgentHandout & { pending: AgentHandoutPending } }>;
+  /** What the conversation's rounds were handed, oldest first. */
+  told(session_id: string): readonly AgentHandedBack[];
+  tell(session_id: string, back: AgentHandedBack): Promise<void>;
+  /** A plugin's conversation itself, for one that was loaded, and the conversation a board is of. */
+  session(session_id: string): AgentHandoutSession | undefined;
+  conversationOf(taskboard_id: string): string | undefined;
+  /** Say whose part this conversation is, before anything of it runs. */
+  adopt(session_id: string, from: AgentHandedFrom): Promise<void>;
+  /** This installation's conversations that handed something out, themselves and their parts loaded: what a restart takes up again. */
+  parents(owner: import("./agent-host-start.js").AgentSessionOwner): Promise<string[]>;
+}
+
 /**
  * A work's cells on its session's conversation board (specs/prologue-adoption §6.0k): its root, held by the work's session, and the parts the
  * work hands to other sessions, each a cell under the root held by that session. A round of a
@@ -207,17 +285,20 @@ export interface AgentWorkJobQuery {
  * changes only the waits it armed, and hands nothing out while the root waits on one its round armed.
  */
 export interface AgentConversationBoardPort {
+  readonly handouts: AgentHandoutsPort;
   /** The work's conversation board and its root cell, held by `session_id`; the same session gives the same board. */
   open(input: { session_id: string; title: string }): Promise<{ taskboard_id: string }>;
   /**
-   * A part handed to `session_id`: a step under the root. Adding it again changes nothing.
-   * With `wait_reason` the work waits for it: the root's wait is armed again on every unfinished part under it. Refused
-   * (`agent.collaboration_conflict`, with nothing added) while no round of the work runs, while that round is taking up
-   * the last wait's result, or while the root waits on a wait its round armed. When the wait cannot be armed after the
-   * step was added, the step is ended again (`cancelled`), the root waits again for what it waited for, and the error is thrown.
+   * A part handed to `session_id`: a step under `under`, a work's root when it says none, under nothing for null. Adding it again changes
+   * nothing. With `wait_reason` the step above waits for it: its wait is armed again on every unfinished part under it. Refused
+   * (`agent.collaboration_conflict`, with nothing added) while no round stands on that step, while that round is taking up
+   * the last wait's result, or while the step waits on a wait its round armed. When the wait cannot be armed after the
+   * step was added, the step is ended again (`cancelled`), the one above waits again for what it waited for, and the error is thrown.
    */
-  add(input: { taskboard_id: string; node_id: string; session_id: string; title: string; wait_reason?: string }): Promise<void>;
+  add(input: { taskboard_id: string; node_id: string; session_id: string; title: string; under?: string | null; wait_reason?: string }): Promise<void>;
   read(taskboard_id: string): Promise<AgentBoardCell[]>;
+  /** The step the latest round of this session stands on, or left under way; none for a round that took up no step. */
+  standing(taskboard_id: string, session_id: string): string | undefined;
   /** Every board change, with its current original projection when available. A missing projection cannot prove an unchanged assignment. */
   watch(taskboard_id: string, listener: (nodes?: readonly AgentBoardCell[]) => void): () => void;
   /**
@@ -229,10 +310,10 @@ export interface AgentConversationBoardPort {
   /** Only the owner can revalidate a settled cross-session assignment on restart. No proof leaves the step untouched. */
   reconcileDelegations?(verify: (board: string, owner: string, step: AgentBoardCell, run: AgentRunRef) => Promise<(() => void) | undefined>): Promise<void>;
   /**
-   * A part has something for the work that no wait of it brings: it asks a question, or it came back as a round of the work was starting or
-   * under way and that round was not told what it brought. The work may go on now, as when a part ends.
+   * A part (`node_id`) has something for the conversation that no wait of it brings: it asks a question, or it came back as a round was
+   * starting or under way and that round was not told what it brought. The step it was handed out from may go on now, as when a part ends.
    */
-  goOn(taskboard_id: string, check: () => void): Promise<void>;
+  goOn(taskboard_id: string, node_id: string, check: () => void): Promise<void>;
   /** The sub-tasks of the work's latest round that came back, or ask, and that no round was told of: the Host's wait on the root leaves them none of their own. */
   returned(taskboard_id: string): Promise<AgentSubagentReturn[]>;
   /** The person stopped the work: the wait the Host armed ends, and its continuation, if it may go on, is held for the person. */

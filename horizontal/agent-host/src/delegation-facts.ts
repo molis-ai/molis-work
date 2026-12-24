@@ -89,6 +89,8 @@ export async function deliverSubagentAnswer(child: AgentRunRef, answer: Omit<Age
 const stale = () => agentErrors.collaboration_unknown("Original subtask question is unavailable", { key: "workbench.prologue.error.subtask-changed" });
 const unsupported = () => agentErrors.answer_invalid("A fact must come from the original instruction or this assignment", { key: "common.error.invalid" }, { reason: "delegateFacts" });
 
+export type ChildInformation = NonNullable<Awaited<ReturnType<typeof childInformation>>>;
+
 /** Fixed-tool sessions can answer just the live information requests in their own background wake.
  * Only expose question data to the model. The Host keeps the receipts and verifies each proposed quote. */
 export async function childInformation(host: AgentHost, authority: AgentStartAuthority, session: AgentSessionView,
@@ -123,7 +125,7 @@ export async function childInformation(host: AgentHost, authority: AgentStartAut
     const proof = await execution.childSlot?.(child.session_id);
     if (!proof || proof.reservation !== await port.admission!(parent, child)) throw stale();
     const check = () => {
-      signal.throwIfAborted();
+      signal?.throwIfAborted();
       proof.assertCurrent();
       execution.assertBeforeDispatch?.();
     };

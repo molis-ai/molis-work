@@ -40,7 +40,7 @@ export async function openConversation(t: TestContext, respond: (request: Coding
   await frame.waitFor(`document.querySelector('[data-coding-session="${id}"]')?.checkVisibility()`, 30_000);
   await frame.click(`[data-coding-session="${id}"]`);
   await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
-  const start = async (task: string, intent = "collaborate", more: object = {}) => {
+  const start = async (task: string, intent = "execute", more: object = {}) => {
     const started = await home.call<{ run: { ref: AgentRunRef } }>(project, api + "/sessions/" + id + "/runs", { task, intent, workspace_id: home.workspaceId, provider_id: "fixture", model_id: "fixture-model", ...more });
     assert.equal(started.status, 200, JSON.stringify(started.body));
     await page.evaluate("window.dispatchEvent(new Event('focus'))");

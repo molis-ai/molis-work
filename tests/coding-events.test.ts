@@ -108,15 +108,14 @@ test("六个角色都在 Manifest 里，并且各自的 Prompt 都声明过", as
   }
 });
 
-test("只读协调可共享目录，并行写入仍要求子代理各自独立目录", async () => {
+test("执行分出去的活共用目录，并行写入仍要求子代理各自独立目录", async () => {
   const { codingAgentManifest } = await import("@molis-ai/molis-work-plugin-coding");
-  for (const roleId of ["coordinator", "writers"]) {
+  for (const roleId of ["builder", "writers"]) {
     const role = codingAgentManifest.roles.find((entry) => entry.role_id === roleId);
-    // The coordinator may run commands (each reviewed) so its reviewer can run checks; it holds no tool that writes files.
     // The writers parent holds the writing tools only to hand them to its children (a child never holds a tool its parent
     // lacks); its own run is read-only, where the runtime refuses them (tests/prologue-writer-authority.test.ts asserts the refusal itself).
     assert.equal(role?.execution, roleId === "writers" ? "read-only" : "operate");
-    assert.equal(role?.host_tools?.some((tool) => tool === "write" || tool === "edit-file"), roleId === "writers", `${roleId} 的写工具只为交给子代理`);
+    assert.ok(["dispatch-subagent", "await-subagents", "steer-subagent"].every((tool) => role?.host_tools?.includes(tool)), `${roleId} 能把活分出去`);
     assert.equal(role?.subagent_workspaces, roleId === "writers" ? "required" : undefined,
       `${roleId} 的目录要求必须与子代理的写入权限一致`);
   }

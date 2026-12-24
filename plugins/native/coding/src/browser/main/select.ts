@@ -110,6 +110,9 @@ export async function openCodingItem(page: Page, itemId: string) {
       closeReport(page);
       changeReview.close();
       renderArtifacts(page);
+      // Whoever opened this tab may have known the session by an older name. The list has the newest one: both reads write it there.
+      const listed = s.state.sessions.find(item => item.session_id === itemId), title = listed ? sessionTitle(listed) : s.read?.id === itemId ? s.read.title : "";
+      if (title) page.host.recordSelected?.(itemId, title);
     }
     return;
   }

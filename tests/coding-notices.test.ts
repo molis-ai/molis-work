@@ -60,7 +60,7 @@ const answer = async (f: Environment, id: string, run: AgentRunRef) => {
 test("a question is told as an interruption and taken down once answered; how the round ended is told in the list and is over when the next one starts or the session is put away", { timeout: 90_000 }, async t => {
   let hold: Promise<void> | undefined;
   const f = await codingProductHost(t, async (_request, turn) => { if (turn === 1) return ask(); await hold; return cogniaModelResponse("改好了。"); }, { memoryExtractAside: true });
-  const id = await session(f, "改登录"), open = { surface: CODING, id, project_id: f.project.project_id };
+  const id = await session(f, "改登录"), open = { surface: CODING, id, title: "改登录", project_id: f.project.project_id };
   const run = await start(f, id, "把登录改了");
 
   const asked = await toldAs(f, "asks");

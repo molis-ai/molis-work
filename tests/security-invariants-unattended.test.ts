@@ -104,7 +104,7 @@ test("C-08 S-irreversible-callers S-unattended-work a letter waits for the perso
   // The notice is written after the run stands: wait for it, then see that it is the only one.
   await until(() => told().length > 0, "the person is told");
   assert.deepEqual(told().map(row => [row.partition_id, row.channel_id, row.level, row.content.text, row.content.open]), [[s.projectId, "waits", "gentle",
-    { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.auto.notice.waits", args: [{ name: "title", kind: "text", text: "早上发传单" }] }, { surface: WORKFLOWS_PLUGIN_ID, id: workflow_id, project_id: s.projectId }]]);
+    { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.auto.notice.waits", args: [{ name: "title", kind: "text", text: "早上发传单" }] }, { surface: WORKFLOWS_PLUGIN_ID, id: workflow_id, title: "早上发传单", project_id: s.projectId }]]);
   // The kernel refuses it to such a caller whatever the caller says it holds.
   const itself: ActionCallContext = { actor_id: `workflow:${workflow_id}`, audience: "workflow", principal: { kind: "workflow", workflow_id }, project_id: s.projectId, permissions: [], allowed_actions: [deskRef(LEAFLET)] };
   await assert.rejects(s.client.invoke(itself, deskRef(LEAFLET), { title: "传单" }), { code: "actions.person_required" });

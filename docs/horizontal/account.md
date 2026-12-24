@@ -8,7 +8,7 @@ Password and verification code submissions exchange a single grant and identify 
 
 The sign-in page and the account dialog share one form. A sign-in page left open in another tab follows once someone has signed in. Remembering an identifier is opt-in and stores only its display value. During password and code submission, the installation can notify the submitting page that adoption succeeded while the workspace opens. The one-shot read is bound to the login nonce, has no account data, and is cancelled when the submission settles.
 
-The signed-out entry displays capabilities without reserving an installation login. Each new sign-in action obtains its own attempt. The ten-minute window covers that attempt only. Code verification and provider callbacks stay bound to the original attempt.
+The signed-out entry displays capabilities without reserving an installation login. Each new sign-in action obtains its own attempt. A form that was reloaded or opened again in the same browser goes on with that browser's unfinished attempt (WUA-29); another browser is refused and ends nothing. The ten-minute window covers that attempt only. Code verification and provider callbacks stay bound to the original attempt.
 
 ## Boundary and entry points
 

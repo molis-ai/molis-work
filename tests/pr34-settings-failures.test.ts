@@ -852,7 +852,7 @@ test("the Assistant's page says when memory suggestions could not be read", asyn
     await flush();
     return root.querySelector("[data-assistant-memory-summary]")!.textContent;
   };
-  const unread = enPack.messages["workbench.assistant-island.memory-candidates-unavailable"];
+  const unread = "workbench.assistant-island.memory-candidates-unavailable"; // This page's reader gives back the key.
   assert.ok((await summary()).includes(unread));
   candidates = [];
   assert.equal((await summary()).includes(unread), false);

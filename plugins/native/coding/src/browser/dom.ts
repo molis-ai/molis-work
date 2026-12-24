@@ -70,7 +70,7 @@ export interface ReceiptLinks {
 /** Draws the Host's review cards for the runs it is given in a container (`host.showReviews`). */
 export type ShowReviews = (
   container: Element, refs: readonly { readonly run_id: string }[], sessionId?: string | null, workspaceId?: string | null,
-  scope?: { readonly runSession: string; readonly limit: number }, view?: { readonly lifetime: Lifetime; readonly signal?: AbortSignal },
+  scope?: { readonly runSession?: string; readonly limit: number }, view?: { readonly lifetime: Lifetime; readonly signal?: AbortSignal },
 ) => unknown;
 
 /** A model-facing explanation of a failure: what it was, and what to do. */

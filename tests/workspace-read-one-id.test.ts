@@ -250,8 +250,12 @@ test("one read action serves everyone: the whole file is for plugins, and a call
     const bareDirectory = await bare.actionClient(bareReference).discover({ ...person(everything), project_id: "project-bare" });
     const inspect = bareDirectory.find(item => item.capability_id === gitActions.inspect.capability_id)?.availability;
     assert.deepEqual([inspect?.available, (inspect as { code?: string } | undefined)?.code], [false, "actions.service_unavailable"]);
-    const inputs = { [gitActions.selectDiff.capability_id]: { workspace_id: "workspace-bare", path: ["note.txt"], side: "worktree" }, [gitActions.conflict.capability_id]: { path: "note.txt" }, [gitActions.directoryList.capability_id]: { limit: 5 } };
-    for (const definition of reading) {
+    const inputs = { [gitActions.selectDiff.capability_id]: { workspace_id: "workspace-bare", path: ["note.txt"], side: "worktree" }, [gitActions.conflict.capability_id]: { path: "note.txt" }, [gitActions.directoryList.capability_id]: { limit: 5 },
+      [gitActions.prepareIndex.capability_id]: { workspace_id: "workspace-bare", action: "stage", operation_id: "stage-bare" },
+      [gitActions.prepareOperation.capability_id]: { workspace_id: "workspace-bare", operation_id: "merge-abort-bare", revision: "none", operation: { action: "merge-abort" } },
+      [gitActions.prepareRemoteOperation.capability_id]: { workspace_id: "workspace-bare", operation_id: "pull-bare", revision: "none", operation: { action: "pull" } } };
+    // What it prepares for approval names none either, for the same reason.
+    for (const definition of [...reading, gitActions.prepareIndex, gitActions.prepareOperation, gitActions.prepareRemoteOperation]) {
       await assert.rejects(bare.actionClient(bareReference).invoke({ ...person(everything), project_id: "project-bare" }, definition as ActionDefinition<unknown, unknown>, inputs[definition.capability_id] ?? {}),
         { code: "actions.service_unavailable" }, definition.capability_id);
     }

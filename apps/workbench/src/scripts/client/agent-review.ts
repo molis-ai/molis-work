@@ -337,12 +337,15 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         if(!current(state,control))return;
         if(deck.isConnected)hydrateDeck(deck);
         await show(container,state.refs,state.sessionId,state.workspaceId,state.scope,state.control);
-        if(!hadFocus || !current(state,control) || scopeKey!==state.key)return;
+        // Someone who has gone on to something else meanwhile, as to write a message, is not called back.
+        if(!hadFocus || !keyboardIn(container) || !current(state,control) || scopeKey!==state.key)return;
         // The keyboard lands on what the submission left: the first card handed back, else the first answer's result.
         let target=null;
         if(returned.length){const card=[...container.querySelectorAll('[data-deck-card]')].find(item=>cardId(item)===returned[0]);target=card && !card.hidden?card.querySelector('.agent-review-op.is-default:not([disabled])') || card:null;}
         else if(failure)target=[...container.querySelectorAll('[data-agent-review-deck]')].find(item=>item.dataset.agentReviewDeck===run)?.querySelector('[data-deck-submit]:not([disabled]),[data-deck-card]:not([hidden])') || null;
-        else{const row=[...container.querySelectorAll('[data-agent-review-item]')].find(item=>item.dataset.agentReviewItem===sending[0].review_id && !item.hasAttribute('data-deck-card'));target=row?row.querySelector(':scope > details > summary') || row:null;}
+        else{const row=[...container.querySelectorAll('[data-agent-review-item]')].find(item=>item.dataset.agentReviewItem===sending[0].review_id && !item.hasAttribute('data-deck-card'));
+          // Where only what waits is listed there is no result to land on: the card that still waits takes it.
+          target=row?row.querySelector(':scope > details > summary') || row:[...container.querySelectorAll('[data-agent-review-deck]')].find(item=>item.dataset.agentReviewDeck===run)?.querySelector('[data-deck-card]:not([hidden])') || null;}
         if(target){if(!target.matches('button,summary,input,textarea,select,[tabindex]'))target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView?.({block:'nearest'});}
       };
       const choose=async(deck,card,value)=>{

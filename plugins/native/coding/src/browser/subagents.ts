@@ -442,7 +442,7 @@ export function subtaskRecord(host: CodingHost, lifetime: Lifetime, content: HTM
   const handle = createSubtaskConversation(content, { get labels() { return labels(); }, source, mountDetail: (element, view, detail, submit) => {
     if (!detail.id.startsWith("approvals:")) return questions.mount(element, view, detail, submit);
     const run = JSON.parse(view.binding) as { run_id: string }, controller = new AbortController();
-    void Promise.resolve(host.showReviews?.(element, [{ run_id: run.run_id }], null, null, undefined, { lifetime, signal: controller.signal })).catch(() => {
+    void Promise.resolve(host.showReviews?.(element, [{ run_id: run.run_id }], null, null, { limit: 0 }, { lifetime, signal: controller.signal })).catch(() => {
       if (!controller.signal.aborted) element.textContent = subtaskSay("read-failed");
     });
     return { destroy: () => controller.abort() };

@@ -195,3 +195,17 @@ test("CUI-29: a round that is no longer among the latest keeps what it made, and
   await waitFor("!one('[data-round=case-2] .mw-made__changes .mw-diff')");
   assert.equal(await evaluate(`one(${JSON.stringify(open2)}).getAttribute("aria-expanded")`), "false");
 });
+
+test("CUI-27: in a round that made a document and edited it, the menu says which of the two it takes back", { timeout: 90_000 }, async t => {
+  const page = await open(t); if (!page) return;
+  const { evaluate, waitFor, click } = page, more = "[data-assistant-thread] [data-round=case-1] [data-made-more]", menu = ".assistant-made-menu";
+  await evaluate(`(() => { const undo = (undo_id, change) => ({ undo_id, title: "文档", state: "available", capability_id: "pages.revert", created_at: at(1), made: { run_id: "case-1", kind: "pages_document", id: "d1", change } });
+    sample.undoable = [undo("u1", "created"), undo("u2", "updated")];
+    show([round(1, "写一份再改改", "写好了。", { made: [made("d1", "交接", "created", ["c1", "c2"])], activity: [step("c1", 5, "新建文档", "completed", "d1"), step("c2", 6, "更新文档", "completed", "d1")] })], [doc("d1", "交接")]); })()`);
+  const said = async (expected: string) => { await click(more); await waitFor(`document.querySelector('${menu}').matches(':popover-open')`);
+    assert.equal(await evaluate(`[...document.querySelectorAll('${menu} [role=menuitem]')].at(-1).innerText.trim()`), expected); await evaluate(`document.querySelector('${menu}').hidePopover()`); await settle(page); };
+  await said("撤销这次修改");
+  await evaluate("sample.undoable[1].state = 'undone'; snapshot()");
+  await waitFor("one('[data-round=case-1] .mw-made__item').innerText.includes('撤销了其中 1 次')");
+  await said("撤销新建");
+});

@@ -4,6 +4,7 @@ import { capability, permissionScopeKey, subjectKeyOf, type EffectClass } from "
 import type { UnattendedCoverage, UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { resolveActionLibraryWords } from "./action-words.js";
 import { homePermissionServiceFor } from "./permission-host.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 import { unattendedSubject } from "./plugin-unattended.js";
@@ -39,14 +40,15 @@ export async function pageGrantCard(context: WebRequestContext, reference: Local
   if (Object.keys(body).length !== fields.length + 1 || !fields.every(field => Object.hasOwn(body, field)) || typeof body.action !== "string" || typeof body.request_id !== "string") throw invalid("Invalid grant card fields");
   const assertCurrent = () => { serverOptions.assertAccountCurrent?.(); page.assertCurrent(); };
   await page.beforeEffect();
-  const person = await projectReviewPerson({ host, project }, page.signal, assertCurrent), // Only to look: each action as this plugin's work comes to it, for one of its own may be there for that work alone.
-    client = await pageOwnerClient(context, project, page, { audience: "workflow", delegated_by: page.plugin_id, delegated_audience: "user", allowed_actions: undefined });
+  const person = await projectReviewPerson({ host, project }, page.signal, assertCurrent), client = await pageOwnerClient(context, project, page);
+  // Only to look: what is there for such work alone, as an action of the plugin's own or handing work over, the person has no direct call of.
+  const work = await pageOwnerClient(context, project, page, { audience: "workflow", delegated_by: page.plugin_id, delegated_audience: "user", allowed_actions: undefined });
   const pending = await readPendingGrant(host, project, { action: { capability_id: body.action, provider_id: page.plugin_id }, request_id: body.request_id }, { caller: person, assertCurrent });
   const { id, title, version, uses } = pending;
   if (![id, title, version].every(value => typeof value === "string") || !id || !version || !Array.isArray(uses) || !uses.every(isUse)) throw invalid("The work to run by itself is not named whole");
   const listed = await Promise.all(uses.map(async use => {
     if (!("action" in use)) return { use };
-    const view = await client.discoverOne(use.action);
+    const direct = await client.discoverOne(use.action), view = direct?.availability.available ? direct : await work.discoverOne(use.action);
     if (!view?.availability.available) throw new ActionError("actions.unavailable", "An action this work uses is not available", { text_key: "workbench.unattended.error.missing" });
     // Nothing that deletes is let run by itself, and nothing asks for it each time either: the kernel refuses it to a workflow (C-08).
     if (view.action.effect === "destructive") throw new ActionError("actions.forbidden", "Work with nobody there never deletes", { text_key: "workbench.unattended.error.deletes" });
@@ -66,7 +68,10 @@ export async function pageGrantCard(context: WebRequestContext, reference: Local
   const [held] = service.listGrantsSync({ scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: capability.runsByItself }), before = held?.coverage as UnattendedCoverage | undefined;
   if (operation === "read") {
     const had = before && new Set([...before.uses.map(({ action }) => action), ...before.asks].map(action => `${action.provider_id}\0${action.capability_id}`));
-    return { title, shown, lines: listed.map(({ use, view }, index) => ({ ...lineOf(use, view, accounts[index]?.label), ...(had && "action" in use && !had.has(`${use.action.provider_id}\0${use.action.capability_id}`) ? { fresh: true as const } : {}) })) };
+    // In the person's language: a plugin's words come so already, the platform's own actions name theirs apart.
+    const words = resolveActionLibraryWords(listed.flatMap(({ view }) => view ? [view] : []), { host, ...(serverOptions.homeDirectory ? { homeDirectory: serverOptions.homeDirectory } : {}) });
+    const named = (view: ActionView | undefined) => view && { provider: words.providers.get(view) ?? view.provider.title, title: words.titles.get(view) ?? view.action.title };
+    return { title, shown, lines: listed.map(({ use, view }, index) => ({ ...lineOf(use, view, accounts[index]?.label), ...named(view), ...(had && "action" in use && !had.has(`${use.action.provider_id}\0${use.action.capability_id}`) ? { fresh: true as const } : {}) })) };
   }
   if (typeof body.request_key !== "string") throw invalid("Invalid grant card fields");
   if (!same(body.shown, shown)) throw new ActionError("actions.conflict", "What this work does changed", { text_key: "workbench.project.error.review-changed" });

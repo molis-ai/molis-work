@@ -16,7 +16,7 @@ function rowHtml({ view, asking }: Notes): string {
   const { on, account, executor, stopped } = view, ready = account !== null && executor !== null;
   const hint = account === null ? uiText.text("git.notes.no-account") : executor === null ? uiText.text("git.fix.error.nobody") : on ? uiText.text("git.notes.on", { account, executor }) : uiText.text("git.notes.off", { account });
   const detail = stopped ? `<span class="git-seal" data-no>${uiText(stopped === "taken" ? "git.notes.stopped-taken" : "git.notes.stopped-account")}</span>` : "";
-  return renderSettingRow({ name, hint, detail, label: true, control: renderSwitch({ checked: on || asking !== null, disabled: !on && !ready || asking !== null, attrs: { "data-git-notes-switch": true } }) });
+  return renderSettingRow({ name, hint, detail, label: true, control: renderSwitch({ checked: on, disabled: !on && !ready || asking !== null, attrs: { "data-git-notes-switch": true } }) });
 }
 
 const part = (page: GitPage): HTMLElement | null => page.q("[data-git-signing]").querySelector<HTMLElement>("[data-git-notes]");

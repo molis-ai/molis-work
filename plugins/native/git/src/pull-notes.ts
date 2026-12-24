@@ -51,9 +51,14 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     const { workspace_id } = await folder(), [list, taker, reader] = await Promise.all([pulls.list(workspace_id), fixes.taker(), pulls.reader()]);
     if (list.state !== "ready" || !reader) throw gitRefusal("The repository's pull requests cannot be read", { key: "git.notes.error.unread" }, gitErrors.account_required);
     if (!taker) throw gitRefusal("No plugin here works on the project's files", { key: "git.fix.error.nobody" });
-    return { account: list.viewer, taker, reader, version: versionOf(list.viewer, taker.plugin_id) };
+    // What is written there is dated by GitHub's clock; this computer's own can be minutes off.
+    const own = list.open.find(pull => pull.mine), there = own && (await pulls.talk(workspace_id, own.number)).read_at;
+    return { account: list.viewer, ahead: there ? Date.parse(there) - Date.now() : 0, taker, reader, version: versionOf(list.viewer, taker.plugin_id) };
   };
-  /** The platform reads what the card stands for again at each of its steps, a dozen times for one press; turning it on asks anew. */
+  /**
+   * The platform reads what the card stands for again at each of its steps, a dozen times for one press, and turning it on holds the project's line: GitHub is
+   * asked once for all of them. Should the account be another by then, the first look finds that.
+   */
   let lately: { readonly at: number; readonly answer: ReturnType<typeof asked> } | null = null;
   const askedLately = (): ReturnType<typeof asked> => {
     if (lately && Date.now() - lately.at < ASKED_MS) return lately.answer;
@@ -67,8 +72,10 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
   const tellEnds = async (): Promise<boolean> => {
     let going = false;
     for (const row of stores().read(store => store.untold())) {
-      const { comment_id, number, refused } = row, fix = refused ? null : await fixes.standing(row.repository, number, { kind: "note", target: comment_id });
+      const { comment_id, number } = row, fix = row.refused ? null : await fixes.standing(row.repository, number, { kind: "note", target: comment_id });
       if (fix?.state === "running" || fix?.state === "waiting") { going = true; continue; }
+      // Nothing was begun: it was refused, or this computer stopped right then.
+      const refused = row.refused ?? (fix ? null : { text_key: "git.notes.unbegun" } satisfies GitReadText);
       if (refused) await tell(`${comment_id}:refused`, gitSays("git.notes.notice.refused", { number }), gitSays(refused.text_key, refused.text_args));
       else if (fix && fix.state !== "gone") {
         const { executor, files } = fix, done = fix.state === "succeeded";
@@ -89,6 +96,9 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     catch (error) {
       // GitHub was not to be reached, or it was turned off just now: nothing began and nothing is decided.
       if (!stands(watched()) || error instanceof ActionError && error.code.startsWith("service.")) { await stores().write(store => store.forget(id)); throw error; }
+      // It had begun, and only its answer was lost.
+      const begun = await fixes.standing(repository, number, { kind: "note", target: id }).catch(() => null);
+      if (begun && begun.state !== "gone") return;
       const refused = gitFailureText(error, "git.notes.refused");
       await stores().write(store => store.save({ ...row, refused: refused.text_args ? refused : { ...refused, text_args: { executor: watch.executor_title } } }));
       await tellEnds();
@@ -96,34 +106,34 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
   };
 
   /** When each pull request last changed with nothing on it left to be gone by. The one the folder is on is read every time. */
-  const quiet = new Map<number, string>();
+  const quiet = new Map<string, string>();
   /** The person's own notes that were not gone by yet, oldest first: `null` while the repository cannot be read, which Git's page says why. */
   const find = async (watch: Watch): Promise<NotesFound | null> => {
     await pulls.awake(watch.reader);
     const { workspace_id } = await folder(), list = await pulls.list(workspace_id);
     if (list.state !== "ready") return null;
-    const since = Date.parse(watch.since), notes: NotesFound["notes"][number][] = [];
+    const since = Date.parse(watch.since), repository = `${list.repository.owner}/${list.repository.name}`.toLowerCase(), notes: NotesFound["notes"][number][] = [];
     if (list.viewer === watch.account) for (const { number, mine, here, updated_at } of list.open) {
-      if (!mine || Date.parse(updated_at) < since || !here && quiet.get(number) === updated_at) continue;
+      if (!mine || Date.parse(updated_at) < since || !here && quiet.get(`${repository}#${number}`) === updated_at) continue;
       const written = notesIn(await pulls.talk(workspace_id, number)).filter(note => Date.parse(note.at) >= since);
       notes.push(...stores().read(store => written.filter(note => !store.known(note.id))).map(({ id, at }) => ({ id, at, number })));
     }
-    return { workspace_id, repository: `${list.repository.owner}/${list.repository.name}`.toLowerCase(), account: list.viewer, notes: notes.sort((one, other) => Date.parse(one.at) - Date.parse(other.at)), pulls: list.open.map(({ number, updated_at }) => ({ number, updated_at })) };
+    return { workspace_id, repository, account: list.viewer, notes: notes.sort((one, other) => Date.parse(one.at) - Date.parse(other.at)), pulls: list.open.map(({ number, updated_at }) => ({ number, updated_at })) };
   };
   const look = async (watch: Watch, beforeWrite: () => Promise<void>): Promise<void> => {
-    if (await tellEnds()) return;
-    const found = await services.actions!.invoke(gitActions.notesFind, {});
-    if (!found.found) return;
-    const { workspace_id, repository, account, notes, pulls: read } = found.found;
+    const going = await tellEnds(), { found } = await services.actions!.invoke(gitActions.notesFind, {});
+    if (!found) return;
+    const { workspace_id, repository, account, notes, pulls: read } = found;
     // Another account than the one agreed to: whose word it would be is no longer the same.
     if (account !== watch.account) { await tell(`account:${watch.round}`, gitSays("git.notes.notice.account"), gitSays("git.notes.notice.account-why", { account: watch.account })); await close("account"); return; }
     // One after another, in one folder: the next waits until this one has ended.
+    if (going) return;
     for (const note of notes) {
       if (await fixes.busy(repository, note.number)) return;
       await take(watch, workspace_id, repository, note.number, note, beforeWrite);
     }
     quiet.clear();
-    for (const { number, updated_at } of read) quiet.set(number, updated_at);
+    for (const { number, updated_at } of read) quiet.set(`${repository}#${number}`, updated_at);
   };
 
   const close = async (stopped: Watch["stopped"] = null): Promise<void> => {
@@ -163,10 +173,10 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       };
     },
     async open(input: InferActionInput<typeof notesOpenInput>, beforeWrite: () => Promise<void>): Promise<{ on: true }> {
-      const now = await asked();
+      const now = await askedLately();
       if (now.version !== input.version || input.version !== versionOf(input.account, input.executor)) throw gitRefusal("Who writes or who changes the files is another now", { key: "git.notes.error.changed" }, gitErrors.changed);
       await beforeWrite();
-      const since = new Date().toISOString();
+      const since = new Date(Date.now() + now.ahead).toISOString();
       await stores().write(store => { store.settle(); store.keep({ on: true, since, version: input.version, account: input.account, executor: input.executor, executor_title: input.executor_title, reader: now.reader, round: (store.watch()?.round ?? 0) + 1, stopped: null }); });
       services.due?.repeat(ENTRY, { every_minutes: EVERY_MINUTES, from: new Date(Date.now() + 60_000).toISOString() });
       return { on: true };
@@ -177,14 +187,14 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       const watch = watched();
       if (!watch?.on) { services.due?.cancel(ENTRY); return; }
       if (!stands(watch)) {
-        // The grant is written after the command that turned it on; one that is still not there was taken back.
-        if (Date.now() - Date.parse(watch.since) > 60_000) services.due?.cancel(ENTRY);
+        // The grant is written after the command that turned it on: the first time to look comes a minute later, and by then one that is not there was taken back.
+        if (!started) services.due?.cancel(ENTRY);
         return;
       }
       if (started) services.due?.repeat(ENTRY, { every_minutes: EVERY_MINUTES, from: new Date(Date.now() + EVERY_MINUTES * 60_000).toISOString() });
       looking ??= services.unattended!.run(NOTES_WORK, watch.version, gitActions.notesLook, {}).then(() => undefined, error => {
-        // GitHub cannot be reached now: the next look finds what this one missed.
-        if (!(error instanceof ActionError && error.code.startsWith("service."))) throw error;
+        // GitHub cannot be reached now, and the next look finds what this one missed; or it was turned off meanwhile.
+        if (!(error instanceof ActionError && error.code.startsWith("service.")) && stands(watched())) throw error;
       }).finally(() => { looking = undefined; });
       await looking;
     },

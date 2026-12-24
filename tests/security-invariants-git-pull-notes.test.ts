@@ -25,8 +25,8 @@ async function shop(t: TestContext) {
   const platform = () => runningPartitionPlatformServices(home.home)!, due = () => platform().due.entries({ partition_id: project.project_id }).items.filter(entry => entry.plugin_id === GIT);
   /** The time to look comes, and what it leads to is done. */
   const look = async () => { const [next] = due(); assert.ok(next, "nothing is due"); await platform().timer.fire(new Date(Date.parse(next.due_at) + 1000)); };
-  const words = (id: string, body: string, more: object = {}) => ({ id, body, url: null, createdAt: new Date(Date.now() + 1000).toISOString(), lastEditedAt: null, viewerDidAuthor: true, author: { login: "linwan", __typename: "User" }, authorAssociation: "OWNER", editor: null, isMinimized: false, ...more });
-  const stir = () => { mine.updatedAt = new Date(Date.now() + 1000).toISOString(); };
+  const words = (id: string, body: string, more: object = {}) => ({ id, body, url: null, createdAt: new Date(Date.now() + s.world.clock + 1000).toISOString(), lastEditedAt: null, viewerDidAuthor: true, author: { login: "linwan", __typename: "User" }, authorAssociation: "OWNER", editor: null, isMinimized: false, ...more });
+  const stir = () => { mine.updatedAt = new Date(Date.now() + s.world.clock + 1000).toISOString(); };
   const say = (...comments: object[]) => { mine.comments.push(...comments); stir(); };
   const told = () => home.host.withProject(project.reference, runtime => new PluginNotificationQueue(runtime.store.db).pending(project.project_id)).then(rows => rows.map(row => row.title));
   const grants = () => home.host.permissions!.service.listGrantsSync({ capabilityPrefix: "run:" });
@@ -41,6 +41,8 @@ const until = async (holds: () => boolean, what: string) => { for (const last = 
 
 test("S-git-pull-notes the person's own words are handed over once, in their name, only after they turned it on from the platform's card, and wait for them to be committed", { timeout: 240_000 }, async t => {
   const s = await shop(t);
+  // What is written there is dated by GitHub's clock, and this computer's is ten minutes ahead of it.
+  s.world.clock = -600_000;
   s.say(s.words("n0", "/molis 先前写的", { createdAt: "2026-12-01T00:00:00Z" }));
   assert.deepEqual([(await s.view()).on, s.due(), s.grants()], [false, [], []], "off until they turn it on");
   const asked = await s.asks(), { body: shown } = await s.card({ operation: "read", ...asked });

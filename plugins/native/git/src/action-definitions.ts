@@ -411,8 +411,8 @@ const pullsSendOffer = aboutSend(forPerson(define<TrustedReviewOffer>()("git.pul
 /** What the person writes on their own pull requests for Molis to do (S-git-pull-notes): one piece of work, turned on from the platform's card and by nothing else. */
 const aboutNotes = <Input, Output>(definition: ActionDefinition<Input, Output>, more: Partial<ActionDefinition["action"]> = {}): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, subject_kinds: ["git_notes"], ...more } });
 /** Not the person's own call: the platform's, at its time, and the work itself, which holds no more than the card said. */
-const byItself = <Input, Output>({ action: { owner_only: _owner, ...action }, ...definition }: ActionDefinition<Input, Output>, audience: "plugin" | "workflow"): ActionDefinition<Input, Output> =>
-  ({ ...definition, action: { ...action, audiences: [audience], subject_kinds: [], scheduling: "concurrent", ...(definition.operation === "query" ? {} : { permissions: [...new Set([...action.permissions, "notifications:write"])], execution: { cost: "metered" } }) } }) as ActionDefinition<Input, Output>;
+const byItself = <Input, Output>({ action: { owner_only: _owner, ...action }, ...definition }: ActionDefinition<Input, Output>, audience: "plugin" | "workflow"): ActionDefinition<Input, Output> => ({ ...definition, action: { ...action,
+  audiences: [audience], subject_kinds: [], scheduling: "concurrent", ...(definition.operation === "query" ? {} : { permissions: [...new Set([...action.permissions, "notifications:write"])], execution: { cost: "metered" as const } }) } });
 const notesReview = aboutNotes(forPerson(readingPulls(define<TrustedReviewOffer>()("git.notes.review", "打开前看一眼", "Show what would go on by itself, for the person to read before turning it on.", "query", ["storage:private"], TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, { type: "object" }))));
 
 const gitActionDefinitions = {

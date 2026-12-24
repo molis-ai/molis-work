@@ -111,6 +111,8 @@ export interface PersonNotification extends NotificationKindRef {
   /** Who says it and which kind it is, in the reader's language. */
   readonly from: string;
   readonly kind?: string;
+  /** The project it was said in, by its name. None for the person's own space, which has no name of its own, and for what is about no space. */
+  readonly space?: string;
   readonly text: OwnedTextRef;
   readonly detail?: OwnedTextRef;
   /** Where it goes: the conversation, the object on a plugin's page (that page alone without an `id`), or a settings address. */

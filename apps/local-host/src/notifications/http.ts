@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type ActionProviderRegistration, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition, type ActionProviderRegistration, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { NOTIFICATION_LEVELS } from "@molis-ai/molis-work-contracts/platform/notifications";
 import { NOTIFICATION_LATER_CHANGED, type NotificationQuietInput, type NotificationSettings, type PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { localizeActionErrorResponse, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
@@ -87,7 +87,6 @@ export interface NotificationsHttpPorts extends Entry {
   readonly assertAccountCurrent?: () => void;
   /** What counts now, with no page in front. */
   readonly current: () => Promise<PersonNotifications>;
-  readonly projectTitle: (projectId: string) => Promise<string | null>;
 }
 
 const NOTIFICATIONS_PATH = "/api/notifications";
@@ -110,7 +109,7 @@ export async function handleNotificationsHttp(request: IncomingMessage, response
     if (!webManagementAuthenticated(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined)
       throw new ActionError("actions.forbidden", "Notifications belong to the person's own page", { text_key: "common.error.forbidden" });
     if (system) {
-      const shown = await systemNotifications(await ports.current(), id => id === PERSONAL_SPACE_PROJECT_ID ? Promise.resolve(null) : ports.projectTitle(id));
+      const shown = systemNotifications(await ports.current());
       control.assertCurrent();
       sendLocalWebJson(response, 200, shown);
       return true;

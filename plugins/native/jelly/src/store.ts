@@ -4,7 +4,8 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { clockInstant, createCreationTokenStore, definePluginSyncErrors, definePublishedKind, finishMappedPage, isIsoTimestamp, isRecord, localDate, ObjectChanges, overviewRows, type OverviewRowsWriter, parseJsonTupleCursor, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
-import { recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { dateArg, recurrenceText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { JellyNotesRequest } from "./actions.js";
 import { assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, JELLY_PAGE_SIZE, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDate, jellyErrors, jellyOccurrences, occurrenceOrder, pageOf, pageSize, validateJellyEntry, validateJellySeries, type JellyCategoryIds } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyNote, type JellyOccurrence, type JellySeries } from "./contract.js";
@@ -102,12 +103,21 @@ export function armJellyWindow(database: Pick<OverviewRowsWriter, "get">, due: P
   const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   due.register({ entry_key: OVERVIEW_REFRESH_ENTRY_KEY, due_at: next.toISOString() });
 }
+/** When it begins, which is what the person has to know: the reminder comes ahead of it, by as much as they chose. */
+function startsText({ starts_at, all_day, time_zone }: { starts_at: string; all_day: number; time_zone: string | null }, dueAt: string): TextRef {
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // A whole day is a date of the entry's own zone; a clock time is read by the clock of this computer.
+  if (all_day) return { key: "jelly.reminder.all-day", args: textArgs({ date: dateArg(starts_at, "month-day", { time_zone: time_zone ?? here }) }) };
+  const today = localDate(new Date(starts_at)) === localDate(new Date(dueAt));
+  return { key: "jelly.reminder.starts", args: textArgs({ at: dateArg(starts_at, today ? "time" : "month-day-time", { time_zone: here }) }) };
+}
 export function jellyDue(db: OverviewRowsWriter, key: string, dueAt: string): PluginDueOutcome {
   if (!key.startsWith("event:")) return { reminder: null };
   const id = key.slice(6);
-  const row = db.get(`SELECT title, remind_at FROM ${OVERVIEW_TABLE} WHERE kind = 'event' AND row_id = ?`, [id]) as { title: string; remind_at: string | null } | undefined;
+  const row = db.get(`SELECT title, remind_at, starts_at, all_day, time_zone FROM ${OVERVIEW_TABLE} WHERE kind = 'event' AND row_id = ?`, [id]) as
+    { title: string; remind_at: string | null; starts_at: string; all_day: number; time_zone: string | null } | undefined;
   if (typeof row?.title !== "string" || Date.parse(String(row.remind_at)) !== Date.parse(dueAt)) return { reminder: null };
-  return { reminder: { title: row.title, ...(id.startsWith("@") ? {} : { open: { surface: JELLY_PLUGIN_ID, id } }) } };
+  return { reminder: { title: row.title, body: startsText(row, dueAt), ...(id.startsWith("@") ? {} : { open: { surface: JELLY_PLUGIN_ID, id } }) } };
 }
 
 /** The one category every calendar has. It is a row only once someone changes its colour; until then it is this. */

@@ -27,6 +27,8 @@ export interface NotificationsOptions {
 /** What the list and the banner need of the page. */
 export interface NotificationsPage {
   readonly signal: AbortSignal;
+  /** The space of this page, by its id. */
+  here(): string;
   /** What counts now, newest first, `silent` ones among them. */
   items(): readonly Notice[];
   paused(): PersonNotifications["paused"];
@@ -74,13 +76,15 @@ export function createNotifications({ host, session, display, panel, openWork, o
     .some(card => asks.includes(card.dataset.agentReviewItem ?? card.dataset.taskDecision!) && card.checkVisibility());
   /** The desktop's window may stand open behind another app: nothing in it is before the person then, and the system tells them. */
   const behind = () => system !== undefined && document.documentElement.dataset.windowActive === "false";
-  const inFront = ({ work_id, open: at, settings_path, asks }: Notice): boolean => {
+  const inFront = ({ work_id, open: at, settings_path, asks, level }: Notice): boolean => {
     if (behind()) return false;
     if (asks && cardShown(asks)) return true;
     if (settings_path) return document.querySelector<HTMLElement>(`[data-settings-panel="${settings_path.match(/\/settings\/([a-z-]+)/)?.[1] ?? ""}"]`)?.checkVisibility() === true;
     if (work_id) return Boolean(panel && !panel.hidden && !display.discussionMode && session.curId === work_id);
     if (!at || (at.project_id ?? PERSONAL_SPACE_PROJECT_ID) !== here()) return false;
     if (at.surface === "discussion") return discussionShown() && globalThis.molisWorkDiscussion?.target().threadId === (at.id ?? "");
+    // One about an object is before the person while they have that object open. A list it stands in says nothing of its time having come.
+    if (at.id !== undefined && level !== "silent" && at.id !== openObject()) return false;
     const front = document.querySelector<HTMLElement>(".plugin-rail-items [aria-current][data-plugin-id]")?.dataset;
     return front !== undefined && (front.workSurfaceOpen === at.surface || front.pluginId === at.surface);
   };
@@ -104,8 +108,7 @@ export function createNotifications({ host, session, display, panel, openWork, o
    * while it cannot be kept.
    */
   const seeInFront = () => {
-    const object = openObject();
-    const notice = read.items.find(one => one.unseen && (one.work_id !== undefined || one.level === "silent" || one.open?.id === undefined || one.open.id === object) && inFront(one));
+    const notice = read.items.find(one => one.unseen && inFront(one));
     if (!notice || document.hidden) return;
     const key = notice.work_id ?? notice.notification_id;
     if (key !== tried) { tried = key; failures = 0; retryAt = 0; }
@@ -213,7 +216,7 @@ export function createNotifications({ host, session, display, panel, openWork, o
   const askPressed = () => void system?.pressed().then(id => { if (id !== null && !signal.aborted) { pressed = id; refresh(); } }, () => { /* The window is in front, and it is in the list. */ });
 
   const page: NotificationsPage = {
-    signal, items: () => read.items, paused: () => read.paused, lost: () => lost, inFront, change, go, putAway,
+    signal, here, items: () => read.items, paused: () => read.paused, lost: () => lost, inFront, change, go, putAway,
     shown(notices) { for (const one of notices) listed.add(arrival(one)); },
   };
 

@@ -1,3 +1,4 @@
+import type { FeedAttachmentView } from "../attachments.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { objectLink, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText, renderSettingRow, renderSettingsSection, renderStateRing, renderStatusMark, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -159,10 +160,49 @@ function sortedFeedEntries(model: FeedUiModel): FeedUiEntry[] {
     .sort((left, right) => right.attention_rank - left.attention_rank || right.updated_at.localeCompare(left.updated_at));
 }
 
+/** A size the way people say it, in the page's own digits. */
+function sizeText(bytes: number): string {
+  const [value, key] = bytes < 1024 * 1024 ? [Math.max(1, Math.round(bytes / 1024)), "feed.attachment.size-kb"] as const
+    : [bytes / (1024 * 1024) < 10 ? Math.round(bytes / (1024 * 1024) * 10) / 10 : Math.round(bytes / (1024 * 1024)), "feed.attachment.size-mb"] as const;
+  return uiText.text(key, { size: value });
+}
+
+/** What is worth saying beside the size: why a file is not here, or that a kind is only kept. Nothing about one that is simply here. */
+function attachmentNote(file: FeedAttachmentView): string {
+  switch (file.state) {
+    case "coming": return uiText.text("feed.attachment.coming");
+    case "gone": return uiText.text("feed.attachment.gone");
+    case "no_space": return uiText.text("feed.attachment.no-space");
+    case "account": return uiText.text("feed.attachment.account");
+    case "failed": return uiText.text("feed.attachment.failed");
+    default: return file.opens === null && !file.asks ? uiText.text("feed.attachment.kept-only") : "";
+  }
+}
+
+const ATTACHMENT_ICONS = { "image/": "image", "video/": "play", "audio/": "play" } as const;
+
+function renderAttachments(itemId: string, files: readonly FeedAttachmentView[], p: FeedUiPrimitives): string {
+  const rows = files.map(file => {
+    const about = [file.byte_length === null ? "" : sizeText(file.byte_length), attachmentNote(file)].filter(Boolean).join(" · ");
+    const icon = Object.entries(ATTACHMENT_ICONS).find(([kind]) => file.media_type.startsWith(kind))?.[1] ?? "note";
+    const button = (action: "ask" | "open", label: string, said: string) =>
+      `<button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-feed-attachment-action="${action}" aria-label="${p.escape(said)}">${label}</button>`;
+    // Gone at the service, there is nothing to open or ask about; everything else can be tried again by the same press.
+    const usable = file.state !== "gone";
+    return `<li class="feed-attachment" data-feed-attachment="${p.escape(file.attachment_id)}" data-feed-item-id="${p.escape(itemId)}" data-feed-subject="${p.escape(file.subject_id)}" data-feed-name="${p.escape(file.name)}" data-feed-file="${p.escape(file.file)}" data-feed-opens="${file.opens ?? ""}" data-feed-state="${file.state}">
+      ${p.icon(icon)}<div><strong>${p.escape(file.name)}</strong>${about ? `<small data-feed-attachment-note>${p.escape(about)}</small>` : ""}</div>
+      <span class="feed-attachment-actions">${usable && file.asks ? button("ask", uiText("feed.attachment.ask"), uiText.text("feed.attachment.ask-about", { name: file.name })) : ""}${usable && file.opens ? button("open", uiText("feed.attachment.open"), uiText.text("feed.attachment.open-named", { name: file.name })) : ""}</span></li>`;
+  }).join("");
+  return `<section class="feed-attachments" aria-labelledby="feed-attachments-title"><h2 id="feed-attachments-title">${uiText("feed.attachment.title")}</h2><ul>${rows}</ul><p>${uiText("feed.attachment.about")}</p></section>`;
+}
+
 export function renderPersistedFeedItemDetail(model: PersistedFeedDetailModel, selected = true): string {
   const { item, primitives: p } = model;
   const itemUrl = p.safeExternalHref(item.url);
   const body = p.richText(item.body || item.summary) || `<p>${uiText("feed.ui.message-has-no-displayable-body")}</p>`;
+  // A summary cut from the opening of the text (a mail's first words) would be read twice above it.
+  const oneLine = (text: string) => text.replace(/\s+/gu, " ").trim();
+  const lead = oneLine(item.body ?? "").startsWith(oneLine(item.summary)) ? "" : p.plainText(item.summary);
   const effectiveDisposition = item.disposition === "inbox" ? "feed" : item.disposition;
   const actions = renderItemActions(item, model.inbox_active, model.promote_available !== false, p);
   const destination = destinationCopy(model.inbox_active ? "inbox" : effectiveDisposition);
@@ -174,8 +214,9 @@ export function renderPersistedFeedItemDetail(model: PersistedFeedDetailModel, s
   // One page on the reading measure (`--measure-reading`), not a card on the page: the bar above already names the source and the
   // footer says where the message stands, so the head is the title, who and when, and the summary as its lead.
   return `<article class="feed-reader" data-feed-detail="${p.escape(model.entry_id)}" data-feed-detail-item-type="feed" data-feed-detail-read="${item.read_at ? "read" : "unread"}"${selected ? "" : " hidden"}>
-    <header class="feed-reader-head"><h1>${p.escape(feedDisplayTitle(item))}</h1>${item.summary ? `<p>${p.escape(p.plainText(item.summary))}</p>` : ""}<div class="feed-detail-meta">${item.author ? `<span>${p.icon("user")}${p.escape(item.author)}</span>` : ""}${sourceTime ? `<time datetime="${p.escape(sourceTime)}">${p.formatDate(sourceTime)}</time>` : ""}${item.source_id ? `<button class="mw-btn mw-btn--link" type="button" data-open-source-record="${p.escape(item.source_id)}">${p.icon("settings")}${uiText("feed.ui.view-source")}</button>` : ""}${itemUrl ? `<a href="${p.escape(itemUrl)}" target="_blank" rel="noopener noreferrer">${uiText("feed.ui.open-original")}${p.icon("arrow")}</a>` : ""}</div></header>
-    <section class="feed-detail-body"><h2>${uiText("feed.ui.content")}</h2><div class="feed-rich-content">${body}</div></section>
+    <header class="feed-reader-head"><h1>${p.escape(feedDisplayTitle(item))}</h1>${lead ? `<p>${p.escape(lead)}</p>` : ""}<div class="feed-detail-meta">${item.author ? `<span>${p.icon("user")}${p.escape(item.author)}</span>` : ""}${sourceTime ? `<time datetime="${p.escape(sourceTime)}">${p.formatDate(sourceTime)}</time>` : ""}${item.source_id ? `<button class="mw-btn mw-btn--link" type="button" data-open-source-record="${p.escape(item.source_id)}">${p.icon("settings")}${uiText("feed.ui.view-source")}</button>` : ""}${itemUrl ? `<a href="${p.escape(itemUrl)}" target="_blank" rel="noopener noreferrer">${uiText("feed.ui.open-original")}${p.icon("arrow")}</a>` : ""}</div></header>
+    <section class="feed-detail-body"><h2>${uiText("feed.ui.content")}</h2><div class="feed-rich-content">${body}</div>${item.body_omitted ? `<p class="feed-body-omitted">${uiText("feed.reader.body-omitted")}</p>` : ""}</section>
+    ${model.attachments?.length ? renderAttachments(item.item_id, model.attachments, p) : ""}
     ${item.tags.length ? `<section class="feed-detail-tags" aria-label="${uiText("feed.ui.tags")}">${item.tags.map((tag) => `<span>${p.escape(tag)}</span>`).join("")}</section>` : ""}
     ${item.materials.length ? `<details class="feed-materials"><summary>${p.icon("link")}<span>${uiText("feed.ui.attachments")}</span><small>${uiText("feed.ui.count-count-2", { count: item.materials.length })}</small>${p.icon("chevron-down")}</summary><ul>${materials}</ul>${model.material_next_cursor != null ? `<button type="button" class="mw-btn mw-btn--secondary" data-feed-material-page="${p.escape(model.material_next_cursor)}">${uiText("feed.ui.show-more")}</button>` : ""}</details>` : ""}
     <footer class="feed-reader-footer"><section class="feed-destination-strip" data-destination-state="${p.escape(model.inbox_active ? "inbox" : effectiveDisposition)}"><span>${p.icon("rss")}${uiText("feed.ui.current-destination")}</span><strong>${p.escape(destination[0])}</strong><small>${p.escape(destination[1])}</small></section><div class="feed-reader-actions" data-feed-actions>${actions}</div><p class="feed-reader-status" data-feed-action-status role="status" hidden></p></footer>

@@ -19,6 +19,8 @@ function feedItem(overrides: Partial<FeedItemRecord> = {}): FeedItemRecord {
   return {
     project_id: "board-test",
     item_id: "feed-rich-item",
+    body_omitted: false,
+    attachments: [],
     source_id: "github-source",
     item_type: "feed",
     kind: "github_notification",

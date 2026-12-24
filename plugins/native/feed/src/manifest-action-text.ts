@@ -55,6 +55,10 @@ export const ACTION_TEXT = {
   "feed.runs.overview": ["feed.actions.runs-overview.title", "feed.actions.runs-overview.description"],
   "feed.sources.wake": ["feed.actions.sources-wake.title", "feed.actions.sources-wake.description"],
   "feed.information.plan": ["feed.actions.information-plan.title", "feed.actions.information-plan.description"],
+  "feed.attachments.save": ["feed.actions.attachments-save.title", "feed.actions.attachments-save.description"],
+  "feed.attachments.read": ["feed.actions.attachments-read.title", "feed.actions.attachments-read.description"],
+  "feed.attachments.files": ["feed.actions.attachments-files.title", "feed.actions.attachments-files.description"],
+  "feed.attachments.content": ["feed.actions.attachments-content.title", "feed.actions.attachments-content.description"],
   "feed.presentation.values": ["feed.actions.presentation-values.title", "feed.actions.presentation-values.description"],
   "feed.presentation.overview": ["feed.actions.presentation-overview.title", "feed.actions.presentation-overview.description"],
 } as const;

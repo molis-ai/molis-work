@@ -121,8 +121,8 @@ test("an object picked with “@” is checked with its owner and read by it bef
     const afterPiece = requests.length;
     await assert.rejects(service.send({ text: "还有这个", request_id: "mention-send-4", work_id: sent.work.work_id,
       materials: [{ ...piece, reference: { subject: { kind: found.subject.kind, id: "missing-form" } } }] }, {}),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && error.text_key === "workbench.assistant.error.project-material" && error.text_args?.title === piece.title
-        && localizeActionErrorResponse(error, "zh").body.error === "读不到项目资料「供应商准入问卷」，请移除或重新选择后再发。"
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && error.text_key === "workbench.assistant.error.material-unread" && error.text_args?.title === piece.title
+        && localizeActionErrorResponse(error, "zh").body.error === "读不到「供应商准入问卷」：找不到这份问卷。"
         && !error.message.includes(piece.title)
         && localizeActionErrorResponse(error, "ja").body.error.includes(piece.title)
         && localizeActionErrorResponse(error, "en").body.error.includes(piece.title));

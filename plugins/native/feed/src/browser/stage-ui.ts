@@ -21,7 +21,7 @@ export function buildFeedReaderUiModel(model: UiPageData<Omit<FeedReaderData, "f
   if (!model.data || !model.object) throw new Error(uiText.text("feed.stage-ui.item-data-unavailable"));
   return { route_prefix: routePrefix, entry_id: model.object.id, item: itemModel({ ...model.data.item, materials: [...model.data.materials.items] }), inbox_entry: null,
     material_next_cursor: model.data.materials.next_cursor,
-    inbox_active: model.data.inbox_active, promote_available: model.data.promote_available, primitives };
+    inbox_active: model.data.inbox_active, promote_available: model.data.promote_available, attachments: model.data.attachments, primitives };
 }
 const primitives: FeedUiPrimitives = {
   escape: escapeHtml, icon, text: uiText.text, formatDate: at => format.date(at, "datetime-numeric"),
@@ -118,6 +118,8 @@ function itemModel(item: FeedItemRecord): FeedUiItem {
     source_updated_at: item.source_updated_at,
     imported_at: item.imported_at,
     updated_at: item.updated_at,
+    body_omitted: item.body_omitted,
+    attachments: item.attachments,
     materials: item.materials,
     suggested_behavior_ids: item.suggested_behavior_ids ?? [],
   };

@@ -1,3 +1,4 @@
+import { fromProjectConnection, nextAskedAttachment } from "@molis-ai/molis-work-plugin-feed/store";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -21,7 +22,7 @@ import { toFeedPublicError, type FeedSourceRecord } from "@molis-ai/molis-work-p
 import { startService } from "./fixtures/integration-plugins.js";
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
-import { createLocalFeedApplication, createLocalFeedConnectorSync, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
+import { feedDatabaseOf, createLocalFeedApplication, createLocalFeedConnectorSync, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
 
 /** A sync the provider reported as failed is one Feed code, and the provider's own code (what a run and a source fault store) rides in its details. */
 function providerFailure(error: unknown, providerCode: string): error is ActionError {
@@ -855,6 +856,26 @@ test("P1-63: post-capture judgment failure leaves a completed account pull activ
       feed.listInboxEntries(DEMO_PROJECT_ID).some(entry => entry.subject_type === "source_fault" && entry.subject_id === source.source_id),
       false,
     );
+  });
+});
+
+test("mail that was there before the source is only listed; what comes after is kept with its files", async () => {
+  await withBoard(async (store, home) => {
+    const mail = (externalId: string, occurredAt: string) => ({ externalId, title: externalId, summary: externalId, body: "whole text", kind: "message", occurredAt, attention: false,
+      attachments: [{ attachment_id: "1", name: "plan.pdf", media_type: "application/pdf", byte_length: 9 }, { attachment_id: 7, name: "no id" } as never] }) satisfies ConnectorIngestItem;
+    let next = [mail("old", "2020-01-01T00:00:00.000Z")];
+    const service = connectorService(store, home, { type: "gmail", async health() { return { ok: true, status: "connected", message: "stub" }; }, async sync() { return success(next, { historyId: String(next.length) }); } });
+    const source = service.feed.sources.upsert({ ...service.accountSource("gmail"), status: "active" }), sql = fromProjectConnection(feedDatabaseOf(store.db, DEMO_PROJECT_ID));
+    await service.sync(source.source_id, { idempotencyKey: "attachments-first-0001" });
+    assert.equal(nextAskedAttachment(sql), null, "a first pull reads the whole mailbox and downloads none of it");
+    next = [mail("new", new Date(Date.now() + 60_000).toISOString())];
+    await service.sync(source.source_id, { idempotencyKey: "attachments-later-0001" });
+    const items = service.feed.snapshot(DEMO_PROJECT_ID).feed_items, stored = items.find(item => item.title === "new")!;
+    assert.deepEqual(nextAskedAttachment(sql), { item_id: stored.item_id, attachment_id: "1" });
+    for (const { item_id } of items) {
+      const item = service.feed.getFeedItem(DEMO_PROJECT_ID, item_id);
+      assert.deepEqual([item.body, item.body_omitted, item.attachments], ["whole text", false, [{ attachment_id: "1", name: "plan.pdf", media_type: "application/pdf", byte_length: 9 }]]);
+    }
   });
 });
 

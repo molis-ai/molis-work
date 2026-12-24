@@ -138,6 +138,7 @@ export function inspectActionCrossReferences(definitions: unknown): string[] {
     ...trustedReviewReaderProblems(source, group),
     ...jobReportPathProblems(source),
     ...resultItemsPathProblems(source),
+    ...readsProjectProblems(source),
   ]), ...workExecutorSetProblems([...group.values()])];
 }
 
@@ -230,6 +231,10 @@ function jobReportPathProblems(source: Declared): string[] {
   const paths = [report.state, report.title, report.steps, isRecord(report.open) ? report.open.id : undefined].filter(isOutputPath) as string[];
   return paths.filter(path => !schemaPathExists(source.action.output_schema, path)).map(path => `能力 ${source.key} 的任务说明位置 ${path} 不在本次输出的合同里`);
 }
+
+/** Reading through the project (`reads_project`) is said or left out. */
+const readsProjectProblems = ({ key, action: { reads_project: reads } }: Declared): string[] =>
+  reads === undefined || reads === true ? [] : [`能力 ${key} 要读项目里别处的内容（reads_project）只能写 true，不读就不写`];
 
 /** The list a query answers with (`result_items`) is in its output, and the id and title are in the items of that list. */
 function resultItemsPathProblems(source: Declared): string[] {

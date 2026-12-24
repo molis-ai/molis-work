@@ -34,6 +34,8 @@
     "form.collect.stopped": "Collection stopped",
     "form.create.kind-title": "Form",
     "form.csv.source": "Source",
+    "form.results.answer-line": "{question}: {answer}",
+    "form.results.answered": "Answers",
     "form.csv.submitted-at": "Submitted at",
     "form.dialog.cancel": "Cancel",
     "form.dialog.delete-confirm": "Delete “{title}”? Its collected responses will be removed too. This can’t be undone.",

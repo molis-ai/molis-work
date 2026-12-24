@@ -235,6 +235,15 @@ export class PartitionPluginHost {
     return this.plugins().filter(id => this.state.entries.get(id)?.definition.manifest.integrations?.some(declares));
   }
 
+  /** What each plugin enabled in a partition declares, whether it runs or not; none is started for it. */
+  async enabledManifests(partitionId: string): Promise<readonly PluginManifest[]> {
+    const enabled = this.plugins(), { members } = await partitionMembersOf(this.state, partitionId);
+    return enabled.filter(id => members.includes(id)).flatMap(id => this.state.entries.get(id)?.definition.manifest ?? []);
+  }
+
+  /** Over once what a partition enables is up, when it is just being opened or changed; at once otherwise. */
+  async settled(partitionId: string): Promise<void> { await this.state.rounds.get(partitionId); }
+
   /** Whether this partition is currently held open by the Host. */
   isPartitionOpen(partitionId: string): boolean { return this.state.open.has(partitionId); }
 

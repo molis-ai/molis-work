@@ -39,8 +39,12 @@ export interface RunStep {
   readonly found?: { readonly total: number; readonly todo: number; readonly unknown?: number };
   /** For an `EachStep` the run is past, while one thing in it is done again: what the run stood at. It is over with that once nothing is done again any more. */
   readonly back?: RunState;
+  /** It was a letter, and it went out. */
+  readonly sent?: true;
   /** How often a send was shown here before this step began again: an older card never sends the new one. */
   readonly shown?: number;
+  /** How often the person had this one thing done again: what is asked of others for it is then another request (`requestOf`). */
+  readonly again?: number;
   /** For an `EachStep`: what the things it did are remembered under. An id counts within one account only. */
   readonly known_as?: string;
   /** For an `EachStep`: things that were there before it ever ran on them. The person says whether they are done too. */
@@ -53,7 +57,6 @@ export interface RunStep {
   readonly flags?: { readonly json_invalid?: true; readonly truncated?: true };
   readonly undo?: DeclaredUndo;
   readonly undo_sent_at?: string;
-  readonly undo_problem?: OwnedTextRef;
   readonly undone_at?: string;
 }
 
@@ -128,13 +131,17 @@ export const newItem = (step: EachStep, item: Pick<RunItem, "id" | "title" | "va
 /** One thing as a run: every rule for a run holds for it. */
 export const runOf = (run: WorkflowRun, step: EachStep, item: RunItem): WorkflowRun =>
   ({ ...run, definition: step.steps, steps: item.steps, state: item.state === "queued" ? "running" : item.state === "skipped" ? "stopped" : item.state, updated_at: item.updated_at, outer: { run, step, item } });
+/** As long as an id can be for the platform to keep and sync it: another plugin's can be an address. */
+export const ITEM_ID_CHARACTERS = 2_000;
 /** Nothing more is to come of it: done, ended by a judge step, or left out by the person. */
 export const isSettled = (item: Pick<RunItem, "state">): boolean => item.state === "done" || item.state === "ended" || item.state === "skipped";
 /** It is not done again by a later run: it came to its end, or something was already changed for it. */
 export const countsAsDone = (item: Pick<RunItem, "state" | "steps">): boolean => isSettled(item) || item.steps.some(step => step.changed);
+/** Left out by the person: the step it stood at is over with it, and what it had written stays. */
+export const leftOut = (item: RunItem, at: string): RunItem => { const index = currentStep(item); return { ...item, state: "skipped", steps: item.steps.map((one, position) => position === index ? { ...one, state: "skipped", ended_at: at } : one) }; };
 export const beganAgain = (step: EachStep, item: RunItem): RunItem => ({ ...item, state: "queued", steps: queued(step.steps).map((one, index) => {
   const shown = item.steps[index]?.send?.version ?? item.steps[index]?.shown;
-  return shown === undefined ? one : { ...one, shown };
+  return { ...one, ...(shown === undefined ? {} : { shown }), again: (item.steps[index]?.again ?? 0) + 1 };
 }) });
 
 /** One thing when its run is stopped: what is on its way is to be checked, what was half done says so, and what changed nothing begins again next time. */

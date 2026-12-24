@@ -80,7 +80,7 @@
 | ASC-54 | 部分交（第 61 批）：设置 › 网页搜索选默认来源（AnySearch、Brave Search、DeepSeek Search、Tavily），平台动作 `connectors.web_search.query@1` 按默认查并写实际来源；助理经动作目录可用。第二个独立消费者 Coding 在第 65 批接 | `tests/web-search-default-source.test.ts`、`tests/catalog-connectors.test.ts`；[缺口 G-01](#g-01)、[G-07](#g-07) |
 | ASC-55 | 默认切换只影响后续请求，在途查询保留原账号。拒绝密钥的回复由连接 owner 投影为需处理状态。查询取消、账号移除或重授权后，旧结果不会写入最近使用 | `tests/web-search-default-source.test.ts`；[隔离 Home 复验](../../specs/archive/batch-61-audit-fixes/spec.md) |
 | BL-692 | 已交：撞 ID 起不来的插件写明被哪个插件占用、能怎么办 | `tests/integration-registry.test.ts`、`tests/security-invariants-package-install-sheet.e2e.test.ts` |
-| BL-693 | Home 沙箱实例已接入。真实来源的一轮用量、条数和超时待测 | [缺口 G-05](#g-05) |
+| BL-693 | 已关（2026-12-09 随沙箱限额退役关闭，见[墓碑](../backlog-removed.md)）：`DEFAULT_SANDBOX_LIMITS` 与 `SandboxCallControl` 已移除，业务限额归插件 Manifest（决定 70 ②） | [G-05](#g-05) |
 | BL-694 | 已交：外装的集成包可以声明 `document_import` 和 `web_search`，由它自己的隔离进程回答 | `tests/integration-registry.test.ts`；[G-03](#g-03) |
 | BL-917 | Feed 新建候选与 `feed.sources.add_account@1` 用同一平台目录判断来源是否可拉取。本人按来源绑定账号，拉取使用这条绑定。外部连接每行的一句话只说声明里有的能力 | `tests/feed-runtime-plugin.test.ts`、`tests/feed-native-plugin.test.ts`、`tests/security-invariants-connection-card.e2e.test.ts`「ASC-70 BL-917」；[G-02](#g-02) |
 
@@ -96,7 +96,7 @@
 | <a id="g-02"></a>G-02 | 本批统一目录、Feed 候选与添加校验。可绑定的服务仍受平台连接槽的服务表与 Feed Manifest 约束 | `plugins/official-integrations/catalog/src/request-profiles.ts`、`plugins/native/feed/src/manifest.ts`、`horizontal/connectors/src/access.ts` | 第 62 批逐服务用真实账号闭环。新沙箱服务要支持按来源选账号时，需一并验证槽、出站与凭据约束 |
 | <a id="g-03"></a>G-03 | 已收：外装的集成包声明的 `document_import`、`web_search` 由 `apps/local-host/src/installed-code-definition.ts` 接到它自己的隔离进程，声明了没实现或实现了没声明都会被拒绝（`tests/integration-registry.test.ts`） | — | [`119-5`](../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-5) |
 | <a id="g-04"></a>G-04 | 已收（`124-2`）：占用方由登记的同一条规则当场算出，拒绝的话和插件页都写出它的名字 | — | — |
-| <a id="g-05"></a>G-05 | 外部集成一轮拉取的用量与超时没实测（BL-693） | Home 已从 `apps/local-host/src/installed-plugin-host.ts` 接入沙箱来源。限额仍由 `DEFAULT_SANDBOX_LIMITS` 与一次 200 条约束 | 用真实来源实测，再按结果决定是否调整 `SandboxCallControl.limits` |
+| <a id="g-05"></a>G-05 | 已关（原 BL-693 随沙箱限额退役关闭，见[墓碑](../backlog-removed.md)）：`DEFAULT_SANDBOX_LIMITS`、`SandboxCallControl` 与旧 `installed-plugin-host.ts` 均已移除，业务限额归插件 Manifest（决定 70 ②） | — | — |
 | <a id="g-06"></a>G-06 | 逐服务真实账号验收（ASC-50）：连接、断线、撤权、恢复 | 外部资格：API OAuth 要产品在各服务注册应用；只有 MCP 登录与贴密钥在新 Home 里可走 | 按上表逐行走真实账号；缺产品应用的服务只挡它自己那一行 |
 | <a id="g-07"></a>G-07 | Brave Search、DeepSeek Search、Tavily 按用户确认使用假服务。DeepSeek 的地址及 128 Unicode 字符上限已对上[官方 API](https://api-docs.deepseek.com/zh-cn/api/search/)，Host 在派出前检查长度 | 外部资格：真实密钥与服务计费 | 在隔离 Home 实查账号资格、响应、出处和费用提示 |
 | <a id="g-08"></a>G-08 | 没有官方连接器的工具的接入路径（ASC-41～44）。设置 › 外部连接的框里已写明两级：填它的 MCP 地址（登录头、两个等待时间都能填），或先从它导出文件放进项目材料 | 受管连接与「盯着一个文件夹」平台都还没有落点 | 两者的做法定下后补成四级 |

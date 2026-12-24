@@ -90,6 +90,31 @@ export function asText(value: unknown): string {
   return typeof value === "object" ? JSON.stringify(value, null, 2) : String(value);
 }
 
+/** The value at a path of a step's result; `undefined` when the result has none there. `rows[].email` is the `email` of every row that has one. */
+export function valueAt(result: unknown, path: string): unknown {
+  if (!path) return result;
+  const [head, ...rest] = path.split(".");
+  const list = head!.endsWith("[]"), name = list ? head!.slice(0, -2) : head!;
+  const found = name === "" ? result : record(result) && Object.hasOwn(result, name) ? result[name] : undefined;
+  if (!list) return rest.length ? valueAt(found, rest.join(".")) : found;
+  if (!Array.isArray(found)) return undefined;
+  return rest.length ? found.map(item => valueAt(item, rest.join("."))).filter(item => item !== undefined && item !== null) : found;
+}
+
+/**
+ * Why the platform or this plugin keeps a step from being done with nobody there: the words ask for the person's press, and nothing went wrong. Their
+ * press does it as them (C-11).
+ */
+export const asksForPress = ({ problem }: { readonly problem?: object }): boolean => !!problem && "key" in problem && PRESS_KEYS.includes(problem.key as string);
+const PRESS_KEYS: readonly string[] = ["workflows.work.press", "workflows.error.action-absent", "workbench.unattended.error.narrow", "workbench.unattended.error.unread", "workbench.unattended.error.apart", "workbench.unattended.error.beyond"];
+/** A field that only tells things apart, by how it is named: `id`, `form_id`. */
+export const namesOnly = (path: string): boolean => /(?:^|[._])id$/u.test(path.replaceAll("[]", ""));
+/** What tells one thing in a list from the others; nothing when a part of that is missing. */
+export const itemIdOf = (paths: string | readonly string[], value: unknown): string => {
+  const parts = [paths].flat().map(path => asText(valueAt(value, path)));
+  return parts.length === 1 ? parts[0]! : parts.every(Boolean) ? JSON.stringify(parts) : "";
+};
+
 export type ValueType = "text" | "number" | "boolean" | "list" | "object";
 
 /** What an AI, review or judge step hands on. */

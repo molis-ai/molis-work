@@ -107,7 +107,7 @@ interface RunRow { run_id: string; workflow_id: string; title: string; state: st
 
 /** A run as a list shows it: what each step handed on is left behind; `run()` reads it. */
 export type RunSummary = Omit<WorkflowRun, "definition" | "steps"> & { readonly steps: readonly Pick<RunStep, "step_id" | "state">[] };
-export interface WorkflowSummary extends Workflow { readonly run_count: number; readonly last_run: { readonly run_id: string; readonly state: RunState; readonly updated_at: string } | null; /** It starts by itself here. */ readonly on?: boolean }
+export interface WorkflowSummary extends Workflow { readonly run_count: number; readonly last_run: { readonly run_id: string; readonly state: RunState; readonly updated_at: string } | null; /** It was starting by itself here, and no longer does, though the person did not turn it off. */ readonly turned_off?: true; /** It starts by itself here. */ readonly on?: boolean }
 
 /** One partition's workflows and their runs. */
 export class WorkflowsStore {
@@ -296,7 +296,8 @@ export class WorkflowsStore {
     const { changes } = this.db.run("UPDATE workflow_run_items SET state = ?, steps_json = ?, updated_at = ? WHERE run_id = ? AND step_id = ? AND item_id = ? AND updated_at = ?",
       [next.state, JSON.stringify(next.steps), updated_at, run.run_id, step.step_id, next.id, previous.updated_at]);
     if (Number(changes) !== 1) throw workflowsErrors.conflict("Workflow run changed before save", { key: "workflows.error.run-changed" });
-    const known_as = run.steps.find(one => one.step_id === step.step_id)?.known_as ?? step.step_id;
+    const known_as = run.steps.find(one => one.step_id === step.step_id)?.known_as;
+    if (known_as === undefined) return { ...next, updated_at };
     if (countsAsDone(next)) this.know(run.workflow_id, known_as, [next.id], true);
     // It was refused, and nothing had been changed for this one after all; or the person has it done again, and until it is, it is still to be done.
     else if (countsAsDone(previous)) this.db.run("UPDATE workflow_known_items SET done = 0 WHERE workflow_id = ? AND step_id = ? AND item_id = ?", [run.workflow_id, known_as, next.id]);

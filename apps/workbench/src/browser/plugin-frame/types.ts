@@ -162,7 +162,7 @@ export type LetterDown = { type: "letter-size"; id: number; height: number } | {
  * The send card on a place the page keeps for it (send-card.ts, S-plugin-send-card). Up: which pending send, a place and closing; no word of what is
  * sent. Down: the element's height, a request to scroll it into view, and whether the person decided; nothing of what they read or typed.
  */
-export type SendCardUp = { type: "send-card-open"; id: number; target: unknown; grants?: true } | { type: "send-card-layout"; id: number; box: FrameBox | null } | { type: "send-card-close"; id: number };
+export type SendCardUp = { type: "send-card-open"; id: number; target: unknown; grants?: true; drops?: true } | { type: "send-card-layout"; id: number; box: FrameBox | null } | { type: "send-card-close"; id: number };
 export type SendCardDown = { type: "send-card-size"; id: number; height: number } | { type: "send-card-shown"; id: number; grants?: true } | { type: "send-card-reveal"; id: number }
   | { type: "send-card-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiSendCardOutcome; error?: string };
 /**

@@ -839,7 +839,7 @@ function hostConditionChecks(options: AgentHostCompositionOptions): NonNullable<
  * Holds a command's folder for a lasting reuse: the read-write folder `id` of the project (or, with `worktree`, one of the Host's worktrees
  * of it). Bound to stable workspace identity and canonical realpath (`C-03`), never volatile inode/birthtime hashes (Decision 70).
  */
-async function holdCommandWorkspace(host: HostAuthorizationAccess & HostPluginReach, project: string, id: string, directory: string, worktree?: string) {
+export async function holdCommandWorkspace(host: HostAuthorizationAccess & HostPluginReach, project: string, id: string, directory: string, worktree?: string) {
   const original = host.readAuthorizationFolder(project, id);
   if (!original?.folder || !original.folder.realpath_verified) return undefined;
   const output = original.folder.canonical_path, projectCurrent = host.holdAuthorizationProject(original.reference);
@@ -854,13 +854,18 @@ async function holdCommandWorkspace(host: HostAuthorizationAccess & HostPluginRe
     capability: capability.dirRead(id),
     effect: "read",
     resourcePath: output,
-  }).verdict === "allow";
+  })?.verdict === "allow";
   if (!allowed()) return undefined;
   const assertCurrent = () => {
     projectCurrent();
     const current = host.readAuthorizationFolder(project, id)?.folder;
     if (current?.workspace_id !== id || current.canonical_path !== output || !current.realpath_verified || !allowed()) throw changed();
-    for (const folder of new Set([output, directory])) if (realpathSync.native(folder) !== folder || !statSync(folder).isDirectory()) throw changed();
+    for (const folder of new Set([output, directory])) {
+      let real: string, isDir: boolean;
+      try { real = realpathSync.native(folder); isDir = statSync(folder).isDirectory(); }
+      catch { throw changed(); }
+      if (real !== folder || !isDir) throw changed();
+    }
   };
   const beforeEffect = async () => {
     assertCurrent();

@@ -311,18 +311,29 @@ export function currentPluginAction(): PluginActionScope | undefined {
   return scope && "definition" in scope ? scope : undefined;
 }
 
+function assertPluginRouteCurrent(route: PluginRouteCall): void {
+  if (ended.has(route) || route.caller?.signal?.aborted) {
+    throw new ActionError("actions.expired", "Plugin route call has ended", { text_key: "common.error.forbidden" });
+  }
+}
+
 /**
  * Asked by a service right before it writes for a Plugin: the original caller of the action that code runs for must still be
  * current, its call not cancelled and its authority not revoked or moved to another provider. The answer is synchronous, so
  * nothing runs between it and the write; what may take time was waited for before it (`awaitPluginEffect`), and the Plugin passes no
  * caller of its own. `instance` is the instance the service writes for: inside another installation's action, that action's caller
  * never asked this one to write, so the write is refused. Inside a job
- * (`runInPluginJob`) the job's own checks are asked. Outside every action and job (`start`, a route, a timer set up there) there is
+ * (`runInPluginJob`) the job's own checks are asked. Inside a route (`PluginRouteCall`), a write after the route ended or its caller
+ * aborted is refused with `actions.expired`. Outside every action, job and route (`start`, a timer set up there) there is
  * no caller to ask, and the installation's live grants, which each service checks itself, decide alone.
  */
 export function assertPluginActionCurrent(instance: PluginInstance, destination?: "private-storage"): void {
   const scope = currentPluginInvocation();
-  if (!scope) return;
+  if (!scope) {
+    const route = routes.getStore();
+    if (route) assertPluginRouteCurrent(route);
+    return;
+  }
   const report = scope.caller.plugin_round_report;
   const reportStorage = destination === "private-storage" && report && "definition" in scope && scope.definition.operation === "command"
     && scope.definition.capability_id === report.capability_id && scope.caller.current_action?.provider_id === report.provider_id;
@@ -334,13 +345,17 @@ export function assertPluginActionCurrent(instance: PluginInstance, destination?
 /**
  * Waited by a service right before it writes for a Plugin, ahead of `assertPluginActionCurrent`: the running call's own `beforeEffect`,
  * which may ask what only an asynchronous check can (a remote grant, a discussion's members). Inside an action it is the action's; on a
- * page's route outside every action, the request's. A job's checks are
+ * page's route outside every action, the request's (and once that route ended or aborted, it refuses with `actions.expired`). A job's checks are
  * all synchronous, and elsewhere there is no caller to ask.
  */
 export async function awaitPluginEffect(): Promise<void> {
   const scope = running.getStore(), route = routes.getStore();
   if (scope) { if ("definition" in scope) await scope.caller.beforeEffect(); }
-  else if (route && !ended.has(route)) await route.caller?.beforeEffect?.();
+  else if (route) {
+    assertPluginRouteCurrent(route);
+    await route.caller?.beforeEffect?.();
+    assertPluginRouteCurrent(route);
+  }
 }
 
 /**

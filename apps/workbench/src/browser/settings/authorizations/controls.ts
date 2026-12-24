@@ -49,7 +49,7 @@ export const originKindOf = (entry: Grant) => {
   if (entry.owner === "plugin" || entry.owner === "uninstalled-plugin") return "install";
   if (
     entry.source?.kind === "approval" ||
-    ["work-delegation", "agent-review", "desktop-app", "command", "browser"].includes(entry.owner)
+    ["work-delegation", "agent-review", "desktop-app", "command", "browser", "unattended-work"].includes(entry.owner)
   )
     return "approve";
   return "hand";
@@ -60,7 +60,7 @@ export const groupKindOf = (entry: Grant) => {
   if (entry.kind === "directory-grant" || entry.owner === "local-directory" || entry.owner === "workspace") return "folders";
   if (entry.owner === "plugin" || entry.owner === "uninstalled-plugin") return "plugins";
   if (["work-delegation", "assistant-policy", "command", "unsandboxed-commands", "assistant", "agent"].includes(entry.owner)) return "ai";
-  if (["cross-space", "reference", "automation"].includes(entry.owner)) return "time";
+  if (["cross-space", "reference", "automation", "unattended-work"].includes(entry.owner)) return "time";
   return "ext";
 };
 

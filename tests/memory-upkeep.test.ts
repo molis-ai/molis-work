@@ -948,6 +948,50 @@ test("a step that fails as it is written waits for the next night, and the other
   assert.deepEqual([await reason(stuck.memory_id), await reason(also.memory_id)], ["expired", "expired"]);
 });
 
+for (const later of ["edits", "renews"] as const) test(`a merge cut short with its duplicate off already, whose kept memory the person then ${later}: nothing fails, and the duplicate goes with the kept one`, { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, projects = ["project-a", "project-b"], stop = async (): Promise<never> => { throw new Error("stopped"); };
+  const automatic = async (text: string) => { const entry = await env.raw().write({ scope: "project", owner: "project-a", operation_id: `seed-${text}`, text, origin: `Seen: ${text}`, meta: { kind: "convention", source: "auto", basis: "repeated",
+    approved_by: { by: "person" }, classification: { scenes: ["common"], lifecycle: "long-term" }, expires_at_ms: Date.parse("2026-03-04T00:00:00.000Z"), evidence: [{ kind: "said", text, at_ms: clock.now.getTime() }] } });
+    return (await memory.change({ ...person(), operation_id: `confirm-${text}` }, { action: "update", memory_id: entry.memory_id, expected_version: entry.version, text })).memory!; };
+  const keep = await automatic("Deploys wait for tests"), twin = await automatic("Deploys wait for the tests"), stored = async (id: string) => (await env.raw().list("project", "project-a")).find(entry => entry.memory_id === id);
+  clock.now = new Date("2026-03-03T04:00:00.000Z");
+  const stopped = new MemoryService({ ledger: env.ledger(), now: () => clock.now, projectExists: async () => true, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, resume: stop, disable: async input => { await bound.disable(input); return stop(); } })) });
+  await assert.rejects(stopped.upkeep(person(null), { projects, tidy: async () => ({ duplicates: [[keep.memory_id, twin.memory_id]], conflicts: [] }) }), /stopped/);
+  // Only what has ended can be renewed.
+  if (later === "renews") clock.now = new Date("2026-03-04T02:00:00.000Z");
+  await memory.change(person(), later === "edits" ? { action: "update", memory_id: keep.memory_id, text: "Deploys always wait for tests" }
+    : { action: "renew", memory_id: keep.memory_id, expected_version: (await stored(keep.memory_id))!.version, expires_at: "2027-03-04T00:00:00.000Z" });
+  for (const day of ["2026-03-05", "2026-03-06", ...(later === "renews" ? ["2026-08-01"] : [])]) { clock.now = new Date(`${day}T04:00:00.000Z`); assert.equal((await memory.upkeep(person(null), { projects })).at, clock.now.toISOString()); }
+  assert.deepEqual([(await stored(keep.memory_id))!.disabled?.reason, (await stored(twin.memory_id))!.disabled?.reason], [later === "edits" ? "expired" : "unused", "merged"], "the kept one is tidied like any other");
+  await memory.change(person(), { action: "remove", memory_id: keep.memory_id });
+  assert.deepEqual([await stored(keep.memory_id), await stored(twin.memory_id)], [undefined, undefined]);
+});
+
+test("a pause taken but not written down keeps its line and its undo, though memory is switched off as it is finished", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, projects = ["project-a", "project-b"], ends = await env.saved("project-a", "Alpha", { expires_at: "2026-03-02T00:00:00.000Z" });
+  const taking = (then: (bound: ReturnType<typeof env.raw>, input: Parameters<ReturnType<typeof env.raw>["disable"]>[0]) => ReturnType<ReturnType<typeof env.raw>["disable"]>) =>
+    new MemoryService({ ledger: env.ledger(), now: () => clock.now, projectExists: async () => true, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, disable: async input => then(bound, input) })) });
+  clock.now = new Date("2026-03-02T04:00:00.000Z");
+  await assert.rejects(taking(async (bound, input) => { await bound.disable(input); throw new Error("stopped"); }).upkeep(person(null), { projects }), /stopped/);
+  clock.now = new Date("2026-03-03T04:00:00.000Z");
+  await taking(async (bound, input) => { memory.savePrefs(person(), "project", { enabled: false }); return bound.disable(input); }).upkeep(person(null), { projects });
+  memory.savePrefs(person(), "project", { enabled: true });
+  clock.now = new Date("2026-03-04T04:00:00.000Z"); await memory.upkeep(person(null), { projects });
+  assert.deepEqual(env.ledger().changesOf(ends.memory_id).map(change => change.kind).sort(), ["auto_disabled", "kept"]);
+});
+
+test("nights that fail in the same place leave one open step for each memory", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-06-01T08:00:00.000Z") }, env = await memoryHome(t, clock), memory = await env.open(), stop = async (): Promise<never> => { throw new Error("not taken"); };
+  const keep = await env.automatic(memory, "twice-keep", "project", "发布前先跑全量回归", "convention"), drop = await env.automatic(memory, "twice-drop", "project", "发布之前先跑全量回归", "convention"), idle = await env.automatic(memory, "twice-idle", "personal", "回复用中文", "preference");
+  const failing = new MemoryService({ ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, update: stop, disable: stop })) });
+  const steps = () => env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }).map(row => (row.body as { memory_id: string }).memory_id).sort();
+  for (const after of [0, 100, 101]) {
+    clock.now = new Date(Date.parse("2026-06-01T08:00:00.000Z") + after * 86_400_000);
+    await assert.rejects(failing.upkeep(person(), { projects: ["project-a"], tidy: async (_entries, project) => ({ duplicates: project ? [[keep.memory_id, drop.memory_id]] : [], conflicts: [] }) }), /not taken/);
+  }
+  assert.deepEqual(steps(), [idle.memory_id, keep.memory_id].sort());
+});
+
 test("a duplicate whose merge failed is asked about again the next night", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") }, env = await memoryHome(t, clock), memory = await env.open();
   const keep = await env.automatic(memory, "again-keep", "project", "发布前先跑全量回归", "convention"), drop = await env.automatic(memory, "again-drop", "project", "发布之前先跑全量回归", "convention");

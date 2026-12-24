@@ -16,7 +16,7 @@ export {
   STATE_MACHINES_PROVIDER_ID, stateMachineActions,
   type StateMachineDeclaration, type StateMachineGetResult, type StateMachineListResult, type StateMachineRegistryEntry,
 } from "./plugin-role-state-specs.js";
-export type { PluginBackgroundClient, PluginBackgroundExecution, PluginJobControl, PluginJobDeclaration, PluginKeptJob } from "./plugin-capability-specs.js";
+export type { PluginBackgroundClient, PluginBackgroundExecution, PluginJobControl, PluginJobDeclaration, PluginKeptJob, PluginUnattendedClient, UnattendedCoverage, UnattendedUse } from "./plugin-capability-specs.js";
 export type { PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep } from "./plugin-host-specs.js";
 export type { PluginMaterialsClient, PluginMaterialRequest, PluginMaterialSourceRequest, PluginMaterialDocumentsRequest, PluginLocalPageRequest, PluginOriginalRequest, PluginOriginalContent, PluginOriginalRangeRequest, PluginOriginalRangeContent, MaterialSourceContent } from "./plugin-host-specs.js";
 export type { ArtifactLineReference, PluginArtifactClient, PluginProcessItemClient, PluginProcessItemInput, PluginProcessItemHead, PluginConsumableVersion, PluginConsumableFilter } from "./plugin-capability-specs.js";

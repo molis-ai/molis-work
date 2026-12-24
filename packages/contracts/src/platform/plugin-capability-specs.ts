@@ -159,6 +159,41 @@ export interface PluginKeptJob {
   cancel(): void;
 }
 
+/**
+ * One thing a piece of work does when nobody is there, as the plugin names it for the platform's card. With `action` the card says what that action
+ * is and whose; without one it is `model` (the plugin's own text model) or `person` (it stops there for the person). `about` says what it is done
+ * to, in the plugin's words; `later` that this is known only once an earlier step has run.
+ */
+export type UnattendedUse =
+  | { readonly action: import("./actions.js").ExactActionReference; readonly account?: string; readonly about?: string; readonly later?: true }
+  | { readonly kind: "model" | "person"; readonly about?: string };
+
+/** What a person's grant for work with nobody there covers, as the card listed it (`capability.runsByItself`). */
+export interface UnattendedCoverage {
+  readonly plugin_uuid: string;
+  /** The version of the work the person agreed to: a changed one is not covered. */
+  readonly version: string;
+  readonly uses: readonly { readonly action: import("./actions.js").ExactActionReference; readonly effect: import("./shared-helpers.js").EffectClass;
+    /** What the action asked for then. */
+    readonly permissions: readonly string[]; readonly account?: string }[];
+  /** What it stops at for the person each time, such as a send: it may look these up to say what waits, and calls none of them. */
+  readonly asks: readonly import("./actions.js").ExactActionReference[];
+}
+
+/** `services.unattended`: work of this plugin the person let run with nobody there, one grant for each id. Present with a `trusted_grant` command. */
+export interface PluginUnattendedClient {
+  /** What stands for this id in this project now; null when the person never let it run by itself, turned it off or took that back. */
+  standing(id: string): { readonly version: string; readonly since: string } | null;
+  /**
+   * Calls this plugin's own command as that work: not as the person and not as the plugin. The command, and the background work it starts
+   * (`services.background.start`), reach only the actions the grant lists, each with the effect it had then, and no deletion or send. It stops when
+   * the grant is taken back (C-09). `version` is the one that is to run: refused when the grant is for another.
+   */
+  run<Input, Output>(id: string, version: string, command: import("./actions.js").ActionDefinition<Input, Output>, input: Input): Promise<Output>;
+  /** Takes the grant away. It only narrows, so whatever makes the work no longer what the person agreed to may do it. */
+  withdraw(id: string): Promise<void>;
+}
+
 /** One job a Manifest declares: why it exists and the permissions its writes need, each declared in the Manifest's `permissions`. */
 export interface PluginJobDeclaration {
   readonly job_id: string;

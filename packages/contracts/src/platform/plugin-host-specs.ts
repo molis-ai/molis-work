@@ -117,6 +117,8 @@ export interface PluginHostServices {
   readonly agents?: import("./plugin-capability-specs.js").PluginAgentClient;
   /** One finite continuation of an accepted action; business jobs and recovery remain plugin-owned. */
   readonly background?: import("./plugin-capability-specs.js").PluginBackgroundClient;
+  /** Work of this plugin the person let run with nobody there; present when the Manifest declares a command with `trusted_grant`. */
+  readonly unattended?: import("./plugin-capability-specs.js").PluginUnattendedClient;
   /** Host-bound entry to this Plugin's declared public actions; no arbitrary capability access. */
   readonly actions?: PluginActionClient;
   /** This installation's private key-value storage; every operation asks the permission service for `storage:private` (batch 113 P3). */

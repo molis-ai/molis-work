@@ -11,6 +11,7 @@ import { isSurfaceFallbackReader } from "@molis-ai/molis-work-service-surfaces";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { invokeAutomationRecommendation, type AutomationOfferHooks } from "./automation-recommendations.js";
 import { matchingActions } from "./local-host-project-line.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { HostActionClients, HostProjects } from "./project-host-ports.js";
 import type { CheckSubjects, ShellEvents } from "./shell-events.js";
@@ -71,11 +72,14 @@ export async function handleAttentionHttp(request: IncomingMessage, response: Se
  * Resolve subjects once under the publishing Home’s local person and the installation’s own read action. The proof is the platform
  * checking who may hear a change, not the person’s work: its reads are recorded as a system check, apart from real work.
  */
-export function shellSubjectReader(host: HostActionClients & HostProjects): CheckSubjects {
+export function shellSubjectReader(host: HostActionClients & HostProjects, home: string): CheckSubjects {
   return (frame, signal) => withObservationSource("system_check", async () => {
     const partition = frame.partition_id;
     const project = partition === null ? undefined : host.projects().find(item => item.project_id === partition && item.state === "ready");
     if (partition !== null && !project) return [];
+    // Nobody has it open: one of its plugins was woken for something of its own. The proof would start all the others (S-partition-wake-scope), so
+    // whoever hears of it hears the topic alone.
+    if (partition !== null && !existingPartitionPluginHost(home)?.isPartitionOpen(partition)) return [];
     const base = await host.localPersonContext(project, signal);
     const caller = { ...base, query_only: true as const, allowed_effects: narrowAllowedEffects(base.allowed_effects, READ_ONLY_EFFECTS) };
     const client = project ? host.actionClient(project, false) : host.homeActionClient();

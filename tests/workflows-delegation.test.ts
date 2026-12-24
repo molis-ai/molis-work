@@ -36,7 +36,7 @@ test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs,
   // Installing grants every declared permission (install means grant); individual permissions are enforced lazily by platform services on use (P1-34 / Decision 70 & 87).
   // Decision 87 A2 / U-01: a permission that belongs to one plugin's data is asked for by name; the person's roles and accounts are too.
   const required = workflowsManifest.permissions.map(item => item.permission).sort();
-  assert.deepEqual(required, ["actions:delegate", "agent:run", "artifact:write", "connections:use", "feed:read", "model:invoke", "storage:private", "workflows:read", "workflows:write"]);
+  assert.deepEqual(required, ["actions:delegate", "agent:run", "artifact:write", "connections:use", "feed:read", "model:invoke", "notifications:write", "storage:private", "workflows:read", "workflows:write"]);
   // The write grant belongs to pinning a workflow definition. No step gets to use it.
   assert.deepEqual(workflowsManifest.actions!.filter(d => d.action.permissions.includes("artifact:write")).map(d => d.capability_id),
     ["workflows.definition.pin"]);
@@ -47,13 +47,14 @@ test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs,
   const contextWith = (grants: readonly string[], services: PluginStartContext["services"]): PluginStartContext => ({ install_id: "workflows-test", installation_generation: "1", plugin_id: WORKFLOWS_PLUGIN_ID, provider_id: WORKFLOWS_PLUGIN_ID,
     deployment: "local", grants: [...grants], project_id: "p", services,
     requireGrant: permission => { if (!grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`, { key: "" }); } });
-  const unused = async (): Promise<never> => { throw new Error("unused"); };
+  const kept: string[] = [], unused = async (): Promise<never> => { throw new Error("unused"); };
   const services: NonNullable<PluginStartContext["services"]> = { database, actions: { directory, availability: () => ({ available: false, code: "actions.unavailable", reason: "unused" }), discoverOne: async () => undefined, discover: async () => [], invoke: unused, invokeQuery: unused },
-    ui: { register: () => {}, unregister: () => {}, invalidate: () => {} }, background: { start: unused, keep: () => { throw new Error("unused"); } } as never, fixedVersions: {} as never };
+    ui: { register: () => {}, unregister: () => {}, invalidate: () => {} }, background: { start: unused, keep: (job: string) => { kept.push(job); } } as never, fixedVersions: {} as never };
   const { database: omittedDatabase, ...noDatabase } = services;
   const { actions: omittedActions, ...noActions } = services;
   const started = await createWorkflowsPlugin().start(contextWith(required, services));
   assert.ok(started);
+  assert.deepEqual(kept, workflowsManifest.background?.jobs.map(job => job.job_id), "what it looks after at each start is the job it declares");
   assert.deepEqual((started.routes ?? []).map(route => route.route_id).sort(), (workflowsManifest.routes ?? []).map(route => route.route_id).sort());
   for (const missing of required) {
     const partial = await createWorkflowsPlugin().start(contextWith(required.filter(permission => permission !== missing), services));
@@ -68,7 +69,9 @@ test("W5-01-WORKFLOWS-01 a project runs the plugin, and every Workflows action i
   const mine = (views: readonly ActionView[]) => views.filter(view => view.capability_id.startsWith("workflows."));
   const seen = mine(await s.client.discover(agent(s))), all = mine(await s.client.discover(s.person()));
   assert.deepEqual(seen.map(view => view.capability_id).sort(), workflowsManifest.actions!.filter(definition => definition.action.audiences.includes("agent")).map(definition => definition.capability_id).sort());
-  assert.deepEqual(all.map(view => view.capability_id).sort(), workflowsManifest.actions!.map(definition => definition.capability_id).sort());
+  // The rest are the plugin's own and a workflow's that starts by itself: nobody sees them.
+  assert.deepEqual(all.map(view => view.capability_id).sort(), workflowsManifest.actions!.filter(definition => definition.action.audiences.includes("user")).map(definition => definition.capability_id).sort());
+  assert.deepEqual(workflowsManifest.actions!.filter(definition => !definition.action.audiences.includes("user")).map(definition => definition.capability_id).sort(), [w.autoWake, w.begin, w.carryOn].map(definition => definition.capability_id).sort());
   assert.ok([...seen, ...all].every(view => view.provider.provider_id === WORKFLOWS_PLUGIN_ID));
   // What only the person answers is not an Agent's to press.
   for (const action of [w.answer, w.send]) assert.equal(seen.some(view => view.capability_id === action.capability_id), false, action.capability_id);

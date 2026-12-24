@@ -1,0 +1,366 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { withTrustedDecision } from "@molis-ai/molis-work-kernel";
+import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
+import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { workflowsActions as w, workflowsCollection, WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
+import { autoPlatform, memoryWorkflowsStore, workflowsTestService } from "./fixtures/workflows-actions.js";
+
+test.after(installTextForTest({ locale: "zh", packs: [shippedPagePack("workflows", "zh"), shippedPagePack("workbench", "zh")] }));
+
+const PROJECT = "project-1", FORM = "9b1c2f0e-6a55-4a0e-9e53-2a7f7d0a5b11", POST = "0d3f8a52-1f0b-4c1c-8a51-7f7c9e1d2b33";
+const base = { actor_id: "person", project_id: PROJECT, permissions: ["workflows:read", "workflows:write", "model:invoke", "agent:run", "notifications:write"] };
+const person = { ...base, principal: { kind: "human", entry: "workbench" }, audience: "user", source: { entry: "workbench", person_present: true } } as never as ActionCallContext;
+const assistant = { ...base, actor_id: "assistant", principal: { kind: "assistant" }, audience: "agent" } as never as ActionCallContext;
+const plugin = { ...base, actor_id: "plugin", principal: { kind: "plugin", plugin_uuid: WORKFLOWS_PLUGIN_ID }, audience: "plugin" } as never as ActionCallContext;
+const text = { type: "string" } as const;
+const define = <I, O>(id: string, effect: "query" | "local_write" | "external_send", input: object, output: object) => createActionDefinition<I, O>(id, effect,
+  { title: id, description: id, scope: "project", audiences: ["user", "agent", "workflow"], permissions: [], subject_kinds: ["row"], scheduling: "concurrent", input_schema: input as never, output_schema: output as never });
+
+/** A form whose answers are read, a list that rows are added to and a letter box, for a workflow that is to start at nine every day. */
+function world(options: { add?: (name: string) => void | Promise<void>; send?: () => void | Promise<void>; store?: ReturnType<typeof memoryWorkflowsStore>; platform?: ReturnType<typeof autoPlatform> } = {}) {
+  const db = new DatabaseSync(":memory:"), store = options.store ?? memoryWorkflowsStore(db), platform = options.platform ?? autoPlatform(), sent: string[] = [], added: string[] = [], as: string[] = [];
+  let people: { id: string; name: string }[] = [], leave: () => void;
+  const { service, settled } = workflowsTestService(store, PROJECT, () => person, { textModel: { available: true }, auto: platform, complete: async () => ({ text: "", validateResult() {}, value: { title: "回信", text: "你好" } }) });
+  const answers = withResultItems(define<{ group?: string }, { items: typeof people }>("form.answers", "query", object({ group: text }, []), object({ items: { type: "array", items: object({ id: text, name: text }) } })), { list: "items", id: "id", title: "name" });
+  const add = define<{ name: string; note?: string; row_id?: string; folder?: string }, { row: { id: string } }>("list.add", "local_write", object({ name: text, note: text, row_id: text, folder: text }, ["name"]), object({ row: object({ id: text }) }));
+  const come = () => { leave = service.registerProvider({ provider: { provider_id: FORM, plugin_id: FORM, title: "报名表", kind: "plugin", project_id: PROJECT }, definitions: [answers, add], handlers: [
+    bindActionHandler(answers, async () => ({ items: people })), bindActionHandler(add, async ({ name }, caller) => { await options.add?.(name); added.push(name); as.push(caller.principal!.kind); return { row: { id: `row-${added.length}` } }; })] }); };
+  come();
+  const letter = define<{ to: string }, { id: string }>("letters.send", "external_send", object({ to: text }), object({ id: text }));
+  service.registerProvider({ provider: { provider_id: POST, plugin_id: POST, title: "信箱", kind: "plugin", project_id: PROJECT }, definitions: [letter], handlers: [bindActionHandler(letter, async ({ to }) => { await options.send?.(); sent.push(to); return { id: "sent" }; })] });
+  const call = <I, O>(action: ActionDefinition<I, O>, input: I, caller = person) => service.invoke(caller, action, input) as Promise<O>;
+  const decide = (action: ActionDefinition<never, unknown>, input: object) => {
+    const entry = { source: "web" as const, message_ref: "press" };
+    return withTrustedDecision({ actor_id: "person", project_id: PROJECT, entry, action: { capability_id: action.capability_id, provider_id: WORKFLOWS_PLUGIN_ID }, input,
+      attachExecution: () => undefined, assertCurrent: () => undefined, beforeEffect: async () => undefined } as never, () => service.invoke({ ...person, user_action: entry } as never, action, input as never));
+  };
+  const get = (id: string) => call(w.get, { id }), runs = async (id: string) => (await call(w.runs, { id })).items;
+  /** The person turns it on: what the platform's card reads, their press, and the grant the Host writes after it. */
+  const open = async (id: string, old = "skip", left = "do") => {
+    const { revision } = (await get(id)).workflow, offer = await call(w.autoReview, { request_id: ["open", id, revision, old, left].join(":") }), input = offer.commands.open as { version: string };
+    await decide(w.autoOpen as never, input);
+    platform.grants.set(id, { version: input.version, since: new Date().toISOString() });
+    return input as { version: string; uses: { action?: { capability_id: string }; kind?: string; about?: string }[] };
+  };
+  const due = async (id: string, at = new Date().toISOString()) => { await call(w.autoWake, { entry_key: `start:${id}`, due_at: at }, plugin); await settled(); };
+  const last = async (id: string): Promise<RunView> => call(w.run, { id: (await runs(id))[0]!.run_id });
+  return { store, platform, service, settled, call, /** The plugin with the answers and the list leaves, or comes back. */ away: (left = true) => { if (left) leave(); else come(); },
+    /** When it starts next, as the project's overview lists it. */ upcoming: () => db.prepare(`SELECT due_at FROM ${OVERVIEW_TABLE} WHERE kind = 'scheduled_run'`).all().map(row => row.due_at),
+    /** What another computer of the person's sends, over what is kept here. */
+    sync: (kind: "workflow" | "run", record: Record<string, string | number | null>) => workflowsCollection(PROJECT, { register: entry => { platform.times.set(entry.entry_key, entry.due_at); return entry; } })
+      .create(db as never, { spaceId: "space", project: () => ({ title: "项目" }), canUploadProject: () => true, authorize() {}, hasArtifact: () => true } as never)
+      .apply(JSON.stringify([PROJECT, kind, record[`${kind}_id`]]), { format: 1, spaceId: "space", project: { id: PROJECT, title: "项目" }, record: { ...db.prepare(`SELECT * FROM workflow_${kind === "run" ? "runs" : "definitions"} WHERE ${kind}_id=?`).get(record[`${kind}_id`]!), ...record } }), decide, get, runs, open, due, last, sent, added, as, people: (...ids: string[]) => { people = ids.map(id => ({ id, name: `人${id}` })); } };
+}
+
+/** The Assistant as a step hands work to it: for nobody but the person. */
+const helper = (s: ReturnType<typeof world>, by: string[], during?: () => Promise<void>) => s.service.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "助理", kind: "system" }, definitions: [assistantHandedActions.run, assistantHandedActions.read], handlers: [
+  bindActionHandler(assistantHandedActions.run, async (_, caller) => { by.push(caller.principal!.kind); await during?.(); return { work_id: "work-1" }; }, { availability: caller => caller.principal?.kind === "human" ? { available: true } : { available: false, code: "actions.person_required", reason: "press", text_key: "" } }),
+  bindActionHandler(assistantHandedActions.read, async () => ({ state: "succeeded" as const, reply: "问好了" }))] });
+const time = { time: { rule: { unit: "day", every: 1 }, start: "2026-01-01", time: "09:00", time_zone: null } } as const;
+const READ = "step-read1", EACH = "step-each1", ADD = "step-add-1", LETTER = "step-letter";
+const read = { step_id: READ, type: "ability", title: "查报名", group: "报名表", action: { capability_id: "form.answers", provider_id: FORM }, input: {} };
+const add = (step_id = ADD, note?: string) => ({ step_id, type: "ability", title: "加一行", group: "报名表", action: { capability_id: "list.add", provider_id: FORM }, input: { name: { step: EACH, path: "item.name" }, ...(note ? { note: { value: note } } : {}) } });
+const letter = { step_id: LETTER, type: "ability", title: "发信", group: "信箱", action: { capability_id: "letters.send", provider_id: POST }, input: { to: { step: EACH, path: "item.name" } } };
+const flow = (...inside: object[]) => [read, { step_id: EACH, type: "each", uses: [{ step: READ, path: "items" }], steps: inside.length ? inside : [add()] }] as never;
+const made = async (s: ReturnType<typeof world>, steps = flow(), start: object | undefined = time, caller = person): Promise<Workflow> => (await s.call(w.create, { title: "理报名", steps, ...(start ? { start } : {}) } as never, caller)).workflow;
+
+test("a start written down turns nothing on; only the person does, on what the platform's card reads, and never the Assistant", async () => {
+  const s = world(); s.people("1");
+  const { workflow_id: id } = await made(s, flow(add(), letter), time, assistant), before = await s.get(id);
+  assert.deepEqual([before.auto?.on, before.auto?.next, s.platform.times.size], [false, null, 0]);
+  await s.due(id);
+  assert.deepEqual([await s.runs(id), s.added], [[], []]);
+  const offer = await s.call(w.autoReview, { request_id: `open:${id}:1:skip:do` }), input = offer.commands.open as { uses: { action?: { capability_id: string }; kind?: string }[] };
+  assert.deepEqual(input.uses.map(use => use.action?.capability_id ?? use.kind), ["form.answers", "list.add", "letters.send"]);
+  await assert.rejects(s.call(w.autoOpen, input as never), { code: "actions.forbidden" });
+  await assert.rejects(s.call(w.autoOpen, input as never, assistant), { code: "actions.forbidden" });
+  await assert.rejects(s.decide(w.autoOpen as never, { ...input, version: "other" }), { code: "workflows.conflict" });
+  await s.open(id);
+  const on = await s.get(id);
+  assert.deepEqual([on.auto?.on, typeof on.auto?.next, s.platform.times.has(`start:${id}`), s.upcoming()], [true, "string", true, [on.auto?.next]]);
+});
+
+test("at its time it does what is new as the workflow itself, not as the person; what was there when it was turned on is left alone, and the same time never starts it twice", async () => {
+  const s = world(); s.people("1", "2");
+  const { workflow_id: id } = await made(s);
+  assert.deepEqual((({ left, old, later }) => ({ left, old, later }))(await s.call(w.autoLook, { id })), { left: 0, old: 2, later: false });
+  await s.open(id);
+  s.people("1", "2", "3");
+  const at = "2026-12-24T01:00:00.000Z";
+  await s.due(id, at); await s.due(id, at);
+  const run = await s.last(id);
+  assert.deepEqual([(await s.runs(id)).length, run.run.state, run.run.by, s.added, s.as], [1, "done", { kind: "time", at }, ["人3"], ["workflow"]]);
+  assert.deepEqual(s.platform.notices, [], "a run that went through says nothing");
+  const all = world(); all.people("1", "2");
+  const { workflow_id: other } = await made(all); await all.open(other, "do"); await all.due(other);
+  assert.deepEqual(all.added, ["人1", "人2"], "the person can have those done too");
+});
+
+test("a run of the same time that came from another computer is not this one's, and is told of", async () => {
+  const s = world(); s.people("1");
+  const { workflow_id: id } = await made(s), at = "2026-12-24T01:00:00.000Z", when = "2026-12-24T01:00:05.000Z";
+  await s.open(id); s.people("1", "2");
+  s.sync("run", { run_id: "run-elsewhere", workflow_id: id, title: "理报名", state: "done", definition_json: "[]", steps_json: "[]", by_json: JSON.stringify({ kind: "time", at }), created_at: when, updated_at: when });
+  assert.equal((await s.get(id)).auto?.elsewhere, when);
+  await s.due(id, at);
+  assert.deepEqual([(await s.runs(id)).length, s.added], [2, ["人2"]]);
+});
+
+test("a run that stops for the person tells them once and how much waits; what they send goes out on their press, and the rest goes on as the workflow", async () => {
+  const s = world();
+  const { workflow_id: id } = await made(s, flow(letter, add()));
+  await s.open(id); s.people("1", "2"); await s.due(id);
+  const stands = await s.last(id);
+  assert.deepEqual([stands.run.state, s.sent, s.platform.notices.map(notice => notice.summary)], ["waiting", [], ["有 2 件要你看"]]);
+  const send = stands.items[EACH]![0]!.steps[0]!.send!;
+  await s.decide(w.send as never, { id: stands.run.run_id, step: LETTER, item: "1", version: send.version, action: send.action, input: send.input }); await s.settled();
+  assert.deepEqual([s.sent, s.added, s.as, s.platform.notices.length], [["人1"], ["人1"], ["workflow"], 1]);
+  await s.due(id);
+  assert.deepEqual([(await s.runs(id)).length, (await s.get(id)).auto?.note?.kind], [1, "busy"], "while it is not over the next time is let go");
+});
+
+test("what comes to wait after they dealt with something is told again", async () => {
+  const s = world(), { workflow_id: id } = await made(s, flow(letter, { step_id: "step-look1", type: "review", uses: [{ step: EACH, path: "item.name" }] }));
+  await s.open(id); s.people("1"); await s.due(id);
+  const stands = await s.last(id), send = stands.items[EACH]![0]!.steps[0]!.send!;
+  assert.equal(s.platform.notices.length, 1);
+  await s.decide(w.send as never, { id: stands.run.run_id, step: LETTER, item: "1", version: send.version, action: send.action, input: send.input }); await s.settled();
+  assert.deepEqual([s.sent, (await s.last(id)).items[EACH]!.map(one => one.state), s.platform.notices.length], [["人1"], ["waiting"], 2]);
+});
+
+test("C-11 work with tools in a run that began by itself is done for the person who presses, and that step alone; what comes after goes on as the workflow", async () => {
+  const work = (uses: object[]) => ({ step_id: "step-work1", type: "ai", how: "work", instructions: "去问问", uses }), after = (from = "step-work1") => ({ ...add(), input: { name: { step: from, path: "text" } } });
+  for (const inside of [true, false]) {
+    const s = world(), by: string[] = [];
+    helper(s, by);
+    const { workflow_id: id } = await made(s, inside ? flow(work([{ step: EACH, path: "item.name" }]), after()) : [read, work([{ step: READ, path: "items" }]), after()] as never);
+    await s.open(id); s.people("1", "2"); await s.due(id);
+    assert.deepEqual([by, s.added], [[], []], "it stands until they press");
+    const { run_id } = (await s.last(id)).run;
+    await s.call(w.answer, { id: run_id, step: "step-work1", ...(inside ? { item: "1" } : {}), answer: "again" } as never); await s.settled();
+    const now = await s.last(id);
+    assert.deepEqual([by, s.added, s.as], [["human"], ["问好了"], ["workflow"]]);
+    assert.deepEqual([now.run.state, now.items[EACH]?.map(one => one.state)], inside ? ["waiting", ["done", "held"]] : ["done", undefined]);
+  }
+});
+
+test("the person's edits that add nothing leave it on; one that adds stops it, says what was added, and taking it out again turns it back on", async () => {
+  const s = world(); s.people("1");
+  const { workflow_id: id } = await made(s), update = (change: object, caller = person) => s.call(w.update, { id, ...change } as never, caller), auto = async () => (await s.get(id)).auto!;
+  await s.open(id);
+  await update({ steps: flow(add(ADD, "欢迎")) });
+  assert.equal((await auto()).on, true, "words");
+  await update({ start: { time: { ...time.time, time: "10:30" } } });
+  assert.deepEqual([(await auto()).on, (s.platform.times.get(`start:${id}`) as { time: string }).time], [true, "10:30"], "another time");
+  await update({ steps: flow(add(), letter) });
+  assert.deepEqual([(await auto()).on, (await auto()).added?.map(one => one.title), s.platform.times.has(`start:${id}`)], [false, ["信箱 · 发信"], false]);
+  await s.due(id); assert.deepEqual(await s.runs(id), []);
+  await update({ steps: flow() });
+  assert.deepEqual([(await auto()).on, s.platform.times.has(`start:${id}`)], [true, true]);
+  for (const more of [[{ ...read, input: { group: { value: "周末" } } }, (flow() as object[])[1]], [read, { ...(flow() as object[])[1], all: true }]]) { await update({ steps: more }); assert.equal((await auto()).on, false, "another range, or all of it every time"); }
+  await update({ steps: flow() }); assert.equal((await auto()).on, true);
+  await update({ title: "改个名字" }, assistant);
+  const off = await auto();
+  assert.deepEqual([off.on, off.note?.kind, (off.note as { by?: string }).by, s.platform.grants.size, off.was?.steps.length], [false, "changed", "assistant", 0, 2], "whatever the Assistant changes");
+});
+
+test("what counts as doing more: a step like one that is there, an answer let through, a judge or a reading taken out, another object, another result", async () => {
+  const s = world(), judge = (more: object) => ({ step_id: "step-judge", type: "judge", uses: [{ step: EACH, path: "item.name" }], ...more }), look = { step_id: "step-look1", type: "review", uses: [{ step: EACH, path: "item.name" }] };
+  const rule = (...pass: string[]) => judge({ rule: { capability_id: "rules.reply", provider_id: FORM, title: "要不要回" }, pass }), test = { operator: "not_empty" };
+  const paths = (...ways: { when: string[]; steps: object[] }[]) => judge({ test, paths: ways.map((way, index) => ({ path_id: `path-${index}00`, ...way })) }), given = (input: object, id = ADD) => ({ ...add(id), input: { ...add(id).input, ...input } });
+  const cases: [string, object[], object[], boolean][] = [
+    ["the same step once more, only with other words", [add(ADD, "一")], [add(ADD, "一"), add("step-add-2", "二")], false],
+    ["other words", [add(ADD, "一")], [add(ADD, "二")], true],
+    ["another order of steps nothing holds back", [add(ADD, "一"), add("step-add-2")], [add("step-add-2"), add(ADD, "一")], true],
+    ["a step taken out", [add(ADD, "一"), letter], [add(ADD, "一")], true],
+    ["one more answer let through", [rule("要回"), add()], [rule("要回", "不用回"), add()], false],
+    ["one answer fewer", [rule("要回", "不用回"), add()], [rule("要回"), add()], true],
+    ["the judge taken out", [rule("要回"), add()], [add()], false],
+    ["what the judge held back put before it", [rule("要回"), add()], [add(), rule("要回")], false],
+    ["a way on without steps, for an answer that ended here", [paths({ when: ["yes"], steps: [] }), add()], [paths({ when: ["yes"], steps: [] }, { when: ["no"], steps: [] }), add()], false],
+    ["a step on another answer", [paths({ when: ["yes"], steps: [add()] }, { when: ["no"], steps: [] })], [paths({ when: ["yes"], steps: [] }, { when: ["no"], steps: [add()] })], false],
+    ["what the person was to read first, no longer shown", [look, add()], [add()], false],
+    ["something to read first", [add()], [look, add()], true],
+    ["another place to put it, whatever the blank is called", [given({ folder: { value: "甲" } })], [given({ folder: { value: "乙" } })], false],
+    ["another object, by its id", [given({ row_id: { value: "row-1" } })], [given({ row_id: { value: "row-2" } })], false],
+    ["another result", [given({ note: { step: EACH, path: "item.name" } })], [given({ note: { step: EACH, path: "item.id" } })], false],
+  ];
+  for (const [what, before, after, stays] of cases) {
+    const { workflow_id: id } = await made(s, flow(...before)), { workflow } = await s.get(id);
+    // Whether a rule that nobody offers here can run is another matter than what its answers let through.
+    s.store.setAuto(id, { on: true, round: 1, version: "v", agreed: [], now: [], was: { steps: workflow.steps } });
+    await s.call(w.update, { id, steps: flow(...before) } as never);
+    const agreed = s.store.auto(id)!.now;
+    s.store.setAuto(id, { ...s.store.auto(id)!, agreed }); s.platform.grants.set(id, { version: "v", since: "" });
+    assert.equal((await s.get(id)).auto?.on, true, what);
+    await s.call(w.update, { id, steps: flow(...after) } as never);
+    const now = (await s.get(id)).auto!;
+    assert.equal(now.on, stays, what);
+    if (!stays) assert.ok(now.added!.length, `${what}: it says what was added`);
+    await s.call(w.update, { id, steps: flow(...before) } as never);
+    assert.equal((await s.get(id)).auto?.on, true, `${what}: put back`);
+  }
+});
+
+test("a step done once that is moved into what is done for each thing is more; with no start left it is off, and a new one turns nothing on", async () => {
+  const s = world(), once = { ...add("step-once-1"), input: { name: { value: "开张" } } }, before = [...flow(add()) as object[], once] as never, { workflow_id: id } = await made(s, before);
+  await s.open(id);
+  await s.call(w.update, { id, steps: flow(add(), once) } as never);
+  assert.deepEqual([(await s.get(id)).auto?.on, (await s.get(id)).auto?.added?.length], [false, 1]);
+  await s.call(w.update, { id, steps: before } as never);
+  assert.equal((await s.get(id)).auto?.on, true);
+  // On a day with nothing new, what comes after it is not done: without it, or before it, it would be.
+  for (const freed of [[...before as object[]].filter((_, index) => index !== 1), [before[0], once, before[1]]]) {
+    await s.call(w.update, { id, steps: freed } as never);
+    assert.deepEqual([(await s.get(id)).auto?.on, (await s.get(id)).auto?.added?.length], [false, 1]);
+    await s.call(w.update, { id, steps: before } as never);
+  }
+  assert.equal((await s.get(id)).auto?.on, true);
+  await s.call(w.update, { id, start: null } as never);
+  assert.deepEqual([(await s.get(id)).auto?.on, s.platform.grants.has(id), s.platform.times.has(`start:${id}`)], [false, false, false]);
+  await s.call(w.update, { id, start: time } as never);
+  assert.deepEqual([(await s.get(id)).auto?.on, s.platform.times.has(`start:${id}`)], [false, false]);
+});
+
+test("C-09 the permission is taken back while the person's letter, or the work they pressed for, is under way: it ends there, and nothing goes on as them", async () => {
+  for (const how of ["letter", "work"] as const) {
+    const reached = Promise.withResolvers<void>(), go = Promise.withResolvers<void>(), hold = async () => { reached.resolve(); await go.promise; };
+    const s = world({ send: hold }), work = { step_id: "step-work1", type: "ai", how: "work", instructions: "去问问", uses: [{ step: EACH, path: "item.name" }] };
+    helper(s, [], hold);
+    const { workflow_id: id } = await made(s, flow(how === "letter" ? letter : work, add()));
+    await s.open(id); s.people("1"); await s.due(id);
+    const { run, items } = await s.last(id), send = items[EACH]![0]!.steps[0]!.send;
+    const press = how === "letter" ? s.decide(w.send as never, { id: run.run_id, step: LETTER, item: "1", version: send!.version, action: send!.action, input: send!.input })
+      : s.call(w.answer, { id: run.run_id, step: "step-work1", item: "1", answer: "again" } as never);
+    await reached.promise;
+    s.platform.grants.delete(id); go.resolve();
+    await press; await s.settled();
+    const now = await s.last(id);
+    assert.deepEqual([s.added, s.as, now.run.state, s.store.openRuns(id)], [[], [], "stopped", []], how);
+    assert.deepEqual(now.items[EACH]![0]!.steps[0]!.state, "done", `${how}: what they did themselves is kept`);
+  }
+});
+
+test("once it is off, what the person takes up again of a run is theirs: it goes on as them to its end, and nothing stops it as the workflow's", async () => {
+  for (const how of ["off", "taken back"] as const) {
+    const s = world(), { workflow_id: id } = await made(s, flow(add(), letter, add("step-add-2")));
+    await s.open(id); s.people("1"); await s.due(id);
+    if (how === "off") await s.call(w.autoClose, { id }); else s.platform.grants.delete(id);
+    const half = await s.last(id), { run_id } = half.run;
+    assert.deepEqual([half.run.state, half.items[EACH]!.map(one => one.state)], ["stopped", ["held"]], how);
+    await s.call(w.answer, { id: run_id, step: LETTER, item: "1", answer: "again" } as never); await s.settled();
+    await s.call(w.autoWake, { entry_key: "overview:refresh", due_at: new Date().toISOString() }, plugin); await s.settled();
+    const waits = await s.last(id), send = waits.items[EACH]![0]!.steps[1]!.send!;
+    assert.deepEqual([waits.run.state, waits.items[EACH]!.map(one => one.state)], ["waiting", ["waiting"]], how);
+    await s.decide(w.send as never, { id: run_id, step: LETTER, item: "1", version: send.version, action: send.action, input: send.input }); await s.settled();
+    assert.deepEqual([(await s.last(id)).run.state, s.sent, s.as], ["done", ["人1"], ["workflow", "human"]], how);
+  }
+});
+
+test("taken back in Settings, what waited is there for the person's own run at once; a letter they had already pressed goes out and is told as sent", async () => {
+  for (const next of ["start", "answer"] as const) {
+    let held = 0; const reached = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
+    const s = world({ send: async () => { if (!held++) { reached.resolve(); await go.promise; } } }), { workflow_id: id } = await made(s, next === "start" ? flow(letter, add()) : flow(add(), letter, add("step-add-2")));
+    await s.open(id); s.people("1", "2"); await s.due(id);
+    const { run, items } = await s.last(id), at = next === "start" ? 0 : 1, send = items[EACH]![0]!.steps[at]!.send!;
+    const press = s.decide(w.send as never, { id: run.run_id, step: LETTER, item: "1", version: send.version, action: send.action, input: send.input });
+    await reached.promise;
+    s.platform.grants.delete(id);
+    if (next === "start") {
+      const own = await s.call(w.start, { id }); await s.settled();
+      assert.deepEqual((await s.call(w.run, { id: own.run.run_id })).items[EACH]!.map(one => [one.id, one.state]), [["2", "waiting"]], "the one being sent is left alone, the other is taken");
+    } else await s.call(w.answer, { id: run.run_id, step: LETTER, item: "2", answer: "again" } as never);
+    go.resolve(); await press; await s.settled();
+    const { run: old, items: { [EACH]: things } } = await s.call(w.run, { id: run.run_id });
+    assert.deepEqual([s.sent, things![0]!.steps[at]!.state], [["人1"], "done"], next);
+    assert.deepEqual([old.state, things!.map(one => one.state), s.as], next === "start" ? ["stopped", ["held", "stopped"], []] : ["waiting", ["done", "waiting"], ["workflow", "workflow", "human"]], next);
+  }
+});
+
+test("a run that waits for the person wakes nobody; one the platform would not take back is found, and told", async () => {
+  const s = world(), { workflow_id: id } = await made(s, flow(letter, add())), look = async () => { s.platform.times.delete("overview:refresh"); await s.call(w.autoWake, { entry_key: "overview:refresh", due_at: new Date().toISOString() }, plugin); await s.settled(); return s.platform.times.has("overview:refresh"); };
+  await s.open(id); s.people("1"); await s.due(id);
+  assert.equal(await look(), false, "nothing is under way");
+  const { run, items } = await s.last(id), send = items[EACH]![0]!.steps[0]!.send!, version = s.platform.grants.get(id)!;
+  s.platform.refuses = true;
+  await s.decide(w.send as never, { id: run.run_id, step: LETTER, item: "1", version: send.version, action: send.action, input: send.input }).catch(() => undefined); await s.settled();
+  assert.deepEqual([s.platform.grants.get(id), s.platform.times.has("overview:refresh")], [version, true], "somebody comes to look");
+  await look();
+  assert.deepEqual([(await s.get(id)).auto?.note?.kind, s.platform.notices.length, s.added], ["cut", 2, []]);
+});
+
+test("what the person changed while it stayed on is what it goes back to; another name is weighed by nothing, and what cannot be weighed now asks them to look", async () => {
+  const s = world(), { workflow_id: id } = await made(s, flow(add(ADD, "旧话"))), update = (change: object) => s.call(w.update, { id, ...change } as never), auto = async () => (await s.get(id)).auto!;
+  await s.open(id);
+  await update({ steps: flow(add(ADD, "新话")), start: { time: { ...time.time, time: "10:30" } } });
+  await update({ steps: flow(add(ADD, "新话"), letter) });
+  const { on, was } = await auto();
+  assert.deepEqual([on, was?.steps, was?.start?.time?.time], [false, (await made(s, flow(add(ADD, "新话")))).steps, "10:30"]);
+  await update({ steps: was!.steps }); assert.equal((await auto()).on, true);
+  s.away();
+  await update({ title: "改个名字" }); assert.equal((await auto()).on, true, "a name is weighed by nothing");
+  await update({ steps: flow(add(ADD, "再改")) }); s.away(false);
+  assert.deepEqual([(await auto()).on, (await auto()).added], [false, []], "its plugin was not there to say what is only words");
+  await update({ steps: flow(add(ADD, "再改")) }); assert.equal((await auto()).on, true);
+});
+
+test("turned off or taken back, what it was doing by itself stops with it and writes nothing more; a run the person started goes on", async () => {
+  let go: (() => void) | undefined;
+  const s = world({ add: () => new Promise<void>(done => { go = done; }) });
+  const { workflow_id: id } = await made(s), { workflow_id: mine } = await made(s);
+  await s.open(id); s.people("1", "2");
+  await s.call(w.autoWake, { entry_key: `start:${id}`, due_at: new Date().toISOString() }, plugin);
+  while (!go) await new Promise(resolve => setImmediate(resolve));
+  await s.call(w.autoClose, { id });
+  assert.deepEqual([(await s.last(id)).run.state, (await s.last(id)).items[EACH]!.map(one => one.state), s.platform.grants.has(id), s.platform.times.has(`start:${id}`)], ["stopped", ["checking", "stopped"], false, false]);
+  go!(); await s.settled();
+  assert.deepEqual((await s.last(id)).items[EACH]!.map(one => one.state), ["checking", "stopped"]);
+  await s.call(w.start, { id: mine }); await s.settled(); await s.call(w.autoClose, { id: mine });
+  assert.equal((await s.last(mine)).run.state, "waiting");
+});
+
+test("a run cut off by this computer stopping is found when it starts again, told once, and what had called something is for the person to check", async () => {
+  const store = memoryWorkflowsStore(), platform = autoPlatform(), cut = world({ store, platform, add: () => new Promise<void>(() => {}) });
+  const { workflow_id: id } = await made(cut); await cut.open(id); cut.people("1");
+  await cut.call(w.autoWake, { entry_key: `start:${id}`, due_at: new Date().toISOString() }, plugin);
+  while (!store.items((await cut.runs(id))[0]!.run_id, EACH)[0]?.steps.some(step => step.attempted_at)) await new Promise(resolve => setImmediate(resolve));
+  assert.ok(platform.times.has("overview:refresh"), "somebody comes to look");
+  const s = world({ store, platform });
+  for (let n = 0; n < 2; n++) await s.call(w.autoWake, { entry_key: "overview:refresh", due_at: new Date().toISOString() }, plugin);
+  assert.deepEqual([(await s.get(id)).auto?.note?.kind, new Set(platform.notices.map(notice => notice.key)).size, (await s.last(id)).items[EACH]![0]!.state, s.added], ["cut", 1, "checking", []]);
+});
+
+test("S-unattended-work the commands a workflow starts and carries on with by itself answer nobody else", async () => {
+  const s = world(); s.people("1");
+  const { workflow_id: id } = await made(s); await s.open(id);
+  const other = { ...base, actor_id: "workflow:x", principal: { kind: "workflow", workflow_id: "x" }, audience: "workflow" } as never as ActionCallContext;
+  for (const caller of [person, assistant, plugin, other]) await assert.rejects(s.call(w.begin, { id, at: new Date().toISOString() }, caller), (error: ActionError) => ["actions.forbidden", "actions.not_found", "actions.dependency_missing", "actions.unavailable"].includes(error.code), JSON.stringify(caller.principal));
+  assert.deepEqual(await s.runs(id), []);
+});
+
+test("a run that began by itself stops with another computer's change, and with the permission taken back in Settings; the next time does not wait for it", async () => {
+  for (const how of ["synced", "taken"] as const) {
+    const s = world(), { workflow_id: id } = await made(s, flow(letter));
+    await s.open(id); s.people("1"); await s.due(id);
+    assert.equal((await s.last(id)).run.state, "waiting");
+    if (how === "taken") s.platform.grants.delete(id);
+    else {
+      s.platform.times.delete("overview:refresh");
+      s.sync("workflow", { workflow_id: id, title: "另一台改的" });
+      assert.equal(s.platform.times.has("overview:refresh"), true, "the plugin is woken to give its times and its permission back");
+    }
+    const { on, note, taken } = (await s.get(id)).auto!, { run, items } = await s.last(id);
+    assert.deepEqual([on, note && "by" in note ? note.by : undefined, taken, run.state, items[EACH]!.map(one => one.state)], [false, how === "synced" ? "computer" : undefined, how === "taken" || undefined, "stopped", ["stopped"]], how);
+    // The plugin is woken, or starts again: nothing stays registered or granted.
+    await s.call(w.autoWake, { entry_key: "overview:refresh", due_at: new Date().toISOString() }, plugin); await s.settled();
+    assert.deepEqual([s.platform.times.has(`start:${id}`), s.upcoming(), s.platform.grants.has(id), s.store.openRuns(id)], [false, [], false, []], how);
+    await s.open(id); s.people("1", "2"); await s.due(id);
+    assert.deepEqual([(await s.runs(id)).length, (await s.last(id)).items[EACH]!.map(one => one.id)], [2, ["1", "2"]], `${how}: turned on again it begins anew`);
+  }
+});

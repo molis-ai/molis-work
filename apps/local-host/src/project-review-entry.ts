@@ -12,7 +12,7 @@ import { authorizationSettingsControl } from "./authorization-settings-control.j
 import { entryUserAction } from "./entry-user-action.js";
 import { withProtectedHostAction } from "./installed-stage-identity.js";
 import { openProjectPersonContext } from "./local-web-actions.js";
-import { decideProjectReview, readProjectReview, type ProtectedReviewEntry, type SendShown } from "./project-review-commands.js";
+import { decideProjectReview, readProjectReview, type GrantShown, type ProtectedReviewEntry, type SendShown } from "./project-review-commands.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { shellPageRead, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
@@ -24,7 +24,7 @@ interface Entry {
   readonly host: HostPersonEntry;
   readonly project: LocalHostProjectReference;
   readonly vote?: ProtectedReviewEntry["vote"];
-  readonly shown?: SendShown;
+  readonly shown?: SendShown | GrantShown;
   readonly onSaved?: ProtectedReviewEntry["onSaved"];
 }
 const door = webEntryDoor<Entry>("project:approvals");
@@ -170,12 +170,13 @@ const workbenchVote = (lease: PersonalAccountLease | undefined, assertCurrent: (
   lease && ((team, command, signal) => castTeamApproval(lease, team, command, assertCurrent, signal));
 
 /**
- * Decides a command that sends, for the person's press on the platform's own card (`plugin-send-card-http.ts`, which has checked that the shell asks):
+ * Decides a command that sends or lets work run by itself, for the person's press on the platform's own card (`plugin-send-card-http.ts`,
+ * `plugin-grant-card-http.ts`, which have checked that the shell asks):
  * `shown` is what that card had on it. Until the decision is saved `pageCurrent` is asked too: the card has to be there still. From then on the letter
  * is on its way, and leaving the page neither takes it back nor loses what came of it (C-08): the session, the account and this Host are asked alone.
  */
-export function decideFromSendCard({ host, project, request, lease, accountCurrent, pageCurrent }: { host: HostPersonEntry; project: LocalHostProjectReference; request: IncomingMessage; lease?: PersonalAccountLease; accountCurrent?(): void; pageCurrent(): void },
-  shown: SendShown, command: TrustedReviewCommand) {
+export function decideFromCard({ host, project, request, lease, accountCurrent, pageCurrent }: { host: HostPersonEntry; project: LocalHostProjectReference; request: IncomingMessage; lease?: PersonalAccountLease; accountCurrent?(): void; pageCurrent(): void },
+  shown: SendShown | GrantShown, command: TrustedReviewCommand) {
   let saved = false;
   const assertCurrent = () => {
     accountCurrent?.();

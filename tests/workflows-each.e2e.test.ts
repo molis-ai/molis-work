@@ -33,6 +33,7 @@ test("on its page a step is done for each thing: the old ones are asked about, e
   await browser.setViewport(390, 900);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}&openItem=${workflow.workflow_id}` }, sessionId));
   await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+  await waitFor("document.querySelector('[data-wf=start]')", 20_000);
   await click("[data-wf=start]");
   await waitFor("document.querySelector('[data-wf=each-answer][data-answer=none]')", 20_000);
   await click("[data-wf=each-answer][data-answer=all]");
@@ -46,7 +47,7 @@ test("on its page a step is done for each thing: the old ones are asked about, e
   // What the person writes for one stays with that one.
   await evaluate(`(() => { const box = ${row("1")}.querySelector('[data-wf-read]'); box.value = "只给林夏的话"; box.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
   await click("[data-wf=read]");
-  await browser.waitFor("document.querySelector('[data-send-area] [data-send-field=\"title\"]')?.value === '给林夏的回信'", 20_000);
+  await browser.waitFor("document.querySelector('[data-send-area] [data-send-field=\"0\"]')?.value === '给林夏的回信'", 20_000);
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "nothing slides sideways at a phone's width");
   await waitFor(`${row("2")}?.querySelector('[data-mark=done]')`, 20_000);
   // Not sent: that one is left out, and the next that waits opens by itself.

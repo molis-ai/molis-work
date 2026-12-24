@@ -18,6 +18,7 @@ export { assistantTextHtml } from "./scripts/client/assistant-island.js";
 
 export { type ConnectionProgressState, renderConnectionCard, renderConnectionProgress, SERVICE_CONNECTION_PART_STYLES } from "./service-connection-parts.js";
 export { sendCardHtml, type SendCardContent, type SendCardView } from "./send-card.js";
+export { grantCardHtml, type GrantCardContent, type GrantCardView } from "./grant-card.js";
 export { renderConnectorMark } from "./settings-connectors.js";
 export { renderConnectionLine } from "./settings-connection-lines.js";
 export { CONNECTION_PAGE_STYLES } from "./styles/connection-page.js";

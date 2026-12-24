@@ -165,6 +165,9 @@ export function moreMenu(ui: Ui, step: WorkflowStep): string {
   return (abilityFor(ui, step)?.fields ?? []).filter(field => !field.required && !step.input[field.name] && !(field.subject && step.subject)).map(field => row(field.title, { wf: "also", field: field.name })).join("");
 }
 
+/** What starts it besides the person's own press. With nothing chosen only they do. */
+export const startMenu = (ui: Ui): string => group(t.text("workflows.start.pick")) + row(t.text("workflows.start.pick-time"), { wf: "start-time" }, { glyph: "clock", note: t.text("workflows.start.pick-time-note"), now: !!ui.flow?.start?.time }) + quiet(t("workflows.start.pick-hint"));
+
 /** `steps` is the list the step stands in: the workflow's own, or that of a path. */
 export function stepMenu(steps: readonly WorkflowStep[], step: WorkflowStep): string {
   const index = steps.indexOf(step);

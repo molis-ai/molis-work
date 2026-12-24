@@ -1,10 +1,11 @@
 import { definePluginSyncErrors, isIsoTimestamp, mergeOwnFields, splitFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
-import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueClient, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { WORKFLOWS_PLUGIN_ID } from "./errors.js";
 import { RUN_STATES, type RunState } from "./run.js";
-import { laneSteps, parseSteps, type WorkflowStep } from "./steps.js";
+import { WorkflowsStore } from "./store.js";
+import { laneSteps, parseStart, parseSteps, type WorkflowStep } from "./steps.js";
 
 const syncError = definePluginSyncErrors("workflows", {
   "workflows.error.sync_definition_pending": "workflows.error.sync-definition-pending",
@@ -21,8 +22,8 @@ type Row = Record<string, string | number | null>;
 /** A run still under way on this computer is not overwritten by another's copy. */
 const OPEN: readonly RunState[] = ["running", "waiting", "checking", "held"];
 const STEP_STATES = ["queued", "running", "waiting", "checking", "held", "failed", "skipped", "done"];
-const workflowColumns = ["workflow_id", "title", "steps_json", "revision", "created_at", "updated_at", "deleted"] as const;
-const runColumns = ["run_id", "workflow_id", "title", "state", "definition_json", "steps_json", "created_at", "updated_at"] as const;
+const workflowColumns = ["workflow_id", "title", "steps_json", "start_json", "revision", "created_at", "updated_at", "deleted"] as const;
+const runColumns = ["run_id", "workflow_id", "title", "state", "definition_json", "steps_json", "by_json", "created_at", "updated_at"] as const;
 const itemColumns = ["run_id", "step_id", "item_id", "position", "title", "state", "value_json", "steps_json", "updated_at"] as const;
 /** Where each kind is kept, and which of its columns name one. */
 const KEPT: Record<Kind, { readonly table: string; readonly columns: readonly string[]; readonly identity: readonly string[] }> = {
@@ -46,7 +47,7 @@ const workflowsTracking: PluginSyncCollectionDefinition["tracking"] = [
 ];
 
 /** The workflows and runs of one partition's library: every key names that partition, and nothing in it names another. */
-export function workflowsCollection(partition: string): PluginSyncCollectionDefinition {
+export function workflowsCollection(partition: string, due?: Pick<PluginDueClient, "register">): PluginSyncCollectionDefinition {
  return {statusScope: "library", tracking:workflowsTracking,create(db,context){
   const decode = (key: string): { projectId: string; kind: Kind; ids: string[] } => {
     let parts: unknown;
@@ -110,6 +111,16 @@ export function workflowsCollection(partition: string): PluginSyncCollectionDefi
       db.prepare("INSERT INTO " + table + " (" + columns.join(",") + ") VALUES (" + sqlPlaceholders(columns.length) +
         ") ON CONFLICT(" + identity.join(",") + ") DO UPDATE SET " + columns.filter(column => !identity.includes(column)).map(column => column + "=excluded." + column).join(","))
         .run(...values);
+      // Another computer changed what it does, or when: it does not go on by itself here until the person has looked (decision 119).
+      if (kind === "workflow" && current && ["steps_json", "start_json", "title", "deleted"].some(column => current[column] !== record[column])) {
+        const store = new WorkflowsStore({ get: (sql, values = []) => db.prepare(sql).get(...values), all: (sql, values = []) => db.prepare(sql).all(...values), run: (sql, values = []) => { db.prepare(sql).run(...values); return db.prepare("SELECT changes() AS changes").get() as { changes: number }; } }), turned = store.auto(id);
+        if (turned?.on) {
+          store.setAuto(id, { ...turned, on: false, note: { kind: "changed", by: "computer", at: new Date().toISOString() } });
+          for (const run of store.openRuns(id)) if (run.by) store.stopRun(run.run_id);
+          // Its times and its permission are given back by the plugin itself, which this wakes.
+          due?.register({ entry_key: OVERVIEW_REFRESH_ENTRY_KEY, due_at: new Date().toISOString() });
+        }
+      }
       if(kind === "run") db.prepare("INSERT OR IGNORE INTO workflow_imported_runs(run_id) VALUES (?)").run(id);
     },
   };
@@ -184,14 +195,18 @@ function validate(kind: Kind, raw: Record<string, unknown>): void {
     try { steps = parseSteps(raw); } catch { return invalid(); }
     return JSON.stringify(identities(steps)) === JSON.stringify(identities(raw)) ? steps : invalid();
   };
+  // When it starts, and what started a run, are read as saved too.
+  const kept = <T>(json: unknown, read: (value: unknown) => T): void => { if (json === null) return; try { if (JSON.stringify(read(JSON.parse(json as string))) === undefined) invalid(); } catch { invalid(); } };
   if (kind === "workflow") {
     stepsOf(raw.steps_json);
+    kept(raw.start_json, parseStart);
     if (typeof raw.workflow_id !== "string" || !raw.workflow_id || !Number.isSafeInteger(raw.revision) || Number(raw.revision) < 1 ||
       ![0, 1].includes(raw.deleted as number)) invalid();
   } else {
     const definition = laneSteps(stepsOf(raw.definition_json));
     if (typeof raw.run_id !== "string" || !raw.run_id || typeof raw.workflow_id !== "string" || !raw.workflow_id || !RUN_STATES.includes(raw.state as RunState)) invalid();
     if (!standFor(stepStates(raw.steps_json), definition)) invalid();
+    kept(raw.by_json, value => { const by = value as { kind?: unknown; at?: unknown } | null; return by?.kind === "time" && isIsoTimestamp(by.at) ? by : undefined; });
   }
 }
 

@@ -515,12 +515,14 @@ const FIELDS: Record<Field, { says: AgentConversationDeclaration; role?: object;
     Object.assign(f.authority, asked(async () => { throw new Error("The notes cannot be read"); }));
     assert.equal((await f.round("Say hello again.")).phase, "completed", "the round goes on without them");
     assert.match(JSON.stringify(f.requests[1]), /plugin-materials/, "and is told so");
+    Object.assign(f.authority, given);
+    assert.equal((await f.round("Say hello as before.")).phase, "completed");
     // One that never answers and heeds no signal holds nothing either.
     const timeout = AbortSignal.timeout.bind(AbortSignal);
     t.mock.method(AbortSignal, "timeout", (ms: number) => timeout(ms === 30_000 ? 50 : ms));
     Object.assign(f.authority, asked(() => new Promise(() => undefined)));
     assert.equal((await f.round("Say hello once more.")).phase, "completed");
-    assert.match(JSON.stringify(f.requests[2]!.messages.slice(-4)), /plugin-materials/);
+    assert.match(JSON.stringify(f.requests[3]!.messages.slice(-4)), /plugin-materials/);
   } },
   effort: { says: { effort: "low" }, model: { reasoning_effort: true }, async sees(f, t) {
     assert.equal((await f.round("Say hello.")).frozen.reasoning_effort, "low");

@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentConversationCapability, AgentForkOrigin } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { goalObjective, goalOf } from "./prologue-board-view.js";
+import { toldBefore } from "./prologue-openings.js";
 import type { RunDeps } from "./prologue-node-port.js";
 
 const same = (left: ExactRef<string>, right: ExactRef<string>) => left.kind === right.kind && left.id === right.id && left.revision === right.revision;
@@ -487,7 +488,7 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
       try {
         const after = receipt.inherited.at(-1);
         await index.save({ schema: SESSION_INDEX_SCHEMA, ref: branch.ref, title: saved.title, owner: saved.owner, attempts: [], ...(await deps.network.switchedOff(saved.ref.id) ? { network_off: true as const } : {}),
-          forked_from: { session: saved.ref.id, ...(after ? { run: after.id } : {}), inherited: receipt.inherited.map(run => run.id) } });
+          forked_from: { session: saved.ref.id, ...(after ? { run: after.id } : {}), inherited: receipt.inherited.map(run => run.id), told: toldBefore(saved, receipt.inherited.map(run => run.id)) } });
       } catch (error) {
         // A branch no owner record names is no one's: it goes again with the conversation it copied, as a new session would.
         try { if (!await index.read(branch.ref.id)) await effects.detach(async () => branch.purge(await branch.previewPurge())); }

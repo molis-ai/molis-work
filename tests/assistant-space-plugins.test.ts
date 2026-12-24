@@ -77,7 +77,8 @@ test("a service connected in settings is listed by the name the person gave it, 
 test("the instructions and tools of a conversation's rounds are the same bytes, whether or not a round brings an attachment", { timeout: 120_000 }, async t => {
   const { requests } = await ask(t, () => "好的。", { turns: ["开门时间是几点？", "谢谢。"], materials: [{ title: "场地邮件", text: "周六 18:30 开门，请从东门进场。" }] });
   const [first, second] = requests as { system: unknown; tools: unknown; messages: unknown }[];
-  assert.ok(JSON.stringify(first!.messages).includes("first_line") && !JSON.stringify(second!.messages).includes("first_line"), "only the first round brings a source to cite");
+  const sources = (request: { messages: unknown }) => JSON.stringify(request.messages).split("first_line").length - 1;
+  assert.deepEqual([sources(first!), sources(second!)], [1, 1], "the source to cite is given once, and stands there in the next round");
   assert.deepEqual(second!.system, first!.system);
   assert.deepEqual(second!.tools, first!.tools);
 });

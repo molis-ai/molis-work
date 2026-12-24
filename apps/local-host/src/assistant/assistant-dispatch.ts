@@ -590,7 +590,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     const ready: RoundMaterials = await (work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? { unavailable: intent.no_folder.default ? "the default folder" : intent.no_folder.name } : undefined)));
     prepared = ready;
     deps.prepared(ready);
-    if (ready.earlierText) authority = { ...authority, readHeldText: ready.earlierText };
+    authority = { ...authority, ...(ready.earlierText ? { readHeldText: ready.earlierText } : {}), ...(ready.sourceStands ? { sourceStands: ready.sourceStands } : {}) };
     const knowledge = ready.knowledgeDispatch;
     if (knowledge) {
       const original = authority.beforeDispatch;
@@ -616,7 +616,6 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
       const delegation = !intent?.report_only && host.workDelegations?.(RUNTIME) ? assistantWorkPermission(work) : undefined;
       const event = inputEvent(intent, text);
       const directives = [...ready.instructions ?? []];
-      if (event) directives.push(event.prompt);
       if (intent?.schedule_label) directives.push(intent.report_only ? SCHEDULED_CONVERSATION : SCHEDULED_REQUEST);
       const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
       const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
@@ -626,7 +625,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
         ...(intent?.report_only ? { report_only: true as const } : {}) }),
         { ...authority, ...intent?.folder?.authority, ...(delegation ? { delegation } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: () => true } : {}),
           ...(ready.handedBack ? { delivered_questions: askedNow(ready.handedBack) } : {}),
-          round_instructions: directives, prompt_materials: work.thread_round ? undefined : intent?.roles,
+          round_instructions: directives, ...(event ? { task_instruction: event.prompt } : {}), prompt_materials: work.thread_round ? undefined : intent?.roles,
           handing: () => intent?.handed?.() });
       handoff.accepted(started.ref.run_id); return started;
     });

@@ -51,7 +51,7 @@ import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { readDerivedDirectories } from "./plugin-vcs-files.js";
 import { answerAside } from "./configured-text-port.js";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
-import { agentHostCapabilities, type AgentMcpLibrary, type AgentReviewRequest, type AgentRuntimeDescriptor, type AgentSkillOwner, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities, agentPickReadsMaterials, type AgentMcpLibrary, type AgentReviewRequest, type AgentRuntimeDescriptor, type AgentSkillOwner, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { installationCredentialFolders, resolveConfiguredHome } from "./product-home.js";
 import { goOnHanded } from "./assistant/executor-handed.js";
 import { memoryForAgentRun } from "./memory/memory-host.js";
@@ -681,7 +681,8 @@ async function startAuthority(
         project_id: runtime.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [SKILLS_READ_PERMISSION], call_id: callId, locale } } } : {}),
       named: named?.named.refs ?? [], consumer: skillConsumerOf(pluginId, runtime.project_id, homeDirectory) }) } : {}),
     // The person's picks for a round are read as the plugin itself would read them: the same two actions, with its own call and grants.
-    ...(caller && asPlugin ? { materialReaders: pluginMaterialReaders(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, ...(readSignal ? { signal: readSignal } : {}) })), readSignal) } : {}),
+    ...(caller && asPlugin ? { materialReaders: pluginMaterialReaders(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, ...(readSignal ? { signal: readSignal } : {}) })), readSignal),
+      sourceStands: pluginSourceStands(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, ...(caller.signal ? { signal: caller.signal } : {}) }))) } : {}),
     mcp_owner: { project_id: runtime.project_id, plugin_id: pluginId },
     space: () => {
       try { return spacePlugins(runtime.project_id, homeDirectory ?? resolveConfiguredHome()); }
@@ -885,6 +886,14 @@ export async function holdCommandWorkspace(host: HostAuthorizationAccess & HostP
 function pluginMaterialReaders(actions: BoundActionClient, signal: AbortSignal | undefined): AgentMaterialReaders {
   return { materials: input => actions.invoke(materialsActions.read, input), knowledge: input => actions.invoke(knowledgeActions.read, input),
     symbols: input => actions.invoke(workspaceReadActions.symbols, input), ...(signal ? { signal } : {}) };
+}
+
+/**
+ * Whether the plugin can still read a source an earlier round of its conversation was told of (`AgentStartAuthority.sourceStands`). Any
+ * other piece than a file goes through the knowledge service, which refuses an archived or excluded one too, and keeps no record of a look.
+ */
+function pluginSourceStands(actions: BoundActionClient): NonNullable<AgentStartAuthority["sourceStands"]> {
+  return ref => agentPickReadsMaterials(ref) ? actions.invoke(materialsActions.read, { ref, mode: "head" }) : actions.invoke(knowledgeActions.outline, { subject: ref.subject });
 }
 
 /** One round's reads of the shared catalog: what it may freeze, and the Skills its role works with. */

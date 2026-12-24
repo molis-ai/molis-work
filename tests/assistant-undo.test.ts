@@ -17,7 +17,7 @@ import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-hos
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { actionKey, assistantRoundActions } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
-import { observeRoundCatalog, roundMaterial, roundParts } from "./fixtures/round-parts.js";
+import { observeRoundCatalog, roundMaterial, roundParts, roundSourceTexts } from "./fixtures/round-parts.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -235,7 +235,8 @@ test("W2-18-JOB-03: a round that could not start has told the next one nothing: 
     assert.deepEqual(untold(), { undos: 0, unsettled: 0 }, "told once the round has started");
     await f.service.send({ text: "再继续", request_id: "undo-told-4", work_id: workId }, {});
     await until(async () => { const v = await f.service.read(workId); return v.rounds.length === 3 && v.work.state === "completed"; }, "third round");
-    for (const id of ["undone", "jobs", "unsettled"]) assert.equal(roundMaterial(f.requests.at(-1)!, id), undefined, id + " is not repeated");
+    const told = (raw: string, id: string) => roundSourceTexts(raw).filter(text => text.startsWith("{") && JSON.parse(text.split("\n\n", 1)[0]!).material_id === id).length;
+    for (const id of ["undone", "jobs", "unsettled"]) assert.deepEqual([told(beforeRetry, id), told(f.requests.at(-1)!, id)], [1, 1], id + " is not repeated");
   } finally { await f.close(); }
 });
 

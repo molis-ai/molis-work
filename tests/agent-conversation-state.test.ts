@@ -196,6 +196,15 @@ test("2A-2 replies that move nothing forward stop the round with its reason, and
   assert.deepEqual(await states(adapter, c.session), { draft: "done" });
 });
 
+test("2A-2 the file a round writes for a step does not make its own report on that step stale", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [() => openTask("note", "写便条"), () => ({ name: "write", input: { path: "note.txt", text: "明天见" } }), finish("note"), () => "写好了。"]);
+  const run = await c.start("写张便条");
+  await until(async () => { for (const review of c.queue.list("project", "pending")) await c.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }); return c.seen.length >= 3; });
+  const done = await ended(c.at.adapter, run);
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.deepEqual([c.seen.length, await states(c.at.adapter, c.session)], [4, { note: "done" }], "reported once, with the version it read before it wrote");
+});
+
 test("2A-2 a round has no turn limit unless its caller gives one", { timeout: 60_000 }, async t => {
   const look: Turn = (_seen, at) => ({ name: "board-read", input: { board: at.board } });
   const c = await conversation(t, [() => openTask("draft", "写提醒"), ...Array.from({ length: 24 }, () => look), finish("draft"), () => "写好了。"]);
@@ -653,7 +662,7 @@ test("2A-2: conversation end cancels S1..Sk waits synchronously and remove keeps
   adapter = await open();
 });
 
-test("P2-2a: a failed run start after stageMaterials and roundFocus revokes every staged textResource", { timeout: 60_000 }, async t => {
+test("P2-2a: a failed run start after its openings were staged revokes every staged textResource", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-conv-revoke-")), home = await mkdtemp(join(tmpdir(), "molis-conv-revoke-home-"));
   const appId = "0f5d2b0e-6f0c-4c53-9c0b-7d2f5c0a4a13", storageRoot = join(root, "runtime");
   const script: Turn[] = [() => openTask("step-1", "先开一个任务"), report("step-1", "blocked", "等资料"), () => "开好了。"];
@@ -698,7 +707,8 @@ test("P2-2a: a failed run start after stageMaterials and roundFocus revokes ever
     async beforeStart() {
       const freshLabels = (await activeResources()).filter((record: { id: string }) => !beforeIds.has(record.id))
         .map((record: { metadata?: { label?: string } }) => record.metadata?.label);
-      if (freshLabels.includes("agent-material") && freshLabels.includes("agent-boards") && freshLabels.includes("agent-board-focus")) {
+      // Which boards there are has not changed since the first round, so that text is not stored again.
+      if (freshLabels.includes("agent-material") && !freshLabels.includes("agent-boards") && freshLabels.includes("agent-board-focus")) {
         sawBothStaged = true;
         throw Object.assign(new Error("start refused after staging"), { code: "actions.revoked" });
       }

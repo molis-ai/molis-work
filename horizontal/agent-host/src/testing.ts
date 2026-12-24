@@ -21,7 +21,7 @@ export { commandCaches } from "./adapters/prologue-write-checks.js";
 export { openCommandBoundary } from "./adapters/command-boundary-probe.js";
 export { waitForRunChange, runViewVersion } from "./run-wait.js";
 export { prologueEffects } from "./adapters/prologue-effects.js";
-export { createRoundResourceExpiry, ROUND_RESOURCE_WINDOW_MS } from "./adapters/prologue-round-setup.js";
+export { createRoundResourceExpiry, ROUND_RESOURCE_KEPT_BYTES, ROUND_RESOURCE_WINDOW_MS } from "./adapters/prologue-round-setup.js";
 export { parentsFirst, purgeConversations } from "./adapters/prologue-recovery.js";
 export { createSessionIndexStore, type SessionIndex } from "./adapters/prologue-session-index.js";
 export { commandFile } from "./command-rules.js";

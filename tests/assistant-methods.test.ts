@@ -143,13 +143,14 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     assert.ok(round.run_id);
     assert.equal(uses[0]!.run_ref, round.run_id, "the named Skill is traceable to its accepting round");
 
-    // The next round does not carry it; the Skill is listed with a compact per-round handle (sN) instead of its verbose SkillSelection.
+    // The next round is not given it again, nor bound to it: its words stand where the round they were chosen for was told them. The Skill is listed with a compact per-round handle (sN) instead of its verbose SkillSelection.
     await service.send({ text: "再补一条：李四负责预算", request_id: "method-send-2", work_id: sent.work.work_id }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
     const second = requests.at(-1)!;
     const catalog = methods(second)!;
-    assert.equal(roundMaterialText(second, "material-method-1"), undefined);
-    assert.ok(!catalog.includes("先读 references/template.md"), "a chosen method is for its own round only");
+    assert.equal(second.split("先读 references/template.md").length, first.split("先读 references/template.md").length, "said once, in its own round");
+    assert.equal((await service.read(sent.work.work_id)).rounds[1]!.materials.length, 0);
+    assert.ok(!catalog.includes("先读 references/template.md"), "a chosen method is chosen for its own round only");
     const skills = methodRows(catalog).filter(row => row.kind === "skill");
     const listedSkill = skills.find(row => row.name === skill.name);
     assert.ok(listedSkill);

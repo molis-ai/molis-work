@@ -49,12 +49,10 @@ export function prologueProtocolFor(format: ModelApiFormat): string {
 
 /**
  * How a known service reads a request, beyond what its protocol says. Only what was tried against that service: another one speaking the
- * same protocol may refuse either.
+ * same protocol may refuse it.
  */
 export interface ModelWireTraits {
-  /** It takes a system message after the conversation, so what changes each round need not come before it. */
-  late_instructions?: true;
-  /** It takes its own reasoning back on the next request of a tool loop. */
+  /** It takes its own reasoning back on the next request, of the same tool loop or of the next round. */
   replay_reasoning?: true;
 }
 

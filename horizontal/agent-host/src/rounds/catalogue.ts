@@ -159,7 +159,7 @@ export const ROUND_CATALOGUE = internalPrompt("system:agent-host", "round-catalo
   readFileSync(new URL("../../prompts/round-catalogue.md", import.meta.url), "utf8").trimEnd());
 
 export interface RoundCatalogue extends Pick<RoundMethods, "handles" | "bindings"> {
-  /** What the round opens with, after the person's words: read again from the cache by every later call of this round, never by the next one. */
+  /** What the round opens with, after the person's words. It stays in the conversation, and a round whose choices have not changed is not told again. */
   readonly materials: readonly AgentTextMaterial[];
 }
 

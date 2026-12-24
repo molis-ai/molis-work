@@ -13,8 +13,9 @@ import { characterSelection, characterSkillSelection, saveCharacter, savedCharac
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
 import { resolveGoalContext } from "./goal-context.js";
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { codingData, taskFields, noticeFields, codingErrors, codingRefusalText, codingText, knowledgeCatalogId } from "./words.js";
-import { citationPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { codingData } from "./model-data.js";
+import { taskFields, noticeFields, codingErrors, codingRefusalText, codingText, knowledgeCatalogId } from "./words.js";
 import { planForExecution, planMaterial, type CodingFixedPlan } from "./plans.js";
 import { executionSteps } from "./active-steps.js";
 import { roundOpening } from "./round-opening.js";
@@ -311,13 +312,13 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   // The person's picks go as they are: the Host reads each as the round starts and puts them here, after the plan and the Goal. A live
   // file changed since it was picked is refused, as the person picked that revision (C13); one named with @ says it is read as it is now.
   // Each one that travels with its text gets the address this send's answer cites it by (CUI-11), recorded with the round's frozen material.
-  const picks = roundMaterials.length ? { materials: roundMaterials, materials_at: text_materials.length, materials_changed: "refuse" as const, materials_cite: citationPrefix() } : {};
+  const picks = roundMaterials.length ? { materials: roundMaterials, materials_at: text_materials.length, materials_changed: "refuse" as const, materials_cite: true } : {};
   if (body.executor_material !== undefined) {
     const material = body.executor_material as { material_id?: unknown; title?: unknown; text?: unknown; material_notice_offsets?: unknown } | null;
     if (!material || typeof material.material_id !== "string" || typeof material.title !== "string" || typeof material.text !== "string")
       throw new ActionError("actions.input_invalid", "Invalid executor material", { text_key: "common.error.invalid" });
     text_materials.push({ material_id: material.material_id, title: material.title, text: material.text, ...noticeFields(material.material_notice_offsets),
-      delivery: "on-demand", read_by_range: true, total_chars: material.text.length, delivered_chars: 0 });
+      delivery: "on-demand", read_by_range: true, told_once: true, total_chars: material.text.length, delivered_chars: 0 });
   }
   // 「请 AI 重新问」: the closed question and the person's draft, read here, never from the request.
   if (reask) text_materials.push(reask.material);
@@ -521,10 +522,11 @@ export async function knowledgeCatalogMaterial(actions: Pick<PluginActionClient,
     const related = words.trim();
     const first = await actions.invoke(list, { ...(related ? { related_to: related } : {}), limit: KNOWLEDGE_CATALOG_WHOLE_PIECES }, control);
     const whole = knowledgeCatalogWhole(first);
-    const pieces = whole ? first.pieces : first.pieces.slice(0, KNOWLEDGE_CATALOG_RELATED);
+    // The whole of it in one order whatever this round asks, so an unchanged catalog is not said again.
+    const pieces = whole ? [...first.pieces].sort((a, b) => compareCodeUnits(a.ref, b.ref)) : first.pieces.slice(0, KNOWLEDGE_CATALOG_RELATED);
     if (!pieces.length) return null;
     return planTextMaterial({ material_id: knowledgeCatalogId, title: english.messages["coding.material.knowledge-catalog"],
-      ...codingData("knowledge_catalog", knowledgeCatalogText({ total: first.total, whole, pieces })) });
+      ...codingData("knowledge_catalog", knowledgeCatalogText({ total: first.total, whole, pieces })), quotes: pieces.map(({ subject, revision }) => ({ subject, pin: { mode: "current", read_revision: revision } })) });
   } catch (error) {
     if (control?.signal?.aborted) throw error;
     return null;

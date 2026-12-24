@@ -152,11 +152,28 @@ export function materialParts(text: string, size = MATERIAL_PART_UNITS): string[
 }
 
 /** Split host-generated material into numbered parts at whole-character boundaries. */
-export function chunked(base: Pick<AgentTextMaterial, "title">, id: string, text: string): AgentTextMaterial[] {
+export function chunked(base: Pick<AgentTextMaterial, "title" | "quotes" | "told_once" | "this_round_only">, id: string, text: string): AgentTextMaterial[] {
   const parts = materialParts(text);
-  return parts.map((part, index) => ({ material_id: parts.length === 1 ? id : `${id}.${index + 1}`,
+  return parts.map((part, index) => ({ ...base, material_id: parts.length === 1 ? id : `${id}.${index + 1}`,
     title: parts.length === 1 ? base.title : `${base.title} (${index + 1}/${parts.length})`, text: part }));
 }
+
+/**
+ * What a material the person sent may do in the rounds after: a text the person gave as their own copy stays, and so does what a sub-task was
+ * handed (the Assistant's own surface: only a hand-out names it); one an owner has stays for as long as that owner lets the person read it. The rest is lent to its round alone: an outside session's content (S-sessions-untrusted-text),
+ * the person's terminal, words nobody saved or sent, and a page's copy of something that names no owner to ask again.
+ */
+export function afterItsRound(material: ReadMaterial): Pick<AgentTextMaterial, "quotes" | "told_once" | "this_round_only"> {
+  const { source, object, file_attachment } = material;
+  if (isExternalSessionMaterial(material) || material.terminal || material.draft) return { this_round_only: true };
+  if (object) return { ...quoting([object]), told_once: true };
+  if (file_attachment) return { quotes: [file_attachment], told_once: true };
+  return source && source.surface !== "assistant" && (source.plugin_id || !material.url) && !material.method && !material.capability ? { this_round_only: true } : { told_once: true };
+}
+
+/** What a text says of these things goes once the person can no longer read them: each is named as it is read again. One with no revision goes by the size no file is asked for by, which every reader takes. */
+export const quoting = (subjects: readonly { kind: string; id: string; version?: string | number }[]): Pick<AgentTextMaterial, "quotes"> =>
+  ({ quotes: subjects.map(({ kind, id, version }) => ({ subject: { kind, id }, pin: { mode: "current", read_revision: String(version ?? "size:0") } })) });
 
 /** Per-send source checks end when the runtime accepts the input, not when the round completes. */
 export interface MethodHandoff { assertCurrent(): void; accepted(runId: string): void }
@@ -236,5 +253,5 @@ export async function landingMaterials(ports: AssistantLandingPorts, projectId: 
   const { position, heading_path, before, after, selected } = landing;
   const header = JSON.stringify({ source: "page", object: { label: owned.label, kind: landing.object.kind, id: landing.object.id },
     position, heading_path, before, after });
-  return chunked({ title: "Page insertion point and selection" }, "landing", selected ? header + "\n\n" + selected : header);
+  return chunked({ title: "Page insertion point and selection", ...quoting([landing.object]) }, "landing", selected ? header + "\n\n" + selected : header);
 }

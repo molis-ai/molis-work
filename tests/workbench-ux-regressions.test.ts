@@ -8,7 +8,6 @@ import { setImmediate as settle } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
-import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/shell.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -859,113 +858,6 @@ test("R3-3 tab-group rename commits on Enter and guards IME composition on renam
   assert.equal(modelIdInput.value, "gpt-5", "non-composing Enter in picker selects the first visible model");
   modelRoot.dispatch("keydown", { key: "Enter", target: nameField, isComposing: false, keyCode: 13 });
   assert.equal(saveBtn.clicked, 1, "non-composing Enter in detail field triggers save");
-});
-
-// ---------------------------------------------------------------------------
-// 4. CHOOSER_CLIENT_SCRIPT: cached brief refresh failure preserves formatted
-//    error & diagnostic ID alongside cached-at timestamp
-// ---------------------------------------------------------------------------
-test("R3-4 chooser-client preserves formatted error and diagnostic ID when cached brief refresh fails", async () => {
-  const arrivalRoot = new TestElement("div");
-  arrivalRoot.className = "arrival";
-  arrivalRoot.setAttribute("data-screen", "chooser");
-  const detail = new TestElement("section"); detail.id = "chooser-detail";
-  const list = new TestElement("div"); list.id = "chooser-dir";
-  const row = new TestElement("div");
-  row.className = "mw-dir-row";
-  row.dataset.id = "proj-1";
-  row.dataset.name = "Alpha";
-  const headline = new TestElement("div"); headline.className = "mw-dir-row__headline";
-  row.append(headline);
-  list.append(row);
-  const search = new TestElement("input"); search.id = "chooser-q";
-  const bar = new TestElement("div"); bar.className = "arrival-bar";
-  const none = new TestElement("p"); none.setAttribute("data-chooser-none", "");
-  const dataNode = new TestElement("script");
-  dataNode.id = "arrival-data";
-  dataNode.textContent = JSON.stringify({ selected: "proj-1", personalTitle: "Personal", projects: ["proj-1"], loadError: false });
-
-  const makeErrorTemplate = () => {
-    const tpl = new TestElement("div");
-    const empty = new TestElement("div"); empty.className = "mw-empty mw-empty--error";
-    const heading = new TestElement("h2"); heading.textContent = "Summary unavailable";
-    const para = new TestElement("p"); para.textContent = "default";
-    empty.append(heading, para);
-    tpl.append(empty);
-    return { content: tpl };
-  };
-
-  const sessionMap = new Map<string, string>([["molis-work:arrived", "1"]]);
-  const localMap = new Map<string, string>([
-    ["molis-work:brief:v1:en:proj-1", JSON.stringify({ html: "<article>Cached Alpha</article>", summary: { project_id: "proj-1", progress_total: 0, waiting: 0 }, at: Date.parse("2026-10-01T08:30:00Z") })],
-  ]);
-
-  const doc = {
-    documentElement: { lang: "en", dataset: {} },
-    body: new TestElement("body"),
-    hidden: true,
-    getElementById: (id: string) => id === "arrival-data" ? dataNode : null,
-    querySelector: (selector: string) => {
-      if (selector === '.arrival[data-screen="chooser"]') return arrivalRoot;
-      if (selector === "#chooser-detail") return detail;
-      if (selector === "#chooser-dir") return list;
-      if (selector === "#chooser-q") return search;
-      if (selector === ".arrival-bar") return bar;
-      if (selector === "[data-chooser-none]") return none;
-      if (selector === 'template[data-tpl="error"]') return makeErrorTemplate();
-      return null;
-    },
-    querySelectorAll: () => [],
-    createElement: (tag: string) => {
-      const node = new TestElement(tag);
-      if (tag === "template") Object.assign(node, { content: new TestElement("div") });
-      return node;
-    },
-    importNode: (node: TestElement, deep: boolean) => node.cloneNode(deep),
-    createTreeWalker: () => ({ nextNode: () => null }),
-    addEventListener: () => {},
-  };
-
-  const request = Object.assign(async () => {
-    throw Object.assign(new Error("Host timed out"), { diagnosticId: "diag-9981" });
-  }, {
-    show: (target: TestElement, error: Error & { diagnosticId?: string }) => {
-      target.textContent = `${error.message} (${error.diagnosticId})`;
-    },
-  });
-
-  const ctx: Record<string, unknown> = {
-    document: doc,
-    NodeFilter: { SHOW_TEXT: 4 },
-    window: {
-      molisArrival: { mountCaption() {}, typeWordmark() {}, settleWordmark() {}, cascade() {}, arrive() {}, setContent(el: TestElement, html: string) { el.innerHTML = html; } },
-      addEventListener: () => {},
-      matchMedia: () => ({ matches: false }),
-    },
-    location: { pathname: "/", search: "", hash: "" },
-    history: { state: null, replaceState: () => {} },
-    sessionStorage: { getItem: (k: string) => sessionMap.get(k) ?? null, setItem: (k: string, v: string) => sessionMap.set(k, v) },
-    localStorage: { getItem: (k: string) => localMap.get(k) ?? null, setItem: (k: string, v: string) => localMap.set(k, v) },
-    molisWorkRequest: request,
-    AbortController,
-    setTimeout: (fn: () => void) => { queueMicrotask(fn); return 1; },
-    setInterval: () => 1,
-    clearTimeout: () => {},
-    t: { text: pageText("en") },
-  };
-  ctx.globalThis = ctx;
-
-  runInNewContext(CHOOSER_CLIENT_SCRIPT, ctx)({ receipts() {} });
-  await settle();
-  await settle();
-
-  const notice = detail.children[0];
-  assert.ok(notice, "prepended error banner onto cached brief");
-  const paragraphs = notice.querySelectorAll("p");
-  assert.equal(paragraphs.length, 2, "keeps error paragraph and appends cached-at paragraph separately");
-  assert.match(paragraphs[0]!.textContent, /Host timed out \(diag-9981\)/, "formatted error and diagnostic ID are preserved");
-  assert.equal(paragraphs[1]!.hasAttribute("data-brief-cached-at"), true);
-  assert.match(paragraphs[1]!.textContent, /Showing the copy saved at/, "cached-at timestamp note is rendered");
 });
 
 // ---------------------------------------------------------------------------

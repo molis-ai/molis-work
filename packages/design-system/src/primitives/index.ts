@@ -3,8 +3,8 @@ import {
   cx, escapeHtml, fileKindExtension, icon, renderAttrs, renderBadge, renderButton, renderCheckLine,
   renderCommandChip, renderCommandPrompt, renderComposer, renderField, renderFileKind, renderInput,
   renderInteractionNextSteps, renderMenu, renderMenuItem, renderPopover, renderPreviewCard,
-  renderSheet, renderSpinner, renderStateRing, renderStatusMark, t, uiTextOrFallback,
-  type AttrValue, type MwComposerOptions, type MwStatusTone, type PluginIconName, type StateRingState,
+  renderSheet, renderSpinner, renderStateRing, t, uiTextOrFallback,
+  type AttrValue, type MwComposerOptions, type PluginIconName, type StateRingState,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { COMPOSER_CHIP_STYLES } from "../styles/controls.js";
 import { renderMenuGroup } from "./capability-pack.js";
@@ -423,9 +423,8 @@ export const MATERIALS_RECOVERY_PARTS_STYLES = `
 export const RECOVERY_PARTS_STYLES = /* @__PURE__ */ (() => `${RECOVERY_STAGE_PARTS_STYLES}${MATERIALS_RECOVERY_PARTS_STYLES}`)();
 
 /*
- * The arrival components: what the opening, the Welcome questions, the project chooser and the new-project journey
- * share — the wordmark and its caption, the short-line progress, the bottom bar's context and status blocks, the goal
- * track, the file list and the project brief. Specimens are in the catalog (`/__ui/catalog#arrival`); the motion is
+ * The arrival components: what the opening, the Welcome questions, the project list and the new-project journey
+ * share — the wordmark and its caption, the short-line progress, the bottom bar's status block and the file list. Specimens are in the catalog (`/__ui/catalog#arrival`); the motion is
  * `ARRIVAL_MOTION_CLIENT_SCRIPT`. Page layout (the desk, the sheet, the bar) stays with Workbench.
  */
 
@@ -457,20 +456,6 @@ export function renderSteps(options: { total: number; current: number; label: st
   const items = Array.from({ length: options.total }, (_, index) =>
     `<li${index === options.current ? ' aria-current="step"' : ""}${index < options.current ? ' class="is-done"' : ""}><span></span></li>`).join("");
   return `<ol class="${cx("mw-steps", options.className)}" data-slot="steps" aria-label="${escapeHtml(options.label)}">${items}</ol>`;
-}
-
-export type MwProgressTrackState = "done" | "doing" | "todo";
-
-/** One segment per item: done in ink-soft, the one in progress in copper, the rest in the line colour. */
-export function renderProgressTrack(options: { items: ReadonlyArray<{ title: string; state: MwProgressTrackState }>; label: string; className?: string }): string {
-  const segments = options.items.map((item, index) =>
-    `<li data-s="${item.state}" style="--i:${index}" title="${escapeHtml(item.title)}"><span class="mw-progress-track__bar"></span><span class="mw-progress-track__name">${escapeHtml(item.title)}</span></li>`).join("");
-  return `<ol class="${cx("mw-progress-track", options.items.length > 7 && "is-dense", options.className)}" data-slot="progress-track" role="img" aria-label="${escapeHtml(options.label)}">${segments}</ol>`;
-}
-
-/** The bar's left block while something is only being looked at: a mark, its name and what Enter does. */
-export function renderBarContext(options: { mark: string; title: string; caption: string; className?: string }): string {
-  return `<div class="${cx("mw-bar-context", options.className)}" data-slot="bar-context"><span class="mw-bar-context__mark">${options.mark}</span><span class="mw-bar-context__text"><strong>${escapeHtml(options.title)}</strong><small>${escapeHtml(options.caption)}</small></span></div>`;
 }
 
 /** The bar's middle block while a step is under way or waiting: what is happening, in one line and a quieter one. */
@@ -519,54 +504,4 @@ export interface MwFileGroupOptions {
 export function renderFileGroup(options: MwFileGroupOptions): string {
   const head = `${options.check ? `<input class="mw-check" type="checkbox"${options.check.checked ? " checked" : ""}${options.check.mixed ? " data-mixed" : ""}${renderAttrs(options.check.attrs)}>` : ""}<span class="mw-file-group__ic">${icon(options.glyph)}</span><span class="mw-file-group__text"><strong>${escapeHtml(options.title)}</strong>${options.caption ? `<small>${escapeHtml(options.caption)}</small>` : ""}</span>${options.count ? `<span class="mw-file-group__count">${escapeHtml(options.count)}</span>` : ""}${options.status ?? ""}${options.remove ? `<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm mw-file-group__x" data-slot="button" aria-label="${escapeHtml(options.remove.label)}" title="${escapeHtml(options.remove.label)}"${renderAttrs(options.remove.attrs)}>${icon("x")}</button>` : ""}`;
   return `<section class="${cx("mw-file-group", options.className)}" data-slot="file-group"${renderAttrs(options.attrs)}>${options.check ? `<label class="mw-file-group__head">${head}</label>` : `<div class="mw-file-group__head">${head}</div>`}<ul class="mw-file-list">${options.rows.join("")}</ul>${options.note ? `<p class="mw-file-group__note">${escapeHtml(options.note)}</p>` : ""}</section>`;
-}
-
-/* ───────── The brief: what a directory item is, in one reading ───────── */
-
-export interface MwBriefOptions {
-  /** The state line above the title (a status mark, a few quiet facts), already rendered. */
-  kicker: string;
-  title: string;
-  titleId?: string;
-  /** The one-sentence description, or — when there is none — the sentence that says how to add one. */
-  description?: string;
-  descriptionMissing?: string;
-  /** The focus card, already rendered. */
-  focus?: string;
-  /** Sections laid out side by side (two columns on a wide sheet), already rendered with `renderBriefSection`. */
-  sections?: readonly string[];
-  /** A quiet closing line of facts, already rendered. */
-  facts?: string;
-  className?: string;
-  attrs?: Record<string, AttrValue>;
-}
-
-/** A project's (or the personal space's) summary: the page the chooser's right-hand sheet and the new-project preview share. */
-export function renderBrief(options: MwBriefOptions): string {
-  const id = options.titleId ?? "brief-title";
-  const description = options.description
-    ? `<p class="mw-brief__desc">${escapeHtml(options.description)}</p>`
-    : options.descriptionMissing ? `<p class="mw-brief__desc is-missing">${icon("info")}<span>${escapeHtml(options.descriptionMissing)}</span></p>` : "";
-  return `<article class="${cx("mw-brief", options.className)}" data-slot="brief" aria-labelledby="${id}"${renderAttrs(options.attrs)}><p class="mw-brief__kicker">${options.kicker}</p><h1 class="mw-brief__title" id="${id}">${escapeHtml(options.title)}</h1>${description}${options.focus ?? ""}${options.sections?.length ? `<div class="mw-brief__cols">${options.sections.join("")}</div>` : ""}${options.facts ?? ""}</article>`;
-}
-
-export function renderBriefSection(options: { title: string; body: string; className?: string }): string {
-  return `<section class="${cx("mw-brief__sec", options.className)}"><h2>${escapeHtml(options.title)}</h2>${options.body}</section>`;
-}
-
-/** The focus card: the one thing in play (a goal, with its count and track), or the plain absence of it. */
-export function renderBriefFocus(options: { label: string; count?: string; title: string; body?: string; track?: string; empty?: { action?: string }; className?: string }): string {
-  if (options.empty) {
-    return `<section class="${cx("mw-brief__focus is-empty", options.className)}"><div><h2>${escapeHtml(options.title)}</h2>${options.body ? `<p>${escapeHtml(options.body)}</p>` : ""}</div>${options.empty.action ?? ""}</section>`;
-  }
-  return `<section class="${cx("mw-brief__focus", options.className)}"><header><span class="mw-brief__focus-label">${escapeHtml(options.label)}</span>${options.count ? `<span class="mw-brief__focus-count">${options.count}</span>` : ""}</header><h2>${escapeHtml(options.title)}</h2>${options.body ? `<p>${escapeHtml(options.body)}</p>` : ""}${options.track ?? ""}</section>`;
-}
-
-/** The recent-activity list: a date beside what happened. */
-export function renderBriefRecent(rows: ReadonlyArray<{ when: string; text: string }>): string {
-  return `<ul class="mw-brief__recent">${rows.map((row) => `<li><time>${escapeHtml(row.when)}</time><span>${escapeHtml(row.text)}</span></li>`).join("")}</ul>`;
-}
-
-export function renderBriefStatus(options: { label: string; tone: MwStatusTone; glyph: PluginIconName }): string {
-  return renderStatusMark({ label: options.label, tone: options.tone, icon: options.glyph, plain: true });
 }

@@ -23,6 +23,8 @@ declare global {
 }
 
 const PERSONAL = "personal";
+/** Set for the rest of this window's session once the opening has played, or the person has gone in. */
+const ARRIVED = "molis-work:arrived";
 const CHOOSER_SEARCH_ASSET = "/assets/molis-work-chooser-search.js";
 const SETTLE_MS = 160;
 
@@ -66,81 +68,51 @@ function formatAgo(iso: string | null): string {
   yesterday.setDate(now.getDate() - 1);
   if (dayKey(at) === dayKey(yesterday)) return globalThis.t.text("workbench.chooser-client.yesterday");
   if (minutes < 10080) return globalThis.t.text("workbench.chooser-client.n-n-ago", { n: Math.round(minutes / 1440) });
-  return new Intl.DateTimeFormat(currentLocale(), { month: "numeric", day: "numeric" }).format(at);
+  return new Intl.DateTimeFormat(currentLocale(), { month: "short", day: "numeric" }).format(at);
 }
 
-function refreshRelativeTimes(detail: HTMLElement, list: HTMLElement): void {
-  $$("time[data-relative]", detail).forEach((node) => {
-    node.textContent = formatAgo(node.getAttribute("datetime"));
-  });
-  $$(".mw-dir-row", list).forEach((row) => {
-    const caption = $("small", row);
-    const opened = row.dataset.openedAt;
-    if (!caption || !opened || row.dataset.id === PERSONAL) return;
-    const goal = row.dataset.current
-      ? row.dataset.current + " · "
-      : row.dataset.demo !== undefined
-        ? globalThis.t.text("workbench.chooser-client.demo-data") + " · "
-        : "";
-    caption.textContent = goal + formatAgo(opened);
-  });
-}
-
-function fillBriefTemplate(template: string, values: Record<string, string>): DocumentFragment {
-  const node = document.importNode($<HTMLTemplateElement>('template[data-tpl="' + template + '"]').content, true);
-  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-  for (let text = walker.nextNode(); text; text = walker.nextNode())
-    for (const key of Object.keys(values)) text.nodeValue = text.nodeValue!.split("{" + key + "}").join(values[key]);
-  $$('[data-id="{id}"]', node).forEach((element) => element.setAttribute("data-id", values.id || ""));
-  return node;
-}
-
-/** The row says what the brief found: how far along, what is current, what waits. */
-function paintBriefRow(summary: ProjectBriefSummary, rowOf: (id: string) => HTMLElement | null, onUpdated: () => void): void {
-  const row = rowOf(summary.project_id);
-  if (!row) return;
-  const headline = $(".mw-dir-row__headline", row);
-  $(".mw-dir-row__count", headline)?.remove();
-  $(".mw-dir-row__status", headline)?.remove();
-  if (summary.progress_total) {
-    const count = document.createElement("span");
-    count.className = "mw-dir-row__count";
-    count.textContent = summary.progress_done + "/" + summary.progress_total;
-    count.title = globalThis.t.text("workbench.chooser-client.done-total-total-done", {
-      done: summary.progress_done!,
-      total: summary.progress_total,
-    });
-    headline.append(count);
-  }
-  if (summary.waiting) {
-    const status = document.createElement("span");
-    status.className = "mw-status mw-status--attention mw-status--plain mw-dir-row__status";
-    status.dataset.slot = "status";
-    status.innerHTML = '<svg aria-hidden="true"><use href="#icon-status-needs-you"></use></svg><span></span>';
-    $("span", status).textContent = globalThis.t.text("workbench.chooser-client.n-waiting", { n: summary.waiting });
-    headline.append(status);
-  }
-  row.dataset.current = summary.current && summary.progress_done !== summary.progress_total ? summary.current : "";
-  onUpdated();
+/**
+ * A name of the credits is set letter by letter, so it can open up as it comes into focus. A long one wraps, and stays as it is. So does
+ * one with anything but separate letters in it: joined scripts, combining marks and emoji would come apart.
+ */
+const LONG_NAME = 24;
+const SEPARATE_LETTERS = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{N}\p{P}ー ]+$/u;
+function setLetters(words: HTMLElement, name: string): number {
+  const letters = [...name];
+  if (!SEPARATE_LETTERS.test(name) || letters.reduce((width, letter) => width + (letter.charCodeAt(0) > 0x2e7f ? 2 : 1), 0) > LONG_NAME) return 0;
+  let at = 0;
+  words.replaceChildren(...name.split(" ").flatMap((word, index) => {
+    if (index) at += 1;
+    const whole = document.createElement("span");
+    whole.className = "credit-word";
+    whole.append(...[...word].map((letter) => {
+      const one = document.createElement("i");
+      one.className = "credit-letter";
+      one.style.setProperty("--i", String(at++));
+      one.textContent = letter;
+      return one;
+    }));
+    return index ? [" ", whole] : [whole];
+  }));
+  return letters.length;
 }
 
 interface Brief {
   html: string;
   summary: ProjectBriefSummary;
 }
-interface BriefHost {
-  detail: HTMLElement;
-  list: HTMLElement;
+interface CreditsHost {
+  line: HTMLElement;
   arrival: ArrivalMotion;
-  rowOf(id: string): HTMLElement | null;
-  nameOf(id: string): string;
-  selected(): string | null;
+  rows(): HTMLAnchorElement[];
+  rowOf(id: string): HTMLAnchorElement | null;
+  shown(): string;
 }
 
-function createBrief({ detail, list, arrival, rowOf, nameOf, selected }: BriefHost) {
+/** The small column (when each was opened, kept true), the counts of what waits, and the one line under the names. */
+function createCredits({ line, arrival, rows, rowOf, shown }: CreditsHost) {
   let pending: AbortController | null = null;
-  const refreshTimes = () => refreshRelativeTimes(detail, list);
-  const cacheKey = (id: string) => "molis-work:brief:v1:" + currentLocale() + ":" + id;
+  const cacheKey = (id: string) => "molis-work:brief:v2:" + currentLocale() + ":" + id;
   const readCache = (id: string): (Brief & { at: number }) | null => {
     try {
       return JSON.parse(readStorage("local", cacheKey(id)) || "null");
@@ -148,78 +120,83 @@ function createBrief({ detail, list, arrival, rowOf, nameOf, selected }: BriefHo
       return null;
     }
   };
-  const show = (node: DocumentFragment, { animate = true } = {}) => {
-    detail.replaceChildren(node);
-    detail.scrollTop = 0;
-    const brief = detail.firstElementChild!;
-    if (animate) {
-      arrival.arrive(brief, [{ opacity: 0.4, transform: "translateY(7px)" }, { opacity: 1, transform: "none" }], { duration: 420 });
-      $$(".mw-progress-track__bar", brief).forEach((bar, index) =>
-        arrival.arrive(bar, [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], { duration: 420, delay: 120 + index * 45 }),
-      );
-      arrival.cascade($$(".mw-brief__list .mw-dir-row, .mw-brief__recent li", brief), { delay: 160, step: 40 });
-    }
-    refreshTimes();
+  /** Set letter by letter, a name is read out as the words it is. */
+  const speak = (row: HTMLElement) => {
+    const name = row.dataset.name!, when = $(".credit-when", row).textContent!, n = Number($("[data-waiting]", row).textContent);
+    row.setAttribute("aria-label", n ? globalThis.t.text("workbench.chooser-client.name-when-waiting", { name, when, n }) : globalThis.t.text("workbench.chooser-client.name-when", { name, when }));
   };
-  const setBrief = (html: string, options?: { animate: boolean }) => {
+  const refreshTimes = () => rows().forEach((row) => {
+    if (row.dataset.openedAt) $(".credit-when", row).textContent = formatAgo(row.dataset.openedAt);
+    speak(row);
+  });
+  const paintCount = (summary: ProjectBriefSummary) => {
+    const row = rowOf(summary.project_id);
+    if (!row) return;
+    const count = $("[data-waiting]", row);
+    count.hidden = !summary.waiting;
+    count.textContent = summary.waiting ? String(summary.waiting) : "";
+    speak(row);
+  };
+  const say = (content: DocumentFragment) => {
+    line.replaceChildren(content);
+    [...line.children].forEach((part, index) => arrival.arrive(part, [{ opacity: 0 }, { opacity: 1 }], { duration: 420, delay: 70 + index * 90, easing: "ease-out" }));
+  };
+  const fragment = (html: string) => {
     const holder = document.createElement("template");
     holder.innerHTML = html;
-    show(holder.content, options);
+    return holder.content;
   };
-  const paintRow = (summary: ProjectBriefSummary) => paintBriefRow(summary, rowOf, refreshTimes);
-  const loadBrief = async (id: string, { force = false, immediate = false } = {}) => {
+  const template = (name: "loading" | "error") => document.importNode($<HTMLTemplateElement>('template[data-tpl="' + name + '"]').content, true);
+  const load = async (id: string, { force = false, immediate = false } = {}) => {
     pending?.abort();
     const controller = new AbortController();
     pending = controller;
+    const fixed = rowOf(id)?.dataset.line;
+    if (fixed !== undefined) {
+      const words = document.createElement("span"), sentence = document.createElement("p"), holder = document.createDocumentFragment();
+      sentence.className = "credits-say"; words.textContent = fixed; sentence.append(words); holder.append(sentence);
+      say(holder);
+      return;
+    }
     const cached = readCache(id);
-    if (cached && cached.html) {
-      setBrief(cached.html);
-      paintRow(cached.summary);
-    } else show(fillBriefTemplate("loading", { name: nameOf(id), id }), { animate: false });
-    // Moving down the list asks the Host for nothing until the person stops on a project (it opens the project to read it).
+    if (cached?.html) {
+      say(fragment(cached.html));
+      paintCount(cached.summary);
+    } else say(template("loading"));
+    // Moving down the names asks the Host for nothing until the person stops on one (it opens the project to read it).
     // What was read before shows at once; the first look and a retry do not wait.
     if (!immediate && !force) {
       await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
-      if (controller.signal.aborted || selected() !== id) return;
+      if (controller.signal.aborted || shown() !== id) return;
     }
     try {
-      const result = await molisWorkRequest<Brief>("/api/projects/" + encodeURIComponent(id) + "/brief", {
-        signal: controller.signal,
-        fallback: globalThis.t.text("workbench.chooser-client.request-failed-try-again"),
-      });
-      if (controller.signal.aborted || selected() !== id) return;
-      paintRow(result.summary);
+      const result = await molisWorkRequest<Brief>("/api/projects/" + encodeURIComponent(id) + "/brief", { signal: controller.signal });
+      if (controller.signal.aborted || shown() !== id) return;
+      paintCount(result.summary);
       writeStorage("local", cacheKey(id), JSON.stringify({ html: result.html, summary: result.summary, at: Date.now() }));
-      // The brief that was already showing is left alone when nothing changed; a different one arrives.
-      if (!cached || cached.html !== result.html) setBrief(result.html, { animate: !cached });
+      // The line that is already there is left alone when nothing changed.
+      if (cached?.html !== result.html) say(fragment(result.html));
     } catch (error) {
-      if (controller.signal.aborted || selected() !== id) return;
-      const node = fillBriefTemplate("error", { name: nameOf(id), id });
-      molisWorkRequest.show($(".mw-empty p", node), error, globalThis.t.text("workbench.chooser-client.project-didn-t-answer-time-can-still-open"));
+      if (controller.signal.aborted || shown() !== id) return;
+      const failed = template("error"), sentence = $(".credits-say", failed), words = $("span", sentence);
+      molisWorkRequest.show(words, error, words.textContent!);
       if (cached?.html) {
-        const hint = $(".mw-empty", node);
-        const note = document.createElement("p");
+        // What was read before stays, and says how old it is.
+        const note = document.createElement("span");
         note.dataset.briefCachedAt = "";
         note.textContent = globalThis.t.text("workbench.chooser-client.cached-at", { time: new Date(cached.at).toLocaleString(currentLocale()) });
-        $("p", hint)?.after(note);
-        hint.setAttribute("role", "status");
-        detail.prepend(hint);
-      } else show(node, { animate: false });
+        words.after(note);
+        sentence.dataset.stale = "";
+        line.querySelector("[data-stale]")?.remove();
+        line.append(failed);
+      } else say(failed);
     }
   };
   return {
-    showNone: (query: string) => { pending?.abort(); show(fillBriefTemplate("none", { q: query.trim() }), { animate: false }); },
-    showEmpty: () => show(fillBriefTemplate("nobody", {}), { animate: false }),
-    loadBrief,
-    restoreRows() {
-      $$(".mw-dir-row", list).forEach((row) => {
-        if (row.dataset.id !== PERSONAL) {
-          const summary = readCache(row.dataset.id!)?.summary;
-          if (summary) paintRow(summary);
-        }
-      });
-    },
+    load,
     refreshTimes,
+    /** What was read before says how many wait, until the person stops there and it is read again. */
+    restoreCounts: () => rows().forEach((row) => { const summary = readCache(row.dataset.id!)?.summary; if (summary) paintCount(summary); }),
   };
 }
 
@@ -229,7 +206,7 @@ function createBrief({ detail, list, arrival, rowOf, nameOf, selected }: BriefHo
  */
 function bindSearch(): void {
   document.addEventListener("click", (event) => {
-    const trigger = (event.target as Element).closest?.<HTMLElement>(".chooser-personal-search[data-global-search-open]");
+    const trigger = (event.target as Element).closest?.<HTMLElement>("[data-global-search-open]");
     if (!trigger || globalThis.__CHOOSER_SEARCH__) return;
     event.preventDefault();
     if (trigger.getAttribute("aria-busy") === "true") return;
@@ -288,294 +265,182 @@ export function chooserAssistantHost(ui: Pick<ShellUi, "interaction" | "receipts
   };
 }
 
-interface ChooserData {
-  selected: string;
-  projects: string[];
-  personalTitle: string;
-  loadError: boolean;
-}
-interface Selection {
-  selected: string | null;
-  query: string;
-  previous?: string;
+/** How the pointer is told to have stopped on a name rather than to be passing over it, on its way down to the line under them. */
+const PASSING_SPEED = 0.35;
+const REST_MS = 80;
+
+/** Follow the pointer: a name comes into focus once the pointer slows down on it. A finger has no such thing; it opens the name it taps. */
+function followPointer(list: HTMLElement, show: (id: string) => void): void {
+  let timer: ReturnType<typeof setTimeout> | undefined, last: { x: number; y: number; at: number } | null = null, over: HTMLElement | null = null;
+  document.addEventListener("pointermove", (event) => {
+    if (event.pointerType === "touch") return;
+    const row = (event.target as Element).closest?.<HTMLElement>(".credit") ?? null, at = performance.now();
+    const speed = last ? Math.hypot(event.clientX - last.x, event.clientY - last.y) / Math.max(1, at - last.at) : 0;
+    last = { x: event.clientX, y: event.clientY, at };
+    if (!row || !list.contains(row)) { clearTimeout(timer); over = null; return; }
+    if (row === over && speed < PASSING_SPEED) return;
+    clearTimeout(timer);
+    over = row;
+    timer = setTimeout(() => { if (row.isConnected) show(row.dataset.id!); }, REST_MS);
+  });
 }
 
-function paintBarContext(bar: HTMLElement, arrival: ArrivalMotion, id: string | null, row: HTMLElement | null, nameOf: (id: string) => string): void {
-  const context = $(".bar-start", bar);
-  const enter = $('[data-act="enter"]', bar);
-  enter.classList.toggle("mw-btn--primary", !!row);
-  enter.classList.toggle("mw-btn--secondary", !row);
-  if (!id || !row) {
-    context.innerHTML =
-      '<div class="mw-bar-context" data-slot="bar-context"><span class="mw-bar-context__mark"><svg aria-hidden="true"><use href="#icon-search"></use></svg></span><span class="mw-bar-context__text"><strong></strong><small></small></span></div>';
-    $("strong", context).textContent = globalThis.t.text("workbench.chooser-client.no-matching-projects");
-    $("small", context).textContent = globalThis.t.text("workbench.chooser-client.assistant-works-personal-space");
-    enter.setAttribute("aria-disabled", "true");
-    enter.removeAttribute("href");
-    return;
-  }
-  context.innerHTML =
-    '<div class="mw-bar-context" data-slot="bar-context"><span class="mw-bar-context__mark"></span><span class="mw-bar-context__text"><strong></strong><small></small></span></div>';
-  $(".mw-bar-context__mark", context).innerHTML = row.dataset.mark || "";
-  $("strong", context).textContent = nameOf(id);
-  $("small", context).textContent = globalThis.t.text("workbench.chooser-client.previewing-enter-open");
-  enter.removeAttribute("aria-disabled");
-  enter.setAttribute("href", row.dataset.href!);
-  $('[data-slot="button-label"]', enter).textContent =
-    id === PERSONAL
-      ? globalThis.t.text("workbench.chooser-client.open-personal-space")
-      : globalThis.t.text("workbench.chooser-client.open-project");
-  arrival.arrive(context.firstElementChild, [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 250 });
+/** The opening, once per launch: the name last opened comes up alone and settles, the others follow it, the line last. Everything works meanwhile. */
+function playOpening(rows: HTMLElement[], line: HTMLElement, arrival: ArrivalMotion): void {
+  const soft = "cubic-bezier(.16,.7,.2,1)";
+  rows.forEach((row, index) => {
+    if (index) { arrival.arrive(row, [{ opacity: 0 }, { opacity: 1 }], { duration: 800, delay: 380 + Math.min(6, index) * 90, easing: "ease-out" }); return; }
+    arrival.arrive($(".credit-name", row), [{ opacity: 0, filter: "blur(7px)" }, { opacity: 1, filter: "blur(0)" }], { duration: 1000, easing: soft });
+    $$(".credit-letter, .credit-tail", row).forEach((part) => {
+      const i = Number(part.style.getPropertyValue("--i"));
+      arrival.arrive(part, [{ transform: `translateX(${i * 0.24}em)` }, { transform: `translateX(${i * 0.07}em)` }], { duration: 1300, easing: soft });
+    });
+    arrival.arrive($(".credit-when", row), [{ opacity: 0 }, { opacity: 1 }], { duration: 700, delay: 420 });
+  });
+  arrival.arrive(line, [{ opacity: 0 }, { opacity: 1 }], { duration: 700, delay: 820 });
 }
 
-interface ChooserInteraction {
-  root: HTMLElement;
-  list: HTMLElement;
-  search: HTMLInputElement;
-  state: Selection;
-  rowOf(id: string): HTMLElement | null;
-  visibleRows(): HTMLElement[];
-  pick(id: string, options?: { focus?: boolean; scroll?: boolean }): void;
-  enterSelected(id?: string | null): void;
-  applySearch(): void;
-  loadBrief(id: string, options?: { force?: boolean; immediate?: boolean }): Promise<void>;
-  readListAgain(button: HTMLButtonElement): Promise<void>;
-  refreshTimes(): void;
-  prefill(text: string): void;
-}
-
-function bindChooserEvents(ui: ChooserInteraction): void {
-  const { root, list, search, state } = ui;
-  root.addEventListener("click", (event) => {
-    const row = (event.target as Element).closest<HTMLElement>("#chooser-dir .mw-dir-row");
-    if (row) { ui.pick(row.dataset.id!); return; }
-    const target = (event.target as Element).closest<HTMLButtonElement>("[data-act]");
-    if (!target) return;
-    const act = target.dataset.act;
-    if (act === "enter") {
-      event.preventDefault();
-      if (target.getAttribute("aria-disabled") !== "true") ui.enterSelected();
-    } else if (act === "enter-item" || act === "new") writeStorage("session", "molis-work:arrived", "1");
-    else if (act === "clear-search") {
-      search.value = "";
-      state.query = "";
-      ui.applySearch();
-      search.focus();
-    } else if (act === "new-named") {
-      event.preventDefault();
-      location.assign("/onboarding?mode=new-project&name=" + encodeURIComponent(state.query.trim()));
-    } else if (act === "retry-brief") {
-      if (state.selected) void ui.loadBrief(state.selected, { force: true });
-    } else if (act === "reload-list") void ui.readListAgain(target);
-    else if (act === "prefill") ui.prefill(target.dataset.text || "");
-  });
-  root.addEventListener("dblclick", (event) => {
-    const row = (event.target as Element).closest<HTMLElement>("#chooser-dir .mw-dir-row");
-    if (row) { ui.pick(row.dataset.id!); ui.enterSelected(row.dataset.id); }
-  });
-  search.addEventListener("input", () => { state.query = search.value; ui.applySearch(); });
-  const searchImeTail = createImeGuard();
-  searchImeTail.bind(search);
-  search.addEventListener("keydown", (event) => {
-    if (searchImeTail.isActive(event)) return;
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      (state.selected ? ui.rowOf(state.selected) : ui.visibleRows()[0])?.focus();
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      ui.enterSelected();
-    } else if (event.key === "Escape" && search.value) {
-      event.preventDefault();
-      search.value = "";
-      state.query = "";
-      ui.applySearch();
-    }
-  });
-  list.addEventListener("keydown", (event) => {
-    if (searchImeTail.isActive(event)) return;
-    const row = (event.target as Element).closest<HTMLElement>(".mw-dir-row");
-    if (!row) return;
-    const rows = ui.visibleRows();
-    const at = rows.indexOf(row);
-    let next = -1;
-    if (event.key === "ArrowDown") next = Math.min(rows.length - 1, at + 1);
-    else if (event.key === "ArrowUp") next = Math.max(0, at - 1);
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = rows.length - 1;
-    else if (event.key === "Enter") { event.preventDefault(); ui.enterSelected(row.dataset.id); return; }
-    if (next >= 0) { event.preventDefault(); ui.pick(rows[next].dataset.id!, { focus: true }); }
-  });
-  // The personal search's program arrives on the first press of its button (chooser-search.ts): read it when a key comes.
-  document.addEventListener("keydown", (event) => {
-    const personalSearch = globalThis.__CHOOSER_SEARCH__;
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-      event.preventDefault();
-      // The filter keeps ⌘K even with the search dialog open: it closes, and focus comes here rather than back to its button.
-      if (personalSearch?.isOpen()) personalSearch.close(search);
-      search.focus();
-      search.select();
-      return;
-    }
-    if (personalSearch?.isOpen()) { personalSearch.handleKeyboard(event); return; }
-    const typing =
-      ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName ?? "") ||
-      (document.activeElement as HTMLElement | null)?.isContentEditable;
-    if (
-      event.key === "Enter" && !typing && !event.defaultPrevented && !searchImeTail.isActive(event) &&
-      !document.querySelector("dialog[open], [popover]:popover-open") &&
-      !document.activeElement?.closest?.('button, a, [role="option"], summary')
-    ) {
-      event.preventDefault();
-      ui.enterSelected();
-    }
-  });
-  window.addEventListener("focus", ui.refreshTimes);
-  window.addEventListener("pageshow", (event) => {
-    if (event.persisted) {
-      ui.refreshTimes();
-      if (state.selected) void ui.loadBrief(state.selected);
-    }
-  });
-}
+/** Longer than a page takes to answer: the names come back if the next one never does. */
+const LEAVING_MS = 8000;
 
 /**
- * The project chooser, in the browser. The page arrives with the list and the bar; this program does what looking
- * through projects asks of it: preview one (its brief comes from the Host), search, move by keyboard, keep a draft for
- * the Assistant per project, and go in. It never decides what a project is — the brief is the Host's — and it never
- * blocks: every key and click works before anything has arrived.
+ * The project list, in the browser: names set like a film's credits, one of them in focus. This program brings a name into focus (the
+ * pointer resting on it, the arrows, the keyboard's focus) and reads the line for it; opens it; finds one (⌘K); and keeps who the
+ * input is talking to, which only the person changes, on the input itself. A name is a link: it opens before anything has been read,
+ * and in a new tab when asked to.
  */
 function mountChooser(host: Host): void {
   const arrival = window.molisArrival;
   const root = document.querySelector<HTMLElement>('.arrival[data-screen="chooser"]');
   const dataNode = document.getElementById("arrival-data");
   if (!root || !dataNode || !arrival) return;
-  const data: ChooserData = JSON.parse(dataNode.textContent || "{}");
-  const detail = $("#chooser-detail"), list = $("#chooser-dir"), search = $<HTMLInputElement>("#chooser-q"),
-    bar = $(".arrival-bar"), none = $("[data-chooser-none]");
-  const state: Selection = { selected: data.selected, query: "" };
-  const rowOf = (id: string) => $$(".mw-dir-row", list).find((row) => row.dataset.id === id) || null;
-  const nameOf = (id: string) => (id === PERSONAL ? data.personalTitle : rowOf(id)?.dataset.name) || "";
-  const visibleRows = () => $$(".mw-dir-row", list).filter((row) => !row.hidden);
-  const { loadBrief, showEmpty, showNone, refreshTimes, restoreRows } = createBrief({ list, detail, arrival, rowOf, nameOf, selected: () => state.selected });
+  const data: { loadError: boolean } = JSON.parse(dataNode.textContent || "{}");
+  const stage = $(".chooser"), list = $("#chooser-dir"), line = $("#chooser-line");
+  const rows = () => [...list.querySelectorAll<HTMLAnchorElement>(".credit")];
+  const rowOf = (id: string) => rows().find((row) => row.dataset.id === id) ?? null;
+  let shown = rows()[0]!.dataset.id!;
+  const credits = createCredits({ line, arrival, rows, rowOf, shown: () => shown });
 
-  /* ───────── Titlebar: the wordmark types once per launch; the caption cycles ───────── */
-  const cold = !readStorage("session", "molis-work:arrived");
-  if (cold) writeStorage("session", "molis-work:arrived", "1");
-  const wordmark = $(".arrival-titlebar .mw-wordmark");
-  arrival.mountCaption($(".arrival-titlebar [data-caption]"));
-  if (cold) arrival.typeWordmark(wordmark, { pace: "quick", delay: 250 });
-  else arrival.settleWordmark(wordmark);
+  const settle = () => {
+    rows().forEach((row) => {
+      if ($(".credit-letter", row)) return;
+      const letters = setLetters($(".credit-words", row), row.dataset.name!);
+      $(".credit-tail", row).style.setProperty("--i", String(letters));
+    });
+    credits.restoreCounts();
+    credits.refreshTimes();
+  };
+  const show = (id: string, { focus = false } = {}) => {
+    const all = rows(), at = all.findIndex((row) => row.dataset.id === id), row = all[at];
+    if (!row) return;
+    if (id !== shown) {
+      shown = id;
+      all.forEach((other, index) => {
+        other.style.setProperty("--d", String(Math.min(3, Math.abs(index - at))));
+        if (index === at) other.setAttribute("aria-current", "true"); else other.removeAttribute("aria-current");
+        other.tabIndex = index === at ? 0 : -1;
+      });
+      arrival.arrive($(".credit-words", row), [{ filter: "blur(2.5px)", opacity: 0.7 }, { filter: "blur(0)", opacity: 1 }], { duration: 480, easing: "cubic-bezier(.2,.7,.2,1)" });
+      // A list that could not be read says so until it is read again.
+      if (!data.loadError) void credits.load(id);
+    }
+    if (!focus) return;
+    row.focus({ preventScroll: true });
+    if (list.scrollHeight > list.clientHeight) row.scrollIntoView({ block: "center", behavior: arrival.still() ? "auto" : "smooth" });
+  };
 
-  /* ───────── The Assistant in the bar speaks for the project being looked at ───────── */
-  const selectedProject = () => {
-    const id = state.selected && state.selected !== PERSONAL ? state.selected : "";
+  /* ───────── The Assistant in the bar speaks for one space, and only the person changes which ───────── */
+  const spaces = () => rows().filter((row) => row.dataset.id !== "new");
+  const target = () => {
+    const id = stage.dataset.selected === PERSONAL ? "" : stage.dataset.selected!, title = id && rowOf(id)?.dataset.name || "";
     document.body.dataset.routePrefix = id ? "/projects/" + encodeURIComponent(id) : "";
     document.body.dataset.projectId = id;
-    document.body.dataset.projectTitle = id && nameOf(id);
-    return id ? { id, title: nameOf(id) } : null;
+    document.body.dataset.projectTitle = title;
+    return id ? { id, title } : null;
   };
   // Resolve the initial partition before reading its drafts, material kinds and executors.
-  const assistant = createAssistant({ ...host, project: selectedProject() });
-  const aboutSelection = () => assistant?.setProject(selectedProject());
-  const paintBar = () => paintBarContext(bar, arrival, state.selected, state.selected ? rowOf(state.selected) : null, nameOf);
+  const assistant = createAssistant({ ...host, project: target(),
+    spaces: () => spaces().map((row) => ({ id: row.dataset.id!, label: row.dataset.name!, current: row.dataset.id === stage.dataset.selected })),
+    moveTo: (id) => {
+      stage.dataset.selected = id;
+      assistant?.setProject(target());
+      show(id);
+    } });
 
-  const paintSelection = () => {
-    $(".chooser").dataset.selected = state.selected || "";
-    $$(".mw-dir-row", list).forEach((row) => {
-      const on = row.dataset.id === state.selected;
-      row.classList.toggle("is-selected", on);
-      row.setAttribute("aria-selected", String(on));
-      row.tabIndex = on ? 0 : -1;
-    });
-  };
-  const pick = (id: string, { focus = false, scroll = true } = {}) => {
-    if (id === state.selected) { if (focus) rowOf(id)?.focus({ preventScroll: true }); return; }
-    state.selected = id;
-    paintSelection();
-    if (id) {
-      const row = rowOf(id);
-      if (scroll && row) {
-        // The ends of the list go to the ends (the heading above the first row, the room below the last); the rest only as far as they need.
-        const rows = visibleRows();
-        if (row === rows[0]) list.scrollTop = 0;
-        else if (row === rows[rows.length - 1]) list.scrollTop = list.scrollHeight;
-        else row.scrollIntoView?.({ block: "nearest" });
-      }
-      if (focus) row?.focus({ preventScroll: true });
-    }
-    aboutSelection();
-    paintBar();
-    if (id) void loadBrief(id);
-  };
-  const enterSelected = (id = state.selected) => {
-    const row = id ? rowOf(id) : null;
-    if (!row) return;
-    writeStorage("session", "molis-work:arrived", "1");
-    location.assign(row.dataset.href!);
-  };
-  const applySearch = () => {
-    const query = state.query.trim().toLowerCase();
-    let any = false;
-    $$(".mw-dir-row", list).forEach((row) => {
-      const hit = !query || (row.dataset.name || "").toLowerCase().includes(query) ||
-        (row.dataset.id === PERSONAL && data.personalTitle.toLowerCase().includes(query));
-      row.hidden = !hit;
-      if (hit) any = true;
-    });
-    // A heading with nothing under it goes quiet too.
-    $$('[data-slot="directory-heading"]', list).forEach((heading) => {
-      let next = heading.nextElementSibling as HTMLElement | null;
-      let shown = false;
-      while (next && next.getAttribute("data-slot") !== "directory-heading") {
-        if (!next.hidden) shown = true;
-        next = next.nextElementSibling as HTMLElement | null;
-      }
-      heading.hidden = !shown;
-    });
-    none.hidden = any || !query;
-    const visible = visibleRows();
-    if (!visible.length) {
-      if (state.selected) state.previous = state.selected;
-      state.selected = null;
-      paintSelection(); aboutSelection(); paintBar(); showNone(state.query);
-      return;
-    }
-    if (!state.selected || !visible.some((row) => row.dataset.id === state.selected)) {
-      const back = visible.find((row) => row.dataset.id === state.previous) || visible[0];
-      state.selected = null;
-      pick(back.dataset.id!, { scroll: false });
-    } else if (detail.querySelector(".brief-none")) {
-      const id = state.selected;
-      state.selected = null;
-      pick(id, { scroll: false });
-    }
+  /* ───────── Going in: the other names leave first, and the one that was opened stays until its page is there ───────── */
+  let back: ReturnType<typeof setTimeout> | undefined;
+  const stay = () => { clearTimeout(back); delete stage.dataset.leaving; list.querySelector("[data-opening]")?.removeAttribute("data-opening"); };
+  const leave = (link: HTMLElement) => {
+    writeStorage("session", ARRIVED, "1");
+    link.closest(".credit")?.setAttribute("data-opening", "");
+    stage.dataset.leaving = "";
+    back = setTimeout(stay, LEAVING_MS);
   };
   const readListAgain = async (button: HTMLButtonElement) => {
     button.disabled = true;
     try {
       const html = await molisWorkRequest<string>(location.pathname + location.search, { as: "text", headers: { Accept: "text/html" } });
-      const fresh = new DOMParser().parseFromString(html, "text/html").getElementById("chooser-dir");
-      if (!fresh) { button.disabled = false; return; }
-      list.replaceChildren(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
-      applySearch();
-      refreshTimes();
-    } catch (error) {
-      const failed = button.closest(".chooser-error");
-      if (failed?.isConnected) molisWorkRequest.show($("p", failed), error);
+      const fresh = new DOMParser().parseFromString(html, "text/html"), names = fresh.getElementById("chooser-dir"), found = fresh.getElementById("arrival-data");
+      if (!names || !found || JSON.parse(found.textContent || "{}").loadError) { button.disabled = false; return; }
+      location.reload();
+    } catch {
       button.disabled = false;
     }
   };
 
-  bindChooserEvents({ root, list, search, state, rowOf, visibleRows, pick, enterSelected, applySearch, loadBrief, readListAgain, refreshTimes, prefill: (text) => assistant?.fill(text) });
+  root.addEventListener("click", (event) => {
+    const link = (event.target as Element).closest<HTMLElement>('.credit, [data-act="enter-item"], [data-act="new"]');
+    if (link && !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { leave(link); return; }
+    const button = (event.target as Element).closest<HTMLButtonElement>("[data-act]");
+    if (button?.dataset.act === "retry-brief") void credits.load(shown, { force: true });
+    else if (button?.dataset.act === "reload-list") void readListAgain(button);
+  });
+  followPointer(list, show);
+  list.addEventListener("focusin", (event) => {
+    const row = (event.target as Element).closest<HTMLElement>(".credit");
+    if (row?.matches(":focus-visible")) show(row.dataset.id!);
+  });
+  const ime = createImeGuard();
+  ime.bind(root);
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || ime.isActive(event)) return;
+    const search = globalThis.__CHOOSER_SEARCH__;
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
+      // The search's program arrives with the first press of its button; from then on it answers its own key.
+      if (search) search.handleKeyboard(event);
+      else { event.preventDefault(); $("[data-global-search-open]").click(); }
+      return;
+    }
+    if (search?.isOpen()) { search.handleKeyboard(event); return; }
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || document.querySelector("dialog[open], [popover]:popover-open")) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && !list.contains(active)) return;
+    const all = rows(), at = all.findIndex((row) => row.dataset.id === shown);
+    const next = event.key === "ArrowDown" ? at + 1 : event.key === "ArrowUp" ? at - 1 : event.key === "Home" ? 0 : event.key === "End" ? all.length - 1 : null;
+    if (next !== null) {
+      event.preventDefault();
+      show(all[Math.max(0, Math.min(all.length - 1, next))]!.dataset.id!, { focus: true });
+    } else if (event.key === "Enter" && !list.contains(active)) {
+      event.preventDefault();
+      rowOf(shown)?.click();
+    }
+  });
+  window.addEventListener("focus", credits.refreshTimes);
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    stay();
+    credits.refreshTimes();
+    if (!data.loadError) void credits.load(shown);
+  });
+  // A list longer than its place fades at its ends.
+  if ("ResizeObserver" in window) new ResizeObserver(() => list.toggleAttribute("data-long", list.scrollHeight > list.clientHeight)).observe(list);
 
-  restoreRows();
-  refreshTimes();
-  const base = cold ? 120 : 40;
-  arrival.cascade($$(".mw-dir-row", list), { delay: base, step: 28 });
-  arrival.arrive($(".chooser-head"), [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 420, delay: base - 40 });
-  arrival.arrive($(".chooser-search"), [{ opacity: 0 }, { opacity: 1 }], { duration: 420, delay: base });
-  arrival.arrive(bar, [{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], { duration: 640, delay: cold ? 60 : 0 });
-  // With no project yet, the sheet says where to begin; when the list could not be read that is not known, and the personal space is what is there to look at.
-  if (!data.projects.length && data.selected === PERSONAL && !data.loadError) showEmpty();
-  else void loadBrief(data.selected, { immediate: true });
+  settle();
+  arrival.settleWordmark($(".arrival-titlebar .mw-wordmark"));
+  const cold = !readStorage("session", ARRIVED);
+  writeStorage("session", ARRIVED, "1");
+  delete document.documentElement.dataset.arriving;
+  if (cold) playOpening(rows(), line, arrival);
+  else arrival.arrive(stage, [{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: "ease-out" });
+  if (!data.loadError) void credits.load(shown, { immediate: true });
 }

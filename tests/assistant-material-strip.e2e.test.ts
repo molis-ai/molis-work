@@ -5,7 +5,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { openWork, putInput, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
+import { aimAt, openWork, putInput, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 
 const chrome = sharedGoalChrome();
 
@@ -132,7 +132,7 @@ test("related work retries in place and follows the current project even when ob
     await waitFor(`${work(project)}?.checkVisibility()`);
     assert.equal(await evaluate(`!!${work(personal)}`), false);
     await click("[data-assistant-panel-close]");
-    await click("#row-personal");
+    await aimAt(page, "personal");
     const changed = await barrier.next();
     assert.equal(new URL(changed.request.url).pathname, "/api/assistant/related");
     await evaluate(field + ".focus()");

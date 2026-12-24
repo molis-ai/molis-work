@@ -3,8 +3,8 @@ import test from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderMolisWorkProjectIndex, renderMolisWorkArrivalStylesheet } from "./workbench-renderer-fixture.js";
 
-// The project chooser (specs/archive/project-arrival-flow): the directory on the desk, the brief on the sheet, one bar below.
-// Server-rendered, so everything the first paint shows is here; what the brief reads arrives from the Host afterwards.
+// The project list (docs/design/whole-product, 项目入口): names set like a film's credits, one line under them, the workbench's bar.
+// Server-rendered, so everything the first paint shows is here; what the line reads arrives from the Host afterwards.
 
 // Local time, so “yesterday” and “3 hours ago” read the same wherever the suite runs.
 const NOW = "2026-10-01T10:00:00";
@@ -17,81 +17,81 @@ const projects = [
 const arrival = (extra: Partial<Parameters<typeof renderMolisWorkProjectIndex>[2] & object> = {}) =>
   ({ now: NOW, last_project_id: null, opened: {}, ...extra });
 
-/** The row ids in the order the directory lists them. */
-const rowIds = (html: string) => [...html.matchAll(/<[^>]* data-id="([^"]+)"[^>]*role="option"|role="option"[^>]* data-id="([^"]+)"/g)].map(match => match[1] ?? match[2]);
-const rowOf = (html: string, id: string) => new RegExp(`<[^>]*\\bid="row-${id}"[^>]*>`).exec(html)?.[0] ?? "";
-const visibleText = (html: string) => html.replace(/<span class="project-monogram"[^>]*>[^<]*<\/span>/g, "").replace(/<script[\s\S]*?<\/script>/g, "").replace(/<template[\s\S]*?<\/template>/g, "").replace(/<style[\s\S]*?<\/style>/g, "").replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, " ");
+/** The rows' own tags, in the order they are listed. */
+const rows = (html: string) => [...html.matchAll(/<a class="credit"[^>]*>/g)].map(match => match[0]);
+const rowIds = (html: string) => rows(html).map(row => / data-id="([^"]+)"/.exec(row)![1]);
+const rowOf = (html: string, id: string) => rows(html).find(row => row.includes(` id="row-${id}"`)) ?? "";
+const pageData = (html: string) => JSON.parse(/<script type="application\/json" id="arrival-data">([\s\S]*?)<\/script>/.exec(html)![1]!) as { loadError: boolean };
+const visibleText = (html: string) => html.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<template[\s\S]*?<\/template>/g, "").replace(/<style[\s\S]*?<\/style>/g, "").replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, " ");
 
-test("the chooser is the arrival frame: titlebar, stage, and the resident bar, on its own sheet", () => {
+test("the project list stands in the workbench's frame: its strip, its stage, and its bar", () => {
   const html = renderMolisWorkProjectIndex(projects, "", arrival());
   assert.match(html, /<body class="arrival-page immersive-workbench" data-arrival="chooser">/);
   assert.match(html, /<link rel="stylesheet" href="\/assets\/molis-work-arrival\.css">/);
   assert.match(html, /<header class="arrival-titlebar" data-region="titlebar" data-tauri-drag-region="deep">/);
   assert.match(html, /role="img" aria-label="Molis Work"/, "the wordmark");
-  assert.match(html, /class="mw-caption"/, "the chooser carries the caption");
-  assert.match(html, /href="\/settings\/kit"[^>]*>[\s\S]*?能力/);
-  assert.match(html, /href="\/settings\/appearance"[^>]*>[\s\S]*?设置/);
-  const tool = html.split("<button ").find(part => part.split(">")[0]!.includes('data-side-tool="tasks"'));
+  const header = /<header class="arrival-titlebar"[\s\S]*?<\/header>/.exec(html)![0], bar = html.slice(html.indexOf('<div class="workbench-bar arrival-bar" data-bar="chooser"'));
+  assert.match(header, /data-global-search-open[^>]*aria-keyshortcuts="Meta\+K"[^>]*aria-label="找"/, "one place to find anything");
+  assert.match(header, /data-act="new" aria-label="新建项目"/, "a phone shows only the icon, so the link carries its name");
+  assert.doesNotMatch(header, /mw-caption|\/settings\/|data-side-tool/, "what is the person's own is behind their circle, what opens beside is by the input");
+  assert.match(bar, /class="mw-bar-circle" aria-label="你和设置"[^>]*data-account-link[^>]*data-bar-you/);
+  assert.match(html, /<template data-account-menu-rows>[\s\S]*?href="\/settings\/memory"[\s\S]*?href="\/settings\/kit"[\s\S]*?href="\/settings\/appearance"[\s\S]*?<\/template>/);
+  const tool = bar.split("<button ").find(part => part.split(">")[0]!.includes('data-side-tool="tasks"'));
   const block = html.split("<section ").find(part => part.split(">")[0]!.includes('data-side-block="tasks"'));
   const label = tool?.split('aria-label="')[1]?.split('"')[0];
   assert.ok(label && block?.split(">")[0]!.includes(`aria-label="${label}"`), "the tasks tool and block share an accessible name");
   assert.ok(tool?.includes('aria-pressed="false"'));
   assert.ok(block?.split("</section>")[0]!.includes('data-side-body="tasks"'));
-  assert.match(html, /<div class="workbench-bar arrival-bar" data-bar="chooser"/);
-  assert.match(html, /data-act="new" aria-label="新建项目"/, "a phone shows only the icon, so the link carries its name");
-  assert.match(html, /data-assistant-island|mw-composer__input/, "the bar's centre is the assistant");
-  assert.match(html, /<main class="arrival-stage" id="stage"><div class="stage-split chooser" data-view="chooser"/);
-  assert.match(html, /<section class="stage-sheet chooser-detail" id="chooser-detail" role="region" aria-label="项目简介" aria-live="polite" tabindex="0"/, "the sheet scrolls, so the keyboard can reach it");
-  assert.doesNotMatch(html, /project-index-page|project-card|data-project-search-row|migration/);
-  assert.match(html, /data-tauri-drag-region="deep"/, "D6-01: the same page in the desktop app and a browser; a browser ignores the drag region");
+  assert.match(bar, /data-assistant-island|mw-composer__input/, "the bar's centre is the assistant");
+  assert.match(html, /<main class="arrival-stage" id="stage"><div class="chooser" data-view="chooser"/);
+  assert.match(html, /<div class="credits-line" id="chooser-line" aria-live="polite">/);
 });
 
-test("the personal space comes first, then projects by when they were last opened, then the rest in catalogue order", () => {
-  const html = renderMolisWorkProjectIndex(projects, "", arrival({ opened: { "local-2": hoursAgo(2), "local-1": hoursAgo(30) } }));
-  assert.deepEqual(rowIds(html), ["personal", "local-2", "local-1", "demo-1"]);
-  assert.match(html, /个人[\s\S]*?项目 · 按最近打开/);
+test("the space last opened comes first, the personal space right after it, then projects by when they were last opened, then the rest in catalogue order", () => {
+  const opened = { "local-2": hoursAgo(2), "local-1": hoursAgo(30) };
+  assert.deepEqual(rowIds(renderMolisWorkProjectIndex(projects, "", arrival({ opened, last_project_id: "local-2" }))), ["local-2", "personal", "local-1", "demo-1"]);
+  assert.deepEqual(rowIds(renderMolisWorkProjectIndex(projects, "", arrival({ opened, last_project_id: "local-1" }))), ["local-1", "personal", "local-2", "demo-1"], "what was opened last leads, whatever the clock says");
+  assert.deepEqual(rowIds(renderMolisWorkProjectIndex(projects, "", arrival({ opened: { ...opened, personal: hoursAgo(1) }, last_project_id: "personal" }))), ["personal", "local-2", "local-1", "demo-1"]);
+  assert.deepEqual(rowIds(renderMolisWorkProjectIndex(projects, "", arrival())), ["local-1", "personal", "demo-1", "local-2"]);
 });
 
-test("the project last opened is preselected, so Enter continues where the person was", () => {
-  const picked = renderMolisWorkProjectIndex(projects, "", arrival({ opened: { "local-2": hoursAgo(2), "local-1": hoursAgo(30) }, last_project_id: "local-1" }));
-  assert.match(picked, /data-selected="local-1"/);
-  assert.match(rowOf(picked, "local-1"), /aria-selected="true"[^>]*tabindex="0"|tabindex="0"[^>]*aria-selected="true"/);
-  assert.match(rowOf(picked, "local-2"), /aria-selected="false"/);
-  assert.match(rowOf(picked, "local-2"), /tabindex="-1"/, "one tab stop in the list");
-  assert.match(picked, /data-act="enter" href="\/projects\/local-1\/"/);
-  assert.match(picked, /上次在 工作台 · 昨天/);
+test("the first name is the one shown, a link like every other, and the one the input speaks to", () => {
+  const html = renderMolisWorkProjectIndex(projects, "", arrival({ opened: { "local-2": hoursAgo(2), "local-1": hoursAgo(30) }, last_project_id: "local-1" }));
+  assert.match(html, /data-selected="local-1"/);
+  assert.match(rowOf(html, "local-1"), /href="\/projects\/local-1\/"[^>]*--d:0[^>]*tabindex="0"[^>]*aria-current="true"/);
+  assert.match(rowOf(html, "local-2"), /href="\/projects\/local-2\/"[^>]*--d:2[^>]*tabindex="-1"/, "one tab stop in the list, and it stands back by how far it is");
+  assert.equal(rows(html).filter(row => row.includes('aria-current="true"')).length, 1);
   // A last project that no longer exists falls back to the newest one, never to a dead link.
   const gone = renderMolisWorkProjectIndex(projects, "", arrival({ opened: { "local-2": hoursAgo(2) }, last_project_id: "deleted" }));
   assert.match(gone, /data-selected="local-2"/);
   assert.doesNotMatch(gone, /\/projects\/deleted/);
 });
 
-test("each row says how long ago it was opened", () => {
+test("each name says how long ago it was opened", () => {
   const html = renderMolisWorkProjectIndex(projects, "", arrival({ opened: { "local-2": hoursAgo(2) } }));
   assert.match(rowOf(html, "local-2"), /data-opened-at="/);
   assert.match(html, /2 小时前/);
-  assert.doesNotMatch(rowOf(html, "demo-1"), /data-demo/);
   assert.match(html, /还没打开过/);
+  assert.match(html, /只有你能看到/, "the personal space, before it was ever opened");
 });
 
-test("a Home with no project opens on the personal space and offers the first project", () => {
+test("a Home with no project has making one as its first name, and the personal space after it", () => {
   const html = renderMolisWorkProjectIndex([], "", arrival());
-  assert.deepEqual(rowIds(html), ["personal"]);
-  assert.match(html, /data-selected="personal"[^>]*data-projects="0"/);
-  assert.match(html, /data-act="enter" href="\/projects\/personal\/"[\s\S]*?进入个人空间/);
-  assert.match(html, /欢迎来到 Molis Work/);
-  assert.match(html, /<template data-tpl="nobody">[\s\S]*?从一个真实项目开始[\s\S]*?新建项目[\s\S]*?<\/template>/);
+  assert.deepEqual(rowIds(html), ["new", "personal"]);
+  assert.match(html, /data-selected="personal"[^>]*data-projects="0"/, "what is written here goes to the personal space");
+  assert.match(rowOf(html, "new"), /href="\/onboarding\?mode=new-project"/);
+  assert.match(html, /id="chooser-line"[^>]*><p class="credits-say"><span>一件事建一个项目/);
+  assert.doesNotMatch(/<header class="arrival-titlebar"[\s\S]*?<\/header>/.exec(html)![0], /data-act="new"/, "it is not offered twice");
 });
 
-test("a project list that could not be read says so where the list would be, and the personal space still opens", () => {
+test("a project list that could not be read says so in the line, with the way to read it again, and the personal space still opens", () => {
   const html = renderMolisWorkProjectIndex([], "", arrival({ load_error: true }));
-  assert.match(html, /class="mw-empty mw-empty--error chooser-error" role="alert"/);
-  assert.match(html, /项目列表暂时读不到/);
+  assert.match(html, /<p class="credits-say" role="alert"><span>项目列表没读到，个人空间照常能用。<\/span>[\s\S]*?data-act="reload-list"/);
+  // It must not claim there are no projects: that is not known. The page is told, so the line stays.
   assert.deepEqual(rowIds(html), ["personal"]);
-  assert.doesNotMatch(html, /项目 · 按最近打开/);
-  // The sheet must not claim there are no projects: that is not known. The page is told, so it shows the personal space instead.
-  assert.equal(JSON.parse(/<script type="application\/json" id="arrival-data">([\s\S]*?)<\/script>/.exec(html)![1]!).loadError, true);
-  assert.equal(JSON.parse(/<script type="application\/json" id="arrival-data">([\s\S]*?)<\/script>/.exec(renderMolisWorkProjectIndex([], "", arrival()))![1]!).loadError, false);
+  assert.match(/<header class="arrival-titlebar"[\s\S]*?<\/header>/.exec(html)![0], /data-act="new"/);
+  assert.equal(pageData(html).loadError, true);
+  assert.equal(pageData(renderMolisWorkProjectIndex([], "", arrival())).loadError, false);
 });
 
 test("what a person named a project is text, never markup", () => {
@@ -99,18 +99,15 @@ test("what a person named a project is text, never markup", () => {
   const html = renderMolisWorkProjectIndex(hostile, "", arrival());
   assert.doesNotMatch(html, /<img src=x/);
   assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt; &amp; &quot;引号&quot;/);
-  const data = /<script type="application\/json" id="arrival-data">([\s\S]*?)<\/script>/.exec(html)![1]!;
-  assert.doesNotMatch(data, /</, "a name cannot close the script");
-  assert.deepEqual(JSON.parse(data).projects, ["x1"]);
+  assert.match(rowOf(html, "x1"), /data-name="&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt; &amp; &quot;引号&quot;"/);
 });
 
-test("the desktop app and the browser get the same chooser; no way on carries a desktop flag (D6-01)", () => {
+test("the desktop app and the browser get the same list; no way on carries a desktop flag (D6-01)", () => {
   const page = renderMolisWorkProjectIndex(projects, "", arrival({ opened: { "local-1": hoursAgo(1) }, last_project_id: "local-1" }));
   assert.match(page, /<header class="arrival-titlebar" data-region="titlebar" data-tauri-drag-region="deep">/);
   assert.match(page, /<body class="arrival-page immersive-workbench" data-arrival="chooser">/);
-  assert.match(page, /data-act="enter" href="\/projects\/local-1\/"/);
   assert.match(page, /data-act="new"[^>]*href="\/onboarding\?mode=new-project"/);
-  assert.match(page, /data-href="\/projects\/local-2\/"/);
+  assert.match(rowOf(page, "local-2"), /href="\/projects\/local-2\/"/);
   assert.match(page, /href="\/settings\/appearance"/);
   assert.doesNotMatch(page, /desktop=1|data-native-desktop/);
 });
@@ -130,13 +127,10 @@ test("in English the page says nothing in Chinese except what a person named", (
   assert.match(text, /Personal space/);
 });
 
-test("the sheet keeps the desk's frame fixed while the directory and the brief scroll inside it", () => {
+test("the page never scrolls: the names scroll in their own place, under a line that stays put", () => {
   const css = renderMolisWorkArrivalStylesheet();
   assert.match(css, /html:has\(> body\.arrival-page\), body\.arrival-page \{[^}]*overflow: hidden;/);
-  assert.match(css, /\.chooser-dir \{ flex: 1; min-height: 0; overflow: auto;/);
-  assert.match(css, /\.stage-sheet \{[^}]*overflow: auto;/);
-  assert.match(css, /\.chooser \{ --side-w: clamp\(296px, 24vw, 344px\); \}/);
-  // Stacked when narrow and tall; a phone on its side (narrow and short) keeps the two columns.
-  assert.match(css, /@media \(max-width: 560px\), \(max-width: 760px\) and \(min-height: 521px\) \{\s*\.stage-split \{ grid-template-columns: minmax\(0, 1fr\); grid-template-rows: auto minmax\(0, 1fr\);/);
+  assert.match(css, /\.credits \{ flex: 1 1 auto; min-height: 0; overflow: auto;/);
+  assert.match(css, /\.credits-line \{ flex: none;/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
 });

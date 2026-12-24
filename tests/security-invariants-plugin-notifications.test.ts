@@ -150,14 +150,15 @@ test("SYS-15-N1: rollback, async writes and cancellation leave neither notificat
 });
 
 test("SYS-15-N1: what is taken down is what was asked to be told before it, whichever call is let through first; nothing when it is refused", async t => {
-  const f = fixture(t), a = await f.start("notifier"), about = (id: string, key = id) => ({ ...notice, key, open: { surface: a.id, id } });
+  const f = fixture(t), a = await f.start("notifier"), about = (id: string, key = id) => ({ ...notice, key, open: { surface: a.id, id, title: "周报" } });
   /** A call whose own check, from inside its work on, is done only when `go` says so. */
   const slow = async (work: () => Promise<unknown>) => {
     const asked = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
     let inside = false;
     const done = a.invoke(async () => { inside = true; await work(); }, { validate_authority: async () => { if (inside) { asked.resolve(); await go.promise; } } });
     done.catch(() => undefined);
-    await asked.promise;
+    // Refused before it came to its check, it fails here instead of being waited for.
+    await Promise.race([asked.promise, done]);
     return { done, go };
   };
   const send = (id: string, key?: string) => () => a.notifications!.send(about(id, key)), settle = (id: string) => () => a.notifications!.settle({ id }), now = async (work: () => Promise<unknown>) => { await a.invoke(async () => { await work(); }); };

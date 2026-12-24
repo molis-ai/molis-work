@@ -1,7 +1,7 @@
 import { noticeFields } from "./words.js";
 import { projectDirectories, codingActions, type CodingActionCall, mergedSkills, savedSkills, unlessMissing, type CodingBeforeWrite, codingActionControl } from "./route-entry.js";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ActionError, defineErrorCodes, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -63,8 +63,7 @@ const kept = (a: CodingActivation, sessionId: string): Settings | null => {
 async function settings(call: CodingActionCall, own: Settings | null, mode?: string): Promise<Settings> {
   const chosen = own?.provider_id && own.model_id ? own : null;
   if (chosen) return mode === undefined ? chosen : { ...chosen, intent: mode };
-  const model = call.execution.models.starting(), workspace = await currentWorkspace(call.api);
-  if (!model) throw new ActionError("actions.model_required", "No model available to the executor", { text_key: "common.error.model-required" });
+  const model = call.execution.models.requireStarting(), workspace = await currentWorkspace(call.api);
   if (own) return { ...own, intent: mode ?? own.intent, provider_id: model.provider_id, model_id: model.model_id };
   if (!workspace) throw executorErrors.executor_unprepared("Executor requires a default project directory", { key: "coding.error.link-folder" });
   return { intent: mode ?? DEFAULT_MODE, provider_id: model.provider_id, model_id: model.model_id, workspace_id: workspace.workspace_id };

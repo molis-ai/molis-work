@@ -21,13 +21,13 @@ const FAILURE_KEYS = {
   unavailable: "workbench.assistant-connection.unavailable",
 } as const;
 
-export type ConnectionFailureClass = NonNullable<ConnectorCallObservation["failure_class"]>;
+type ConnectionFailureClass = NonNullable<ConnectorCallObservation["failure_class"]>;
 
 /**
  * A settings address a connection notice may carry: a path on this origin under `/settings/`, plain characters only (no scheme or host,
  * no `//`, `\`, `..`, fragment or control or space character). Anything else is not written; the notice is raised without a way to open it.
  */
-export function connectionSettingsPathAllowed(path: string): boolean {
+function connectionSettingsPathAllowed(path: string): boolean {
   return /^\/settings\/[a-z][a-z-]{0,40}(\?[A-Za-z0-9_.~%&=-]{0,400})?$/.test(path);
 }
 

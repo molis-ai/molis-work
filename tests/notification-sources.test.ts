@@ -15,6 +15,7 @@ import { tellDiscussions } from "../apps/local-host/dist/notifications/platform-
 import { tellReviews } from "../apps/local-host/dist/notifications/reviews.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { personalPartition } from "./fixtures/assistant-partition.js";
@@ -172,11 +173,16 @@ test("what a plugin said is not shown while it is turned off in that project, or
   const path = `/api/settings/projects/${project.project_id}/plugins`, change = async () => ({ plugin_id: todo, expected_revision: await projectPluginRevision(home.web, project.project_id) });
   const all = [project.project_id, other.project_id, "platform"].sort();
   assert.deepEqual(texts(), all);
+  // A page has no dictionary of the plugin's: its sentence is read before it gets there, in the reader's language.
+  withPersonNotices(home.home, true, notices => { notices.say({ plugin_id: todo, install_id: todo, partition_id: project.project_id }, { channel_id: "nudge", recommended: "gentle" },
+    { text: { literal: project.project_id }, detail: { owner: todo, key: "todo.notification.nudge-who", args: [{ name: "who", kind: "text", text: "场地方" }] }, open: { surface: todo, id: "1", project_id: project.project_id } }, "one"); });
+  const details = (locale: "zh" | "en" | "ja") => runWithLocale(locale, () => personNotifications(home.home, null, () => ({})).items.flatMap(one => one.detail ?? []));
+  assert.deepEqual([details("zh"), details("en"), details("ja")], [[{ literal: "等场地方回复，到跟进的日子了" }], [{ literal: "Still waiting on 场地方. It’s time to follow up" }], [{ literal: "场地方 からの返信を待っています。フォローアップの日になりました" }]]);
   await home.web.delete(path, await change());
   assert.deepEqual(texts(), [other.project_id, "platform"].sort(), "only there, and what the platform said stands");
   await home.web.post(path, await change());
   assert.deepEqual(texts(), all);
-  const putAway = (recycled: boolean) => home.web.post(`/api/settings/projects/${project.project_id}/recycle`, { recycled, operation_id: `put-away-${recycled}` });
+  const putAway = (recycled: boolean) => home.withCatalog({ homeDirectory: home.home }, catalog => { catalog.recycle.change({ project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, operation_id: `put-away-${recycled}`, recycled }, () => {}); });
   await putAway(true);
   assert.deepEqual(texts(), [other.project_id]);
   await putAway(false);

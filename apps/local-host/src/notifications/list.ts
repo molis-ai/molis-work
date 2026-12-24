@@ -1,11 +1,15 @@
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { NotificationPage, PersonNotification, PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
+import { runWithRegisteredText } from "@molis-ai/molis-work-host-base";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installedPluginDeclarations, partitionReachesPlugin } from "../effective-plugin-manifests.js";
 import { readPartitionReachSync } from "../partition-plugin-scope.js";
+import { pluginIdText } from "../ui-text-provider.js";
 import { notificationKinds } from "./kinds.js";
 import { noticeWords, type StoredNotice, withPersonNotices } from "./person-notices.js";
 
 /** Whether what a notification asks for still waits, by whoever it waits at (the approval queue, the conversation), and which approvals it is. */
-export type StillWaits = (notice: StoredNotice) => { readonly asks?: readonly string[] } | undefined;
+type StillWaits = (notice: StoredNotice) => { readonly asks?: readonly string[] } | undefined;
 
 const EARLIER_PAGE = 30;
 
@@ -39,16 +43,30 @@ function standsThere(home: string): (notice: StoredNotice) => boolean {
   };
 }
 
+/**
+ * A plugin's sentence in the reader's language: a page has the platform's words and its own plugin's, so another's are read here, from the
+ * package its installation runs.
+ */
+function readable(home: string): (ref: OwnedTextRef) => OwnedTextRef {
+  const readers = new Map<string, ReturnType<typeof pluginIdText>>();
+  return ref => {
+    if ("literal" in ref) return ref;
+    if (!readers.has(ref.owner)) readers.set(ref.owner, pluginIdText(ref.owner, home));
+    const reader = readers.get(ref.owner);
+    return reader ? { literal: runWithRegisteredText(reader, () => say.text(ref)) } : ref;
+  };
+}
+
 function shown(home: string, notices: readonly (StoredNotice & Pick<PersonNotification, "asks">)[], banner: (notice: StoredNotice) => boolean): PersonNotification[] {
   if (!notices.length) return [];
-  const groups = new Map(notificationKinds(home).map(group => [group.owner_id, group])), stands = standsThere(home);
+  const groups = new Map(notificationKinds(home).map(group => [group.owner_id, group])), stands = standsThere(home), read = readable(home);
   return notices.flatMap((notice): PersonNotification[] => {
     const { level, content } = notice, group = groups.get(notice.owner_id), by = content.by === undefined ? group : groups.get(content.by);
     if (level === "off" || group === undefined || group.plugin === "off" || !stands(notice)) return [];
-    const kind = group.kinds.find(one => one.channel_id === notice.channel_id);
+    const kind = group.kinds.find(one => one.channel_id === notice.channel_id), { text, detail } = noticeWords(content);
     return [{ notification_id: notice.notification_id, owner_id: notice.owner_id, channel_id: notice.channel_id, partition_id: notice.partition_id, level,
       unseen: notice.state === "new", ...(notice.waits ? { waits: true } : {}), arrived_at: notice.arrived_at, from: by?.name ?? group.name, ...(kind ? { kind: kind.name } : {}),
-      ...noticeWords(content), ...(notice.work_id === undefined ? {} : { work_id: notice.work_id }), ...(content.open ? { open: content.open } : {}),
+      text: read(text), ...(detail ? { detail: read(detail) } : {}), ...(notice.work_id === undefined ? {} : { work_id: notice.work_id }), ...(content.open ? { open: content.open } : {}),
       ...(content.settings_path === undefined ? {} : { settings_path: content.settings_path }), ...(notice.asks?.length ? { asks: notice.asks } : {}), banner: banner(notice) }];
   });
 }

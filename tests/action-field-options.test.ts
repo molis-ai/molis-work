@@ -40,8 +40,8 @@ test("a day or a moment is picked: the standard formats, through a nullable wrap
 });
 
 test("action field labels, booleans and lists localize via readText while preserving defaultKey and fallback", () => {
-  assert.equal(Object.keys(COMMON_ACTION_FIELD_KEYS).length, 68);
-  assert.equal(new Set(Object.values(COMMON_ACTION_FIELD_KEYS)).size, 56);
+  assert.equal(Object.keys(COMMON_ACTION_FIELD_KEYS).length, 70);
+  assert.equal(new Set(Object.values(COMMON_ACTION_FIELD_KEYS)).size, 58);
   assert.equal(actionFieldLabelKey("goal_id"), undefined);
   assert.equal(actionFieldLabelKey("due_date"), "common.action-field.due-date");
   assert.equal(actionFieldLabelKey("expected_revision"), "common.action-field.expected-version");

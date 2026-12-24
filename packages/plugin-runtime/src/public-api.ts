@@ -10,9 +10,10 @@ export { assertConsentsDeclared, consentStands, consentSubject, declarationsNeed
 export type { PluginRuntimeDatabase } from "./repository.js";
 export { PLUGIN_STATEMENT_SQLITE_VERSION, assertPluginHomeSchema, inspectPluginHomeSchema, pluginProjectDatabaseErrors, type PluginProjectDatabaseRecord, type PluginProjectSchemaInspector, type PluginSchemaObject, type PluginSchemaShape } from "./repository.js";
 
-export { assertPluginActionCurrent, assertPluginReadCurrent, awaitPluginEffect, currentTurn, advanceReadCheckGeneration, currentReadCheckGeneration, assertCapturedPluginActionCurrent, inPluginInstance, markPluginActionChecked, pluginActionBeforeEffect, reservePluginInvocationPlace, currentPluginAction, currentPluginInvocation, insideOpenPluginCall, lastBegunPluginInvocation, pluginInvocationOpen, pluginInvocationReadOnly, outsidePluginAction, runInPluginAction, withPluginPermissionChecks, assertPluginRoutePermissions, isActivePluginRouteControl } from "./action-scope.js";
+export { assertPluginActionCurrent, assertPluginReadCurrent, awaitPluginEffect, currentTurn, advanceReadCheckGeneration, currentReadCheckGeneration, assertCapturedPluginActionCurrent, inPluginInstance, markPluginActionChecked, pluginActionBeforeEffect, reservePluginInvocationPlace, currentPluginAction, currentPluginInvocation, insideOpenPluginCall, lastBegunPluginInvocation, pluginInvocationOpen, pluginInvocationReadOnly, ledBy, outsidePluginAction, runInPluginAction, withPluginPermissionChecks, assertPluginRoutePermissions, isActivePluginRouteControl } from "./action-scope.js";
 export { abortPluginActivationCalls, currentPluginTextCall, onPluginActivationRevoked, pluginActivationOpen, pluginCallSignal } from "./action-scope.js";
-export { enclosingPluginsOf, workBehind } from "./install-rules.js";
+export { workBehind } from "./action-scope.js";
+export { enclosingPluginsOf } from "./install-rules.js";
 export type { PluginInstance } from "./action-scope.js";
 export { inertAfterStop, StoppedServiceCalls, type StoppedServiceCall } from "./services.js";
 export { authorizedBlob, createPluginOwnerFilesClient } from "./private-storage.js";

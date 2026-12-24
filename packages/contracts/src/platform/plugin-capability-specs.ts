@@ -187,14 +187,19 @@ export interface UnattendedCoverage {
   readonly asks: readonly import("./actions.js").ExactActionReference[];
 }
 
-/** `services.unattended`: work of this plugin the person let run with nobody there, one grant for each id. Present with a `trusted_grant` command. */
+/**
+ * `services.unattended`: work of this plugin the person let run with nobody there, one grant for each id. The ids are this plugin's own: another
+ * plugin's work of the same id is another piece of work. Present with a `trusted_grant` command.
+ */
 export interface PluginUnattendedClient {
   /** What stands for this id in this project now; null when the person never let it run by itself, turned it off or took that back. */
   standing(id: string): { readonly version: string; readonly since: string } | null;
   /**
    * Calls this plugin's own command as that work: not as the person and not as the plugin. The command, and the background work it starts
    * (`services.background.start`), reach only the actions the grant lists, each with the effect it had then, and no deletion or send. It stops when
-   * the grant is taken back (C-09). `version` is the one that is to run: refused when the grant is for another.
+   * the grant is taken back (C-09). `version` is the one that is to run: refused when the grant is for another. The command knows the call by its
+   * principal, `{ kind: "workflow", workflow_id: unattendedWorkId(<this plugin's UUID>, id) }`. What only the person may do is refused with
+   * `recovery: "ask_person"`.
    */
   run<Input, Output>(id: string, version: string, command: import("./actions.js").ActionDefinition<Input, Output>, input: Input): Promise<Output>;
   /** Takes the grant away. It only narrows, so whatever makes the work no longer what the person agreed to may do it. */
@@ -232,10 +237,12 @@ export interface PluginDueWatch {
   readonly most_ms?: number;
 }
 /**
- * Who changed the object since the last wake: this plugin's own pieces of work, by the name their calls carried (`PluginExecutionControl.work`), and
- * whether anyone else did. `gone`: the last thing done to it was deleting it.
+ * Who changed the object since the last wake. `works`: this plugin's own pieces of work, by the name their calls carried
+ * (`PluginExecutionControl.work`). `led`: those of its own that set off whoever did, such as another plugin that waits for what this one changes:
+ * starting again for that may go round for ever. `others`: whether anyone did with none of this plugin's work behind it. `gone`: the last thing
+ * done to it was deleting it.
  */
-export interface PluginDueChange { readonly works: readonly string[]; readonly others: boolean; readonly gone?: true }
+export interface PluginDueChange { readonly works: readonly string[]; readonly led: readonly string[]; readonly others: boolean; readonly gone?: true }
 
 /** `services.due`: a per-partition instance's own entries. The owner (installation, plugin, partition) is the platform's stamp, never the plugin's word. */
 export interface PluginDueClient {

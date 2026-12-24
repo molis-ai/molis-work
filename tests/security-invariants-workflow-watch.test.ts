@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
+import { defineSearchEntriesAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginDefinition, PluginDueChange } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionPluginScope, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { existingPartitionPluginHost } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { pluginDueFor } from "../apps/local-host/dist/partition-platform-services.js";
 import { WORKFLOWS_PLUGIN_ID, workflowsActions as w, type AutoView, type RunSummary } from "@molis-ai/molis-work-plugin-workflows";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { openWorkflowsHome } from "./fixtures/workflows-home.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { deskAction, deskStep, openWorkflowsHome } from "./fixtures/workflows-home.js";
 
 // 124-8 ④ on a real Host: a workflow starts because one object of a plugin changed. The registry's own times are tests/scheduler.test.ts, and
 // what a workflow makes of a change tests/workflows-auto.test.ts; here is who is heard, and as whose change.
@@ -14,16 +17,16 @@ const TODO = builtinPluginUuid("todo");
 const PAGES = builtinPluginUuid("pages"), RISK = builtinPluginUuid("risk"), COGNIA = builtinPluginUuid("cognia"), JELLY = builtinPluginUuid("jelly"), LINGGUANG = builtinPluginUuid("lingguang"), FEED = builtinPluginUuid("feed"), DATASET = builtinPluginUuid("dataset"), FORM = builtinPluginUuid("form"), PPT = builtinPluginUuid("ppt"), BRIEF = builtinPluginUuid("work-brief");
 interface Item { readonly id: string; readonly title: string; readonly notes: string }
 
-async function world(t: TestContext) {
-  const s = await openWorkflowsHome(t, { plugins: ["todo"] });
+async function world(t: TestContext, fixtures?: PluginDefinition[], more: Pick<NonNullable<Parameters<typeof openWorkflowsHome>[1]>, "targets" | "handle"> = {}) {
+  const s = await openWorkflowsHome(t, { plugins: ["todo"], ...(fixtures ? { fixtures } : {}), ...more });
   const todo = async <T = { item: Item }>(action: string, input: object) => await s.client.invoke(await s.host.localPersonContext(s.project.reference), { capability_id: `todo.items.${action}`, provider_id: TODO }, input) as T;
   const make = async (title: string) => (await todo("create", { title })).item.id;
   const step = (step_id: string, action: string, input: Record<string, string>) => ({ step_id, type: "ability", title: action, group: "Todo", action: { capability_id: `todo.items.${action}`, provider_id: TODO }, input: Object.fromEntries(Object.entries(input).map(([name, value]) => [name, { value }])) });
   const services = () => runningPartitionPlatformServices(s.home)!, waits = () => services().due.entries({ partition_id: s.projectId }).items.filter(entry => entry.plugin_id === WORKFLOWS_PLUGIN_ID && entry.entry_key.startsWith("watch:"));
   const runs = async (id: string) => (await s.ok<{ items: RunSummary[] }>("GET", `/workflows/${id}/runs`)).items, auto = async (id: string) => (await s.ok<{ auto: AutoView | null }>("GET", `/workflows/${id}`)).auto;
-  /** A workflow that watches one to-do, turned on from the platform's card. */
-  const watching = async (title: string, item: string, steps: readonly object[]) => {
-    const { workflow_id } = await s.save(title, steps, { watch: { owner: TODO, kind: "todo_item", id: item, title: "盯着的" } });
+  /** A workflow that watches one to-do, or what `of` says, turned on from the platform's card. */
+  const watching = async (title: string, item: string, steps: readonly object[], of: object = { owner: TODO, kind: "todo_item" }) => {
+    const { workflow_id } = await s.save(title, steps, { watch: { ...of, id: item, title: "盯着的" } });
     const asks = { action: w.autoOpen.capability_id, request_id: (await s.ok<{ request: string }>("GET", `/workflows/${workflow_id}/auto`)).request + ":skip:do" }, card = (await s.grantCard({ operation: "read", ...asks })).body;
     assert.deepEqual((await s.grantCard({ operation: "allow", ...asks, shown: card.shown, request_key: randomUUID() })).body, { decided: true });
     return workflow_id;
@@ -33,7 +36,9 @@ async function world(t: TestContext) {
   const settledRun = async (id: string, count: number) => {
     for (const end = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 25))) { const found = await runs(id); if (found.length === count) return (await s.settled(found[0]!.run_id)).run; assert.ok(Date.now() < end, `run ${count} begins`); }
   };
-  return { ...s, todo, make, step, waits, runs, auto, watching, quiet, settledRun };
+  /** The quiet after every change so far is over, whoever waits for it. */
+  const allQuiet = async () => { const next = services().due.entries({ partition_id: s.projectId }).items.filter(entry => entry.entry_key.startsWith("watch:")); assert.ok(next.length, "nothing waits"); await services().timer.fire(new Date(Math.max(...next.map(entry => Date.parse(entry.due_at))) + 1000)); };
+  return { ...s, todo, make, step, waits, runs, auto, watching, quiet, allQuiet, settledRun };
 }
 
 test("124-8 a plugin whose objects can be watched says exactly which one was changed or deleted, also when one command does it to several, and nothing for what only stands beside it", { timeout: 160_000 }, async t => {
@@ -142,10 +147,68 @@ test("S-partition-wake-scope another plugin's object is watched, and what happen
   due.watch("watch:x", { subject: { plugin_uuid: WORKFLOWS_PLUGIN_ID, kind: "workflow", id: "own" } });
   assert.equal(asked.length, 1, "its own needs none");
 
-  const id = await s.watching("报名变了就记一笔", item, [s.step("step-note", "update", { id: item, notes: "看过了" })]), change = { works: [], others: true };
-  const hand = (needs: string) => platform.deliverDue(WORKFLOWS_PLUGIN_ID, { entry_key: `watch:${id}`, due_at: new Date().toISOString(), source: "plugin", late: false, delivered_at: new Date().toISOString(), change }, needs);
+  const id = await s.watching("报名变了就记一笔", item, [s.step("step-note", "update", { id: item, notes: "看过了" })]), change = { works: [], led: [], others: true };
+  const hand = (needs: string) => platform.deliverDue(WORKFLOWS_PLUGIN_ID, { entry_key: `watch:${id}`, due_at: new Date().toISOString(), source: "plugin", late: false, delivered_at: new Date().toISOString(), change }, { needs });
   await hand("not:held");
   assert.deepEqual(await s.runs(id), []);
   await hand("actions:delegate");
   assert.equal((await s.settledRun(id, 1)).state, "done");
+});
+
+/** A plugin of somebody else's: it waits for a to-do, and says that its own note changed each time that did. It names no work of its own for that. */
+function relay(heard: PluginDueChange[]): PluginDefinition {
+  const id = testPluginUuid("relay"), command = (name: string): ActionDefinition => ({ capability_id: `relay.${name}`, operation: "command", action: { title: name, description: name, kind: "operation", effect: "local_write", scope: "project",
+    audiences: ["user"], permissions: ["storage:private"], subject_kinds: [], scheduling: "concurrent", input_schema: { type: "object" }, output_schema: { type: "object" } } });
+  const wait = command("wait"), touch = command("touch"), pass = command("pass"), entries = defineSearchEntriesAction("relay.search.entries", [{ kind: "relay_note", title: "Note", surface: id, watchable: true }], "relay", []);
+  return { manifest: { plugin_uuid: id, name: "relay", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    permissions: ["storage:private", "actions:delegate"].map(permission => ({ permission, reason: "Follow a to-do" })), actions: [wait, touch, pass, entries],
+    databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY);" } } },
+  async start({ services }) {
+    const changed = () => services!.ui.invalidate({ topics: ["search"], subjects: [{ kind: "relay_note", id: "note" }] });
+    return { actions: [
+      { ...wait, handle: (_caller, input) => { services!.due!.watch("watch:todo", { subject: { plugin_uuid: TODO, kind: "todo_item", id: (input as { id: string }).id } }); return {}; } },
+      { ...touch, handle: () => { changed(); return {}; } },
+      { ...pass, handle: async (caller, input) => { await services!.actions!.directory!.invoke({ capability_id: "todo.items.update", provider_id: TODO }, input, { ...(caller.signal ? { signal: caller.signal } : {}), beforeEffect: caller.beforeEffect, work: "job-1" }); return {}; } },
+      { ...entries, handle: () => ({ entries: [], next_cursor: null }) },
+    ], onDue: async ({ change }) => { if (change) { heard.push(change); changed(); } return {}; } };
+  } };
+}
+
+test("S-partition-wake-scope another plugin that changes what a workflow watches because of what that workflow did makes no round without end, whether or not it names its work; each hears only of its own work behind it", { timeout: 120_000 }, async t => {
+  const heard: PluginDueChange[] = [], s = await world(t, [relay(heard)]), RELAY = testPluginUuid("relay"), one = await s.make("甲"), two = await s.make("乙");
+  const relays = async (name: string, input: object = {}) => s.client.invoke({ ...await s.host.localPersonContext(s.project.reference), permissions: ["storage:private", "actions:delegate", "todo:read", "todo:write"] }, { capability_id: `relay.${name}`, provider_id: RELAY }, input);
+  await relays("wait", { id: two });
+  const id = await s.watching("便条变了就改乙", "note", [s.step("step-two-1", "update", { id: two, notes: "跟着便条" })], { owner: RELAY, kind: "relay_note" });
+  await relays("touch");
+  await s.allQuiet(); await s.settledRun(id, 1);
+  await s.allQuiet();
+  assert.deepEqual(heard, [{ works: [], led: [], others: true }], "whose change it was is not told");
+  await s.allQuiet();
+  const { on, note } = (await s.auto(id))!;
+  assert.deepEqual([(await s.runs(id)).length, on, note?.kind, note && "workflow_id" in note], [1, false, "loop", false]);
+
+  // The other way round: its own work goes through a workflow and comes back to it.
+  const second = await s.watching("改了甲就改乙", one, [s.step("step-two-2", "update", { id: two, notes: "跟着甲" })]);
+  await relays("pass", { id: one, title: "甲改了" });
+  await s.allQuiet(); await s.settledRun(second, 1);
+  await s.allQuiet();
+  assert.deepEqual(heard.slice(1), [{ works: [], led: ["job-1"], others: false }]);
+});
+
+test("S-partition-wake-scope what the person changed while a workflow was busy is theirs in the run that takes it up, not the work of whoever had set the last one off", { timeout: 120_000 }, async t => {
+  const heard: PluginDueChange[] = [], held: (() => void)[] = [], SLOW = deskAction("slow", [], { scheduling: "concurrent" });
+  const s = await world(t, [relay(heard)], { targets: [SLOW], handle: async () => { await new Promise<void>(go => held.push(go)); return { note: `第 ${held.length} 次` }; } }), one = await s.make("甲"), two = await s.make("乙");
+  const relays = async (name: string, input: object) => s.client.invoke({ ...await s.host.localPersonContext(s.project.reference), permissions: ["storage:private", "actions:delegate", "todo:read", "todo:write"] }, { capability_id: `relay.${name}`, provider_id: testPluginUuid("relay") }, input);
+  const atWork = async (count: number) => { for (const end = Date.now() + 20_000; held.length < count; await new Promise(resolve => setTimeout(resolve, 25))) assert.ok(Date.now() < end, `run ${count} is at its slow step`); };
+  await relays("wait", { id: two });
+  const slow = deskStep(SLOW), id = await s.watching("改了甲就改乙", one, [slow, { ...s.step("step-two-1", "update", { id: two }), input: { id: { value: two }, notes: { step: slow.step_id, path: "note" } } }]);
+  await relays("pass", { id: one, title: "插件改的" });
+  await s.allQuiet(); await atWork(1);
+  await s.todo("update", { id: one, title: "本人改的" });
+  await s.allQuiet();
+  held[0]!(); await atWork(2);
+  await s.allQuiet();
+  held[1]!(); await s.settledRun(id, 2);
+  await s.allQuiet();
+  assert.deepEqual(heard, [{ works: [], led: ["job-1"], others: false }, { works: [], led: [], others: true }]);
 });

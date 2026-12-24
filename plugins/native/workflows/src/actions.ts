@@ -26,7 +26,6 @@ import { assertReady, createExecutor, type ActionReach, type ExecutionPorts } fr
 import { beganAgain, currentStep, endedAt, goesByItself, goesOn, interruptedRun, isSettled, jobSteps, leftOut, OPEN_RUN_STATES, runOf, stepToAnswer, withStep, type RunItem, type RunStep, type Workflow, type WorkflowRun, stoppedRun, stoppedItem } from "./run.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
 import { choicePage, pageFields, pageOutput, type RunSummary, type WorkflowSummary, type WorkflowsStore } from "./store.js";
-import { asksForPress } from "./shape.js";
 import { definitionAt, flatSteps, numberOf, parseStart, parseSteps, withFreshIds, type EachStep, type WorkflowStep } from "./steps.js";
 
 /** Where the handlers read and write, and how they reach the rest of the directory: always as the running call, never as the plugin itself. */
@@ -631,7 +630,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
  */
 const byPerson = (stored: WorkflowRun, input: { readonly step: string; readonly answer: string }): boolean => {
   const step = flatSteps(stored.definition).find(one => one.step_id === input.step), stands = stored.steps.find(one => one.step_id === input.step);
-  return input.answer === "again" && (step?.type === "ai" && step.how === "work" || !!stands && asksForPress(stands));
+  return input.answer === "again" && (step?.type === "ai" && step.how === "work" || !!stands?.press);
 };
 
 /** Where a workflow names an action: a step that runs it, or a judge step that decides by it. */

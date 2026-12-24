@@ -23,7 +23,7 @@ import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
 import { authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
-import { IntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { IntegrationRegistry, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { bindLocalFeedSourceAccount, createLocalFeedSourceService, createLocalFeedApplication, createLocalFeedConnectorSync, feedDatabaseOf, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
@@ -130,13 +130,15 @@ test("BL-feed-precise-wakeup a Feed project idles to sleep with manual or far-fu
   });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   await feedTurnedOn(host);
+  // The project has on what it uses: Feed, and the plugin its source is from.
+  const plugins = [builtinPluginUuid("feed"), PREINSTALLED_LIST.find(entry => entry.manifest.integrations?.some(one => one.integration_id === "custom-rss"))!.plugin_uuid];
   const withCatalog = async <T>(_options: unknown, operation: (catalog: { assertCurrentSchema: () => void; catalogDataStamp: () => null; listPartitions: () => Array<{ database_path: string; project_id: string }>; listProjects: () => Array<{ project_id: string; data_class: string }>; projectPluginMembership: () => { plugins: string[] }; disabledPartitionPlugins: () => string[] }) => Promise<T> | T) =>
     operation({
       assertCurrentSchema: () => {},
       catalogDataStamp: () => null,
       listPartitions: () => [{ database_path: database, project_id: DEMO_PROJECT_ID }],
       listProjects: () => [],
-      projectPluginMembership: () => ({ plugins: [builtinPluginUuid("feed")] }),
+      projectPluginMembership: () => ({ plugins }),
       disabledPartitionPlugins: () => [],
     });
   host.configurePersonalPlanning(home, withCatalog as never);

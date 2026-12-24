@@ -443,6 +443,12 @@ export async function setWebSearchDefault(home: string, sourceId: string, before
   return webSearchSettings(home, partitionId);
 }
 
+/** The service the person's default search account is with; none for the built-in source. */
+export const defaultWebSearchService = (home: string): string | undefined => {
+  const { source_id } = readWebSearchDefault(home);
+  return listConnectorConnectionViews(home).find(row => row.connection_id === source_id)?.service_id;
+};
+
 interface SearchCall {
   readonly signal: AbortSignal; readonly audience: string; readonly partitionId?: string; beforeEffect(): Promise<void>;
 }

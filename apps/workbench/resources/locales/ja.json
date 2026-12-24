@@ -4959,7 +4959,7 @@
     "workbench.assistant-terminal.kept-from": "ターミナルはアシスタントに見せていません",
     "workbench.assistant-terminal.let-see": "見せる",
     "workbench.assistant-terminal.paste": "ターミナルに貼る",
-    "workbench.assistant-terminal.running": "まだ実行中です。終了すると止まります。",
+    "workbench.assistant-terminal.running": "まだ終わっていないプログラムがあります。ターミナルを終了すると止まることがあります。",
     "workbench.assistant-terminal.see": "アシスタントにターミナルを見せる",
     "workbench.assistant-terminal.see-hint": "メッセージを送ったときだけ読みます。判別できる秘密情報は先に伏せます。",
     "workbench.assistant-terminal.split": "分割画面に移す",

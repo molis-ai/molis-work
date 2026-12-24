@@ -478,17 +478,18 @@ export class MolisWorkPtyHost {
   }
 
   /**
-   * Whether something other than its own shell is in front in a running terminal. Told by process group first: a script the same shell runs has
-   * the shell's name, but a group of its own. In the shell's own group the name tells what took its place (`exec vim`). Not noticed: a program in
-   * the background, and what runs in the shell's own group while the shell keeps its name (a loop of builtins, `x=$(…)` in some shells, a script
-   * for the same shell started with `exec`). What cannot be read counts as running, so the person is asked.
+   * Whether anything besides `shell`, the program it was started with, is on a running terminal: in front, stopped or in the background. After
+   * `exec` another program stands in the shell's own place, so its name is looked at too. Not noticed: what the shell does all by itself (a loop
+   * of builtins) and a script for the same shell started with `exec`. What cannot be read counts as running, so the person is asked.
    */
   async busy(panelId: string, shell: string): Promise<boolean> {
     const session = this.sessions.get(panelId);
     if (!session) return false;
-    const { stdout } = await promisify(execFile)("/bin/ps", ["-o", "pgid=,tpgid=,comm=", "-p", String(session.pid)], { env: { LC_ALL: "C" }, timeout: 5_000 }).catch(() => ({ stdout: "" }));
-    const [, own, front, program] = /^\s*(\d+)\s+(-?\d+)\s+(.+?)\s*$/u.exec(stdout) ?? [];
-    return !program || own !== front || path.basename(program).replace(/^-/u, "") !== path.basename(shell);
+    const read = async (...args: string[]) => (await promisify(execFile)("/bin/ps", args, { env: { LC_ALL: "C" }, timeout: 5_000 })).stdout.trim();
+    try {
+      const own = /^(\S+)\s+(.+)$/u.exec(await read("-o", "tty=,comm=", "-p", String(session.pid)));
+      return !own || path.basename(own[2]!).replace(/^-/u, "") !== path.basename(shell) || await read("-o", "pid=", "-t", own[1]!) !== String(session.pid);
+    } catch { return true; }
   }
 
   /**

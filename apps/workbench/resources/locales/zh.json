@@ -4979,7 +4979,7 @@
     "workbench.assistant-terminal.kept-from": "终端没给助理看",
     "workbench.assistant-terminal.let-see": "让助理看",
     "workbench.assistant-terminal.paste": "贴到终端",
-    "workbench.assistant-terminal.running": "还有东西在跑，结束就停了。",
+    "workbench.assistant-terminal.running": "还有程序没结束，结束终端可能会停掉它们。",
     "workbench.assistant-terminal.see": "让助理看终端",
     "workbench.assistant-terminal.see-hint": "你说话时它才读，认得出的密钥会先遮掉。",
     "workbench.assistant-terminal.split": "放到分屏里",

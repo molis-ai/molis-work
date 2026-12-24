@@ -68,8 +68,8 @@ test("115-2: the network menu switches a conversation and its project off, lists
     /** The card is there, whole: the conversation makes room for it and goes along, so its foot is above the bar without anything else being drawn. */
     const stands = async (before = "") => {
       await page.wait(`${waiting} && ${waiting}.dataset.agentReviewItem !== ${JSON.stringify(before)}`, { timeoutMs: 30_000 });
-      await page.wait(`(() => { const card = ${waiting}, at = card.getBoundingClientRect();
-        return card.contains(document.elementFromPoint(at.x + at.width / 2, at.bottom - 6)) && card.contains(document.elementFromPoint(at.x + at.width / 2, at.top + 6)); })()`);
+      await page.wait(`(() => { const card = ${waiting}, at = card?.getBoundingClientRect();
+        return Boolean(card) && card.contains(document.elementFromPoint(at.x + at.width / 2, at.bottom - 6)) && card.contains(document.elementFromPoint(at.x + at.width / 2, at.top + 6)); })()`);
       await cardStands(page, approve);
       return page.evaluate<string>(`${waiting}.dataset.agentReviewItem`);
     };

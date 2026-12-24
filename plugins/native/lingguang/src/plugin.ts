@@ -20,7 +20,7 @@ export function createLingguangPlugin(): PluginDefinition {
     // One instance per partition (the personal space or a project), each with that partition's own library.
     const partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "Lingguang needs a personal or project partition", { text_key: "common.error.invalid" });
-    const stores: LingguangStores = createPartitionStores(database, db => new LingguangStore(db, partition), { label: "Lingguang" });
+    const stores: LingguangStores = createPartitionStores(database, db => new LingguangStore(db, partition), { label: "Lingguang", afterWrite: store => store.changes.tell(context.services?.ui) });
     const model = context.services?.model, materials = context.services?.materials;
     const ports: LingguangActionPorts = { ...stores, fixedVersions: context.services.fixedVersions,
       modelAvailability: (): ActionAvailability => modelAvailabilityOf(model, "A Lingguang conversation needs a text model"),

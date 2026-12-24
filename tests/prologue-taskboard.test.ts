@@ -189,7 +189,7 @@ test("after compaction a held step still requires an explicit version, and a fre
     }
   });
   // The Coding Agent's own compaction, at a threshold this round crosses once it has read the evidence.
-  const manifest = { ...codingAgentManifest, compaction: { prompt_id: codingAgentManifest.compaction!.prompt_id, above_tokens: 6_000 } };
+  const manifest = { ...codingAgentManifest, conversation: { full: { ...codingAgentManifest.conversation!.full, window_ratio: 0.05 } } };
   let adapter = await boardAdapter(root, endpoint);
   try {
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);

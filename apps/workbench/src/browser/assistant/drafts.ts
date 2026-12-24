@@ -331,8 +331,6 @@ export function createDrafts(options: Options) {
     draft.asked = "waiting";
     return () => { if (draft.asked) draft.asked = "answered"; };
   };
-  /** The box is this new conversation's now, not a discussion's or a page's. */
-  const newInBox = () => draftAdapters.get(newDraftKey()) === getDraft();
   /** The new conversation has become `id`: its draft goes along, also while the box is another receiver's. `delivered` is the message that began it. */
   const promote = (id: string, delivered: string | undefined, onFailure: (error: unknown) => void) => {
     const key = newDraftKey(), adapter = draftAdapters.get(key);
@@ -352,5 +350,5 @@ export function createDrafts(options: Options) {
     const moved = (next ? adapter.write(next) : Promise.resolve()).then(() => saved?.()).catch(onFailure);
     handedOver = Promise.all([moved, work.heldMoved?.catch(() => undefined)]);
   };
-  return { writing, draftFor, retainForRestore, restore, noteLeft, sending, newInBox, promote, going, later, draftAdapters, worksArrived };
+  return { writing, draftFor, retainForRestore, restore, noteLeft, sending, promote, going, later, draftAdapters, worksArrived };
 }

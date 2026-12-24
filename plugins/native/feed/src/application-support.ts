@@ -1,10 +1,11 @@
 import type { FeedJudgmentPorts } from "./waiting-judgments.js";
 import type { FeedSql } from "./store/sql.js";
 import { ActionError, type ActionErrorKind, isActionErrorKind, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { IntegrationProviderFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { IntegrationProviderFailure, PluginInvalidateTarget } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { attentionErrors, type AttentionApi } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { InvalidateTarget, InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { isDeepStrictEqual } from "node:util";
+import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { FEED_PLUGIN_ID, isHandInSource } from "./constants.js";
 import { feedErrors, type FeedItemRecord as ModuleFeedItemRecord } from "./contract/feed.js";
 import type { ListenerCheckpoint, ListenerRunRecord } from "./contract/signals.js";
@@ -17,14 +18,17 @@ import type { FeedItemRecord, FeedOutRuleRecord, FeedSourceRunRecord, InboxEntry
 import type { FeedSourceHistory } from "./source-history.js";
 import type { FeedAttentionPort } from "./store/items-model.js";
 
-export type FeedChange = (kind: string, id: string, topics: readonly InvalidateTopic[]) => void;
+/** `became`: that the object is gone, or that only something kept beside it moved on; left out, it changed (`PluginInvalidateTarget.objects`). */
+export type FeedChange = (kind: string, id: string, topics: readonly InvalidateTopic[], became?: PluginInvalidateTarget["objects"]) => void;
 
 /** Owned by one transaction, including when several pulls are waiting concurrently. */
 export function createFeedChanges() {
-  const subjects = new Map<string, ActionSubject>();
+  const subjects = new Map<string, ActionSubject>(), states = new Map<string, PluginInvalidateTarget["objects"]>();
   const topics = new Map<InvalidateTopic, Set<string>>();
-  const add: FeedChange = (kind, id, list) => {
+  const add: FeedChange = (kind, id, list, became) => {
     const key = JSON.stringify([kind, id]);
+    // Of what one commit did to an object the most counts: gone, else changed, else only what is kept beside it.
+    if (!states.has(key) || became === "gone" || became === undefined && states.get(key) === "same") states.set(key, became);
     subjects.set(key, { kind, id });
     for (const topic of list) {
       let keys = topics.get(topic);
@@ -34,13 +38,14 @@ export function createFeedChanges() {
   };
   return {
     add,
-    targets(): InvalidateTarget[] {
-      const groups = new Map<string, { topics: InvalidateTopic[]; subjects: ActionSubject[] }>();
-      for (const [topic, keys] of topics) {
-        const sorted = [...keys].sort(), key = JSON.stringify(sorted);
+    targets(): PluginInvalidateTarget[] {
+      const groups = new Map<string, { topics: InvalidateTopic[]; subjects: ActionSubject[]; objects?: PluginInvalidateTarget["objects"] }>();
+      for (const [topic, all] of topics) for (const objects of [undefined, "same", "gone"] as const) {
+        const sorted = [...all].filter(id => states.get(id) === objects).sort(), key = JSON.stringify([objects, sorted]);
+        if (!sorted.length) continue;
         const group = groups.get(key);
         if (group) group.topics.push(topic);
-        else groups.set(key, { topics: [topic], subjects: sorted.map(id => subjects.get(id)!) });
+        else groups.set(key, { topics: [topic], subjects: sorted.map(id => subjects.get(id)!), ...(objects ? { objects } : {}) });
       }
       return [...groups.values()];
     },
@@ -49,6 +54,14 @@ export function createFeedChanges() {
 export type FeedChanges = ReturnType<typeof createFeedChanges>;
 
 const scheduledNextPull = (source?: SourceRecord): string | null => source ? pullSchedule(source)?.next_pull_at ?? null : null;
+
+/** What a saved source became for whoever waits for it: when it was last fetched, how that went and when it is next are no change of it. New items are, and say so themselves. */
+export function sourceBecame(previous: SourceRecord | undefined, source: SourceRecord): PluginInvalidateTarget["objects"] {
+  if (sourceDeletedAt(source)) return previous && sourceDeletedAt(previous) ? "same" : "gone";
+  const set = (row: SourceRecord) => ({ name: row.name, description: row.description, enabled: row.enabled, config: row.config, connection: row.connection_ref, account: row.account_label,
+    pull: row.schedule.mode === "interval" ? [row.schedule.enabled, row.schedule.interval_minutes] : null });
+  return previous && isDeepStrictEqual(set(previous), set(source)) ? "same" : undefined;
+}
 
 export function sourceTopics(previous: SourceRecord | undefined, source: SourceRecord): InvalidateTopic[] {
   const topics: InvalidateTopic[] = ["self"];

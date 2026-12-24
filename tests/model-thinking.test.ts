@@ -123,7 +123,8 @@ test("Anthropic reply limits follow the effective window, with explicit limits a
   }
   const configured = { ...model, max_output_tokens: 40_000 };
   assert.equal(replyTokens(configured, 64_000), 40_000);
-  assert.equal(replyTokens({ ...configured, budget: { max_output_tokens: 900 } }, 64_000), 900);
+  assert.equal(replyTokens({ ...configured, budget: { max_output_tokens: 900 } }, 64_000), 40_000, "the person's own limit for the model comes before what a round is started with");
+  assert.equal(replyTokens({ ...model, budget: { max_output_tokens: 900 } }, 64_000), 900);
   assert.equal(replyTokens({ ...model, thinking: "adaptive" }, 64_000), 32_768);
   assert.deepEqual(runModelParams({ protocol: "openai-compatible" }, null, undefined, 64_000), {});
 });

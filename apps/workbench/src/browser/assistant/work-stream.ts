@@ -4,7 +4,7 @@ import type { AssistantRoundChange, AssistantStreamFrame, AssistantWork } from "
 import type { ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import {
   conversationTaskLines, conversationTaskProgress, foldTaskLines, followConversationBoard, renderButton,
-  renderTaskBoard, renderTaskGlance, renderTaskMark, type ConversationBoardState, type TaskLine, type TaskWorker,
+  renderBoardFoot, renderTaskBoard, renderTaskGlance, renderTaskMark, type BoardHand, type ConversationBoardState, type TaskLine, type TaskWorker,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readEventStream } from "../browser-utils.js";
 import type { Host, ReadText, Round, Session, StableReply, View } from "./types.js";
@@ -250,7 +250,7 @@ const walk = (lines: readonly TaskLine[]): TaskLine[] => lines.flatMap(line => [
 /** Only fold preferences live here. All numbers, operations and marks are
  * recalculated together from the same version, including during reconnects. */
 export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loading" }>, view: View, say: ReadText, host: Host,
-  opened: ReadonlyMap<string, boolean>, current?: string, focused?: string) {
+  opened: ReadonlyMap<string, boolean>, current?: string, focused?: string, hand?: BoardHand) {
   const offline = !verified(state), label = say("workbench.assistant-board.tasks");
   const last = state.at === undefined ? "" : globalThis.format.date(new Date(state.at).toISOString(), "time");
   const failure = state.kind === "unreadable" ? say("workbench.assistant-board.unreadable") : "";
@@ -259,14 +259,14 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
   const retry = failure ? renderButton({ label: say("workbench.assistant-board.retry"), size: "sm", variant: "link", attrs: { "data-board-retry": true } }) : "";
   const tasks = state.view?.tasks ?? [];
   const words = boardWords(say), now = offline ? state.at ?? 0 : Date.now();
-  const raw = state.view ? conversationTaskLines(state.view, { words, worker, now, current }) : [];
+  const raw = state.view ? conversationTaskLines(state.view, { words, worker, now, current, ...(offline || !hand ? {} : { hand }) }) : [];
   const models = new Map(tasks.map(task => [task.id, task]));
   const expansion = new Map(opened);
   for (const line of walk(raw)) {
     const task = models.get(line.id)!, who = task.holder, child = childOf(task, view);
     const name = child && childTitle(child, view) || (who?.kind === "session" && (who.relation === "self"
       ? view.work.character?.title || say("workbench.common.assistant") : who.relation === "subtask" ? who.title : who.plugin_id && host.pluginTitle?.(who.plugin_id)));
-    if (name && name !== line.name) line.attrs = { title: say("workbench.assistant-board.owner", { task: line.name, who: name }) };
+    if (name && name !== line.name) line.attrs = { ...line.attrs, title: say("workbench.assistant-board.owner", { task: line.name, who: name }) };
     if (line.children?.length && (line.phase || !line.opens)) {
       line.opens = true;
       line.attrs = { ...line.attrs, "data-board-group": "", "aria-expanded": "true" };
@@ -290,7 +290,7 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
       return { ...line, note, attrs: { ...line.attrs, "data-alert": flags[0], ...(request ? { "data-request-task": request.id } : {}) } };
     },
   });
-  const body = renderTaskBoard({ label, lines, offline, notice });
+  const body = renderTaskBoard({ label, lines, offline, notice, ...(offline || !hand ? {} : { foot: renderBoardFoot(hand, tasks) }) });
   const { counts, leaves } = conversationTaskProgress(tasks);
   const primary = states.map(flag => leaves.find(row => row.state === flag)).find(Boolean);
   const summary = globalThis.format.list.text(states.filter(flag => counts[flag]).map(flag => say("workbench.assistant-board.count", { state: words.states[flag], n: counts[flag] })));

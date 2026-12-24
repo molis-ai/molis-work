@@ -9,7 +9,7 @@
 
 **从当前已解锁的前置往下做。** 同一批次下，每个独立交付各占一行；点内容看该项产出和前置，点批次号看共同约束、来源、并行和 UI 要求。批次号保持不变；同批无关的子项不互相等待，有先后的写在该项前置里。每批一个文件：开头「给人讲清楚」用大白话说这批做什么、为什么做，末尾「Goal Prompt」可整段交给执行会话。每项开始前按[需求开发流程](reference/development-workflow.md#kickoff-brief)与[决定 86](reference/decisions.md#decision-86) Step 0 先核实实码并拆小，再切工作树写代码。
 
-**12-20 IM 项目讨论。** [第 132 批](reference/batches/132.md)先完成[本地讨论体验](../project-discussion/spec.md)，交第 90 批总验收。1.0 后由团队协作批接续。当前只立需求与排期，见[依赖与分工](reference/dependencies.md#deps-2026-12-20-im)。
+**12-20 IM 项目讨论。** [第 132 批](reference/batches/132.md)先完成[本地讨论体验](../project-discussion/spec.md)，交第 90 批总验收。1.0 后由团队协作批接续。132-1 到 132-5 落地后的行为写在需求书里，132-6 做联验。先后见[依赖与分工](reference/dependencies.md#deps-2026-12-20-im)。
 
 **12-14 对话任务板。** [91-2T](reference/batches/91.md#batch-91-item-2t) 接在单轮运行流之后，交付个人助理与 Coding 共用的任务板。两端先联合设计，再按[实施顺序](reference/dependencies.md#deps-2026-12-14-conversation-board)并行开发，接入和合入前等共用部分。
 

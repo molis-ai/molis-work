@@ -262,7 +262,7 @@ const FILE_TOOLS = ["ask-user", "read-file", "list", "search", "write", "edit-fi
  * Its checks run through the Studio's own actions in the isolated sandbox. The role has no shell access.
  */
 export const PLUGIN_STUDIO_AGENT: AgentManifest = {
-  compaction: { prompt_id: "plugin-studio-compaction", above_tokens: 48_000, window_ratio: 0.75 },
+  conversation: { full: { prompt_id: "plugin-studio-compaction" } },
   roles: [{
     role_id: PLUGIN_STUDIO_ROLE_ID, name: "Plugin Builder", execution: "operate",
     prompts: [PLUGIN_STUDIO_STANDARDS_PROMPT_ID, PLUGIN_STUDIO_ROLE_ID],
@@ -272,7 +272,6 @@ export const PLUGIN_STUDIO_AGENT: AgentManifest = {
     { role_id: PLUGIN_STUDIO_REVIEWER_ROLE_ID, name: "Plugin Reviewer", parent_role_ids: [PLUGIN_STUDIO_ROLE_ID], execution: "read-only",
       host_tools: ["read-file", "list", "search"] },
   ] },
-  characters: { selection: "optional-role", scope: "owner", role_ids: [PLUGIN_STUDIO_ROLE_ID] },
 };
 
 /** What the Studio asks of the Host's Agent service for one draft. The Host implements it on its Agent Host; nothing here runs a model. */

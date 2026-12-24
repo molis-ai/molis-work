@@ -6,7 +6,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIAL_NOTICE_OFFSETS_SCHEMA, validMaterialNotices } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { noticeFields } from "./words.js";
 import { codingWriterAssignments } from "./writers.js";
-import type { CodingModelChoice } from "./routes.js";
+import type { CodingExecution, CodingModelChoice } from "./routes.js";
 import { codingErrors, codingText } from "./words.js";
 import { materialSelection, type CodingMaterial } from "./materials.js";
 
@@ -115,7 +115,7 @@ function worktreeChoice(value: unknown): CodingWorktreeChoice {
   return { worktree_id: tree.worktree_id, canonical_path: tree.canonical_path };
 }
 
-/** The next round's saved choices; an effort that is not quick, balanced or deep is dropped, not guessed. */
+/** The next round's saved choices, an empty model being nobody's choice; an effort that is not quick, balanced or deep is dropped, not guessed. */
 export function nextConfiguration(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw codingErrors.invalid("Invalid next round configuration", { key: "common.error.invalid" });
   const config = value as Record<string, unknown>;
@@ -177,10 +177,14 @@ export function questionAnswer(body: Record<string, unknown>): Extract<AgentRunC
   return { kind: "answer", pending_id, pending_revision, answers };
 }
 
+/** The model chosen for a round, which must be able to run now; none when nobody chose one, and the Host goes by the person's default. */
+export const chosenModel = (models: CodingExecution["models"], body: Record<string, unknown>): CodingModelChoice | null =>
+  body.provider_id === "" && body.model_id === "" ? null : models.requireChoice(body.provider_id, body.model_id);
+
 /** The reasoning effort a round is started with: one of the three, and only for a model marked as taking one. */
-export function chosenEffort(body: Record<string, unknown>, model: CodingModelChoice): AgentReasoningEffort | undefined {
+export function chosenEffort(body: Record<string, unknown>, model: CodingModelChoice | null): AgentReasoningEffort | undefined {
   const effort = body.reasoning_effort === undefined || body.reasoning_effort === "" ? undefined : String(body.reasoning_effort);
-  if (effort !== undefined && (!(AGENT_REASONING_EFFORTS as readonly string[]).includes(effort) || !model.reasoning_effort)) throw codingErrors.invalid("Unsupported reasoning effort", { key: "coding.server.effort" });
+  if (effort !== undefined && (!(AGENT_REASONING_EFFORTS as readonly string[]).includes(effort) || model && !model.reasoning_effort)) throw codingErrors.invalid("Unsupported reasoning effort", { key: "coding.server.effort" });
   return effort as AgentReasoningEffort | undefined;
 }
 

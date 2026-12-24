@@ -136,8 +136,10 @@
         "host_tools": []
       }
     ],
-    "conversation_board": {
-      "goal_verifier_action": "com.example.notes.helper.check"
+    "conversation": {
+      "done": {
+        "done_action": "com.example.notes.helper.check"
+      }
     }
   },
   "state_machines": [

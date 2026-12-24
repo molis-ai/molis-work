@@ -134,7 +134,8 @@ export const RESTING_STATE_STYLES = `
 /**
  * The task board, the record tabs and path, and a record's own steps and command (SDK `ui/task-board.ts`). Only words and one
  * column of marks: a finished line goes quiet, one under way is ink, what waits for the person has the one amber dot, and what
- * has not started is quiet with no mark. Nothing here has a frame or a ground of its own. `task-board` style feature.
+ * has not started is quiet with no mark. Nothing here has a frame or a ground of its own, the changes of a step that open under its line
+ * included. `task-board` style feature.
  */
 export const TASK_BOARD_STYLES = `
   .mw-tasks {
@@ -162,6 +163,39 @@ export const TASK_BOARD_STYLES = `
   .mw-task-line__note { flex: none; margin-inline-start: auto; padding-inline-start: 10px; color: var(--muted); font-size: 12px; font-weight: 400; }
   .mw-task-line[data-state="waiting"] > .mw-task-line__note { color: var(--amber); }
   .mw-task-line[data-state="failed"] > .mw-task-line__note { color: var(--red); }
+
+  /* A step nobody has begun can be changed: its line says so when it is pointed at or reached, and always where nothing can hover. */
+  .mw-task-line__more { flex: none; display: grid; place-items: center; margin-inline-start: auto; padding-inline-start: 10px; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint); svg { width: 14px; height: 14px; } }
+  .mw-task-line__more + .mw-task-line__note { margin-inline-start: 0; padding-inline-start: 0; }
+  .mw-task-line:is(:hover, :focus-visible, [aria-expanded="true"]) > .mw-task-line__more { opacity: 1; }
+  .mw-step-change {
+    display: grid; gap: 6px; min-width: 0; margin: 2px 0 10px calc(var(--depth, 0) * 24px + 24px); font-size: 13px;
+    > label { display: grid; grid-template-columns: minmax(64px, auto) minmax(0, 1fr); align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+    .mw-select { width: 100%; min-width: 0; }
+  }
+  .mw-step-change__words {
+    display: flex; align-items: flex-end; gap: 6px; min-width: 0; margin: 0;
+    > textarea { flex: 1 1 auto; min-width: 0; min-height: 30px; max-height: 40vh; padding-block: 4px; resize: none; field-sizing: content; font-size: 13px; line-height: 20px; }
+    > .mw-btn { flex: none; }
+  }
+  .mw-step-change__note { width: 100%; min-width: 0; height: 30px; font-size: 13px; }
+  .mw-step-change__acts { display: flex; flex-wrap: wrap; gap: 2px; margin-inline-start: -8px; }
+  .mw-step-add {
+    margin-top: 6px;
+    &:is(button) { align-self: flex-start; min-height: 27px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: start; cursor: pointer; &::before { content: "+"; display: inline-block; width: 16px; margin-inline-end: 8px; text-align: center; } &:hover { color: var(--ink); } &:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; } }
+  }
+  .mw-step-said { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.5; &[data-problem] > span { color: var(--red); } }
+  .mw-step-work {
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; max-height: 40vh; overflow: auto; color: var(--muted); font-size: 12px; line-height: 20px;
+    p, ul { margin: 0; padding: 0; list-style: none; }
+    summary { width: fit-content; cursor: pointer; &:hover { color: var(--ink); } &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; border-radius: 4px; } }
+    li > :is(button, span) { display: flex; align-items: baseline; gap: 12px; width: 100%; min-width: 0; margin: 0; padding: 2px 0; border: 0; background: none; color: var(--ink-soft); font: inherit; text-align: start; }
+    li > button { cursor: pointer; &:hover code { text-decoration: underline; text-underline-offset: 3px; } &:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; border-radius: 4px; } }
+    code { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/20px var(--font-mono); }
+    code + span { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    ins { color: var(--green); text-decoration: none; } del { color: var(--red); text-decoration: none; } [data-tone="error"] { color: var(--red); }
+  }
+  @media (hover: none) { .mw-task-line__more { opacity: 1; } }
 
   .mw-task-mark {
     --mark-tone: var(--ink);
@@ -234,7 +268,7 @@ export const TASK_BOARD_STYLES = `
     [data-tone="error"] { color: var(--red); }
     > p { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; color: var(--muted); font-size: 13px; }
   }
-  @media (pointer: coarse) { .mw-task-line { min-height: 44px; } .mw-record-tab, .mw-task-glance { min-height: 44px; } .mw-record-tab > .mw-record-tab__close { width: 44px; height: 44px; } .mw-record-path button:not(.mw-btn) { min-height: 44px; min-width: 44px; } }
+  @media (pointer: coarse) { .mw-task-line, .mw-step-add:is(button), .mw-step-change :is(.mw-btn, .mw-select), .mw-step-add .mw-btn, .mw-step-work li > button { min-height: 44px; } .mw-record-tab, .mw-task-glance { min-height: 44px; } .mw-record-tab > .mw-record-tab__close { width: 44px; height: 44px; } .mw-record-path button:not(.mw-btn) { min-height: 44px; min-width: 44px; } }
   @media (prefers-reduced-motion: reduce) { .mw-task-line, .mw-task-glance > svg { transition: none; } }
 `;
 

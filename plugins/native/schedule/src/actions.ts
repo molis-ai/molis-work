@@ -40,7 +40,7 @@ const upcoming = { invalidates: ["self", "search", "overview"], result_subject: 
 /** Its times ran, or one was decided about: the task is what it was, so its answer names it without a new version. */
 const ran = { invalidates: upcoming.invalidates, result_subject: { id: "item.id" } } as const;
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
-  options: Pick<Partial<ActionDefinition["action"]>, "invalidates" | "result_subject" | "input_subject" | "scheduling" | "execution"> & { plugin?: false } = {}) =>
+  options: Pick<Partial<ActionDefinition["action"]>, "invalidates" | "result_subject" | "removes_subject" | "input_subject" | "scheduling" | "execution"> & { plugin?: false } = {}) =>
   createActionDefinition<InferActionInput<S>, O>(`schedule.${name}`, operation, { title, description, audiences: ["user", "workflow", "agent", "mcp"],
     permissions: operation === "query" ? READ : WRITE, subject_kinds: ["schedule_task"], input_schema: input, output_schema: output, ...options });
 
@@ -57,11 +57,11 @@ export const scheduleActions = {
     object({ id, enabled: { type: "boolean" } }), object({ item }), upcoming),
   run: define<{ item: ScheduleItem }>()("tasks.run", "现在跑一次", "Carry out a scheduled task once now, in a conversation of its own. Its schedule stays as it is.", "local_write", object({ id }), object({ item }), { ...ran, scheduling: "concurrent", execution: { cost: "metered" } }),
   remove: define<{ deleted: true }>()("tasks.delete", "删除定时", "Permanently delete a scheduled task or timed operation and the list of its runs. The conversations it opened stay. This cannot be undone.", "destructive",
-    object({ id }), object({ deleted: { const: true } }), { invalidates: upcoming.invalidates }),
+    object({ id }), object({ deleted: { const: true } }), { invalidates: upcoming.invalidates, removes_subject: true }),
   // C-08 / C-11: only the person says what to do about a run whose outcome is unknown.
   recover: define<{ item: ScheduleItem }>()("operations.recover", "核对定时操作",
     "Record the person's choice about a timed operation's run whose outcome is unknown: retry runs that time again now and can repeat what it already did, skip leaves it. Pass the reviewed due_at so that a different run is left alone.", "local_write", recoverOperationInput, object({ item }), { ...ran, plugin: false }),
-  entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "定时任务", surface: SCHEDULE_PLUGIN_ID, glyph: "workflow" }], "scheduled tasks", READ),
+  entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "定时任务", surface: SCHEDULE_PLUGIN_ID, glyph: "workflow", watchable: true }], "scheduled tasks", READ),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 

@@ -13,7 +13,7 @@ import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform
 import { agentHostCapabilities as agent, type AgentRunView, type AgentMcpServerInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isDeepStrictEqual } from "node:util";
 import { codingErrors, codingRefusalText } from "./words.js";
-import { currentGoalDirectory, readCurrentGoalSnapshot, currentGoalContext, savedGoalContext, saveGoalContext } from "./goal-context.js";
+import { currentGoalDirectory, readCurrentGoalSnapshot, currentGoalContext, savedGoalContext, keepGoalContext } from "./goal-context.js";
 import { savedRoundReport } from "./routes-changesets.js";
 import { GOALS_ACTIONS } from "./goals-actions.js";
 import { CODING_PLUGIN_ID } from "./manifest.js";
@@ -248,7 +248,7 @@ const GOAL_ROUTES: RouteMaker[] = [
         if (value.digest !== body.expected_digest) throw codingErrors.invalid("Goal changed before confirmation", { key: "coding.server.goal-changed" });
         await beforeWrite(); beforeWrite.assert_current();
         notSubmitting();
-        saveGoalContext(context, record.session_id, value);
+        keepGoalContext(context, record.session_id, value).link();
         // The title the person has just chosen it by is the one the directory shows from now on.
         execution.goalTitles.remember(goalId, value.snapshot.goal.title);
       }

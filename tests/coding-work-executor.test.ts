@@ -108,7 +108,7 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     const page = await own(planned.session_id);
     assert.equal(page.session.title, "");
     assert.equal(page.session.untitled, true);
-    assert.deepEqual(page.configuration, { intent: "plan", provider_id: "p", model_id: "m", workspace_id: workspace.workspace_id });
+    assert.deepEqual(page.configuration, { intent: "plan", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });
     assert.deepEqual(await invoke<Session>("session.read", { session_id: planned.session_id }), { session_id: planned.session_id, title: "",
       mode: "plan", runs: [], runtime_session_id: null, recovery: null, workspace_id: workspace.workspace_id });
     const plain = await invoke<{ session_id: string }>("session.open", { title: "修复登录" });
@@ -118,9 +118,9 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
 
     // W5-01-CODING-75: changing the mode keeps the rest of the session's settings, or starts from Coding's defaults.
     assert.deepEqual(await invoke("session.update", { session_id: planned.session_id, mode: "edit" }), { session_id: planned.session_id, mode: "edit" });
-    assert.deepEqual((await own(planned.session_id)).configuration, { intent: "edit", provider_id: "p", model_id: "m", workspace_id: workspace.workspace_id });
+    assert.deepEqual((await own(planned.session_id)).configuration, { intent: "edit", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });
     await invoke("session.update", { session_id: plain.session_id, mode: "review" });
-    assert.deepEqual((await own(plain.session_id)).configuration, { intent: "review", provider_id: "p", model_id: "m", workspace_id: workspace.workspace_id });
+    assert.deepEqual((await own(plain.session_id)).configuration, { intent: "review", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });
     assert.equal((await invoke<Session>("session.read", { session_id: plain.session_id })).mode, "review");
 
     // W5-01-CODING-76: ways that need the page first, unknown sessions, and control before any round are refused.
@@ -244,17 +244,19 @@ test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same
   const f = await codingProductHost(t, async () => { await held; return cogniaModelResponse("好的。"); });
   t.after(() => release());
   const { project, owner, client, invoke } = executorClient(f);
-  const page = (sessionId: string) => f.call<{ session: { runtime_session_id: string | null }; configuration: unknown; runs: Array<{ ref: { run_id: string } }> }>(project, `/api/plugins/${CODING}/sessions/${sessionId}`);
+  const page = (sessionId: string) => f.call<{ session: { runtime_session_id: string | null }; configuration: unknown; runs: Array<{ ref: { run_id: string }; frozen: { provider_id?: string; model_id: string } }> }>(project, `/api/plugins/${CODING}/sessions/${sessionId}`);
 
-  // W5-01-CODING-77: with nothing chosen, the round runs with Coding's defaults, and keeps them for the page's next round.
+  // W5-01-CODING-77: with nothing chosen, the round runs with Coding's defaults on the person's default model, and keeps that nobody chose one.
   const { session_id } = await invoke<{ session_id: string }>("session.open", { title: "把登录改到新接口" });
   const { run_id } = await invoke<{ run_id: string }>("run.start", { session_id, task: "把登录改到新接口" });
   const deadline = Date.now() + 15_000;
   while (!f.requests.length) { assert.ok(Date.now() < deadline, "the round's first model request was sent"); await new Promise(resolve => setTimeout(resolve, 20)); }
   const shown = await page(session_id);
   assert.equal(shown.status, 200, JSON.stringify(shown.body));
-  assert.deepEqual(shown.body.configuration, { intent: "execute", provider_id: "fixture", model_id: "fixture-model", workspace_id: f.workspaceId });
+  assert.deepEqual(shown.body.configuration, { intent: "execute", provider_id: "", model_id: "", workspace_id: f.workspaceId });
   assert.deepEqual(shown.body.runs.map(run => run.ref.run_id), [run_id], "the page shows the round the Assistant started");
+  const { frozen } = shown.body.runs[0]!;
+  assert.deepEqual([frozen.provider_id, frozen.model_id], [undefined, "fixture-model"], "no model was named: it ran on the one the person's settings give");
 
   // W5-01-CODING-78: a supplement answers with its receipt and nothing else of the page's answer; a stop is taken.
   const steered = await invoke<{ accepted: boolean; receipt?: Record<string, unknown> }>("run.control", { session_id, run_id, kind: "steer", text: "不要动数据库" });

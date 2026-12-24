@@ -5,6 +5,7 @@ import { type AgentConversationAskResult, agentConversationActions as actions } 
 import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, isTerminalAgentPhase, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { conversationText } from "./material-instructions.js";
 import { agentErrors } from "./errors.js";
+import { withDefaults } from "./rounds/declaration.js";
 import { placeOf, sessionSubagentExecution } from "./run-start.js";
 import { waitForSubagentChange, waitForRunChange } from "./run-wait.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -73,7 +74,7 @@ function registerConversationActions<C extends Call>(register: Register<C>, port
     register(actions.read, async (call, { session }) => (await own(call, session)).read(session)),
     register(actions.setGoal, async (call, { session, goal }) => {
       const conversation = await own(call, session);
-      await conversation.setGoal(session, goal);
+      await conversation.setGoal(session, goal, withDefaults((await ports.authority(call)).manifest).conversation.done);
       return conversation.read(session);
     }),
     register(actions.closeGoal, async (call, { session }) => {

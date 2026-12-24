@@ -206,7 +206,7 @@ function validate(kind: Kind, raw: Record<string, unknown>): void {
     const definition = laneSteps(stepsOf(raw.definition_json));
     if (typeof raw.run_id !== "string" || !raw.run_id || typeof raw.workflow_id !== "string" || !raw.workflow_id || !RUN_STATES.includes(raw.state as RunState)) invalid();
     if (!standFor(stepStates(raw.steps_json), definition)) invalid();
-    kept(raw.by_json, value => { const by = value as { kind?: unknown; at?: unknown } | null; return by?.kind === "time" && isIsoTimestamp(by.at) ? by : undefined; });
+    kept(raw.by_json, value => { const by = value as { kind?: unknown; at?: unknown } | null; return (by?.kind === "time" || by?.kind === "change") && isIsoTimestamp(by.at) ? by : undefined; });
   }
 }
 

@@ -82,6 +82,8 @@ export interface SessionIndex {
     /** Parent model selection and resolved model frozen at round start so subagent retries inherit the exact chosen model (BL-051). */
     model_selection?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartRequest["model_selection"];
     frozen_model?: PrologueModelConfiguration;
+    /** The model the person last switched this round to, with its provider. */
+    switched_to?: { provider_id: string; model_id: string };
     /** What the person decided about this round's plan steps (skip, scope, estimate, progress, reconcile; BL-222), by step id. */
     step_facts?: import("./prologue-plan-progress.js").StepFactLog;
     /** The owner's structured refusal, recorded before the runtime converts it to words. */

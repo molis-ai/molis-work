@@ -1,3 +1,4 @@
+import { frozenCompactionOf } from "./fixtures/compaction.js";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { agentPrompt, declarationsOf, bodiesOf, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -574,7 +575,7 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
         directory: given.directory, model_id: "probe",
         prompts: frozenRole.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, hash: prompt.hash, layer: promptLayerOf(prompt) })),
         host_tools: [...frozenRole.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, action_tools: given.action_tools,
-        ...(frozenRole.action_gateway ? { action_gateway: true as const } : {}), ...(frozenRole.reply_locale ? { reply_locale: frozenRole.reply_locale } : {}) } };
+        ...(frozenRole.action_gateway ? { action_gateway: true as const } : {}), ...frozenCompactionOf(frozenRole), ...(frozenRole.reply_locale ? { reply_locale: frozenRole.reply_locale } : {}) } };
     },
   };
   Object.assign(composition.agentHost.adapter(PROLOGUE), probe);

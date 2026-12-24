@@ -1,6 +1,6 @@
-import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardChangeResult, AgentBoardStepWork, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantWorkObject, AssistantRelatedWork } from "@molis-ai/molis-work-contracts/services/assistant";
-import { renderButton, renderRecordPath, renderRecordTabs, type RecordTab } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { boardHand, keepHand, renderButton, renderRecordPath, renderRecordTabs, renderStepWork, type BoardHand, type RecordTab } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el, moveFocusByArrow, placer, subjectKey } from "./stage.js";
 import type { createLayout } from "./strip.js";
 import type { createSubtaskEntry } from "./subtask-entry.js";
@@ -86,7 +86,7 @@ interface RecordLink {
   key: string; title: string; id?: string; binding?: string; child?: Child; origin?: HTMLElement; top?: number;
 }
 interface TaskRecordOptions {
-  session: Session; host: Host; workKind: string; island: HTMLElement; panel: HTMLElement; thread: HTMLElement;
+  session: Session; host: Host; api: Api; workKind: string; island: HTMLElement; panel: HTMLElement; thread: HTMLElement;
   say: ReadText; signal: AbortSignal; subtasks: ReturnType<typeof createSubtaskEntry>;
   jump(target: HTMLElement): void; release(): void; paint(): void; show(): void; earlier(): Promise<void>; endTerminal(): void;
 }
@@ -182,12 +182,12 @@ function drawRecordTabs(
 
 /** Keep only links and reading positions. The thread and SDK child each have exactly one mount. */
 export function taskRecords(options: TaskRecordOptions) {
-  const { session, host, workKind, island, panel, thread, say, signal, subtasks, jump, release, paint, show, earlier, endTerminal } = options;
+  const { session, host, api, workKind, island, panel, thread, say, signal, subtasks, jump, release, paint, show, earlier, endTerminal } = options;
   const tabs = el("div", "assistant-records"), path = el("div", "assistant-record-path"), message = el("p", "assistant-record-message");
   const head = panel.querySelector<HTMLElement>("[data-assistant-head]")!;
   head.prepend(tabs);
-  const placed = el("div", "assistant-placed");
-  thread.before(path, placed, message);
+  const placed = el("div", "assistant-placed"), done = el("div", "assistant-step-work");
+  thread.before(path, done, placed, message);
   placed.addEventListener("click", event => {
     const id = placed.dataset.placedTask;
     if (id && (event.target as Element).closest("[data-place-change]") && verified(session.board)) host.linePlace?.({ kind: workKind, id });
@@ -231,6 +231,7 @@ export function taskRecords(options: TaskRecordOptions) {
     const turn = run && session.view?.rounds.find(one => one.run_id === run);
     const next = !record ? link ? state.selected : "" : child ? "child" : turn ? "turn" : "missing";
     if (panel.dataset.record !== next) panel.dataset.record = next;
+    drawStepWork(record && !missing && !stale ? task : undefined);
     island.toggleAttribute("data-child-record", Boolean(child));
     island.toggleAttribute("data-record-blocked", blocked);
     for (const node of island.querySelectorAll<HTMLElement>(".assistant-task-record,.assistant-task-input")) node.inert = blocked;
@@ -276,6 +277,28 @@ export function taskRecords(options: TaskRecordOptions) {
       if (task?.state === "waiting" && card && !blocked) jump(card);
       else thread.scrollTop = link?.top ?? 0;
     }
+  };
+  let work: { key: string; read?: AgentBoardStepWork; failed?: boolean } | undefined;
+  /** What was done at the step whose record is on show: read as it opens, and again as the step or, while it is under way, its board moves on. */
+  const drawStepWork = (task: AgentBoardTask | undefined) => {
+    const state = session.board, id = session.curId;
+    if (!task || !id || state?.kind !== "board") { done.hidden = true; return; }
+    const key = JSON.stringify([id, task.id, task.generation, task.state, task.state === "running" ? state.view.version : 0]);
+    if (work?.key !== key) {
+      const next: NonNullable<typeof work> = { ...(work && JSON.parse(work.key)[1] === task.id ? work : {}), key };
+      work = next;
+      void api<AgentBoardStepWork>("/works/" + encodeURIComponent(id) + "/steps/" + encodeURIComponent(task.id)).then(read => { next.read = read; delete next.failed; }, () => { next.failed = true; })
+        .finally(() => { if (work === next && !signal.aborted) render(); });
+    }
+    const child = session.view && childOf(task, session.view), who = task.holder;
+    const name = who?.kind === "person" ? say("workbench.assistant-board.you") : child && childTitle(child, session.view) || (who?.kind === "session" && who.relation === "subtask" ? who.title
+      : who?.kind === "session" && who.relation === "conversation" && who.plugin_id && host.pluginTitle?.(who.plugin_id) || session.view?.work.character?.title || say("workbench.common.assistant"));
+    const html = work!.read || work!.failed ? renderStepWork({ who: name, ...(work!.read ? { work: work!.read } : {}), ...(work!.failed ? { failure: globalThis.t.text("common.board.work.failed") } : {}) }) : "";
+    if (done.dataset.drawn !== html) {
+      done.dataset.drawn = html; done.innerHTML = html;
+      done.querySelector("[data-step-work-again]")?.addEventListener("click", () => { work = undefined; render(); });
+    }
+    done.hidden = !html;
   };
   const render = (entering = false, attempted = false) => syncRecordDom(entering, attempted);
   const select = (key: string, adding?: RecordLink) => {
@@ -338,7 +361,7 @@ export function taskRecords(options: TaskRecordOptions) {
 
 interface TaskBoardOptions {
   island: HTMLElement; panel: HTMLElement; thread: HTMLElement; side: HTMLElement; host: Host; session: Session;
-  layout: ReturnType<typeof createLayout>; records: ReturnType<typeof taskRecords>; say: ReadText; retry(): void; signal: AbortSignal; terminal: TerminalPane;
+  layout: ReturnType<typeof createLayout>; records: ReturnType<typeof taskRecords>; api: Api; say: ReadText; retry(): void; signal: AbortSignal; terminal: TerminalPane;
 }
 
 function patchBoard(root: HTMLElement, html: string) {
@@ -392,7 +415,7 @@ export function hasTasks({ board, view, curId, curEvent }: Session): boolean | u
   return board?.kind === "unreadable" || Boolean(board && boardOf(board)?.tasks.length);
 }
 
-export function taskBoard({ island, panel, thread, side, host, session, layout, records, say, retry, signal, terminal }: TaskBoardOptions) {
+export function taskBoard({ island, panel, thread, side, host, session, layout, records, api, say, retry, signal, terminal }: TaskBoardOptions) {
   const column = el("div", "assistant-board-tabs"), pane = el("section", "assistant-board"), rows = el("div");
   const retryBox = el("div", "assistant-board-retry"), glance = el("div", "assistant-board-glance");
   const ring = el("button", "mw-capsule__state assistant-board-ring");
@@ -408,15 +431,17 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
   let told: boolean | undefined, shownAt = "", drawing = false, again = false;
   const clear = () => { clearTimeout(timer); cancelAnimationFrame(frame); timer = frame = 0; };
   const here = () => !document.hidden && !panel.hidden;
+  /** On opening, what is under way comes to the middle, from the heading it stands under. Where all of that can be seen as it is, the list keeps its beginning. */
+  const bring = (row: Element, from = row) => {
+    const box = pane.getBoundingClientRect(), { top } = from.getBoundingClientRect();
+    if (top < box.top || row.getBoundingClientRect().bottom > box.bottom) pane.scrollTop += top - box.top - pane.clientHeight / 2;
+  };
   const focusTop = () => {
     const row = pane.querySelector<HTMLElement>('button[data-state=waiting],button[data-request-task]')
       ?? pane.querySelector<HTMLElement>('button[data-state=running]:not([data-stage]),button[data-state=checking],button[data-state=failed]')
       ?? pane.querySelector<HTMLElement>("button");
     if (row) row.focus({ preventScroll: true });
-    if (row && land) {
-      const phase = row.previousElementSibling?.hasAttribute("data-phase") ? row.previousElementSibling : row;
-      pane.scrollTop += phase.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 2;
-    }
+    if (row && land) bring(row, row.previousElementSibling?.hasAttribute("data-phase") ? row.previousElementSibling : row);
     land = false;
   };
   const show = () => {
@@ -439,6 +464,16 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
       if (target instanceof HTMLElement) target.focus({ preventScroll: true });
     }
   };
+  // The person's hand is on the board of one conversation: another one in front starts with none.
+  let hand: BoardHand = {}, handOn = "";
+  const works = (path: string) => "/works/" + encodeURIComponent(session.curId ?? "") + path;
+  const changes = () => boardHand(rows, hand, { redraw: draw, explain: error => globalThis.molisWorkRequest.text(error),
+    change: change => api<AgentBoardChangeResult>(works("/steps"), "POST", { change }),
+    goOn: () => api("/send", "POST", { work_id: session.curId, request_id: crypto.randomUUID(), written_by: "page", text: globalThis.t.text("common.board.go-on-words") }) });
+  rows.addEventListener("click", event => { if (changes().click(event)) event.stopPropagation(); }, { signal });
+  rows.addEventListener("change", event => changes().choose(event), { signal });
+  rows.addEventListener("submit", event => changes().submit(event), { signal });
+  rows.addEventListener("keydown", event => { if (changes().keydown(event)) event.stopPropagation(); }, { signal });
   bindBoardEvents(column, pane, ring, glance, rows, signal, show, retry, tab => { terminal.setFront(tab === "terminal"); if (tab !== "terminal") information = tab === "info"; draw(); }, terminal, unfold, records.openTask);
   /** Where the terminal stands now: a tab beside the conversation, or one in its place. Its running screen only moves. */
   const placeTerminal = (shown: boolean) => {
@@ -484,6 +519,8 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
     const { board, view } = session, own = Boolean(board && !projectList && !panel.hidden && island.dataset.receiver !== "page");
     const active = own && board?.kind !== "loading" && (board?.kind === "unreadable" || !!boardOf(board)?.tasks.length);
     const before = panel.hasAttribute("data-with-board");
+    if (handOn !== session.curId) { hand = {}; handOn = session.curId ?? ""; }
+    keepHand(rows, hand, board && verified(board) ? boardOf(board)?.tasks : undefined, view?.work.state === "running" || view?.work.state === "queued");
     panel.toggleAttribute("data-personal-thread", own || shell);
     panel.toggleAttribute("data-with-board", active);
     line?.toggleAttribute("data-thread-scope", own);
@@ -510,7 +547,7 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
     // Maximized, tasks and information share the column; the terminal is the one other thing it can show.
     drawColumn(!maximized, front);
     const focus = document.activeElement, focused = focus instanceof HTMLElement && rows.contains(focus) ? focus.dataset.task : undefined;
-    const result = presentBoard(board, view, say, host, opened, records.current(), focused);
+    const result = presentBoard(board, view, say, host, opened, records.current(), focused, view.work.executor?.kind !== "plugin" && !view.work.archived ? hand : undefined);
     if (cache.body !== result.body) { cache.body = result.body; patchBoard(rows, result.body); }
     if (cache.retry !== result.retry) { cache.retry = result.retry; retryBox.innerHTML = result.retry; }
     if (cache.ring !== result.ring) { cache.ring = result.ring; ring.innerHTML = result.ring; }
@@ -529,7 +566,7 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
     if (land && !pane.hidden && here()) frame = requestAnimationFrame(() => {
       frame = 0;
       const at = pane.querySelector<HTMLElement>('[data-state=waiting],[data-alert=waiting]') ?? pane.querySelector<HTMLElement>('[data-state=running]:not([data-stage])');
-      if (at) pane.scrollTop += at.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 2;
+      if (at) bring(at);
       land = false;
     });
     if (here() && !pane.hidden && verified(board)) {

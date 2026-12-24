@@ -408,12 +408,9 @@ const withChild = (child: Part, over: Part = {}): Part => agentOf({
   subagents: { parent_role_ids: ["reader"], roles: [{ ...TASK_DELEGATE, ...child }] }, ...over,
 });
 
-const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expected: string }> = [
+const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; expected: string }> = [
   { rule: "a conforming Agent block", agent: agentOf(), expected: "" },
   { rule: "no roles", agent: { roles: [] }, expected: "Agent 至少需要一个角色" },
-  { rule: "a directory port that is not a declared input", agent: agentOf({ directory_input_port: "elsewhere" }), expected: "Agent 的 directory_input_port elsewhere 不是已声明输入端口" },
-  { rule: "a directory port that is a declared input", agent: agentOf({ directory_input_port: "source" }), ports: portsOf(), expected: "" },
-  { rule: "a text source on an undeclared input with schema_version 0", agent: agentOf({ text_sources: [{ input_port: "nowhere", output_port: "text", artifact_type_id: "example.text", schema_version: 0 }] }), expected: "Agent 文本来源引用了未声明输入端口 nowhere；Agent 文本来源 nowhere 的 schema_version 无效" },
   { rule: "a role naming a prompt that is not declared", agent: roleOf({ prompts: ["nowhere"] }), expected: "角色 reader 引用了未声明的 Prompt nowhere" },
   { rule: "a prompt with a bad id", agent: agentOf({ prompts: [readerPrompt, promptOf("Bad")] }), expected: "Prompt Bad: prompt_id must be lower-case letters, digits, dots and dashes" },
   { rule: "a prompt without a class", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { class: undefined })] }), expected: "Prompt other: class must be editable or internal" },
@@ -441,13 +438,31 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expe
   { rule: "a role with no prompt of its own and none named", agent: { roles: [reader] }, expected: "Agent 角色 reader 既没有声明 prompts，也没有同名 Prompt" },
   { rule: "a role that names its prompts", agent: { roles: [{ ...reader, prompts: ["shared"] }], prompts: [promptOf("shared")] }, expected: "" },
   { rule: "a parent of own workspaces that is not read-only", agent: roleOf({ subagent_workspaces: "required", execution: "text-edit" }), expected: "Agent 角色 reader 要求独立子目录时必须是只读父角色" },
-  { rule: "characters with another selection", agent: agentOf({ characters: { selection: "any", scope: "owner", role_ids: ["reader"] } }), expected: "Agent Character 必须声明本人范围、角色选择和已声明的角色" },
-  { rule: "characters naming no role", agent: agentOf({ characters: { selection: "optional-role", scope: "owner", role_ids: [] } }), expected: "Agent Character 必须声明本人范围、角色选择和已声明的角色" },
-  { rule: "characters naming a role twice", agent: agentOf({ characters: { selection: "optional-role", scope: "owner", role_ids: ["reader", "reader"] } }), expected: "Agent Character 必须声明本人范围、角色选择和已声明的角色" },
-  { rule: "characters naming an undeclared role", agent: agentOf({ characters: { selection: "optional-role", scope: "owner", role_ids: ["nowhere"] } }), expected: "Agent Character 必须声明本人范围、角色选择和已声明的角色" },
-  { rule: "conforming characters", agent: agentOf({ characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } }), expected: "" },
-  { rule: "a compaction prompt that is not declared", agent: agentOf({ compaction: { prompt_id: "nowhere", above_tokens: 1000 } }), expected: "Agent 压缩 Prompt nowhere 未声明" },
-  { rule: "a compaction threshold of 0", agent: agentOf({ compaction: { prompt_id: "reader", above_tokens: 0 } }), expected: "Agent 压缩阈值无效" },
+  { rule: "a conversation that says nothing", agent: agentOf({ conversation: {} }), expected: "" },
+  { rule: "a conversation that says every part", agent: agentOf({ conversation: { role_id: "reader", own_role_only: ["reader"], full: { prompt_id: "reader", window_ratio: 0.8, keep_ratio: 0.3 },
+    done: { changed_files: { paths: ["docs/report.md"] }, checks_passed: [{ command: "npm", args: ["test"] }, { command: "make" }], stuck_after: 5 }, effort: "high", max_output_tokens: 4_000, rounds_alone: 0, max_total_tokens: 200_000 } }), expected: "" },
+  { rule: "a conversation that asks for any file", agent: agentOf({ conversation: { done: { changed_files: {} } } }), expected: "" },
+  { rule: "a conversation field that does not exist", agent: agentOf({ conversation: { window_ratio: 0.8 } }),
+    expected: "agent.conversation.window_ratio is not a field of the conversation declaration; it has role_id, own_role_only, full, done, materials_action, effort, max_output_tokens, rounds_alone, max_total_tokens" },
+  { rule: "a field misspelt inside a part of the conversation", agent: agentOf({ conversation: { full: { window_ration: 0.8 }, done: { action: "x" } } }),
+    expected: "agent.conversation.full.window_ration is not a field of the conversation declaration; it has prompt_id, window_ratio, keep_ratio；agent.conversation.done.action is not a field of the conversation declaration; it has done_action, changed_files, checks_passed, stuck_after" },
+  { rule: "a conversation that is not a block", agent: agentOf({ conversation: ["reader"] }), expected: "agent.conversation must be an object" },
+  { rule: "a conversation part that is not a block", agent: agentOf({ conversation: { full: 0.8 } }), expected: "agent.conversation.full must be an object" },
+  { rule: "a conversation starting as a role that is not declared", agent: agentOf({ conversation: { role_id: "nowhere" } }), expected: "agent.conversation.role_id must be one of this plugin's roles" },
+  { rule: "a conversation keeping a role that is not declared", agent: agentOf({ conversation: { own_role_only: ["nowhere"] } }), expected: "agent.conversation.own_role_only must be a list of this plugin's roles, each once" },
+  { rule: "a conversation keeping a role twice", agent: agentOf({ conversation: { own_role_only: ["reader", "reader"] } }), expected: "agent.conversation.own_role_only must be a list of this plugin's roles, each once" },
+  { rule: "a summary prompt that is not declared", agent: agentOf({ conversation: { full: { prompt_id: "nowhere" } } }), expected: "agent.conversation.full.prompt_id must be one of this plugin's agent prompts" },
+  { rule: "a full line outside the window", agent: agentOf({ conversation: { full: { window_ratio: 1 } } }), expected: "agent.conversation.full.window_ratio must be a share of the window between 0 and 1" },
+  { rule: "a summary that keeps more than the window holds when it is made", agent: agentOf({ conversation: { full: { window_ratio: 0.5, keep_ratio: 0.5 } } }), expected: "agent.conversation.full.keep_ratio must be a share of the window above 0 and below window_ratio" },
+  { rule: "a file outside the round's folder", agent: agentOf({ conversation: { done: { changed_files: { paths: ["../report.md"] } } } }), expected: "agent.conversation.done.changed_files.paths must be a list of files, each relative to the round's folder" },
+  { rule: "no file at all", agent: agentOf({ conversation: { done: { changed_files: { paths: [] } } } }), expected: "agent.conversation.done.changed_files.paths must be a list of files, each relative to the round's folder" },
+  { rule: "a check that is not a command", agent: agentOf({ conversation: { done: { checks_passed: [{ command: "npm", cwd: "/" }] } } }), expected: "agent.conversation.done.checks_passed must be a list of commands, each { command, args? }" },
+  { rule: "a patience outside its range", agent: agentOf({ conversation: { done: { stuck_after: 0 } } }), expected: "agent.conversation.done.stuck_after must be a whole number from 1 to 10" },
+  { rule: "materials from an action nobody declares", agent: agentOf({ conversation: { materials_action: "nowhere" } }), expected: "agent.conversation.materials_action must be one of this plugin's actions written with defineRoundMaterialsAction" },
+  { rule: "an effort that does not exist", agent: agentOf({ conversation: { effort: "extreme" } }), expected: "agent.conversation.effort must be one of low, medium, high" },
+  { rule: "more rounds alone than the platform lets any plugin have", agent: agentOf({ conversation: { rounds_alone: 51 } }), expected: "agent.conversation.rounds_alone must be a whole number from 0 to 50" },
+  { rule: "limits that are not a number of tokens", agent: agentOf({ conversation: { max_output_tokens: 0, max_total_tokens: 1.5 } }),
+    expected: "agent.conversation.max_output_tokens must be a whole number of tokens above 0；agent.conversation.max_total_tokens must be a whole number of tokens above 0" },
   { rule: "a skill with a bad id", agent: agentOf({ skills: [{ skill_id: "Bad", name: "Bad", summary: "x", tools: ["t"] }] }), expected: "Agent 方法声明不合法" },
   { rule: "a skill twice", agent: agentOf({ skills: [agentSkill(), agentSkill()] }), expected: "Agent 方法重复：summarize" },
   { rule: "a skill without tools", agent: agentOf({ skills: [agentSkill({ tools: [] })] }), expected: "Agent 方法 summarize 必须声明可用工具" },
@@ -462,9 +477,9 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expe
   { rule: "a sub-Agent that only runs commands", agent: withChild({ execution: "operate", host_tools: ["read-file", "run-command"] }), expected: "" },
 ];
 
-for (const { rule, agent, ports, expected } of AGENT_RULES) {
+for (const { rule, agent, expected } of AGENT_RULES) {
   test(`Agent declarations: ${rule}`, () => {
-    assert.equal(manifestProblems(declarationManifest({ ...agentParts(agent), ...(ports ? { ports } : {}), ...(ports ? { permissions: ARTIFACT_PERMISSIONS, artifacts: CONSUMES_INPUT, actions: [OUTPUT_PREVIEW] } : {}) })), expected);
+    assert.equal(manifestProblems(declarationManifest(agentParts(agent))), expected);
   });
 }
 
@@ -479,18 +494,12 @@ test("Agent declarations: without an Agent block, an instruction for a role is r
 test("Agent declarations: a block that breaks every segment reports them in the order of the checks", () => {
   const agent = {
     prompts: [readerPrompt, promptOf("Bad"), promptOf("chat", { layer: "task" }), readerPrompt, promptOf("old", { layer: "system" })],
-    directory_input_port: "elsewhere",
-    text_sources: [{ input_port: "nowhere", output_port: "text", artifact_type_id: "example.text", schema_version: 0 }],
     roles: [{ ...reader, prompts: ["nowhere"], execution: "unknown" }, { role_id: "Bad2", name: "Bad" }, reader],
-    characters: { selection: "any", scope: "owner", role_ids: ["reader"] },
-    compaction: { prompt_id: "nowhere", above_tokens: 0 },
+    conversation: { own_role_only: ["nowhere"], full: { prompt_id: "nowhere", window_ratio: 0 } },
     skills: [agentSkill({ skill_id: "tooling", tools: [] })],
     subagents: { parent_role_ids: ["nowhere"], roles: [{ ...TASK_DELEGATE, parent_role_ids: ["other"] }] },
   };
   assert.equal(manifestProblems(declarationManifest(agentParts(agent))), [
-    "Agent 的 directory_input_port elsewhere 不是已声明输入端口",
-    "Agent 文本来源引用了未声明输入端口 nowhere",
-    "Agent 文本来源 nowhere 的 schema_version 无效",
     "角色 reader 引用了未声明的 Prompt nowhere",
     "Prompt Bad: prompt_id must be lower-case letters, digits, dots and dashes",
     "Prompt chat: layer task cannot be declared",
@@ -499,9 +508,9 @@ test("Agent declarations: a block that breaks every segment reports them in the 
     "Agent 角色 reader 的执行方式无效",
     "Agent 角色声明不合法",
     "Agent 角色重复：reader",
-    "Agent Character 必须声明本人范围、角色选择和已声明的角色",
-    "Agent 压缩 Prompt nowhere 未声明",
-    "Agent 压缩阈值无效",
+    "agent.conversation.own_role_only must be a list of this plugin's roles, each once",
+    "agent.conversation.full.prompt_id must be one of this plugin's agent prompts",
+    "agent.conversation.full.window_ratio must be a share of the window between 0 and 1",
     "Agent 方法 tooling 必须声明可用工具",
     "子 Agent 父角色 nowhere 未声明",
     "子 Agent 角色 child 没有对应 Prompt 声明",

@@ -9,7 +9,7 @@ import { resolveConfiguredHome } from "./product-home.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/services/models";
+import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/services/models";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { webEffectControl } from "./authorization-settings-control.js";
@@ -162,11 +162,8 @@ async function handleModelProviderSave(
   const commitSave = selection ? { ...save, ...revisions } : save;
   const result = await withCatalog({ homeDirectory }, (catalog) => {
     control.assertCurrent();
-    const committed = commitModelProvider(catalog, homeDirectory, commitSave);
-    if (TEXT_MODEL_API_FORMATS.includes(committed.provider.api_format)) {
-      catalog.models.setPreference("model.active_track", "byok");
-    }
-    return committed;
+    // Platform credits stay on or off as the person left them (user decision 2026-12-23): only their own switch turns them.
+    return commitModelProvider(catalog, homeDirectory, commitSave);
   });
   // The check passed for exactly what was just written: remember it against that version of the provider and its key.
   // The commit has just written the key's connection; its version is read right after, with nothing awaited in between.

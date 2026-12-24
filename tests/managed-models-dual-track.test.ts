@@ -374,7 +374,7 @@ test("managed provider display name follows the active workbench locale", t => {
   assert.match(zh.choices[0]?.label ?? "", /^Molis 平台积分 · /u);
 });
 
-test("saving a non-text model provider keeps managed active_track while saving a text provider switches to BYOK", async t => {
+test("saving a model service of the person's own leaves the platform credit switch as they left it", async t => {
   withCloudOrigin(t);
   const home = makeHome(t);
   saveManagedPreferences(home, { active_track: "managed" });
@@ -431,5 +431,8 @@ test("saving a non-text model provider keeps managed active_track while saving a
     enabled: true,
     models: [{ model_id: "llama-local", enabled: true }],
   });
-  assert.equal(readManagedPreferences(home).active_track, "byok", "saving a text provider switches the text track to BYOK");
+  assert.equal(readManagedPreferences(home).active_track, "managed", "saving a text service does not turn platform credits off");
+  saveManagedPreferences(home, { active_track: "byok" });
+  await postProvider("local-text-2", { display_name: "Local Text 2", base_url: "http://127.0.0.1:11434/v1", api_format: "openai-chat-completions", auth_mode: "none", enabled: true, models: [{ model_id: "llama-local", enabled: true }] });
+  assert.equal(readManagedPreferences(home).active_track, "byok", "nor on");
 });

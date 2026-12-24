@@ -1,6 +1,6 @@
 {
   "revision": "e8c035a5890d3e5bfc556fea1133a5135b43bfd9",
-  "generatedAt": "2026-12-24T12:00:00Z",
+  "generatedAt": "2026-12-24T12:00:55Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10114,6 +10114,10 @@
     {
       "number": 3963,
       "title": "fix(workflows): invalidate views on stop/undo/answer and validate synced step links"
+    },
+    {
+      "number": 3964,
+      "title": "docs(skills,handbooks): sync skills and low-contention handbooks with current contracts"
     }
   ]
 }

@@ -25,41 +25,42 @@ export function createSetups({ page, render, packs, readPacks, words }: SetupsHo
       await settled();
     } catch (error) { page.error = keepFailure(error); render(); }
   } });
-  /** Ticks answer at once and are saved one after another. */
-  let saving = Promise.resolve();
+  /** One change after another, in the order they were made: each reads what the one before it left. */
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => { const next = last.then(work, work); last = next; return next; };
   return {
     sort() {
       page.sorting = page.sorting ? null : { at: own()[0]?.source.setup_id ?? "", trim: null };
       render(page.sorting ? "su-name-" + page.sorting.at : "su-sort");
     },
     point(id: string) { if (page.sorting && page.sorting.at !== id) { page.sorting = { at: id, trim: page.sorting.trim && { ...page.sorting.trim, open: "" } }; render(); } },
-    async rename(id: string, name: string) {
+    rename: (id: string, name: string) => inTurn(async () => {
       const before = await read(id), literal = name.trim();
       if (!literal || literal === words(before.blueprint.title)) return render();
       await save({ ...before.blueprint, title: { literal } }, id);
       if (page.sorting?.trim?.id === id) page.sorting.trim.whole = { ...page.sorting.trim.whole, title: { literal } };
       await settled();
       said(say("workbench.setups.renamed", { name: literal }), before);
-    },
-    async copy(id: string) {
+    }),
+    copy: (id: string) => inTurn(async () => {
       const { blueprint } = await read(id), { setup } = await save({ ...blueprint, title: { literal: say("workbench.setups.copy-name", { name: words(blueprint.title) }) } });
       page.sorting = { at: setup.source.setup_id, trim: null };
       await settled();
       document.querySelector<HTMLInputElement>(`#su-name-${CSS.escape(setup.source.setup_id)}`)?.select();
-    },
-    async remove(id: string) {
+    }),
+    remove: (id: string) => inTurn(async () => {
       const gone = await api<BlueprintSetup>(at + "delete", { setup_id: id });
       await readPacks();
       const [next] = own();
       page.sorting = next ? { at: next.source.setup_id, trim: null } : null;
       render(next ? "su-name-" + next.source.setup_id : undefined);
       said(say("workbench.setups.deleted", { name: words(gone.blueprint.title) }), gone);
-    },
-    async trim(id: string) {
+    }),
+    trim: (id: string) => inTurn(async () => {
       const { trim } = page.sorting ?? {};
       page.sorting = { at: id, trim: trim?.id === id ? { ...trim, shown: !trim.shown } : { id, whole: (await read(id)).blueprint, left: new Set(), open: "", shown: true } };
       render();
-    },
+    }),
     open(key: string) { const trim = page.sorting?.trim; if (trim) { trim.open = trim.open === key ? "" : key; render(); } },
     tick(parts: readonly string[], on: boolean) {
       const trim = page.sorting?.trim;
@@ -68,7 +69,10 @@ export function createSetups({ page, render, packs, readPacks, words }: SetupsHo
       // A setup with nothing in it is no setup: the last thing stays, and deleting is its own press.
       if (!next.parts.length) return;
       trim.left = left; render();
-      saving = saving.then(async () => { await save(next, trim.id); await settled(); }).catch(error => { page.error = keepFailure(error); render(); });
+      void inTurn(async () => {
+        // A name given while this waited is kept.
+        await save({ ...next, title: trim.whole.title }, trim.id); await settled();
+      }).catch(error => { page.error = keepFailure(error); render(); });
     },
   };
 }

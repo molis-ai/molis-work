@@ -272,7 +272,7 @@ const readInput = inputSchemaFor<BlueprintAdoptionReadInput>()(objectSchema({ ad
 const undoInput = inputSchemaFor<BlueprintAdoptionUndoInput>()(objectSchema({ adoption_id: token, request_id: token }));
 const setupInput = inputSchemaFor<BlueprintSetupInput>()(objectSchema({ setup_id: token }));
 const setupSaveInput = inputSchemaFor<BlueprintSetupSaveInput<InferActionInput<typeof blueprintBody>>>()(objectSchema({ setup_id: token, blueprint: blueprintBody }, ["blueprint"]));
-const setup = objectSchema({ source: BLUEPRINT_SOURCE_SCHEMA, blueprint: blueprintBody, locale });
+const setup = objectSchema({ source: objectSchema({ kind: { const: "saved" }, setup_id: token }), blueprint: blueprintBody, locale });
 const captureResult = objectSchema({ blueprint: blueprintBody, missed: items(objectSchema({ kind: token, title: OWNED_TEXT_REF_SCHEMA }, ["kind"])) });
 
 const json = { type: ["null", "boolean", "number", "string", "array", "object"] } as const;

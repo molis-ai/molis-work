@@ -25,7 +25,7 @@ function open(host: SetupSaveHost): void {
   let read: BlueprintSetupCaptureResult | null = null, failure = "", left: ReadonlySet<string> = new Set(), row = "", saving = false;
   for (const pane of app.querySelectorAll<HTMLElement>("[data-tab-pane]")) pane.dataset.setupShown = host.shownIn(pane.dataset.tabPane!);
   view.className = "su-save"; view.setAttribute("role", "region"); view.setAttribute("aria-label", say("workbench.setups.save-title"));
-  view.innerHTML = `<ul class="su-save__held" aria-hidden="true"></ul><form class="su-save__form" novalidate><label for="su-save-name">${esc(say("workbench.setups.save-as"))}</label><input id="su-save-name" data-mw-plain-input data-plain-field autocomplete="off" spellcheck="false" maxlength="200" value="${esc(host.title)}">
+  view.innerHTML = `<ul class="su-save__held" aria-hidden="true"></ul><form class="su-save__form" novalidate><label for="su-save-name">${esc(say("workbench.setups.save-as"))}</label><input id="su-save-name" data-mw-plain-input data-plain-field autocomplete="off" spellcheck="false" value="${esc(host.title)}">
     <div data-setup-body></div><p>${esc(say("workbench.setups.stays"))}</p><p class="su-save__error" role="alert" hidden></p><footer>${btn({ variant: "primary", label: say("workbench.setups.keep"), attrs: { "data-setup-keep": true } })}${
     btn({ variant: "ghost", label: say("workbench.setups.not-now"), attrs: { "data-setup-leave": true } })}</footer></form>`;
   const at = <T extends HTMLElement>(selector: string) => view.querySelector<T>(selector)!, name = at<HTMLInputElement>("#su-save-name"), body = at("[data-setup-body]"), held = at(".su-save__held"), keep = at<HTMLButtonElement>("[data-setup-keep]"), error = at(".su-save__error");
@@ -95,7 +95,7 @@ function open(host: SetupSaveHost): void {
   }
   async function save() {
     const title = name.value.trim(), blueprint = chosen();
-    if (!title) { name.focus(); return; }
+    if (!title) { error.textContent = say("workbench.setups.needs-name"); error.hidden = false; name.focus(); return; }
     if (!blueprint?.parts.length || saving) return;
     saving = true; error.hidden = true; settle();
     try {

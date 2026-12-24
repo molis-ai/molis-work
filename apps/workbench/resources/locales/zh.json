@@ -6451,6 +6451,7 @@
     "workbench.setups.ready": "我备好的",
     "workbench.setups.sort": "整理",
     "workbench.setups.sorted": "好了",
+    "workbench.setups.needs-name": "先起个名字",
     "workbench.setups.name": "名字",
     "workbench.setups.trim": "去掉几样",
     "workbench.setups.copy": "复制",

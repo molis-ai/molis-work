@@ -276,7 +276,12 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   /** Which blanks of an action are there for an object, as its owner says now. */
   const namedBlanks = async (reach: ActionReach): Promise<NamedBlanks> => {
     const views = new Map((await reach.discover()).map(view => [`${view.provider.provider_id}\0${view.capability_id}`, view]));
-    return ({ action }) => { const view = views.get(`${action.provider_id}\0${action.capability_id}`); return view ? abilityOf(view).fields.flatMap(field => field.subject ? [field.name] : []) : []; };
+    const known = new Map<string, readonly string[]>();
+    return ({ action }) => {
+      const key = `${action.provider_id}\0${action.capability_id}`, view = views.get(key), blanks = known.get(key) ?? (view ? abilityOf(view).fields.flatMap(field => field.subject ? [field.name] : []) : []);
+      known.set(key, blanks);
+      return blanks;
+    };
   };
   /** What each step of one workflow uses, as it is now: the ability it runs, or what its rule can answer. */
   const usedBy = async (reach: ActionReach, definition: readonly WorkflowStep[]) => {

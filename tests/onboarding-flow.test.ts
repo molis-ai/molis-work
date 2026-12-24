@@ -122,7 +122,7 @@ test("118-3 going back from a scene to one's own words leaves the scene behind, 
   await flow.load();
   round.bring("files", "笔记.md");
   await flow.choosePack(ASKS); await flow.answer(); await flow.onward();
-  assert.deepEqual([page.at, round.kept().phase, round.kept().pick?.plugin_id], ["plan", "arranging", ASKS]);
+  assert.deepEqual([page.at, round.kept().phase, round.kept().pick?.scene_id], ["plan", "arranging", ASKS]);
   await flow.back(); selection.journey!.wish = "帮我办一场放映会"; await flow.begin();
   assert.deepEqual([round.said, selection.journey!.pick, page.at], [["帮我办一场放映会"], undefined, "talk"]);
   await round.proposes(draft("screening"));

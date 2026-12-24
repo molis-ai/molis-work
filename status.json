@@ -1,11 +1,11 @@
 {
   "revision": "b7e8b1d97282ac125af085810fb77045da563220",
-  "generatedAt": "2026-12-24T17:41:34Z",
+  "generatedAt": "2026-12-24T17:45:02Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
-    "next": 5,
-    "ready": 5,
+    "active": 7,
+    "next": 6,
+    "ready": 4,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -17,21 +17,22 @@
       "122-2",
       "123-6",
       "124-6",
-      "125-3"
+      "125-3",
+      "134-5"
     ],
     "next": [
       "115-3",
       "121-2",
       "124-7",
       "125-5",
-      "132-6"
+      "132-6",
+      "134-6"
     ],
     "ready": [
       "114-1",
       "116-3",
       "120-3",
-      "124-8",
-      "134-5"
+      "124-8"
     ],
     "design": [],
     "check": [],
@@ -8054,15 +8055,19 @@
       "batch": "134",
       "title": "Coding 的回答、改动与检查",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4000"
+      ],
+      "openPrs": [
+        "4000"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4000 lane/134-5-coding-reading",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8380,7 +8385,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 134-5",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

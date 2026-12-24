@@ -212,3 +212,28 @@ test("S-partition-wake-scope what the person changed while a workflow was busy i
   await s.allQuiet();
   assert.deepEqual(heard, [{ works: [], led: ["job-1"], others: false }, { works: [], led: [], others: true }]);
 });
+
+test("S-partition-wake-scope another plugin that answers through an event makes no round without end either", { timeout: 120_000 }, async t => {
+  const POKER = testPluginUuid("poker"), ECHO = testPluginUuid("echo"), poked = { event_type_id: `${POKER}.poked`, type_version: 1 };
+  const command = (capability_id: string, audiences: ("user" | "workflow")[]): ActionDefinition => ({ capability_id, operation: "command", action: { title: capability_id, description: capability_id, kind: "operation", effect: "local_write", scope: "project",
+    audiences, permissions: ["storage:private"], subject_kinds: [], scheduling: "concurrent", input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} } } });
+  const manifest = (plugin_uuid: string, name: string) => ({ plugin_uuid, name, publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
+    ui: { contributions: [] }, permissions: [{ permission: "storage:private" as const, reason: "Keep a note" }],
+    databases: { partition: { version: 1, read_permission: "storage:private" as const, write_permission: "storage:private" as const, schema: "CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY);" } } });
+  const poke = command("poker.poke", ["user", "workflow"]), touch = command("echo.touch", ["user"]), entries = defineSearchEntriesAction("echo.search.entries", [{ kind: "echo_note", title: "Note", surface: ECHO, watchable: true }], "echo", []);
+  const poker: PluginDefinition = { event_types: [{ ...poked, validate: payload => payload }], manifest: { ...manifest(POKER, "poker"), actions: [poke], events: { publishes: [poked], subscribes: [] } },
+    start: async ({ services }) => ({ actions: [{ ...poke, handle: () => { services!.events!.publish({ ...poked, payload: {} }); return {}; } }] }) };
+  const echo: PluginDefinition = { manifest: { ...manifest(ECHO, "echo"), actions: [touch, entries], events: { publishes: [], subscribes: [{ ...poked, from_plugin_ids: [POKER] }] } },
+    async start({ services }) {
+      const changed = () => services!.ui.invalidate({ topics: ["search"], subjects: [{ kind: "echo_note", id: "note" }] });
+      return { actions: [{ ...touch, handle: () => { changed(); return {}; } }, { ...entries, handle: () => ({ entries: [], next_cursor: null }) }], onEvent: async () => { changed(); } };
+    } };
+  const s = await world(t, [poker, echo]);
+  const id = await s.watching("便条变了就戳一下", "note", [{ step_id: "step-poke-1", type: "ability", title: "poke", group: "poker", action: { capability_id: poke.capability_id, provider_id: POKER }, input: {} }], { owner: ECHO, kind: "echo_note" });
+  await s.client.invoke({ ...await s.host.localPersonContext(s.project.reference), permissions: ["storage:private"] }, { capability_id: touch.capability_id, provider_id: ECHO }, {});
+  await s.quiet(); await s.settledRun(id, 1);
+  for (const end = Date.now() + 20_000; !s.waits().length; await new Promise(resolve => setTimeout(resolve, 25))) assert.ok(Date.now() < end, "the event is answered");
+  await s.quiet();
+  const { on, note } = (await s.auto(id))!;
+  assert.deepEqual([(await s.runs(id)).length, on, note?.kind], [1, false, "loop"]);
+});

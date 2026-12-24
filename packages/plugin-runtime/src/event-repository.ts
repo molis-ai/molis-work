@@ -1,3 +1,4 @@
+import type { PieceOfWork } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type {
   PluginEventCursorRecord,
@@ -53,14 +54,18 @@ export class MemoryPluginEventsRepository implements PluginEventsRepository {
   readonly #cursors = new Map<string, PluginEventCursorRecord>();
   readonly #sequences = new Map<string, number>();
   readonly #resolutions: PluginEventResolutionRecord[] = [];
+  readonly #behind = new Map<string, readonly PieceOfWork[]>();
 
-  append(record: Omit<PluginEventRecord, "sequence">): PluginEventRecord {
+  append(record: Omit<PluginEventRecord, "sequence">, behind: readonly PieceOfWork[] = []): PluginEventRecord {
     const sequence = (this.#sequences.get(record.project_id) ?? 0) + 1;
     this.#sequences.set(record.project_id, sequence);
     const stored: PluginEventRecord = structuredClone({ ...record, sequence });
     this.#events.push(stored);
+    if (behind.length) this.#behind.set(record.event_id, behind);
     return structuredClone(stored);
   }
+
+  behind(eventId: string): readonly PieceOfWork[] { return this.#behind.get(eventId) ?? []; }
 
   list(projectId: string, query?: PluginEventLogQuery): PluginEventRecord[] {
     const rows = this.#events
@@ -172,6 +177,12 @@ export const PLUGIN_EVENTS_SCHEMA_SQL = `
     CREATE UNIQUE INDEX IF NOT EXISTS plugin_events_board_sequence ON plugin_events (project_id, sequence);
     CREATE INDEX IF NOT EXISTS plugin_events_board_type_source
       ON plugin_events (project_id, event_type_id, type_version, source_plugin_id, sequence);
+    CREATE TABLE IF NOT EXISTS plugin_event_works (
+      event_id TEXT NOT NULL REFERENCES plugin_events (event_id) ON DELETE CASCADE,
+      plugin_uuid TEXT NOT NULL,
+      work TEXT NOT NULL,
+      PRIMARY KEY (event_id, plugin_uuid, work)
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS plugin_event_cursors (
       project_id TEXT NOT NULL,
       subscriber_plugin_id TEXT NOT NULL,
@@ -200,7 +211,7 @@ export const PLUGIN_EVENTS_SCHEMA_SQL = `
 export class SqlitePluginEventsRepository implements PluginEventsRepository {
   constructor(private readonly db: PluginEventsDatabase) {}
 
-  append(record: Omit<PluginEventRecord, "sequence">): PluginEventRecord {
+  append(record: Omit<PluginEventRecord, "sequence">, behind: readonly PieceOfWork[] = []): PluginEventRecord {
     const row = this.db.prepare(`INSERT INTO plugin_events (
       event_id, project_id, sequence, event_type_id, type_version,
       source_plugin_id, source_install_id, payload_json, correlation_id, occurred_at
@@ -216,7 +227,12 @@ export class SqlitePluginEventsRepository implements PluginEventsRepository {
       record.correlation_id,
       record.occurred_at,
     ) as { sequence: number };
+    for (const { plugin_uuid, work } of behind) this.db.prepare("INSERT OR IGNORE INTO plugin_event_works (event_id, plugin_uuid, work) VALUES (?, ?, ?)").run(record.event_id, plugin_uuid, work);
     return { ...record, sequence: Number(row.sequence) };
+  }
+
+  behind(eventId: string): readonly PieceOfWork[] {
+    return (this.db.prepare("SELECT plugin_uuid, work FROM plugin_event_works WHERE event_id = ?").all(eventId) as PieceOfWork[]).map(({ plugin_uuid, work }) => ({ plugin_uuid, work }));
   }
 
   list(projectId: string, query?: PluginEventLogQuery): PluginEventRecord[] {

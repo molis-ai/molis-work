@@ -74,7 +74,7 @@ async function readRuns(page: WorkflowsPage, id: string, more = false): Promise<
 
 /** One run. What its steps handed on is not asked for again where the page has it: a list can be long, and is read with every change of any of its things. */
 async function readRun(page: WorkflowsPage, id: string): Promise<RunView> {
-  const held = page.ui.run?.run.run_id === id ? page.ui.run.run.steps.filter(step => step.output !== undefined) : [];
+  const held = page.ui.run?.run.run_id === id ? page.ui.run.run.steps.filter((step, index) => page.ui.run!.run.definition[index]?.type === "ability" && step.output !== undefined) : [];
   const read = await page.api<RunView>(`/runs/${encodeURIComponent(id)}${held.length ? `?have=${encodeURIComponent(held.map(resultName).join(","))}` : ""}`), { same } = read;
   if (!same) return read;
   const outputs = new Map(held.map(step => [step.step_id, step.output]));

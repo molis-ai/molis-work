@@ -56,10 +56,11 @@ export interface ExecutorHandedPorts {
   readonly homeDirectory: string;
   project(id: string): Promise<LocalHostProjectReference>;
   /**
-   * The person's own client in the project, bound anew for each piece of work (S-51). `alone`: the plugin that is to begin a round on it with nobody there,
-   * which the platform tells it with that start: such a round gets nothing that is only for one the person can watch (S-surface-round).
+   * The person's own client in the project, bound anew for each piece of work (S-51). `starts`: the plugin that is to begin a round on it, and what the
+   * platform tells it with that start: whose work it is, and that nobody is there, for such a round gets nothing that is only for one the person can watch
+   * (S-surface-round).
    */
-  person(project: LocalHostProjectReference, alone?: string): BoundActionClient;
+  person(project: LocalHostProjectReference, starts?: { readonly plugin_id: string; readonly alone?: true; readonly behind?: ActionCallContext["pieces_of_work"] }): BoundActionClient;
   /** Keeps that plugin running in the project until released, starting it when it is asleep: nobody has the project open while work goes on by itself. */
   awake(project: LocalHostProjectReference, pluginId: string): Promise<{ release(): void } | undefined>;
   /** Aborts once what the person let run with nobody there under this full name (`unattendedWorkId`) is taken back (S-unattended-work); `ended` lets go of the watch. */
@@ -115,7 +116,7 @@ export class ExecutorHandedWorks {
       const before = this.#find(request);
       if (before?.run_id) return { session_id: before.session_id, run_id: before.run_id };
       if (ties) up = await this.ports.awake(project, input.plugin_id);
-      const executor = await WorkExecutor.bind(this.ports.person(project, work === undefined ? undefined : input.plugin_id), input.plugin_id, controlOf(caller));
+      const executor = await WorkExecutor.bind(this.ports.person(project, { plugin_id: input.plugin_id, ...(work === undefined ? {} : { alone: true }), ...(caller.pieces_of_work ? { behind: caller.pieces_of_work } : {}) }), input.plugin_id, controlOf(caller));
       if ((await executor.state()).workspace_id !== input.workspace_id) throw assistantErrors.stale("The executor works in another folder", { key: "workbench.assistant-executor.other-folder", args: { executor: executor.provider.title } });
       await caller.beforeEffect();
       // A start that was refused leaves its empty conversation, which the next try goes on in; the person may have written in it since, or deleted it.

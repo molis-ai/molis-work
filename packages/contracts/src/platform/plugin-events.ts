@@ -1,4 +1,5 @@
 import { ActionError, defineErrorCodes } from "./action-errors-and-client.js";
+import type { PieceOfWork } from "./actions.js";
 
 /** Namespaces the Host owns. A Plugin can never declare or publish into them. */
 export const RESERVED_EVENT_NAMESPACES = ["molis.", "host."] as const;
@@ -221,7 +222,10 @@ export interface PluginEventLogQuery {
 }
 
 export interface PluginEventsRepository {
-  append(record: Omit<PluginEventRecord, "sequence">): PluginEventRecord;
+  /** `behind`: the pieces of work it was published for, and what set those off (`ActionCallContext.pieces_of_work`). */
+  append(record: Omit<PluginEventRecord, "sequence">, behind?: readonly PieceOfWork[]): PluginEventRecord;
+  /** Those of one event. They are the Host's alone: a record handed to a plugin does not say whose work it came of. */
+  behind(eventId: string): readonly PieceOfWork[];
   list(projectId: string, query?: PluginEventLogQuery): PluginEventRecord[];
   latestSequence(projectId: string): number;
   cursor(

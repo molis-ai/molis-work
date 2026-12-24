@@ -10,8 +10,12 @@ import { createOutgoing, createSender, type Sender } from "./outgoing.js";
 import {
   createRoom,
   createState,
+  headOf,
   imApi,
   projectId,
+  spaceName,
+  titleOf,
+  writeHint,
   type DiscussionState,
   type Room,
 } from "./room.js";
@@ -267,21 +271,40 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
   const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail, objects);
   const { draftKey, draftAdapter } = drafts;
   const { ensureReady, selectTarget, refreshMessages, closeEvents } = room;
-  const { syncPrimaryYield, emitState, paintAll, activeTitle, totalUnreadCount, markLists } = view;
-  const show = async () => {
+  const { syncPrimaryYield, emitState, paintAll, totalUnreadCount, markLists } = view;
+  /**
+   * The conversation that has something new when the one that opens has nothing: the main discussion, then the topics as they are listed.
+   * Someone who was writing a conclusion, was in a step or was led to an old message comes back to that.
+   */
+  const elsewhere = () => {
+    if (state.unread[state.target.threadId] || state.note || steps.open() || state.trail.length) return undefined;
+    return ["", ...sortTopics(state.threads, state.unread).map(({ id }) => id)].find((id) => state.unread[id]);
+  };
+  // On the list of projects another one can be chosen while the last one's room is still held: none of that is said of this one.
+  const held = () => state.projectId === projectId();
+  const show = async (toNew = false) => {
+    const opened = held() && state.booted,
+      { target } = state,
+      // Whatever is in view counts as read at once: whether the conversation that opens has something new is asked before it is seen.
+      stays = !toNew || (opened && Boolean(state.unread[target.threadId]));
     try {
-      if (await ensureReady()) await refreshMessages();
-      else paintAll();
+      if (!(await ensureReady())) return paintAll();
+      // A page that was asleep has not heard what is new; one that opened just now has read the conversation with it.
+      if (!stays && opened) await reading.refresh().catch(() => {});
+      const to = stays || (opened ? target !== state.target : reading.news()) ? undefined : elsewhere();
+      if (to === undefined) await refreshMessages();
+      else await selectTarget(to);
     } catch (error) {
       room.readFailed(error);
     }
   };
-  // On the list of projects another one can be chosen while the last one's room is still held: none of that is said of this one.
-  const held = () => state.projectId === projectId();
+  const shown = (): DiscussionState => (held() ? state : { ...state, members: [], threads: [], target: { kind: "main", threadId: "" } });
   /** The bottom hears this and goes back to the assistant with its own draft. */
   const goRight = () => {
     bindDom();
     state.dockedRight = true;
+    // Whose space it is stands there before the messages are read, and when they cannot be.
+    if (held()) view.paintPlace();
     if (!state.bottomActive) return;
     state.bottomActive = false;
     emitState();
@@ -318,9 +341,10 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       }
       await show();
     },
-    openInSide: async () => {
+    /** `toNew`: the person pressed the discussion's own button, which has a dot for something new and leads there. */
+    openInSide: async (toNew = false) => {
       goRight();
-      await show();
+      await show(toNew);
     },
     closeEvents,
     // The bottom's box stays in use beside a step; what is sent from it is seen among the messages.
@@ -334,9 +358,13 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     carrying: () => state.subjects.length + state.excerpts.length > 0,
     /** For what is brought from outside the discussion into the open conversation's draft (`given.ts`). */
     intake: { state, drafts, view, ensureReady } satisfies DiscussionIntake,
-    activeTitle: () => (held() ? activeTitle() : globalThis.t.text("workbench.discussion.main-title")),
-    memberCount: () => (held() ? state.members.length : 0),
-    topics: () => (held() ? sortTopics(state.threads, state.unread) : []),
+    activeTitle: () => titleOf(shown(), shown().target.threadId),
+    memberCount: () => shown().members.length,
+    head: () => headOf(shown()),
+    /** The open conversation as one line, for the bar it is written in. */
+    address: () => [spaceName(), titleOf(shown(), shown().target.threadId)].filter(Boolean).join(" · "),
+    writeHint: () => writeHint(shown()),
+    topics: () => sortTopics(shown().threads, state.unread),
     unread: () => (held() ? state.unread : {}),
     totalUnread: totalUnreadCount,
     /** Spread over the page, the assistant's panel has a button of its own for the lists, which comes and goes with that. */

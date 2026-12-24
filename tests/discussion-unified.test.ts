@@ -98,7 +98,7 @@ async function openDiscussion(body: string, search?: () => Promise<unknown>, bri
   const asked: Array<{ path: string; body: unknown }> = [];
   const closed: string[] = [], opened: string[] = [];
   const created: FakeNode[] = [];
-  const project = { projectId: "one" };
+  const project: { projectId: string; projectTitle?: string } = { projectId: "one" };
   const empty = new FakeNode(), send = new FakeNode(), dockStatus = new FakeNode(), status = new FakeNode({}, "[data-discussion-status]");
   const elements = new Map([
     ["[data-discussion-messages]", new FakeNode()],
@@ -149,10 +149,10 @@ async function openDiscussion(body: string, search?: () => Promise<unknown>, bri
   };
   browserModule("side-tools/discussion/entry", page).mountDiscussion(search || bridge ? () => ({ search, update() {}, ...bridge }) : undefined);
   const api = (page as typeof page & { molisWorkDiscussion: {
-    dockRight(): Promise<void>; openInSide(): Promise<void>; ensureReady(): Promise<boolean>; syncPrimaryYield(): void;
+    dockRight(): Promise<void>; openInSide(toNew?: boolean): Promise<void>; ensureReady(): Promise<boolean>; syncPrimaryYield(): void;
     send(text: string): Promise<{ state: string }>; draftKey(): string; target(): { threadId: string };
     carrying(): boolean; openInBottom(threadId?: string): Promise<void>; intake: DiscussionIntake;
-    topics(): unknown[]; unread(): object; memberCount(): number; activeTitle(): string;
+    topics(): unknown[]; unread(): object; memberCount(): number; activeTitle(): string; head(): { title: string; note: string }; address(): string; writeHint(): string;
   } }).molisWorkDiscussion;
   assert.equal(await api.ensureReady(), true);
   return { page, window, document, storage, project, api, created, asked, elements, empty, send, status, dockStatus, closed, opened };
@@ -652,6 +652,49 @@ test("IM-12 nothing of the project just left is said of the one now chosen: not 
   refuse();
   assert.equal((await there).state, "failed");
   assert.equal(said.length, 1, "and not over another's");
+});
+
+test("IM-02 the discussion says whose space it is and who can read it, wherever it is named, and never of the one just left", async () => {
+  const { project, api } = await openDiscussion("hi"), { state } = api.intake, main = t.text("workbench.discussion.main-title");
+  const said = () => [api.head().title, api.head().note, api.address(), api.writeHint()];
+  project.projectTitle = "Friday release";
+  assert.deepEqual(said(), [main, "Friday release", "Friday release · " + main, t.text("workbench.discussion.write-in", { name: "Friday release" })], "who can read it waits until its members are read");
+  Object.assign(state, { members: [{ id: "me" }] });
+  assert.equal(api.head().note, "Friday release · " + t.text("workbench.discussion.just-you-now"));
+  Object.assign(state, { members: [{ id: "kim" }] });
+  assert.equal(api.head().note, "Friday release · " + t.text("workbench.discussion.member-count", { count: 1 }), "one member who is somebody else is not you alone");
+  Object.assign(state, { members: [{ id: "me" }, { id: "kim" }], threads: [{ id: "t-1", title: "Mobile too?" }], target: { kind: "thread", threadId: "t-1" } });
+  assert.deepEqual(said(), ["Mobile too?", "Friday release · " + t.text("workbench.discussion.member-count", { count: 2 }), "Friday release · Mobile too?", t.text("workbench.discussion.write-in", { name: "Mobile too?" })]);
+
+  Object.assign(project, { projectId: "personal", projectTitle: "Personal space" });
+  assert.deepEqual(said(), [main, "Personal space · " + t.text("workbench.discussion.only-you"), "Personal space · " + main, t.text("workbench.discussion.write-self")]);
+});
+
+test("IM-03 the discussion's own button leads to what is new; opened any other way, or with something under way, it is where the person was", async () => {
+  const { page, api } = await openDiscussion("hi"), { state } = api.intake, request = page.molisWorkRequest;
+  let unread: Record<string, boolean | number> = { "t-old": true, "t-new": true };
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => path.endsWith("/read") ? { positions: {}, unread } : request(path, options), { show: request.show });
+  Object.assign(state, { threads: [{ id: "t-old", title: "Old", updated_at: "2026-12-01" }, { id: "t-read", title: "Read", updated_at: "2026-12-03" }, { id: "t-new", title: "New", updated_at: "2026-12-02" }] });
+  await api.openInSide();
+  assert.equal(api.target().threadId, "", "a page that opens with the discussion beside it stays where it was");
+  for (const busy of [{ note: "notes/new" }, { trail: ["results"] }]) {
+    Object.assign(state, busy);
+    await api.openInSide(true);
+    assert.equal(api.target().threadId, "", "something under way there: " + Object.keys(busy));
+    Object.assign(state, { note: "", trail: [] });
+  }
+  await api.openInSide(true);
+  assert.equal(api.target().threadId, "t-new", "the unread topic that was written in last");
+  await api.openInSide(true);
+  assert.equal(api.target().threadId, "t-new", "it has something new itself");
+
+  unread = { "": 2, "t-old": true };
+  state.unread = {};
+  await api.openInSide(true);
+  assert.equal(api.target().threadId, "", "the main discussion comes before the topics, also when this page had not heard yet");
+  unread = state.unread = {};
+  await api.openInSide(true);
+  assert.equal(api.target().threadId, "", "nothing new, nowhere to go");
 });
 
 test("IM-04 what was written for a project that is gone goes with it: the Host is asked about the project alone, and what it does not name stays", async () => {

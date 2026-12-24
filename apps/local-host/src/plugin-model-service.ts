@@ -16,7 +16,7 @@ import { preparePrompt, promptRequest } from "./agent-definitions/instructions.j
 import {
   configuredModelChoices, openConfiguredModels, selectConfiguredTextModel, hostTextGeneration, type HostTextGenerationFailure, type HostTextReceipt,
   type HostTextRequestOptions, isModelCallFailureCode, textModelAvailability, textModelRequired, textModelUnavailable, observeHostTextUsage,
-  resolvePrologueInference, readManagedPreferences,
+  resolvePrologueInference, readManagedPreferences, MANAGED_PROVIDER_ID,
 } from "@molis-ai/molis-work-service-models";
 import { outlivesCall } from "./extension-host/marshal.js";
 import type { PluginPlatformHome } from "./home-side.js";
@@ -67,8 +67,17 @@ export function pluginModelFor(home: PluginPlatformHome | null | undefined, defi
 /** Either builds the service: `model:read` for the list and availability, `model:invoke` for those and requests. */
 
 
+/**
+ * The Home a call's model is looked up in. In a team space the platform's models are the team's, and the member's own services stay in their
+ * own Home: one they named is looked for there, whichever is in use.
+ */
+function modelHome(home: PluginPlatformHome, selection: PluginModelSelection | undefined, team: ReturnType<typeof teamPluginModelHome>): string {
+  const managed = (!selection || selection.provider_id === MANAGED_PROVIDER_ID) && readManagedPreferences(home.directory).active_track === "managed";
+  return team && !managed ? team.directory : home.directory;
+}
+
 function configuredTextModel(home: PluginPlatformHome, selection: PluginModelSelection | undefined, team: ReturnType<typeof teamPluginModelHome>) {
-  if (!team || readManagedPreferences(home.directory).active_track === "managed") return hostTextGeneration({ homeDirectory: home.directory, selection });
+  if (!team || modelHome(home, selection, team) === home.directory) return hostTextGeneration({ homeDirectory: home.directory, selection });
   const selected = selection ?? configuredModelChoices(team.directory)[0];
   if (!selected) return undefined;
   return hostTextGeneration({ homeDirectory: team.directory, selection: selected, resolveInference: () => resolvePrologueInference(home.directory) });
@@ -223,7 +232,7 @@ export function createPluginModelPort(
     choices: () => {
       try {
         const team = teamPluginModelHome(home.directory);
-        return configuredModelChoices(team && readManagedPreferences(home.directory).active_track !== "managed" ? team.directory : home.directory);
+        return configuredModelChoices(modelHome(home, undefined, team), team?.directory);
       }
       catch (error) { throw error instanceof ActionError && !isPluginRaised(error) ? platformRefusal(error) : error; }
     },
@@ -237,10 +246,9 @@ export function createPluginModelPort(
         let label: string | undefined, vision: boolean | undefined;
         const state = textModelAvailability(() => {
           if (!configuredTextModel(home, selection, team)) return false;
-          const modelHome = team && readManagedPreferences(home.directory).active_track !== "managed" ? team.directory : home.directory;
-          const catalog = openConfiguredModels(modelHome);
+          const directory = modelHome(home, selection, team), catalog = openConfiguredModels(directory);
           try {
-            const selected = catalog && selectConfiguredTextModel(modelHome, catalog.store, selection);
+            const selected = catalog && selectConfiguredTextModel(directory, catalog.store, selection);
             // What a plugin may show the person: the connection and model they configured, not the runtime underneath (F-01).
             if (selected) { label = `${selected.provider.display_name} · ${selected.model.model_id}`; vision = selected.model.vision; }
             return true;

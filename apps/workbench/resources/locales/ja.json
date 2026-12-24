@@ -14659,6 +14659,7 @@
     "workbench.settings-models.managed-monthly-used": "今月の使用量",
     "workbench.settings-models.managed-billed-to": "課金主体",
     "workbench.settings-models.managed-enable": "プラットフォームクレジットモデルを有効にする",
+    "workbench.settings-models.managed-enable-hint": "モデルを個別に選んでいないところで使います。個別に選んだところは、選んだモデルのままです。",
     "workbench.settings-models.managed-default-model": "既定の管理モデル",
     "workbench.notification.owner-platform": "プラットフォーム",
     "workbench.notification.owner-assistant": "アシスタント",

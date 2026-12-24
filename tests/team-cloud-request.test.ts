@@ -22,7 +22,7 @@ import { createHostObservation } from '../apps/local-host/dist/observation-host.
 import { homePrompts } from '../apps/local-host/dist/agent-definitions/instructions.js';
 import { pluginPrompts, registerPluginAgentDefinitions } from '../apps/local-host/dist/plugin-instructions.js';
 import { createPluginModelPort } from '../apps/local-host/dist/plugin-model-service.js';
-import { bindPrologueInference } from "@molis-ai/molis-work-service-models";
+import { bindManagedAccount, bindPrologueInference, saveManagedPreferences } from "@molis-ai/molis-work-service-models";
 import { bindTeamAi, invokeManaged, readTeamAiAccess } from '../apps/local-host/dist/team-ai.js';
 import { handleTeamAiHttp, runTeamAi } from '../apps/local-host/dist/team-ai.js';
 import { castTeamApproval } from '../apps/local-host/dist/team-spaces.js';
@@ -279,6 +279,14 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
     });
   assert.deepEqual(port.choices().map(model => model.model_id), ['alice-model']);
   assert.equal(port.availability().runtime_label, 'alice · alice-model');
+  // With the team's platform credits on, the member can still name their own model; it is looked for in their own Home, not in the team's.
+  saveManagedPreferences(teamHome, { active_track: 'managed' });
+  const endCredits = bindManagedAccount(teamHome, { lease: authority.lease, assertCurrent: () => authority.lease.assertCurrent() });
+  assert.deepEqual([...new Set(port.choices().map(model => model.provider_id))], ['molis-managed', 'alice']);
+  assert.equal(port.availability({ provider_id: 'alice', model_id: 'alice-model' }).runtime_label, 'alice · alice-model');
+  assert.match(port.availability().runtime_label ?? '', /molis\/deepseek-flash$/);
+  endCredits();
+  saveManagedPreferences(teamHome, { active_track: 'byok' });
   assert.deepEqual(await pagesRequest(), { text: 'fixture answer', command: 'summarize', style: undefined });
 
   assert.deepEqual(pagesDeltas, ["fixture ", "answer"], "a current recipient receives the provider's original sequence");

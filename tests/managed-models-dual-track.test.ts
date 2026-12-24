@@ -7,9 +7,11 @@ import { LocalSqliteStorage, ensureStorageSpace, teamStorageSpace } from "@molis
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  ModelProviderStore, bindManagedAccount, clearManagedStatusCache, configuredModelChoices, hostCompleteText, managedSettingsView,
-  saveManagedPreferences, type HostTextOptions,
+  ModelProviderStore, bindManagedAccount, clearManagedStatusCache, configuredModelChoices, configuredRunModel, hostCompleteText, judgmentModelOptions,
+  judgmentModelStatus, managedSettingsView, openConfiguredModels, saveManagedPreferences, type HostTextOptions,
 } from "@molis-ai/molis-work-service-models";
+import { JUDGMENT_MODEL_SETTING } from "@molis-ai/molis-work-contracts/services/models";
+import { keepModelSetting } from "./fixtures/model-settings.js";
 import { MolisWorkLocalHost, ensureSystemAgentService, initializeCatalog } from "@molis-ai/molis-work-app-local-host";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
@@ -206,6 +208,42 @@ test("managed track 402 stays on managed and never silently falls back to a conf
   });
   assert.equal(calls.length, 1, "BYOK provider was not called as a fallback");
   assert.equal(calls[0].endpoint, "https://sync.example.test/v1/ai/local/chat/completions");
+});
+
+test("a model the person named stays theirs while platform credits are on; only a call that names none uses the platform's", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  addKeylessByokProvider(home);
+  const { controller } = bindLease(home, t);
+  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-flash" });
+  const own = { provider_id: "ollama", model_id: "llama-local" };
+  const { calls, resolveInference } = fakeResolver(answer);
+  const named = () => hostCompleteText({ homeDirectory: home, selection: own, resolveInference });
+  await named()!("named");
+  await hostCompleteText({ homeDirectory: home, resolveInference })!("unnamed");
+  assert.deepEqual(calls.map(call => call.endpoint), ["http://127.0.0.1:11434/v1/chat/completions", "https://sync.example.test/v1/ai/local/chat/completions"]);
+
+  // An Agent's round, and a judgment the person gave a model of its own.
+  const round = (selection?: typeof own) => {
+    const opened = openConfiguredModels(home)!;
+    try { const run = configuredRunModel(home, opened.store, selection); return run && [run.provider.provider_id, run.managed]; } finally { opened.storage.close(); }
+  };
+  assert.deepEqual([round(own), round()], [["ollama", false], ["molis-managed", true]]);
+  assert.equal(round({ provider_id: "molis-managed", model_id: "molis/gone" }), null, "a platform model that is gone is not replaced by another");
+  keepModelSetting(home, JUDGMENT_MODEL_SETTING, own);
+  const { current, follows_default } = judgmentModelStatus(home);
+  assert.deepEqual([current?.provider_id, current?.label, follows_default], ["ollama", "Llama Local", false]);
+
+  // It can still be picked, after the platform's.
+  assert.deepEqual([...new Set(configuredModelChoices(home).map(choice => choice.provider_id))], ["molis-managed", "ollama"]);
+  assert.ok(judgmentModelOptions(home).some(option => option.provider_id === "ollama"));
+
+  // Signed out: nothing is offered to start with and a call that names none has no model, but the named one goes on.
+  controller.abort();
+  assert.deepEqual(configuredModelChoices(home), []);
+  assert.equal(hostCompleteText({ homeDirectory: home, resolveInference }), undefined);
+  await named()!("named again");
+  assert.equal(calls.at(-1)!.endpoint, "http://127.0.0.1:11434/v1/chat/completions");
 });
 
 test("BYOK track errors never silently switch to platform credits", async t => {

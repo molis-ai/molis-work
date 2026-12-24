@@ -42,34 +42,49 @@ export function openConfiguredModels(home: string): { storage: LocalSqliteStorag
   } catch (error) { storage.close(); throw error; }
 }
 
-export function configuredModelChoices(home: string): { provider_id: string; model_id: string; label: string; vision?: boolean; reasoning_effort: boolean }[] {
+interface ModelChoice { provider_id: string; model_id: string; label: string; vision?: boolean; reasoning_effort: boolean }
+
+/**
+ * What a call may name. While the platform's models are in use they come first and the person's own services follow, read from `ownHome` when
+ * those are kept in another Home (a team space). When the platform's cannot be used nothing is listed: a page starts with the
+ * first, and that must not become the person's own key by itself.
+ */
+export function configuredModelChoices(home: string, ownHome = home): ModelChoice[] {
   const opened = openConfiguredModels(home);
   if (!opened) return [];
   try {
     const preferences = managedPreferences(opened.store);
-    if (preferences.active_track === "managed") return managedChoiceList(home, preferences.model_id);
-    const candidates = ownTextProviders(home, opened.store).filter(provider => provider.models.some(model => model.enabled));
-    if (!candidates.length) return [];
-    const keyedAvailability = candidates.some(provider => provider.auth_mode !== "none")
-      ? withConnectorConnections(home, store => {
-        const byCredential = new Map<string, ConnectorConnectionRecord>();
-        for (const connection of store.list("model-api")) {
-          const ref = connection.credential_ref;
-          if (ref && !byCredential.has(ref)) byCredential.set(ref, connection);
-        }
-        return new Map(candidates.filter(provider => provider.auth_mode !== "none")
-          .map(provider => [provider.provider_id, providerAvailability(home, provider, ref => ({ store, connection: byCredential.get(ref) }))]));
-      }, true)
-      : undefined;
-    return candidates.flatMap(provider => {
-      const availability = provider.auth_mode === "none" ? providerAvailability(home, provider) : keyedAvailability?.get(provider.provider_id);
-      if (!availability?.available) return [];
-      return provider.models.filter(model => model.enabled).map(model => ({
-        provider_id: provider.provider_id, model_id: model.model_id, ...(model.vision === undefined ? {} : { vision: model.vision }),
-        reasoning_effort: model.reasoning_effort === true, label: `${provider.display_name} · ${model.display_name ?? model.model_id}`,
-      }));
-    });
+    if (preferences.active_track !== "managed") return ownModelChoices(home, opened.store);
+    const managed = managedChoiceList(home, preferences.model_id);
+    if (!managed.length) return [];
+    if (ownHome === home) return [...managed, ...ownModelChoices(home, opened.store)];
+    const own = openConfiguredModels(ownHome);
+    try { return own ? [...managed, ...ownModelChoices(ownHome, own.store)] : managed; } finally { own?.storage.close(); }
   } finally { opened.storage.close(); }
+}
+
+function ownModelChoices(home: string, store: ModelProviderStore): ModelChoice[] {
+  const candidates = ownTextProviders(home, store).filter(provider => provider.models.some(model => model.enabled));
+  if (!candidates.length) return [];
+  const keyedAvailability = candidates.some(provider => provider.auth_mode !== "none")
+    ? withConnectorConnections(home, connections => {
+      const byCredential = new Map<string, ConnectorConnectionRecord>();
+      for (const connection of connections.list("model-api")) {
+        const ref = connection.credential_ref;
+        if (ref && !byCredential.has(ref)) byCredential.set(ref, connection);
+      }
+      return new Map(candidates.filter(provider => provider.auth_mode !== "none")
+        .map(provider => [provider.provider_id, providerAvailability(home, provider, ref => ({ store: connections, connection: byCredential.get(ref) }))]));
+    }, true)
+    : undefined;
+  return candidates.flatMap(provider => {
+    const availability = provider.auth_mode === "none" ? providerAvailability(home, provider) : keyedAvailability?.get(provider.provider_id);
+    if (!availability?.available) return [];
+    return provider.models.filter(model => model.enabled).map(model => ({
+      provider_id: provider.provider_id, model_id: model.model_id, ...(model.vision === undefined ? {} : { vision: model.vision }),
+      reasoning_effort: model.reasoning_effort === true, label: `${provider.display_name} · ${model.display_name ?? model.model_id}`,
+    }));
+  });
 }
 
 export function validateTextModelUrl(address: string): string {
@@ -138,15 +153,15 @@ function ownTextProviders(home: string, store: ModelProviderStore): readonly Mod
 }
 
 /**
- * The models a call may use, in the one order every call follows: the platform's while the person has them in use, else their own services'
- * in turn; a named one is alone. No key is looked at yet.
+ * The models a call may use, in the one order every call follows. A named one is alone, whichever is in use: turning the platform's models
+ * on replaces no choice the person made (user decision 2026-12-23). When none is named: the platform's while they are in use, else the
+ * person's own services in turn. No key is looked at yet.
  */
 function textModelCandidates(home: string, store: ModelProviderStore, selection?: TextModelSelection): readonly { provider: ModelProviderRecord; model: ModelRecord }[] {
   const preferences = managedPreferences(store);
-  const explicitManaged = selection?.provider_id === MANAGED_PROVIDER_ID;
-  if (explicitManaged || preferences.active_track === "managed") {
-    const modelId = explicitManaged && isManagedModelId(selection?.model_id) ? selection.model_id : preferences.model_id;
-    const managed = managedModelRecord(home, modelId);
+  if (selection ? selection.provider_id === MANAGED_PROVIDER_ID : preferences.active_track === "managed") {
+    const modelId = selection ? selection.model_id : preferences.model_id;
+    const managed = isManagedModelId(modelId) ? managedModelRecord(home, modelId) : undefined;
     // Never silently fall back to a saved BYOK provider when the managed track cannot run.
     return managed ? [managed] : [];
   }

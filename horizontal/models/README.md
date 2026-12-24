@@ -10,7 +10,7 @@ The Host hands itself over once, when its entry loads (`provideModelHost` in `ap
 
 **The platform's own models** (`managed-models.ts`). The models paid for with the person's account: the choice between them and the person's own keys, the account they are billed to, and their retries.
 
-**The choice** (`configured-models.ts`, `model-settings.ts`, `judgment-choice.ts`). One order says which model is used when none is named (`textModelCandidates`), for an Agent's round (`configuredRunModel`) and a single call (`selectConfiguredTextModel`) alike: the first whose connection can be used. One comparison says whether a send still rests on what it started with (`modelSendBinding`), for text, dictation and judgments alike.
+**The choice** (`configured-models.ts`, `model-settings.ts`, `judgment-choice.ts`). One order says which model is used when none is named (`textModelCandidates`), for an Agent's round (`configuredRunModel`) and a single call (`selectConfiguredTextModel`) alike: the first whose connection can be used. While platform credits are on that is the platform's model; a model the person named stays the one they named. One comparison says whether a send still rests on what it started with (`modelSendBinding`), for text, dictation and judgments alike.
 
 **The single text call** (`host-complete-text.ts`, `prologue-inference-host.ts`). `hostTextGeneration` and what is built on it, over the inference service bound to the Home.
 

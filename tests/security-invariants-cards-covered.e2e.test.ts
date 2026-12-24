@@ -3,6 +3,7 @@ import test, { type TestContext } from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { LOOK_MS, STEADY_MS, UNSEEN_MS } from "./fixtures/steady-press.js";
 import { until } from "./fixtures/workbench-audit-browser.js";
 
 // S-plugin-send-card, S-plugin-connection-card, S-package-install-sheet, S-plugin-letter-card, S-47: what the platform asks on a plugin's page is decided by a
@@ -42,7 +43,7 @@ async function cleared(browser: Browser, main: Page, place: { left: number; top:
 }
 
 /** `view`: the window the cards are drawn in, the workbench's own or a side view's. Each request that would write is counted in it, and turned down. */
-async function cards(browser: Browser, page: Page, main: Page, view: string, place: string) {
+async function cards(t: TestContext, browser: Browser, page: Page, main: Page, view: string, place: string) {
   const { command, sessionId } = browser, find = (kind: Kind, part = "") => `${view}.document.querySelector(${JSON.stringify(`${CARDS[kind].area} ${part}`.trim())})`, button = (kind: Kind) => find(kind, `[data-framed-control="${CARDS[kind].control}"]`);
   await browser.evaluate(`void (view => { const real = view.fetch, reads = ${JSON.stringify(Object.fromEntries(KINDS.map(kind => [kind, CARDS[kind].read])))};
     const answer = (value, status = 200) => Promise.resolve(new view.Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } }));
@@ -55,13 +56,15 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
       if (["read", "preview"].includes(JSON.parse(init.body).operation)) return answer(reads[kind]);
       window.written++; return answer({ error: "not now", code: "stub" }, 409);
     }; })(${view})`);
-  // Whether anything took the card's half second away between the moment it was ready and a press: it moved, or the page came to a stop, as on a busy runner.
-  // What the card itself does with the press, however long that takes, is no such thing.
-  await browser.evaluate(`void (view => { let last = view.performance.now(), box = "", held = false; view.calm = true;
-    const look = () => { const area = view.document.querySelector("[data-framed-area] > section"), at = area?.getBoundingClientRect(); return at ? [at.x, at.y, at.width, at.height, area.hasAttribute("data-unready")].join() : ""; };
-    const beat = () => { const now = view.performance.now(); if (now - last > 390 || !held && look() !== box) view.calm = false; last = now; };
-    view.isReady = () => { last = view.performance.now(); box = look(); held = false; view.calm = true; };
-    view.setInterval(beat, 50); for (const name of ["pointerdown", "keydown", "click"]) { view.addEventListener(name, () => { beat(); held = true; }, true); view.addEventListener(name, () => { last = view.performance.now(); }); } })(${view})`);
+  // Whether something other than the platform's own judgement took the card's half second away between the moment it was ready and the click: the card changed
+  // place, or the whole page came to a stop, as on a busy runner. What the card says of itself (`data-unready`) is no such thing, nor is the time it takes over the
+  // press, nor what comes after the click. A stop long enough for the platform to start the time again (`UNSEEN_MS` since its last look, one every `LOOK_MS`) is always seen.
+  await browser.evaluate(`void (view => { let last = view.performance.now(), place = "", pressed = false, done = false; view.calm = true;
+    const look = () => { const at = view.document.querySelector("[data-framed-area] > section")?.getBoundingClientRect(); return at ? [at.x, at.y, at.width, at.height].join() : ""; };
+    const beat = () => { if (done) return; const now = view.performance.now(); if (now - last > ${UNSEEN_MS - LOOK_MS - 10} || !pressed && look() !== place) view.calm = false; last = now; };
+    view.isReady = () => { last = view.performance.now(); place = look(); pressed = done = false; view.calm = true; };
+    view.setInterval(beat, ${LOOK_MS / 2}); for (const name of ["pointerdown", "keydown", "click"]) {
+      view.addEventListener(name, () => { beat(); pressed = true; if (name === "click") done = true; }, true); view.addEventListener(name, () => { last = view.performance.now(); }); } })(${view})`);
   /** Where the middle of the card's button is, seen from the workbench's own window. */
   const at = (kind: Kind) => browser.evaluate<{ x: number; y: number }>(`(() => { const box = ${button(kind)}.getBoundingClientRect(), around = ${view}.frameElement?.getBoundingClientRect() ?? { x: 0, y: 0 }; return { x: around.x + box.x + box.width / 2, y: around.y + box.y + box.height / 2 }; })()`);
   const note = (kind: Kind) => browser.evaluate<string>(`${find(kind, CARDS[kind].note + ":not([data-said-before])")}?.textContent ?? ""`);
@@ -83,16 +86,35 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
     if (said !== "written") assert.equal(await browser.evaluate("window.written"), 0);
     return said;
   };
-  /** One press on a card that is ready counts. Only where the page itself says that the card moved or everything stood still meanwhile does the person get to press again. */
+  /** Whether nothing disturbed the page since it was last said to be ready. Said in the test's report when something did, so that it is known how often. */
+  const calm = async (what: string): Promise<boolean> => {
+    const quiet = await browser.evaluate<boolean>(`${view}.calm`);
+    if (!quiet) t.diagnostic(`${what}: the page stood still or the card changed place before the click; pressed again`);
+    return quiet;
+  };
+  /**
+   * One press on a card that is ready counts. This is no second run of a test that failed: a press refused while nothing disturbed the page fails at once, and what
+   * must be refused is pressed once, with `press`. Only where the page itself says that it was disturbed does the person press again, as anybody would whom
+   * the card asks to; four times in a row is no accident any more.
+   */
   const counts = async (kind: Kind, how = () => press(kind)): Promise<string> => {
     for (let tries = 1; ; tries++) {
       const said = await how();
-      if (said !== JUST_MOVED || tries === 4 || await browser.evaluate<boolean>(`${view}.calm`)) return said;
+      if (said !== JUST_MOVED || tries === 4 || await calm(kind)) return said;
       await ready(kind);
     }
   };
+  /** The same for a box that is no card, whose press shows in what it leads to. */
+  const lands = async (what: string, press: () => Promise<void>, done: string): Promise<void> => {
+    for (let tries = 1; ; tries++) {
+      await browser.evaluate(`${view}.isReady()`);
+      await press();
+      if (tries === 4 || await calm(what)) return browser.waitFor(done);
+      if (await browser.waitFor(done, 3_000).then(() => true, () => false)) return;
+    }
+  };
   return {
-    press, counts, ready, at,
+    press, counts, lands, ready, at,
     focus: async (kind: Kind) => { await browser.evaluate(`${button(kind)}.focus()`); await ready(kind); },
     enter: (kind: Kind) => came(kind, async () => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId); }),
     /** How far the bottom bar's own box reaches over the card, and whether anything drawn in it does. */
@@ -168,7 +190,7 @@ async function open(t: TestContext) {
 test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package-install-sheet a card under the platform's toast, or with one line of it covered, takes no press and says so; uncovered it takes the first", { timeout: 240_000 }, async t => {
   const { browser, stage } = await open(t);
   await browser.setViewport(900, 900);
-  const drawn = await cards(browser, stage, stage, "window", "left:24px;bottom:6px;width:560px");
+  const drawn = await cards(t, browser, stage, stage, "window", "left:24px;bottom:6px;width:560px");
   for (const kind of KINDS) await pressedUncovered(drawn, kind);
 
   const { ask, press, counts, ready, cover, uncover } = drawn;
@@ -196,13 +218,16 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
 
   // How long those looks take on a slow computer is no time in which nobody looked: one press still counts.
   await ask("send");
-  await browser.evaluate(`void (() => { const real = Document.prototype.elementFromPoint, sheets = document.adoptedStyleSheets.length, slow = window.slowLooks = { wide: 0, close: 0 };
-    window.addEventListener("pointerdown", () => { Document.prototype.elementFromPoint = function (...at) {
-      const look = this.adoptedStyleSheets.length > sheets ? "close" : "wide";
-      if (!slow[look]) { slow[look]++; for (const end = performance.now() + 700; performance.now() < end;); }
-      if (slow.close) Document.prototype.elementFromPoint = real;
-      return real.apply(this, at); }; }, { capture: true, once: true }); })()`);
-  assert.deepEqual([await counts("send"), await browser.evaluate("window.slowLooks")], ["written", { wide: 1, close: 1 }], "on a slow computer");
+  const slowly = async () => {
+    await browser.evaluate(`void (() => { const real = Document.prototype.elementFromPoint, sheets = document.adoptedStyleSheets.length, slow = window.slowLooks = { wide: 0, close: 0 };
+      window.addEventListener("pointerdown", () => { Document.prototype.elementFromPoint = function (...at) {
+        const look = this.adoptedStyleSheets.length > sheets ? "close" : "wide";
+        if (!slow[look]) { slow[look]++; for (const end = performance.now() + 700; performance.now() < end;); }
+        if (slow.close) Document.prototype.elementFromPoint = real;
+        return real.apply(this, at); }; }, { capture: true, once: true }); })()`);
+    return press("send");
+  };
+  assert.deepEqual([await counts("send", slowly), await browser.evaluate("window.slowLooks")], ["written", { wide: 1, close: 1 }], "on a slow computer");
 
   // Two pages side by side: the layer the divider stands in lies over both and covers neither.
   await browser.setViewport(1440, 900);
@@ -237,7 +262,7 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   // The same plugin's main page stands beside it, and says what it likes in the toast of the window around both.
   await side.click("[data-rk-act=expand]");
   await stage.waitFor("window.pageHost && document.querySelector('.rk-two')?.checkVisibility()", 60_000);
-  const drawn = await cards(browser, side, stage, `document.querySelector(${JSON.stringify(frame)}).contentWindow`, "left:6px;bottom:6px;width:calc(100vw - 12px)");
+  const drawn = await cards(t, browser, side, stage, `document.querySelector(${JSON.stringify(frame)}).contentWindow`, "left:6px;bottom:6px;width:calc(100vw - 12px)");
   for (const kind of KINDS) await pressedUncovered(drawn, kind);
   await written(browser);
   await drawn.ask("send", "left:6px;bottom:0;width:calc(100vw - 12px)");
@@ -264,9 +289,8 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
     await press(gone + 50);
     await until(words, text => text === JUST_MOVED, `${name}: the toast went just before the press`);
     assert.equal(await browser.evaluate("window.written"), 0, name);
-    await browser.waitFor(`performance.timeOrigin + performance.now() > ${gone} + 700`);
-    await press();
-    await browser.waitFor("window.written === 1");
+    await browser.waitFor(`performance.timeOrigin + performance.now() > ${gone} + ${STEADY_MS + 200}`);
+    await drawn.lands(name, press, "window.written === 1");
   };
   // The switch that lets this project's AI reach the network again.
   await side.evaluate(`void (() => { const place = document.createElement("div"); place.id = "network-place"; place.style.cssText = "position:fixed;z-index:9;left:6px;bottom:260px"; document.body.append(place); pageHost.network.show(place, null); })()`);
@@ -302,6 +326,5 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   assert.equal(await browser.evaluate("window.written"), 0);
   await stage.evaluate("pageHost.showToast('好了', { duration: 1200 })");
   await browser.waitFor("![...document.querySelectorAll('[data-toast], [data-molis-host-toast]')].some(toast => toast.checkVisibility({ visibilityProperty: true, opacityProperty: true }))");
-  await turn();
-  await browser.waitFor("window.written > 0");
+  await drawn.lands("turning a plugin on", turn, "window.written > 0");
 });

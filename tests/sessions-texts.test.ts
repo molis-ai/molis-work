@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -90,4 +91,17 @@ test("D-17: mentioning a session brings its conversation, redacted, in pages tha
   const head = await service.subjectRead({ subject_id: alpha, page_size: 1 }, PERSON);
   assert.deepEqual([head.title, head.content.length], [whole.title, 1]);
   await assert.rejects(service.subjectRead({ subject_id: alpha }, AGENT), { code: "actions.forbidden" });
+});
+
+test("SessionTexts preserves the original SQLite error when SQLite auto-rolls back a keep transaction", async t => {
+  const { service, alpha, beta } = await setup(t);
+  await service.subjectRead({ subject_id: alpha }, PERSON);
+  const db = (service.texts as unknown as { db: DatabaseSync }).db;
+  const cause = "database or disk is full";
+  db.exec(`CREATE TRIGGER disk_full BEFORE INSERT ON lines BEGIN SELECT RAISE(ROLLBACK, '${cause}'); END`);
+  await assert.rejects(service.subjectRead({ subject_id: beta }, PERSON), { message: cause });
+  assert.equal(db.isTransaction, false);
+  db.exec("DROP TRIGGER disk_full");
+  const recovered = await service.subjectRead({ subject_id: beta }, PERSON);
+  assert.match(recovered.content, /Padding again/u);
 });

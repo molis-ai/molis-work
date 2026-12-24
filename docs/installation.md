@@ -34,7 +34,7 @@ pnpm desktop:start:macos    # 启动已安装 App
 
 项目使用不可变的 `project_id` 区分，显示名称可以改名或重名；每个项目都有自己的 `molis-work.db` 及按插件隔离的 `libraries/<plugin_uuid>.db` 分区库（个人空间位于 `projects/personal/`）。`projects/catalog.db` 保存项目身份、可选 Session 绑定、workspace 与多个项目的历史关联、可选目录默认（`workspace_default`），以及删除收据；项目库位置从 Home 与 project_id 推导（catalog1），不复制 Goal 事实，也不依赖 Git。MCP 连接支持显式设置 `binding_scope=workspace_default` 以在同目录新 Session 自动衔接，普通选择则记录候选历史。解绑关联不删除项目；删除项目及其 DB 必须单独确认。
 
-旧 Sessions 插件已下线；外部 AI 会话的只读发现与历史由横向服务 `horizontal/sessions` 承担（`home/home.db` 的 `external_sessions` / `session_*`），不替代实际访问与执行的有效授权。本页安装及 MCP 接入步骤描述现行行为。
+旧 Sessions 插件已下线；外部 AI 会话的发现、历史、控制与交接由横向服务 `horizontal/sessions` 承担（`home/home.db` 的 `external_sessions` / `session_*`），不替代实际访问与执行的有效授权。本页安装及 MCP 接入步骤描述现行行为。
 
 ### npm 路径上的飞书/Lark 连接器：两件已知并接受的事
 

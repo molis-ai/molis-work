@@ -346,7 +346,7 @@ test("a file picked while Git reads how a commit ended stays open, and one that 
     await frame.waitFor("!document.querySelector('[data-git-commit]').disabled", 30_000);
     await frame.click("[data-git-commit]");
     await frame.waitFor("document.querySelector('[data-git-results]').dataset.kind === 'review' && !document.querySelector('[data-git-refresh]').disabled", 30_000);
-    await frame.evaluate("{window.stateHeld = false; window.stateGate = new Promise(resolve => { window.openGate = resolve; });}");
+    await frame.evaluate("{window.stateHeld = false; window.stateGate = new Promise(resolve => { window.openGate = resolve; }); void 0;}");
     try {
       await decide(ctx, "approve");
       await frame.waitFor("window.stateHeld === true", 30_000);

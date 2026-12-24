@@ -34,7 +34,10 @@ test("a push that was cut off is checked on its card in Git's page, and going on
   // Within reach as the card opens, not under the message box.
   await browser.waitFor("(() => { const button = document.querySelector('[data-review-acknowledge]'), box = button.getBoundingClientRect(); return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)); })()");
   await browser.click("[data-review-acknowledge]");
-  await frame.waitFor("document.querySelector('[data-git-push]').checkVisibility() && !document.querySelector('[data-git-push]').disabled && document.querySelector('[data-git-browser]').innerText.includes('可以继续用这个文件夹')", 30_000);
+  // Back at the list, which says so. Whether there is still something to push depends on how much git heard before it was cut off.
+  await frame.waitFor("document.querySelector('[data-git-browser]').checkVisibility() && document.querySelector('[data-git-browser]').innerText.includes('可以继续用这个文件夹')", 30_000)
+    .catch(async error => { throw new Error(await frame.evaluate<string>("document.body.innerText"), { cause: error }); });
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-waiting]').checkVisibility()"), false);
   assert.doesNotMatch(await frame.evaluate<string>("document.querySelector('[data-git-browser]').innerText"), /请在审批卡上核对/u);
   assert.equal(await frame.evaluate("document.querySelector('[data-git-recent] li').dataset.outcome"), "unconfirmed");
   await shot("3-free-again");

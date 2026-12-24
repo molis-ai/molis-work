@@ -1,4 +1,3 @@
-import { setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon, recurrenceTimingText, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RunStep, WorkflowRun } from "../run.js";
@@ -33,7 +32,7 @@ const ranWords = ({ by, state }: Pick<WorkflowRun, "by" | "state">) => by ? t.te
 export function drawList({ ui, listEl }: WorkflowsPage): void {
   if (!ui.loaded) return;
   if (!ui.list.length) {
-    setHtmlIfChanged(listEl, `<div class="mw-empty wf-empty"><span class="mw-empty__mark">${icon("workflow")}</span><strong>${t("workflows.list.empty-title")}</strong><p>${t("workflows.list.empty-hint")}</p>
+    redrawList(listEl, `<div class="mw-empty wf-empty"><span class="mw-empty__mark">${icon("workflow")}</span><strong>${t("workflows.list.empty-title")}</strong><p>${t("workflows.list.empty-hint")}</p>
       <button type="button" class="mw-btn mw-btn--secondary" data-wf="new">${icon("plus")}<span>${t("workflows.page.new")}</span></button></div>`);
     return;
   }
@@ -43,7 +42,7 @@ export function drawList({ ui, listEl }: WorkflowsPage): void {
     return `<button type="button" class="wf-row directory-list-row${here ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}" data-frame-asset-title="${esc(title)}"${here ? ' aria-current="page"' : ""}>`
       + `<span class="wf-row__title">${esc(title)}</span><span class="wf-row__note"${last && last.state !== "running" && open(last.state) ? " data-you" : ""}>${esc(note)}</span></button>`;
   }).join("");
-  setHtmlIfChanged(listEl, `<nav class="mw-dir__list wf-rows" aria-label="${t("workflows.directory.name")}">${rows}</nav>${ui.listCursor ? button(t("workflows.page.more"), "more-list", {}, "ghost") : ""}`);
+  redrawList(listEl, `<nav class="mw-dir__list wf-rows" aria-label="${t("workflows.directory.name")}">${rows}</nav>${ui.listCursor ? button(t("workflows.page.more"), "more-list", {}, "ghost") : ""}`);
 }
 
 // ── What a step did, under it ──
@@ -231,9 +230,11 @@ export const sameSteps = (left: readonly WorkflowStep[], right: readonly Workflo
 
 /** Every attribute a drawing of this page has ever carried. One it never writes (the mark of an open menu's word, one the shell adds) is not its to compare or take away. */
 const drawn = new Set<string>();
+/** How a part stands, never which part it is: a run that begins or ends by itself puts these on and takes them off, and what is inside stays. */
+const MARKS = ["data-locked", "data-done", "data-skipped", "data-aside"];
 function bare(node: Element): Element {
   const copy = node.cloneNode() as Element;
-  for (const name of copy.getAttributeNames()) if (!drawn.has(name)) copy.removeAttribute(name);
+  for (const name of copy.getAttributeNames()) if (!drawn.has(name) || MARKS.includes(name)) copy.removeAttribute(name);
   return copy;
 }
 /** The platform's card, or the repeat editor, stands in this very place: it stays while the place is for the same thing. */
@@ -246,29 +247,38 @@ function renew(shown: ParentNode & Node, next: ParentNode & Node, stays?: { read
     const old = now[index];
     if (!old) shown.appendChild(node);
     else if (old.isEqualNode(node) || node === stays?.at && old === stays.node || samePlace(old, node)) return;
-    else if (old instanceof Element && node instanceof Element && bare(old).isEqualNode(bare(node))) renew(old, node, stays);
+    else if (old instanceof Element && node instanceof Element && bare(old).isEqualNode(bare(node))) {
+      for (const mark of MARKS) old.toggleAttribute(mark, node.hasAttribute(mark));
+      renew(old, node, stays);
+    }
     else old.replaceWith(node);
   });
   for (const extra of now.slice(then.length)) extra.remove();
 }
 
+function parsed(html: string): DocumentFragment {
+  const next = document.createElement("template");
+  next.innerHTML = html;
+  for (const node of next.content.querySelectorAll("*")) for (const name of node.getAttributeNames()) drawn.add(name);
+  return next.content;
+}
+const redrawList = (list: HTMLElement, html: string) => renew(list, parsed(html));
+
 /** Draws the page again without taking the words from under the person: where they are typing keeps its text and its cursor. */
 function redraw(view: HTMLElement, html: string): void {
   const active = document.activeElement, typing = active instanceof HTMLElement && view.contains(active) ? active : null;
-  const key = typing && keyOf(typing), next = document.createElement("template");
-  next.innerHTML = html;
-  for (const node of next.content.querySelectorAll("*")) for (const name of node.getAttributeNames()) drawn.add(name);
+  const key = typing && keyOf(typing), next = parsed(html);
   // The word whose menu is open keeps its mark even when it now says something else, so closing the menu leads back to it.
   const opened = view.querySelector<HTMLElement>("[data-open]"), again = opened && keyOf(opened);
   if (again) queueMicrotask(() => { if (!opened.isConnected) view.querySelector(again)?.setAttribute("data-open", ""); });
   if (typing && key && (typing.isContentEditable || typing instanceof HTMLInputElement && typing.type !== "checkbox" || typing instanceof HTMLTextAreaElement)) {
-    const place = next.content.querySelector(key);
+    const place = next.querySelector(key);
     // The very node stays: moving it keeps its selection, which writing its text again would lose.
     if (place) {
       const marker = document.createComment("");
       place.replaceWith(marker);
       const range = selectionIn(typing);
-      renew(view, next.content, { node: typing, at: marker });
+      renew(view, next, { node: typing, at: marker });
       if (typing.isConnected) return;
       marker.replaceWith(typing);
       typing.focus({ preventScroll: true });
@@ -276,7 +286,7 @@ function redraw(view: HTMLElement, html: string): void {
       return;
     }
   }
-  renew(view, next.content);
+  renew(view, next);
   if (key) view.querySelector<HTMLElement>(key)?.focus({ preventScroll: true });
 }
 

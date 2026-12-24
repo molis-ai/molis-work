@@ -1,7 +1,8 @@
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/character-refs";
+import { isTimeZone, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
 import { workflowsErrors } from "./errors.js";
-import { asText, isStepValue, record, TEST_ANSWERS, TEST_OPERATORS, type AbilityStep, type AiStep, type EachStep, type JsonValue, type JudgePath, type JudgeStep, type StepValue, type TestOperator, type ValueSource, type WorkflowStep } from "./shape.js";
+import { asText, isStepValue, record, TEST_ANSWERS, TEST_OPERATORS, type AbilityStep, type AiStep, type EachStep, type JsonValue, type JudgePath, type JudgeStep, type StepValue, type TestOperator, type ValueSource, type WorkflowStart, type WorkflowStep } from "./shape.js";
 import { flatSteps, listsAround, stepsBefore } from "./tree.js";
 
 /** The rules of a workflow's steps: reading a value, comparing it, and reading a saved or received workflow. No storage, network or other plugin. */
@@ -90,6 +91,15 @@ function parseSource(raw: unknown): ValueSource {
   if ("step" in raw) return parseStepValue(raw);
   if (Array.isArray(raw.text)) return { text: raw.text.map(part => typeof part === "string" ? part : record(part) ? parseStepValue(part) : refuse("Malformed text part")) };
   return "value" in raw && isJson(raw.value) ? { value: raw.value, ...(words(raw.label) ? { label: words(raw.label) } : {}) } : refuse("Malformed value source");
+}
+
+/** When a workflow is to start by itself, from input. A rule that can never come round is refused like any other shape that is not one. */
+export function parseStart(raw: unknown): WorkflowStart {
+  if (!record(raw)) return refuse("Malformed start");
+  if (raw.time === undefined || raw.time === null) return {};
+  const time = raw.time as NonNullable<WorkflowStart["time"]>;
+  if (!record(raw.time) || !record(raw.time.rule) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(words(raw.time.time)) || recurrenceProblem(time.rule, time.start) || time.time_zone !== null && !isTimeZone(time.time_zone)) return refuse("Repeat rule cannot be used");
+  return { time: { rule: time.rule, start: time.start, time: time.time, time_zone: time.time_zone } };
 }
 
 function parseReference(raw: unknown): ExactActionReference {

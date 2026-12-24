@@ -7,7 +7,7 @@ import { providerTextOwner, resolveManifestText, t as uiText, tryUiText } from "
 import { listActionAccounts } from "@molis-ai/molis-work-service-connectors";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 import { readPendingSend, type SendShown } from "./project-review-commands.js";
-import { decideFromSendCard, projectReviewPerson } from "./project-review-entry.js";
+import { decideFromCard, projectReviewPerson } from "./project-review-entry.js";
 import { actionProviderReaders, manifestWordResolver } from "./ui-text-provider.js";
 import type { WebRequestContext } from "./web-routing.js";
 
@@ -69,6 +69,13 @@ export interface SendCardView {
   readonly accounts?: readonly { readonly account: string; readonly label: string }[];
 }
 
+/** The accounts an action of a card can use for the page's plugin, the one the person chose for it first. */
+export function cardAccounts({ localHost: host, serverOptions }: WebRequestContext, page: ReturnType<typeof trustedPluginPage>["page"], person: Awaited<ReturnType<typeof projectReviewPerson>>, account: NonNullable<ActionView["action"]["account"]>) {
+  const { plugin_id, install_id, manifest } = page.connectionInstallation(), home = serverOptions.homeDirectory, assertActive = () => { serverOptions.assertAccountCurrent?.(); page.assertCurrent(); };
+  const caller = { ...person, host_plugin: { plugin_id, install_id, actor_id: person.actor_id, project_id: person.project_id ?? null, declaration: { manifest }, assertActive } };
+  return home === undefined ? [] : listActionAccounts(home, caller, account, host.permissions?.service).map(row => ({ account: row.account, label: row.label }));
+}
+
 /** `POST /api/host/plugin-page-send`: what the pending command sends, and the person's press on the card. */
 export async function pageSendCard(context: WebRequestContext, reference: LocalHostProjectReference | undefined, body: Record<string, unknown>): Promise<SendCardView | { decided: true }> {
   const { page, project } = trustedPluginPage(context, reference), { request, localHost: host, serverOptions } = context;
@@ -86,11 +93,7 @@ export async function pageSendCard(context: WebRequestContext, reference: LocalH
     if (!view?.availability.available || view.action.effect !== "external_send") throw new ActionError("actions.unavailable", "This action does not send now", { text_key: "common.error.unavailable" });
     return view;
   };
-  const usable = (account: NonNullable<ActionView["action"]["account"]>) => {
-    const { plugin_id, install_id, manifest } = page.connectionInstallation(), home = serverOptions.homeDirectory;
-    const caller = { ...person, host_plugin: { plugin_id, install_id, actor_id: person.actor_id, project_id: person.project_id ?? null, declaration: { manifest }, assertActive: assertCurrent } };
-    return home === undefined ? [] : listActionAccounts(home, caller, account, host.permissions?.service).map(row => ({ account: row.account, label: row.label }));
-  };
+  const usable = (account: NonNullable<ActionView["action"]["account"]>) => cardAccounts(context, page, person, account);
   if (operation === "read") {
     const pending = await readPendingSend(host, project, lookup, { caller: person, assertCurrent }), view = await sender(pending.action), { account } = view.action;
     if (!isRecord(pending.input)) throw invalid("A send carries named fields");
@@ -112,7 +115,7 @@ export async function pageSendCard(context: WebRequestContext, reference: LocalH
   const pending = await readPendingSend(host, project, { ...lookup, draft: { input: shown.input } }, { caller: person, assertCurrent });
   if (!same({ action: pending.action, input: pending.input }, shown)) throw new ActionError("actions.conflict", "What waits to be sent changed", { text_key: "workbench.project.error.review-changed" });
   await page.beforeEffect();
-  await decideFromSendCard({ host, project, request, ...(serverOptions.cloudImLease ? { lease: serverOptions.cloudImLease } : {}),
+  await decideFromCard({ host, project, request, ...(serverOptions.cloudImLease ? { lease: serverOptions.cloudImLease } : {}),
     ...(serverOptions.assertAccountCurrent ? { accountCurrent: serverOptions.assertAccountCurrent } : {}), pageCurrent: page.assertCurrent }, shown,
     { reference: pending.reference, choice_id: pending.choice_id, request_key: body.request_key });
   return { decided: true };

@@ -404,6 +404,8 @@ export function createAssistant(host: Host) {
     setProject: (next: Project | null) => {
       const chosen = next?.id ? next : null;
       if (chosen?.id === session.project?.id) { session.project = chosen; mounted.paintAim(); mounted.info.paintSum(); return; }
+      // The discussion that is open belongs to the project just left: what is written next is not for that one, nor sent to the next.
+      mounted.composer.leaveDiscussion();
       mounted.subtasks.closeSubtask(); session.project = chosen; mounted.materials.changeMaterialProject(); session.eventTabs = [];
       mounted.targeting.nextChar = undefined; mounted.targeting.talkDraft = ""; mounted.targeting.nextScope = session.project ? "project" : "personal";
       mounted.targeting.nextExec = "assistant"; mounted.targeting.nextMode = ""; mounted.choices.resetChoosers(); mounted.catalog.resetCatalog();

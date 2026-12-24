@@ -466,9 +466,10 @@ async function bootRoom(
         if (!here()) return false;
         state.room = opened?.room || null;
         if (state.room) {
+          // Before the first read, which can fail and be tried again: what comes in from now on is heard either way.
+          ops.subscribe();
           await ops.refreshRoom();
           if (!here()) return false;
-          ops.subscribe();
         } else view.paintAll();
       } else view.paintAll();
       return Boolean(state.room);

@@ -3,6 +3,7 @@ import type { AgentConversationBoardPort, AgentBoardCell, AgentCollaborationCond
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
+import { followedOf } from "./prologue-followed-cell.js";
 import { readSdkRunEvents } from "./prologue-refusals.js";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ACTION_QUERY_CHECKER, jobQueryRef, jobQueryTool, FILE_PRESENT_CHECKER, matchedState } from "./prologue-checkers.js";
@@ -13,7 +14,9 @@ import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-type Node = ReturnType<Runtime["boards"]["get"]>["nodes"][number];
+type Board = ReturnType<Runtime["boards"]["get"]>;
+
+type Node = Board["nodes"][number];
 
 const JOB = "job.";
 
@@ -304,13 +307,59 @@ const ROOT = "work";
 export const isWorkRoot = (node: Node, session: string) => node.id === ROOT && !node.parent && !node.addedIn?.modelCall
   && node.assignee?.kind === "session" && node.assignee.id === session;
 
-/** A part of the work the Host handed to another session: a step right under the root that ends as its round ends. */
-export const isWorkPart = (node: Node, session: string) => node.parent === ROOT && !node.addedIn?.modelCall
+/** A step the person added, or put in the place of one they reworded (prologue-board-changes.ts names it so). */
+export const addedByPerson = (node: Node) => /^(?:plan-\d+\.)?user-/u.test(node.id) && !node.addedIn?.modelCall;
+
+/** A part of the work the Host handed to another session: a step right under the root that ends as its round ends. A step the person added there is the work's own. */
+export const isWorkPart = (node: Node, session: string) => node.parent === ROOT && !node.addedIn?.modelCall && !addedByPerson(node)
   && node.assignee?.kind === "session" && node.assignee.id === session;
 
 /** This session's work has a part out with another session. The Host waits for it again and again, a moment without an open wait included. */
 export const hasPartOut = (nodes: readonly Node[], session: string) => nodes.some(node => isWorkRoot(node, session))
   && nodes.some(node => node.parent === ROOT && !node.addedIn?.modelCall && node.assignee?.kind === "session" && node.assignee.id !== session && !ENDED.includes(node.state));
+
+/** Whether a step was handed over from another board. One that stands where a reworded step stood points at that one, on this same board. */
+export const handedOver = (node: Node, board: string) => node.from !== undefined && node.from.board !== board;
+
+/** Steps that are no work of the conversation's own: the Host keeps them (the root, a part, a background job's line, a queued round), or they stand for work done elsewhere. */
+export const hostKept = (node: Node, session: string, board: string) => isWorkRoot(node, session) || isWorkPart(node, session) || followedOf(node) !== undefined
+  || handedOver(node, board) || node.id.startsWith(JOB) || node.id.startsWith("queue-");
+
+/** A step put in the place of another that stayed after all, because someone had taken it up: it still waits for that one, nothing was put in its own place, and nobody reads of it. */
+export const neverStood = (board: Board, node: Node) => node.state === "cancelled" && node.from?.board === board.ref.id && node.dependsOn.includes(node.from.node)
+  && !board.nodes.some(one => one.from?.board === board.ref.id && one.from.node === node.id);
+
+/** Whether a step still holds others: one whose steps were all taken off is a step like any other. */
+export const holdsOthers = (board: Board, id: string) => board.nodes.some(one => one.parent === id && one.state !== "cancelled");
+
+/**
+ * Whether the person may change this step (115-2A): nobody has begun it, a blocked one included, or they hold it themselves; it holds no
+ * other step; and it is this conversation's to do, a role's or nobody's yet. `own`: whether a session is this conversation's.
+ */
+export function openToPerson(board: Board, node: Node, session: string, own: (session: string) => boolean): boolean {
+  const who = node.assignee;
+  return (["not-started", "ready", "blocked"].includes(node.state) || who?.kind === "human" && !ENDED.includes(node.state))
+    && !node.attempts.some(attempt => attempt.state === "dispatching" || attempt.state === "running")
+    && (who?.kind !== "session" || own(who.id)) && !hostKept(node, session, board.ref.id) && !holdsOthers(board, node.id);
+}
+
+/**
+ * The board's steps in the order they are done: what a step waits for, and what holds it, come before it; the board's own order says the
+ * rest, where a reworded step keeps the place of the one it replaced.
+ */
+export function boardOrder(board: Board): Node[] {
+  const at = new Map(board.nodes.map((node, index) => [node.id, index])), byId = new Map(board.nodes.map(node => [node.id, node]));
+  const rank = (node: Node): number => { const before = node.from?.board === board.ref.id ? byId.get(node.from.node) : undefined; return before ? rank(before) : at.get(node.id)!; };
+  const left = [...board.nodes].sort((a, b) => rank(a) - rank(b) || at.get(a.id)! - at.get(b.id)!), ordered: Node[] = [];
+  const pending = new Set(left.map(node => node.id));
+  while (left.length) {
+    const next = left.findIndex(node => ![node.parent, ...node.dependsOn].some(id => id !== undefined && pending.has(id)));
+    const [node] = left.splice(Math.max(0, next), 1);
+    pending.delete(node!.id);
+    ordered.push(node!);
+  }
+  return ordered;
+}
 
 /**
  * A round of a work stands on the work's root step for as long as it runs, and a round of a part on the part's. The board lets a round

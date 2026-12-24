@@ -1,6 +1,9 @@
 /** Integration tests drive the Node adapter with controlled SDK events and receipts through this entry. */
 export { createNodeRuntime } from "./adapters/prologue-node-port.js";
 export { createConversationBoards } from "./adapters/prologue-conversation-board.js";
+export { createBoardChanges } from "./adapters/prologue-board-changes.js";
+export { conversationBoardView } from "./adapters/prologue-board-view.js";
+export { placeOf, shape } from "./adapters/prologue-confirmed-plan.js";
 export { boardFocus, boardFocusText } from "./adapters/prologue-plan-progress.js";
 export { executionReminders, withoutQueuedReminders } from "./adapters/prologue-execution-reminders.js";
 export { projectHostInput } from "./adapters/prologue-inputs.js";

@@ -342,7 +342,7 @@ const ROUTES: RouteMaker[] = [
           throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
         // A skill redo takes its request entirely from one existing round. Never combine it with a different operation.
         if (body.repeat_run_id !== undefined && ["wait_for", "continued_from", "continue_plan_of", "plan_revision", "plan_version_uuid",
-          "origin_task", "reask", "rerun_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
+          "origin_task", "reask", "board_go_on", "rerun_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
           throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
         // A runtime without a task graph can still run a normal round. A saved wait always needs a live answer.
         const wait = await a.waits.openWaitOf(record).catch(error => {

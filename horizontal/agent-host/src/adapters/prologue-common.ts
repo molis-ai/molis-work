@@ -20,6 +20,10 @@ export function commandEndOf(receipt: Pick<AgentCommandOutput, "exit_code" | "ti
   return receipt.exit_code === null ? "signal" : receipt.exit_code;
 }
 
+/** A command as the person reads it: its whole argv, a word quoted only where a shell would need it. */
+export const commandLine = (executable: string, argv: unknown) => [executable, ...(Array.isArray(argv) ? argv.map(String) : [])]
+  .map(word => word !== "" && /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, "'\\''")}'`).join(" ");
+
 /** Cancellation closes dispatch immediately; the caller reports settlement only after the original Run is terminal. */
 export async function stopSdkRun(run: Run): Promise<void> {
   await run.cancel();

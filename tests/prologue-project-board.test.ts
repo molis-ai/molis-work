@@ -1,5 +1,4 @@
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
-import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -104,7 +103,7 @@ test("PA-03: two conversations report at once on their own boards and both land;
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "cc7d3161-a175-4231-9069-2fd086f80b27", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
-  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
+  const host = new AgentHost({ prompts: await registeredCodingPrompts(join(root, "home"), "4195638c-0ef3-4d89-9f95-e97baad5e8c8"), reviews: queue }); host.register(adapter);
   const ended = async (ref: { session_id: string; run_id: string }) => {
     for (const deadline = Date.now() + 30_000; ;) {
       const view = await adapter.read(ref);
@@ -134,7 +133,8 @@ test("PA-03: two conversations report at once on their own boards and both land;
     for (const who of ["ONE", "TWO"]) assert.doesNotMatch(lastResult({ messages: JSON.parse(seen[who]![3]!) }), /TASKBOARD_|TOOL_DENIED|blocked/, `${who}'s report landed`);
     assert.ok(used.ONE! < used.ONE_AFTER! && used.TWO! < used.TWO_AFTER!, JSON.stringify(used));
     // The person inserts a step before TWO's step-2: that step changed after the version TWO knows.
-    await adapter.collaboration!.revise(twoRound.ref, { kind: "insert", after: "step-1", title: "先补类型", acceptance: "类型检查通过" }, "user");
+    const { node } = await adapter.collaboration!.revise(twoRound.ref.session_id, { kind: "add", title: "先补类型" }, "user");
+    await adapter.collaboration!.revise(twoRound.ref.session_id, { kind: "order", node: "plan-1.step-2", after: node }, "user");
     releaseAmended();
     const [oneDone, twoDone] = await Promise.all([ended(oneRound.ref), ended(twoRound.ref)]);
     assert.equal(oneDone.phase, "completed", oneDone.stop_reason ?? "");
@@ -144,11 +144,11 @@ test("PA-03: two conversations report at once on their own boards and both land;
     // ONE cannot report on TWO's step: the run holds its own step-1 on its own board, so a report elsewhere is refused
     // before anything is looked up on TWO's board (rc.4: the held step bounds where a run reports).
     assert.match(lastResult({ messages: JSON.parse(seen.ONE![6]!) }), new RegExp(`TASKBOARD_NOT_ASSIGNED: You hold \\\\"${literal(place.ONE!.prefix)}\\.step-1\\\\" on board ${literal(place.ONE!.board)}; report on that board\\. Nothing changed\\.`));
-    // What landed, and nothing more: both step-1s as their own rounds left them, the person's step with its record of being inserted,
-    // TWO's step-2 untouched by the refused report.
+    // What landed, and nothing more: both step-1s as their own rounds left them, the person's step,
+    // TWO's step-2 with the person's change of its order, untouched by the refused report.
     assert.deepEqual(oneDone.step_board!.nodes.map(node => [node.id, node.state]), [["step-1", "blocked"], ["step-2", "not-started"]]);
     assert.deepEqual(twoDone.step_board!.nodes.map(node => [node.title, node.state, node.reports.length]),
-      [["改 b.ts", "blocked", 2], ["先补类型", "not-started", 1], ["给 b.ts 补用例", "not-started", 0]]);
+      [["改 b.ts", "blocked", 2], ["先补类型", "not-started", 0], ["给 b.ts 补用例", "not-started", 1]]);
     // Another project's session: the board is not its to read or report on, and the sessions on it are not its to write to.
     const outRound = await start(out, "OUT_TASK 看看隔壁");
     assert.equal((await ended(outRound.ref)).phase, "completed");

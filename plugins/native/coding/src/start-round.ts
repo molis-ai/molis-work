@@ -114,7 +114,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
 function originalForStart(body: Record<string, unknown>, beforeWrite: CodingBeforeWrite) {
   const original = beforeWrite.original_input;
   if (!original || original.text !== body.task || body.material_notice_offsets !== undefined || body.repeat_run_id !== undefined || body.plan_revision !== undefined || body.plan_version_uuid !== undefined || body.reask !== undefined
-    || body.continued_from !== undefined || body.continue_plan_of !== undefined || body.origin_task !== undefined || body.wait_for !== undefined) return undefined;
+    || body.continued_from !== undefined || body.continue_plan_of !== undefined || body.origin_task !== undefined || body.wait_for !== undefined || body.board_go_on !== undefined) return undefined;
   const { input_id, text, written_by, occurred_at } = original;
   return { input_id, text, written_by, occurred_at };
 }
@@ -304,7 +304,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   // organizing triggered by listing.
   const codeRevision = await roundCodeRevision(a, beforeWrite, workspace.workspace_id, tree);
   // Validate the session's Goal and reask source before listing project knowledge.
-  const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, control);
+  const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, beforeWrite);
   const text_materials: AgentTextMaterial[] = [];
   if (plan) text_materials.push(planMaterial(plan));
   if (goal) text_materials.push(goal.material);
@@ -362,7 +362,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     await beforeWrite(); beforeWrite.assert_current();
     if (codeRevision) context.services!.storage!.set(`code-revision:${record.session_id}:${run.ref.run_id}`, codeRevision);
     pinCharacter?.();
-    const direct = !plan && !reask && !continued_from && !body.resumes && body.repeat_run_id === undefined;
+    const direct = !plan && !reask && body.board_go_on === undefined && !continued_from && !body.resumes && body.repeat_run_id === undefined;
     const cleared_input_revision = direct && savedInput.draft === body.task
       && await execution.sessions.inputs.clearIfUnchanged(beforeWrite, record.session_id, savedInput.revision) ? savedInput.revision + 1 : undefined;
     // An untitled session keeps its marker here; the round's follower asks the model for a title once it has started (session-naming.ts).
@@ -370,7 +370,9 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     await execution.sessions.roundStarted(beforeWrite, projectId, record.session_id, nextUpdatedAt(latest.updated_at), null);
     // How this round was started, so a round woken later (an answer arrived) starts the same way.
     // A round woken later is a plain round in the same way of working: without the plan it ran or the directory split.
-    saveRound(context.services!.storage!, run.ref, { ...receipt,
+    // The Goal this round went by becomes the conversation's with it: a start that failed leaves the next one to say the Goal had changed.
+    if (goal) { goal.link(); execution.goalTitles.remember(record.goal_id!, goal.snapshot.goal.title); }
+    saveRound(context.services!.storage!, run.ref, { ...receipt, ...(goal?.changed ? { goal_changed: true as const } : {}),
       ...(writers ? { writers } : {}), ...(tree ? { in_worktree: true as const } : {}) });
     saveStart(context.services!.storage!, run.ref, { intent: body.intent === "parallel" ? "execute" : body.intent, provider_id: body.provider_id, model_id: body.model_id,
       ...(effort ? { reasoning_effort: effort } : {}),

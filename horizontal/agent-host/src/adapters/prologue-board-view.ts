@@ -4,7 +4,8 @@ import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/service
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
 import { followedOf, followedState } from "./prologue-followed-cell.js";
 import { followedSessionsPort } from "./prologue-followed-sessions.js";
-import { followedJobOf, hasPartOut, isWorkPart, isWorkRoot } from "./prologue-work-graphs.js";
+import { addedByPerson, boardOrder, followedJobOf, handedOver, hasPartOut, isWorkPart, isWorkRoot, neverStood, openToPerson } from "./prologue-work-graphs.js";
+import { stepWorkReader } from "./prologue-step-work.js";
 import { planOfCell, type SessionIndexStore } from "./prologue-session-index.js";
 import type { AgentConversationState, AgentGoal, AgentGoalCheckInput, AgentGoalCheckResult, AgentGoalInput } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { GOAL_CHECK, OWN_STEPS, OWN_STEPS_CHECK } from "../run-prompts.js";
@@ -55,13 +56,12 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
   };
   const root = board.nodes.find(node => isWorkRoot(node, session));
   const idle = root !== undefined && root.state !== "waiting" && !root.attempts.some(attempt => attempt.state === "running" || attempt.state === "dispatching");
-  const shown = board.nodes.filter(node => node !== root && (!followedOf(node) || followedState(node)));
+  // A step the person reworded is shown as the one that stands in its place, never beside it, unless it was taken up again.
+  const replaced = new Set(board.nodes.flatMap(node => node.from?.board === board.ref.id ? [node.from.node] : []));
+  const shown = boardOrder(board).filter(node => node !== root && !(node.state === "cancelled" && replaced.has(node.id)) && !neverStood(board, node) && (!followedOf(node) || followedState(node)));
   const tasks = shown.map((node): AgentBoardTask => {
     const tries = node.attempts.filter(attempt => attempt.generation === node.generation), latest = tries.at(-1), holder = holderOf(node);
-    const receipts = latest?.receipts ?? [];
-    const commands = receipts.flatMap(receipt => receipt.kind === "command" ? [receipt.commandId] : []);
-    const checkpoints = receipts.flatMap(receipt => receipt.kind === "file" ? [receipt.checkpointId] : []);
-    const from = node.from && sessionOf(node.from.board);
+    const from = handedOver(node, board.ref.id) && sessionOf(node.from!.board);
     // The SDK increments generation on handback. A child that finished its
     // run without reporting the step no longer owns it. Only its exact retained
     // authority can link back to that conversation, never its task name/key.
@@ -77,14 +77,15 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     const stopped = node.state === "running" && !latest && (returned && returned.state === "cancelled"
       || idle && node.parent === root!.id && holder?.kind === "session" && holder.relation === "self");
     return {
-      id: node.id, generation: node.generation, title: node.title, title_from: node.addedIn?.modelCall ? "ai" : "host",
+      id: node.id, generation: node.generation, title: node.title, title_from: node.addedIn?.modelCall ? "ai" : addedByPerson(node) ? "person" : "host",
       state: followedOf(node) ? followedState(node)! : queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : stopped ? "held" : stateOf(node),
       ...(node.parent && node.parent !== root?.id ? { parent: node.parent } : {}),
       ...(node.dependsOn.length ? { after: [...node.dependsOn] } : {}),
       ...(job ? { job, holder: { kind: "job" as const, plugin_id: job.action.provider_id } } : holder ? { holder } : {}),
       ...(returned ? { returned_by: { subagent_id: returned.ref.id, session_id: returned.session.id } } : {}),
+      ...(openToPerson(board, node, session, id => id === session || others.get(id)?.own === true) ? { changeable: true as const } : {}),
       ...(from ? { handed_from: { session_id: from, task_id: node.from!.node } } : {}),
-      ...(latest ? { attempt: { session_id: latest.session.id, ...(latest.run ? { run_id: latest.run.id } : {}), commands, checkpoints } } : {}),
+      ...(latest ? { attempt: { session_id: latest.session.id, ...(latest.run ? { run_id: latest.run.id } : {}) } } : {}),
       ...(tries[0] ? { started_at_ms: tries[0].startedAtMs } : {}),
       ...(node.endedAtMs !== undefined ? { ended_at_ms: node.endedAtMs } : {}),
     };
@@ -118,6 +119,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
   };
   return {
     read,
+    work: stepWorkReader({ runtime, index, boards }),
     followed: followedSessionsPort(runtime, boards, index),
     // A spawned run belongs to the SDK. Its open questions and approvals survive
     // normal shutdown in the pending ledger, outside the Host's own run store.
@@ -242,7 +244,7 @@ const holdsBlocked = (board: Board, run: string) => board.nodes.some(node => nod
 /**
  * Whether the AI may stop on its own steps. It goes on while a step it can work on now is unfinished: every step it listed in this
  * round, those of the plan the round executes, its earlier list once it has taken one of those up again, and what hangs under any of
- * these. A round that only answers a question, or lists something new after the person stopped the work, leaves the earlier list alone. A step that failed is reported,
+ * these. What the person put on the list counts with it. A round that only answers a question, or lists something new after the person stopped the work, leaves the earlier list alone. A step that failed is reported,
  * not pressed. One whose wait is still open, or is over and starts a round of its own, is left to that round, and so is what a sub-task
  * handed back under it.
  */
@@ -255,13 +257,14 @@ function ownStanding(board: Board, scope: GoalScope, session: string, run: strin
       if (at.state === "waiting" || at.continuation?.state === "armed" || at.continuation?.state === "eligible") return true;
     return false;
   };
-  const own = board.nodes.filter(node => !followedOf(node) && !node.from && isMine(node, session) && !isWorkRoot(node, session) && !isWorkPart(node, session));
+  const own = board.nodes.filter(node => !followedOf(node) && !handedOver(node, board.ref.id) && isMine(node, session) && !isWorkRoot(node, session) && !isWorkPart(node, session));
   // A step opened straight away carries no mark of who added it; its first attempt is by the round that did.
   const listed = (node: Node) => (node.addedIn ? node.addedIn.run : node.attempts[0]?.run?.id) === run, planned = (node: Node) => planOfCell(node.id);
   const earlier = own.some(node => !listed(node) && !planned(node)
     && (node.attempts.some(attempt => attempt.run?.id === run) || node.reports.some(report => report.madeIn?.run === run)));
+  const worked = earlier || own.some(listed);
   const counts = (node: Node) => {
-    for (let at: Node | undefined = node; at; at = at.parent ? byId.get(at.parent) : undefined) if (planned(at) ? planned(at) === scope.plan : own.includes(at) && (listed(at) || earlier)) return true;
+    for (let at: Node | undefined = node; at; at = at.parent ? byId.get(at.parent) : undefined) if (planned(at) ? planned(at) === scope.plan : own.includes(at) && (listed(at) || earlier || worked && addedByPerson(at))) return true;
     return false;
   };
   return own.some(node => counts(node) && !parents.has(node.id) && (node.state === "ready" || node.state === "running") && !goesOnLater(node)) ? "continue" : "met";
@@ -276,7 +279,7 @@ function goalStanding(board: Board, scope: GoalScope, session: string, run: stri
   const within = (node: Node) => {
     // Another tool's session is followed for its news; the goal neither waits for it nor is met by it. The work's own root ends with the work.
     if (followedOf(node) || isWorkRoot(node, session)) return false;
-    if (!scope.task) return !node.from && !scope.before?.includes(node.id);
+    if (!scope.task) return !handedOver(node, board.ref.id) && !scope.before?.includes(node.id);
     for (let at: Node | undefined = node; at; at = at.parent ? byId.get(at.parent) : undefined) if (at.id === scope.task) return true;
     return false;
   };

@@ -292,7 +292,7 @@ export function codingReportStepsMarkdown(run: AgentRunView, evidence: CodingRep
   for (const [index, step] of steps.entries()) {
     const node = board?.nodes.find(node => node.id === step.id);
     const verdict = evidence.verdicts[step.id];
-    const lines = [codingText("coding.report.doc.step-title", { index: index + 1, title: step.title }), codingText("coding.report.doc.step-acceptance", { acceptance: step.acceptance }),
+    const lines = [codingText("coding.report.doc.step-title", { index: index + 1, title: step.title }), ...(step.acceptance ? [codingText("coding.report.doc.step-acceptance", { acceptance: step.acceptance })] : []),
       codingText(node ? STEP_STATE[node.state] : "coding.report.doc.step-unknown")];
     if (node) {
       // A person's record and a handover are not the model's report; a subtask's report says which subtask.

@@ -26,9 +26,9 @@ const task = (id: string, extra: Partial<AgentBoardTask> = {}): AgentBoardTask =
 
 const board = (): AgentConversationBoardView => ({ session_id: "talk", version: 7, tasks: [
   task("plan", { state: "done", holder: { kind: "session", relation: "self", session_id: "talk" }, started_at_ms: 1, ended_at_ms: 2,
-    attempt: { session_id: "talk", run_id: "run-1", commands: ["c1"], checkpoints: ["k1"] } }),
+    attempt: { session_id: "talk", run_id: "run-1" } }),
   task("write", { state: "running", parent: "plan", holder: { kind: "session", relation: "self", session_id: "talk" }, started_at_ms: 3,
-    attempt: { session_id: "talk", run_id: "run-2", commands: [], checkpoints: ["k2"] } }),
+    attempt: { session_id: "talk", run_id: "run-2" } }),
   task("check", { after: ["write"], holder: { kind: "session", relation: "subtask", session_id: "child", subagent_id: "sub-1", title: "Checker" } }),
   task("ship", { after: ["check"], state: "failed", holder: { kind: "person", actor_id: "owner" } }),
   task("tidy", { state: "skipped" }),
@@ -40,7 +40,7 @@ test("62-4B-1f: the same board gives the same bytes, whatever changes only in fi
   const moved = board();
   const volatile: AgentConversationBoardView = { ...moved, version: 99, tasks: moved.tasks.map((one, at): AgentBoardTask => ({ ...one, generation: one.generation + at + 1, title_from: "host",
     started_at_ms: 500 + at, ended_at_ms: 900 + at, returned_by: { subagent_id: "sub-9", session_id: "other" }, handed_from: { session_id: "elsewhere", task_id: "t" },
-    ...(one.attempt ? { attempt: { session_id: "another", run_id: "run-9", commands: ["c9"], checkpoints: ["k9", "k10"] } } : {}),
+    ...(one.attempt ? { attempt: { session_id: "another", run_id: "run-9" } } : {}),
     ...(one.holder?.kind === "session" && one.holder.relation === "subtask" ? { holder: { ...one.holder, session_id: "child-2", subagent_id: "sub-2", title: "Renamed" } } : {}),
     ...(one.holder?.kind === "person" ? { holder: { kind: "person" as const, actor_id: "someone-else" } } : {}) })) };
   assert.equal(boardFocusText(boardFocus(volatile, "write")!, false), first, "version, generations, times and ids are not part of the snapshot");

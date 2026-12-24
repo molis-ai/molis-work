@@ -474,7 +474,8 @@ export interface PrologueRuntimePort {
   };
   projectBoard?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentProjectBoardCapability;
   messages?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionMessagesCapability;
-  collaboration?: import("./prologue-confirmed-plan.js").PlanCollaborationPort;
+  /** A person's change is checked against the inputs of the conversation's rounds, which the adapter keeps (`turns`). */
+  collaboration?: Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentCollaborationPort, "revise"> & { readonly revise: import("./prologue-board-changes.js").BoardChanges };
   /** The session's queue for the next round; absent where the runtime keeps none. */ queue?: SessionQueue;
   background?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentBackgroundCapability;
   /** Each conversation's task board as a person reads it (91-2T), by session; the adapter adds what the rounds on it are asking. */

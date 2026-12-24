@@ -1,3 +1,4 @@
+import { commandLine } from "./prologue-common.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { answeredWords } from "./prologue-questions.js";
 import { roundMaterialReads, applyMemoryContext, applyMemoryRecalled, askedOf, closeAwaitingApproval, closeInterruptedPrologueStream, closeReasoning, closeSleep, closeStreaming, closeStreamingText, failureOf, noteSkill, rememberOffer, replaceActivity, runtimeStopCategory, updateUsage, USAGE_HANDLERS, waitForApproval, type ApprovalCallReader } from "./prologue-stream-helpers.js";
@@ -194,10 +195,7 @@ function target(input: Record<string, unknown> | undefined): string {
   if (!input) return "";
   // A command is its whole argv: "npm test" says what ran, "npm" alone does not.
   if (typeof input.executable === "string" && input.executable !== "") {
-    const words = [input.executable, ...(Array.isArray(input.argv) ? input.argv.map(String) : [])]
-      .map(word => word !== "" && /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, "'\\''")}'`);
-    const line = words.join(" ");
-    return clip(line);
+    return clip(commandLine(input.executable, input.argv));
   }
   // A business gateway call names its capability; the surface turns that into the capability's title.
   for (const key of ["path", "file_path", "command", "pattern", "query", "capability_id"]) {

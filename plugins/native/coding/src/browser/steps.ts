@@ -45,8 +45,8 @@ export function stepReports(ports: StepPorts): StepReports {
     const plan = found.plan, board = found.board;
     if (!plan || !board) throw new Error(uiText.text("coding.step.unreadable"));
     const planned = plan.content.steps[Number(step.id.replace("step-", "")) - 1];
-    const shown = step.inserted ? { title: step.title || step.id, acceptance: step.inserted.acceptance } : planned ?? { title: step.title || step.id, acceptance: "" };
-    detail.append(el("p", uiText.text("coding.step.run", { run: runId, revision: found.revision })), el("h3", shown.title), el("p", uiText.text("coding.step.acceptance", { acceptance: shown.acceptance })), el("p", stateText(step.state)));
+    const shown = step.inserted ? { title: step.title || step.id, acceptance: step.inserted.acceptance ?? "" } : planned ?? { title: step.title || step.id, acceptance: "" };
+    detail.append(el("p", uiText.text("coding.step.run", { run: runId, revision: found.revision })), el("h3", shown.title), ...(shown.acceptance ? [el("p", uiText.text("coding.step.acceptance", { acceptance: shown.acceptance }))] : []), el("p", stateText(step.state)));
     // Who holds the step now, and who made each report (a handover says so).
     if (step.owner) detail.append(el("p", uiText.text("coding.step.owner", { owner: stepActorText(readText, step.owner) })));
     const reports = el("ol", "");

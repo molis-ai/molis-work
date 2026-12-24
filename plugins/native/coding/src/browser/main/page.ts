@@ -129,6 +129,8 @@ export interface State {
   /** The records open beside the conversation, and the key of the one on show ("" the conversation itself) (records.ts). */
   records: import("./records.js").RecordTab[];
   record: string;
+  /** What was done at the step whose record is on show, as last read for that handling of it. */
+  stepWork: { readonly key: string; work?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentBoardStepWork; failure?: string } | null;
   /** Where the conversation was being read when a record took its place; null while it followed the newest line. */
   talkPlace: number | null;
   recovery: boolean;

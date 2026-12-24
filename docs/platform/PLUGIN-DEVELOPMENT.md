@@ -1415,13 +1415,17 @@ Draw it with the SDK rather than by hand. Both helpers below come from `@molis-a
   - A running task says how long it has run.
   - A task that waits, failed, is held, is being checked or was skipped says so in one word. `unknown` is a session of another tool that cannot say whether it is running.
   - A task whose holder is `external` is a session of another tool that the person follows here. Its line opens that session: `host.openItem(holder.open.surface, holder.open.id, title)`.
-  - The board carries no totals, results or buttons.
+  - The board carries no totals or results.
+- **`boardHand(place, hand, does)`** lets the person change the board where it stands. Keep one `BoardHand` per conversation and hand it to `conversationTaskLines`, `renderBoardFoot` and `boardHand`. A task the Host marks `changeable` then opens its changes under its line, and a new step is written at the end. The page supplies `change` (your route to `agent.collaboration.revise`), `goOn` (your own way to continue a stopped conversation, marked as the page's request and not as the person's words), `redraw` and `explain`. Pass no hand while the board is offline, or when the conversation is not the person's to change.
+- **`keepHand(place, hand, tasks, running)`** goes before every redraw of that board. It keeps the words the person is writing when their step begins meanwhile or the connection drops. Leave `tasks` out while the board takes no changes.
 
-Only a task's `title` is the AI's words (`title_from`); everything else is what the Host observed. A field the board lacks is left out, never guessed. Do not ask the model to fill the board in. A running task's `attempt` names the session, the turn, the commands it ran and the files it wrote (`checkpoints`, each the checkpoint a write was recorded under; the turn's `turn_changes` give the path and digest), all from the runtime's own receipts, and these identify its record:
+Only a task's `title` is someone's words (`title_from`: the AI's, the person's or the Host's); everything else is what the Host observed. A field the board lacks is left out, never guessed. Do not ask the model to fill the board in. A task's `attempt` names the session and the turn, and these identify its record:
 - **A conversation:** open it with `createSubtaskConversation`, in a tab of the conversation it belongs to. Pass `input: "bar"` so the workbench's one input speaks to it while that tab is open.
 - **A script:** read its commands through `AgentBackgroundCapability`.
 
-A person's change to a turn's plan (`agent.collaboration.revise`) applies to the graph as it is now. It carries no version; the step's own state decides whether the change is allowed.
+Put what was done at the step at the head of its record: read it with `agent.collaboration.step.read` when the record opens and draw it with `renderStepWork`; when it could not be read, the part offers `[data-step-work-again]` to read it again. It lists the files changed with their lines and the commands run with how each ended, from the runtime's own receipts.
+
+The person changes a step with `agent.collaboration.revise`, addressed to the conversation and to the step's id on its board; the AI's own steps and a confirmed plan's are changed the same way. The change carries no version: it applies to the board as it is now, and only a step nobody has begun is changed. One that has begun is refused with `agent.board_step_started`; offer a new step then. The Host tells a running turn of the change itself, so a plugin sends no supplement. When the answer says `told: false`, nothing is running: offer to go on.
 
 ## In this repository
 

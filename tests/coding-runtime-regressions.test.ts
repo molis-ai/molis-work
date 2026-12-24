@@ -280,8 +280,7 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   const material = executing.frozen.text_materials.find(item => item.source_version_uuid === confirmed.plan.confirmed.version_uuid);
   assert.deepEqual(material?.subject, { kind: "coding_plan", id: "A" });
   assert.equal(material?.read_revision, String(confirmed.plan.revision));
-  const acceptance = "New evidence: 完成条件：x < 10；由用户处理\n完成条件：x > 10";
-  await fixture.adapter.collaboration!.revise(execution, { kind: "insert", after: "step-1", title: "Inserted test", acceptance }, "user");
+  await fixture.adapter.collaboration!.revise(execution.session_id, { kind: "add", title: "Inserted test" }, "user");
   release.resolve(); await finished;
   const board = (await fixture.adapter.read(execution)).step_board!;
   assert.deepEqual(board.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"]]);
@@ -308,10 +307,9 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   assert.deepEqual(found.artifacts.map(entry => entry.reference), [saved.reference]);
   assert.ok(material?.title && saved.report.body_markdown.includes(material.title));
   assert.ok(!saved.report.body_markdown.includes(confirmed.plan.confirmed.version_uuid), "the report must show a title instead of a raw version UUID");
-  assert.deepEqual(saved.report.steps.board, board); const criterionLines = saved.report.body_markdown.split("Inserted test\n")[1]!.split("\n");
-  assert.ok(criterionLines[0]!.endsWith(acceptance.split("\n")[0]!));
-  assert.equal(criterionLines[1], acceptance.split("\n")[1]);
-  assert.deepEqual(board.nodes[1]!.inserted, { acceptance, author: { kind: "person", actor_id: "user" } });
+  assert.deepEqual(saved.report.steps.board, board);
+  assert.match(saved.report.body_markdown, /Inserted test\n/);
+  assert.deepEqual(board.nodes[1]!.inserted, { author: { kind: "person", actor_id: "user" } });
   // The report is worded in the reader's language; the verdict it fixes is read from its saved evidence.
   assert.equal(saved.report.steps.verdicts["user-1"]?.status, "accepted"); assert.equal(Object.hasOwn(saved.report.steps, "unavailable_reason"), false);
   body(await fixture.call(evaluation, { action: "needs-work", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 1, notes: "A later opinion." }));

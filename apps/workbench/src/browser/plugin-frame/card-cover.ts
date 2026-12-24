@@ -94,6 +94,8 @@ export function cardCover(page: Document) {
  */
 export function covered(holder: Element, card: Element, shown: Rect, closely: boolean): boolean {
   const past = (layer: Element) => !drawn(layer) || layer.matches(TIP) || blank(layer);
+  // On a page that is put away nothing shows, and nobody has it before them.
+  if (shown.right <= shown.left || shown.bottom <= shown.top) return true;
   let part = card, from = holder, box = shown;
   for (;;) {
     const page = part.ownerDocument, view = page.defaultView;

@@ -42,7 +42,7 @@ interface MountedArea { holder: HTMLElement; surface: HTMLElement; notice: HTMLE
 interface AreaEntry {
   dom: MountedArea | null; box: PlaceBox | null; shown: Rect | null; movedAt: number; height: number; step: number; crossed: boolean;
   focus: { name: string; at: number } | null; redrawing: boolean; press: { at: number; shown: Rect; control: Element } | null;
-  reported: boolean; cramped: boolean; options: FramedAreaOptions;
+  reported: boolean; cramped: boolean; looked: number; options: FramedAreaOptions;
 }
 
 function isAreaCramped(entry: AreaEntry, surface: HTMLElement, own: Rect): boolean {
@@ -161,7 +161,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
   const areas = new Set<AreaEntry>();
   const view = root.ownerDocument.defaultView ?? window;
   const geom = createAreaGeometry(root, frame, view);
-  let wake = 0, looking = 0, looked = 0, moving = false, unplaced = false, lastOwner: Rect | null = null;
+  let wake = 0, looking = 0, moving = false, unplaced = false, lastOwner: Rect | null = null;
   const report = (entry: AreaEntry, shown: boolean) => { if (entry.reported !== shown) { entry.reported = shown; entry.options.onShown?.(shown); } };
   const unmount = (entry: AreaEntry) => {
     if (!areas.size) view.clearTimeout(wake);
@@ -202,22 +202,23 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
    * no time unlooked at.
    */
   const lookOver = () => {
-    const unseen = performance.now() - looked > UNSEEN_MS, { clip } = geom.measureFrame();
+    const { clip } = geom.measureFrame();
     let again = false;
     for (const entry of areas) {
       if (!entry.dom || entry.crossed || entry.cramped) continue;
       const { holder, surface } = entry.dom, shown = rect(surface.getBoundingClientRect());
-      if (!within(shown, clip) || !unseen && !covered(holder, surface, shown, false)) continue;
-      entry.movedAt = performance.now(); entry.press = null; again = true;
+      if (!within(shown, clip)) continue;
+      const over = performance.now() - entry.looked > UNSEEN_MS || covered(holder, surface, shown, false);
+      entry.looked = performance.now();
+      if (over) { entry.movedAt = entry.looked; entry.press = null; again = true; }
     }
-    looked = performance.now();
     if (again) readiness();
   };
   const check = (entry: AreaEntry, control: Element): FramedAreaRefusal | Rect => {
     const dom = entry.dom;
     if (!dom || !dom.surface.contains(control)) return { reason: "silent" };
     // A page that floods the shell with messages keeps the timer from its turn: what stood over the area meanwhile was not seen, and the press comes first.
-    if (performance.now() - looked > UNSEEN_MS) lookOver();
+    if (performance.now() - entry.looked > UNSEEN_MS) lookOver();
     const { surface, holder } = dom;
     const now = performance.now();
     const shown = rect(surface.getBoundingClientRect());
@@ -229,8 +230,8 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     if (!geom.controlInView(surface, control)) return { reason: "partial", reveal: false };
     const over = ![control, surface.querySelector("[data-framed-area-head]"), surface.querySelector("[data-framed-area-foot]")].every(part => geom.onTop(surface, part)) || covered(holder, surface, shown, true);
     // The close look is the longest: it has only ended now.
-    looked = performance.now();
-    if (over) { entry.movedAt = looked; readiness(); return { reason: "covered" }; }
+    entry.looked = performance.now();
+    if (over) { entry.movedAt = entry.looked; readiness(); return { reason: "covered" }; }
     if (!same(shown, entry.shown) || !same(rect(geometry.owner), lastOwner)) { entry.movedAt = now; schedule(); return { reason: "moved" }; }
     return moving || unplaced || entry.box?.pending ? { reason: "moved" } : shown;
   };
@@ -255,8 +256,8 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     });
     surface.addEventListener("focusout", () => { if (!entry.redrawing) { entry.focus = null; readiness(); } });
     const dom: MountedArea = { holder, surface, notice };
-    entry.dom = dom; entry.movedAt = performance.now();
-    if (!looking) { looked = entry.movedAt; looking = view.setInterval(lookOver, LOOK_MS); }
+    entry.dom = dom; entry.movedAt = entry.looked = performance.now();
+    if (!looking) looking = view.setInterval(lookOver, LOOK_MS);
     dom.cleanup = entry.options.mount(surface);
     return dom;
   };
@@ -305,7 +306,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
   return {
     open(options: FramedAreaOptions): FramedArea {
       const entry: AreaEntry = { dom: null, box: null, shown: null, movedAt: 0, height: -1, step: 0, crossed: false,
-        focus: null, redrawing: false, press: null, reported: false, cramped: false, options };
+        focus: null, redrawing: false, press: null, reported: false, cramped: false, looked: 0, options };
       return createAreaEntryApi(entry, options, { scope, root, areas, unmount, schedule, readiness, check, markUnplaced: () => { unplaced = true; } });
     },
   };

@@ -177,6 +177,16 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await browser.evaluate("void (window.starved = false)"); await ready("send");
   assert.equal(await press("send"), "written");
 
+  // How long those looks take on a slow computer is no time in which nobody looked: one press still counts.
+  await ask("send");
+  await browser.evaluate(`void (() => { const real = Document.prototype.elementFromPoint, sheets = document.adoptedStyleSheets.length, slow = window.slowLooks = { wide: 0, close: 0 };
+    window.addEventListener("pointerdown", () => { Document.prototype.elementFromPoint = function (...at) {
+      const look = this.adoptedStyleSheets.length > sheets ? "close" : "wide";
+      if (!slow[look]) { slow[look]++; for (const end = performance.now() + 700; performance.now() < end;); }
+      if (slow.close) Document.prototype.elementFromPoint = real;
+      return real.apply(this, at); }; }, { capture: true, once: true }); })()`);
+  assert.deepEqual([await press("send"), await browser.evaluate("window.slowLooks")], ["written", { wide: 1, close: 1 }], "on a slow computer");
+
   // Two pages side by side: the layer the divider stands in lies over both and covers neither.
   await browser.setViewport(1440, 900);
   // The bottom bar grows with what is being written: its box, as wide as the window, then reaches over the page, and nothing of it is drawn there.

@@ -238,6 +238,16 @@ test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selecte
     await find(term);
     assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='shelf_find_files').at(-1).input.query"), term);
   }
+  // The page brings the list up when it likes: a press as it comes up is not one on a name the person has read.
+  await browser.click("[data-native-file-cancel]");
+  await browser.evaluate("void new MutationObserver((_, watch) => { if (document.querySelector('[data-native-file-choice]')) { watch.disconnect(); window.pickerAt = performance.timeOrigin + performance.now(); } }).observe(document.body, { childList: true })");
+  await find();
+  const name = await browser.evaluate<{ x: number; y: number }>("(() => { const box = document.querySelector('[data-native-file-choice]').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()"), shown = await browser.evaluate<number>("pickerAt");
+  await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...name, button: "left", clickCount: 1, timestamp: (shown + 50) / 1000 }, browser.sessionId);
+  await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...name, button: "left", clickCount: 1 }, browser.sessionId);
+  await browser.waitFor("document.querySelector('[data-native-file-picker] [role=status]').textContent === '刚移动过，请再点一次'");
+  assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='platform_read_selected_file').length"), 0, "a press just as the list comes up does not read bytes");
+  await browser.waitFor(`performance.timeOrigin + performance.now() > ${shown} + 700`);
   await browser.click("[data-native-file-choice]");
   await child.waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('ONLY_SELECTED_CONTENT')");
   assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='platform_read_selected_file').length"), 1);

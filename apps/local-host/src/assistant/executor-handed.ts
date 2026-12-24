@@ -62,10 +62,10 @@ export interface ExecutorHandedPorts {
   person(project: LocalHostProjectReference, alone?: string): BoundActionClient;
   /** Keeps that plugin running in the project until released, starting it when it is asleep: nobody has the project open while work goes on by itself. */
   awake(project: LocalHostProjectReference, pluginId: string): Promise<{ release(): void } | undefined>;
-  /** Aborts once what the person let run with nobody there under this id is taken back (S-unattended-work); `ended` lets go of the watch. */
-  takenBack(project: LocalHostProjectReference, id: string, ended: AbortSignal): AbortSignal;
+  /** Aborts once what the person let run with nobody there under this full name (`unattendedWorkId`) is taken back (S-unattended-work); `ended` lets go of the watch. */
+  takenBack(project: LocalHostProjectReference, workId: string, ended: AbortSignal): AbortSignal;
   /** Since when they let that plugin's work run; null when they do not now. */
-  standing(project: LocalHostProjectReference, pluginId: string, id: string): string | null;
+  standing(project: LocalHostProjectReference, pluginId: string, workId: string): string | null;
   /** That plugin's conversation, in which it began `runId`, as the platform holds it; none when its rounds are not run by the platform. */
   conversation(project: LocalHostProjectReference, pluginId: string, sessionId: string, runId: string): Promise<HandedConversation | undefined>;
 }

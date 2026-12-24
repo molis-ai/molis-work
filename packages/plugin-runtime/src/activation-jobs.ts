@@ -43,8 +43,9 @@ import {
   runInPluginAction,
   runInPluginJob,
   type PluginInstance,
+  workBehind,
 } from "./action-scope.js";
-import { enclosingPluginsOf, workBehind } from "./install-rules.js";
+import { enclosingPluginsOf } from "./install-rules.js";
 import { platformRefusal } from "./lifecycle.js";
 
 export const backgroundErrors = defineErrorCodes("plugin", {

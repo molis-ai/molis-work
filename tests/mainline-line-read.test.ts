@@ -225,3 +225,12 @@ test("X1-09 D8: gatherWorkEvents has no 5s wall-clock cutoff and preserves an au
     view.capability_id, JSON.stringify(WINDOW), () => {}, () => assert.fail("the late answer is reused"), () => false, () => assert.fail("already delivered")));
   assert.deepEqual(restored.map(answer => [answer.revision, answer.events]), [["line-1", []]]);
 });
+
+test("a long text of an event is not carried to the line: its summary stands there, and the whole is read from its owner", async () => {
+  const about = (event_id: string, content: string) => ({ event_id, subject: { kind: "note", id: event_id }, title: event_id, summary: "一句话", content, facts: [], category: "personal", placement: "occurred",
+    occurred_at: WINDOW.now, needs_attention: false, open: null });
+  const view = { capability_id: "notes.events", provider: { provider_id: "notes", title: "Notes", kind: "plugin" }, availability: { available: true }, action: { subject_kinds: ["note"] } } as unknown as Parameters<typeof gatherWorkEvents>[3][number];
+  const client = { invoke: async () => ({ source: SOURCE, events: [about("short", "字".repeat(2_000)), about("mail", "字".repeat(2_001))] }) } as unknown as Parameters<typeof gatherWorkEvents>[1];
+  const [answer] = await gatherWorkEvents(person("p"), client, WINDOW, [view]);
+  assert.deepEqual(answer!.events!.map(event => event.content), ["字".repeat(2_000), "一句话"]);
+});

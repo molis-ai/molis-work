@@ -1,4 +1,5 @@
 // QEA-09: these calls exercise the shared binding through real Feed actions, including owner rules and persistence.
+import { judgmentContent, type InboxFeedContent } from "@molis-ai/molis-work-plugin-inbox";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -53,8 +54,20 @@ function handlers(feed: Feed, ports: Partial<FeedInboxActionPorts> = {}) {
   return { admission: (item_id: string) => call<FeedAdmission>(feedInboxActions.admission, { item_id }),
     admit: (item_id: string, as?: never) => call<FeedAdmitted>(feedInboxActions.admit, { item_id }, as),
     material: (item_id: string, as?: never) => call<FeedMaterial>(feedInboxActions.material, { item_id }, as),
+    content: (item_id: string) => call<InboxFeedContent>(feedInboxActions.content, { item_id }),
     briefs: (input: object) => call<FeedBriefs>(feedInboxActions.briefs, input) };
 }
+
+test("124-5: a judgment of an Inbox entry is told when a mail's text was too large to read, so its summary is not taken for all of it", async () => {
+  await withFeed(async feed => {
+    const { content } = handlers(feed, { hydrate: item => item });
+    const entry = { entry_key: "e", status: "unread", reason: "rule", detail: {}, subject_type: "feed_item", subject_id: "x" };
+    const large = await content(ingest(feed, "large", { body: null, bodyOmitted: true }).item_id), small = await content(ingest(feed, "small", { body: "all of it" }).item_id);
+    assert.deepEqual([large.body, large.body_omitted, small.body_omitted], [null, true, false]);
+    assert.match(judgmentContent(entry, large), /too large to read/u);
+    assert.doesNotMatch(judgmentContent(entry, small), /too large to read/u);
+  });
+});
 
 test("RAC-515: Feed says whether an item may enter the Inbox: an ignored one may not, a missing one is not found", async () => {
   await withFeed(async feed => {

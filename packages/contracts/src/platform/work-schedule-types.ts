@@ -35,7 +35,7 @@ export interface WorkEvent {
   title: string;
   /** The state word or one phrase beside the name ("due today"). */
   summary: string;
-  /** For the home and the brief; the line does not show them. */
+  /** For the home and the brief; the line does not show them. A long `content` (over 2,000 characters) is not carried there: the `summary` stands in its place. */
   content: string; facts: Array<[string, string]>;
   category: "personal" | "organization";
   /** `occurred` is behind now, `active` beside it, `today` ahead of it. */

@@ -1165,7 +1165,7 @@ A handle (`BlobSource` in the SDK) has the file's size in `info.size` and its by
 - A handle belongs to the call that opened it. Do not keep it for a later action.
 - An own file's handle names the content the file had when it was opened. When the file has changed since, the stream fails with `host.owner_file_changed`; open it again. Replacing it with `replaceFileAtomic` while it is being read leaves the running read on the old content.
 
-A plugin that declares an Agent can use `services.savedHistory.view(json)` to validate and show an SDK archive it already holds. The service only parses: it reads no session files, starts no Runtime and imports no sessions; a stopped instance cannot call it.
+A plugin that declares an Agent can use `services.savedHistory.view(json)` to validate and show an SDK archive it already holds. The service only parses: it reads no session files, starts no Runtime and imports no sessions; a stopped instance cannot call it. Each message has a role: `user`, `assistant`, `tool`, or `reasoning` for what the model thought. Never show or quote `reasoning` as an answer.
 
 To export existing history, use `services.savedHistory.read(runtimeId, sessionId)` with the Runtime and session identifiers the record already holds. The Host checks the current grant, whether the Runtime supports it, and that the project, plugin and actor own it. The plugin does not branch on engine names and does not hand a session of the same name from another Runtime to the default engine to read; when reading is not supported, it keeps the record waiting to sync and reports the failure.
 

@@ -1,11 +1,11 @@
 {
-  "revision": "2bbb7e4e7342838b88629338fb9444f68ecc870f",
-  "generatedAt": "2026-12-24T11:36:53Z",
+  "revision": "e32fd97be85b43c5ba041de6dd4746e9d6686e56",
+  "generatedAt": "2026-12-24T11:40:10Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
     "next": 0,
-    "ready": 14,
+    "ready": 13,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -16,7 +16,6 @@
     "ready": [
       "114-1",
       "115-2A",
-      "115-9",
       "116-3",
       "118-4",
       "120-3",
@@ -6614,10 +6613,10 @@
       "batch": "115",
       "title": "Git 签名、PR 权限和 CI 反馈",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "已合入",
+      "progressText": "已合入",
+      "condition": "",
+      "group": "merged",
       "prs": [
         "3804",
         "3829",
@@ -6626,12 +6625,13 @@
         "3877",
         "3905",
         "3896",
-        "3913"
+        "3913",
+        "3925"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "① 看：Git 首页的 PR 一栏和原处展开、GitHub 插件的五个读动作、隐藏文字的识别；② 签名：SSH 密钥签名、项目的提交身份、批准卡写明两者、换了就撤回重新发起；③ 写：回复、评审、合并、重跑、建 PR 走发送卡，断线先核对，删 gh；③ 原处的批准卡一次真按就算，卡被藏、裁、挪、盖或改过就再问一次（S-47）；④ 去修复，以及一张卡提交并推送；Coding 对话里那一条另做；③ 原处批准卡的后续修正：列表重读而内容没变时不再多问一次；④ 最后一块：Coding 对话标题下写出这个分支的 PR。还剩 ⑤ 在 GitHub 上留话和真实账号验收；整批审查后的七处修正",
+      "note": "⑤ 留话；五步都已做，真实 GitHub 账号没有验过",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8951,7 +8951,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2bbb7e4e7342838b88629338fb9444f68ecc870f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e32fd97be85b43c5ba041de6dd4746e9d6686e56/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9227,7 +9227,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-4、115-5 等 7 项",
+      "condition": "等 115-4、115-5 等 6 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9238,7 +9238,6 @@
         "115-4",
         "115-5",
         "115-8",
-        "115-9",
         "115-10",
         "115-11",
         "115-12"
@@ -9426,7 +9425,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 63 项",
+      "condition": "等 57、73-B 等 62 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9453,7 +9452,6 @@
         "115-5",
         "115-7",
         "115-8",
-        "115-9",
         "115-10",
         "115-11",
         "115-12",
@@ -10081,10 +10079,6 @@
     {
       "number": 3790,
       "title": "fix: 修复 2026-12-21 日评复核确认的 P1/P2 缺陷与文档/Skill 收口"
-    },
-    {
-      "number": 3925,
-      "title": "115-9 ⑤ · 在 GitHub 上留话就去修"
     },
     {
       "number": 3933,

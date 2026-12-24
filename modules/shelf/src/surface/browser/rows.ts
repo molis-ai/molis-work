@@ -148,6 +148,8 @@ function followSelection(page: ShelfPage, selectId: string): void {
 function keepSelection(page: ShelfPage): void {
   const now = items(page);
   if (page.selected) page.selected = itemById(page, page.selected.item_id) || null;
+  // An editor goes with its item.
+  if (!page.selected) page.editing = false;
   page.selection = new Set([...page.selection].filter((id) => now.some((item) => item.item_id === id)));
   if (page.selected && !page.selection.has(page.selected.item_id)) page.selection.add(page.selected.item_id);
   if (page.selClip) page.selClip = clipById(page, page.selClip.clip_id) || null;

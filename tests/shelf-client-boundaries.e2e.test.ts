@@ -364,31 +364,56 @@ test("PCSYNC-15: Shelf browser draft typed over a newer owner write is kept in t
   assert.equal(shelf.readFile(item.item_id).bytes.toString("utf8"), "UNSAVED_BROWSER_DRAFT");
 });
 
-test("an edit asked for and left before its text was read does not begin behind the list, and never writes one material into another", { timeout: 35_000 }, async t => {
+test("an editor nobody sees never writes one material into another: left before its text was read, or its material hidden while it is open", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
-  const { shelf, evaluate, waitFor, requests, delayFile } = browser, [first] = shelf.snapshot().materials;
+  const { shelf, evaluate, waitFor, requests, delayFile } = browser;
+  const whole = "第一份\n" + "a".repeat(25_000) + "\n第一份结尾";
+  const first = await shelf.admit({ filename: "第一份.md", bytes: Buffer.from(whole), mime: "text/markdown" });
   const second = await shelf.admit({ filename: "第二份.md", bytes: Buffer.from("第二份原文"), mime: "text/markdown" });
+  const third = await shelf.admit({ filename: "第三份.md", bytes: Buffer.from("第三份原文"), mime: "text/markdown" });
   await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
-  const row = (id: string) => `document.querySelector('[data-shelf-item="${id}"]')`;
+  const row = (id: string) => `document.querySelector('[data-shelf-item="${id}"]')`, edit = "document.querySelector('[data-shelf-edit]')", editor = "Boolean(document.querySelector('[data-shelf-editor]'))";
   const pick = (id: string) => evaluate(`${row(id)}.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))`);
-  await waitFor(row(second.item_id));
-  await evaluate(`${row(first!.item_id)}.click()`);
-  await waitFor("document.querySelector('[data-shelf-edit]')?.checkVisibility()");
+  /** Open, and read to its end: the file asked for next is the edit's own. */
+  const open = async () => {
+    await evaluate(`${row(first.item_id)}.click()`);
+    await waitFor(`${edit}?.checkVisibility() && document.querySelector('[data-shelf-preview]').textContent.includes('第一份结尾')`);
+  };
+  const untouched = async () => {
+    await evaluate(`${row(second.item_id)}.click()`);
+    await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('第二份原文')");
+    assert.equal(shelf.readFile(second.item_id).bytes.toString("utf8"), "第二份原文");
+    assert.ok(!requests.includes(`POST /api/platform/shelf/items/${second.item_id}/edit`));
+    await evaluate("document.querySelector('[data-shelf-collapse]').click()");
+    await waitFor(`${row(second.item_id)}?.checkVisibility()`);
+  };
+  await waitFor(row(third.item_id));
+  await open();
   const reading = delayFile(); t.after(() => reading.release());
-  await evaluate("document.querySelector('[data-shelf-edit]').click()");
+  await evaluate(`${edit}.click()`);
   await reading.started;
   // Back to the list, and the same one picked there without opening it.
   await evaluate("document.querySelector('[data-shelf-collapse]').click()");
-  await waitFor(`${row(first!.item_id)}?.checkVisibility()`);
-  await pick(first!.item_id);
+  await waitFor(`${row(first.item_id)}?.checkVisibility()`);
+  await pick(first.item_id);
+  assert.equal(await evaluate(`${edit}.disabled`), true, "its text is still being read");
   reading.release();
-  await waitFor("!document.querySelector('[data-shelf-edit]').disabled");
-  assert.equal(await evaluate("Boolean(document.querySelector('[data-shelf-editor]'))"), false, "no editor behind the list");
+  await waitFor(`!${edit}.disabled`);
+  assert.equal(await evaluate(editor), false, "no editor behind the list");
   await pick(second.item_id);
-  await evaluate(`${row(second.item_id)}.click()`);
-  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('第二份原文')");
-  assert.equal(shelf.readFile(second.item_id).bytes.toString("utf8"), "第二份原文");
-  assert.ok(!requests.some(request => request.startsWith("POST ") && request.endsWith("/edit")));
+  await untouched();
+
+  // Hidden by its key while it is edited: the editor goes with it, and what redraws the preview brings none back.
+  await open();
+  await evaluate(`${edit}.click()`);
+  await waitFor(editor);
+  await evaluate("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', code: 'Backspace', bubbles: true, cancelable: true }))");
+  await waitFor(`!${row(first.item_id)} && ${row(second.item_id)}?.checkVisibility()`);
+  await pick(second.item_id);
+  await evaluate(`${row(third.item_id)}.querySelector('[data-shelf-row-action=hide]').click()`);
+  await waitFor(`!${row(third.item_id)}`);
+  assert.equal(await evaluate(editor), false, "no editor of what is gone");
+  await untouched();
 });
 
 test("Shelf leaves an uneditable copy readable and explains the JSON capacity before opening the editor", { timeout: 35_000 }, async t => {

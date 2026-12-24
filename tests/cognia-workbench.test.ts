@@ -49,12 +49,34 @@ test("a material's links lead only to http(s), mailto and the library; anything 
   const word = pageText("zh", "cognia");
   const link = (target: string, status: "external" | "resolved" | "missing" | "ambiguous" | "unsafe" = "external", material_id?: string) => ({ label: target, target, status, ...(material_id ? { material_id } : {}) });
   assert.match(renderLink(link("https://example.com/docs"), "Docs"), /^<a class="cognia-link" href="https:\/\/example\.com\/docs" target="_blank" rel="noopener noreferrer">Docs<\/a>$/);
+  assert.match(renderLink(link("http://example.com/path?a=1#b"), "Http"), /^<a class="cognia-link" href="http:\/\/example\.com\/path\?a=1#b" target="_blank" rel="noopener noreferrer">Http<\/a>$/);
   assert.match(renderLink(link("mailto:hello@example.com"), "Mail"), /^<a class="cognia-link" href="mailto:hello@example\.com" target="_blank" rel="noopener noreferrer">/);
-  for (const target of ["javascript:alert(1)", "data:text/html,<script>alert(1)</script>", " JavaScript:alert(1)", "file:///etc/passwd"]) {
+  assert.match(renderLink(link("mailto:hello@example.com?subject=Hi%20there"), "Subject"), /^<a class="cognia-link" href="mailto:hello@example\.com\?subject=Hi%20there" target="_blank" rel="noopener noreferrer">Subject<\/a>$/);
+  assert.match(renderMarkdown("[Docs](https://example.com/docs) and [Mail](mailto:hello@example.com)"), /<a class="cognia-link" href="https:\/\/example\.com\/docs"[^>]*>Docs<\/a> and <a class="cognia-link" href="mailto:hello@example\.com"[^>]*>Mail<\/a>/);
+  for (const target of [
+    "javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    " JavaScript:alert(1)",
+    "file:///etc/passwd",
+    "http:foo",
+    "http:/foo",
+    "https://",
+    "https://a.com\nbar",
+    "https://a.com\tbar",
+    "mailto:",
+    "mailto:hello world@example.com",
+    "mailto:hello@example.com\ncc=evil",
+  ]) {
     const drawn = renderLink(link(target), "Bad");
+    assert.match(drawn, /^<span class="cognia-lost"[^>]*>Bad<\/span>$/, target);
     assert.doesNotMatch(drawn, /href|<button/i, target);
     assert.ok(drawn.includes(word("cognia.link.unsafe")), "an unsafe scheme says so");
-    assert.equal(renderMarkdown(`[Bad](${target.trim().replace(/\s/gu, "")})`, [link(target.trim().replace(/\s/gu, ""))]).includes("href"), false, "the text draws it by the same rule");
+    const encoded = target.trim().replace(/\s/gu, (ch) => encodeURIComponent(ch));
+    const mdWithOutgoing = renderMarkdown(`[Bad](${encoded})`, [link(target)]);
+    assert.doesNotMatch(mdWithOutgoing, /href/i, `markdown with outgoing rejects ${JSON.stringify(target)}`);
+    assert.match(mdWithOutgoing, /<span class="cognia-lost"[^>]*>Bad<\/span>/, `markdown with outgoing renders .cognia-lost for ${JSON.stringify(target)}`);
+    const mdWithoutOutgoing = renderMarkdown(`[Bad](${encoded})`);
+    assert.doesNotMatch(mdWithoutOutgoing, /href/i, `markdown without outgoing rejects ${JSON.stringify(target)}`);
   }
   assert.ok(renderLink(link("gone", "missing"), "Gone").includes(word("cognia.link.missing")));
   assert.ok(renderLink(link("twice", "ambiguous"), "Twice").includes(word("cognia.link.ambiguous")));

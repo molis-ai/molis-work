@@ -50,7 +50,7 @@ import type { PluginOwnerFilesClient } from "@molis-ai/molis-work-contracts/plat
 import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import { pluginPackageText } from "@molis-ai/molis-work-app-local-host";
-import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
+import { releaseHomeTables, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 
 const shelfWords = pluginPackageText(shelfManifest);
@@ -1159,4 +1159,55 @@ test("Wave 2C Shelf: writeCopy reverts B->A past stale expectedContentHash, enfo
     assert.deepEqual(extractedCalls, [{ file_name: "proposal.docx" }]);
     assert.match(promptSeen, /Extracted quarterly revenue table from Word document/);
   });
+});
+
+test("P2-8d: active shelf jobs use canonical homeSlot across path spellings and abort on Home table release", async t => {
+  const base = await mkdtemp(join(tmpdir(), "molis-shelf-slot-"));
+  const realHome = join(base, "real-home");
+  const linkHome = join(base, "link-home");
+  await mkdir(realHome, { recursive: true });
+  await symlink(realHome, linkHome);
+  const realFiles = openTestShelfFiles(realHome);
+  const linkFiles = openTestShelfFiles(linkHome);
+  t.after(async () => {
+    releaseHomeTables(realFiles.rootPath());
+    await rm(base, { recursive: true, force: true });
+  });
+
+  const started = Promise.withResolvers<void>();
+  const aborted = Promise.withResolvers<void>();
+  const ai = {
+    status: () => ({ available: true as const, reason: null, selected: { provider_id: "p", model_id: "m" }, choices: [{ provider_id: "p", model_id: "m", label: "M", vision: false }] }),
+    generate: async (_input: unknown, control: { signal?: AbortSignal }) => {
+      started.resolve();
+      await new Promise<void>((_, reject) => {
+        const fail = () => { aborted.resolve(); reject(control.signal?.reason ?? new Error("aborted")); };
+        if (control.signal?.aborted) fail();
+        else control.signal?.addEventListener("abort", fail, { once: true });
+      });
+      return { text: "unreachable" };
+    },
+  };
+  const realStore = openShelfService(realFiles.rootPath(), realFiles, {}, ai);
+  const linkStore = openShelfService(linkFiles.rootPath(), linkFiles, {}, ai);
+  await realStore.initialize();
+  const item = await realStore.admitText("Active job material", "Active");
+
+  const running = realStore.runJob({ recipe: "summarize", item_id: item.item_id });
+  await started.promise;
+
+  // Another ShelfService opened via the symlink path sees the exact same active job and busy lock.
+  assert.notEqual(realFiles.rootPath(), linkFiles.rootPath());
+  assert.equal(linkStore.snapshot().running_jobs.length, 1, "symlink spelling sees the active job via canonical homeSlot");
+  await assert.rejects(
+    linkStore.deleteCopy(item.item_id),
+    (error: unknown) => isShelfFailure(error) && error.code === "shelf.busy",
+    "deleting an active material via symlink path is blocked by canonical homeSlot",
+  );
+
+  // Releasing Home tables for the shelf root aborts the running job and clears the slot cleanly.
+  releaseHomeTables(linkFiles.rootPath());
+  await aborted.promise;
+  await assert.rejects(running, (error: unknown) => isShelfFailure(error) && error.code === "shelf.cancelled");
+  assert.equal(realStore.snapshot().running_jobs.length, 0);
 });

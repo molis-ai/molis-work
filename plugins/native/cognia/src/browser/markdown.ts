@@ -1,12 +1,23 @@
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
-import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, safeExternalHref } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AnswerFlags } from "../types.js";
 import type { Link, Reference } from "./page.js";
 
 const uiText = globalThis.t;
 
-// C-05: allow only http(s) and mailto external link schemes.
-const SAFE_EXTERNAL_LINK = /^(?:https?:|mailto:)/i;
+// C-05: allow only strict http(s):// and mailto: external links without whitespace or control characters.
+const STRICT_MAILTO = /^mailto:[^\s\u0000-\u001f\u007f?]+(?:\?[^\s\u0000-\u001f\u007f]*)?$/iu;
+
+function safeExternalLink(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed || /[\s\u0000-\u001f\u007f]/u.test(trimmed)) return null;
+  if (/^https?:\/\//iu.test(trimmed)) return safeExternalHref(trimmed);
+  if (!STRICT_MAILTO.test(trimmed)) return null;
+  const decoded = address(trimmed);
+  const recipient = decoded.split("?", 1)[0] ?? "";
+  if (/[\u0000-\u001f\u007f]/u.test(decoded) || /\s/u.test(recipient)) return null;
+  return trimmed;
+}
 
 /** The number a citation reads as: the "3" of "S3". */
 export const citeNumber = (reference: Pick<Reference, "label">): string => reference.label.slice(1);
@@ -14,7 +25,8 @@ export const citeNumber = (reference: Pick<Reference, "label">): string => refer
 /** Where a link leads, or why it leads nowhere: the same answer in the text and beside it. `words` is HTML. */
 function drawLink(link: Link | undefined, words: string): string {
   if (link?.status === "resolved") return `<button type="button" class="cognia-link" data-cognia-action="link" data-id="${esc(link.material_id)}">${words}</button>`;
-  if (link?.status === "external" && SAFE_EXTERNAL_LINK.test(link.target.trim())) return `<a class="cognia-link" href="${esc(link.target.trim())}" target="_blank" rel="noopener noreferrer">${words}</a>`;
+  const href = link?.status === "external" ? safeExternalLink(link.target) : null;
+  if (href) return `<a class="cognia-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${words}</a>`;
   const why = !link || link.status === "missing" ? "cognia.link.missing" : link.status === "ambiguous" ? "cognia.link.ambiguous" : "cognia.link.unsafe";
   return `<span class="cognia-lost" title="${uiText(why)}">${words}</span>`;
 }
@@ -52,7 +64,7 @@ export function renderMarkdown(body: string, outgoing: readonly Link[] = [], ref
   const known = new Map(outgoing.map(link => [address(link.target), link]));
   const html = renderRichText(body, { as_written: true, link(target, words) {
     const link = known.get(address(target));
-    return drawLink(link ?? (SAFE_EXTERNAL_LINK.test(target) ? { target, label: target, status: "external" } : undefined), words);
+    return drawLink(link ?? (safeExternalLink(target) ? { target, label: target, status: "external" } : undefined), words);
   } });
   return cite(html.replace(/<(\/?)h([1-6])>/g, (_tag, end: string, level: string) => `<${end}h${Math.min(6, Number(level) + 2)}>`), references);
 }

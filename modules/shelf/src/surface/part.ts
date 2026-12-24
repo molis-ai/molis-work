@@ -14,7 +14,7 @@ import { bindPluginActionRoute, isRecord } from "@molis-ai/molis-work-plugin-sdk
 import { say, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { ShelfButton } from "../buttons.js";
-import { noAi } from "../catalog-shape.js";
+import { noAi, releaseActiveJobs } from "../catalog-shape.js";
 import { SHELF_PLUGIN_ID } from "../contract.js";
 import type { ShelfAiPorts, ShelfAiStatus, ShelfDeviceSettings, ShelfExecutionControl, ShelfItemRecord, ShelfMaterialPorts, ShelfModelSelection, ShelfSnapshot, ShelfUseReason } from "../contract.js";
 import { isShelfFailure, openShelfService, SHELF_BUTTONS, shelfErrors, shelfFileTooLarge, type ShelfFailure, type ShelfService } from "../index.js";
@@ -32,7 +32,12 @@ import { shelfSettingsUiContribution } from "./settings-ui.js";
 import { shelfManifest } from "./surface.js";
 import { shelfUiContribution } from "./ui.js";
 
+/** R8 (A7, external model multimodal input budget): at most 50 images per Shelf model call (docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md §4). */
 const MAX_IMAGES = 50;
+/** R8 (A7, external model context budget): at most 175,000 cumulative material characters per Shelf model call (docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md §4). */
+const SHELF_MATERIAL_MAX_CHARS = 175_000;
+/** R8 (A7, external model context budget): at most 180,000 assembled request characters per Shelf model call (docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md §4). */
+const SHELF_REQUEST_MAX_CHARS = 180_000;
 /** Past this many, a folder's files left out for one reason are told as a count: each has its own line on the item (`material_use`). */
 const NAMED_LEFT_OUT = 5;
 
@@ -104,12 +109,14 @@ async function prepareSources(
           ?? `${display}: ${status}, ${processed}/${total} pages; ${issues.join(separator)}`);
       }
     } else {
-      const extracted = await materials.extract({ file_name: "source.txt", blob }, { signal: control.signal, textFormat: "text", limits: { maxBytes: MATERIAL_FILE_MAX_BYTES, maxCharacters: 175_000 } });
-      if (extracted.coverage.truncated) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "shelf.error.text-too-long", args: { limit: 175_000 } });
+      // R8 / A7 external model context budget (175,000 cumulative material chars per Shelf call).
+      const extracted = await materials.extract({ file_name: "source.txt", blob }, { signal: control.signal, textFormat: "text", limits: { maxBytes: MATERIAL_FILE_MAX_BYTES, maxCharacters: SHELF_MATERIAL_MAX_CHARS } });
+      if (extracted.coverage.truncated) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "shelf.error.text-too-long", args: { limit: SHELF_MATERIAL_MAX_CHARS } });
       content = extracted.text;
     }
     characters += content.length + display.length;
-    if (characters > 175_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "shelf.error.text-too-long", args: { limit: 175_000 } });
+    // R8 / A7 external model context budget (175,000 cumulative material chars per Shelf call).
+    if (characters > SHELF_MATERIAL_MAX_CHARS) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "shelf.error.text-too-long", args: { limit: SHELF_MATERIAL_MAX_CHARS } });
     text.push({ source: display, text: content });
     return partial;
   };
@@ -217,7 +224,8 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
         ...(choice ? { choice_name: say.text({ owner: SHELF_PLUGIN_ID, ...choice.title }), choice_requirement: button!.choice_meanings[choice.id] } : {}) };
       const call = { prompt_id, data: JSON.stringify(request), materials: {
         materials: unnamed ? text.map((one, index) => ({ ...one, source: `Material ${index + 1}` })) : text, images: pictures.map(image => image.label), coverage: unnamed ? [] : coverage } };
-      if (promptCallData(call).text.length > 180_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "shelf.error.text-too-long", args: { limit: 180_000 } });
+      // R8 / A7 external model context budget (180,000 assembled request chars per Shelf call).
+      if (promptCallData(call).text.length > SHELF_REQUEST_MAX_CHARS) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "shelf.error.text-too-long", args: { limit: SHELF_REQUEST_MAX_CHARS } });
       const output = recipe === "extract_structure" && optionId === "json" ? { schema: FACTS, name: "shelf_extract_structure" } : "text";
       let execution: BoundedInferenceReceipt | undefined;
       tellRunProgress({ phase: "writing" });
@@ -339,13 +347,13 @@ export function createShelfPart(): PluginDefinition {
     manifest: shelfManifest,
     prompt_bodies: promptBodies,
     async start(context) {
-      const { store, model, actions, projects, extract } = shelfServices(context);
+      const { root, store, model, actions, projects, extract } = shelfServices(context);
       await store().initialize();
       const ports = shelfStorePorts(store, selection => model.availability(selection ?? undefined), projects, context.services?.materials?.ocrLanguages);
       const routeJobs = new ShelfRouteJobRegistry(() => { context.services?.ui?.invalidate(); });
       const handlers = [...createShelfActionHandlers({ ...ports, extract }), ...bindShelfPreferences(context, store, ports.remember)];
       return {
-        dispose: () => { routeJobs.close(); },
+        dispose: () => { routeJobs.close(); releaseActiveJobs(root); },
         views: [shelfUiContribution, shelfSettingsUiContribution],
         actions: [
           ...handlers,
@@ -418,6 +426,7 @@ function shelfServices(context: PluginStartContext) {
   if (scope && !scope.documents?.copies) throw new ActionError("actions.unredeemed", "Shelf sync document service is missing", { text_key: "common.error.unavailable" });
   const sync = scope ? { spaceId: scope.spaceId, storage: scope.documents!.copies!, authorize: () => scope.assertActive() } : undefined;
   return {
+    root: files.rootPath(),
     actions,
     model,
     projects: services?.projects,

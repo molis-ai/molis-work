@@ -76,6 +76,7 @@ test("selected words open what will be made, with what it needs; made on one pre
   await evaluate(`(() => { const field = ${due}; field.value = "2026-12-25"; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await to("存为文档");
   await waitFor(`${lead}?.dataset.field === 'title' && ${lead}.value === ${JSON.stringify(LINES[0])}`);
+  assert.equal(await evaluate(`Boolean(${PANEL}.querySelector('[data-make=split]'))`), false, "a destination without multiple never shows split");
   await to("记成待办");
   await waitFor(`${due}?.value === '2026-12-25'`);
   // Escape puts it away and the words are still selected where they were.
@@ -93,7 +94,7 @@ test("selected words open what will be made, with what it needs; made on one pre
   await waitFor(`${CARD}?.textContent.includes('领工作牌')`, 20_000);
   assert.deepEqual(todos().map(item => [item.title, item.sources[0]?.subject?.id]), [["领工作牌", from]]);
 
-  // 「改放到」: the first is taken back only once the second is made.
+  // 「改放到」: the first is taken back only once the second is made — both for another creation entry and for attaching to an existing object.
   await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '改放到…').click()`);
   await waitFor(lead);
   assert.equal(todos().length, 1);
@@ -102,6 +103,22 @@ test("selected words open what will be made, with what it needs; made on one pre
   await act("make");
   await waitFor(`${CARD}?.textContent.includes('放进 Inbox')`, 20_000);
   assert.equal(todos().length, 0);
+
+  // 「改放到」→「加到已有的…」(`put()`): undoes the first item once added to an existing document.
+  await select(false);
+  await evaluate(`(() => { const field = ${lead}; field.value = "待转移到文档"; field.dispatchEvent(new Event("input", { bubbles: true })); field.focus(); })()`);
+  await press("Enter");
+  await waitFor(`${CARD}?.textContent.includes('待转移到文档')`, 20_000);
+  assert.equal(todos().length, 1);
+  await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '改放到…').click()`);
+  await waitFor(lead);
+  await act("attach");
+  await waitFor(`document.activeElement?.matches('[data-make-find]')`);
+  await command("Input.insertText", { text: "入场指引" }, sessionId);
+  await waitFor(`${PANEL}.querySelector('[data-make=take]')?.textContent.includes('入场指引')`, 30_000);
+  await act("take");
+  await waitFor(`${CARD}?.textContent.includes('入场指引')`, 20_000);
+  assert.equal(todos().length, 0, "put() under 改放到 must undo the original todo once added");
 
   // One passage, two things: each can be left out, and all are taken back together.
   // A date the model gave that is not a date is shown with its line, and stays there to be corrected.
@@ -182,6 +199,7 @@ test("a plugin's own page makes one from a sentence: drafted first, made on the 
   await frame.click("[data-todo-quick-draft]");
   await waitFor(`${PANEL}?.querySelector('.mw-make__lead')?.value === '把海报发给印刷厂'`);
   assert.equal(await evaluate(`${PANEL}.querySelector('[data-make-say]').value`), "把海报发给印刷厂");
+  assert.equal(await evaluate(`Boolean(${PANEL}.querySelector('[data-make=split]'))`), true, "single-line sentence for Todo (multiple: true) shows split button");
   await evaluate(`${PANEL}.querySelector('.mw-make__lead').focus()`);
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }, sessionId);
   await waitFor(`${CARD}?.textContent.includes('把海报发给印刷厂')`, 20_000);
@@ -232,10 +250,14 @@ test("the model's answer comes while the person is writing: words being composed
   assert.equal(await evaluate(`${lead}.value`), "海报印刷", "the person's words, not the letters they were composed from and not the model's");
   assert.equal(await evaluate(`document.activeElement === ${lead}`), true);
 
-  // Escape puts the panel away; it opens again, this time with a model that fails. Asking again keeps what was written since.
-  await command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
-  await new Promise(resolve => setTimeout(resolve, 600));
-  await command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
+  // Escape puts the panel away once the IME post-composition tail clears; it opens again, this time with a model that fails. Asking again keeps what was written since.
+  const closeDeadline = Date.now() + 5_000;
+  while (await evaluate(`Boolean(${PANEL})`)) {
+    assert.ok(Date.now() < closeDeadline, "Escape should close the creation panel once the IME tail clears");
+    await command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
+    if (await evaluate(`!${PANEL}`)) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
   await waitFor(`!${PANEL}`);
   await evaluate("window.__fail = true");
   await start();

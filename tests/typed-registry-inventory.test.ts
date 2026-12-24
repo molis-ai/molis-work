@@ -23,7 +23,7 @@ const workspaceEntries = [workspaceReadActions.file];
 // the browsing folder is page state and has no action any more (SSC-05).
 const directoryEntries = Object.values(projectDirectoryActions);
 // Git's and the parallel writers' former Host side: actions of the Git plugin since batch 109-2, never typed entries nor the Host's.
-const gitHostActions = [gitActions.prepareIndex, gitActions.prepareOperation, gitActions.operations, gitActions.results,
+const gitHostActions = [gitActions.prepareIndex, gitActions.prepareOperation, gitActions.prepareRemoteOperation, gitActions.operations, gitActions.results,
   gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead, gitActions.integrationPrepare];
 const keys = (entries: readonly HostCapabilityDescriptor[]) => entries.filter(entry => !entry.action)
   .map(({ capability_id, operation }) => `${capability_id}:${operation}`).sort();

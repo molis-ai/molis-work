@@ -362,6 +362,8 @@ export interface ContextualDraft {
   readonly title: string;
   readonly action: ContextualCandidate["action"];
   readonly provider_title: string;
+  /** The creation entry accepts splitting one passage or sentence into several items (`intake.multiple`). */
+  readonly multiple?: true;
   readonly input: Readonly<Record<string, unknown>>;
   /** `prepared`: the provider computed it without a model. `model`: a model filled it. `rules`: only what needs no model. */
   readonly basis: "prepared" | "model" | "rules";

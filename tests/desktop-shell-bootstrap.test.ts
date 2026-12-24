@@ -242,7 +242,7 @@ test("119-3 words dropped on 说给助理 go into the message box as they are, a
   const text = "周六 18:00 起供电。\n请自备延长线";
   const page = wheelPage({ takes: true });
   await page.tell({ text });
-  assert.equal(JSON.stringify(page.events), JSON.stringify([{ type: "molis:assistant-open", detail: { materials: [{ title: "周六 18:00 起供电。", text }] } }]));
+  assert.equal(JSON.stringify(page.events), JSON.stringify([{ type: "molis:assistant-open", detail: { ask: true, materials: [{ title: "周六 18:00 起供电。", text }] } }]));
   assert.deepEqual([page.requests, page.toasts], [[], []]);
 
   const without = wheelPage({ takes: false });
@@ -256,6 +256,7 @@ test("119-3 a file dropped on 说给助理 leaves the Shelf only when the messag
   const taken = wheelPage({ takes: true, items: [plan] });
   await taken.tell({ item_ids: ["a"], transit: true });
   const [file] = taken.files();
+  assert.equal(taken.events.find(event => event.type === "molis:assistant-open")?.detail.ask, true);
   assert.deepEqual([file!.name, file!.type, await file!.text()], ["平面图 1.png", "image/png", "bytes"]);
   assert.deepEqual(taken.requests, ["", "items/a/file", "items/a/delete"]);
   assert.deepEqual(taken.toasts, []);

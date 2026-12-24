@@ -299,6 +299,7 @@
     "feed.ui.preview-leaves-inbox-unchanged-enabled-rules-apply-new": "预览不会入箱；启用后只处理新消息和更新。",
     "feed.ui.preview-recent-messages": "预览最近消息",
     "feed.ui.promote-goal": "转为目标",
+    "feed.ui.promoted": "已转为目标",
     "feed.ui.promoted-goal": "已转为目标",
     "feed.ui.pull-completed": "拉取完成",
     "feed.ui.pull-failed": "拉取失败",

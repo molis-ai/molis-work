@@ -190,12 +190,14 @@ function bindPlacementWindowEvents(env: PlacementCtx) {
   window.addEventListener("molis:placement-convert", async (event) => {
     const detail = (event as CustomEvent).detail || {};
     if (!detail.source || !detail.source.id) return;
+    const asked = { ...detail, request_id: detail.request_id || crypto.randomUUID() };
     try {
-      if (detail.attach_kind) await convertPlaced(env, detail, { attach_kind: String(detail.attach_kind) });
-      else if (detail.station) await convertPlaced(env, detail, { station: detail.station });
+      if (detail.attach_kind) await convertPlaced(env, asked, { attach_kind: String(detail.attach_kind) });
+      else if (detail.station) await convertPlaced(env, asked, { station: detail.station });
       else
+        // Pressing again after a failure is the same request, so what was made the first time is not made twice.
         await chooseConversion(env, Array.isArray(detail.except) ? detail.except : [], (target) =>
-          convertPlaced(env, detail, target),
+          convertPlaced(env, asked, target),
         );
     } catch (error) {
       card(readText("workbench.placement.couldn-t-convert"), error, [], "error");
@@ -206,7 +208,7 @@ function bindPlacementWindowEvents(env: PlacementCtx) {
 interface PlacementConvertDetail {
   source: { kind: string; id: string; project_id?: string };
   to_project_id?: string;
-  request_id?: string;
+  request_id: string;
   payload?: unknown;
   note?: string;
   page_id?: string;
@@ -231,7 +233,7 @@ async function convertPlaced(env: PlacementCtx, detail: PlacementConvertDetail, 
       source,
       to: target,
       to_project_id: to,
-      request_id: detail.request_id || crypto.randomUUID(),
+      request_id: detail.request_id,
       ...(detail.payload ? { payload: detail.payload } : {}),
     },
     detail.page_id,

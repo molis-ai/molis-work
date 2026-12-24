@@ -329,6 +329,7 @@
     "feed.ui.preview-leaves-inbox-unchanged-enabled-rules-apply-new": "プレビューではInboxは変わりません。有効にすると新着と更新メッセージにのみ適用されます。",
     "feed.ui.preview-recent-messages": "最近のメッセージでプレビュー",
     "feed.ui.promote-goal": "目標に変換",
+    "feed.ui.promoted": "目標に変換済み",
     "feed.ui.promoted-goal": "目標に変換済み",
     "feed.ui.pull-completed": "取得完了",
     "feed.ui.pull-failed": "取得失敗",

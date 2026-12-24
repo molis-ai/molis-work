@@ -347,6 +347,7 @@
     "feed.ui.preview-leaves-inbox-unchanged-enabled-rules-apply-new": "Preview leaves Inbox unchanged. Enabled rules apply to new and updated messages.",
     "feed.ui.preview-recent-messages": "Preview recent messages",
     "feed.ui.promote-goal": "Turn into Goal",
+    "feed.ui.promoted": "Turned into Goal",
     "feed.ui.promoted-goal": "Turned into Goal",
     "feed.ui.pull-completed": "Pull completed",
     "feed.ui.pull-failed": "Pull failed",

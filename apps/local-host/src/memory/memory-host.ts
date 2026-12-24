@@ -70,9 +70,10 @@ interface MemoryHost {
   caller(context: ActionCallContext, work?: { work_id: string; title: string } | null): MemoryCaller;
   /**
    * A work's round finished: draw out what may be worth keeping, once per round (`key`), through the runtime's durable
-   * queue so a restart does not lose it. Nothing runs when the round said nothing worth learning.
+   * queue so a restart does not lose it. Nothing runs when the round said nothing worth learning. `noted`: told once something was, so that
+   * whoever shows the work shows it.
    */
-  learnLater(request: AssistantMemoryLearningRequest): Promise<void>;
+  learnLater(request: AssistantMemoryLearningRequest, noted?: () => void): Promise<void>;
   /** Reads again which projects there are, before a Run or a call in the personal space binds what it may read across to. */
   refreshProjects(): Promise<void>;
   /** What of these the Assistant and each plugin with an AI opens (谁能用, 谁会翻). */
@@ -177,6 +178,7 @@ function memoryBackgroundWork(input: {
     await queueMemoryUpkeep({ schedule, kind: UPKEEP_KIND, after, lastAt: service.lastUpkeep(LOCAL_PERSON)?.at,
       ...(current ? { current } : {}), session: upkeepSession, assertCurrent: assertBusiness });
   };
+  const told = new Map<string, () => void>();
   const runLearning = async (task: AgentScheduledTask) => {
     try {
       assertBusiness();
@@ -187,6 +189,8 @@ function memoryBackgroundWork(input: {
         ports: servicePorts, backend: control => prologueMemoryBackend(store, control),
         alive: businessAlive, ...(ports.projectExists ? { projectExists: ports.projectExists } : {}) });
       logMemoryLearning(outcome);
+      const tell = told.get(task.key); told.delete(task.key);
+      if (outcome.learned.length) tell?.();
     } catch (error) {
       // A failure can follow an earlier completed proposal; the same queue key remains the retry identity.
       hostLog.warn("memory", "learning_failed", error);
@@ -226,7 +230,7 @@ function memoryBackgroundWork(input: {
     shutdownSignal.addEventListener("abort", stop, { once: true });
   };
   return { upkeepNow, pluginLearning, removeAfter,
-    learnLater: async (request: AssistantMemoryLearningRequest) => {
+    learnLater: async (request: AssistantMemoryLearningRequest, noted?: () => void) => {
       assertBusiness();
       await ports.ready();
       assertBusiness();
@@ -235,6 +239,7 @@ function memoryBackgroundWork(input: {
       assertBusiness();
       if (!sources || !service.worthLearning(sources.request.caller, sources.request.said)) { hostLog.debug("memory", "learning_skipped", { key }); return; }
       attachQueue();
+      if (noted) told.set(key, noted);
       const schedule = ports.agentHost.adapter(RUNTIME).schedule;
       if (!schedule) throw memoryErrors.unavailable("Memory learning queue is unavailable", { key: "common.error.unavailable" });
       const current = () => { assertBusiness();

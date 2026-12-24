@@ -28,7 +28,9 @@ export function memoryAck(activity: readonly AssistantActivity[], view: Pick<Vie
 }
 
 interface Ports { session: Session; host: Pick<Host, "route">; reload(): Promise<void> }
-export function memoryAnswers({ session, host, reload }: Ports) {
+export function memoryAnswers({ session, host, reload: reread }: Ports) {
+  /** The conversation reads again, and whatever else shows memories. */
+  const reload = async () => { document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: {} })); await reread(); };
   const post = (path: string, body: object = {}) => molisWorkRequest(workRoute(session.view!.work.scope.project_id, session, host.route, "/api/memory" + path), { body: { ...body, operation_id: crypto.randomUUID() } });
   /** What was just kept is forgotten, with a minute to think again; what replaced an older one goes back to it. */
   const takeBack = async (change: AssistantMemoryChange) => {
@@ -37,7 +39,6 @@ export function memoryAnswers({ session, host, reload }: Ports) {
     forgotten.set(change.change_id, { forget_id, until: over });
     window.setTimeout(() => { forgotten.delete(change.change_id); void reload(); }, Math.max(0, over - Date.now()));
     await reload();
-    window.molisToast?.(say("workbench.memory-page.forgotten-n", { count: 1 }), { undo: () => keepAfterAll(change) });
   };
   const keepAfterAll = async (change: AssistantMemoryChange) => {
     const one = forgotten.get(change.change_id);

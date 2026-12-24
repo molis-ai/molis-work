@@ -342,6 +342,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     bindOwnerPluginAction(context, gitActions.notesOpen, (input, beforeWrite) => notes.open(input, beforeWrite), browsing),
     bindOwnerPluginAction(context, gitActions.notesClose, async (_input, beforeWrite) => { await beforeWrite(); await notes.close(); return { on: false as const }; }),
     // Neither is the person's own call: the platform's at its time, and then the work itself, which `look` holds to its grant.
+    bindActionHandler(gitActions.notesCheck, async () => ({ wake: await notes.check() })),
     bindActionHandler(gitActions.notesWake, async ({ started }) => { await notes.wake(started); return { looked: true as const }; }),
     bindActionHandler(gitActions.notesFind, (_input, caller) => notes.find(caller)),
     bindActionHandler(gitActions.notesLook, async (_input, caller) => { await notes.look(caller); return { looked: true as const }; }),

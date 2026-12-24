@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
 import { ActionError, type ActionExecutionContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabase, PluginDatabaseTransaction, UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { executorHandedActions } from "@molis-ai/molis-work-contracts/services/executor-handed";
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { gitActions } from "./action-definitions.js";
+import { pullId } from "./changes.js";
 import { gitErrors, gitFailureText, gitRefusal, gitSays, type GitReadText } from "./errors.js";
 import { GIT_PLUGIN_ID } from "./manifest.js";
 import { GITHUB_SLOT } from "./github-slot.js";
@@ -20,17 +23,21 @@ export const NOTES_WORK = "git-pull-notes";
 const ENTRY = "notes", EVERY_MINUTES = 2, ASKED_MS = 60_000;
 
 /** What the person agreed to, and whether it is on. `since`: only what is written after it is gone by. */
-interface Watch { readonly on: boolean; readonly since: string; readonly version: string; readonly account: string; readonly executor: string; readonly executor_title: string; /** The plugin that reads GitHub for Git. */ readonly reader: string; readonly round: number; readonly stopped: "account" | null }
+interface Watch { readonly on: boolean; readonly since: string; readonly version: string; readonly account: string; readonly executor: string; readonly executor_title: string; /** The plugin that reads GitHub for Git. */ readonly reader: string; readonly round: number; readonly stopped: "account" | null; /** The pull requests the person was told are too long to be heard on. */ readonly long: readonly string[] }
 interface Row { readonly comment_id: string; readonly repository: string; readonly number: number; /** Why nothing was begun; none while it is being begun and once it was. */ readonly refused: GitReadText | null; /** The person knows how it ended. */ readonly told: boolean }
 type Note = { readonly id: string; readonly at: string };
 
 const versionOf = (account: string, executor: string): string => createHash("sha256").update(JSON.stringify([account, executor])).digest("hex").slice(0, 40);
 const notesIn = ({ comments, threads }: PullTalk): Note[] => [...comments, ...threads.filter(thread => !thread.resolved).flatMap(thread => thread.comments)].filter(message => message.note === "own");
 
+const watchIn = (db: PluginDatabaseTransaction): Watch | null => { const row = db.get("SELECT watch FROM git_note_watch WHERE one = 1", []); return row ? JSON.parse(String(row.watch)) as Watch : null; };
+/** Whether it was turned on here, for a start of Git to know before anything is called. */
+export const listening = (database: PluginDatabase): boolean => createPartitionStores(database, watchIn, { label: "a note on a pull request" }).read(watch => watch?.on === true);
+
 export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof gitPulls>, fixes: ReturnType<typeof gitPullFixes>, folder: () => Promise<{ readonly workspace_id: string }>) {
   const { services } = platform;
   const stores = () => createPartitionStores(services.database!, db => ({
-    watch: (): Watch | null => { const row = db.get("SELECT watch FROM git_note_watch WHERE one = 1", []); return row ? JSON.parse(String(row.watch)) as Watch : null; },
+    watch: () => watchIn(db),
     keep: (watch: Watch) => { db.run("INSERT OR REPLACE INTO git_note_watch (one, watch) VALUES (1, ?)", [JSON.stringify(watch)]); },
     of: (repository: string, number: number): Row[] => db.all("SELECT * FROM git_pull_notes WHERE repository = ? AND number = ?", [repository, number]).map(rowOf),
     known: (id: string): boolean => !!db.get("SELECT 1 FROM git_pull_notes WHERE comment_id = ?", [id]),
@@ -66,21 +73,29 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     answer.catch(() => { if (lately === entry) lately = null; });
     return answer;
   };
-  const tell = (key: string, title: string, summary: string) => services.notifications?.send({ key, title, summary, body: summary, open_plugin_id: GIT_PLUGIN_ID });
+  /** As references to Git's words, so that a notification follows the person's language; `number`: the pull request it opens. */
+  const tell = (channel_id: "note-done" | "note-stopped", key: string, title: GitReadText, body: GitReadText, number?: number) => {
+    const said = (text: GitReadText): TextRef => ({ key: text.text_key, ...(text.text_args ? { args: textArgs(text.text_args) } : {}) });
+    return services.notifications?.send({ channel_id, key, title: said(title), body: said(body), ...(number === undefined ? {} : { open: { surface: GIT_PLUGIN_ID, id: pullId(number) } }) });
+  };
 
+  /** One round that cannot be read ends nothing else, unless the whole of it was taken back. */
+  const unread = (error: unknown): undefined => { if (!stands(watched())) throw error; return undefined; };
   /** Says once how each note that was taken up ended, or why it was not begun. Whether one of them still goes on. */
   const tellEnds = async (): Promise<boolean> => {
     let going = false;
     for (const row of stores().read(store => store.untold())) {
-      const { comment_id, number } = row, fix = row.refused ? null : await fixes.standing(row.repository, number, { kind: "note", target: comment_id });
+      const { comment_id, number } = row, fix = row.refused ? null : await fixes.standing(row.repository, number, { kind: "note", target: comment_id }).catch(unread);
+      // Whoever does it is turned off here now: it is told once that can be asked again, and holds up no other.
+      if (fix === undefined) continue;
       if (fix?.state === "running" || fix?.state === "waiting") { going = true; continue; }
       // Nothing was begun: it was refused, or this computer stopped right then.
       const refused = row.refused ?? (fix ? null : { text_key: "git.notes.unbegun" } satisfies GitReadText);
-      if (refused) await tell(`${comment_id}:refused`, gitSays("git.notes.notice.refused", { number }), gitSays(refused.text_key, refused.text_args));
+      if (refused) await tell("note-stopped", `${comment_id}:refused`, { text_key: "git.notes.notice.refused", text_args: { number } }, refused, number);
       else if (fix && fix.state !== "gone") {
         const { executor, files } = fix, done = fix.state === "succeeded";
-        await tell(`${comment_id}:${fix.state}`, gitSays(done ? "git.notes.notice.done" : "git.notes.notice.failed", { number }),
-          !done ? gitSays("git.fix.failed", { executor }) : files.length ? gitSays("git.notes.notice.done-files", { executor, count: files.length }) : gitSays("git.fix.nothing", { executor }));
+        await tell(done ? "note-done" : "note-stopped", `${comment_id}:${fix.state}`, { text_key: done ? "git.notes.notice.done" : "git.notes.notice.failed", text_args: { number } },
+          !done ? { text_key: "git.fix.failed", text_args: { executor } } : files.length ? { text_key: "git.notes.notice.done-files", text_args: { executor, count: files.length } } : { text_key: "git.fix.nothing", text_args: { executor } }, number);
       }
       await stores().write(store => store.save({ ...row, told: true }));
     }
@@ -105,42 +120,54 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     }
   };
 
-  /** When each pull request last changed with nothing on it left to be gone by. The one the folder is on is read every time. */
+  /** When each pull request last changed with nothing new on it. The one the folder is on is read every time. */
   const quiet = new Map<string, string>();
+  const placeOf = (repository: string, number: number) => `${repository}#${number}`;
   /** The person's own notes that were not gone by yet, oldest first: `null` while the repository cannot be read, which Git's page says why. */
   const find = async (watch: Watch): Promise<NotesFound | null> => {
     await pulls.awake(watch.reader);
     const { workspace_id } = await folder(), list = await pulls.list(workspace_id);
     if (list.state !== "ready") return null;
-    const since = Date.parse(watch.since), repository = `${list.repository.owner}/${list.repository.name}`.toLowerCase(), notes: NotesFound["notes"][number][] = [];
+    const since = Date.parse(watch.since), repository = `${list.repository.owner}/${list.repository.name}`.toLowerCase(), notes: NotesFound["notes"][number][] = [], long: number[] = [];
     if (list.viewer === watch.account) for (const { number, mine, here, updated_at } of list.open) {
-      if (!mine || Date.parse(updated_at) < since || !here && quiet.get(`${repository}#${number}`) === updated_at) continue;
-      const written = notesIn(await pulls.talk(workspace_id, number)).filter(note => Date.parse(note.at) >= since);
-      notes.push(...stores().read(store => written.filter(note => !store.known(note.id))).map(({ id, at }) => ({ id, at, number })));
+      if (!mine || Date.parse(updated_at) < since || !here && quiet.get(placeOf(repository, number)) === updated_at) continue;
+      const talk = await pulls.talk(workspace_id, number), written = notesIn(talk).filter(note => Date.parse(note.at) >= since), fresh = stores().read(store => written.filter(note => !store.known(note.id)));
+      if (talk.cut) long.push(number);
+      notes.push(...fresh.map(({ id, at }) => ({ id, at, number })));
+      if (!fresh.length && (!talk.cut || watch.long.includes(placeOf(repository, number)))) quiet.set(placeOf(repository, number), updated_at);
     }
-    return { workspace_id, repository, account: list.viewer, notes: notes.sort((one, other) => Date.parse(one.at) - Date.parse(other.at)), pulls: list.open.map(({ number, updated_at }) => ({ number, updated_at })) };
+    return { workspace_id, repository, account: list.viewer, notes: notes.sort((one, other) => Date.parse(one.at) - Date.parse(other.at)), long };
   };
+  /** While one goes on, how it goes is asked at every time, then every second, then every fourth: it can wait for the person all night. */
+  let asks = 0, skipped = 0;
+  const untoldLong = (watch: Watch, { repository, long }: NotesFound) => long.filter(number => !watch.long.includes(placeOf(repository, number)));
   const look = async (watch: Watch, beforeWrite: () => Promise<void>): Promise<void> => {
-    const going = await tellEnds(), { found } = await services.actions!.invoke(gitActions.notesFind, {});
+    const going = await tellEnds();
+    asks = going ? Math.min(asks * 2 || 1, 4) : 0; skipped = 0;
+    const { found } = await services.actions!.invoke(gitActions.notesFind, {});
     if (!found) return;
-    const { workspace_id, repository, account, notes, pulls: read } = found;
+    const { workspace_id, repository, account, notes } = found;
     // Another account than the one agreed to: whose word it would be is no longer the same.
-    if (account !== watch.account) { await tell(`account:${watch.round}`, gitSays("git.notes.notice.account"), gitSays("git.notes.notice.account-why", { account: watch.account })); await close("account"); return; }
+    if (account !== watch.account) { await tell("note-stopped", `account:${watch.round}`, { text_key: "git.notes.notice.account" }, { text_key: "git.notes.notice.account-why", text_args: { account: watch.account } }); await close("account"); return; }
+    for (const number of untoldLong(watch, found)) {
+      await tell("note-stopped", `long:${placeOf(repository, number)}:${watch.round}`, { text_key: "git.notes.notice.long", text_args: { number } }, { text_key: "git.notes.notice.long-why", text_args: { executor: watch.executor_title } }, number);
+      await stores().write(store => { const now = store.watch(); if (now) store.keep({ ...now, long: [...now.long, placeOf(repository, number)] }); });
+    }
     // One after another, in one folder: the next waits until this one has ended.
     if (going) return;
     for (const note of notes) {
       if (await fixes.busy(repository, note.number)) return;
       await take(watch, workspace_id, repository, note.number, note, beforeWrite);
     }
-    quiet.clear();
-    for (const { number, updated_at } of read) quiet.set(`${repository}#${number}`, updated_at);
   };
 
+  /** Whatever it had going ends with the grant (C-09), so that goes first when the person turns it off: should it fail, the switch still says on. */
   const close = async (stopped: Watch["stopped"] = null): Promise<void> => {
-    await stores().write(store => { const watch = store.watch(); if (watch) store.keep({ ...watch, on: false, stopped }); });
-    services.due?.cancel(ENTRY);
-    // Whatever it had going ends with the grant (C-09).
+    const keep = async () => { await stores().write(store => { const watch = store.watch(); if (watch) store.keep({ ...watch, on: false, stopped }); }); services.due?.cancel(ENTRY); };
+    // The work ends itself: nothing can be written in its name once its grant is gone.
+    if (stopped) await keep();
     await services.unattended?.withdraw(NOTES_WORK);
+    if (!stopped) await keep();
   };
 
   const itself = ({ principal, delegated_by }: ActionExecutionContext): Watch => {
@@ -148,6 +175,8 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     if (principal.kind !== "workflow" || principal.workflow_id !== NOTES_WORK || delegated_by !== undefined || !watch || !stands(watch)) throw new ActionError("actions.forbidden", "Only the work the person let run looks by itself", { text_key: "common.error.forbidden" });
     return watch;
   };
+  /** GitHub cannot be reached now, and the next look finds what this one missed; or it was turned off meanwhile. */
+  const offline = (error: unknown): null => { if (!(error instanceof ActionError && error.code.startsWith("service.")) && stands(watched())) throw error; return null; };
   let looking: Promise<void> | undefined;
   return {
     async view(): Promise<NotesView> {
@@ -177,11 +206,24 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       if (now.version !== input.version || input.version !== versionOf(input.account, input.executor)) throw gitRefusal("Who writes or who changes the files is another now", { key: "git.notes.error.changed" }, gitErrors.changed);
       await beforeWrite();
       const since = new Date(Date.now() + now.ahead).toISOString();
-      await stores().write(store => { store.settle(); store.keep({ on: true, since, version: input.version, account: input.account, executor: input.executor, executor_title: input.executor_title, reader: now.reader, round: (store.watch()?.round ?? 0) + 1, stopped: null }); });
+      await stores().write(store => { store.settle(); store.keep({ on: true, since, version: input.version, account: input.account, executor: input.executor, executor_title: input.executor_title, reader: now.reader, round: (store.watch()?.round ?? 0) + 1, stopped: null, long: [] }); });
       services.due?.repeat(ENTRY, { every_minutes: EVERY_MINUTES, from: new Date(Date.now() + 60_000).toISOString() });
       return { on: true };
     },
     close: () => close(),
+    /**
+     * Whether there is anything to wake for, asked by Git itself every time: a question leaves no line in the person's record of calls, where one every two
+     * minutes would bury their own.
+     */
+    async check(): Promise<boolean> {
+      const watch = watched();
+      // Its times are still here and are to be let go.
+      if (!watch?.on || !stands(watch)) return true;
+      const waits = stores().read(store => store.untold()).length > 0;
+      if (waits && ++skipped >= asks) return true;
+      const found = await find(watch).catch(offline);
+      return !!found && (found.account !== watch.account || !waits && found.notes.length > 0 || untoldLong(watch, found).length > 0);
+    },
     /** Its time came, or Git was `started` again and its times were let go meanwhile: a look, as the work the person let run, for as long as they do. */
     async wake(started: boolean): Promise<void> {
       const watch = watched();
@@ -192,10 +234,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
         return;
       }
       if (started) services.due?.repeat(ENTRY, { every_minutes: EVERY_MINUTES, from: new Date(Date.now() + EVERY_MINUTES * 60_000).toISOString() });
-      looking ??= services.unattended!.run(NOTES_WORK, watch.version, gitActions.notesLook, {}).then(() => undefined, error => {
-        // GitHub cannot be reached now, and the next look finds what this one missed; or it was turned off meanwhile.
-        if (!(error instanceof ActionError && error.code.startsWith("service.")) && stands(watched())) throw error;
-      }).finally(() => { looking = undefined; });
+      looking ??= services.unattended!.run(NOTES_WORK, watch.version, gitActions.notesLook, {}).then(() => undefined, offline).then(() => undefined).finally(() => { looking = undefined; });
       await looking;
     },
     /** What it reads, and what it does about it: each only as the work itself, as the platform's grant names it. */

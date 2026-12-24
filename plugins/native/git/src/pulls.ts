@@ -152,7 +152,7 @@ export function gitPulls(platform: GitPlatform) {
     const threads: PullTalk["threads"] = [];
     for (const { comments, ...thread } of pages.flatMap(page => page.threads)) threads.push({ ...thread, comments: await messaged(comments) });
     const comments = await messaged(pages.flatMap(page => page.comments)), done = handled.of(comments.map(comment => comment.id));
-    return { head_sha: pages[0]!.head_sha, read_at: pages.at(-1)!.read_at, more: cursor !== null || pages[0]!.reviews_total > pages[0]!.reviews.length,
+    return { head_sha: pages[0]!.head_sha, read_at: pages.at(-1)!.read_at, more: cursor !== null || pages[0]!.reviews_total > pages[0]!.reviews.length, cut: cursor !== null || threads.some(thread => !thread.resolved && thread.comments_total > thread.comments.length),
       threads, comments: comments.map(comment => ({ ...comment, handled: done.has(comment.id) })), reviews: await messaged(pages.flatMap(page => page.reviews)) };
   };
 

@@ -72,6 +72,10 @@ export const gitManifest: PluginManifest = {
   ],
   databases: { partition: GIT_DATABASE },
   vcs: { programs: ["git"] },
+  notifications: { channels: [
+    { channel_id: "note-done", name: "照留话改好了", name_text: { key: "git.notes.channel.done" }, description: "你在 PR 里留的话做完了，等你看过再提交、推送", description_text: { key: "git.notes.channel.done-about" }, recommended: "gentle" },
+    { channel_id: "note-stopped", name: "没能照留话做", name_text: { key: "git.notes.channel.stopped" }, description: "你在 PR 里留的话没有开工、没做完，或者不再听了", description_text: { key: "git.notes.channel.stopped-about" }, recommended: "gentle" },
+  ] },
   background: { jobs: [{ job_id: GIT_NOTES_JOB, reason: "启动时看一眼有没有新的留话", permissions: ["storage:private", "connections:use", "actions:invoke", "workspace:read", "vcs:run", "notifications:write"] }] },
   connections: { slots: [{ slot_id: GITHUB_SLOT, service_id: "github", reason: "Read this repository's pull requests, checks and comments", reason_text: { key: "git.permission.connections-use.reason" } }] },
   // The person-reviewed operations Git starts, each with its permission above; the platform draws the card by its shape (batch 109-2).

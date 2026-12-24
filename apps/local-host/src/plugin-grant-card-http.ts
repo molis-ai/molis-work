@@ -41,14 +41,14 @@ export async function pageGrantCard(context: WebRequestContext, reference: Local
   const assertCurrent = () => { serverOptions.assertAccountCurrent?.(); page.assertCurrent(); };
   await page.beforeEffect();
   const person = await projectReviewPerson({ host, project }, page.signal, assertCurrent), client = await pageOwnerClient(context, project, page);
-  // Only to look: what is there for such work alone, as an action of the plugin's own or handing work over, the person has no direct call of.
+  // Only to look, and no further than the plugin's own actions and what the person can see: some are there for such work and not to be called directly.
   const work = await pageOwnerClient(context, project, page, { audience: "workflow", delegated_by: page.plugin_id, delegated_audience: "user", allowed_actions: undefined });
   const pending = await readPendingGrant(host, project, { action: { capability_id: body.action, provider_id: page.plugin_id }, request_id: body.request_id }, { caller: person, assertCurrent });
   const { id, title, version, uses } = pending;
   if (![id, title, version].every(value => typeof value === "string") || !id || !version || !Array.isArray(uses) || !uses.every(isUse)) throw invalid("The work to run by itself is not named whole");
   const listed = await Promise.all(uses.map(async use => {
     if (!("action" in use)) return { use };
-    const direct = await client.discoverOne(use.action), view = direct?.availability.available ? direct : await work.discoverOne(use.action);
+    const direct = await client.discoverOne(use.action), view = !direct?.availability.available && (direct || use.action.provider_id === page.plugin_id) ? await work.discoverOne(use.action) : direct;
     if (!view?.availability.available) throw new ActionError("actions.unavailable", "An action this work uses is not available", { text_key: "workbench.unattended.error.missing" });
     // Nothing that deletes is let run by itself, and nothing asks for it each time either: the kernel refuses it to a workflow (C-08).
     if (view.action.effect === "destructive") throw new ActionError("actions.forbidden", "Work with nobody there never deletes", { text_key: "workbench.unattended.error.deletes" });

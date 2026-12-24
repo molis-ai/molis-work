@@ -11,7 +11,7 @@ import { object, id, text, integer, path, workspace, reference, nullable, boolea
 import type { GitListItem, GitStateView } from "./porcelain.js";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { type PullFix, type PullFixes, pullFixesInput, pullFixesOutput, pullFixInput, pullFixOutput, pullFixStopInput, pullFixStopOutput } from "./pull-fix-schemas.js";
-import { notesCloseOutput, notesFindOutput, type NotesFound, notesLookOutput, notesOpenInput, notesOpenOutput, notesOutput, type NotesView } from "./pull-note-schemas.js";
+import { notesCheckOutput, notesCloseOutput, notesFindOutput, type NotesFound, notesLookOutput, notesOpenInput, notesOpenOutput, notesOutput, type NotesView } from "./pull-note-schemas.js";
 import { type PullSend, sendAskInput, sendCheckInput, sendInput, sendOutput, sendsInput, sendsOutput } from "./pull-send-schemas.js";
 import { type KeyKnown, keyKnownInput, keyKnownOutput, signingOutput, signingReadInput, signingSetInput, type SigningView, withdrawInput } from "./signing-schemas.js";
 import { type PullCheck, pullCheckInput, type PullHere, pullHereOutput, type PullDetail, type PullFile, pullFileInput, pullHandleInput, pullHandleOutput, pullInput, pullOutputs, type PullsAnswer, pullsInput, type PullTalk } from "./pull-schemas.js";
@@ -307,6 +307,7 @@ const ACTION_TEXT = {
   "git.notes.review": ["git.cap.notes-review.title", "git.cap.notes-review.description"],
   "git.notes.open": ["git.cap.notes-open.title", "git.cap.notes-open.description"],
   "git.notes.close": ["git.cap.notes-close.title", "git.cap.notes-close.description"],
+  "git.notes.check": ["git.cap.notes-check.title", "git.cap.notes-check.description"],
   "git.notes.wake": ["git.cap.notes-wake.title", "git.cap.notes-wake.description"],
   "git.notes.find": ["git.cap.notes-find.title", "git.cap.notes-find.description"],
   "git.notes.look": ["git.cap.notes-look.title", "git.cap.notes-look.description"],
@@ -441,6 +442,7 @@ const gitActionDefinitions = {
   notesOpen: aboutNotes(forPerson(readingPulls(define<{ on: true }>()("git.notes.open", "听我在 PR 里留的话", "Turn on acting on the person's own /molis comments, for exactly what they have just read.", "operation", ["storage:private"], notesOpenInput, notesOpenOutput))),
     { requires_trusted_decision: true, trusted_decision_request: { capability_id: notesReview.capability_id }, trusted_grant: { id: "id", title: "title", version: "version", uses: "uses" } }),
   notesClose: forPerson(define<{ on: false }>()("git.notes.close", "不再听 PR 里的留话", "Stop acting on /molis comments. What was begun from one stops too; what it changed stays.", "operation", ["storage:private"], none, notesCloseOutput)),
+  notesCheck: byItself(readingPulls(define<{ wake: boolean }>()("git.notes.check", "看有没有要照做的留话", "Ask whether there is a new /molis comment, or an end to tell of, before anything is woken for it.", "query", ["storage:private"], none, notesCheckOutput)), "plugin"),
   notesWake: byItself(readingPulls(define<{ looked: true }>()("git.notes.wake", "到点看留话", "The platform woke Git to look for new comments.", "operation", ["storage:private"], objectSchema({ started: { type: "boolean" } }), notesLookOutput)), "plugin"),
   notesFind: byItself(readingPulls(define<{ found: NotesFound | null }>()("git.notes.find", "读你在自己 PR 里的留话", "Read the person's own pull requests for /molis comments that were not acted on yet.", "query", ["storage:private"], none, notesFindOutput)), "workflow"),
   notesLook: byItself(readingPulls(define<{ looked: true }>()("git.notes.look", "看有没有新的留话", "Look for new /molis comments of the person's own and hand the next one to a plugin that changes the project's files.", "operation", ["storage:private"], none, notesLookOutput)), "workflow"),

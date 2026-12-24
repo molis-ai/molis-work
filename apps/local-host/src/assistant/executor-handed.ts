@@ -1,4 +1,4 @@
-import { bindActionHandler, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type BoundActionClient, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -11,18 +11,22 @@ import { handing, handingPlugin } from "./assistant-handed.js";
 import { HOSTED_STATE } from "./assistant-hosted.js";
 import { stateOf } from "./assistant-present.js";
 
-/** What each plugin handed over and where it went: only that plugin may ask how it goes. */
+/** What each plugin handed over and where it went: only that plugin may ask how it goes. And of what was begun with nobody there, by which work: that ends with its permission. */
 export const EXECUTOR_HANDED_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "apps/local-host",
   schema: `CREATE TABLE IF NOT EXISTS executor_handed (
     handed_by TEXT NOT NULL, project_id TEXT NOT NULL, request_id TEXT NOT NULL, executor TEXT NOT NULL, session_id TEXT NOT NULL, run_id TEXT, handed_at TEXT NOT NULL,
     PRIMARY KEY (handed_by, project_id, request_id)
+  );
+  CREATE TABLE IF NOT EXISTS executor_handed_alone (
+    handed_by TEXT NOT NULL, project_id TEXT NOT NULL, request_id TEXT NOT NULL, work TEXT NOT NULL,
+    PRIMARY KEY (handed_by, project_id, request_id)
   );`,
-  forgetProject: { id: "executor-handed", label: null, forget: (db, projectId) => { db.prepare("DELETE FROM executor_handed WHERE project_id = ?").run(projectId); } },
+  forgetProject: { id: "executor-handed", label: null, forget: (db, projectId) => { for (const table of ["executor_handed", "executor_handed_alone"]) db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId); } },
 };
 
-interface Handed { readonly executor: string; readonly session_id: string; readonly run_id: string | null }
+interface Handed { readonly executor: string; readonly session_id: string; readonly run_id: string | null; /** The work that began it with nobody there. */ readonly work?: string | null }
 interface Watched { readonly taken: AbortSignal; end(): void }
 interface Request { readonly by: string; readonly project_id: string; readonly request_id: string }
 
@@ -46,6 +50,8 @@ const handingOver = { availability: (caller: ActionCallContext): ActionAvailabil
 /** Rounds of a conversation that are read back: the one handed over and what the person went on with. */
 const READ_ROUNDS = 30;
 const NOTHING: ExecutorHandedWork = { state: "gone", doing: null, files: [], session: null };
+/** The person deleted the conversation: there is nothing of it to tell, and that is an answer. */
+const deleted = (error: unknown): Pick<WorkExecutorSession, "runs" | "recovery"> => { if (error instanceof ActionError && error.kind === "not_found") return { runs: [], recovery: null }; throw error; };
 const DOING = { "file-read": "read", "file-change": "change", command: "command" } as const;
 
 /**
@@ -84,7 +90,7 @@ export class ExecutorHandedWorks {
       await caller.beforeEffect();
       // A start that was refused leaves its empty conversation, which the next try goes on in.
       const session_id = before?.executor === input.plugin_id ? before.session_id : await executor.createSession(input.title.trim());
-      this.#keep(request, { executor: input.plugin_id, session_id, run_id: null });
+      this.#keep(request, { executor: input.plugin_id, session_id, run_id: null }, work);
       const { material } = input;
       const run_id = await executor.start(session_id, { text: input.text }, [], undefined, material && { material_id: "handed-over", title: material.title, ...fencedMaterialText([material]) });
       const handed = { executor: input.plugin_id, session_id, run_id };
@@ -133,13 +139,13 @@ export class ExecutorHandedWorks {
   async #rounds(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext) {
     const request: Request = { by: handingPlugin(caller, handingOver), project_id: project.project_id, request_id: requestId }, handed = this.#find(request), key = JSON.stringify(request);
     if (!handed?.run_id) return undefined;
-    // One that outlived a restart of the Host is tied again by the first look at it.
-    const work = alone(caller), ties = work === undefined || this.#tied.has(key) ? undefined : this.#watch(project, work);
+    // One this work began that outlived a restart of the Host is tied again by the first look at it; one the person started is theirs.
+    const work = alone(caller), ties = work === undefined || handed.work !== work || this.#tied.has(key) ? undefined : this.#watch(project, work);
     let up: { release(): void } | undefined, tied = false;
     try {
       if (work !== undefined) up = await this.ports.awake(project, handed.executor);
       const executor = await WorkExecutor.bind(this.ports.person(project), handed.executor, controlOf(caller));
-      const { runs, recovery } = await executor.read(handed.session_id, READ_ROUNDS), from = runs.findIndex(run => run.ref.run_id === handed.run_id), rounds = from < 0 ? [] : runs.slice(from);
+      const { runs, recovery } = await executor.read(handed.session_id, READ_ROUNDS).catch(deleted), from = runs.findIndex(run => run.ref.run_id === handed.run_id), rounds = from < 0 ? [] : runs.slice(from);
       if (!rounds[0] || isTerminalAgentPhase(rounds[0].phase)) this.#tied.get(key)?.();
       else if (ties && !this.#tied.has(key)) { this.#tie(key, project, handed, ties, up); tied = true; }
       return { executor, handed, recovery, rounds };
@@ -148,12 +154,13 @@ export class ExecutorHandedWorks {
 
   #find({ by, project_id, request_id }: Request): Handed | undefined {
     return withHomeDatabase<Handed | undefined>(this.ports.homeDirectory, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) =>
-      writer.prepare("SELECT executor, session_id, run_id FROM executor_handed WHERE handed_by = ? AND project_id = ? AND request_id = ?").get(by, project_id, request_id) as unknown as Handed | undefined);
+      writer.prepare("SELECT executor, session_id, run_id, work FROM executor_handed LEFT JOIN executor_handed_alone USING (handed_by, project_id, request_id) WHERE handed_by = ? AND project_id = ? AND request_id = ?").get(by, project_id, request_id) as unknown as Handed | undefined);
   }
-  #keep({ by, project_id, request_id }: Request, { executor, session_id, run_id }: Handed): void {
+  #keep({ by, project_id, request_id }: Request, { executor, session_id, run_id }: Handed, work?: string): void {
     withHomeDatabase<void>(this.ports.homeDirectory, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) => {
       writer.prepare("INSERT OR REPLACE INTO executor_handed (handed_by, project_id, request_id, executor, session_id, run_id, handed_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
         .run(by, project_id, request_id, executor, session_id, run_id, new Date().toISOString());
+      if (work !== undefined) writer.prepare("INSERT OR REPLACE INTO executor_handed_alone (handed_by, project_id, request_id, work) VALUES (?, ?, ?, ?)").run(by, project_id, request_id, work);
     });
   }
 }

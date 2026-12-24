@@ -75,7 +75,9 @@ const talkOutput = objectSchema({ head_sha: text,
   /** `handled`: the person is done with it. Kept on this computer: GitHub has no such state for a plain comment. */
   comments: arraySchema(objectSchema({ ...message, handled: flag })), reviews: arraySchema(objectSchema({ ...message, verdict: text })),
   /** GitHub has more than Git reads at once: the rest is on its page. */
-  more: flag });
+  more: flag,
+  /** The newest comments or replies are among what was not read. */
+  cut: flag });
 const fileOutput = objectSchema({ path: text, change: text, additions: count, deletions: count, patch: optional, previous_path: optional });
 const checkOutput = objectSchema({ id: text, name: text, state: checkState, title: optional, summary: optional, text: optional, url: optional, failed_steps: arraySchema(text),
   places: arraySchema(objectSchema({ path: optional, line: nullableSchema(count), level: text, title: optional, message: text })), places_total: count });

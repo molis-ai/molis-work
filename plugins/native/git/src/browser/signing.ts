@@ -102,7 +102,13 @@ async function open(page: GitPage, by: HTMLElement): Promise<void> {
     draw(page);
     element.querySelector<HTMLElement>("[data-git-signing-how]")?.focus({ preventScroll: true });
     await askGithub(page);
-  } catch (error) { if (!isAbort(error)) molisWorkRequest.show(element.querySelector<HTMLElement>(".git-say")!, error, uiText.text("git.error.read-failed")); }
+  } catch (error) {
+    if (isAbort(error)) return;
+    molisWorkRequest.show(element.querySelector<HTMLElement>(".git-say")!, error, uiText.text("git.error.read-failed"));
+    // What is heard on GitHub can be turned off, however commits are signed here.
+    if (!element.querySelector("[data-git-notes]")) element.insertAdjacentHTML("beforeend", "<div data-git-notes></div>");
+    placeNotes(page);
+  }
 }
 
 /** Saves the choice, then asks again for what waits: a review cannot be changed, so the old one is taken back first. */

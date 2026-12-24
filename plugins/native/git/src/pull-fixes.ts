@@ -176,7 +176,8 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     standing: standingOf,
     /** Whether something is being fixed from this pull request now. */
     async busy(repository: string, number: number): Promise<boolean> {
-      for (const row of stores().read(store => store.all(repository, number))) if (["running", "waiting"].includes((await workOf(row)).work.state)) return true;
+      // One whose doer is turned off here now cannot be asked, and does nothing.
+      for (const row of stores().read(store => store.all(repository, number))) if (["running", "waiting"].includes((await workOf(row).catch(() => null))?.work.state ?? "gone")) return true;
       return false;
     },
     async list(workspaceId: string, number: number): Promise<Omit<PullFixes, "notes">> {

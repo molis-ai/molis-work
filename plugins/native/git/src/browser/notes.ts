@@ -32,7 +32,8 @@ function draw(page: GitPage): void {
 async function read(page: GitPage, notes: Notes): Promise<void> {
   try { notes.view = await request<NotesView>(page, "/notes"); }
   catch (error) { if (isAbort(error)) return; notes.error = error; }
-  if (known.get(page) === notes) draw(page);
+  // The platform's card stands on this row's place: it is drawn again once that is settled.
+  if (known.get(page) === notes && !notes.asking) draw(page);
 }
 
 /** Drawn into the box each time the box is; a card that stood in it before goes with it. */

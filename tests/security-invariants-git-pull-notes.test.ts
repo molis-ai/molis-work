@@ -129,9 +129,12 @@ test("S-git-pull-notes a stranger's words, changed or folded ones, hidden instru
   assert.equal(s.coding.given.length, 1);
   // The person deleted that conversation: the next note is begun all the same.
   s.coding.deleted = true;
-  s.say(s.words("f1", "/molis 再来一处"));
+  // Another pull request of theirs holds an older note and cannot be read now: it holds up no other.
+  const beside = s.world.pulls.find(one => one !== s.mine && one.viewerDidAuthor && one.state === "OPEN")!;
+  beside.comments.push(s.words("f0", "/molis 那边的")); beside.updatedAt = new Date(Date.now() + 1000).toISOString(); s.world.unread = beside.number;
+  s.say(s.words("f1", "/molis 再来一处", { createdAt: new Date(Date.now() + 2000).toISOString() }));
   await s.look();
-  assert.equal(s.coding.given.length, 2);
+  assert.deepEqual([s.coding.given.length, s.coding.given.at(-1)!.task.includes("再来一处")], [2, true]);
   assert.match(s.coding.given[0]!.material.text, /OrderPanel\.tsx:8[\s\S]*lixiang: 店里打烊前半小时/u);
 });
 

@@ -568,6 +568,7 @@ interface WaitSessions {
   /** How the person knows a session. */
   title(sessionId: string): Promise<string>;
   projectTitle(boardId: string, sessionId: string): Promise<string | undefined>;
+  lastStarted: AgentCollaborationPort["lastStarted"];
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -770,6 +771,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, st
   // A person's plan change (`revise`) is the step boards' own; the adapter adds it.
   const collaboration: Omit<AgentCollaborationPort, "revise" | "serveStarts" | "ownerRuns"> = {
     read,
+    lastStarted: sessionId => sessions.lastStarted(sessionId),
     async control(project, control: AgentCollaborationControl, actorId) {
       const wait = await owned(project, control.wait_id), at = await now();
       if (wait.state !== "waiting") {

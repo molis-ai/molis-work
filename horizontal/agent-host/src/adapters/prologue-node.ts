@@ -39,7 +39,7 @@ import { createMcpRequestGuard } from "./prologue-mcp-dispatch.js";
 import { createPrologueMemory } from "./prologue-memory.js";
 import { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import { goalVerifier } from "./prologue-board-view.js";
-import { type ContinuationStarts, createContinuationStarts, roundsAlone } from "./prologue-collaboration.js";
+import { type ContinuationStarts, createContinuationStarts, lastStarted, roundsAlone } from "./prologue-collaboration.js";
 import { createRoundResourceExpiry } from "./prologue-round-setup.js";
 import { createNodePluginOperations, createNodePort, createNodeRuntime, directoriesIdle, nodeMemoryConfig } from "./prologue-node-port.js";
 import { createApprovals, createPendingPort, restoreReviewHistory } from "./prologue-review-documents.js";
@@ -127,6 +127,7 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       const owner = boards.owner(boardId);
       return owner?.kind === "project" ? boards.project.title(owner.project, sessionId) : undefined;
     },
+    lastStarted: async sessionId => lastStarted((await index.read(sessionId))?.attempts ?? []),
   }, starts);
   starts.reads(waitsPort.due, waitsPort.queuedByPerson);
   const stepBoards = createConfirmedPlanBoards(runtime, boards, async run => {

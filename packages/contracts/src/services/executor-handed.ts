@@ -19,7 +19,7 @@ export type ExecutorHandedRunInput = InferActionInput<typeof runInput>;
 /** A plugin that works in the project's own folder (the work-executor protocol), as one that hands work over sees it. `problem` says why it cannot take any now. */
 export interface ExecutorTaker { readonly plugin_id: string; readonly title: string; readonly workspace_id: string | null; readonly problem: string | null }
 /**
- * How the work goes, never what is said in its conversation. `doing`: what kind of step it is at, with the file when it is one. `files`: what it
+ * How the work goes, never what is said in its conversation. It is `running` too while its conversation waits to go on by itself, for a long command say. `doing`: what kind of step it is at, with the file when it is one. `files`: what it
  * wrote, by the runtime's own receipts, with the digest of what it last wrote there. The person may go on in that conversation: then this is about all of it.
  */
 export interface ExecutorHandedWork {

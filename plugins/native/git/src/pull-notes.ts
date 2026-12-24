@@ -109,8 +109,9 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     await stores().write(store => store.save(row));
     try { await fixes.start(workspaceId, number, { kind: "note", target: id }, beforeWrite, { plugin_id: watch.executor, title: watch.executor_title }); return true; }
     catch (error) {
-      // GitHub was not to be reached, or it was turned off just now: nothing began and nothing is decided.
-      if (!stands(watched()) || error instanceof ActionError && error.code.startsWith("service.")) { await stores().write(store => store.forget(id)); throw error; }
+      // It was turned off just now, or this pull request cannot be read: nothing began and nothing is decided. The next look tries again, and one that can never be read holds up no other.
+      const on = stands(watched());
+      if (!on || error instanceof ActionError && error.code.startsWith("service.")) { await stores().write(store => store.forget(id)); if (on) return false; throw error; }
       // It had begun, and only its answer was lost.
       const begun = await fixes.standing(repository, number, { kind: "note", target: id }).catch(() => null);
       if (begun && begun.state !== "gone") return true;

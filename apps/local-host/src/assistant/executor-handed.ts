@@ -1,17 +1,22 @@
 import { ActionError, bindActionHandler, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type BoundActionClient, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_ROUNDS_ALONE, type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { isTerminalAgentPhase, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { executorHandedActions, type ExecutorHandedRunInput, type ExecutorHandedWork, type ExecutorTaker } from "@molis-ai/molis-work-contracts/services/executor-handed";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
 import { withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import { executorProviders, WorkExecutor, type ExecutorControl } from "./assistant-executor.js";
 import { handing, handingPlugin } from "./assistant-handed.js";
 import { HOSTED_STATE } from "./assistant-hosted.js";
 import { stateOf } from "./assistant-present.js";
+import type { HandedConversation } from "./handed-conversation.js";
 
-/** What each plugin handed over and where it went: only that plugin may ask how it goes. And of what was begun with nobody there, by which work: that ends with its permission. */
+/**
+ * What each plugin handed over and where it went: only that plugin may ask how it goes. Of what was begun with nobody there, by which work: that ends with
+ * its permission. And what was stopped before it had come to its end, which nothing goes on with by itself.
+ */
 export const EXECUTOR_HANDED_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "apps/local-host",
@@ -22,22 +27,44 @@ export const EXECUTOR_HANDED_HOME_TABLES: HomeTables = {
   CREATE TABLE IF NOT EXISTS executor_handed_alone (
     handed_by TEXT NOT NULL, project_id TEXT NOT NULL, request_id TEXT NOT NULL, work TEXT NOT NULL,
     PRIMARY KEY (handed_by, project_id, request_id)
+  );
+  CREATE TABLE IF NOT EXISTS executor_handed_stopped (
+    handed_by TEXT NOT NULL, project_id TEXT NOT NULL, request_id TEXT NOT NULL,
+    PRIMARY KEY (handed_by, project_id, request_id)
   );`,
-  forgetProject: { id: "executor-handed", label: null, forget: (db, projectId) => { for (const table of ["executor_handed", "executor_handed_alone"]) db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId); } },
+  forgetProject: { id: "executor-handed", label: null, forget: (db, projectId) => { for (const table of ["executor_handed", "executor_handed_alone", "executor_handed_stopped"]) db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId); } },
 };
 
-interface Handed { readonly executor: string; readonly session_id: string; readonly run_id: string | null; /** The work that began it with nobody there. */ readonly work?: string | null }
+interface Handed { readonly executor: string; readonly session_id: string; readonly run_id: string | null }
+interface Kept extends Handed { readonly handed_at: string; /** The work that began it with nobody there. */ readonly work: string | null; readonly stopped: string | null }
 interface Watched { readonly taken: AbortSignal; end(): void }
 interface Request { readonly by: string; readonly project_id: string; readonly request_id: string }
+/** How it stands in its conversation: the round handed over and every one after it. */
+interface Found {
+  readonly executor: WorkExecutor;
+  readonly rounds: readonly AgentRunView[];
+  readonly recovery: WorkExecutorSession["recovery"];
+  readonly conversation: HandedConversation | undefined;
+  /** All of them came of what was handed over: after it the conversation only went on by itself. Else the person went on there, and that is theirs. */
+  readonly own: boolean;
+  /** The last round has ended, and what comes next is waited for, or is the person's to say. */
+  readonly next: HandedConversation["next"];
+  readonly going: boolean;
+}
 
 export interface ExecutorHandedPorts {
   readonly homeDirectory: string;
+  project(id: string): Promise<LocalHostProjectReference>;
   /** The person's own client in the project, bound anew for each piece of work (S-51). */
   person(project: LocalHostProjectReference): BoundActionClient;
   /** Keeps that plugin running in the project until released, starting it when it is asleep: nobody has the project open while work goes on by itself. */
   awake(project: LocalHostProjectReference, pluginId: string): Promise<{ release(): void } | undefined>;
   /** Aborts once what the person let run with nobody there under this id is taken back (S-unattended-work); `ended` lets go of the watch. */
   takenBack(project: LocalHostProjectReference, id: string, ended: AbortSignal): AbortSignal;
+  /** Since when they let that plugin's work run; null when they do not now. */
+  standing(project: LocalHostProjectReference, pluginId: string, id: string): string | null;
+  /** The conversation as the platform holds it; none when the rounds are not run by the platform. */
+  conversation(project: LocalHostProjectReference, sessionId: string): Promise<HandedConversation | undefined>;
 }
 
 /**
@@ -47,8 +74,8 @@ export interface ExecutorHandedPorts {
 const alone = ({ principal }: ActionCallContext): string | undefined => principal.kind === "workflow" ? principal.workflow_id : undefined;
 const handingOver = { availability: (caller: ActionCallContext): ActionAvailability => alone(caller) !== undefined && caller.delegated_by && !caller.judgment_use ? { available: true } : handing.availability(caller) };
 
-/** Rounds of a conversation that are read back: the one handed over and what the person went on with. */
-const READ_ROUNDS = 30;
+/** Rounds of a conversation that are read back: all it may go on in by itself after the one handed over, or what the person went on with. */
+const READ_ROUNDS = AGENT_ROUNDS_ALONE;
 const NOTHING: ExecutorHandedWork = { state: "gone", doing: null, files: [], session: null };
 /** The person deleted the conversation: there is nothing of it to tell, and that is an answer. */
 const deleted = (error: unknown): Pick<WorkExecutorSession, "runs" | "recovery"> => { if (error instanceof ActionError && error.kind === "not_found") return { runs: [], recovery: null }; throw error; };
@@ -62,9 +89,9 @@ const DOING = { "file-read": "read", "file-change": "change", command: "command"
 export class ExecutorHandedWorks {
   /** Being started at this moment, by the request. */
   readonly #starting = new Set<string>();
-  /** Lets go of what a round with nobody there is tied to, by the request; called once it has ended. */
-  readonly #tied = new Map<string, () => void>();
-  constructor(private readonly ports: ExecutorHandedPorts) {}
+  /** What a piece of work with nobody there is tied to, by the request, until it has come to its end. */
+  readonly #tied = new Map<string, { readonly taken: AbortSignal; untie(): void }>();
+  constructor(readonly ports: ExecutorHandedPorts) {}
 
   async takers(project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ takers: ExecutorTaker[] }> {
     handingPlugin(caller);
@@ -97,7 +124,7 @@ export class ExecutorHandedWorks {
         .catch((refused: unknown) => this.#begun(project, input.plugin_id, session_id, theirs, refused));
       const handed = { executor: input.plugin_id, session_id, run_id };
       this.#keep(request, handed);
-      if (ties) { this.#tie(key, project, handed, ties, up); tied = true; }
+      if (ties) { this.#tie(project, request, ties, up); tied = true; }
       return { session_id, run_id };
     } finally {
       this.#starting.delete(key);
@@ -120,53 +147,97 @@ export class ExecutorHandedWorks {
     const ended = new AbortController();
     return { taken: this.ports.takenBack(project, work, ended.signal), end: () => ended.abort() };
   }
-  /** The round is the executor's own, as the person, and would go on. Begun with nobody there, it stops when what the person let run is taken back (C-09). */
-  #tie(key: string, project: LocalHostProjectReference, handed: Handed, { taken, end }: Watched, up: { release(): void } | undefined): void {
-    const untie = () => { if (this.#tied.get(key) !== untie) return; this.#tied.delete(key); taken.removeEventListener("abort", stop); end(); up?.release(); };
-    const stop = () => { void this.#halt(project, handed).catch(error => hostLog.warn("assistant", "handed_work_not_stopped", error)).finally(untie); };
-    this.#tied.set(key, untie);
+  /** The rounds are the executor's own, as the person, and would go on. Begun with nobody there, they stop when what the person let run is taken back (C-09). */
+  #tie(project: LocalHostProjectReference, request: Request, { taken, end }: Watched, up?: { release(): void }): void {
+    const key = JSON.stringify(request), tie = { taken, untie: () => { if (this.#tied.get(key) !== tie) return; this.#tied.delete(key); taken.removeEventListener("abort", stop); end(); up?.release(); } };
+    const stop = () => { void this.#halt(project, request).finally(tie.untie); };
+    this.#tied.set(key, tie);
     if (taken.aborted) stop(); else taken.addEventListener("abort", stop, { once: true });
   }
-  /** Only the round that was handed over: what the person went on with in that conversation is theirs. */
-  async #halt(project: LocalHostProjectReference, { executor: pluginId, session_id, run_id }: Handed): Promise<void> {
-    const executor = await WorkExecutor.bind(this.ports.person(project), pluginId), { runs } = await executor.read(session_id, READ_ROUNDS), round = runs.find(run => run.ref.run_id === run_id);
-    if (round && !isTerminalAgentPhase(round.phase)) await executor.control(session_id, round.ref.run_id, { kind: "stop" });
+  /** Only what came of the round that was handed over: what the person went on with in that conversation is theirs. */
+  async #halt(project: LocalHostProjectReference, request: Request): Promise<void> {
+    try {
+      const handed = this.#find(request), found = handed && await this.#look(project, handed);
+      if (found?.own ? found.going : found?.rounds[0] && !isTerminalAgentPhase(found.rounds[0].phase)) await this.#end(request, handed!, found!, found!.own ? found!.rounds : found!.rounds.slice(0, 1));
+    } catch (error) { hostLog.warn("assistant", "handed_work_not_stopped", error); }
+  }
+  /** It was stopped before it had come to its end: whatever comes of the rest, it goes on by itself no more. */
+  #stopped({ by, project_id, request_id }: Request): void {
+    withHomeDatabase<void>(this.ports.homeDirectory, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) => { writer.prepare("INSERT OR IGNORE INTO executor_handed_stopped (handed_by, project_id, request_id) VALUES (?, ?, ?)").run(by, project_id, request_id); });
+  }
+  async #end(request: Request, { session_id }: Handed, { executor, conversation }: Found, rounds: readonly AgentRunView[]): Promise<void> {
+    this.#stopped(request);
+    if (conversation) return conversation.end(rounds.map(round => round.ref));
+    for (const round of rounds) if (!isTerminalAgentPhase(round.phase)) await executor.control(session_id, round.ref.run_id, { kind: "stop" });
   }
 
   async read(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<ExecutorHandedWork> {
-    const found = await this.#rounds(requestId, project, caller), latest = found?.rounds.at(-1);
+    const { handed, found } = await this.#asked(requestId, project, caller), latest = found?.rounds.at(-1);
     if (!found || !latest) return NOTHING;
-    const { executor, handed, rounds, recovery } = found;
-    return { state: HOSTED_STATE[stateOf(latest.phase, recovery !== null)], doing: doingOf(latest), files: filesOf(rounds), session: { kind: executor.provider.session_kind, id: handed.session_id } };
+    const { executor, rounds, recovery, own, next } = found;
+    return { state: recovery || !isTerminalAgentPhase(latest.phase) ? HOSTED_STATE[stateOf(latest.phase, recovery !== null)] : own && handed!.stopped ? "failed" : next ?? HOSTED_STATE[stateOf(latest.phase, false)],
+      doing: doingOf(latest), files: filesOf(rounds), session: { kind: executor.provider.session_kind, id: handed!.session_id } };
   }
 
   async stop(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ stopped: true }> {
     handingPlugin(caller);
-    const found = await this.#rounds(requestId, project, caller), latest = found?.rounds.at(-1);
-    if (found && latest && !isTerminalAgentPhase(latest.phase)) { await caller.beforeEffect(); await found.executor.control(found.handed.session_id, latest.ref.run_id, { kind: "stop" }); }
+    const { request, handed, found } = await this.#asked(requestId, project, caller);
+    if (found?.going) { await caller.beforeEffect(); await this.#end(request, handed!, found, found.rounds); }
     return { stopped: true };
   }
 
-  /** The round handed over and those after it, of a request of the asking plugin's own. */
-  async #rounds(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext) {
+  /**
+   * The platform is about to have the conversation of a handed round go on by itself (S-continuation-start): not when it was stopped, nor when what the person
+   * let run was taken back, whether or not the Host ran then. Else it is tied like the round itself, so what is taken back while it starts is stopped too.
+   */
+  async goOn(project: LocalHostProjectReference, request: Request, start: () => Promise<AgentContinuationStartAnswer>): Promise<AgentContinuationStartAnswer> {
+    const key = JSON.stringify(request), over = (): boolean => {
+      const kept = this.#find(request);
+      // The project was deleted.
+      if (!kept) return true;
+      const { work, handed_at, stopped } = kept, since = work === null ? null : this.ports.standing(project, request.by, work);
+      // Taken back and given again is given for what comes after.
+      return stopped !== null || work !== null && (since === null || Date.parse(since) > Date.parse(handed_at) || this.#tied.get(key)?.taken.aborted === true);
+    };
+    if (over()) { this.#stopped(request); return { refused: { code: "agent.continuation_stopped" } }; }
+    const work = this.#find(request)?.work;
+    if (work && !this.#tied.has(key)) this.#tie(project, request, this.#watch(project, work));
+    const answer = await start();
+    if (over()) await this.#halt(project, request);
+    return answer;
+  }
+
+  /** What a request of the asking plugin's own came to. */
+  async #asked(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ request: Request; handed?: Kept; found?: Found }> {
     const request: Request = { by: handingPlugin(caller, handingOver), project_id: project.project_id, request_id: requestId }, handed = this.#find(request), key = JSON.stringify(request);
-    if (!handed?.run_id) return undefined;
+    if (!handed?.run_id) return { request };
     // One this work began that outlived a restart of the Host is tied again by the first look at it; one the person started is theirs.
     const work = alone(caller), ties = work === undefined || handed.work !== work || this.#tied.has(key) ? undefined : this.#watch(project, work);
     let up: { release(): void } | undefined, tied = false;
     try {
       if (work !== undefined) up = await this.ports.awake(project, handed.executor);
-      const executor = await WorkExecutor.bind(this.ports.person(project), handed.executor, controlOf(caller));
-      const { runs, recovery } = await executor.read(handed.session_id, READ_ROUNDS).catch(deleted), from = runs.findIndex(run => run.ref.run_id === handed.run_id), rounds = from < 0 ? [] : runs.slice(from);
-      if (!rounds[0] || isTerminalAgentPhase(rounds[0].phase)) this.#tied.get(key)?.();
-      else if (ties && !this.#tied.has(key)) { this.#tie(key, project, handed, ties, up); tied = true; }
-      return { executor, handed, recovery, rounds };
+      const found = await this.#look(project, handed, controlOf(caller)), { rounds, own, going } = found;
+      if (own ? !going : !rounds[0] || isTerminalAgentPhase(rounds[0].phase)) this.#tied.get(key)?.untie();
+      else if (ties && !this.#tied.has(key)) { this.#tie(project, request, ties, up); tied = true; }
+      return { request, handed, found };
     } finally { if (!tied) { ties?.end(); up?.release(); } }
   }
 
-  #find({ by, project_id, request_id }: Request): Handed | undefined {
-    return withHomeDatabase<Handed | undefined>(this.ports.homeDirectory, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) =>
-      writer.prepare("SELECT executor, session_id, run_id, work FROM executor_handed LEFT JOIN executor_handed_alone USING (handed_by, project_id, request_id) WHERE handed_by = ? AND project_id = ? AND request_id = ?").get(by, project_id, request_id) as unknown as Handed | undefined);
+  async #look(project: LocalHostProjectReference, handed: Kept, control?: ExecutorControl): Promise<Found> {
+    const executor = await WorkExecutor.bind(this.ports.person(project), handed.executor, control);
+    const { runs, recovery } = await executor.read(handed.session_id, READ_ROUNDS).catch(deleted), from = runs.findIndex(run => run.ref.run_id === handed.run_id), last = runs.at(-1);
+    const conversation = last && await this.ports.conversation(project, last.ref.session_id), own = conversation ? conversation.started === handed.run_id : from === runs.length - 1;
+    // It can be further back than is read, with nothing but what came of it since.
+    const rounds = from >= 0 ? runs.slice(from) : own ? runs : [], latest = rounds.at(-1), over = !latest || isTerminalAgentPhase(latest.phase);
+    // Another than was read is the latest now: it began since.
+    const next = !latest || !over || own && handed.stopped ? null : own && conversation && conversation.latest !== latest.ref.run_id ? "running" : conversation?.next ?? null;
+    return { executor, rounds, recovery, conversation, own, next, going: !over || next !== null };
+  }
+
+  #find({ by, project_id, request_id }: Request): Kept | undefined {
+    return withHomeDatabase<Kept | undefined>(this.ports.homeDirectory, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) =>
+      writer.prepare(`SELECT executor, session_id, run_id, handed_at, work, ended.request_id AS stopped FROM executor_handed LEFT JOIN executor_handed_alone USING (handed_by, project_id, request_id)
+        LEFT JOIN executor_handed_stopped AS ended USING (handed_by, project_id, request_id) WHERE handed_by = ? AND project_id = ? AND request_id = ?`).get(by, project_id, request_id) as unknown as Kept | undefined);
   }
   #keep({ by, project_id, request_id }: Request, { executor, session_id, run_id }: Handed, work?: string): void {
     withHomeDatabase<void>(this.ports.homeDirectory, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) => {
@@ -195,10 +266,10 @@ function filesOf(rounds: readonly Pick<AgentRunView, "turn_changes">[]): Executo
   return [...files].map(([path, digest]) => ({ path, digest }));
 }
 
-export function executorHandedRegistration(works: ExecutorHandedWorks, project: (projectId: string) => Promise<LocalHostProjectReference>): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
+export function executorHandedRegistration(works: ExecutorHandedWorks): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
   const here = (caller: ActionExecutionContext) => {
     if (caller.project_id === null) throw assistantErrors.scope("Handed work requires a project", { key: "common.error.project-required" });
-    return project(caller.project_id);
+    return works.ports.project(caller.project_id);
   };
   return { definitions: Object.values(executorHandedActions) as ActionDefinition[], handlers: [
     bindActionHandler(executorHandedActions.takers, async (_input, caller) => works.takers(await here(caller), caller), handing),
@@ -206,4 +277,25 @@ export function executorHandedRegistration(works: ExecutorHandedWorks, project: 
     bindActionHandler(executorHandedActions.read, async (input, caller) => works.read(input.request_id, await here(caller), caller), handingOver),
     bindActionHandler(executorHandedActions.stop, async (input, caller) => works.stop(input.request_id, await here(caller), caller), handing),
   ] };
+}
+
+/** What was handed over in each Home, for whoever has a plugin's conversation go on by itself there. */
+export const handedWorksOf = homeBinding<ExecutorHandedWorks>("executor-handed");
+/** The request a round was begun for, when it was handed over. */
+const requestOf = (home: string, project_id: string, runId: string): Request | undefined => withHomeDatabase<Request | undefined>(home, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) =>
+  writer.prepare("SELECT handed_by AS \"by\", project_id, request_id FROM executor_handed WHERE project_id = ? AND run_id = ?").get(project_id, runId) as unknown as Request | undefined);
+
+/** Has a plugin's conversation go on by itself, as far as what was handed over there may still go on. A round the person queued there is theirs. */
+export async function goOnHanded(home: string, runtime: Pick<AgentRuntimeAdapter, "collaboration">, { project_id, session_id, wait_id }: AgentContinuationStartRequest,
+  start: () => Promise<AgentContinuationStartAnswer>): Promise<AgentContinuationStartAnswer> {
+  // The Host is only starting, or closing: nobody can say yet whether it may.
+  const works = handedWorksOf.get(home), unknown: AgentContinuationStartAnswer = { later: { code: "agent.continuation_no_starter", again: true } };
+  let request: Request | undefined, project: LocalHostProjectReference | undefined;
+  try {
+    const [view] = await runtime.collaboration?.read(project_id, session_id, wait_id) ?? [], rounds = view?.wait?.by === "app" ? undefined : await runtime.collaboration?.lastStarted(session_id);
+    request = rounds && requestOf(home, project_id, rounds.started);
+    project = request && await works?.ports.project(project_id);
+  } catch { return unknown; }
+  if (!request) return start();
+  return works && project ? works.goOn(project, { ...request }, start) : unknown;
 }

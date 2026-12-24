@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { executorHandedActions, type ExecutorHandedWork } from "@molis-ai/molis-work-contracts/services/executor-handed";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { executorHandedRegistration, handedWorksOf } from "../apps/local-host/dist/assistant/executor-handed.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { parkedSession } from "./fixtures/parked-session.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
+
+// S-executor-handed, S-continuation-start: Coding itself, handed work by what the person let run with nobody there. It starts a long command, ends its
+// round and is started again by the platform once the command is over. The model is a stand-in; the waits, the command and the permission are the product's.
+const CODING = codingManifest.plugin_uuid, GIT = builtinPluginUuid("git"), WORK = "git-pull-notes";
+const until = async (what: string, holds: () => boolean | Promise<boolean>) => { for (const last = Date.now() + 60_000; !await holds(); await new Promise(resolve => setTimeout(resolve, 20))) assert.ok(Date.now() < last, what); };
+
+async function handedOver(t: TestContext, afterwards?: () => Promise<string>) {
+  const parked = await parkedSession(t, afterwards), f = await parked.open(t), project = await f.createProject("Coding", [CODING]), { workspace_id } = await setProjectDefaultFolder(f.web, project.project_id, parked.folder);
+  const { service } = f.host.permissions!, person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" } }, scope = { kind: "partition", partitionId: project.project_id } as const;
+  await service.recordActionGrant(person as never, { scope, subjectKey: `workflow:${WORK}`, capability: "run:by-itself", source: "approval_card", coverage: { plugin_uuid: GIT, version: "v1", uses: [], asks: [] } });
+  const { handlers } = executorHandedRegistration(handedWorksOf.get(f.home)!);
+  const call = async <O>(definition: { capability_id: string }, input: object): Promise<O> => await handlers.find(entry => entry.capability_id === definition.capability_id)!.handle({ ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: WORK }, project_id: project.project_id,
+    delegated_by: GIT, permissions: ["agent:run"], beforeEffect: async () => {} } as unknown as ActionExecutionContext, { request_id: "note-1", ...input }) as O;
+  const read = () => call<ExecutorHandedWork>(executorHandedActions.read, {}), waits = async () => (await f.adapter.collaboration!.read(project.project_id))[0]?.wait, commands = async () => (await f.adapter.background!.read(project.project_id)).map(({ state }) => state);
+  await call(executorHandedActions.run, { plugin_id: CODING, workspace_id, title: "note", text: "PARK_ON_COMMAND run it, then tell me." });
+  await until("it did not wait for its command", async () => {
+    for (const review of f.agentHost.reviews.list(project.project_id, "pending")) await f.agentHost.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: LOCAL_PERSON_ACTOR_ID, decision: "approve" });
+    return (await waits())?.state === "waiting" && parked.requests.length === 4;
+  });
+  const session = (await waits())!.session_id, rounds = async () => { const { runs } = await f.adapter.readSession({ runtime_id: "prologue", session_id: session }); return Promise.all(runs.map(async run => (await f.adapter.read(run)).phase)); };
+  await until("its round did not end", async () => (await rounds())[0] === "completed");
+  const back = () => service.revoke(person as never, service.listGrantsSync({ capabilityPrefix: "run:" })[0]!.grantId);
+  return { ...parked, read, waits, commands, rounds, back };
+}
+
+test("C-09 S-executor-handed a round that ended to wait for its command is not done, and taken back, the wait and the command end with it", { timeout: 180_000 }, async t => {
+  const s = await handedOver(t);
+  assert.deepEqual([(await s.read()).state, await s.commands()], ["running", ["running"]]);
+  await s.back();
+  await until("it waits still", async () => await s.waits() === undefined && (await s.commands())[0] !== "running");
+  assert.deepEqual([(await s.read()).state, await s.rounds(), s.requests.length], ["failed", ["completed"], 4]);
+});
+
+test("C-09 S-executor-handed the round it went on in by itself is stopped when it is taken back", { timeout: 180_000 }, async t => {
+  const s = await handedOver(t, () => new Promise(() => {}));
+  await s.finish();
+  await until("it did not go on", async () => s.requests.length === 5 && (await s.rounds())[1] === "running");
+  assert.equal((await s.read()).state, "running");
+  await s.back();
+  await until("that round goes on", async () => (await s.rounds())[1] === "stopped");
+  assert.deepEqual([(await s.read()).state, await s.waits(), s.requests.length], ["failed", undefined, 5]);
+});

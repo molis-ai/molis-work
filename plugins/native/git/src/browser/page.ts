@@ -381,7 +381,8 @@ export function placeOf(page: GitPage): Place {
 
 /** One selection owns the open item. Refreshing the list does not change it. */
 export function selectResult<T extends ResultContent>(page: GitPage, content: T, options: ShowOptions = {}): T & ResultContext {
-  page.directoryItem = undefined;
+  // What is opened takes the place of what was picked or was to be opened again.
+  page.directoryItem = undefined; page.reopen = null;
   page.host.root.removeAttribute("data-assistant-context");
   const held = document.activeElement, selected = { ...content, workspace: page.workspace, signal: page.viewSignal, opened: {} };
   page.resultSelection = selected;

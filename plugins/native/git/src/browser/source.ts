@@ -292,8 +292,7 @@ function arrival(page: GitPage, prepared: Prepared, record: OperationRecord): ()
     const here = page.resultSelection.kind === "review" && !page.directoryItem, place = page.reopen;
     page.reopen = null;
     arrive(page, prepared, record, here);
-    // A picked file that went with the operation is no longer there to open: back to where it was asked, then.
-    if (!here) { page.reopen = page.resultSelection.kind === "review" ? prepared.back : place; settlePlace(page); }
+    if (!here) { page.reopen = place; settlePlace(page); }
   };
 }
 

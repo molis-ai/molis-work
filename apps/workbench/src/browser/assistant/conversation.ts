@@ -229,7 +229,7 @@ function collectRoundEntries(node: HTMLElement, round: Round, view: View | null)
 /** What the line above the answer cannot say: the wait for a slow reply or a retry, and why a round that ended by itself did. */
 function updateRoundStatus(
   node: HTMLElement, round: Round, run: AssistantActivity[], entries: RoundEntry[],
-  kit: ReturnType<typeof createSideKit>, put: Put,
+  kit: ReturnType<typeof createSideKit>, put: Put, unsettled: boolean,
 ) {
   const status = keyed(node, "data-entry", "status", () => { const row = el("p", "assistant-round-status"); row.append(el("span")); return row; });
   const phase = round.phase, statusText = status.lastElementChild as HTMLElement;
@@ -243,6 +243,8 @@ function updateRoundStatus(
   setText(statusText, active ? retry || waiting ? kit.retries.line(statusText) : ""
     : phase === "failed" ? (round.stop_reason ? globalThis.t.text("workbench.assistant-conversation.did-not-finish-reason", { reason: round.stop_reason }) : globalThis.t.text("workbench.assistant-conversation.turn-did-not-finish"))
     : phase === "stopped" || phase === "cancelled" ? ownStop
+    // A step that is in doubt says so itself, with its own check. This is for a round whose record names none.
+    : phase === "reconcile-required" && round.stop_reason_code !== "person" && !unsettled ? globalThis.t.text("workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first")
     : phase === "unknown" ? globalThis.t.text("workbench.assistant-conversation.turn-s-record-cannot-be-read-its-outcome") : "");
   status.hidden = !statusText.textContent;
   put(status);
@@ -545,7 +547,7 @@ export function createConversation(options: Options) {
       }
       if ((kind === "user" || kind === "host") && carried) { put(carried); carried = null; }
     }
-    if (carried) put(carried); if (!terminalPut) putTerminal(); putProcess(); updateRoundStatus(node, round, run, entries, kit, put); slot("after", parts.after);
+    if (carried) put(carried); if (!terminalPut) putTerminal(); putProcess(); updateRoundStatus(node, round, run, entries, kit, put, parts.unsettled); slot("after", parts.after);
     const pendingQuestions = round.awaiting_input || [];
     [...node.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.question && !pendingQuestions.some((q) => q.pending_id === card.dataset.question)) { releaseQuestions(card); card.remove(); } });
     pendingQuestions.forEach((question) => { const card = keyed(node, "data-question", question.pending_id, () => el("div")); renderQuestion(card, work, round, question); put(card); });

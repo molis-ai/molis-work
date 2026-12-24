@@ -100,6 +100,9 @@ test("CUI-26 a refusal offers nothing to press; a doubtful step offers only the 
   assert.equal(ask("checking").unsettled[0]?.action, undefined, "nothing to press while it is being asked");
   assert.equal(ask({ happened: true, text: "已经推上去了" }).unsettled[0]?.action, undefined, "it happened: nothing to do again");
   assert.deepEqual(ask({ happened: false, text: "没有推上去" }).unsettled[0]?.action, press);
+  const nothing = ask("no-word").unsettled[0]!;
+  assert.deepEqual([nothing.state, nothing.action], ["open", press], "nothing on record yet: still in doubt, and it can be asked again");
+  assert.notEqual(nothing.text, ask(undefined).unsettled[0]!.text, "the press is answered where it was made");
   const caught = ask({ happened: false, text: "没有推上去" }, "failed");
   assert.deepEqual([caught.unsettled.length, caught.results.length], [1, 0], "the owner's record catching up does not say it a second time");
 }));

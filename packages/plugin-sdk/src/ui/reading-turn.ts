@@ -47,8 +47,9 @@ export interface ReadingStep {
   readonly detail?: string;
   /** What is right to do now, from the owner of the step. Never offered for a refusal. */
   readonly action?: MwButtonOptions;
-  /** Its owner is being asked, or has answered, what became of an unknown one. Only an answer that names this step counts: with an answer about the turn alone, leave it out. */
-  readonly checked?: "checking" | { readonly happened: boolean; readonly text: string };
+  /** Its owner is being asked, or has answered, what became of an unknown one. Only an answer that names this step counts.
+   * `no-word`: it was asked and has nothing on record for this step, or answered about the turn alone. That is said in place, and it can be asked again. */
+  readonly checked?: "checking" | "no-word" | { readonly happened: boolean; readonly text: string };
 }
 
 export interface ReadingTurn {
@@ -149,7 +150,7 @@ export function readTurn(given: ReadingTurn): ReadingParts {
     const at = { attrs: { "data-reading-key": step.id } }, what = step.words.short ?? step.words.name;
     if (typeof step.checked === "object") return { state: "settled", happened: step.checked.happened, text: step.checked.text, ...(step.action && !step.checked.happened ? { action: step.action } : {}), ...at };
     if (step.checked === "checking") return { state: "checking", text: t.text("common.reading.checking"), ...at };
-    return { state: "open", text: t.text("common.reading.unsure", { what }), ...(step.action ? { action: step.action } : {}), ...at };
+    return { state: "open", text: t.text(step.checked === "no-word" ? "common.reading.no-word" : "common.reading.unsure", { what }), ...(step.action ? { action: step.action } : {}), ...at };
   });
   return { process, made: turn.made ?? [], results: [...turn.checks ?? [], ...failed], unsettled };
 }

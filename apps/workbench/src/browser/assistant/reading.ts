@@ -30,6 +30,8 @@ function tallyOf(item: AssistantActivity): ReadingStep["tally"] {
     return item.provider ? { key: "from:" + item.provider, say: () => say("workbench.assistant-reading.tally-from", { from: item.provider! }) } : undefined;
   }
   if (item.verb === "file-list" || item.verb === "file-search") return { key: "files", say: () => say("workbench.assistant-reading.tally-folder") };
+  // Its answer is the person's own words: the step has them whole, the line only says there was a question.
+  if (item.verb === "ask") return { key: "asked", say: n => say("workbench.assistant-reading.tally-asked", { n }) };
   const key = TALLY[item.verb];
   return key ? { key, ...(item.verb === "file-change" ? { thing: item.target } : {}), ...(item.verb === "command" ? { ran: true as const } : {}), say: n => say(key, { n }) } : undefined;
 }
@@ -49,8 +51,8 @@ export interface ReadingContext {
   /** The plugin an object lives in, as the person knows it. */
   readonly surface: (surface?: string | null) => string;
   readonly glyph: (object: { subject?: { kind: string } }) => string;
-  /** Steps the person has asked about and not heard of yet, by `run_id:call_id`. */
-  readonly checking: ReadonlySet<string>;
+  /** Steps the person has asked about, by `run_id:call_id`: still being asked, or nothing on record for them. */
+  readonly asked: ReadonlyMap<string, "checking" | "no-word">;
   /** What a background sub-task reported, by the step that sent it. */
   readonly reports: ReadonlyMap<string, readonly string[]>;
   /** The project's AI reading was refused and the person chose to go on without it. */
@@ -94,7 +96,7 @@ function stepOf(round: Round, item: AssistantActivity, waiting: boolean, shown: 
     ...(MATTERS.has(item.verb) ? { matters: true } : {}), ...(shown ? { shown: true } : {}),
     ...(item.subject && item.capability_id ? { same: JSON.stringify([item.capability_id, subjectKey(item.subject)]) } : {}),
     ...(item.child_run ? { outlives: true as const } : {}), ...(outcome === "failed" ? { reason: failureWords(item) } : {}), ...(detail ? { detail } : {}),
-    ...(outcome === "unknown" ? settled ? { checked: settled } : context.checking.has(key) ? { checked: "checking" as const } : { action: { label: say("workbench.assistant-reading.check"), attrs: { "data-check-step": item.call_id } } } : {}) };
+    ...(outcome === "unknown" ? settled ? { checked: settled } : context.asked.get(key) === "checking" ? { checked: "checking" as const } : { ...(context.asked.has(key) ? { checked: "no-word" as const } : {}), action: { label: say("workbench.assistant-reading.check"), attrs: { "data-check-step": item.call_id } } } : {}) };
 }
 
 /** What the round was given of the person's memories, as one step: read like any other material, and only counted in the line. */
@@ -151,5 +153,5 @@ export function assistantTurn(round: Round, activity: readonly AssistantActivity
     ...(over && seconds !== undefined && Number.isFinite(seconds) ? { seconds } : {}), made: made.map(({ row }) => row) };
 }
 
-/** The markup of a round's own parts; either is empty when there is nothing to say. */
-export const drawTurn = (turn: ReadingTurn) => renderTurn(readTurn(turn));
+/** The markup of a round's own parts, either empty when there is nothing to say, and whether one of its steps is still in doubt. */
+export const drawTurn = (turn: ReadingTurn) => { const parts = readTurn(turn); return { ...renderTurn(parts), unsettled: parts.unsettled.length > 0 }; };

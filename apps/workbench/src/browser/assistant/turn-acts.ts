@@ -34,7 +34,7 @@ const SIDE = { workspace_id: "", workspace_name: "", path: "", source_plugin_id:
  */
 export function createTurnActs(options: Options) {
   const { thread, panel, session, api, host, readText, store, kit, scoped, showObject, adoptView, reload, render, release } = options;
-  const checking = new Set<string>(), dismissedAiRead = new Set<string>();
+  const asked = new Map<string, "checking" | "no-word">(), dismissedAiRead = new Set<string>();
   let listed: ReturnType<NonNullable<NonNullable<Host["positions"]>["objects"]>> | undefined, listedWork: string | null = null, signature = "";
   const work = (): AssistantWork | undefined => session.view?.work.work_id === session.curId ? session.view?.work : undefined;
   const here = () => { const current = work(); return !!current && !!host.positions?.objects && current.scope.project_id === session.project?.id; };
@@ -72,7 +72,7 @@ export function createTurnActs(options: Options) {
   // ── the row's other actions ──
   const menu = el("div", "mw-menu mw-anchored-menu assistant-made-menu"); menu.popover = "auto"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", readText("workbench.assistant-dock.more"));
   panel.append(menu);
-  let from: HTMLElement | undefined, asked = 0;
+  let from: HTMLElement | undefined, menuTurn = 0;
   menu.addEventListener("toggle", event => { if ((event as ToggleEvent).newState === "closed") { from?.setAttribute("aria-expanded", "false"); if (menu.contains(document.activeElement) || document.activeElement === document.body) from?.focus({ preventScroll: true }); from = undefined; } });
   menu.addEventListener("keydown", event => {
     if (event.key === "Tab") { menu.hidePopover(); return; }
@@ -91,11 +91,11 @@ export function createTurnActs(options: Options) {
   };
   const openMenu = async (button: HTMLElement, subject: Subject, run: string) => {
     if (from === button) { menu.hidePopover(); return; }
-    const turn = ++asked, object = objectOf(subject), made = session.view?.rounds.find(round => round.run_id === run)?.made?.find(one => sameSubject(one.subject, subject));
+    const turn = ++menuTurn, object = objectOf(subject), made = session.view?.rounds.find(round => round.run_id === run)?.made?.find(one => sameSubject(one.subject, subject));
     button.setAttribute("aria-busy", "true");
     const offers = await listed?.offers(subject).catch(() => []) ?? [];
     button.removeAttribute("aria-busy");
-    if (turn !== asked || !button.isConnected) return;
+    if (turn !== menuTurn || !button.isConnected) return;
     const rows: [label: string, glyph: PluginIconName, run: () => unknown][] = [], direct = choice() !== "peek";
     if (object?.open && !direct) rows.push([readText("workbench.assistant-reading.open-now"), "external", () => showObject(object)]);
     if (offers.includes("peek") && direct) rows.push([readText("workbench.assistant-reading.look"), "eye", () => peek(subject, button)]);
@@ -115,18 +115,18 @@ export function createTurnActs(options: Options) {
   // ── what became of a step nobody saw end ──
   const check = async (button: HTMLElement) => {
     const current = work(), run = button.closest<HTMLElement>("[data-round]")?.dataset.round, call = button.dataset.checkStep!;
-    if (!current || !run || checking.has(run + ":" + call)) return;
+    if (!current || !run || asked.get(run + ":" + call) === "checking") return;
     const id = current.work_id, key = run + ":" + call;
-    checking.add(key); render();
+    asked.set(key, "checking"); render();
     try {
       const { steps } = await api<AssistantRecovery>(workApiPath(id, "/recovery?run=" + encodeURIComponent(run)));
       const known = steps.some(step => step.call_id === call && step.outcome !== "unknown");
-      checking.delete(key);
+      if (known) asked.delete(key); else asked.set(key, "no-word");
       if (session.curId !== id) return;
       // The answer is kept with the step by its owner, so the round is read again and says it where the question was.
-      if (known) await reload(); else host.showToast?.(readText("workbench.assistant-process.no-receipt"));
-    } catch (error) { if (session.curId === id) host.showToast?.(error, true); }
-    finally { checking.delete(key); if (session.curId === id) render(); }
+      if (known) await reload();
+    } catch (error) { asked.delete(key); if (session.curId === id) host.showToast?.(error, true); }
+    finally { if (session.curId === id) render(); }
   };
 
   const subjectAt = (node: HTMLElement): Subject => ({ kind: node.dataset.madeKind!, id: node.dataset.madeId! });
@@ -158,5 +158,5 @@ export function createTurnActs(options: Options) {
 
   return { sync, peek, open, choice, choose, canPeek: here,
     clear: () => { listed?.clear(); if (menu.matches(":popover-open")) menu.hidePopover(); },
-    reading: (reports: ReadonlyMap<string, readonly string[]>): ReadingContext => ({ objects: session.view?.objects ?? [], surface: kit.surfaceName, glyph: kit.objectGlyph, checking, reports, dismissedAiRead }) };
+    reading: (reports: ReadonlyMap<string, readonly string[]>): ReadingContext => ({ objects: session.view?.objects ?? [], surface: kit.surfaceName, glyph: kit.objectGlyph, asked, reports, dismissedAiRead }) };
 }

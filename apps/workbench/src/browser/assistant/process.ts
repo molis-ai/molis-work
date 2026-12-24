@@ -95,7 +95,7 @@ export const createRetries = (input: { root: HTMLElement; setText: typeof setTex
     if (status.dataset.modelWait) {
       const elapsed = Math.max(0, Math.floor((Date.now() - Date.parse(status.dataset.modelWait)) / 1000));
       // D-41: a quiet, in-place clock only after 20 s without a reply.
-      if (elapsed < 20 || !Number.isFinite(elapsed)) return status.dataset.waitLabel ?? "";
+      if (elapsed < 20 || !Number.isFinite(elapsed)) return "";
       return globalThis.t.text("workbench.assistant-process.waiting", { time: formatClock(elapsed) });
     }
     const left = Math.max(0, Math.ceil((Date.parse(status.dataset.retryUntil!) - Date.now()) / 1000));
@@ -105,16 +105,20 @@ export const createRetries = (input: { root: HTMLElement; setText: typeof setTex
   };
   const tick = () => {
     const waiting = input.root.querySelectorAll<HTMLElement>("[data-retry-until], [data-model-wait]");
-    waiting.forEach((status: HTMLElement) => input.setText(status, line(status)));
+    waiting.forEach((status: HTMLElement) => {
+      const text = line(status); input.setText(status, text);
+      // The line is out of sight while it has nothing to say, and nothing redraws it when the 20 s are over.
+      status.closest<HTMLElement>(".assistant-round-status")?.toggleAttribute("hidden", !text);
+    });
     if (!waiting.length) { clearInterval(timer); timer = 0; }
   };
   return {
     /** Marks a round's status line as waiting (or not), and starts the count when it is the first. */
-    mark: (status: HTMLElement, wait: Round["retry_wait"] | null, since?: string, label = "") => {
+    mark: (status: HTMLElement, wait: Round["retry_wait"] | null, since?: string) => {
       if (wait) { status.dataset.retryUntil = wait.until; status.dataset.retryReason = wait.reason; }
       else { delete status.dataset.retryUntil; delete status.dataset.retryReason; }
-      if (since && !wait) { status.dataset.modelWait = since; status.dataset.waitLabel = label; }
-      else { delete status.dataset.modelWait; delete status.dataset.waitLabel; }
+      if (since && !wait) status.dataset.modelWait = since;
+      else delete status.dataset.modelWait;
       if (!wait && !since) return;
       if (!timer) timer = window.setInterval(tick, 1000);
     },

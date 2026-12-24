@@ -325,28 +325,10 @@ function bindReadingEvents(thread: HTMLElement, signal: AbortSignal, cancel: () 
       node.open = true; node.dataset.userToggled = "";
     }
   }, { signal, capture: true });
-  thread.addEventListener("toggle", event => {
-    const details = event.target;
-    if (!(details instanceof HTMLDetailsElement) || !details.matches(".assistant-steps, .assistant-activity-fold, .assistant-activity-raw")) return;
-    const body = details.firstElementChild?.nextElementSibling;
-    if (details.open) body?.removeAttribute("hidden");
-    else body?.setAttribute("hidden", "until-found");
-  }, { signal, capture: true });
-  thread.addEventListener("focusin", event => {
-    if (event.target instanceof Element) event.target.closest<HTMLElement>("[data-mw-step]")?.setAttribute("data-step-focus", "");
-  }, { signal });
-  thread.addEventListener("focusout", event => {
-    const row = event.target instanceof Element && event.target.closest("[data-mw-step]");
-    if (!row) return;
-    const release = () => { if (!row.contains(document.activeElement)) row.removeAttribute("data-step-focus"); };
-    if (event.relatedTarget === null) queueMicrotask(release);
-    else if (!(event.relatedTarget instanceof Node) || !row.contains(event.relatedTarget)) row.removeAttribute("data-step-focus");
-  }, { signal });
   thread.addEventListener("click", event => {
     if (!(event.target instanceof Element)) return;
     const summary = event.target.closest("summary");
     if (summary?.parentElement) {
-      if (summary.parentElement.dataset.plain === "true") { event.preventDefault(); return; }
       summary.parentElement.dataset.userToggled = "";
       summary.nextElementSibling?.removeAttribute("hidden");
     }

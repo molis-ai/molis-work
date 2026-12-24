@@ -19,10 +19,10 @@ async function letRun(t: TestContext, parked: Awaited<ReturnType<typeof parkedSe
   const { service } = f.host.permissions!, person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" } }, scope = { kind: "partition", partitionId: project.project_id } as const;
   await service.recordActionGrant(person as never, { scope, subjectKey: `workflow:${WORK}`, capability: "run:by-itself", source: "approval_card", coverage: { plugin_uuid: GIT, version: "v1", uses: [], asks: [] } });
   const { handlers } = executorHandedRegistration(handedWorksOf.get(f.home)!);
-  const call = async <O>(definition: { capability_id: string }, input: object): Promise<O> => await handlers.find(entry => entry.capability_id === definition.capability_id)!.handle({ ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: WORK }, project_id: project.project_id,
+  const call = async <O>(definition: { capability_id: string }, input: object, by: object = { kind: "workflow", workflow_id: WORK }): Promise<O> => await handlers.find(entry => entry.capability_id === definition.capability_id)!.handle({ ...person, audience: "workflow", principal: by, project_id: project.project_id,
     delegated_by: GIT, permissions: ["agent:run"], beforeEffect: async () => {} } as unknown as ActionExecutionContext, { request_id: "note-1", ...input }) as O;
   const read = () => call<ExecutorHandedWork>(executorHandedActions.read, {}), waits = async () => (await f.adapter.collaboration!.read(project.project_id))[0]?.wait, commands = async () => (await f.adapter.background!.read(project.project_id)).map(({ state }) => state);
-  const run = (text: string) => call<{ session_id: string; run_id: string }>(executorHandedActions.run, { plugin_id: CODING, workspace_id, title: "note", text });
+  const run = (text: string, more?: object, by?: object) => call<{ session_id: string; run_id: string }>(executorHandedActions.run, { plugin_id: CODING, workspace_id, title: "note", text, ...more }, by);
   const back = () => service.revoke(person as never, service.listGrantsSync({ capabilityPrefix: "run:" })[0]!.grantId);
   return { f, project, workspace_id, read, waits, commands, run, back };
 }
@@ -75,4 +75,16 @@ test("S-executor-handed a round the person queued in that conversation is theirs
   theirs.resolve("Done as you asked.");
   await until("their round did not end", async () => (await f.adapter.read(queued)).phase !== "running");
   assert.equal((await f.adapter.read(queued)).phase, "completed");
+});
+
+test("S-surface-round S-executor-handed work begun with nobody there gets no side panel, and what the person hands over themselves does", { timeout: 180_000 }, async t => {
+  // As one is installed; none is started, since nothing here looks at a page.
+  const installed = process.env.MOLIS_WORK_BROWSER_PATH; process.env.MOLIS_WORK_BROWSER_PATH = process.execPath;
+  t.after(() => { if (installed === undefined) delete process.env.MOLIS_WORK_BROWSER_PATH; else process.env.MOLIS_WORK_BROWSER_PATH = installed; });
+  const panel = new Map<string, string[]>();
+  const { run } = await letRun(t, await parkedSession(t, undefined, (messages, tools) => { panel.set(messages.includes("BY_A_NOTE") ? "note" : "person", tools.filter(name => name.startsWith("surface-"))); return "Done."; }));
+  await run("BY_A_NOTE look at the label");
+  await run("BY_THEM look at the label", { request_id: "check-1" }, { kind: "human", entry: "workbench" });
+  await until("both did not begin", () => panel.size === 2);
+  assert.deepEqual([panel.get("note"), panel.get("person")!.length > 0], [[], true]);
 });

@@ -318,7 +318,8 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
   const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id), defaultFolder);
   const handedActions = assistantHandedRegistration(() => service.handed, id => ports.projectReference(id), defaultFolder);
-  const handedWorks = new ExecutorHandedWorks({ homeDirectory: ports.homeDirectory, project: id => ports.projectReference(id), person: project => bindLocalWebActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS),
+  const handedWorks = new ExecutorHandedWorks({ homeDirectory: ports.homeDirectory, project: id => ports.projectReference(id),
+    person: (project, alone) => alone === undefined ? bindLocalWebActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS) : executorInputActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS, { alone: true }, alone),
     awake: (project, pluginId) => outsidePluginAction(() => startPartitionPeer(ports.homeDirectory, project.project_id, pluginId)),
     takenBack: (project, id, ended) => unattendedTakenBack(homePermissionServiceFor(ports.homeDirectory), project.project_id, id, ended),
     standing: (project, pluginId, id) => unattendedGrant(homePermissionServiceFor(ports.homeDirectory), project.project_id, pluginId, id)?.createdAt ?? null,

@@ -12,13 +12,14 @@ import { openTestHome } from "./test-home.js";
  * A Coding session in the product's own Home whose first round started a command and parked on it: `waits` reads the session's wait back,
  * `finish` lets the command end, `requests` are the model requests of the session's rounds, and `afterwards` answers for the round it goes on in, which else finishes the step and says so; `others` answers what does not park.
  */
-export async function parkedSession(t: TestContext, afterwards?: () => Promise<string>, others: (messages: string) => string | Promise<string> = () => "Goes on by itself") {
+export async function parkedSession(t: TestContext, afterwards?: () => Promise<string>, others: (messages: string, tools: readonly string[]) => string | Promise<string> = () => "Goes on by itself") {
   const home = await realpath(await mkdtemp(join(tmpdir(), "coding-goes-on-"))), folder = join(home, "repository"), gate = join(folder, "gate");
   const requests: string[] = [];
   await recordingTextModel(t, home, async body => {
     const messages = JSON.stringify(body.messages);
-    if (!(body.tools as unknown[] | undefined)?.length) return "Goes on by itself";
-    if (!messages.includes("PARK_ON_COMMAND")) return others(messages);
+    const tools = (body.tools as { name: string }[] | undefined ?? []).map(({ name }) => name);
+    if (!tools.length) return "Goes on by itself";
+    if (!messages.includes("PARK_ON_COMMAND")) return others(messages, tools);
     requests.push(messages);
     // A wait hangs on a step this round holds (SDK): the round takes one up before it parks.
     if (requests.length === 1) return codingToolResponse("board-open", { id: "controlled-command", title: "Run the controlled command", onFailure: "block-for-human" });

@@ -284,14 +284,16 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
   const held = () => state.projectId === projectId();
   const show = async (toNew = false) => {
     const opened = held() && state.booted,
-      { target } = state,
+      { target, projectId: from } = state,
       // Whatever is in view counts as read at once: whether the conversation that opens has something new is asked before it is seen.
       stays = !toNew || (opened && Boolean(state.unread[target.threadId]));
     try {
       if (!(await ensureReady())) return paintAll();
       // A page that was asleep has not heard what is new; one that opened just now has read the conversation with it.
       if (!stays && opened) await reading.refresh().catch(() => {});
-      const to = stays || (opened ? target !== state.target : reading.news()) ? undefined : elsewhere();
+      // Asked for another conversation meanwhile, they are where they want to be.
+      const chose = target !== state.target && (!from || from === state.projectId);
+      const to = stays || chose || (!opened && reading.news()) ? undefined : elsewhere();
       if (to === undefined) await refreshMessages();
       else await selectTarget(to);
     } catch (error) {
@@ -303,8 +305,6 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
   const goRight = () => {
     bindDom();
     state.dockedRight = true;
-    // Whose space it is stands there before the messages are read, and when they cannot be.
-    if (held()) view.paintPlace();
     if (!state.bottomActive) return;
     state.bottomActive = false;
     emitState();
@@ -360,6 +360,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     intake: { state, drafts, view, ensureReady } satisfies DiscussionIntake,
     activeTitle: () => titleOf(shown(), shown().target.threadId),
     memberCount: () => shown().members.length,
+    space: spaceName,
     head: () => headOf(shown()),
     /** The open conversation as one line, for the bar it is written in. */
     address: () => [spaceName(), titleOf(shown(), shown().target.threadId)].filter(Boolean).join(" · "),

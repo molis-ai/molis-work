@@ -140,7 +140,8 @@ export function createComposer(options: Options) {
     // The discussion has one place to write in. Opened on the right, it leaves this one to the assistant, and takes along the panel that
     // was open for it, unless a conversation of the assistant's is there to be seen or its first message is on its way.
     if (display.discussionMode && detail.dockedRight && !detail.bottomActive) { leaveDiscussion(); if (!session.curId && !session.curEvent && !island.querySelector("[data-posting]")) setPanel(false); syncComposer(); }
-    if (display.discussionMode) { display.discussionThreadId = detail.target?.threadId || ""; heading.drawHead(); syncComposer(); }
+    // The box goes by the open conversation too, and is not mounted anew for each: what it says and is called follow here.
+    if (display.discussionMode) { display.discussionThreadId = detail.target?.threadId || ""; heading.drawHead(); paintAim(true); refreshComposerWords(); }
     refreshDiscussion();
   }, { signal: session.signal });
   const { receiverNow, controlsNow, deliveryNow } = buildReceiverAndControls(options, leaveDiscussion, startNew, openConversation);

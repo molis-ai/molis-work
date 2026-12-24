@@ -1840,6 +1840,13 @@ test("IM-02 IM-03 the discussion says whose space it is, and what is lit leads t
   await returnToBottom(page);
   assert.equal(await page.evaluate("document.querySelector('[data-composer-receiver]').textContent"), "Discussion · Mobile too?");
   assert.equal(await page.evaluate("document.querySelector('[data-assistant-head-note]').textContent"), place);
+  // One box for every conversation of the discussion: it says, and is called by, the one it writes to now.
+  const says = (name: string) => `[document.querySelector('${bottomInput}').placeholder, document.querySelector('${bottomInput}').ariaLabel].every(words => words === t.text('workbench.discussion.write-in', { name: '${name}' }))`;
+  for (const [to, name] of [["", "Discussion"], [topic, "Mobile too?"]] as const) {
+    await page.click("[data-composer-receiver]");
+    await page.click(`[data-assistant-send-to]:popover-open [data-discussion-target="${to}"]`);
+    await page.wait(`molisWorkDiscussion.target().threadId === '${to}' && ${says(name)}`);
+  }
   await page.click(key);
   await page.wait(`!document.querySelector('${bottom}').checkVisibility()`);
   const lit = `document.querySelector('${key} [data-work-expand-dot]').checkVisibility()`, refresh = `molisWorkDiscussion.openInBottom('${topic}')`;
@@ -1862,7 +1869,7 @@ test("IM-02 IM-03 the discussion says whose space it is, and what is lit leads t
   await page.wait(`document.querySelector('[data-assistant-island]').dataset.receiver !== 'discussion' && !${lit}`);
 
   await page.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 780, mobile: true, deviceScaleFactor: 2 });
-  await page.wait("document.querySelector('[data-side-more]').checkVisibility()");
+  await page.wait(`!document.querySelector('${tool}').checkVisibility()`);
   assert.deepEqual(await page.evaluate(`(() => {
     Object.assign(document.querySelector('${tool}'), { ariaDescription: 'new' }).dataset.dot = 'news';
     document.querySelector('[data-side-more]').click();
@@ -4116,6 +4123,7 @@ test("IM-12 on the list of projects another one chosen puts the discussion of th
   await page.click(places);
   await page.wait(`document.querySelector('${bottom}').checkVisibility() && document.querySelector('[data-discussion-empty]').checkVisibility()`);
   assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "");
+  assert.deepEqual(await page.evaluate(`[document.querySelector('${bottomInput}').placeholder, document.querySelector('[data-discussion-empty]').textContent, document.querySelector('[data-composer-receiver]').textContent].map(words => words.includes('Second'))`), [true, true, true], "nor is the project it goes to left out");
   await page.click(bottomInput);
   await page.command("Input.insertText", { text: "for the second" });
   await page.click("[data-assistant-composer] [data-composer-send]");

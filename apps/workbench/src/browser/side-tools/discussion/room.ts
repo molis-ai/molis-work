@@ -470,6 +470,8 @@ async function bootRoom(
     state.projectId = pid;
     // Typing starts before the room answers, so the saved words and objects are in place first.
     loadDraft();
+    // So does whose space it is, and what the box is called.
+    view.paintPlace();
     view.paintDraft();
   }
   if (state.booted && state.room) return true;

@@ -562,7 +562,7 @@ async function openAuthorizationRules(save: (body: { requires_person?: boolean }
   const molisWorkRequest = Object.assign(async (path: string, options?: { method?: string; body?: { requires_person?: boolean } }) => {
     if (path.startsWith("/api/settings/authorizations/project-rules")) return options?.method === "POST" ? save(options.body ?? {}) : saved;
     if (path === "/api/host/directory-grants") return { grants: [] };
-    return { entries: [], owners: [], clients: [] };
+    return { entries: [], owners: [], clients: [], plugins: [] };
   }, { show: (node: FakeNode, failure: unknown) => { node.textContent = failure instanceof Error ? failure.message : String(failure); } });
   const page: Record<string, unknown> = {
     document: { createElement: () => new FakeNode(), createTextNode: () => new FakeNode(), querySelector: () => null },
@@ -668,6 +668,20 @@ test("IM-02 the discussion says whose space it is and who can read it, wherever 
 
   Object.assign(project, { projectId: "personal", projectTitle: "Personal space" });
   assert.deepEqual(said(), [main, "Personal space · " + t.text("workbench.discussion.only-you"), "Personal space · " + main, t.text("workbench.discussion.write-self")]);
+});
+
+test("IM-02 whose space it is stands there, and the box has its name, before the room has answered", async () => {
+  const { page, project, elements, api } = await openDiscussion("hi"), { state } = api.intake, request = page.molisWorkRequest, room = Promise.withResolvers<object>();
+  const note = new FakeNode(), box = new FakeNode() as FakeNode & { placeholder?: string; ariaLabel?: string };
+  elements.set("[data-discussion-dock-meta]", note).set("[data-discussion-dock-input]", box);
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => path.endsWith("/connect") ? room.promise : request(path, options), { show: request.show });
+  // A page that has only just opened knows nothing of any room.
+  Object.assign(state, { projectId: "", booted: false, room: null, members: [] });
+  project.projectTitle = "Friday release";
+  const opening = api.openInSide(), hint = t.text("workbench.discussion.write-in", { name: "Friday release" });
+  assert.deepEqual([note.textContent, box.placeholder, box.ariaLabel], ["Friday release", hint, hint]);
+  room.resolve({});
+  await opening;
 });
 
 test("IM-03 the discussion's own button leads to what is new; opened any other way, or with something under way, it is where the person was", async () => {

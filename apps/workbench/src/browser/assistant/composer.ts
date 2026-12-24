@@ -168,14 +168,15 @@ export function createComposer(options: Options) {
       finally { release(); }
     }
     const id = session.curId, projectOnce = editorState.itemScopeDismissed && session.currentWorkItem, mine = { text: sent.text, mount: mountedFor }, before = id ? drafts.draftFor(id).prepare!(sent.text) : undefined;
+    const answered = id ? undefined : drafts.sending(draftHere!); let unknown = false;
     editorState.sending += 1; if (id) drafts.going.set(id, mine);
     try {
       const outcome = await submit(sent, before, projectOnce);
       const settleProjectSend = async () => { if (!projectOnce) return; if (session.currentWorkItem?.id === projectOnce.id) { editorState.itemScopeDismissed = false; paintItemPill(); } if (id && before) { try { await drafts.draftFor(id).settle!(await before); } catch { /* Send already landed. */ } } };
       if (outcome.state === "sent") await settleProjectSend();
-      if (outcome.state === "unknown") return { ...outcome, check: async () => { const state = await outcome.check(); if (state === "sent") await settleProjectSend(); return state; } };
+      if (outcome.state === "unknown") { unknown = true; return { ...outcome, check: async () => { const state = await outcome.check(); if (state !== "unknown") answered?.(); if (state === "sent") await settleProjectSend(); return state; } }; }
       return outcome;
-    } finally { editorState.sending -= 1; if (id && drafts.going.get(id) === mine) { drafts.going.delete(id); drafts.later.delete(id); } setTimeout(syncComposer, 0); }
+    } finally { if (!unknown) answered?.(); editorState.sending -= 1; if (id && drafts.going.get(id) === mine) { drafts.going.delete(id); drafts.later.delete(id); } setTimeout(syncComposer, 0); }
   };
   const carrying = () => display.discussionMode && Boolean(globalThis.molisWorkDiscussion?.carrying());
   const shown = () => JSON.stringify([folders.current()?.workspace_id, permissions.needsPermission(), display.discussionMode, display.discussionThreadId, carrying(), receiverNow()?.label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
@@ -230,10 +231,10 @@ export function createComposer(options: Options) {
   function syncComposer() {
     if (session.signal.aborted || !window.molisComposer) return;
     const page = display.discussionMode ? null : pageInFront(), desiredMount = composerKey();
-    if (!page && !display.discussionMode && draftHere && mountedFor !== desiredMount && draftHere === drafts.draftAdapters.get(desiredMount)) { editorState.mountedEditor = mountedFor = desiredMount; editorState.handedOver = false; painted = ""; }
-    if ((page ? editorState.boundPage !== page : mountedFor !== desiredMount) && !(editorState.sending && editorState.handedOver && !page)) {
+    if (!page && !display.discussionMode && draftHere && mountedFor !== desiredMount && draftHere === drafts.draftAdapters.get(desiredMount)) { editorState.mountedEditor = mountedFor = desiredMount; editorState.handedOver = null; painted = ""; }
+    if ((page ? editorState.boundPage !== page : mountedFor !== desiredMount) && !(editorState.sending && editorState.handedOver === desiredMount && !page)) {
       if (composer && draftHere) { if (composer.files().length || composer.materials().length) withFiles.add(draftHere); else withFiles.delete(draftHere); drafts.noteLeft(); }
-      folders.clear(); composer?.destroy(); editorState.boundPage?.bind(null); editorState.boundPage = null; editorState.handedOver = false; closeSendTo(false);
+      folders.clear(); composer?.destroy(); editorState.boundPage?.bind(null); editorState.boundPage = null; editorState.handedOver = null; closeSendTo(false);
       return page ? mountPage(page) : mountComposer();
     }
     if (page || editorState.sending) return;

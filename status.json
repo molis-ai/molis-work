@@ -1,6 +1,6 @@
 {
-  "revision": "6d82d8a9c990ea4e5d6f338b5d88a54903c9f86d",
-  "generatedAt": "2026-12-24T18:52:30Z",
+  "revision": "ed9b9b7fc88bbecb5e142183dbeeb33b16c0c2b2",
+  "generatedAt": "2026-12-24T19:04:34Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -7291,8 +7291,8 @@
       "batch": "124",
       "title": "资料变化后重看受影响的知识结论",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -8043,12 +8043,10 @@
         "3975",
         "4002"
       ],
-      "openPrs": [
-        "4002"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "个人助理浮窗和最大化按轮读，产出、资料、查看改动、核对、显示设置与对话接续接好，补齐了归属记录；未验桌面版、真机触屏与本人验收 另有对应的开放 PR。",
+      "note": "个人助理浮窗和最大化按轮读，产出、资料、查看改动、核对、显示设置与对话接续接好，补齐了归属记录；未验桌面版、真机触屏与本人验收；#4002 审查补修：撤销的说法跟着要撤的那一条；文件和命令重做成了不再算没做成",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8995,7 +8993,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/6d82d8a9c990ea4e5d6f338b5d88a54903c9f86d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/ed9b9b7fc88bbecb5e142183dbeeb33b16c0c2b2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10136,10 +10134,6 @@
       "title": "124-8 · 外来插件也用得上：授权编号不再撞，来回触发认得出，要本人来点的写明"
     },
     {
-      "number": 4003,
-      "title": "登录页的报错重新标红"
-    },
-    {
       "number": 4004,
       "title": "对话里的批准卡一出来就整张露着，下面不再列做过的"
     },
@@ -10170,6 +10164,10 @@
     {
       "number": 4012,
       "title": "115-2A · 2A-3 AI 能把活派给别的插件，第一次先问你"
+    },
+    {
+      "number": 4013,
+      "title": "124-8 · 事件来回触发也认得出，交办的活算自己的，长列表只传一次"
     }
   ]
 }

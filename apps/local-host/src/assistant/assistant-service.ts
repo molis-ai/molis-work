@@ -7,14 +7,14 @@ import { isDispatchRefusal, type PrologueStructuredRequest } from "@molis-ai/mol
 import { readWorkView, listWorkViews, type WorkSnapshotOptions, AssistantWorkReads } from "./assistant-work-reads.js";
 import { AssistantSdkSubtasks, AssistantWorkSubtasks, AssistantSubtaskReports, subtaskInputSessions } from "./assistant-work-subtasks.js";
 import { assertSubtaskWork, controlAssistantWork } from "./assistant-work-control.js";
-import { changeAssistantSessionLifecycle, assistantEndControl, holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
+import { changeAssistantSessionLifecycle, assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { CHARACTER_UNAVAILABLE_KEYS, characterIdOf, parseCharacterChoiceRef, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { assertStoredCharacter, catalogChoice, roleKey, storedCharacter, sentOriginal, workPartition, workReference, RUNTIME, sessionRef, checkText, assertSendCurrent, type AssistantServicePorts, type AssistantSendCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
 import { memoryInputSource } from "../memory/memory-plugin-scene.js";
 import { assistantFailure, assistantErrors } from "./assistant-errors.js";
 import { AssistantContinuations } from "./assistant-continuations.js";
 import { AssistantFollowUps } from "./assistant-followups.js";
-import type { AgentDelegation, AgentDelivery, AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardStepWork, AgentDelegation, AgentDelivery, AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WebLocale } from "../web-locale.js";
@@ -301,6 +301,21 @@ export class AssistantService {
     this.store.workChanged(workId);
     if (work.delegated_by) await this.delegations.closed(work);
     return this.read(workId);
+  }
+
+  /** The person changes a step of this work's board: the runtime checks it, and tells a round running there. */
+  async changeStep(workId: string, change: AgentBoardChange, control: AgentActionReviewControl): Promise<AgentBoardChangeResult> {
+    const work = this.store.get(this.actorId, workId), session = work.session_id, adapter = (await this.ports.host()).adapter(RUNTIME), { collaboration } = adapter;
+    if (!session || !collaboration) throw assistantErrors.unsupported("Work has no board to change", { key: "common.error.invalid" });
+    // One change is several writes: the person's authority is checked again before each.
+    return inAssistantWorkEffect(adapter, control, () => collaboration.revise(session, change, this.actorId));
+  }
+
+  /** What was done at one step of this work's board. */
+  async stepWork(workId: string, step: string): Promise<AgentBoardStepWork> {
+    const work = this.store.get(this.actorId, workId), { conversationBoard } = (await this.ports.host()).adapter(RUNTIME);
+    if (!work.session_id || !conversationBoard) throw assistantErrors.unsupported("Work has no board to read", { key: "common.error.invalid" });
+    return conversationBoard.step(sessionRef(work), step);
   }
 
   /** A delegated work's delivery report, when it was handed requirements (assistant-delegation.ts). */

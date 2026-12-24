@@ -331,6 +331,7 @@ async function handleWorkReadRoute(ctx: RouteContext, workId: string, partition:
     drawAssistantRounds(page.rounds, [], readText, questionDrafts(store).read(workId), work.executor.kind === "assistant");
     return { status: 200, body: page };
   }
+  if (parts.length === 4 && parts[2] === "steps") return { status: 200, body: await service.stepWork(workId, parts[3]!) };
   if (parts.length === 3 && parts[2] === "sdk-subtasks") return { status: 200, body: { children: await service.sdkSubtasks.list(workId) } };
   if (parts.length >= 5 && parts[2] === "sdk-subtasks") {
     const parentRun = parts[3]!, child = parts[4]!;

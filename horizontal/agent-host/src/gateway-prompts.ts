@@ -590,6 +590,8 @@ export const GATEWAY_FEEDBACK = {
     "A paged catalog result needs its original authority and tool call."),
   rangeBudget: internalPrompt("system:agent-host", "tool.feedback.range-budget",
     "The observation budget cannot hold a single character and its range."),
+  oneCall: internalPrompt("system:agent-host", "tool.feedback.one-call",
+    "This turn answers one call and ends with it, so it cannot leave the step waiting. Call await-commands without park and wait here, or stop the command and answer with what you have."),
   closed: internalPrompt("system:agent-host", "tool.feedback.closed",
     "This round ended. Tools are no longer available."),
   reviewUnavailable: internalPrompt("system:agent-host", "tool.feedback.review-unavailable",

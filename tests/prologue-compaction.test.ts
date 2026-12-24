@@ -264,7 +264,7 @@ test("a switched round fuses successive snapshots, preserves the task, live stee
     const handle = await adapter.start({ ...owner, session, directory, role_id: "reader", task,
       model_selection: { provider_id: "p", model_id: "first" },
       role: { role_id: "reader", execution: "read-only", host_tools: ["read-file"], prompts: [],
-        compaction: { above_tokens: 1000, prompt: resolvedPrompt("compact", prompt, { layer: "base" }) } } });
+        compaction: { window_ratio: 1000 / 64_000, prompt: resolvedPrompt("compact", prompt, { layer: "base" }) } } });
     await entered.promise;
     await adapter.inputs.send(handle.ref, { text: correction });
     await adapter.control(handle.ref, { kind: "switch-model", provider_id: "p", model_id: "second" });
@@ -365,7 +365,7 @@ test("ACC-11 Live correction survives replacement snapshots and a later write st
   const run = await host.start("prologue", { ...owner, session, task, directory: { canonical_path: root, realpath_verified: true },
     role_id: "writer", action_tools: [reference] }, { prompts, authorizedDirectories: [root],
     manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "operate", host_tools: ["read-file"], prompts: [] }],
-      compaction: { above_tokens: 1000, prompt_id: "compact" } },
+      conversation: { full: { prompt_id: "compact", window_ratio: 1000 / 64_000 } } },
     actions: async () => ({ discover: async () => service.discover(caller),
       invoke: (ref, input, signal) => service.invoke({ ...caller, signal }, ref, input) }) });
   await entered.promise;
@@ -473,7 +473,7 @@ test("packed SDK avoids repeated compaction of protected prompts across real Nod
     const session = await adapter.createSession({ title: "Growth", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test" });
     const handle = await adapter.start({ project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", session, directory, role_id: "reader", task: "Read sample.txt six times, preserve all observations, then finish.",
       role: { role_id: "reader", execution: "read-only", host_tools: ["read-file"],
-        compaction: { above_tokens: 1000, prompt: resolvedPrompt("compact", prompt, { layer: "base" }) },
+        compaction: { window_ratio: 1000 / 120_000, prompt: resolvedPrompt("compact", prompt, { layer: "base" }) },
         prompts: [resolvedPrompt("base", "Preserve this role instruction. ".repeat(500), { layer: "base" })] } });
     const view = await finished(adapter, handle.ref);
     assert.equal(view.activity.filter(item => item.name === "read" && item.state === "completed").length, 6);
@@ -530,7 +530,7 @@ test(`early compaction continues in the available window and records only the te
   register.register({ owner_id: codingManifest.plugin_uuid, source: { kind: "plugin", plugin_id: codingManifest.plugin_uuid,
     title: codingManifest.name, state: "enabled" }, prompts: codingPrompts });
   const atSend: number[] = [], parentSummary: boolean[] = [];
-  const declaration = register.definition(plugin_id, manifest.compaction!.prompt_id);
+  const declaration = register.definition(plugin_id, manifest.conversation!.full!.prompt_id!);
   const side = `${plugin_id}/${declaration.prompt_id}`;
   assert.equal(declaration.reply_language, "none");
   const base = "system:agent-host/compaction";

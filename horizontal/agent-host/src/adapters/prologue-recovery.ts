@@ -207,6 +207,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         ...(attempt.tool_refusals ? { tool_refusals: attempt.tool_refusals } : {}),
         ...(attempt.skill_read_pages ? { skill_read_pages: attempt.skill_read_pages } : {}),
         ...(attempt.capability_words ? { capability_words: attempt.capability_words } : {}),
+        ...(attempt.switched_to ? { switched_to: attempt.switched_to } : {}),
         ...(attempt.desktop_target ? { desktop_target: attempt.desktop_target } : {}),
         ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}),
         ...(ref ? { terminal: true } : {}),
@@ -434,10 +435,10 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
         ...(saved.continues ? { continues: at(saved.continues) } : {}), ...(saved.continued_by ? { continued_by: at(saved.continued_by) } : {}),
         ...(saved.forked_from ? { forked_from: forkOrigin(ref, saved.forked_from) } : {}) };
     },
-    async setGoal(ref, goal) {
+    async setGoal(ref, goal, rules) {
       const { session } = await open(ref), board = await boards.read(ref.session_id);
       if (goal.task_id && !board.nodes.some(node => node.id === goal.task_id)) throw agentErrors.collaboration_unknown("The goal's task is not on the conversation board", { key: "workbench.agent-host.error.step-missing" });
-      await session.setObjective(goalObjective(goal, board, await session.objective()));
+      await session.setObjective(goalObjective(goal, board, await session.objective(), rules));
     },
     async closeGoal(ref) { await (await open(ref)).session.closeObjective(); },
     async setStepPause(ref, mode) {

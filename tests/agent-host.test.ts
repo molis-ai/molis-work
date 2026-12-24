@@ -34,7 +34,6 @@ const PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const DIRECTORY = "/Users/tester/code/project";
 
 const manifest: AgentManifest = {
-  directory_input_port: "project",
   roles: [
     { role_id: "reader", name: "Reader", host_tools: ["read-file"] },
     { role_id: "builder", name: "Builder", execution: "operate", host_tools: ["edit-file", "run-command"] },
@@ -856,13 +855,13 @@ test("Host resolves compaction separately from role prompts and rejects a missin
   adapter.start = async request => {
     observed = request; const handle = await start(request);
     const policy = request.role?.compaction;
-    if (policy && !lie) handle.frozen.compaction = { prompt_id: policy.prompt.prompt_id, hash: policy.prompt.hash, above_tokens: policy.above_tokens };
+    if (policy && !lie) handle.frozen.compaction = { prompt_id: policy.prompt.prompt_id, hash: policy.prompt.hash, above_tokens: 120_000 * policy.window_ratio };
     return handle;
   };
   host.register(adapter);
-  const granted = { ...authority, manifest: { ...manifest, compaction: { prompt_id: "select", above_tokens: 12000 } },
+  const granted = { ...authority, manifest: { ...manifest, conversation: { full: { prompt_id: "select", window_ratio: 0.1 } } },
     prompts: [agentPrompt("reader", "Read only"), agentPrompt("select", "Select originals")] };
-  const request = { ...startRequest("reader", "compact"), role: { role_id: "reader", execution: "read-only" as const, prompts: [], host_tools: [], compaction: { prompt: resolvedPrompt("fake", "Override"), above_tokens: 1 } } };
+  const request = { ...startRequest("reader", "compact"), role: { role_id: "reader", execution: "read-only" as const, prompts: [], host_tools: [], compaction: { prompt: resolvedPrompt("fake", "Override"), window_ratio: 0.01 } } };
   const run = await host.start("compact", request, granted);
   assert.deepEqual(run.frozen.compaction, { prompt_id: "select", hash: resolvedPrompt("select", "Select originals").hash, above_tokens: 12000 });
   assert.equal(observed?.role?.compaction?.prompt.body, "Select originals");

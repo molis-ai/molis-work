@@ -27,7 +27,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const DIRECTORY = "/Users/tester/code/project";
-const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", name: "Reader", host_tools: ["read-file"] }] };
+const manifest: AgentManifest = { roles: [{ role_id: "reader", name: "Reader", host_tools: ["read-file"] }] };
 
 const ref = (n: number): SkillSelection => ({ source: { kind: "plugin", plugin_id: "fa7e1fbf-0390-47e5-858a-02820dd16f03" },
   skill_id: `skill-${n}`, install_id: "writing-install" });

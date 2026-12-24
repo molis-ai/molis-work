@@ -303,7 +303,6 @@ test("P2-07: a gateway round injects SKILL_BINDINGS when its role or Character a
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapter);
   const manifest: AgentManifest = {
-    characters: { selection: "optional-role", scope: "owner", role_ids: ["char-role"] },
     roles: [
       { role_id: "role-connector", name: "Connector Role", execution: "operate", host_tools: ["ask-user"], skills: [connectorRef] },
       { role_id: "char-role", name: "Character Role", execution: "operate", host_tools: ["ask-user"] },

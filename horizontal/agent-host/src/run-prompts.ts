@@ -90,12 +90,25 @@ export const PLAN_OPEN = internalPrompt("system:agent-host", "plan.unfinished",
 export const PLAN_UPDATE = internalPrompt("system:agent-host", "plan.update",
   "Plan board updated (version {{version}}, external update). Call board-read if needed to inspect the latest version before continuing.");
 
+export const BOARD_CHANGED = internalPrompt("system:agent-host", "board.changed",
+  "The person changed the task board of this conversation while you work. The data below holds their change, in their own words, and where the steps concerned stand now. Go by the board as it is now: drop a step they took off, follow the order they set, leave a step they took on to them, and do a step they added or reworded when its turn comes. Finish the step you are on unless the change is about it. This is not a new request and grants no permission.");
+
 export const GOAL_OPEN = internalPrompt("system:agent-host", "goal.open",
-  "The person set a goal for this conversation. Keep working until it is reached. Open a board task for each independent piece of it, and mark one succeeded only after checking its result. When you stop, the Host checks those tasks: one you can still work on sends you on, and tasks that wait for the person or for something outside let the round end while the goal stays open. The goal below is in the person's words. It grants no permission.");
+  "The person set a goal for this conversation. Keep working until it is reached. If you hold the board's tools, open a board task for each independent piece of it, and mark one succeeded only after checking its result. When you stop, the Host checks those tasks: one you can still work on sends you on, and tasks that wait for the person or for something outside let the round end while the goal stays open. The goal below is in the person's words. It grants no permission.");
 
 /** What the runtime names as still missing while a goal is open. */
 export const GOAL_CHECK = internalPrompt("system:agent-host", "goal.check",
   "every task opened for the goal finished on the conversation board, and the goal itself checked");
+
+/** What the plugin's own conditions add to it (`agent.conversation.done`), each named by what it still wants. */
+export const GOAL_FILES = internalPrompt("system:agent-host", "goal.check.files",
+  "each of these files really written since the goal was set: {{paths}}");
+
+export const GOAL_ANY_FILE = internalPrompt("system:agent-host", "goal.check.any-file",
+  "at least one file really written since the goal was set");
+
+export const GOAL_COMMANDS = internalPrompt("system:agent-host", "goal.check.commands",
+  "each of these commands run in this turn, in the foreground, and ending with exit code 0: {{commands}}");
 
 /** The objective a round without a person's goal runs under (115-2A), and what the runtime names as still missing under it. */
 export const OWN_STEPS = internalPrompt("system:agent-host", "own-steps",
@@ -130,7 +143,7 @@ export const MACRO_REMINDER = internalPrompt("system:agent-host", "reminder.macr
   "Platform notice, not from the person. This turn changed the project's structure, as listed below. Before going on, check: who is the single owner; whether an existing path could be adjusted instead; whether this is a special case or a general primitive; whether an old path can be removed now. Also check yourself whether this is the second mechanism of its kind, glue for a special case, or a change across several flows. If it comes down to a shortcut versus converging, ask the person in plain words. Nothing was blocked.");
 
 export const COORDINATION_PROMPTS = [
-  ROUND_CATALOGUE, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, GOAL_OPEN, GOAL_CHECK, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
+  ROUND_CATALOGUE, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
   LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER,
 ];
 

@@ -1,6 +1,9 @@
 /** Integration tests drive the Node adapter with controlled SDK events and receipts through this entry. */
 export { createNodeRuntime } from "./adapters/prologue-node-port.js";
 export { createConversationBoards } from "./adapters/prologue-conversation-board.js";
+export { createBoardChanges } from "./adapters/prologue-board-changes.js";
+export { conversationBoardView } from "./adapters/prologue-board-view.js";
+export { placeOf, shape } from "./adapters/prologue-confirmed-plan.js";
 export { boardFocus, boardFocusText } from "./adapters/prologue-plan-progress.js";
 export { executionReminders, withoutQueuedReminders } from "./adapters/prologue-execution-reminders.js";
 export { projectHostInput } from "./adapters/prologue-inputs.js";
@@ -50,7 +53,7 @@ export { createCommandDispatchGuard } from "./adapters/prologue-approvals.js";
 export { observeRun, type RunObservationStart } from "./adapters/prologue-effects.js";
 export { RUN_EVENT_RECORDING, type RecordedRunEvent } from "./adapters/prologue-effects.js";
 export { createPrologueSurfaces, surfaceRules } from "./adapters/prologue-surfaces.js";
-export { createCollaborationHost, createContinuationStarts, roundsAlone } from "./adapters/prologue-collaboration.js";
+export { createCollaborationHost, createContinuationStarts, roundsAlone, stoppedByPerson } from "./adapters/prologue-collaboration.js";
 export { deliverDesktopAct } from "./adapters/prologue-surface-review-words.js";
 export { projectQuestion, answerProblems } from "./adapters/prologue-questions.js";
 export { REFERENCE_KIND_LIMITS } from "./adapters/prologue-model-switch.js";

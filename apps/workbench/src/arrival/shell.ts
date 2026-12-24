@@ -246,10 +246,10 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
       ? `<p class="credits-say" role="alert"><span>${uiText("workbench.chooser.list-not-read-personal-works")}</span>${renderButton({ variant: "ghost", size: "sm", label: uiText.text("common.control.retry"), attrs: { "data-act": "reload-list" } })}</p>`
       : first[0] ? `<p class="credits-say"><span>${escapeHtml(first[0].line)}</span></p>` : brief.renderProjectBriefLoading();
     // Known before the first paint: the first look in this window plays the opening, so the names are not shown and then taken away.
-    const opening = `<script>try{if(!sessionStorage.getItem("molis-work:arrived")&&!navigator.webdriver&&!matchMedia("(prefers-reduced-motion:reduce)").matches)document.documentElement.dataset.arriving=""}catch{}</script>`;
+    const opening = `<script>try{if(!sessionStorage.getItem("molis-work:arrived")&&!navigator.webdriver&&!matchMedia("(prefers-reduced-motion:reduce)").matches){const d=document.documentElement.dataset;d.arriving="";setTimeout(()=>delete d.arriving,3000)}}catch{}</script>`;
     const stage = `${opening}<main class="arrival-stage" id="stage"><div class="chooser" data-view="chooser" data-selected="${escapeHtml(selected)}" data-projects="${projects.length}">
       ${renderRuntimePanel()}
-      <nav class="credits" id="chooser-dir" aria-label="${uiText("workbench.chooser.personal-space-projects")}">${shown.map(credit).join("")}</nav>
+      <nav class="credits" id="chooser-dir" data-overflow-fade="block" aria-label="${uiText("workbench.chooser.personal-space-projects")}">${shown.map(credit).join("")}</nav>
       <div class="credits-line" id="chooser-line" aria-live="polite">${line}</div>
       <p class="ob-error" role="alert" data-chooser-search-error hidden></p>
     </div></main>`;

@@ -207,25 +207,23 @@ export const ARRIVAL_STYLES = String.raw`
   @media not (forced-colors: active) { .credits { scrollbar-width: none; } }
   .credits > :first-child { margin-top: auto; }
   .credits > :last-child { margin-bottom: auto; }
-  .credits[data-long] { mask-image: linear-gradient(transparent, #000 40px, #000 calc(100% - 56px), transparent); }
-  .credits[data-long] > :first-child { padding-top: 34px; }
-  .credits[data-long] > :last-child { padding-bottom: 44px; }
+  .credits[data-overflow-fade][data-more] { --mw-fd: to bottom; }
   /* When, small, at the left of the gutter; the name at its right. The one shown is in full ink, the rest fall back the further they stand from it. */
   .credit {
     flex: none; display: grid; grid-template-columns: minmax(0, .72fr) minmax(0, 1fr); column-gap: 30px; align-items: baseline; padding: 9px 0; border-radius: var(--r-row, 10px);
-    color: color-mix(in srgb, var(--ink) calc(66% - var(--d, 0) * 6%), var(--paper)); text-decoration: none; transition: color .5s;
+    color: color-mix(in srgb, var(--ink) calc(66% - var(--d, 0) * 6%), var(--paper)); text-decoration: none; transition: color var(--dur-arrive) var(--ease-quint);
     &[aria-current] { color: var(--ink); .credit-when { color: var(--ink-soft); } .credit-tail > .mw-kbd { opacity: .45; } :is(.credit-letter, .credit-tail) { transform: translateX(calc(var(--i, 0) * .07em)); } }
   }
-  .credit-when { justify-self: end; text-align: end; font-size: 13px; letter-spacing: .03em; color: var(--muted); transition: color .5s; }
-  .credit-name { min-width: 0; font-size: 26px; font-weight: 460; line-height: 1.35; overflow-wrap: anywhere; }
+  .credit-when { justify-self: end; text-align: end; font-size: 13px; letter-spacing: .03em; color: var(--muted); transition: color var(--dur-arrive) var(--ease-quint); }
+  .credit-name { min-width: 0; font-size: 24px; font-weight: 460; line-height: 1.35; overflow-wrap: anywhere; }
   .credit-word { display: inline-block; }
-  .credit-letter, .credit-tail { display: inline-block; font-style: normal; transition: transform .8s cubic-bezier(.16, .7, .2, 1); }
+  .credit-letter, .credit-tail { display: inline-block; font-style: normal; transition: transform 640ms var(--ease-quint); }
   .credit-tail { white-space: nowrap; }
   .credit-count { margin-left: 10px; vertical-align: .7em; font-size: 12px; font-weight: var(--weight-title, 600); line-height: 1; font-variant-numeric: tabular-nums; color: var(--amber); }
   .credit-count[hidden] { display: none; }
-  .credit-tail > .mw-kbd { min-height: 0; margin-left: 12px; padding: 2px 5px; border-radius: 5px; background: none; color: inherit; font-size: 12px; font-weight: 400; line-height: 1.2; vertical-align: .28em; opacity: 0; transition: opacity .4s; }
+  .credit-tail > .mw-kbd { min-height: 0; margin-left: 12px; padding: 2px 5px; border-radius: 5px; background: none; color: inherit; font-size: 12px; font-weight: 400; line-height: 1.2; vertical-align: .28em; opacity: 0; transition: opacity var(--dur-arrive) var(--ease-quint); }
   /* The subtitle: centred over the input, where it always is, however long the list. */
-  .credits-line { flex: none; min-height: 104px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 7px; padding: 12px 0 20px; text-align: center; transition: opacity .3s, visibility .3s; }
+  .credits-line { flex: none; min-height: 104px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 7px; padding: 12px 0 20px; text-align: center; transition: opacity var(--dur-move) var(--ease-quint), visibility var(--dur-move); }
   .chooser .credits-say { display: flex; align-items: center; justify-content: center; gap: 10px; max-width: 44em; margin: 0; font-size: 15px; line-height: 1.6; letter-spacing: .02em; color: var(--ink-soft); overflow-wrap: anywhere; text-wrap: balance; .mw-btn { flex: none; } }
   .chooser .credits-say[data-stale] { flex-wrap: wrap; font-size: 12px; color: var(--muted); }
   .credits-reading .mw-skeleton { display: block; width: 190px; height: 10px; margin: 7px 0; }
@@ -234,7 +232,7 @@ export const ARRIVAL_STYLES = String.raw`
     display: flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 100%; min-height: 34px; box-sizing: border-box; padding: 0 11px; line-height: 34px; border-radius: 9px; color: var(--ink); text-decoration: none;
     > i { flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--hue-orange-fill) 62%, var(--amber)); }
     > :is(strong, small) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    > strong { font-size: 14px; font-weight: var(--weight-control, 500); letter-spacing: .01em; }
+    > strong { font-size: 13px; font-weight: var(--weight-control, 500); letter-spacing: .01em; }
     > small { font-size: 13px; color: var(--amber); }
     &:is(:hover, :focus-visible) { background: var(--nav-hover); }
   }
@@ -253,10 +251,9 @@ export const ARRIVAL_STYLES = String.raw`
   html body.immersive-workbench.arrival-page[data-arrival="chooser"] dialog.global-search-dialog[open] { position: fixed; inset: min(15dvh, 132px) 0 auto 0; margin: 0 auto; width: min(600px, calc(100vw - 32px)); max-height: min(70dvh, 560px); }
   .global-search-dialog [data-global-search-create] { display: inline-flex; margin: 0 12px 12px; }
   /* The opening waits for the page's program; if it never comes, the names come up on their own. */
-  html[data-arriving] .chooser > :is(.credits, .credits-line) { animation: credits-wait 1ms 3s backwards; }
-  @keyframes credits-wait { from { opacity: 0; } }
+  html[data-arriving] .chooser > :is(.credits, .credits-line) { opacity: 0; }
   @media (prefers-reduced-motion: no-preference) {
-    .chooser[data-leaving] :is(.credit:not([data-opening]), .credit[data-opening] > .credit-when, .credit[data-opening] .credit-tail), .chooser[data-leaving] > :is(.credits-line, .runtime-panel) { opacity: 0; transition: opacity .3s ease-in; }
+    .chooser[data-leaving] :is(.credit:not([data-opening]), .credit[data-opening] > .credit-when, .credit[data-opening] .credit-tail), .chooser[data-leaving] > :is(.credits-line, .runtime-panel) { opacity: 0; transition: opacity var(--dur-move) var(--ease-quint); }
   }
   /* The bar, as the workbench has it: the circle at the input's left, the tools at the window's right, all level with the input's foot. */
   html body.immersive-workbench.arrival-page .arrival-bar[data-bar="chooser"] {
@@ -415,7 +412,7 @@ export const ARRIVAL_STYLES = String.raw`
     .arrival[data-screen="chooser"] .arrival-tools .mw-btn :is([data-slot="button-label"], .mw-kbd) { display: none; }
     .credit { grid-template-columns: 78px minmax(0, 1fr); column-gap: 18px; min-height: 46px; box-sizing: border-box; &[aria-current] :is(.credit-letter, .credit-tail) { transform: none; } }
     .credit-when { font-size: 12px; letter-spacing: 0; line-height: 1.35; }
-    .credit-name { font-size: 22px; }
+    .credit-name { font-size: 20px; }
     .credit-tail > .mw-kbd { display: none; }
     .chooser .credits-say { flex-wrap: wrap; column-gap: 8px; }
     .credits-waits { flex-direction: column; align-items: center; }

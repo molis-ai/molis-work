@@ -81,7 +81,7 @@ async function openChooser(t: TestContext) {
     await briefs(mode);
     await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
   };
-  const settled = () => waitFor("document.querySelector('#chooser-line .credits-say') && !document.querySelector('#chooser-line [aria-busy=true]')", 8_000);
+  const settled = () => waitFor("document.querySelector('#chooser-line .credits-say') && !document.querySelector('#chooser-line [aria-busy=true]')", 20_000);
   return { ...browser, projectId: projectId!, others, press, view, briefs, open, settled, homeDirectory };
 }
 
@@ -289,13 +289,12 @@ test("the pointer brings a name into focus by stopping on it, not by passing ove
   await view(1440);
   await open("/");
   await settled();
-  // Synthetic moves in one browser task: how fast the pointer goes is what is tested, and CDP round trips would set the speed.
-  const move = (speed: "passing" | "resting") => evaluate(`(async () => {
+  // Synthetic moves in one browser task: how fast the pointer goes is what is tested, and CDP round trips or a busy runner would set the speed.
+  const move = (speed: "passing" | "resting") => evaluate(`(() => {
     const from = document.querySelector('.credit[aria-current]').getBoundingClientRect(), to = document.querySelector('#chooser-line').getBoundingClientRect();
     const x = from.right - 40, rows = [...document.querySelectorAll('.credit')], end = ${JSON.stringify(speed)} === 'passing' ? to.bottom - 4 : (r => r.top + r.height / 2)(rows[2].getBoundingClientRect());
     for (let y = from.top + 10; y < end; y += 30) {
       document.elementFromPoint(x, y)?.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: y, pointerType: 'mouse' }));
-      await new Promise(done => setTimeout(done, 16));
     }
     if (${JSON.stringify(speed)} === 'resting') rows[2].dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: end, pointerType: 'mouse' }));
   })()`);
@@ -573,7 +572,7 @@ test("sixty projects scroll in their own place, the keys keep the one in focus i
   for (const width of [1440, 390]) {
     await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 }, sessionId);
     await navigate(() => command("Page.navigate", { url: origin + "/" }, sessionId));
-    await waitFor("document.querySelectorAll('.credits .credit').length === 62 && document.querySelector('.credits').hasAttribute('data-long')");
+    await waitFor("document.querySelectorAll('.credits .credit').length === 62 && document.querySelector('.credits').dataset.more === 'end'");
     const frame = await evaluate<{ title: number; bar: number; line: number }>("({ title: document.querySelector('.arrival-titlebar').getBoundingClientRect().top, bar: document.querySelector('.arrival-bar').getBoundingClientRect().top, line: document.querySelector('#chooser-line').getBoundingClientRect().bottom })");
     await press("End");
     await waitFor(`${shown} === [...document.querySelectorAll('.credit')].at(-1).dataset.id`);

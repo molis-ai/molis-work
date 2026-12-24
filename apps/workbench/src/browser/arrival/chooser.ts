@@ -433,7 +433,13 @@ function mountChooser(host: Host): void {
     if (!data.loadError) void credits.load(shown);
   });
   // A list longer than its place fades at its ends.
-  if ("ResizeObserver" in window) new ResizeObserver(() => list.toggleAttribute("data-long", list.scrollHeight > list.clientHeight)).observe(list);
+  const fade = () => {
+    const above = list.scrollTop > 1, below = list.scrollHeight - list.clientHeight - list.scrollTop > 1;
+    if (above || below) list.dataset.more = above && below ? "both" : above ? "start" : "end";
+    else delete list.dataset.more;
+  };
+  list.addEventListener("scroll", fade, { passive: true });
+  if ("ResizeObserver" in window) new ResizeObserver(fade).observe(list);
 
   settle();
   arrival.settleWordmark($(".arrival-titlebar .mw-wordmark"));

@@ -83,6 +83,7 @@ test("standalone sign-in retries an unavailable method list and uses only the of
   await arrive(entry);
   await page.wait("document.querySelector('.account-message')?.textContent && document.querySelector('.account-form button')?.checkVisibility()");
   assert.equal(await page.evaluate(red), true, "what went wrong is told in red");
+  assert.equal(await page.evaluate("document.querySelector('.login-methods').checkVisibility()"), false, "no heading over methods that could not be read");
   assert.equal(await page.evaluate("document.querySelectorAll('.account-form button').length"), 1);
   assert.equal(await page.evaluate("document.activeElement?.matches('.account-form button')"), true);
   assert.equal(await page.evaluate("document.querySelector('.account-form input')"), null);
@@ -133,6 +134,18 @@ test("standalone sign-in offers the other methods beside the one in use", { time
   await page.wait("document.activeElement?.matches('.account-form input[type=tel]')");
   assert.equal(await page.evaluate(inside(".account-prefix")), true, "+86 is in the phone field");
   assert.equal(await page.evaluate(alternatives + ".length"), 1);
+  // Auth's answer to asking for a code; the form alone is under test here.
+  await page.evaluate(`{
+    const call = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (path, ...rest) => path.startsWith("/api/personal/login?") ? { loginUrl: "/?accountLogin=stub" }
+      : path === "/api/account/auth/verification-codes" ? { data: { verificationId: "stub", retryAfterSeconds: 60 } } : call(path, ...rest), call);
+  }`);
+  await page.fill(".account-form input[type=tel]", "13800000000");
+  await page.click(".account-form input[type=checkbox]");
+  await page.click(".account-form button[type=submit]");
+  await page.wait("document.querySelector('.account-form input[name=code]')?.checkVisibility()");
+  await page.click(".account-back");
+  await page.wait("document.querySelector('.account-form input[type=tel]')?.checkVisibility()", "a mistyped number is one step back");
   await page.click(switchMethod);
   await page.wait("document.querySelector('.account-form input[type=password]')?.checkVisibility()");
 });

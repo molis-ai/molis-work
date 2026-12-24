@@ -525,7 +525,7 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .login-password { padding-right: 14px; }
 .login-password .account-back { flex: none; }
 .login-methods { margin-top: 30px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 14px 18px; }
-.login-methods:not(:has(button:not([hidden], [aria-pressed="true"]))),
+.login-methods:not(:has(> :not([hidden]) button:not([hidden], [aria-pressed="true"]))),
 .login-methods .account-modes:not(:has(button:not([hidden], [aria-pressed="true"]))) { display: none; }
 .login-methods[data-social-only="true"] > span { display: none; }
 .login-methods .account-modes:has(button:not([hidden], [aria-pressed="true"])), .login-methods .account-social:not([hidden]) {
@@ -567,7 +567,7 @@ export const LOGIN_ENTRY_STYLES = `
 @media (pointer: coarse) {
   .login-sheet .account-back, .login-layout .opening-caption .mw-caption { min-height: 44px; }
   .login-sheet .account-reveal { width: 44px; height: 44px; inset-inline-end: 0; }
-  .login-sheet .login-methods .mw-btn { width: calc(50% - 8px); min-height: 44px; height: auto; display: flex; gap: 8px; font-size: 13px; line-height: 1.3; border-radius: 9px; white-space: normal; }
+  .login-sheet .login-methods .mw-btn { width: calc(50% - 9px); min-height: 44px; height: auto; display: flex; gap: 8px; font-size: 13px; line-height: 1.3; border-radius: 9px; white-space: normal; }
 }
 @media (max-height: 610px) {
   .login-sheet > h2 { font-size: 22px; margin-bottom: 16px; }

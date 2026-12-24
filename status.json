@@ -1,6 +1,6 @@
 {
   "revision": "aaea7f9f5d35b01b3d6db92c6d37b06386bfecff",
-  "generatedAt": "2026-12-24T20:18:20Z",
+  "generatedAt": "2026-12-24T20:20:13Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10155,6 +10155,10 @@
     {
       "number": 4016,
       "title": "窄窗口下，从会话目录或成果面板按过去，结果都看得见"
+    },
+    {
+      "number": 4017,
+      "title": "AI 提问卡：题目是一整句话时占整行，不再压住输入框"
     }
   ]
 }

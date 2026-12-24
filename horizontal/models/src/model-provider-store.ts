@@ -433,9 +433,9 @@ export const MODEL_PROVIDER_TEMPLATES: readonly ModelProviderTemplate[] = [
     // It thinks unless told not to: https://api-docs.deepseek.com/guides/thinking_mode (2026-12-22).
     thinking_off: true,
     price: { currency: "CNY", input: 1, output: 4, cache_read: 0.02 } }],
-    // Its cache goes by exact prefix (https://api-docs.deepseek.com/guides/kv_cache). Tried 2026-12-23: a changed system message ahead of the
-    // conversation leaves nothing after it cached, one behind it does not; reasoning left out changes how the earlier steps are read.
-    wire: { late_instructions: true, replay_reasoning: true },
+    // Its cache goes by exact prefix (https://api-docs.deepseek.com/guides/kv_cache). Tried 2026-12-23: reasoning left out changes how the
+    // earlier steps are read.
+    wire: { replay_reasoning: true },
   key_hint: TEMPLATE_KEY_HINT.deepseek! },
   // R8 (provider catalog): the settings form and the dev/test environment share MiniMax’s endpoint, protocol and model.
   // MiniMax states up to 1M for M3 and guarantees 512K (minimax.io/models/text/m3, 2026-12-12).

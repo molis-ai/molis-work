@@ -108,7 +108,7 @@ async function listen(server:Server):Promise<string> {
 }
 async function close(server:Server) {await new Promise<void>(resolve=>server.close(()=>resolve()));}
 
-test('ASR-02/03 real Web routing isolates A/B, keeps local data separate before and after login, rejects stale clients and restores the same account', async () => {
+test('ASR-02/03 real Web routing isolates A/B, retains root data behind login, rejects stale clients and restores the same account', async () => {
   const home=mkdtempSync(join(tmpdir(),'space-web-'));
   let remote='', user='alice';
   const peer=accountPeer(()=>user),upstream=peer.server;
@@ -169,28 +169,19 @@ test('ASR-02/03 real Web routing isolates A/B, keeps local data separate before 
     const state=await(await request('/api/personal/status')).json();token=readFileSync(join(home,"spaces",personalStorageSpace(remote,state.identity.applicationId,state.identity.userId).spaceId,"config/web-control-token"),"utf8").trim();
   };
   try {
-    const verifyLocal = async () => {
-      for (const route of ['/api/settings/projects', '/api/settings/diagnostics']) {
-        const bare = await fetch(origin+route, {headers:{Origin:origin}});
-        assert.equal(bare.status,401,'unbound requests cannot read local data or installation facts');
+    const verifySignedOut = async () => {
+      for (const held of [{}, {'x-molis-work-control-token':rootToken}] as Record<string, string>[]) for (const route of ['/api/settings/projects', '/api/settings/diagnostics', '/api/spaces', '/projects/'+localProject.project_id+'/api/events']) {
+        const refused = await fetch(origin+route, {headers:{Origin:origin,...held}});
+        assert.equal(refused.status,401,route+': an installation nobody is signed in to never opens root business data or installation facts');
       }
-      const current = await scopes();
-      assert.equal(current.current.kind, 'local');
-      assert.deepEqual(current.spaces, [current.current]);
-      const projects = await request('/api/settings/projects');
-      assert.equal(projects.status, 200);
-      const catalog = await projects.text();
-      assert.match(catalog, /Local retained project/);
-      assert.doesNotMatch(catalog, /Alice private project|Account model/);
-      const sync = await request('/api/sync');
-      assert.equal(sync.status, 200);
-      const status = await sync.json();
-      assert.equal(status.available, false);
-      assert.equal(status.loginRequired, true);
+      assert.equal((await fetch(origin+'/api/sync', {headers:{Origin:origin,'x-molis-work-control-token':rootToken}})).status, 403);
+      for (const page of ['/', '/projects/'+localProject.project_id]) {
+        const html = await(await request(page)).text();
+        assert.match(html, /data-account-entry/, page);
+        assert.doesNotMatch(html, /Local retained project|Alice private project/, page);
+      }
     };
-    await verifyLocal();
-    await installation(1);
-    assert.match(await(await request('/')).text(), /name="molis-local-workbench"/);
+    await verifySignedOut();
     await login('alice');assert.equal((await scopes()).current.kind,'personal');
     assert.equal((await post('/api/personal/space?kind=team')).status,400);
     assert.equal((await post('/api/personal/space?kind=personal&userId=bob')).status,200);
@@ -253,12 +244,10 @@ test('ASR-02/03 real Web routing isolates A/B, keeps local data separate before 
     assert.equal((await request('/projects/'+aProject.project_id)).status,200);
     assert.equal((await request('/',{headers:{'x-molis-work-control-token':bToken}})).status,409);
     const prepared=await prepare('logout');assert.equal((await post('/api/personal/logout?'+prepared.slice(1))).status,200);token=rootToken;
-    await verifyLocal();
-    assert.equal((await request('/projects/'+localProject.project_id)).status,200);
+    await verifySignedOut();
     const privateProject = await request('/projects/'+aProject.project_id);
-    assert.notEqual(privateProject.status, 200);
     assert.doesNotMatch(await privateProject.text(), /Alice private project/);
-    assert.equal((await request('/', {headers:{'x-molis-work-control-token':aToken}})).status, 409);
+    assert.match(await(await request('/', {headers:{'x-molis-work-control-token':aToken}})).text(), /data-account-entry/);
     assert.deepEqual(localSnapshot(),localOriginal,'root data is retained without moving or relabelling it');
     assert.doesNotMatch(readFileSync(join(aHome,'storage-space.json'),'utf8'),/synthetic-access|synthetic-refresh/);
   } finally {

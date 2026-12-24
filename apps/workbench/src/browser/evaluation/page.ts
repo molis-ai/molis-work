@@ -56,7 +56,7 @@ interface State {
   busy: boolean;
 }
 
-const SETS: readonly EvaluationSetId[] = ["board", "report", "tool", "proof"];
+const SETS = Object.keys(SET_NAMES) as EvaluationSetId[];
 const ROUND_PAGES = 10;
 const finishedAll = (round: EvaluationRoundView) => round.scope.kind === "all" && round.state === "completed";
 const modelKey = (model: EvaluationModelChoice) => model.provider_id + "\u0000" + model.model_id;
@@ -165,7 +165,7 @@ function renderCosts(detail: EvaluationRoundDetail): string {
 }
 
 function renderTries(state: State): string {
-  if (!state.tries.length) return "";
+  if (!state.tries.length) return unreadableNote(state.unreadable.tries);
   const readText = globalThis.t.text;
   const share = (experiment: EvaluationExperimentView, unseen: boolean) => {
     const layers = experiment.layers.filter(layer => unseen ? layer.purpose !== "tuning" : layer.purpose === "tuning");
@@ -266,7 +266,7 @@ export function mountEvaluation(root: HTMLElement): () => void {
       return;
     }
     if (!latest && !current) {
-      paint(`${state.recent ? recentBox(state.recent) : `<p class="ev-lead">${esc(readText("workbench.settings-evaluation.first"))}</p>`}${renderHowAndGo(state, models)}${renderMine(state)}${unreadableNote(state.unreadable.rounds)}`);
+      paint(`${state.recent ? recentBox(state.recent) : `<p class="ev-lead">${esc(readText("workbench.settings-evaluation.first"))}</p>`}${renderHowAndGo(state, models)}${renderMine(state)}${renderTries(state)}${unreadableNote(state.unreadable.rounds)}`);
       return;
     }
     const top = latest ? `<div class="ev-row ev-top">${tallyHtml(latest.round.tally)}${latest.against ? delta(latest.against.compared.after.passed, latest.against.compared.before.passed) : ""}

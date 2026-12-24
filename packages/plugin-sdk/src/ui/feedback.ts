@@ -353,9 +353,8 @@ export function renderPreviewCard(options: {
  * body opens the same way through `disclosureHeight(details, body)`. */
 export const disclosureHeight = (details: string, body: string) => `${details}::details-content{display:grid;grid-template-rows:0fr;overflow:clip;transition:grid-template-rows var(--dur-move) var(--ease-quint),content-visibility var(--dur-move) allow-discrete}${details}[open]::details-content{grid-template-rows:1fr}${body}{min-height:0;overflow:clip}@media (prefers-reduced-motion:reduce){${details}::details-content,${details}>*{transition:none}}`;
 
-/** A round's process (VUX-13): a quiet line per run of steps (`group`, its steps in one `groupBody`) that opens to each step,
- * and a step with something behind it (`step`, its detail in `stepBody`) that opens from its own line. One grammar wherever a
- * process is shown (the Assistant's, the Coding timeline): the group's chevron before its words and a step's after them, both
+/** Coding's process (VUX-13; the Assistant reads by turn, `conversation-reading`): a quiet line per run of steps (`group`, its steps in one `groupBody`) that opens to each step,
+ * and a step with something behind it (`step`, its detail in `stepBody`) that opens from its own line. The group's chevron before its words and a step's after them, both
  * turning on `[open]`, 12px meta type at the Assistant thread's 1.6 line height, 2px between rows, the shared hover and focus ring, and both opening to their natural height
  * (`disclosureHeight`), at once under reduced motion. Selectors are given within `scope` (a descendant prefix, or ""). */
 export const processFold = (scope: string, { group, groupBody, step, stepBody }: { group: string; groupBody: string; step: string; stepBody: string }) => {

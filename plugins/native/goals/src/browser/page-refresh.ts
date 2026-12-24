@@ -286,7 +286,9 @@ export function pageRefresh(context: RefreshContext) {
     if (!tree && !stage) return;
 
     const subjects = event?.target?.subjects;
-    const ids = subjects && (!tree || subjects.every(subject => subject.kind === "goal"))
+    // One this page has not listed is new: goals already here may now be its parent or wait on it, and the change names none of them.
+    const known = new Set(page.state.goals.map(({ goal }) => goal.goal_id));
+    const ids = subjects && (!tree || subjects.every(subject => subject.kind === "goal" && known.has(subject.id)))
       ? new Set(subjects.filter(subject => subject.kind === "goal").map(subject => subject.id)) : undefined;
     const affected = (id: string) => !ids || ids.has(id);
     const currentDocGoal = shownGoalId();

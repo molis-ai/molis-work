@@ -23,6 +23,7 @@ function reply(tool?: { name: string; input: unknown }, text = "已记录「切�
 }
 
 export const FIXTURE_TITLE = "切换页面后输入内容丢失";
+export type ScriptedStep = { name: string; input: unknown } | { text: string };
 export interface IssueModelBehavior {
   /** Reply with words only (no tool): an Assistant round ends without a record, and Issue's naming call gets no JSON. */
   replyText?: string;
@@ -42,6 +43,8 @@ export interface IssueModelBehavior {
   /** After the free-text question, state how it handles the supplement the round was given (by the id the runtime showed). */
   /** The first `times` Assistant calls are refused with 429 and `Retry-After` (seconds): the runtime waits and tries again. */
   rateLimited?: { times: number; retryAfterSeconds: number };
+  /** The Assistant's calls answered in this order, each a tool call or words (`text`); a function reads the request first. Past the end: `replyText`. */
+  script?: Array<ScriptedStep | ((body: { messages: unknown[] }) => ScriptedStep)>;
   /** Assistant calls are held until this settles: a round stays running meanwhile. */
   held?: Promise<void>;
 }
@@ -76,6 +79,8 @@ export async function issueModel(t: TestContext, home: string, behavior: IssueMo
     }
     await behavior.held;
     requests.push(body);
+    const next = behavior.script?.shift(), scripted = typeof next === "function" ? next(body) : next;
+    if (scripted) { response.writeHead(200, { "content-type": "text/event-stream" }); response.end("text" in scripted ? reply(undefined, scripted.text) : reply(scripted)); return; }
     const ask = { name: "ask-user", input: typeof behavior.question === "object" ? behavior.question : { why: ISSUE_ASK } };
     // One planned tool call per model turn; after the plan, the round ends in words.
     const folder = behavior.folderQuestion;

@@ -101,6 +101,47 @@ test("a round starts with what its sentence says, and with work records kept fro
   await page.wait("globalThis.started.length === 1");
   // No model is set up in this Home: the round asks for the Assistant's own, as the sentence says.
   assert.deepEqual(await page.evaluate("globalThis.started[0]"), { scope: { kind: "all" }, times: 3 });
+
+  await page.click('[data-ev-pick="scope"]');
+  const documents = await page.evaluate<string>(`[...document.querySelectorAll('[data-ev-menu] [data-at]')]
+    .find(item => item.textContent.includes(globalThis.t.text("workbench.settings-evaluation.set-documents")))?.dataset.at`);
+  assert.ok(documents);
+  await page.click(`[data-ev-menu] [data-at="${documents}"]`);
+  await page.wait("!document.querySelector('[data-ev-menu]')");
+  await page.click("[data-ev-start]");
+  await page.wait("globalThis.started.length === 2");
+  assert.deepEqual(await page.evaluate("globalThis.started[1]"), { scope: { kind: "set", set_id: "documents" }, times: 3 });
+});
+
+test("a person who has only run one set can open the experiment without doing every question", { timeout: 120_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.viewport(1280, 860);
+  const round = { round_id: "set-only", state: "completed", scope: { kind: "set", set_id: "documents" },
+    started_at: "2026-12-23T05:00:00Z", tally: { passed: 1, failed: 0, unknown: 0, total: 1 } };
+  const question = { sample_id: "bank.documents.seats", title: "按人数预留座位", verdict: "passed" };
+  const experiment = { experiment_id: "same-data", title: "核算座位", hypothesis: "同一份报名表的合计应相同", decision: "undecided",
+    layers: [{ purpose: "tuning", compared: 1, baseline: { passed: 0 }, candidate: { passed: 1 } }] };
+  await page.command("Page.enable");
+  await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const original = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      if (path === "/api/evaluation/rounds/list") return Promise.resolve(Response.json({ rounds: [${JSON.stringify(round)}] }));
+      if (path === "/api/evaluation/rounds/get") return Promise.resolve(Response.json(${JSON.stringify({ round, questions: [question] })}));
+      if (path === "/api/evaluation/experiments/list") return Promise.resolve(Response.json({ experiments: [${JSON.stringify(experiment)}] }));
+      return original(input, init);
+    };
+  }` });
+  await page.command("Page.navigate", { url: home.origin + "/settings/evaluation" });
+  await page.wait(`document.querySelector('[data-ev-question="${question.sample_id}"]')`);
+  const entry = `[data-ev-try="${experiment.experiment_id}"]`;
+  await page.click(entry);
+  await page.wait(`document.querySelector('[data-ev-body]').innerText.includes(${JSON.stringify(experiment.hypothesis)})`);
+  await page.click(entry);
+  await page.wait(`!document.querySelector('[data-ev-body]').innerText.includes(${JSON.stringify(experiment.hypothesis)})`);
 });
 
 test("a reply kept as a question opens with what the person sent, word for word, and what the round was given", { timeout: 120_000 }, async t => {

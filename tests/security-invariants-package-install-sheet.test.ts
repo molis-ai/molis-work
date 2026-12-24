@@ -92,6 +92,23 @@ test("S-package-install-sheet PBU-47-2 the sheet shows the package requests and 
   assert.deepEqual(roles.agent_prompts, [{ prompt_id: "reviewer", title: "Reviewer", excerpt: "Check each claim against the source.", body: "Check each claim against the source." }]);
 });
 
+test("S-closed-permissions the sheet marks what the person took back from this plugin, and agreeing on it turns exactly that on", sandboxTimeout, async t => {
+  const c = await sheetHome(t), page = await c.open(), service = c.f.host.permissions!.service, capability = "service:vcs:run", subjectKey = `plugin:${ID}`;
+  const withGit = codeBundle(packageAuthor(), (_files, manifest) => { (manifest.permissions as unknown as object[]).push({ permission: "vcs:run", reason: "Read the repository" }); }, { pluginId: ID });
+  const deny = (partitionId: string) => service.patchToggleSync({ principal: { kind: "human", entry: "workbench" }, project_id: partitionId },
+    { scope: { kind: "partition", partitionId }, subjectKey, capability, enabled: false });
+  const held = (partitionId: string) => service.listGrantsSync({ subjectKey, capabilityPrefix: capability }).filter(row => row.scope.kind === "partition" && row.scope.partitionId === partitionId).map(row => row.effect);
+  type Marked = View & { closed_permissions?: Array<{ permission: string; scopes: string[] }> };
+  deny(c.project.project_id);
+  const view = await previewed(await c.sheet(page, { operation: "preview", bundle: withGit })) as Marked;
+  assert.deepEqual(view.closed_permissions?.map(row => [row.permission, row.scopes]), [["vcs:run", ["project"]]]);
+  // The page cannot ask for it: the only fields are the sheet's own.
+  await refusedWith(await c.sheet(page, { operation: "confirm", preview_id: view.preview_id, reopen_permissions: true }), 400, "actions.input_invalid");
+  const confirmed = await c.sheet(page, { operation: "confirm", preview_id: view.preview_id });
+  assert.equal(confirmed.status, 200, await confirmed.clone().text());
+  assert.deepEqual(held(c.project.project_id), ["allow"]);
+});
+
 // Confirming installs and starts the package, and a code package runs only where the ExtensionHost starts: macOS (`extension_host.unsupported_platform` elsewhere).
 test("S-package-install-sheet PBU-47-2 a used preview is not confirmed twice", sandboxTimeout, async t => {
   const c = await sheetHome(t), page = await c.open();

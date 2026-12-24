@@ -21,6 +21,26 @@ export function toInput(page: Page, node?: HTMLElement | null) {
   (node || page.input).focus({ preventScroll: true });
 }
 
+/** Over once there is a hand on this page: what the person does here next is theirs. A modifier alone (switching windows) does nothing here. */
+export function untilHand({ lifetime }: Page): AbortController {
+  const over = new AbortController(), options = { capture: true, signal: over.signal };
+  lifetime.listen(document, "pointerdown", () => over.abort(), options);
+  lifetime.listen(document, "keydown", event => { if (!["Alt", "Control", "Meta", "Shift"].includes((event as KeyboardEvent).key)) over.abort(); }, options);
+  return over;
+}
+
+/**
+ * Puts the keyboard on what `find` gives, once this page has it. A press in the right column is told here before the browser has brought
+ * the keyboard over, and that arrival clears whatever was focused before it. A hand on this page first keeps what it chose.
+ */
+export function focusWhenHere(page: Page, find: () => HTMLElement | null | undefined) {
+  const { lifetime, s } = page, place = () => find()?.focus({ preventScroll: true });
+  s.keyboardDue?.abort();
+  if (document.hasFocus()) { place(); return; }
+  const due = s.keyboardDue = untilHand(page);
+  lifetime.listen(window, "focus", () => { due.abort(); place(); }, { signal: due.signal });
+}
+
 /** A round's state as the ring of the state mark draws it. */
 export function phaseRing(phase: string): string {
   const rings: Readonly<Record<string, string>> = {

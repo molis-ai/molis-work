@@ -5,7 +5,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import type { PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { ClosedPluginPermission, PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { skillAuthoringActions, skillImportActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
@@ -126,6 +126,8 @@ interface Sheet {
   page_id: string;
   project_id: string;
   home: boolean;
+  /** It marked what the person had turned off, so agreeing on it turns that on again. */
+  marks_closed: boolean;
 }
 const homeSheets = homeSlot("plugin-install-sheets", () => new Map<string, Sheet>());
 const homelessSheets = new WeakMap<object, Map<string, Sheet>>();
@@ -178,6 +180,8 @@ export interface PageInstallView {
   local_access?: { files: boolean; network: boolean; reason: string };
   /** Present when the Manifest declares `supersedes` pointing at an existing installed predecessor (P1-08). */
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
+  /** What the person had turned off for this plugin: the sheet marks each, and agreeing turns it on again. */
+  closed_permissions?: readonly ClosedPluginPermission[];
   /** An integration package's services off the platform's request table, by name, with the exact addresses each reaches with the
    * person's connected account and in an upgrade the ones it adds (C7): the same the settings page's sheet lists. */
   origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
@@ -227,12 +231,15 @@ export async function pagePackageInstall(
         row.plugin_id === shown.preview.plugin_id &&
         row.state !== "uninstalled",
     );
+    // The sheet that only adds what is installed elsewhere lists no permission, so it can turn none on again.
+    const elsewhere = shown.already_installed && !installed, closed_permissions = elsewhere ? [] : shown.closed_permissions ?? [];
     const { sheets } = sheetsForContext(context, true);
     if (sheets!.size >= MAX_SHEETS) sheets!.delete(sheets!.keys().next().value!);
     sheets!.set(shown.preview_id, {
       page_id: pageId,
       project_id: project.project_id,
       home,
+      marks_closed: closed_permissions.length > 0,
     });
     return {
       preview_id: shown.preview_id,
@@ -242,7 +249,7 @@ export async function pagePackageInstall(
       replacing: shown.replacing,
       ...(shown.replacing_author !== undefined ? { replacing_author: shown.replacing_author } : {}),
       ...(shown.takes_over_uninstalled ? { takes_over_uninstalled: shown.takes_over_uninstalled } : {}),
-      ...(shown.already_installed && !installed ? { installed_elsewhere: true as const } : {}),
+      ...(elsewhere ? { installed_elsewhere: true as const } : {}),
       runtime_scope: shown.runtime_scope,
       publisher: { label: shown.publisher.publisher_id },
       permissions: shown.preview.permissions.map((row) => ({
@@ -252,6 +259,7 @@ export async function pagePackageInstall(
       })),
       // The package's own use of this computer's files and network is agreed on the same sheet (spec §3.4), one row each.
       ...(shown.local_access ? { local_access: shown.local_access } : {}),
+      ...(closed_permissions.length ? { closed_permissions } : {}),
       ...(shown.predecessor ? { predecessor: shown.predecessor } : {}),
       // The addresses an integration reaches with the person's account are on this sheet too, by service name (never its id).
       ...(shown.auth_pins?.length ? { auth_pins: shown.auth_pins } : {}),
@@ -282,6 +290,7 @@ export async function pagePackageInstall(
       preview_id,
       consent: true,
       ...(body.inherit_predecessor_grants === true ? { inherit_predecessor_grants: true } : {}),
+      ...(sheet.marks_closed ? { reopen_permissions: true } : {}),
     });
     // Where the installed plugin opens, for the sheet's own 「打开」: the shell's, never told to the page.
     const release = sheet.home
@@ -382,11 +391,12 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
       }
       if (route === "installed/disable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.disable, body) };
       if (route === "installed/enable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.enable, body) };
-      if (route === "installed/uninstall" || route === "installed/repair" || route === "installed/restore") {
+      if (route === "installed/uninstall" || route === "installed/repair" || route === "installed/restore" || route === "installed/permissions") {
         // Taking a plugin off is the project settings door's (S-94, BL-915): a plugin's own page cannot.
-        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot repair, restore or uninstall plugins", { text_key: "workbench.plugin-trust.error.manage-in-settings" });
+        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot repair, restore or uninstall plugins or turn permissions on", { text_key: "workbench.plugin-trust.error.manage-in-settings" });
         const caller = await installCaller();
         const { capability_id } = route.endsWith("/restore") ? pluginControlActions.restore
+          : route.endsWith("/permissions") ? pluginControlActions.permissions
           : route.endsWith("/repair") ? pluginControlActions.repair : pluginControlActions.uninstall;
         return { status: 200, body: await pluginPermissionSettingsDoor.enter(caller, null, entry =>
           client.invoke(entry, { capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };

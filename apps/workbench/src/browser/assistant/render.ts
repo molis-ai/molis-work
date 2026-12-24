@@ -4,6 +4,7 @@ import type { AssistantRecovery, AssistantWork, AssistantWorkObject } from "@mol
 import { recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderAssistantSavedText as savedAssistantText } from "../../assistant-text-html.js";
 import type { createConversation } from "./conversation.js";
+import type { createConversationMaterials } from "./conversation-materials.js";
 import { withdrawnCard, type createHandoff } from "./handoff.js";
 import type { createHead } from "./head.js";
 import type { createInfo } from "./head.js";
@@ -11,9 +12,11 @@ import type { createReceipts } from "./receipts.js";
 import { requestTransfer } from "../shell/spatial-transfer.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, workApiPath } from "./stage.js";
+import { memoryScope } from "./process.js";
 import type { createSubtaskEntry } from "./subtask-entry.js";
+import type { createTurnActs } from "./turn-acts.js";
 import type { TerminalPane } from "./terminal.js";
-import type { Api, Host, PositionList, Problem, Put, ReadText, Round, Session, StableReply, View } from "./types.js";
+import type { Api, Host, Problem, ReadText, Round, Session, StableReply, View } from "./types.js";
 import { represented } from "./work-stream.js";
 
 export const problemOf = (error: unknown) => {
@@ -48,7 +51,7 @@ export function createSummary({ pickable, api, adoptView, confirmMemoryRemoval, 
     const node = blocks.results;
     if (!node) return;
     const results = work && session.view!.objects ? session.view!.objects.filter((o) => o.relation === "result") : [];
-    const undoable = work && session.view!.undoable ? session.view!.undoable : [];
+    const undoable = work && session.view!.undoable ? session.view!.undoable.slice(-10) : []; // The latest here; every round says its own.
     const jobs = work && session.view!.jobs ? session.view!.jobs : [];
     const unsettled = work && session.view!.unsettled ? session.view!.unsettled : [];
     const kept = work && session.view!.memory_changes ? session.view!.memory_changes : [];
@@ -93,7 +96,7 @@ export function createSummary({ pickable, api, adoptView, confirmMemoryRemoval, 
             : !document.dispatchEvent(new CustomEvent("molis-work:open-settings-section", { detail: { section: "memory" }, cancelable: true }));
           if (handled) setPanel(false); else location.assign(href);
         }, true));
-        const scope = kit.proc.memoryScope(change.scope);
+        const scope = memoryScope(change.scope);
         if (undone && (!UNDONE_WORD[change.kind] || !change.text && !change.text_expired && !change.text_unreadable)) return kit.card({ icon: "sparkles", title: readText("workbench.assistant-island.undone-deleted-memory"), done: true, sub: scope, actions });
         return kit.card({ icon: "sparkles", tone: undone ? "" : "suggest", done: undone,
           title: change.text || readText(change.moved_to === "personal" ? "workbench.settings-memory.moved-to-personal" : change.moved_to ? "workbench.settings-memory.moved-to-project"
@@ -201,7 +204,7 @@ export function createSidePath(options: SidePathOptions) {
       if (suggestionsUnavailable) cards.push(kit.card({ icon: "alert", tone: "attention", title: readText("workbench.assistant-island.memory-candidates-unavailable"), actions: [kit.sideAct(readText("common.control.retry"), readText("workbench.assistant-island.memory-candidates-unavailable"), () => reload(), false, "secondary")] }));
       suggestions.forEach((candidate) => {
         const settle = (path: string) => async () => { await api("/memory-candidates/" + encodeURIComponent(candidate.candidate_id) + path, "POST", { expected_version: candidate.version }); if (path === "/accept") requestTransfer({ to: { kind: "settings-entry", section: "memory" } }); await reload(); };
-        cards.push(kit.card({ icon: "sparkles", tone: "suggest", ask: true, title: readText(candidate.held ? "workbench.assistant-island.asked-me-remember-named" : "workbench.assistant-island.remember-named", { text: candidate.text }), detail: candidate.held, sub: (candidate.held ? "" : candidate.why + " · ") + kit.proc.memoryScope(candidate.scope), actions: [kit.sideAct(readText("workbench.assistant-island.keep"), candidate.text, settle("/accept"), false, "primary"), kit.sideAct(readText("workbench.assistant-island.no-thanks"), candidate.text, settle("/discard"), false, "secondary")] }));
+        cards.push(kit.card({ icon: "sparkles", tone: "suggest", ask: true, title: readText(candidate.held ? "workbench.assistant-island.asked-me-remember-named" : "workbench.assistant-island.remember-named", { text: candidate.text }), detail: candidate.held, sub: (candidate.held ? "" : candidate.why + " · ") + memoryScope(candidate.scope), actions: [kit.sideAct(readText("workbench.assistant-island.keep"), candidate.text, settle("/accept"), false, "primary"), kit.sideAct(readText("workbench.assistant-island.no-thanks"), candidate.text, settle("/discard"), false, "secondary")] }));
       });
       kit.paintBlock(node, readText("workbench.assistant-island.still-waiting"), "bell", cards.length ? kit.stack(cards) : null, suggestionsUnavailable ? "" : String(cards.length), true, true);
     });
@@ -266,6 +269,7 @@ interface Options {
   api: Api; adoptView: (id: string, view: View) => boolean; showWorkError: (id: string, error: unknown) => void;
   readText: ReadText; paintAim: (sync?: boolean) => void; paintList: () => void;
   info: ReturnType<typeof createInfo>; handoff: ReturnType<typeof createHandoff>;
+  acts: ReturnType<typeof createTurnActs>; library: ReturnType<typeof createConversationMaterials>;
   conversation: ReturnType<typeof createConversation>; thread: HTMLElement; session: Session;
   heading: ReturnType<typeof createHead>;
   reading: { show(): boolean | undefined };
@@ -327,45 +331,19 @@ function renderProblemBox(opts: Pick<Options, "thread" | "session" | "kit" | "re
   thread.append(box);
 }
 
+/** Objects already here keep their places: a reply names one by its place in the list it was drawn with. */
+const mergeObjects = (kept: View["objects"], more: View["objects"]) => {
+  const known = new Set(kept.map(object => JSON.stringify([object.relation, object.subject])));
+  return [...kept, ...more.filter(object => !known.has(JSON.stringify([object.relation, object.subject])))];
+};
+
 export function createRender(options: Options) {
   const {
     panel, host, island, pathPanel, surroundings, sideContext, results, usagePane, announceEffects, empty,
-    showError, eventHint, receipts, api, readText, paintAim, paintList, info, conversation, thread, session, heading, reading, handoff,
+    showError, eventHint, receipts, api, readText, paintAim, paintList, info, conversation, thread, session, heading, reading, handoff, acts, library,
   } = options;
-  let surfaceWork: string | null = null, conversationObjects: PositionList | null = null, conversationRevision = "";
   let lastReply: { work: string | null; reply: string } = { work: null, reply: "" };
   let shownRound: Round | undefined, pages = new AbortController(), readingEarlier: Promise<void> | undefined;
-  const objectSurface = el("div", "assistant-conversation-objects"); objectSurface.dataset.assistantObjectSurface = "";
-  thread.addEventListener("click", async event => {
-    const button = event.target instanceof Element && event.target.closest<HTMLButtonElement>("[data-check-step]");
-    const work = session.curId;
-    if (!button || !work || button.ariaDisabled === "true") return;
-    const run = button.closest<HTMLElement>("[data-round]")?.dataset.round, result = button.nextElementSibling as HTMLElement, { signal } = pages;
-    button.ariaDisabled = "true";
-    try {
-      const report = await api<AssistantRecovery>(workApiPath(work, "/recovery"), "GET", undefined, undefined, signal);
-      if (signal.aborted || session.curId !== work || !button.isConnected) return;
-      const own = report.rounds.filter(round => round.run_id === run);
-      result.replaceChildren(own.length ? buildRecoveryList(own, readText) : readText("workbench.assistant-process.no-receipt"));
-    } catch (error) { if (!signal.aborted && session.curId === work && button.isConnected) molisWorkRequest.show(result, error, readText("workbench.assistant-process.cannot-check")); }
-    finally { button.ariaDisabled = null; }
-  }, { signal: session.signal });
-  const conversationSurface = (work: AssistantWork | null, rounds: Round[], put: Put) => {
-    const id = host.positions && work && work.scope.project_id === session.project?.id ? work.work_id : null;
-    if (id !== surfaceWork) {
-      conversationObjects?.destroy(); conversationObjects = null; surfaceWork = id; conversationRevision = "";
-      if (id) {
-        const path = "/api/assistant" + workApiPath(id, "/surfaces");
-        conversationObjects = host.positions!.mount(objectSurface, (body, signal) => host.positionRead!(path, body, signal), { source: () => ({}) });
-      }
-    }
-    if (!conversationObjects) { objectSurface.remove(); return; }
-    const signature = JSON.stringify([(session.view!.objects || []).map(object => [object.subject, object.relation, object.current_revision]),
-      rounds.map(round => [round.run_id, (round.materials || []).filter(material => material.object).map(material => material.material_id)])]);
-    put(objectSurface);
-    if (signature !== conversationRevision) { conversationRevision = signature; void conversationObjects.update(); }
-    else void conversationObjects.update(false);
-  };
   const heardReply = (work: AssistantWork | null) => {
     const replies = thread.querySelectorAll<HTMLElement>(":scope > [data-round] > .assistant-msg--assistant[data-reply-id]"), last = replies[replies.length - 1];
     const reply = last && String(last.dataset.text || "").trim() ? last.dataset.replyId! : "", at = work ? work.work_id : null;
@@ -374,7 +352,7 @@ export function createRender(options: Options) {
   };
   const resetPages = () => {
     pages.abort(); pages = new AbortController(); readingEarlier = undefined;
-    for (const button of thread.querySelectorAll<HTMLButtonElement>("[data-earlier-rounds], [data-more-objects]")) button.disabled = false;
+    for (const button of thread.querySelectorAll<HTMLButtonElement>("[data-earlier-rounds]")) button.disabled = false;
   };
   const readEarlier = async ({ signal }: AbortController) => {
     const before = session.view?.earlier_rounds, work = session.view?.work, earlier = thread.querySelector<HTMLButtonElement>("[data-earlier-rounds]");
@@ -382,16 +360,27 @@ export function createRender(options: Options) {
     earlier.disabled = true;
     const { work_id: id } = work;
     try {
-      const page = await api<Pick<View, "rounds" | "earlier_rounds">>(workApiPath(id, "/rounds?before=" + encodeURIComponent(before)), "GET", undefined, undefined, signal);
+      const page = await api<Pick<View, "rounds" | "objects" | "earlier_rounds">>(workApiPath(id, "/rounds?before=" + encodeURIComponent(before)), "GET", undefined, undefined, signal);
       if (signal.aborted || session.curId !== id || session.view?.earlier_rounds !== before) return;
-      session.view = { ...session.view!, rounds: [...page.rounds, ...session.view!.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at)), earlier_rounds: page.earlier_rounds };
+      session.view = { ...session.view!, rounds: [...page.rounds, ...session.view!.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at)), objects: mergeObjects(session.view!.objects, page.objects), earlier_rounds: page.earlier_rounds };
       render();
     } catch (error) { if (!signal.aborted && session.curId === id) showError(error); }
     finally { if (!signal.aborted) earlier.disabled = false; }
   };
   const earlierPage = () => { const owner = pages; return readingEarlier ??= readEarlier(owner).finally(() => { if (pages === owner) readingEarlier = undefined; }); };
+  /** The next page of what this conversation has to do with, for its list. */
+  const moreObjects = async () => {
+    const id = session.curId, cursor = session.view?.objects_next_cursor, { signal } = pages;
+    if (!id || !cursor) return;
+    try {
+      const page = await api<{ items: View["objects"]; next_cursor?: string }>(workApiPath(id, "/objects?cursor=" + encodeURIComponent(cursor)), "GET", undefined, undefined, signal);
+      if (signal.aborted || session.curId !== id || session.view?.objects_next_cursor !== cursor) return;
+      session.view = { ...session.view!, objects: mergeObjects(session.view!.objects, page.items), objects_next_cursor: page.next_cursor }; render();
+    } catch (error) { if (!signal.aborted && session.curId === id) showError(error); }
+  };
   const render = () => {
     const work = session.view && session.view.work.work_id === session.curId ? session.view.work : null;
+    acts.sync();
     if (work) {
       const index = session.works.findIndex((row) => row.work_id === work.work_id);
       if (index >= 0) session.works[index] = Object.assign({}, session.works[index], work, { draft: session.works[index].draft, draft_revision: session.works[index].draft_revision });
@@ -416,22 +405,6 @@ export function createRender(options: Options) {
       if (!earlier) { earlier = el("button", "mw-btn mw-btn--ghost", readText("workbench.assistant-island.earlier-rounds")); earlier.type = "button"; earlier.dataset.earlierRounds = ""; earlier.onclick = () => earlierPage(); }
       put(earlier);
     } else earlier?.remove();
-    let moreObjects = thread.querySelector<HTMLButtonElement>("[data-more-objects]");
-    if (work && session.view!.objects_next_cursor) {
-      if (!moreObjects) {
-        moreObjects = el("button", "mw-btn mw-btn--ghost", readText("workbench.assistant-island.more-objects")); moreObjects.type = "button"; moreObjects.dataset.moreObjects = "";
-        moreObjects.onclick = async () => {
-          const id = session.curId!, cursor = session.view!.objects_next_cursor, { signal } = pages; moreObjects!.disabled = true;
-          try {
-            const page = await api<{ items: View["objects"]; next_cursor?: string }>(workApiPath(id, "/objects?cursor=" + encodeURIComponent(cursor!)), "GET", undefined, undefined, signal);
-            if (signal.aborted || session.curId !== id || session.view?.objects_next_cursor !== cursor) return;
-            session.view = { ...session.view!, objects: [...session.view!.objects, ...page.items], objects_next_cursor: page.next_cursor }; render();
-          } catch (error) { if (!signal.aborted && session.curId === id) showError(error); }
-          finally { if (!signal.aborted) moreObjects!.disabled = false; }
-        };
-      }
-      put(moreObjects);
-    } else moreObjects?.remove();
     const unsaid = session.curEvent && !session.curId ? heading.eventOf() : null;
     if (eventHint) { eventHint.hidden = !unsaid; if (unsaid) eventHint.textContent = readText("workbench.work-line.say-about-event", { name: unsaid.title }); put(eventHint); }
     const fromPages = work ? (session.view!.cards || []).filter((card) => card.status !== "dismissed" && conversation.pageCard(card)) : [];
@@ -442,16 +415,15 @@ export function createRender(options: Options) {
     rounds.forEach((round, at) => { putPageCards(round.started_at); put(conversation.renderRound(work!, round)); heading.placedRows(work, rounds, at, put); heading.waitingRows(work, rounds, at, put); });
     putPageCards(null); conversation.refreshSources();
     if (work) conversation.forgetQuestions(work.work_id, true);
-    conversationSurface(work, rounds, put); receipts.after(thread, put, work && session.view);
-    const reviews = work ? session.view!.reviews : [];
-    [...thread.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.review && !reviews.some((r) => r.review_id === card.dataset.review)) conversation.removeReview(card); });
-    reviews.forEach((review) => { const card = keyed(thread, "data-review", review.review_id, () => el("div", "assistant-card assistant-card--review")); conversation.renderReview(card, work!, review); put(card); });
+    receipts.after(thread, put, work && session.view);
+    if (work) conversation.putReviews(thread, work, null, put);
+    else for (const card of [...thread.children] as HTMLElement[]) if (card.dataset.review) conversation.removeReview(card);
     const withdrawn = work ? (session.view!.withdrawn_reviews ?? []) : [];
     [...thread.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.withdrawn && !withdrawn.some((review) => review.review_id === card.dataset.withdrawn)) card.remove(); });
     for (const review of withdrawn) put(keyed(thread, "data-withdrawn", review.review_id, () => withdrawnCard(readText, review.summary)));
     handoff.after(work && session.view, put);
     renderProblemBox(options, work);
-    info.paintSum(); paintAim(); paintList(); heading.drawHead(); info.paintSideDot(work); heardReply(work); conversation.pending.draw();
+    library.paint(); info.paintSum(); paintAim(); paintList(); heading.drawHead(); info.paintSideDot(work); heardReply(work); conversation.pending.draw();
     const latest = rounds.at(-1);
     if (!reading.show()) {
       if (conversation.nearBottom()) conversation.scrollOwner()?.pin();
@@ -468,5 +440,5 @@ export function createRender(options: Options) {
     if (conversation.nearBottom()) conversation.scrollOwner()?.pin();
     else if (!session.unseen) { session.unseen = true; heading.paintJump(); }
   };
-  return { render, renderLive, earlierPage, resetPages, clearObjects: () => conversationObjects?.clear(), updateObjects: () => { void conversationObjects?.update(false); } };
+  return { render, renderLive, earlierPage, moreObjects, resetPages, clearObjects: () => { acts.clear(); library.close(); } };
 }

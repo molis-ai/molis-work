@@ -29,7 +29,7 @@ test('PTR-01 S-124 HTTP refuses permanent cleanup without opening credentials',a
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address();assert.ok(address&&typeof address==='object');const origin='http://127.0.0.1:'+address.port;
  try{for(const [index,path] of ['/api/sync/purge-trash','/api/sync/history/purge'].entries()){
   const response=await fetch(origin+path,{method:'POST',headers:{Origin:origin,'content-type':'application/json','x-molis-work-control-token':token,'x-molis-work-idempotency-key':'trial-http-'+index},body:JSON.stringify({namespace:'any',key:'original',revision:1,confirm:true})});
-  assert.equal(response.status,409);assert.match((await response.json()).error,/永久清理暂未开放/);
+  assert.equal(response.status,403);assert.equal((await response.json()).code,'host.request_refused','nobody is signed in: refused before the space or its sync is looked at');
  }}finally{await new Promise<void>(resolve=>server.close(()=>resolve()));rmSync(home,{recursive:true,force:true});}
 });
 

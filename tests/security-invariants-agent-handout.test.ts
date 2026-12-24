@@ -57,7 +57,7 @@ async function world(t: TestContext, script: { parent: Array<(body: Body) => Rep
   const assertMayStart = () => { if (!leave) throw new ActionError("actions.plugin_permission", "No leave to start rounds", { text_key: "common.error.forbidden" }); };
   const authority = async (): Promise<AgentStartAuthority> => ({ sidePanel: () => true, startedBy: "person", manifest: MANIFEST, prompts: [agentPrompt("editor", "You edit reports.")], authorizedDirectories: [home],
     assertBeforeStart: assertActive, assertBeforeDispatch: assertActive, revocationSignal: stop.signal, sessionInstallation: { generation: "1",
-      childSlot: async (child, _subject, grant) => slots.slot(child, `sub-task ${child} under ${grant.version}`, () => { assertActive(); grant.assertCurrent(); }, null) }, space: () => undefined,
+      childSlot: async (child, _subject, grant) => slots.slot(child, `sub-task ${child} under ${grant.version}`, () => { assertActive(); grant.assertCurrent(); }, null) }, space: () => ({ in_use: [], can_be_added: [] }),
     roles: catalog, resolveCharacter: snapshot, readCharacter: snapshot,
     actions: async () => ({ discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }), ...extra });
   let host!: AgentHost, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, dispatches!: PluginDispatches;
@@ -264,7 +264,8 @@ test("what a round handed to a role and falls short is called back: the same con
 test("a helper that falls short is called back once, with what it did still there", { timeout: 60_000 }, async t => {
   const helperId = (body: Body) => /sub-[a-z0-9]+-\w+/u.exec(said(body))![0], codes: Array<string | undefined> = [];
   let helped = 0;
-  const helper = (body: Body): Reply => { helped++; if (helped === 2) assert.match(said(body), /March is right.*April is missing/u); return helped === 1 ? "March is right." : "April too."; };
+  // Each time once the round that sent it is over: what comes back before that is still taken up in it.
+  const helper = async (body: Body) => { const nth = helped++; if (nth === 1) assert.match(said(body), /March is right.*April is missing/u); await until(async () => (await w.rounds())[nth]?.ended_at); return nth === 0 ? "March is right." : "April too."; };
   const w = await world(t, { parent: [() => step, () => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES", idempotencyKey: "figures", background: true } } }), () => "The helper is on it.",
     body => ({ name: "follow-up-delegated-work", input: { work_id: helperId(body), text: "April is missing." } }), body => { codes.push(refused(body)); return "Sent back."; },
     body => { assert.match(said(body), /April too/u); return { name: "follow-up-delegated-work", input: { work_id: helperId(body), text: "May is missing." } }; }, body => { codes.push(refused(body)); return "I will do May."; }],
@@ -365,7 +366,8 @@ test("S-agent-handout what was handed out before a restart is still called back 
     const w = await world(t, { parent: [() => step, () => helper ? { name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES", idempotencyKey: "figures", background: true } } } : handOut(), () => "Handed out.",
       body => { assert.match(said(body), /March is right/u); id = helper ? /sub-[a-z0-9]+-\w+/u.exec(said(body))![0] : id; return { name: "board-read", input: { board: boardReport(said(body), "", "", "").input.board } }; },
       body => boardReport(said(body), "figures", "blocked", "April comes later."), () => "April comes later."],
-      part: Array.from({ length: 3 }, () => (body: Body) => { worked++; if (worked === 2) assert.match(said(body), /March is right.*April is missing/u); return worked === 1 ? "March is right." : "April too."; }) });
+      // Each time once the round that sent it is over: what comes back before that is still taken up in it.
+      part: Array.from({ length: 3 }, () => async (body: Body) => { const nth = worked++; if (nth === 1) assert.match(said(body), /March is right.*April is missing/u); await until(async () => (await w.rounds())[nth === 0 ? 0 : 2]?.ended_at); return nth === 0 ? "March is right." : "April too."; }) });
     await w.start("WRITE_THE_REPORT");
     await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
     if (!helper) id = (await w.parts())[0]!.part_id;
@@ -386,7 +388,7 @@ test("S-agent-handout C-09 nothing is called back once the plugin is turned off,
     let id = "", worked = 0;
     const w = await world(t, { parent: [() => step, () => helper ? { name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES", idempotencyKey: "figures", background: true } } } : handOut(), () => "Handed out.",
       async body => { id ||= /sub-[a-z0-9]+-\w+/u.exec(said(body))![0]; reached.resolve(); await held.promise; return { name: "follow-up-delegated-work", input: { work_id: id, text: "April is missing." } }; },
-      body => { refusals.push(JSON.stringify(body.messages.at(-1))); return "I will do April."; }], part: Array.from({ length: 2 }, () => () => { worked++; return "March is right."; }) });
+      body => { refusals.push(JSON.stringify(body.messages.at(-1))); return "I will do April."; }], part: Array.from({ length: 2 }, () => async () => { worked++; await until(async () => (await w.rounds())[0]!.ended_at); return "March is right."; }) });
     await w.ended((await w.start("WRITE_THE_REPORT")).ref);
     if (!helper) id = (await w.parts())[0]!.part_id;
     await reached.promise;

@@ -163,12 +163,17 @@ function bindDialogDismissal(dialog: HTMLElement, host: WorkBarHost, onDialogTog
   const putAway = () => { if (!dialog.hidden) host.dialog?.(false); };
   // On a phone the right side stands above the panel and comes down as it goes: what was pressed there gets its click first.
   const settled = afterPress(() => true);
+  // What was pressed may be what opens it: then it stays.
+  let asked = false;
+  const leave = () => { if (!asked) putAway(); };
+  document.addEventListener("molis:assistant-open", event => { asked ||= (event as CustomEvent<{ open?: boolean } | null>).detail?.open !== false; });
   document.addEventListener("pointerdown", event => {
+    asked = false;
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest("[data-discussion-return-bottom], [data-side-files-preview][data-returnable]")) return;
     if (dialog.hasAttribute("data-max") && target?.closest("[data-directory-toggle], [data-workspace-history], [data-assistant-chrome], [data-side-reading] [data-side-block=files]")) return;
     if (dialog.hidden || !target?.closest("[data-tab-workspace], .immersive-titlebar, [data-side-panel]") || target.closest("[data-work-line], [data-work-task-float], [popover], dialog, .mw-menu, .mw-ctx, .mw-ctx-menu")) return;
-    settled(putAway);
+    settled(leave);
   });
   window.addEventListener("molis:surface-interaction", putAway);
   const sheet = document.querySelector<HTMLElement>("[data-tab-workspace]");

@@ -24,8 +24,8 @@ export const codingOnboardingTake = createActionDefinition<InferActionInput<type
   intake: { intake_id: "code_root", item_kind: "coding_session", accepts: [{ kind: "code_root" }] },
 });
 
-/** Coding's own drafts: the commit message, the digest of earlier rounds and the title of an untitled session (`drafts.ts`). */
-const DRAFT_INPUT = closed({ prompt: { type: "string", enum: ["coding.commit-draft", "coding.history-summary", "coding.session-title"] }, material: { type: "string", minLength: 1, pattern: "\\S" },
+/** Coding's own drafts: the commit message and the title of an untitled session (`drafts.ts`). */
+const DRAFT_INPUT = closed({ prompt: { type: "string", enum: ["coding.commit-draft", "coding.session-title"] }, material: { type: "string", minLength: 1, pattern: "\\S" },
   model_selection: closed({ provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 } }) } as const, ["prompt", "material"]);
 export type CodingDraftRequest = InferActionInput<typeof DRAFT_INPUT>;
 export interface CodingDraftResult {
@@ -39,8 +39,8 @@ export interface CodingDraftResult {
   usage: { input: number; output: number } | null;
 }
 export const codingWriteDraft = createActionDefinition<InferActionInput<typeof DRAFT_INPUT>, CodingDraftResult>("coding.drafts.write", "local_write", { owner_only: true,
-  title: "起草提交说明、历史摘要或会话标题", title_text: { key: "coding.action.drafts-write.title" },
-  description: "Draft a commit message, a digest of earlier rounds or a session title from the supplied material. No conversation or round is created.",
+  title: "起草提交说明或会话标题", title_text: { key: "coding.action.drafts-write.title" },
+  description: "Draft a commit message or a session title from the supplied material. No conversation or round is created.",
   description_text: { key: "coding.action.drafts-write.description" },
   // Asked for as the person whose page or call wants the draft, and as Coding itself from its background jobs.
   audiences: ["user", "plugin"], permissions: ["model:invoke"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" }, invalidates: [],
@@ -231,7 +231,6 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       "query",
       closed({ ...session, before: { type: "integer", minimum: 0 }, history_before: {type:"integer",minimum:0}, limit: { type: "integer", minimum: 1, maximum: 50 } }, ["session_id"]), ["artifact:read"], READS), {
     toInput: request => fromRequest(request, ["before", "history_before", "limit"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["before", "history_before", "limit"]), body: {} }) }),
-  // A long session may first have the round's own model write a digest of its earlier rounds: that wait runs beside the project's queue.
   "coding.start-run": entry(define<unknown>()("runs.start", "开始一轮编码", "Start a turn in the chosen mode in an authorized workspace. The host checks permissions for each operation and requests review when required.",
       "local_write",
       open({ ...session, task: { type: "string", description: "The work for this turn. Optional when starting a confirmed plan or replying to a question from the previous turn." }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, command_prompt: { const: true }, intent: { enum: ["discuss", "plan", "edit", "execute", "review", "collaborate", "parallel"] }, workspace_id: id, worktree_id: id, provider_id: id, model_id: id }, ["session_id", "intent", "workspace_id", "provider_id", "model_id"]),

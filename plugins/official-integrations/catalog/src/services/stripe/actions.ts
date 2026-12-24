@@ -26,22 +26,22 @@ const customer = objectSchema({ id: str, name: nullable, email: nullable });
 const customers = serviceAction("stripe.customer.list", {
   title: "List customers", description: "Look up Stripe customers, optionally by exact email address.",
   title_text: { key: "stripe.customer.list" }, description_text: { key: "stripe.customer.list.description" },
-  account, effect: "read", input: objectSchema({ email: str, cursor: nullable }, []),
+  account, effect: "read", result_items: { list: "items", id: "id", title: "name" }, input: objectSchema({ email: str, cursor: nullable }, []),
   output: objectSchema({ items: arraySchema(customer), next_cursor: nullable }),
 }, ({ email }, call) => list("/v1/customers", new URLSearchParams(email ? { email } : {}), call, customer.properties));
 
-const invoice = objectSchema({ ...money, customer: nullable, status: nullable, amount_due: amount, amount_paid: amount });
+const invoice = objectSchema({ ...money, number: nullable, customer: nullable, status: nullable, amount_due: amount, amount_paid: amount });
 const invoices = serviceAction("stripe.invoice.list", {
   title: "List invoices", description: "Check Stripe invoices and amounts due, optionally by customer ID.",
   title_text: { key: "stripe.invoice.list" }, description_text: { key: "stripe.invoice.list.description" },
-  account, effect: "read", input: filter, output: objectSchema({ items: arraySchema(invoice), next_cursor: nullable }),
+  account, effect: "read", result_items: { list: "items", id: "id", title: "number" }, input: filter, output: objectSchema({ items: arraySchema(invoice), next_cursor: nullable }),
 }, ({ customer }, call) => list("/v1/invoices", new URLSearchParams(customer ? { customer } : {}), call, invoice.properties));
 
 const payment = objectSchema({ ...money, customer: nullable, status: str, amount: amount, amount_received: amount });
 const payments = serviceAction("stripe.payment.list", {
   title: "List payments", description: "Check Stripe payment status and amounts received, optionally by customer ID.",
   title_text: { key: "stripe.payment.list" }, description_text: { key: "stripe.payment.list.description" },
-  account, effect: "read", input: filter, output: objectSchema({ items: arraySchema(payment), next_cursor: nullable }),
+  account, effect: "read", result_items: { list: "items", id: "id" }, input: filter, output: objectSchema({ items: arraySchema(payment), next_cursor: nullable }),
 }, ({ customer }, call) => list("/v1/payment_intents", new URLSearchParams(customer ? { customer } : {}), call, payment.properties));
 
 export default { actions: [customers, invoices, payments] } satisfies ServiceActions;

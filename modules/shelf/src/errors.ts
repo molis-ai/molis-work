@@ -49,7 +49,7 @@ export const shelfErrors = defineErrorCodes("shelf", {
 
 /** A file over the size the platform takes whole. */
 export const shelfFileTooLarge = () => shelfErrors.too_large("File exceeds the size limit",
-  { key: "workbench.shelf.error.file-too-large", args: { limit: MATERIAL_FILE_MAX_BYTES / 1024 / 1024 } });
+  { key: "shelf.error.file-too-large", args: { limit: MATERIAL_FILE_MAX_BYTES / 1024 / 1024 } });
 
 /** A Shelf failure may carry the receipt of the model run behind it; the job record keeps it. */
 export type ShelfFailure = ActionError & { execution?: BoundedInferenceReceipt };
@@ -72,13 +72,13 @@ export function isShelfFailure(error: unknown): error is ShelfFailure {
  */
 export function openShelfCopy(files: PluginOwnerFilesReader, relative: string): BlobSource {
   const blob = files.open(relative);
-  if (!blob) throw shelfErrors.missing_output("Shelf copy is missing", { key: "workbench.shelf.error.copy-missing" });
+  if (!blob) throw shelfErrors.missing_output("Shelf copy is missing", { key: "shelf.error.copy-missing" });
   return blob;
 }
 
 /** The same copy, read whole. */
 export function readShelfCopy(files: PluginOwnerFilesReader, relative: string): Buffer {
   const bytes = files.read(relative);
-  if (!bytes) throw shelfErrors.missing_output("Shelf copy is missing", { key: "workbench.shelf.error.copy-missing" });
+  if (!bytes) throw shelfErrors.missing_output("Shelf copy is missing", { key: "shelf.error.copy-missing" });
   return Buffer.from(bytes);
 }

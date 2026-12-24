@@ -54,10 +54,9 @@ export function assistantRoleOf(work: { readonly reply_target?: unknown; readonl
  */
 export const ASSISTANT_AGENT: AgentManifest = {
   // A long conversation carries one updated working snapshot alongside the person's protected instructions.
-  // The runtime counts the whole context, this round's lookups and readings included: at 16,000 almost every first round
-  // (25–33k with its capability lookups) paid for a compaction it did not need.
-  // 48,000 is 40% of the runtime's default window; a model whose window is filled in is compacted at 40% of that.
-  compaction: { prompt_id: "assistant-compaction", above_tokens: 48_000, window_ratio: 0.4 },
+  // The runtime counts the whole context, this round's lookups and readings included. Compact when the window is nearly full, as
+  // Coding does (decision 118): above_tokens is 90% of the runtime's default window, for a model whose window is not filled in.
+  compaction: { prompt_id: "assistant-compaction", above_tokens: 108_000, window_ratio: 0.9 },
   roles: [{ role_id: "thread-reply", name: "评论中的个人助理", execution: "read-only", prompts: ["assistant-thread"], host_tools: [] }, {
     // The round's root is the folder the person chose or the default one. File changes require individual approval, commands stay out.
     role_id: ASSISTANT_ROLE_ID, name: "个人工作助理", execution: "operate",

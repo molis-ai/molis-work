@@ -62,6 +62,7 @@ for (const what of killedRequests) test(`a process killed anywhere in a ${what} 
   assert.ok(moments >= 3, `${moments} moments`);
   assert.notDeepEqual(after.memories, before.memories);
 
+  let answers = 0;
   const killedAt = async (at: number) => {
     const place = await copy(`at-${at}`), killed = await run(place, what, at, seeded), where = `killed before moment ${at} of ${moments}`;
     assert.equal(killed.signal, "SIGKILL", `${where}: ${killed.stderr}`);
@@ -70,7 +71,7 @@ for (const what of killedRequests) test(`a process killed anywhere in a ${what} 
       assert.deepEqual((await service.resumeUnfinished(person(), ["project-a"])).failures, [], where);
       const next = await shown(f, service);
       assert.equal(new Set(next.memories).size, next.memories.length, `${where}: nothing twice`);
-      // An import is many saves: each of them is there whole or not at all. Everything else is one thing.
+      // An import is many saves: each of them is there whole or not at all, a paused one until it is imported again not paused yet. Everything else is one thing.
       if (what === "import") for (const one of next.memories) assert.ok(before.memories.includes(one) || after.memories.includes(one) || one === `personal active ${SECOND}`, `${where}: ${one}`);
       // Until the original is given up nothing is finished without the person, who may have cancelled: the saved copy waits beside it.
       else if (savedCopy && !decided && next.memories.length > before.memories.length) assert.deepEqual(next.memories, [...before.memories, savedCopy].sort(), where);
@@ -81,7 +82,7 @@ for (const what of killedRequests) test(`a process killed anywhere in a ${what} 
       // The same request again ends where an undisturbed one does, or says it cannot tell and changes nothing.
       const answered = await request(service, what, seeded).then(() => true, (error: { code?: string }) => { assert.equal(error.code, "memory.conflict", where); return false; });
       const again = await shown(f, service);
-      if (answered) assert.deepEqual(again, after, where); else assert.deepEqual(again.memories, next.memories, where);
+      if (answered) { answers += 1; assert.deepEqual(again, after, where); } else assert.deepEqual(again.memories, next.memories, where);
     });
     // Nothing of a memory is written outside Prologue's encrypted store, whenever the process ended.
     for (const file of await readdir(join(place, "home"))) {
@@ -91,5 +92,6 @@ for (const what of killedRequests) test(`a process killed anywhere in a ${what} 
   };
   const waiting = Array.from({ length: moments }, (_, index) => index + 1);
   await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let at = waiting.shift(); at !== undefined; at = waiting.shift()) await killedAt(at); }));
-  t.diagnostic(`${moments} moments`);
+  assert.ok(answers * 2 >= moments, `most of the time the same request can still be answered: ${answers} of ${moments}`);
+  t.diagnostic(`${moments} moments, ${answers} answered`);
 });

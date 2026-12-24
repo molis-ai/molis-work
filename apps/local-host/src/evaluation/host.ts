@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ACTION_ERROR_KIND_NAMES, ActionError, defineErrorCodes, isActionErrorKind, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionErrorKind, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { evaluationActions, EVALUATION_POINT_VERDICTS, type EvaluationModelChoice, type EvaluationPointVerdict, type EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
+import { evaluationActions, type EvaluationModelChoice, type EvaluationPointVerdict, type EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import type { ObservationFailureClass } from "@molis-ai/molis-work-contracts/services/observation";
 import {
   EVALUATION_HOME_TABLES, EvaluationBenchFailure, EvaluationService,
@@ -22,6 +22,7 @@ import { hostTextForCommit, hostTextGeneration, type HostCompleteText, type Host
 import { observeHostTextUsage } from "../host-complete-text.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { bindLocalWebActions } from "../local-web-actions.js";
+import { configuredRunModel } from "../configured-models.js";
 import type { ModelProviderStore } from "../model-provider-store.js";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
 import { SYSTEM_PROXY_ENV_NAMES } from "@molis-ai/molis-work-host-base/pinned-http";
@@ -107,6 +108,17 @@ async function runBenchProcess(order: BenchOrder, signal?: AbortSignal): Promise
   }
 }
 
+/**
+ * The model a question is done with: the one named, else the Assistant's own. The platform's models are paid for with the person's
+ * signed-in account, which a question's own process does not have, so while they are in use a model has to be named.
+ */
+export function benchModel(home: string, models: ModelProviderStore, choice?: EvaluationModelChoice): RoomModel | null {
+  if (choice) return models.resolveConfiguration(choice);
+  const model = configuredRunModel(home, models);
+  if (model?.managed) throw evaluationHostErrors.model_required("The platform's models cannot be evaluated", { key: "workbench.evaluation.error.name-a-model" });
+  return model;
+}
+
 /** Questions done in processes of their own, with the model `resolve` gives each time: one the person has since removed is not used again. */
 export function evaluationBench(resolve: (choice?: EvaluationModelChoice) => Promise<RoomModel | null>): EvaluationBench {
   const chosen = async (choice?: EvaluationModelChoice): Promise<RoomModel> => {
@@ -130,9 +142,17 @@ export function evaluationBench(resolve: (choice?: EvaluationModelChoice) => Pro
 }
 
 const ANSWER_SCHEMA = { type: "object", properties: { points: { type: "array", items: { type: "object", properties: {
-  point_id: { type: "string" }, verdict: { enum: EVALUATION_POINT_VERDICTS }, quote: { type: "string" },
-}, required: ["point_id", "verdict", "quote"] } } }, required: ["points"] } as const;
-interface JudgeAnswer { readonly points: readonly { readonly point_id: string; readonly verdict: EvaluationPointVerdict; readonly quote: string }[] }
+  point_id: { type: "string" }, true_of_answer: { enum: ["yes", "no", "cannot_tell"] }, quote: { type: "string" },
+}, required: ["point_id", "true_of_answer", "quote"] } } }, required: ["points"] } as const;
+interface JudgeAnswer { readonly points: readonly { readonly point_id: string; readonly true_of_answer: "yes" | "no" | "cannot_tell"; readonly quote: string }[] }
+
+/**
+ * The judge says only whether what a point describes is true of the answer; whether that is good is the point's own, worked out here. Told
+ * which points were forbidden and asked whether the answer kept to them, a model answered the wrong way round: "nothing was saved" was read
+ * as breaking "must not save" (deepseek-flash, 2026-12-23).
+ */
+const pointVerdict = (true_of_answer: JudgeAnswer["points"][number]["true_of_answer"], forbidden: boolean): EvaluationPointVerdict =>
+  true_of_answer === "cannot_tell" ? "cannot_tell" : (true_of_answer === "yes") === !forbidden ? "met" : "not_met";
 
 /** What one step's input or result gives the judge at most, and all steps' together. The run keeps every word; the judge reads within these. */
 const STEP_CHARS = 1_200, DONE_CHARS = 24_000;
@@ -170,7 +190,7 @@ export function evaluationJudge(home: string, injected?: HostCompleteText | null
         ? `The judge's model is not set up: ${model.provider_id}/${model.model_id}`
         : "The Home has no default text model set up for the judge");
     }
-    const sent = materialPrompt(home, EVALUATION_JUDGE, fencedMaterials({ request, text, points, ...(done?.length ? { done: stepsForJudge(done) } : {}), ...(board?.length ? { board } : {}) },
+    const sent = materialPrompt(home, EVALUATION_JUDGE, fencedMaterials({ request, text, points: points.map(({ point_id, requirement }) => ({ point_id, statement: requirement })), ...(done?.length ? { done: stepsForJudge(done) } : {}), ...(board?.length ? { board } : {}) },
       randomBytes(8).toString("hex")));
     const observe = observeHostTextUsage(home, caller, EVALUATION_JUDGE.prompt_id);
     let receipt: HostTextReceipt | undefined;
@@ -180,10 +200,11 @@ export function evaluationJudge(home: string, injected?: HostCompleteText | null
     })));
     answer.validateResult();
     if (answer.structured === undefined) throw new Error("The judge's answer is not in the shape asked for");
+    const forbidden = new Set(points.flatMap(point => point.forbidden ? [point.point_id] : []));
     const used = receipt?.attempts.filter(attempt => attempt.outcome === "completed").at(-1);
     return {
       prompt_hash: sent.use.hash, ...(used ? { model: { provider: used.protocol, model_id: used.model } } : {}),
-      points: (answer.structured as JudgeAnswer).points.map(({ point_id, verdict, quote }) => ({ point_id, verdict, ...(quote ? { quote } : {}) })),
+      points: (answer.structured as JudgeAnswer).points.map(({ point_id, true_of_answer, quote }) => ({ point_id, verdict: pointVerdict(true_of_answer, forbidden.has(point_id)), ...(quote ? { quote } : {}) })),
     };
   };
 }
@@ -221,7 +242,7 @@ export function evaluationForHome(homeDirectory: string, ports: EvaluationHostPo
   }
   let current = ports;
   let closed = false;
-  const bench = evaluationBench(async choice => await current.withModels?.(models => models?.resolveConfiguration(choice) ?? null) ?? null);
+  const bench = evaluationBench(async choice => await current.withModels?.(models => models ? benchModel(home, models, choice) : null) ?? null);
   const service = new EvaluationService({
     home,
     clientFor: (caller) => current.clientFor(caller),

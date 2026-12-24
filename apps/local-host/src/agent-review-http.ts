@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { isDecidable, isReviewDocumentReadable, renderAgentReviewDocument, renderAgentReviewRecovery, renderAgentReviewSurface, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
-export { isReviewDocumentReadable, reviewSourceSummary };
+import { isDecidable, renderAgentReviewDocument, renderAgentReviewRecovery, renderAgentReviewSurface, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
+export { reviewSourceSummary };
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
@@ -14,7 +14,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { actionErrorKind, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, isReviewDocumentReadable, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewProposalVersion, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";

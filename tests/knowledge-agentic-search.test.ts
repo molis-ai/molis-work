@@ -309,8 +309,18 @@ test("A4-K bounded list pages and the round catalog keep indexed counts while fi
   const emptyPage = await knowledge.list(access, { limit: 1 });
   assert.equal(emptyPage.total, baseline.total); assert.deepEqual(emptyPage.sources, baseline.sources); assert.deepEqual(emptyPage.pieces, []);
   assert.deepEqual(checks, [hidden], "only this actual page is checked"); checks.length = 0;
+  assert.equal(emptyPage.next_cursor, 1, "a page left empty by the check is not the end of the list");
   const next = await knowledge.list(access, { limit: 1, offset: 1 });
   assert.equal(next.total, baseline.total); assert.equal(next.pieces.length, 1); assert.equal(checks.length, 1);
+  // Read to the end as a caller of the action does: from each answer's next_cursor, whatever the page held.
+  for (const limit of [1, 2, 3, baseline.total]) {
+    const read: string[] = [];
+    for (let offset: number | null = 0; offset !== null;) {
+      const page = await knowledge.list(access, { limit, offset });
+      read.push(...page.pieces.map(piece => piece.subject.id)); offset = page.next_cursor;
+    }
+    assert.deepEqual(read, baseline.pieces.map(piece => piece.subject.id).filter(id => id !== hidden), `each piece once, ${limit} at a time`);
+  }
   const catalog = await knowledge.catalog("a", await f.actions.discover(agent()), "试用", access);
   assert.equal(catalog.total, baseline.total); assert.equal(catalog.whole, false); assert.equal(catalog.pieces.length, baseline.total - 1);
   assert.ok(!catalog.pieces.some(piece => piece.subject.id === hidden)); assert.ok(!knowledgeCatalogText(catalog).includes("都列在下面"));

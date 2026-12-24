@@ -1,5 +1,4 @@
 import { discoveryCursor, nextDiscoveryCursor, paginateAndSearchTranscript, parseMessageJsonlLines, readJsonlLines } from "../horizontal/sessions/dist/adapters/shared.js";
-import { createHostCodexProtocolsPort } from "../apps/local-host/dist/sessions-codex-rpc.js";
 import { RUN_MATERIAL_BYTES, type AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.ts";
 import assert from "node:assert/strict";
@@ -16,6 +15,7 @@ import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import {
   SessionsService,
   SUGGEST_INPUT_BUDGET_CHARS,
+  createCodexProtocolsPort,
   type SessionSuggestInput,
   identifySessionDirectory,
   type SessionAttributionSuggester,
@@ -935,7 +935,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     { type: "commandExecution", command: "ls", aggregatedOutput: "a", status: "completed" }] }] } };
   process.stdout.write(JSON.stringify({ id, jsonrpc: "2.0", result }) + "\\n");
 }`, { mode: 0o755 });
-    const rpc = createHostCodexProtocolsPort({ homeRoot, sourceEnv: {}, resolveBinary: async () => ({ binary, env: {} }) });
+    const rpc = createCodexProtocolsPort({ homeRoot, sourceEnv: {}, productVersion: "0.0.0", resolveBinary: async () => ({ binary, env: {} }) });
     const signal = new AbortController().signal;
     assert.ok(rpc);
     const read = await rpc.codexThreadRead(homeRoot, "verbatim", signal);
@@ -955,7 +955,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   const result = method === "initialize" ? {} : { thread: { status: { type: params.threadId, activeFlags: [] }, turns: [] } };
   process.stdout.write(JSON.stringify({ id, jsonrpc: "2.0", result }) + "\\n");
 }`, { mode: 0o755 });
-    const rpc = createHostCodexProtocolsPort({ homeRoot, sourceEnv: {}, resolveBinary: async () => ({ binary, env: {} }) });
+    const rpc = createCodexProtocolsPort({ homeRoot, sourceEnv: {}, productVersion: "0.0.0", resolveBinary: async () => ({ binary, env: {} }) });
     assert.ok(rpc);
     const activity = async (status: string) => (await rpc.codexThreadRead(homeRoot, status, new AbortController().signal)).activity;
     assert.deepEqual(await Promise.all(["notLoaded", "idle", "active"].map(activity)), ["unknown", "idle", "running"]);

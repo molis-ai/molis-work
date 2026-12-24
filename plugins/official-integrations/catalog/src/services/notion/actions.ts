@@ -11,7 +11,7 @@ const post = { path: "/v1/search", fixed: {}, parameters: ["query", "start_curso
 const search = serviceAction("notion.content.search", {
   title: "Search Notion titles", description: "Search shared pages and data sources by title.",
   title_text: { key: "notion.content.search" }, description_text: { key: "notion.content.search.help" },
-  account: { ...account, post }, effect: "read", finds: true,
+  account: { ...account, post }, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "title" },
   input: objectSchema({ query: str, cursor }, ["query"]), output: objectSchema({ items: arraySchema(hit), next_cursor: cursor }),
 }, async ({ query }, { request, cursor, refuse }) => {
   const start_cursor = cursor.read();
@@ -34,9 +34,9 @@ const row = objectSchema({ id: str, url: str, properties: objectSchema({}) });
 const query = serviceAction("notion.data-source.query", {
   title: "Query a Notion data source", description: "Read rows and their properties, optionally filtering and sorting them.",
   title_text: { key: "notion.data-source.query" }, description_text: { key: "notion.data-source.query.help" },
-  account: { ...account, post: dataSource }, effect: "read", finds: true,
+  account: { ...account, post: dataSource }, effect: "read", finds: true, result_items: { list: "items", id: "id" },
   input: objectSchema({ data_source_id: segment, filter: objectSchema({}), sorts: arraySchema(objectSchema({})), cursor }, ["data_source_id"]),
-  output: objectSchema({ items: arraySchema(row), next_cursor: cursor, incomplete: { type: "boolean" } }),
+  output: objectSchema({ items: arraySchema(row), next_cursor: cursor, more: { type: "boolean" } }),
 }, async ({ filter, sorts }, { request, cursor, refuse }) => {
   const start_cursor = cursor.read();
   const { data } = await request(dataSource.path, { parameters: { filter, sorts, ...(start_cursor && { start_cursor }) },
@@ -44,8 +44,9 @@ const query = serviceAction("notion.data-source.query", {
       request_status: objectSchema({ type: str }) }, ["results", "has_more"]) });
   const next = "next_cursor" in data && data.next_cursor;
   if (data.has_more && (typeof next !== "string" || !next)) return refuse("upstream");
-  return { items: data.results.map(({ id, url, properties }) => ({ id, url, properties })),
-    next_cursor: data.has_more && typeof next === "string" ? cursor.next(next) : null, incomplete: data.request_status?.type === "incomplete" };
+  // Notion stops at 10,000 rows and then says so on every page.
+  return { items: data.results.map(({ id, url, properties }) => ({ id, url, properties })), more: data.has_more || data.request_status?.type === "incomplete",
+    next_cursor: data.has_more && typeof next === "string" ? cursor.next(next) : null };
 });
 
 const page = objectSchema({ id: str, markdown: { type: "string" }, truncated: { type: "boolean" }, unknown_block_ids: arraySchema(str) });

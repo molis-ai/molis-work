@@ -14,7 +14,7 @@ import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import en from "../modules/shelf/locales/en.json" with { type: "json" };
 import ja from "../modules/shelf/locales/ja.json" with { type: "json" };
 import zh from "../modules/shelf/locales/zh.json" with { type: "json" };
-import { createShelfSearchHandlers } from "../modules/shelf/dist/surface/search.js";
+import { createShelfSearchHandlers, shelfTextMaterial } from "../modules/shelf/dist/surface/search.js";
 import { pdf as pdfPages } from "./fixtures/material-pdf.js";
 import { office97 } from "./fixtures/office-97.js";
 import { pptx, wordDocument, xlsx } from "./fixtures/office-files.js";
@@ -107,9 +107,18 @@ test("Shelf's Home action reads real Office and PDF copies through the material 
   }
 });
 
+test("a link and a captured page are text for whoever asks the Shelf for its words; a document still has to be extracted first", () => {
+  const bytes = Buffer.from("东门十七点半开放。"), named = (kind: ShelfItemRecord["kind"], name: string) => ({ item: { ...item("x", "markdown"), kind, name }, bytes });
+  for (const [kind, name] of [["website", "活动页.md"], ["url", "活动页.url"], ["file", "名单.csv"]] as const) assert.equal(shelfTextMaterial(named(kind, name)).payload.text, bytes.toString("utf8"), kind);
+  const first = "shelf.error.extract-first", elsewhere = "shelf.error.convert-to-text";
+  for (const [kind, name, text_key] of [["pdf", "报价", first], ["image", "平面图.png", first], ["file", "报价.docx", first], ["file", "活动页.html", first], ["file", "素材.zip", elsewhere], ["file", "现场录像.mov", elsewhere]] as const) {
+    assert.throws(() => shelfTextMaterial(named(kind, name)), { code: "shelf.not_text", text_key }, name);
+  }
+});
+
 const pdf: ShelfItemRecord = { ...item("pdf", "markdown"), kind: "pdf", name: "report.pdf", relative_path: "files/pdf/report.pdf", mime: "application/pdf", preview_text: null };
 function documentReader(record: ShelfItemRecord, extract?: MaterialExtractor, signal?: AbortSignal) {
-  const copies = createShelfSearchHandlers(() => ({ ...snapshot, materials: [{ ...record, readable: { device: "yes", model: "yes" } }] }),
+  const copies = createShelfSearchHandlers(() => ({ ...snapshot, materials: [{ ...record, readable: { device: "yes", model: "yes" }, words: false }] }),
     () => ({ item: record, bytes: Buffer.from("stored bytes") }), extract);
   const id = shelfManifest.plugin_uuid;
   const documents = copies.find(binding => binding.capability_id === shelfActions.readDocument.capability_id)!;

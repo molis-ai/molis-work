@@ -7,6 +7,7 @@ import {
   type ActionSchema, type ActionSubject, type ActionView, type FragmentActionOffer, type FragmentOffersInput,
   type InferActionInput, type SubjectActionOffer, type SubjectOffersInput,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { webPageAddress } from "@molis-ai/molis-work-contracts/platform/object-link";
 import {
   SURFACE_LANDING_POSITIONS, SURFACE_PLACES, type ContextualCandidate, type ContextualJudgeRequest,
   type SurfaceActivity, type SurfaceFocus, type SurfaceFocusTarget, type SurfaceLanding,
@@ -370,7 +371,9 @@ function attachInput(view: ActionView, focus: SurfaceFocus, landing: SurfaceLand
   if ("expected_version" in fields) input.expected_version = landing.version;
   if (target && "anchor" in fields && "head" in fields) { input.anchor = target.anchor; input.head = target.head; }
   if (attach.material_field) input[attach.material_field] = material;
-  if ("source" in fields) input.source = { title: focus.object.title || focus.object.kind };
+  // Words of a page of the web lead back to it, where the action keeps an address.
+  const url = webPageAddress(focus.object), source = fields.source as { properties?: Record<string, unknown> } | undefined;
+  if (source) input.source = { title: focus.object.title || focus.object.kind, ...(url && source.properties?.url ? { url } : {}) };
   return input;
 }
 
@@ -397,12 +400,12 @@ export async function prepareAttach(actions: ContextualDirectory, focus: Surface
 /**
  * Runs a confirmed attach through the action service, with the person's authority. Right before, the landing object is read
  * again from its owner (H3), and so is a whole object about to be referred to: gone, or not the person's to use now, and nothing
- * runs; without the check nothing runs either.
+ * runs; without the check nothing runs either. A page of the web has no owner to ask: a link to it is its address.
  * The owner then compares the version.
  */
 export async function runAttach(actions: ContextualDirectory, confirm: ConfirmReferences | undefined, focus: SurfaceFocus, landing: SurfaceLanding | undefined, key: string) {
   const { candidate, at, input } = await chosenAttach(actions, focus, landing, key);
-  const named = [at, ...(candidate.takes === "object" ? [focus.object] : [])].map(({ kind, id }) => ({ kind, id }));
+  const named = [at, ...(candidate.takes === "object" && !webPageAddress(focus.object) ? [focus.object] : [])].map(({ kind, id }) => ({ kind, id }));
   const usable = confirm ? await confirm(named, named.map(one => one.kind)) : [];
   if (!named.every((_, index) => usable[index])) throw contextualErrors.reference_unavailable("Attachment reference is unavailable", { key: "workbench.contextual.error.reference-unavailable" });
   return { ...attachOfferOf(candidate, input), output: await actions.invoke(candidate.action, input) };

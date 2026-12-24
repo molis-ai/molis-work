@@ -10,6 +10,7 @@ import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent
 import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue-adapter-capabilities.js";
 import type { AgentCallPorts } from "./capability-registration.js";
 import type { AgentStartAuthority } from "./index.js";
+import { withinCharacter } from "./rounds/character-scope.js";
 import { mayKeepWriting, mayWriteFiles } from "./tool-catalog.js";
 import { posix } from "node:path";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -126,10 +127,12 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       const view = await ports.adapter(call, runtime_id).read({ session_id, run_id });
       const offer = view.offers?.find(entry => entry.offer_id === offer_id);
       if (!offer) throw agentErrors.offer_unknown("Offer not found in this run", { key: "workbench.agent-host.error.offer-missing" });
-      if (!sameReference(offer.reference, reference) || !view.frozen.action_tools?.some(entry => sameReference(entry, offer.reference))) {
+      // A gateway round could name any action it may use, so what it may use now is asked below; one with its own actions named one of those.
+      if (!sameReference(offer.reference, reference) || !view.frozen.action_gateway && !view.frozen.action_tools?.some(entry => sameReference(entry, offer.reference))) {
         throw agentErrors.offer_mismatch("Requested action does not match the offer", { key: "common.error.forbidden" });
       }
-      const client = await ports.actions(call, runtime_id, session);
+      const granted = await ports.actions(call, runtime_id, session);
+      const client = granted && withinCharacter(granted, view.frozen.character);
       const current = client ? await exactBoundActionView(client, offer.reference) : undefined;
       if (!client || !current || !current.action.audiences.includes("agent")) throw new ActionError("actions.missing", "Action is unavailable to this run", { text_key: "workbench.agent-host.error.action-unavailable" });
       if (!current.availability.available) {

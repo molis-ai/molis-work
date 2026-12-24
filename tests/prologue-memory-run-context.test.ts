@@ -90,7 +90,7 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
       const recipe = await service.forRun({ ...caller, work: { work_id: "work-context", title: "Release preparation" } }, { query: "Release checklist", situation: { objects: associated, object_kind: object } });
       assert.ok(recipe); assert.equal(recipe.task, true); assert.equal(recipe.skip, false); assert.deepEqual(recipe.pinned, []);
       assert.deepEqual(recipe.facts, { plugins: [coding], objects: associated, object_kinds: [object] });
-      return finished(adapter, await adapter.start({ ...sessionOwner, session, role_id: "reader", task: "Release checklist", history: "digest",
+      return finished(adapter, await adapter.start({ ...sessionOwner, session, role_id: "reader", task: "Release checklist",
         role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe } }));
     };
     const first = await run("goal-a", "file");

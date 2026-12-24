@@ -378,7 +378,8 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
         const browserBinding = browser && !held ? attachDriver(round, browser, session.ref, sessionId, options.selectPrompt) : undefined;
         const readObservation = browserBinding?.driver.readObservationText;
         const readObservationText: SurfaceAttachment["readObservationText"] = browserBinding && readObservation
-          ? (id, offset, length) => browserBinding.checked(() => readObservation(id, offset, length, browserBinding.context))
+          ? async (id, offset, length) => browserBinding.driver.holdsObservationText?.(id) === false ? undefined
+            : browserBinding.checked(() => readObservation(id, offset, length, browserBinding.context))
           : undefined;
         const desktop = ports.desktop?.(); round.assertCurrent();
         const desk = desktop ? attachDriver(round, desktop, session.ref, sessionId, options.selectPrompt) : undefined;

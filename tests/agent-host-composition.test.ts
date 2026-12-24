@@ -513,8 +513,12 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
         return action === roundReport && onReport ? onReport(context, caller) : {};
       } }));
       return { actions: [...handlers, { ...roundBrief, async handle(_caller, input) {
-        assert.ok(context.services?.agents, "the plugin declares agent:run");
-        return context.services.agents.run(input as PluginAgentRunInput);
+        assert.ok(context.services?.agents && context.services.actions, "the plugin declares agent:run");
+        const { gateway, ...round } = input as PluginAgentRunInput & { gateway?: true };
+        if (!gateway) return context.services.agents.run(round);
+        // As Coding starts one: the round uses what the space has through the gateway, under its own role.
+        const { actions } = context.services, session = await actions.invoke(agentHostCapabilities.createSession, [PROLOGUE, { title: round.title }]);
+        return actions.invoke(agentHostCapabilities.startRun, [PROLOGUE, { session, role_id: round.role_id, task: round.task, action_gateway: true }]);
       } }] };
     } };
   /** Holds an availability check so the test can revoke the action while its call is under way. */
@@ -580,7 +584,7 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
     const views = await localHost.inspectActions(person(project.project_id), project.reference);
     const view = views.find(item => item.capability_id === roundNotes.capability_id);
     assert.ok(view && contexts.length, "the round reader runs in the project");
-    const run = async (input: Partial<PluginAgentRunInput>, calls?: RoundCalls) => {
+    const run = async (input: Partial<PluginAgentRunInput> & { gateway?: true }, calls?: RoundCalls) => {
       during = calls;
       try {
         return await localHost.actionClient(project.reference).invoke(person(project.project_id), { capability_id: roundBrief.capability_id, provider_id: view.provider.provider_id },
@@ -655,6 +659,26 @@ test("S-task-grant-subjects a reader can report only to its own installation for
   });
   assert.ok(!Object.hasOwn(revoked as object, "report"));
   assert.deepEqual(w.handled.map(call => call.capability_id), [roundReport.capability_id]);
+});
+
+test("S-15 C-08 C-09 a round that may act is shown a send out and a deletion, and runs one only with the person's approval of that call, still good when it is sent", { timeout: 120_000 }, async t => {
+  const w = await roundWorld(t), a = await w.open("Operator round");
+  await a.run({ role_id: "operator", gateway: true }, async gateway => {
+    assert.ok(gateway?.prepareReview);
+    for (const action of [roundReach["a send out of the Home"], roundReach["a deletion"]]) {
+      const view = (await w.found(gateway)).find(item => item.capability_id === action.capability_id);
+      assert.ok(view?.availability.available, action.capability_id + " is listed");
+      const ref = w.exact(view), ran = w.handled.length;
+      await assert.rejects(gateway.invoke(ref, {}), roundRefused("mcp.action_revoked"), "called without an approval");
+      assert.equal(w.handled.length, ran);
+      await gateway.invoke(ref, {}, undefined, undefined, await gateway.prepareReview(view, {}));
+      assert.deepEqual(w.handled.slice(ran).map(call => call.capability_id), [action.capability_id], "the approved call ran, once");
+      const approved = await gateway.prepareReview(view, {});
+      await allowClientActions(w.localHost, `agent:${PROLOGUE}`, a.project.project_id, [view], false);
+      await assert.rejects(gateway.invoke(ref, {}, undefined, undefined, approved), roundRefused("mcp.action_revoked"), "turned off after the approval");
+      assert.equal(w.handled.length, ran + 1);
+    }
+  });
 });
 
 async function offerRoundFeed(t: TestContext, w: Awaited<ReturnType<typeof roundWorld>>, round: Awaited<ReturnType<typeof w.open>>, beforeRead?: () => Promise<void>) {

@@ -1,6 +1,6 @@
 import { agentErrors } from "./errors.js";
 import { isDeepStrictEqual } from "node:util";
-import { compareCodeUnits, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, isReviewDocumentReadable } from "@molis-ai/molis-work-plugin-sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, subjectKeyOf, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type {
@@ -551,13 +551,13 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return structuredClone(row.receipt);
   }
 
-  // Queue requests are immutable snapshots. Keep only the result of producing the diff, scoped to this exact request.
-  readonly #readableChanges = new WeakMap<AgentReviewRequest, boolean>();
-  #canProduceTextChange(request: AgentReviewRequest): boolean {
-    const known = this.#readableChanges.get(request);
+  // Queue requests are immutable snapshots. Keep only whether the document can be read, scoped to this exact request.
+  readonly #readableDocuments = new WeakMap<AgentReviewRequest, boolean>();
+  #canReadDocument(request: AgentReviewRequest): boolean {
+    const known = this.#readableDocuments.get(request);
     if (known !== undefined) return known;
-    const readable = request.document.kind === "text-edit" && reviewTextChange(request.document) !== null;
-    this.#readableChanges.set(request, readable);
+    const readable = isReviewDocumentReadable(request.document);
+    this.#readableDocuments.set(request, readable);
     return readable;
   }
 
@@ -596,7 +596,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   #decisionProjection(reviewId: string): Promise<() => AgentReviewDecisions> {
-    return projectReviewDecisions(reviewId, this.#rows, this.#claims, this.#deciders, this.#authorities, req => this.#canProduceTextChange(req));
+    return projectReviewDecisions(reviewId, this.#rows, this.#claims, this.#deciders, this.#authorities, req => this.#canReadDocument(req));
   }
 
   observe(listener: (request: AgentReviewRequest) => void): () => void {

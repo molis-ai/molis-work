@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, positiveIntSchema as id, str } from "../action-helpers.js";
+import { cursor, definite_failures, positiveIntSchema as id, str, stringSchema as text } from "../action-helpers.js";
 
 const account = { service_id: "zoom", methods: ["oauth", "token"] } as const;
 const path = "/v2/users/me/meetings";
@@ -22,16 +22,20 @@ const list = serviceAction("zoom.meeting.list", {
     next_cursor: data.next_page_token ? cursor.next(data.next_page_token) : null };
 });
 
-const file = objectSchema({ id: str, file_type: str, status: str });
+// Zoom never gives a caption (CC) or timeline file an id or a status: its type and the start of its recording tell it from the others. Any
+// other file without an id has an empty key. It cannot be told apart yet, and a made-up key would change once Zoom gives it an id.
+const file = objectSchema({ id: text, file_type: text, recording_start: text, status: text }, []);
+const without_id = new Set(["CC", "TIMELINE"]);
 const recordings = serviceAction("zoom.recording.list", {
-  title: "List Zoom recordings and captions", description: "Check recording, transcript and caption files for a Zoom meeting without downloading them.",
+  title: "List Zoom recordings and captions", description: "Check recording, transcript and caption files for a Zoom meeting without downloading them. Zoom gives caption (CC) and timeline files no id or status. Tell files apart by key. It is empty for a file that cannot be told apart yet.",
   title_text: { key: "zoom.recording.list" }, description_text: { key: "zoom.recording.list.description" },
-  account: { ...account, scopes: [files] }, effect: "read", input: objectSchema({ meetingId: id }),
-  output: objectSchema({ items: arraySchema(file) }),
+  account: { ...account, scopes: [files] }, effect: "read", result_items: { list: "items", id: "key" }, input: objectSchema({ meetingId: id }),
+  output: objectSchema({ items: arraySchema(objectSchema({ key: text, ...file.properties }, ["key"])) }),
 }, async ({ meetingId }, { request }) => {
   const response = objectSchema({ recording_files: arraySchema(file) });
   const { data } = await request(`/v2/meetings/${meetingId}/recordings`, { response });
-  return { items: data.recording_files.map(({ id, file_type, status }) => ({ id, file_type, status })) };
+  return { items: data.recording_files.map(({ id, file_type, recording_start, status }) => ({ key: id || (file_type && recording_start && without_id.has(file_type) ? `${file_type} ${recording_start}` : ""),
+    ...(id && { id }), ...(file_type && { file_type }), ...(recording_start && { recording_start }), ...(status && { status }) })) };
 });
 
 const send = { method: "POST", path,

@@ -1,0 +1,158 @@
+import { renderMadeList, renderProcessLine, renderUnsettled, type MwMadeRow, type MwProcessLineOptions, type MwProcessStep, type MwUnsettledOptions } from "./reading.js";
+import type { MwButtonOptions, PluginIconName } from "./state-ring.js";
+import { t } from "./text.js";
+
+/**
+ * How one turn is read, decided once for the Assistant and Coding (decision 120; specs/conversation-execution-ui §8.4). Each end hands over
+ * what its own records say, in its own words for its own steps. What is folded away, what stays in the open and what is never called a
+ * failure is settled here, so the two cannot tell the same turn differently. It reads outcomes, never wording.
+ */
+export type ReadingOutcome =
+  /** Going on. In a turn that is over, nobody saw it end: it is read as `unknown`, unless it `outlives` the turn. */
+  | "running"
+  /** Held for the person. In a turn that is over, it is read as `not-run`, unless it `outlives` the turn. */
+  | "waiting"
+  | "done"
+  /** The person said no. It did not run, and nothing went wrong. */
+  | "declined"
+  /** The turn was over before it ran. */
+  | "not-run"
+  | "failed"
+  /** Sent, and nothing says whether it happened. */
+  | "unknown";
+
+export interface ReadingStep {
+  readonly id: string;
+  readonly icon: PluginIconName;
+  readonly outcome: ReadingOutcome;
+  /** The step as a name (「建提醒『…』」), while it goes on, and done. `short` names it in the folded line. */
+  readonly words: { readonly name: string; readonly doing: string; readonly done: string; readonly short?: string };
+  /** How the folded line counts it: steps of one `key` are said once, with how many different `thing`s they touched.
+   * `ran`: the phrase only says it was run (「跑了 2 个检查」), so one that ended badly counts, and so does one a row speaks for. Absent: only in the
+   * steps, except for one that `matters` and that no row says: what it changed is then said in its own `done` words. */
+  readonly tally?: { readonly key: string; readonly thing?: string; readonly ran?: true; readonly say: (count: number) => string };
+  /** It changes or checks something. Then a failure or a doubt outlives the turn and is said outside the folded line; a read only served the answer. */
+  readonly matters?: boolean;
+  /** A row under the answer already says it. */
+  readonly shown?: boolean;
+  /** The same call on the same object: a later one that is done makes good an earlier failure, and one that ran, or was refused again, speaks for an earlier refusal. */
+  readonly same?: string;
+  /** Work of its own, such as a subtask in the background: the turn may be over while it goes on. The line then says so. It also `matters`. */
+  readonly outlives?: true;
+  /** Why it did not finish, in the person's words. */
+  readonly reason?: string;
+  /** Trusted markup: a command's output, a call's facts. */
+  readonly detail?: string;
+  /** What is right to do now, from the owner of the step. Never offered for a refusal. */
+  readonly action?: MwButtonOptions;
+  /** Its owner is being asked, or has answered, what became of an unknown one. */
+  readonly checked?: "checking" | { readonly happened: boolean; readonly text: string };
+}
+
+export interface ReadingTurn {
+  /** Ends a turn's keys, so two turns on one page never share one. */
+  readonly id: string;
+  /** `stopped`: the person ended it. `broken`: it ended by itself before it was finished. */
+  readonly phase: "live" | "waiting" | "paused" | "ended" | "stopped" | "broken";
+  readonly steps: readonly ReadingStep[];
+  /** The model is writing its answer. */
+  readonly writing?: boolean;
+  readonly seconds?: number;
+  /** The last lines of the command that is running. */
+  readonly tail?: readonly string[];
+  /** What this turn made, each from its own record; never what an earlier turn made. */
+  readonly made?: readonly MwMadeRow[];
+  readonly checks?: readonly MwMadeRow[];
+}
+
+export interface ReadingParts {
+  readonly process: MwProcessLineOptions | null;
+  readonly made: readonly MwMadeRow[];
+  /** Checks, then what did not finish: read before the person moves on. */
+  readonly results: readonly MwMadeRow[];
+  readonly unsettled: readonly MwUnsettledOptions[];
+}
+
+const joined = (parts: readonly string[]) => parts.reduce((a, b) => t.text("common.reading.join", { a, b }));
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** A failure a later call of the same thing made good, or a refusal a later one speaks for: the person took it back, or refused it again. */
+const madeGood = (step: ReadingStep, at: number, steps: readonly ReadingStep[]) => step.same !== undefined && steps.slice(at + 1).some(later => later.same === step.same
+  && (step.outcome === "failed" ? later.outcome === "done" : step.outcome === "declined" && later.outcome !== "not-run"));
+
+export function readingTime(seconds: number): string {
+  const whole = Math.max(0, Math.round(seconds));
+  return whole < 60 ? t.text("common.reading.seconds", { n: whole }) : t.text("common.reading.minutes", { m: Math.floor(whole / 60), s: whole % 60 });
+}
+
+/** The word before what a turn made. Without a record of which it was, it is only said to have been worked on. One without a record whose
+ * object is gone by now is no row at all: its step says what was done to it. */
+export const madeVerb = (change: "created" | "updated" | undefined): string => t.text(change === "created" ? "common.reading.verb-created" : change === "updated" ? "common.reading.verb-updated" : "common.reading.verb-touched");
+
+function stepLine(step: ReadingStep, good: boolean): MwProcessStep {
+  const note = step.outcome === "waiting" ? t.text("common.reading.waiting") : step.outcome === "declined" ? t.text("common.reading.step-declined") : step.outcome === "not-run" ? t.text("common.reading.step-not-run")
+    : good ? t.text("common.reading.step-again") : step.outcome === "failed" ? step.reason ?? t.text("common.reading.step-failed")
+    : step.outcome === "unknown" ? typeof step.checked === "object" ? step.checked.text : t.text("common.reading.step-unsure") : undefined;
+  const settled = step.outcome === "unknown" && typeof step.checked === "object";
+  return { icon: step.icon, text: step.outcome === "running" ? step.words.doing : step.outcome === "done" ? step.words.done : step.words.name,
+    ...(note ? { note } : {}), ...(step.outcome === "running" ? { state: "running" as const } : step.outcome === "failed" && !good ? { state: "failed" as const } : step.outcome === "unknown" && !settled ? { state: "verify" as const } : {}),
+    ...(step.detail ? { detail: step.detail } : {}), attrs: { "data-reading-key": step.id } };
+}
+
+/** What a turn that is over did, in one line: only what no row says, and what it could not read. One cut short says that first, then what it changed all the same. */
+function endedLine(turn: ReadingTurn, good: ReadonlySet<ReadingStep>): string {
+  const cut = turn.phase === "stopped" ? t.text("common.reading.stopped") : turn.phase === "broken" ? t.text("common.reading.broken") : "";
+  const groups = new Map<string, { say: (count: number) => string; things: Set<string>; calls: number }>(), whole = new Set<string>();
+  for (const step of turn.steps) {
+    // Still going on, or held for the person, after the turn: only one that `outlives` it is.
+    if (step.outcome === "running" || step.outcome === "waiting") whole.add(step.outcome === "running" ? step.words.doing : t.text("common.reading.waiting"));
+    const unsaid = step.outcome === "done" && !step.shown && (step.matters || !cut);
+    if (!step.tally) { if (unsaid && step.matters) whole.add(step.words.done); continue; }
+    if (!unsaid && !(step.tally.ran && !cut && (step.outcome === "done" || step.outcome === "failed"))) continue;
+    const group = groups.get(step.tally.key) ?? { say: step.tally.say, things: new Set<string>(), calls: 0 };
+    group.calls++; if (step.tally.thing) group.things.add(step.tally.thing);
+    groups.set(step.tally.key, group);
+  }
+  const missed = cut ? 0 : turn.steps.filter(step => (step.outcome === "failed" || step.outcome === "unknown") && !step.matters && step.checked === undefined && !good.has(step)).length;
+  const said = [...[...groups.values()].map(group => group.say(group.things.size || group.calls)), ...(missed ? [t.text("common.reading.missed", { n: missed })] : [])];
+  // A count is part of a sentence, a step's own words are a whole one.
+  return [...(cut ? [cut] : []), ...(said.length ? [capital(joined(said))] : []), ...whole].join(" · ") || t.text("common.reading.how");
+}
+
+function refusal(steps: readonly ReadingStep[], good: ReadonlySet<ReadingStep>): string | undefined {
+  const declined = steps.filter(step => step.outcome === "declined" && !good.has(step));
+  if (!declined.length) return undefined;
+  return declined.length === 1 ? t.text("common.reading.declined", { what: declined[0]!.words.short ?? declined[0]!.words.name }) : t.text("common.reading.declined-many", { n: declined.length });
+}
+
+/** The parts of one turn, from what is on record. Every step is judged on its own: the last one's success never covers an earlier one. */
+export function readTurn(given: ReadingTurn): ReadingParts {
+  const over = given.phase === "ended" || given.phase === "stopped" || given.phase === "broken";
+  const turn = over ? { ...given, steps: given.steps.map(step => step.outlives ? step : step.outcome === "running" ? { ...step, outcome: "unknown" as const } : step.outcome === "waiting" ? { ...step, outcome: "not-run" as const } : step) } : given;
+  const good = new Set(turn.steps.filter(madeGood));
+  const running = turn.phase === "live" ? turn.steps.filter(step => step.outcome === "running").at(-1) : undefined;
+  const text = turn.phase === "waiting" ? t.text("common.reading.waiting") : turn.phase === "paused" ? t.text("common.reading.paused") : over ? endedLine(turn, good)
+    : running ? running.words.doing : t.text(turn.writing ? "common.reading.writing" : "common.reading.working");
+  const declined = over ? refusal(turn.steps, good) : undefined;
+  // A turn that did nothing and ended in its answer has no line at all; one the person stopped, or that broke, says so.
+  const process: MwProcessLineOptions | null = over && turn.phase === "ended" && !turn.steps.length ? null
+    : { state: turn.phase === "waiting" || turn.phase === "paused" || turn.phase === "live" ? turn.phase : "ended", text, ...(declined ? { declined } : {}), ...(over && turn.seconds !== undefined ? { time: readingTime(turn.seconds) } : {}),
+      steps: turn.steps.map(step => stepLine(step, good.has(step))), ...(running && turn.tail?.length ? { tail: turn.tail } : {}), attrs: { "data-reading-key": `process:${turn.id}` } };
+  if (!over) return { process, made: [], results: [], unsettled: [] };
+  const failed = turn.steps.filter(step => step.matters && step.outcome === "failed" && !step.shown && !good.has(step) && step.checked === undefined).map((step): MwMadeRow => ({
+    mark: "failed", name: step.words.name, meta: step.reason ?? t.text("common.reading.step-failed"), attention: true, ...(step.action ? { actions: [{ variant: "secondary", ...step.action }] } : {}), attrs: { "data-reading-key": step.id } }));
+  // Once asked about, it stays where it was with the answer, even when the owner's record has caught up by then.
+  const unsettled = turn.steps.filter(step => step.checked !== undefined || step.matters && step.outcome === "unknown").map((step): MwUnsettledOptions => {
+    const at = { attrs: { "data-reading-key": step.id } }, what = step.words.short ?? step.words.name;
+    if (typeof step.checked === "object") return { state: "settled", happened: step.checked.happened, text: step.checked.text, ...(step.action && !step.checked.happened ? { action: step.action } : {}), ...at };
+    if (step.checked === "checking") return { state: "checking", text: t.text("common.reading.checking"), ...at };
+    return { state: "open", text: t.text("common.reading.unsure", { what }), ...(step.action ? { action: step.action } : {}), ...at };
+  });
+  return { process, made: turn.made ?? [], results: [...turn.checks ?? [], ...failed], unsettled };
+}
+
+/** The markup of a turn's parts: the line that goes before the answer, and what goes under it. Either is empty when there is nothing to say. */
+export function renderTurn(parts: ReadingParts): { readonly process: string; readonly after: string } {
+  return { process: parts.process ? renderProcessLine(parts.process) : "",
+    after: renderMadeList({ rows: parts.made, label: t.text("common.reading.made") }) + renderMadeList({ rows: parts.results, label: t.text("common.reading.results") }) + parts.unsettled.map(renderUnsettled).join("") };
+}

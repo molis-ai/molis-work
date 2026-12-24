@@ -271,6 +271,7 @@ export const materialsActions = /* @__PURE__ */ (() => ({
     operation: "query",
     action: { title: "View a pinned source", description: "Read a platform-pinned snapshot or selection by process item ID and version, with complete reference, title and summary. Return empty without a path if missing, not pinned by platform materials or owned by someone else. Read only.",
       kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: ["file"], ...materialsReading,
+      result_items: { list: "items", id: "version.version_uuid", title: "title" },
       input_schema: inputSchemaFor<MaterialsPinnedInput>()(closed({ versions: { type: "array", minItems: 1, items: version } })),
       output_schema: closed({ items: { type: "array", items: closed({ version, ref: nullable(MATERIAL_REF_SCHEMA), title: nullable({ type: "string" }), read_revision: nullable({ type: "string" }) }) } }),
       output_type: "materials.pinned" },

@@ -15,21 +15,21 @@ const result = objectSchema({ status: str, results: arraySchema(receipt) });
 // HubSpot gives each CRM object its own endpoints and grants.
 const objects = [
   { object: "contact", plural: "contacts",
-    fields: ["firstname", "lastname", "email"],
+    fields: ["firstname", "lastname", "email"], named: "email",
     search: { title_text: { key: "hubspot.contact.search" }, description_text: { key: "hubspot.contact.search.description" } },
     read: { title_text: { key: "hubspot.contact.read" }, description_text: { key: "hubspot.contact.read.description" } },
     create: { title_text: { key: "hubspot.contact.create" }, description_text: { key: "hubspot.contact.create.description" } },
     update: { title_text: { key: "hubspot.contact.update" }, description_text: { key: "hubspot.contact.update.description" } },
   },
   { object: "company", plural: "companies",
-    fields: ["name", "domain"],
+    fields: ["name", "domain"], named: "name",
     search: { title_text: { key: "hubspot.company.search" }, description_text: { key: "hubspot.company.search.description" } },
     read: { title_text: { key: "hubspot.company.read" }, description_text: { key: "hubspot.company.read.description" } },
     create: { title_text: { key: "hubspot.company.create" }, description_text: { key: "hubspot.company.create.description" } },
     update: { title_text: { key: "hubspot.company.update" }, description_text: { key: "hubspot.company.update.description" } },
   },
   { object: "deal", plural: "deals",
-    fields: ["dealname"],
+    fields: ["dealname"], named: "dealname",
     search: { title_text: { key: "hubspot.deal.search" }, description_text: { key: "hubspot.deal.search.description" } },
     read: { title_text: { key: "hubspot.deal.read" }, description_text: { key: "hubspot.deal.read.description" } },
     create: { title_text: { key: "hubspot.deal.create" }, description_text: { key: "hubspot.deal.create.description" } },
@@ -37,7 +37,7 @@ const objects = [
   },
 ] as const;
 
-const actions = objects.flatMap(({ object, plural, fields, ...words }) => {
+const actions = objects.flatMap(({ object, plural, fields, named, ...words }) => {
   const prefix = "hubspot." + object;
   // The source uses v3 for its GET list. Its path must remain separate from the reserved create endpoint.
   const path = "/crm/objects/2026-09/" + plural;
@@ -51,16 +51,17 @@ const actions = objects.flatMap(({ object, plural, fields, ...words }) => {
   return [
     serviceAction(prefix + ".search", {
       title: "Search " + plural, description: "Search HubSpot " + plural + " by keyword.",
-      ...words.search, account: { ...read, post }, effect: "read", finds: true,
+      ...words.search, account: { ...read, post }, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "properties." + named },
       input: objectSchema({ query: str, cursor }, ["query"]),
-      output: objectSchema({ items: arraySchema(record), next_cursor: cursor, total, incomplete: { type: "boolean" } }),
+      // The search always asks for these fields. HubSpot answers null for an empty one.
+      output: objectSchema({ items: arraySchema(objectSchema({ id: str, properties: objectSchema(Object.fromEntries(fields.map(field => [field, cursor])), []) })), next_cursor: cursor, more: { type: "boolean" }, total }),
     }, async ({ query }, { request, cursor }) => {
       const after = cursor.read();
       const { data } = await request(post.path, { parameters: { query, ...(after && { after }) }, response: page });
       // HubSpot stops paging at 10,000 matches.
       const next = data.paging?.next.after;
       return { items: data.results.map(({ id, properties }) => ({ id, properties })), total: data.total,
-        next_cursor: next && Number(next) < 10_000 ? cursor.next(next) : null, incomplete: data.total > 10_000 };
+        next_cursor: next && Number(next) < 10_000 ? cursor.next(next) : null, more: !!next || data.total > 10_000 };
     }),
     serviceAction(prefix + ".read", {
       title: "Read a " + object, description: "Read one HubSpot " + object + " by ID.",

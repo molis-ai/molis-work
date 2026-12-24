@@ -4,7 +4,7 @@
   "locale": "en",
   "messages": {
     "salesforce.record.search": "Search records",
-    "salesforce.record.search.description": "Search one Salesforce object by keyword and select fields by API name.",
+    "salesforce.record.search.description": "Search one Salesforce object by keyword and select fields by API name. Salesforce returns at most 250 records for most searches and 2,000 for some.",
     "salesforce.record.read": "Read a record",
     "salesforce.record.read.description": "Read a Salesforce record by object API name and record ID.",
     "salesforce.record.create": "Create a record",

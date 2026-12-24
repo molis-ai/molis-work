@@ -18,7 +18,6 @@ const rawExecutorActions = defineWorkExecutorActions({
   "session.open": role("session.open", "为工作新建编码会话", "Create a new coding session with an optional mode for the next turn. No model is called before the first turn starts.", ["storage:private"]),
   "session.read": role("session.read", "读取工作的编码会话", "Read the session, its next-turn mode, recent turns, and any pauses needing your check in Coding.", ["artifact:read"]),
   "session.update": role("session.update", "改编码会话的方式", "Change the session's mode for the next turn. The Coding page shows the same choice.", ["storage:private"]),
-  // A long session may first have the round's own model write a digest of its earlier rounds: that wait runs beside the project's queue.
   "run.start": role("run.start", "为工作开始一轮编码", "Start a turn in an authorized workspace with the session settings or Coding defaults. The host checks permissions and requests review when required.",
     ["artifact:read", "storage:private"], { scheduling: "concurrent", execution: { cost: "metered" } }),
   "run.control": role("run.control", "控制工作的编码轮次", "Answer questions, add or withdraw follow-ups, or pause, resume, and stop an active turn.", []),

@@ -24,7 +24,7 @@ import { acquireHomeOwner } from "./home-storage-lifetime.js";
 import { ManagedProjectDeletion } from "./managed-project-deletion.js";
 import { ManagedProjectFiles } from "./managed-project-deletion.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
-import { ModelProviderStore } from "./model-provider-store.js";
+import { ModelProviderStore, modelProvidersChanged } from "./model-provider-store.js";
 import { PERSONAL_SPACE_PROJECT_ID, PERSONAL_SPACE_TITLE } from "./personal-space.js";
 import { TerminalPanels } from "./terminal-launch.js";
 import { installationDataRoot, resolveConfiguredHome } from "./product-home.js";
@@ -287,7 +287,7 @@ export class MolisWorkProjectCatalog {
     };
     this.commit = createCatalogCommit(db, () => this.assertCurrentSchema());
     bindDatabaseSpace(db, ensureStorageSpace(homeDirectory));
-    this.models = new ModelProviderStore({ db, secrets: createModelSecretPort(homeDirectory), onChanged: () => invalidateExecutorOffers(homeDirectory) });
+    this.models = new ModelProviderStore({ db, secrets: createModelSecretPort(homeDirectory), onChanged: () => modelProvidersChanged(homeDirectory) });
     this.homeDirectory = homeDirectory;
     this.projectsDirectory = path.join(homeDirectory, "projects");
     this.databasePath = path.join(this.projectsDirectory, "catalog.db");

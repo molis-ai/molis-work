@@ -250,7 +250,9 @@ export function projectSurfaceSearch(project: ReturnType<typeof projectSurfaceCo
           { query, limit: 8, scope: "project" }, { ...transport, signal: deadline.signal }));
         current();
         if (!found) throw new ActionError("actions.timeout", "Reference search timed out", { text_key: "workbench.surfaces.error.search-timeout" });
-        return await namedObjects(context, [{ subjects: found.hits.map(hit => hit.subject), expanded: true as const }], deadline, signal);
+        const items = await namedObjects(context, [{ subjects: found.hits.map(hit => hit.subject), expanded: true as const }], deadline, signal);
+        const changed = new Map(found.hits.map(hit => [subjectKey(hit.subject), hit.updated_at]));
+        return { items: items.map(item => ({ ...item, updated_at: changed.get(subjectKey(item)) ?? undefined })), more: found.next_cursor !== null };
       } finally { deadline.dispose(); }
     });
 }

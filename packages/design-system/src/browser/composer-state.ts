@@ -237,6 +237,21 @@ export type ComposerMount = (root: HTMLElement, options: ComposerOptions, memory
 export const replacesFile = (file: File, replacing: readonly ComposerFileFact[]) =>
   replacing.some(one => one === file || (one.name === file.name && one.size === file.size && one.type === file.type && one.lastModified === file.lastModified));
 
+/**
+ * Files off one draft again (`attach`'s `replacing`), also while the box is another receiver's. A message on its way keeps its own; one
+ * that came back unsent, and was put aside for newer words, lets go of the very files that were given.
+ */
+export function takeOff(state: Kept, replacing: readonly ComposerFileFact[]): void {
+  const off = (item: Item, given: (file: File) => boolean) => Boolean(item.file && given(item.file)) && !state.submitted?.items.includes(item);
+  const gone = [...state.items.filter(item => off(item, file => replacesFile(file, replacing))),
+    ...state.heldDrafts.flatMap(({ items }) => items.filter(item => off(item, file => replacing.includes(file))))];
+  if (!gone.length) return;
+  letGo(gone);
+  for (const draft of [state, ...state.heldDrafts]) draft.items = draft.items.filter(item => !gone.includes(item));
+  state.requestId = "";
+  state.current?.paint();
+}
+
 /** Clipboard and drop data are readable only during the event, even when the
  * shared program has not arrived. Text-only paste keeps its native undo. */
 export function composerFileEvents(box: HTMLElement, field: HTMLTextAreaElement, signal: AbortSignal, take: (files: File[]) => void) {

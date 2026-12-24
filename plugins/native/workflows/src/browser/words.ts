@@ -1,7 +1,7 @@
 import { escapeHtml as esc, format, icon, listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { HandedValue } from "../catalog.js";
-import { isStepValue, OWN_VALUES, TEST_ANSWERS, type AbilityStep, type JudgePath, type JudgeStep, type StepValue, type ValueSource, type WorkflowStep } from "../shape.js";
-import { flatSteps, numberOf } from "../tree.js";
+import { isStepValue, OWN_VALUES, TEST_ANSWERS, type AbilityStep, type EachStep, type JudgePath, type JudgeStep, type StepValue, type ValueSource, type WorkflowStep } from "../shape.js";
+import { flatSteps, listsAround, numberOf } from "../tree.js";
 import { abilityFor, type Ui } from "./page.js";
 
 /** How a step reads: one sentence whose underlined words are what can be changed. */
@@ -15,10 +15,25 @@ export function sentence(words: (slots: Record<string, string>) => string, piece
 /** Several pieces of markup as the language lists things. */
 const listed = (pieces: readonly string[]) => sentence(slots => format.list.text(Object.values(slots)), Object.fromEntries(pieces.map((piece, index) => [index, piece])));
 
-/** What each step hands on, as a later blank can take it. */
-export function handedBy(ui: Ui, step: WorkflowStep): readonly HandedValue[] {
+/** What is known of the list a step is done for each thing of. */
+export function listFor(ui: Ui, steps: readonly WorkflowStep[], step: EachStep) {
+  const [use] = step.uses, from = use && flatSteps(steps).find(one => one.step_id === use.step);
+  return from?.type === "ability" ? abilityFor(ui, from)?.lists.find(list => list.path === use!.path) : undefined;
+}
+/** What one thing of that list holds, for the steps inside. */
+const heldBy = (ui: Ui, steps: readonly WorkflowStep[], step: EachStep): readonly HandedValue[] => {
+  const gives = listFor(ui, steps, step)?.gives ?? [];
+  return gives.length ? gives : [{ path: "item", type: "text", title: t.text("workflows.value.item") }];
+};
+
+/** What each step hands on, as a blank of the step `reader` can take it: inside a step done for each thing, that is the thing at hand. */
+export function handedBy(ui: Ui, steps: readonly WorkflowStep[], step: WorkflowStep, reader: string): readonly HandedValue[] {
   if (step.type === "ability") return abilityFor(ui, step)?.gives ?? [];
-  const own = { "workflows.value.title": t.text("workflows.value.title"), "workflows.value.text": t.text("workflows.value.text"), "workflows.value.choice": t.text("workflows.value.choice") };
+  if (step.type === "each" && listsAround(steps, reader).includes(step.steps)) return heldBy(ui, steps, step);
+  return ownOf(step);
+}
+function ownOf(step: Exclude<WorkflowStep, AbilityStep>): readonly HandedValue[] {
+  const own = { "workflows.value.done": t.text("workflows.value.done"), "workflows.value.skipped": t.text("workflows.value.skipped"), "workflows.value.title": t.text("workflows.value.title"), "workflows.value.text": t.text("workflows.value.text"), "workflows.value.choice": t.text("workflows.value.choice") };
   const written: readonly HandedValue[] = step.type === "ai" && step.how === "write" ? [{ path: "title", type: "text", title: own["workflows.value.title"] }] : [];
   const parts: readonly HandedValue[] = step.type === "ai" && step.how === "write" ? (step.parts ?? []).map(part => ({ path: part.id, type: "text", title: part.title })) : [];
   return [...written, ...OWN_VALUES[step.type].map(({ path, key, type }) => ({ path, type, title: own[key as keyof typeof own] })), ...parts];
@@ -26,7 +41,8 @@ export function handedBy(ui: Ui, step: WorkflowStep): readonly HandedValue[] {
 
 export const valueTitle = (ui: Ui, steps: readonly WorkflowStep[], value: StepValue): string => {
   const from = flatSteps(steps).find(step => step.step_id === value.step);
-  return from && handedBy(ui, from).find(one => one.path === value.path)?.title || (value.path ? value.path.replaceAll("[]", "") : t.text("workflows.value.all"));
+  const gives = !from ? [] : from.type === "ability" ? abilityFor(ui, from)?.gives ?? [] : from.type === "each" && value.path.startsWith("item") ? heldBy(ui, steps, from) : ownOf(from);
+  return gives.find(one => one.path === value.path)?.title || (value.path ? value.path.replaceAll("[]", "") : t.text("workflows.value.all"));
 };
 
 const number = (at: string | undefined) => at ? `<span class="wf-num" aria-hidden="true">${esc(at)}</span>` : "";
@@ -92,7 +108,12 @@ export function stepSentence(ui: Ui, steps: readonly WorkflowStep[], step: Workf
       how: word(id, "doing", step.how === "work" ? t("workflows.ai.with-tools") : t("workflows.ai.straight")) };
     // Work answers with one text; only writing can be asked for in pieces.
     return step.how === "work" ? sentence(slots => t.text("workflows.say.ai-work", slots), pieces)
-      : sentence(slots => t.text("workflows.say.ai", slots), { ...pieces, out: word(id, "out", listed(handedBy(ui, step).map(one => esc(one.title)))) });
+      : sentence(slots => t.text("workflows.say.ai", slots), { ...pieces, out: word(id, "out", listed(ownOf(step).map(one => esc(one.title)))) });
+  }
+  if (step.type === "each") {
+    // A list that tells its things apart is gone through once for each; of any other nothing says what was done, so the word is no choice.
+    const known = listFor(ui, steps, step)?.known !== false, only = step.all || !known ? t("workflows.each.all") : t("workflows.each.new");
+    return sentence(slots => t.text("workflows.say.each", slots), { value: usesWord(ui, steps, step), only: known ? word(id, "only", only) : only });
   }
   if (step.type === "judge") {
     const value = usesWord(ui, steps, step);

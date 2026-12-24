@@ -1,6 +1,6 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { ActionDefinition, ExactActionReference } from "../platform/actions.js";
-import type { ModelProviderCheckReason } from "../modules/model-providers.js";
+import type { ModelProviderCheckReason } from "./models.js";
 import type { AgentRunRef, AgentRunPhase, AgentSessionRef, AgentStopCategory, AgentStepBoard } from "./agent-host-runtime.js";
 import type { AgentFrozenStart, AgentSessionOwner } from "./agent-host-start.js";
 import type { AgentAnswerControl, AgentPendingQuestion } from "./agent-interaction.js";

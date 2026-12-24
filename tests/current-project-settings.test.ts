@@ -1,3 +1,4 @@
+import "./fixtures/own-home.js";
 import { SqlitePluginEventsRepository, SqlitePluginPrivateStorage,
   SqlitePluginRuntimeRepository, SqlitePluginWiringRepository } from "@molis-ai/molis-work-plugin-runtime";
 import assert from "node:assert/strict";

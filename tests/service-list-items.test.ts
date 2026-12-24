@@ -152,3 +152,11 @@ test("an Asana search gives each task once where many were created at the same m
   const { more } = await all(asana(imported, (created, before) => created <= before));
   assert.equal(more, true);
 });
+
+test("an Asana task nobody gave a name is found and read like any other", async () => {
+  const task = { gid: "1", name: "", completed: false }, found = { ...task, created_at: "2026-12-01T08:00:00.000Z" }, named = { ...found, gid: "2", name: "Plan" };
+  const page = await read("asana.task.search", { workspace: "1", query: "a" }, { data: [found, named] });
+  assert.deepEqual(page.items, [found, named]);
+  const answer = (path: string) => ({ data: path.includes("/stories?") ? [] : { ...task, notes: "Plan" } });
+  assert.deepEqual(await read("asana.task.read", { task: "1" }, answer), { ...task, notes: "Plan", comments: [], next_cursor: null });
+});

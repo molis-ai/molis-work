@@ -1,9 +1,10 @@
 import { arraySchema, isRecord, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, cutPosition, definite_failures, segment, str } from "../action-helpers.js";
+import { cursor, cutPosition, definite_failures, segment, str, stringSchema as text } from "../action-helpers.js";
 
 const account = { service_id: "asana", methods: ["oauth", "token"] } as const;
-const task = objectSchema({ gid: str, name: str, completed: { type: "boolean" } });
+// A task can be without a name: one left from before Asana's own page removed those, or one made through its API.
+const task = objectSchema({ gid: str, name: text, completed: { type: "boolean" } });
 const result = objectSchema({ ...task.properties, created_at: { ...str, format: "date-time" } });
 const detail = objectSchema({ ...task.properties, notes: { type: "string" } });
 const story = objectSchema({ gid: str, resource_subtype: str, text: { type: "string" } });

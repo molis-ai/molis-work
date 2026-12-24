@@ -1,4 +1,4 @@
-import { JUDGMENT_MODEL_SETTING, type JudgmentModelSetting } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { JUDGMENT_MODEL_SETTING, type JudgmentModelSetting } from "@molis-ai/molis-work-contracts/services/models";
 
 interface Preference { key: string; revision: string; value: JudgmentModelSetting }
 interface TypeSafeSetup { provider_id: string; display_name: string; base_url: string; models: { model_id: string; enabled: boolean }[]; model_id: string; updated_at: string | null }

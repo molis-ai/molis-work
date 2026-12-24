@@ -7,7 +7,7 @@ import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
 import { modelDispatch } from "@molis-ai/molis-work-service-agent-host";
 import type { PreparedPrompt, PromptEditor, PromptRegister, PromptRequest } from "@molis-ai/molis-work-service-prompts";
 import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "../board-permission.js";
-import type { HostTextRequestOptions } from "../host-complete-text.js";
+import type { HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
 import { heldInstalls } from "../plugin-callers.js";
 import { modelRoundLocale, replyLanguage } from "../product-home.js";
 import type { WebLocale } from "../web-locale.js";

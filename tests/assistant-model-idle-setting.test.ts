@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DEFAULT_MODEL_IDLE_MINUTES, MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_MODEL_IDLE_MINUTES, MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/services/models";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
-import { savedModelIdleMinutes } from "../apps/local-host/dist/model-settings.js";
+import { savedModelIdleMinutes } from "@molis-ai/molis-work-service-models";
 import { openTestHome } from "./fixtures/test-home.js";
 
 test("the model preferences route saves whole idle minutes, rejects a look-alike string and restores the default", async t => {

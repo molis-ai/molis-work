@@ -8,7 +8,7 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import { agentTextMaterialContent, planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView, actionReasonForModel, isIrreversible, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations, ToldDelegations } from "./assistant-delegation.js";
-import type { AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantFolder, AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_METHOD_ACTIONS } from "./assistant-line-actions.js";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { MAINLINE_PROVIDER_ID, mainlineItemActions, type MainlineContentsResult, type MainlineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -197,7 +197,7 @@ export class AssistantRoundMaterials {
   /** The round's situation and the person's materials, as marked data. Changing facts travel here, not in the role. */
   async roundMaterials(work: StoredWork, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, offered: readonly ActionView[], unavailable: readonly ActionView[], previousWaitWithdrawn: boolean,
     /** False for 「这次不用技能」: the automatic Skills are not listed, as the catalog would refuse them. */
-    autoSkills = true, bindings?: string): Promise<RoundMaterials> {
+    autoSkills = true, bindings?: string, folder?: AssistantFolder | { unavailable: string }): Promise<RoundMaterials> {
     const budgets = this.store.preferences.budgets(this.actorId);
     const zone = this.ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     const now = this.now();
@@ -215,6 +215,8 @@ export class AssistantRoundMaterials {
     const pictured = [...new Set(history.flatMap(round => round.materials.filter(item => item.kind === "image").map(item => item.title)))];
     // The day and where the week starts are said, not worked out: a model that counts them wrong reports on the wrong week.
     const situation = { timestamp, zone, ...dayOfWeek(now, zone, this.ports.lastLocale?.()), work: title, scope: where, page: work.delegated_by ? undefined : work.origin?.title ?? work.origin?.surface,
+      ...(folder && { folder: "unavailable" in folder ? folder : { name: folder.name, access: folder.access, chosen_by: folder.default ? "nobody: the default folder" : "the person",
+        ...(folder.before && { before: folder.before }) } }),
       previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered) };
     const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];

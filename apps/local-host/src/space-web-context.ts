@@ -22,7 +22,7 @@ import { PluginRealtimeRooms } from "./plugin-stage-data-http.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { ProjectDeletionService } from "./project-deletion-service.js";
 import { sendTeamReadOnly } from "./space-sync-http.js";
-import { bindManagedAccount } from "./managed-models.js";
+import { bindManagedAccount } from "@molis-ai/molis-work-service-models";
 import { bindTeamAi } from "./team-ai.js";
 import { bindTeamCatalogAuthority } from "./team-spaces.js";
 import { markTeamRevoked, resumeTeamEvictions } from "./team-spaces.js";
@@ -371,6 +371,10 @@ function openSpaceSurface(state: SpaceState, selected: SelectedSpace): Surface {
     listener: { address: state.address },
     webServiceManager: state.options.webServiceManager, installationDiagnostics: state.options.installationDiagnostics,
     ...(surfaceLease && space.kind !== "local" ? { cloudImLease: surfaceLease } : {}),
+    ...(auth && initialLease ? { accountName: () => {
+      const person = auth.identity();
+      return person?.userId === initialLease.userId ? person.displayName : undefined;
+    } } : {}),
     ...(surfaceLease ? { isNativeAccountRequest: request => !!state.account.context(request, true), assertAccountCurrent } : {}),
     }));
   } catch (error) {

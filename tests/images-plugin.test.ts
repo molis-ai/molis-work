@@ -11,7 +11,7 @@ import { shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { IMAGE_PNG, imageReply, pinImageAccountByCard } from "./fixtures/images-runtime.js";
 import { httpsImageProvider } from "./fixtures/https-image-provider.js";
-import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/services/models";
 import type { ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";

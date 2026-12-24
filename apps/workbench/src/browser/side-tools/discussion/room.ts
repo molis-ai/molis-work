@@ -626,6 +626,11 @@ export function createRoom(
       void runCoalescedRefresh();
     }, 150);
   };
+  /** Another page has made this browser somebody else here. Taking that back unasked would cut that page off, so it waits for the person. */
+  const handedOn = async () => {
+    const now = await imApi<{ member: ImMember | null }>("/session").catch(() => null);
+    return Boolean(now?.member && state.member && now.member.id !== state.member.id);
+  };
   const runCoalescedRefresh = async () => {
     if (!state.room) return;
     if (refreshInFlight) {
@@ -634,8 +639,9 @@ export function createRoom(
     }
     refreshInFlight = true;
     try {
+      if (state.booted || state.projectId !== projectId()) await reread();
       // Access had ended and something moved again: connecting says whether it is back, and as whom.
-      await (state.booted || state.projectId !== projectId() ? reread() : ensureReady());
+      else if (!(await handedOn()) && state.projectId === projectId()) await ensureReady();
     } finally {
       refreshInFlight = false;
       if (refreshPending && state.room) {

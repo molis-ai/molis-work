@@ -1,5 +1,5 @@
 import type { PromptPageSelection } from "@molis-ai/molis-work-service-prompts";
-import { MODEL_FAILURE_TEXT_KEYS, MODEL_PROVIDER_REASONS, modelFailureRecovery, type ImageModelApiFormat, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_FAILURE_TEXT_KEYS, MODEL_PROVIDER_REASONS, modelFailureRecovery, type ImageModelApiFormat, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { asActionError, type ActionErrorKind, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";

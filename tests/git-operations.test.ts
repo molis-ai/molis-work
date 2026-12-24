@@ -126,6 +126,80 @@ test("commit, branch and push run only as reviewed, against the repository as it
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
+test("115-9 commit-push commits only the named files as the card shows them, leaves what else is staged alone, and pushes that commit", { timeout: 120_000 }, async t => {
+  const home = await realpath(await mkdtemp(path.join(tmpdir(), "git-commit-push-"))), root = path.join(home, "repo"), bare = path.join(home, "remote.git"), hooks = path.join(home, "hooks");
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await mkdir(root); await mkdir(hooks);
+  const git = async (...args: string[]) => (await exec("git", args, { cwd: root })).stdout.trim(), write = (name: string, text: string) => writeFile(path.join(root, name), text);
+  await exec("git", ["init", "-q", "--bare", bare]);
+  await git("init", "-q", "-b", "feature"); for (const [key, value] of [["user.name", "Fixture"], ["user.email", "fixture@example.invalid"], ["core.hooksPath", hooks]]) await git("config", key!, value!);
+  for (const name of ["fix.txt", "gone.txt", "mine.txt", "other.txt"]) await write(name, "one\n");
+  await git("add", "."); await git("commit", "-qm", "base"); await git("remote", "add", "origin", bare); await git("push", "-q", "-u", "origin", "feature");
+  const workspace = { workspace_id: "w", canonical_path: root, realpath_verified: true, display_name: "repo" } as never, paths = ["new.txt", "gone.txt", "fix.txt"];
+  const ask = async (named = paths, message = "Fix it\n\nbecause") => prepareGitOperation(workspace, (await readGitSummary(workspace)).revision, { action: "commit-push", paths: named, message, remote: "origin" });
+  const refused = (text_key: string, code = "git.invalid") => (error: unknown) => { assert.deepEqual([(error as { code?: string }).code, (error as { text_key?: string }).text_key], [code, text_key]); return true; };
+  await assert.rejects(ask(), refused("git.error.commit-files.none"));
+
+  // The person's own work beside the fix: one file staged, one only changed.
+  await write("mine.txt", "mine\n"); await git("add", "mine.txt"); await write("other.txt", "other\n");
+  await write("fix.txt", "two\n"); await write("new.txt", "new\n"); await rm(path.join(root, "gone.txt"));
+  await assert.rejects(ask(paths, "  "), refused("git.error.commit-message-missing"));
+  await assert.rejects(ask(["fix.txt", "../out"]), /Invalid path segment/u, "a path out of the repository");
+  await git("add", "fix.txt"); await write("fix.txt", "three\n");
+  await assert.rejects(ask(), refused("git.error.commit-files.partial"));
+  await git("add", "fix.txt");
+  const card = await ask(), { files, fields } = card.document!;
+  assert.deepEqual(files.map(file => [file.path, file.before_text, file.after_text]), [["fix.txt", "one\n", "three\n"], ["gone.txt", "one\n", null], ["new.txt", null, "new\n"]], "whole, whether it was staged or not");
+  assert.deepEqual([said(card.action_text), valueOf(fields!.find(field => labelOf(field) === "提交说明")!)], ["提交 3 个文件，推送到 origin 的「feature」", "Fix it\n\nbecause"]);
+  await write("new.txt", "newer\n");
+  await assert.rejects(card.execute(), refused("git.error.changed-during-review", "git.changed"), "a file that changed after it was shown");
+  await write("new.txt", "new\n");
+
+  // A hook that refuses: nothing was committed, and it is known so.
+  const base = await git("rev-parse", "HEAD"), staged = await git("diff", "--cached", "--raw");
+  await writeFile(path.join(hooks, "pre-commit"), "#!/bin/sh\necho 'lint failed' >&2\nexit 1\n", { mode: 0o755 });
+  await assert.rejects(card.execute(), { code: "git.run_failed", text_key: "git.error.commit-files.refused", text_args: { why: "lint failed" } });
+  assert.deepEqual([await git("rev-parse", "HEAD"), await git("diff", "--cached", "--raw")], [base, staged]);
+
+  await writeFile(path.join(hooks, "pre-commit"), "#!/bin/sh\nprintf '%05000d' 0 >&2\nexit 1\n", { mode: 0o755 });
+  await assert.rejects(card.execute(), (error: unknown) => { assert.ok(JSON.stringify((error as { text_args?: unknown }).text_args).length < 700, "as much as is read at a glance"); return true; });
+
+  // A hook that tidies what is committed, as many do: the staging area takes the tidied file too, and shows nothing the other way round.
+  await writeFile(path.join(hooks, "pre-commit"), "#!/bin/sh\nprintf 'THREE\\n' > fix.txt && git add fix.txt\n", { mode: 0o755 });
+  assert.match(said(await (await ask()).execute()), /^已提交 [0-9a-f]{8}，并推送到 origin 的「feature」$/u);
+  assert.equal(await git("show", "--format=%s", "--name-status", "HEAD"), "Fix it\n\nM\tfix.txt\nD\tgone.txt\nA\tnew.txt");
+  assert.equal(await git("show", "HEAD:fix.txt"), "THREE");
+  assert.equal(await git("rev-parse", "HEAD^"), base);
+  assert.equal((await exec("git", ["--git-dir", bare, "rev-parse", "feature"])).stdout.trim(), await git("rev-parse", "HEAD"));
+  assert.equal(await git("status", "--porcelain"), "M  mine.txt\n M other.txt", "the person's own work is as they left it");
+
+  // A hook that commits whatever it finds: that is not what the card showed, so it goes no further than this computer.
+  const pushed = (await exec("git", ["--git-dir", bare, "rev-parse", "feature"])).stdout.trim();
+  await write("fix.txt", "five\n"); await write("notes.txt", "private\n");
+  await writeFile(path.join(hooks, "pre-commit"), "#!/bin/sh\ngit add -A\n", { mode: 0o755 });
+  await assert.rejects((await ask(["fix.txt"])).execute(), (error: unknown) => {
+    assert.ok(uncertain("git.error.commit-files.more")(error));
+    assert.deepEqual((error as { text_args: { count: number } }).text_args.count, 3, "what was staged, what was not, and the new file");
+    return true;
+  });
+  assert.equal((await exec("git", ["--git-dir", bare, "rev-parse", "feature"])).stdout.trim(), pushed, "nothing was pushed");
+  await git("reset", "-q", "--mixed", pushed); await rm(path.join(root, "notes.txt")); await git("add", "mine.txt"); await rm(path.join(hooks, "pre-commit"));
+
+  // A pick that is not finished would lend this commit its author.
+  await write("fix.txt", "picked\n"); await writeFile(path.join(root, ".git", "CHERRY_PICK_HEAD"), pushed + "\n");
+  await assert.rejects(ask(["fix.txt"]), refused("git.error.commit-files.under-way"));
+  await rm(path.join(root, ".git", "CHERRY_PICK_HEAD"));
+
+  // Pushed from elsewhere meanwhile: a commit here could not be pushed.
+  await write("fix.txt", "four\n"); await git("update-ref", "refs/remotes/origin/feature", await git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "theirs"));
+  await assert.rejects(ask(["fix.txt"]), refused("git.error.commit-files.behind"));
+  // The remote is newer and nobody here knows yet: it is committed, the push is refused there, and both are said.
+  await exec("git", ["--git-dir", bare, "update-ref", "refs/heads/feature", await git("rev-parse", "origin/feature")]).catch(() => undefined);
+  await git("push", "-q", "origin", "origin/feature:refs/heads/feature"); await git("update-ref", "refs/remotes/origin/feature", "HEAD");
+  await assert.rejects((await ask(["fix.txt"])).execute(), uncertain("git.error.commit-files.not-pushed"));
+  assert.equal(await git("show", "HEAD:fix.txt"), "four");
+});
+
 test("merge and pull stop on conflicts for the person to resolve file by file; resolving, finishing and aborting are each reviewed", { timeout: 60_000 }, async () => {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "git-merge-"))), root = path.join(home, "repo"), other = path.join(home, "other"), bare = path.join(home, "remote.git");
   await mkdir(root);

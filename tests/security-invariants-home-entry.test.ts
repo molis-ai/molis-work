@@ -27,8 +27,11 @@ async function linkedHome(t: TestContext, name = "home") {
 
 async function runHomeEntry(t: TestContext, kind: "cli" | "web", args: string[], home?: string) {
   const launcher = kind === "cli" ? "cli/main.ts" : "web/server.ts";
+  // The address the runner sets for a test file is not held for it: another test may be listening there, and is rightly refused.
+  const environment = { ...process.env };
+  delete environment.MOLIS_WORK_WEB_URL;
   const child = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("../apps/desktop/launchers/" + launcher, import.meta.url)), ...args],
-    { env: { ...process.env, MOLIS_WORK_TEST: "1", ...(home === undefined ? {} : { MOLIS_WORK_HOME: home }) }, stdio: ["ignore", "pipe", "pipe"] });
+    { env: { ...environment, MOLIS_WORK_TEST: "1", ...(home === undefined ? {} : { MOLIS_WORK_HOME: home }) }, stdio: ["ignore", "pipe", "pipe"] });
   let stdout = "", stderr = "";
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => { stdout += chunk; });
   child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr += chunk; });

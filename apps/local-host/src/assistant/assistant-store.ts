@@ -112,6 +112,8 @@ interface StoredUndo extends AssistantUndoable {
 export interface StoredRound {
   submission_id?: string;
   folder?: import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder;
+  /** The folder it should have worked in and could not use then: what goes on from here tries it again. */
+  no_folder?: { default: true } | { default?: undefined; workspace_id: string; name: string };
   /** Graph node IDs of the endings included when this round started. Providers may reuse the same job ID. */
   delivered_jobs?: string[];
   /** What sub-tasks handed this round: endings whose results reached it (in its opening materials, or read by the round before) and the
@@ -503,7 +505,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   private readonly making = new Map<string, StoredRoundResult[]>();
-  /** An object a running round created or changed. One object is one entry of its round, at its latest revision there; another round that changes it has its own. */
+  /** An object a running round created or changed. One object is one entry of its round, at the latest revision told there; another round that changes it has its own. */
   madeInRound(workId: string, runId: string, result: StoredRoundResult): void {
     const round = this.round(workId, runId), made = round ? round.made ?? [] : this.making.get(runId) ?? [];
     const same = made.find(one => one.subject.kind === result.subject.kind && one.subject.id === result.subject.id);

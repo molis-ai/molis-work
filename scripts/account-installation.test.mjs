@@ -29,8 +29,8 @@ async function browserCookie(){const result=await page.command('Network.getCooki
 // the product gives a window up to 30 s (account-cohort.ts). Background tabs are throttled on a loaded CI runner, so the waits for
 // that acknowledgement and for the navigation that follows it stay above that window (40 s, 45 s) instead of failing first.
 async function begin(){const state=await json('/api/personal/status?page=integration-owner');let prepared='';if(state.identity){const start=await json('/api/personal/prepare?action=start&page=integration-owner&intent=switch',{});await json('/api/personal/prepare?action=ack&page=integration-owner&id='+start.id,{});const deadline=Date.now()+40000;while(true){const state=await json('/api/personal/status?page=integration-owner');if(state.preparation&&state.preparation.id===start.id&&state.preparation.ready)break;assert.ok(Date.now()<deadline,'all open pages must save and acknowledge account switch');await new Promise(resolve=>setTimeout(resolve,50));}prepared='&page=integration-owner&preparation='+start.id;}const start=await json('/api/personal/'+(state.identity?'switch':'login')+'?returnTo=%2F'+prepared,{});const value=cookie.split('=');await page.command('Network.setCookie',{name:value[0],value:value[1],url:origin,httpOnly:true,sameSite:'Lax'});return start;}
-function navigationTo(matches){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{stop();reject(Error('Expected login navigation'));},45000);const stop=browser.on('Page.frameNavigated',(params,session)=>{if(session===page.sessionId&&!params.frame.parentId&&matches(new URL(params.frame.url))){clearTimeout(timer);stop();resolve();}});});}
-async function openEntry(){const arrived=navigationTo(url=>url.origin===origin&&url.searchParams.get('accountEntry')==='1');await page.command('Page.navigate',{url:origin});await arrived;await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");}
+function navigationTo(matches,target=page){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{stop();reject(Error('Expected login navigation'));},45000);const stop=browser.on('Page.frameNavigated',(params,session)=>{if(session===target.sessionId&&!params.frame.parentId&&matches(new URL(params.frame.url))){clearTimeout(timer);stop();resolve();}});});}
+async function openEntry(target=page){const arrived=navigationTo(url=>url.origin===origin&&url.searchParams.get('accountEntry')==='1',target);await target.command('Page.navigate',{url:origin});await arrived;await target.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");}
 async function chooseSpace(from, to) {
  const selector='dialog[aria-labelledby="space-switcher-title"][open]';
  await page.wait("document.readyState==='complete' && !document.body.inert && !!document.querySelector('#mw-account-menu [data-personal-action=spaces]:not([hidden])')");
@@ -152,8 +152,7 @@ process.stdout.write('PASS installation login A\n');const firstAToken=control;co
  await json('/api/settings/projects',undefined,401);
  process.stdout.write('PASS signed out: the device space is closed, its project is kept\n');
  const other=await browser.page();await other.command('Page.enable');
- await other.command('Page.navigate',{url:origin});
- await other.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");
+ await openEntry(other);
  await page.command('Page.bringToFront');
  await login('+8613800000611',true,other);
  await browser.command('Target.closeTarget',{targetId:other.targetId});

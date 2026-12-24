@@ -195,6 +195,18 @@ test("WLN-10, PWA-135: a work that waits on a confirmation lists each held effec
   assert.deepEqual(decided, [{ work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, { work_id: "tracked", review_id: "r2", version: "v-r2", decision: "reject", note: "别动这个文件" }]);
 });
 
+test("a held effect that cannot be read says so once on its row and offers no approval", async () => {
+  const { works, invoke } = harness();
+  const tracked = works.find(row => row.work.work_id === "tracked")!, sample = tracked.reviews![0]!;
+  const refused = (key: string) => ({ approve: { available: false as const, code: "agent.review_not_permitted", reason: { owner: "workbench", key } }, reject: { available: true as const } });
+  tracked.reviews = [{ ...sample, review_id: "unreadable", decisions: refused("workbench.agent-review.unreadable") }, { ...sample, review_id: "ended", decisions: refused("workbench.agent-review.authority-ended") }];
+  const { tasks } = await invoke<BackgroundTaskCollection>("assistant.background.tasks", {});
+  const [unreadable, ended] = tasks.find(row => row.subject.id === "tracked")!.decisions;
+  assert.equal(unreadable!.why, undefined);
+  assert.ok(ended!.why, "any other reason is still told");
+  for (const decision of [unreadable!, ended!]) assert.deepEqual(decision.answers.map(answer => answer.role), ["revise", "reject"]);
+});
+
 test("SUP-09 the Assistant lists the last held decision and outstanding acceptance together", async () => {
   const { works, invoke } = harness();
   const tracked = works.find(row => row.work.work_id === "tracked")!;

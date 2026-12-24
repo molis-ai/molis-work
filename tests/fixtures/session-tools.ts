@@ -46,7 +46,7 @@ let child = null, turn = null, n = 0;
 const reply = (id, result) => say({ jsonrpc: "2.0", id, result }), tell = (method, params) => say({ jsonrpc: "2.0", method, params });
 const done = status => { const t = turn; turn = null; tell("turn/completed", { threadId: read().id, turn: { id: t, status, error: null } }); };
 lines(m => {
-  if (m.method === "initialize") return reply(m.id, {});
+  if (m.method === "initialize") { note("clients", JSON.stringify({ version: m.params.clientInfo.version, cwd: process.cwd() })); return reply(m.id, {}); }
   if (m.method === "thread/list") return reply(m.id, { data: [{ id: read().id, name: "Signup", cwd: read().cwd, updatedAt: 1797000000, status: { type: "notLoaded" } }], nextCursor: null });
   if (m.method === "thread/read") return reply(m.id, { thread: { id: read().id, status: { type: "notLoaded" }, turns: [{ items: read().items }] } });
   if (m.method === "thread/start") { fs.writeFileSync(file, JSON.stringify({ id: "01a29bf4-0000-7920-a60f-c403add62498", cwd: m.params.cwd, items: [] })); const made = () => reply(m.id, { thread: { id: read().id } }); return fs.existsSync(path.join(home, "late")) ? setTimeout(made, 1000) : made(); }

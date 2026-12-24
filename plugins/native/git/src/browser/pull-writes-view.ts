@@ -88,15 +88,15 @@ const free = (state: WritesState, kind: SendAsk["kind"], target = "") => state.c
  * A thread is drawn in the discussion, and once more under its line while its file is open. The card can stand in one of them: where the person
  * pressed.
  */
-export function threadActs(state: WritesState, thread: PullThread, inFile: boolean): string {
+export function threadActs(state: WritesState, thread: PullThread, inFile: boolean, fix = ""): string {
   const here = state.card === null || (state.card.inFile ?? false) === inFile;
   const reply = thread.can_reply && thread.comment_id !== null && free(state, "reply", thread.id) ? button("reply", uiText("git.pulls.reply"), { value: thread.id, disabled: state.card !== null }) : "";
   const settle = thread.can_resolve && free(state, "settle", thread.id) ? button("settle", uiText(thread.resolved ? "git.pulls.reopen-thread" : "git.pulls.settle"), { value: thread.id, disabled: state.card !== null }) : "";
-  return `${reply || settle ? `<div class="pr-acts"${inFile ? " data-in-file" : ""}>${reply}${settle}</div>` : ""}${here ? outgoing(state, "reply", thread.id) + outgoing(state, "settle", thread.id) : ""}`;
+  return `${fix || reply || settle ? `<div class="pr-acts"${inFile ? " data-in-file" : ""}>${fix}${reply}${settle}</div>` : ""}${here ? outgoing(state, "reply", thread.id) + outgoing(state, "settle", thread.id) : ""}`;
 }
 
 /** A plain comment cannot be settled on GitHub; the person can note here that they are done with it. */
-export const commentActs = (state: WritesState, comment: PullTalk["comments"][number]) => comment.mine ? "" : `<div class="pr-acts">${button("handle", uiText(comment.handled ? "git.pulls.reopen-thread" : "git.pulls.settle"), { value: comment.id, disabled: state.card !== null })}</div>`;
+export const commentActs = (state: WritesState, comment: PullTalk["comments"][number], fix = "") => comment.mine ? "" : `<div class="pr-acts">${fix}${button("handle", uiText(comment.handled ? "git.pulls.reopen-thread" : "git.pulls.settle"), { value: comment.id, disabled: state.card !== null })}</div>`;
 
 /** Comments on lines that GitHub has not confirmed, told here as well: their file may be closed, or their line gone from the change. Not one whose card is open: that stands under its line. */
 export const lineSends = (state: WritesState) => state.sends.filter(send => send.kind === "line" && placeOf("line", send.target) !== state.card?.place && (send.problem !== null || send.state !== "waiting")).map(send => { const { path, line } = lineOf(send.target)!; return `<div class="pr-stray"><p class="pr-hint" title="${esc(path)}" translate="no">${esc(baseName(path))}:${line}</p>${outgoing(state, "line", send.target)}</div>`; }).join("");

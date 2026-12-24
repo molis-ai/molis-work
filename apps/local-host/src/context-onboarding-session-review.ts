@@ -1,6 +1,6 @@
 import { EXTERNAL_SESSION_KEY_PATTERN, type ExternalSessionHistoryAuthorizeInput } from "@molis-ai/molis-work-contracts/services/sessions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { HostTextCommitResult } from "./host-complete-text.js";
+import type { HostTextCommitResult } from "@molis-ai/molis-work-service-models";
 import { contextOnboardingErrors, readStagedText, type ContextJourney, type ContextReference, type SessionSummaryItem } from "./context-onboarding-store.js";
 import type { SessionPosition } from "./context-onboarding-sources.js";
 

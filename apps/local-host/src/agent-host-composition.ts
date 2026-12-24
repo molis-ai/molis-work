@@ -1,4 +1,4 @@
-import { managedAccountLease, markManagedRetryClient, runManagedWithRetry } from "./managed-models.js";
+import { managedAccountLease, markManagedRetryClient, runManagedWithRetry, hostTextOrigin, modelPriceEstimator } from "@molis-ai/molis-work-service-models";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import { executorDelivery } from "./assistant/assistant-action-policy.js";
 import { pluginPrompts } from "./plugin-instructions.js";
@@ -47,7 +47,6 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { readDerivedDirectories } from "./plugin-vcs-files.js";
 import { answerAside } from "./configured-text-port.js";
-import { hostTextOrigin } from "./host-complete-text.js";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentHostCapabilities, type AgentMcpLibrary, type AgentReviewRequest, type AgentRuntimeDescriptor, type AgentSkillOwner, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { installationCredentialFolders, resolveConfiguredHome } from "./product-home.js";
@@ -70,7 +69,6 @@ import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions, hostServiceEffect } fr
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
-import { modelPriceEstimator } from "./model-provider-setup.js";
 
 /**
  * Wires the Agent Host into a running Host.

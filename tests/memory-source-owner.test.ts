@@ -6,9 +6,8 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import {
-  ensureSystemAgentService, hostTextGeneration, memoryExtractor, memoryRuntimePolicy, type MemorySourceOwner, memorySources, prologueMemoryBackend,
-} from "@molis-ai/molis-work-app-local-host";
+import { hostTextGeneration } from "@molis-ai/molis-work-service-models";
+import { ensureSystemAgentService, memoryExtractor, memoryRuntimePolicy, type MemorySourceOwner, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MemoryService, type MemoryCaller, openMemoryLedger } from "@molis-ai/molis-work-service-memory";

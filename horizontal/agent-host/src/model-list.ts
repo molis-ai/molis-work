@@ -7,7 +7,7 @@ import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLocalOnlyHostname, isLoopbackHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
-import { anthropicApiUrl, anthropicHeaders, type ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { anthropicApiUrl, anthropicHeaders, type ModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { resolveModelHostname } from "./adapters/node-model-dns.js";
 

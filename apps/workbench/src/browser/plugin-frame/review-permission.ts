@@ -120,7 +120,7 @@ function validReviewQuery(query: UiPageReviewQuery): boolean {
   return Boolean(query && Array.isArray(query.runIds) && query.runIds.length <= 1000
     && query.runIds.every(id => typeof id === "string" && id.length <= 256)
     && [query.sessionId, query.workspaceId, query.runSession].every(id => id == null || typeof id === "string" && id.length <= 256)
-    && (query.limit === undefined || Number.isSafeInteger(query.limit) && query.limit > 0 && query.limit <= 1000));
+    && (query.limit === undefined || Number.isSafeInteger(query.limit) && query.limit >= 0 && query.limit <= 1000));
 }
 
 export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement,

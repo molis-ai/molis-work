@@ -5,7 +5,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { overviewReadAction, OVERVIEW_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
-import { hostHasTextModel } from "./host-complete-text.js";
+import { hostHasTextModel } from "@molis-ai/molis-work-service-models";
 import { currentHostPresence } from "./host-endpoint.js";
 import { homeScheduledRuns, hostOverviewSource, overviewPerson } from "./home-overview.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";

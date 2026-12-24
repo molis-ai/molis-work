@@ -177,6 +177,8 @@ export function gitPulls(platform: GitPlatform) {
       const rows = (last.get(workspaceId)?.open ?? []).filter(pull => pull.standing.turn === "you").map(pull => ({ id: pullId(pull.number), title: pull.title }));
       return rows.length ? [{ title_text: { key: "git.pulls.your-turn" }, rows }] : [];
     },
+    /** What a pull request is called, as Git's page names its tab: by its title once its repository's list was read, else by its number. */
+    named: (repository: string, number: number): string => [...last.values()].filter(read => `${read.repository.owner}/${read.repository.name}`.toLowerCase() === repository).flatMap(read => read.open).find(pull => pull.number === number)?.title ?? `#${number}`,
     /** The one the folder's branch belongs to, from what was read last. */
     async here(workspaceId: string): Promise<PullHere | null> {
       const read = last.get(workspaceId);

@@ -96,6 +96,7 @@ test("S-git-pull-notes the person's own words are handed over once, in their nam
   for (let times = 0; times < 5 && s.coding.given.length === before + 1; times++) await s.look();
   assert.deepEqual([s.coding.given.length, s.coding.given.at(-1)!.task.includes("再把标题改短")], [before + 2, true]);
   assert.deepEqual(s.told().map(([, key]) => key).sort(), ["git.notes.notice.done", "git.notes.notice.held", "git.notes.notice.held"]);
+  assert.deepEqual(new Set(withPersonNotices(s.home.home, false, ({ all }) => all.current())!.filter(row => row.owner_id === GIT).map(row => row.content.open?.title)), new Set(["加上外带窗口"]), "its tab carries the pull request's own title");
   assert.deepEqual(s.world.writes, [], "nothing was written to GitHub");
   assert.equal(s.run("log", "--format=%s", "-1"), "init", "and nothing committed");
 });

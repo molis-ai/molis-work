@@ -291,7 +291,7 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
 
 function paintPositionError(
   root: HTMLElement, error: unknown, hasData: boolean, errorAttr: string, retryAttr: string, retryClass: string,
-  retry: () => void, bindRetryClick = false,
+  retry: () => void,
 ): HTMLElement {
   const doc = root.ownerDocument;
   root.querySelector(`[${errorAttr}]`)?.remove();
@@ -304,7 +304,6 @@ function paintPositionError(
     const btn = doc.createElement("button");
     btn.type = "button"; btn.className = retryClass; btn.setAttribute(retryAttr, "");
     btn.textContent = uiText.text("common.control.retry");
-    if (bindRetryClick) btn.addEventListener("click", retry);
     box.append(btn);
   }
   if (hasData) root.prepend(box); else root.replaceChildren(box);
@@ -326,80 +325,47 @@ export interface DiscussionObjectBridge {
 }
 
 type DiscussionPart = "message" | "quote" | "share";
-type DiscussionPartEntry = [DiscussionPart, string, HTMLElement, PositionView, boolean, boolean, boolean];
-type DiscussionDefaults = [HTMLElement, PositionView, [string, DiscussionPart]?];
-type DiscussionState = [string, HTMLElement | null, AbortController | undefined, DiscussionDefaults | undefined];
+/** What one part of a message brings along. `read`: what it says is current; `painted`: something is drawn; `failed`: not asked about again until someone asks for it. */
+type DiscussionPartEntry = { part: DiscussionPart; id: string; root: HTMLElement; view: PositionView; read: boolean; painted: boolean; failed: boolean };
+type DiscussionDefaults = { root: HTMLElement; view: PositionView; source?: Pick<DiscussionPartEntry, "id" | "part"> };
+type DiscussionState = { room: string; stream: HTMLElement | null; request?: AbortController; defaults?: DiscussionDefaults };
 type DiscussionApi = <Result>(path: string, body: object, signal?: AbortSignal) => Promise<Result>;
 
 const discussionSurfacePath = (id: string) => "/im/api/rooms/" + encodeURIComponent(id) + "/surfaces";
 
-function ensureDiscussionParts(row: HTMLElement, room: string, api: DiscussionApi, mount: PositionMount): DiscussionPartEntry[] {
+/** Time ran out before all of it was read: what is missing is not gone, and can be asked for again. */
+const readLate = (answer: unknown, index = 0) => (answer as Partial<SurfaceHomeDisplay> | null)?.groups?.[index]?.state === "unreadable";
+
+function discussionParts(row: HTMLElement, room: string, api: DiscussionApi, mount: PositionMount): DiscussionPartEntry[] {
   const id = row.dataset.message!;
-  if (!id) return [];
-  const parts: DiscussionPartEntry[] = [];
-  for (const [part, selector] of [["message", ".mw-disc-msg-body"], ["quote", ".mw-disc-msg-quote"], ["share", ".mw-disc-msg-share"]] as const) {
+  return ([["message", ".mw-disc-msg-body"], ["quote", ".mw-disc-msg-quote"], ["share", ".mw-disc-msg-share"]] as const).flatMap(([part, selector]) => {
     const anchor = row.querySelector(selector);
-    if (!anchor) continue;
+    if (!anchor) return [];
     const root = row.ownerDocument.createElement("div"); root.dataset.imObjectPart = part; anchor.after(root);
-    const view = mount(root, ({ expanded, ...input }, signal) => api(discussionSurfacePath(room),
-      { ...input, views: [{ message_id: id, part, ...(expanded ? { expanded: true } : {}) }] }, signal),
-      { source: () => ({}), batched: true, defaults: false });
-    parts.push([part, id, root, view, false, false, false]);
-  }
-  return parts;
+    // Asked for by a press on this one card, so what goes wrong is said there.
+    const view = mount(root, async <Result>({ expanded, ...input }: Record<string, unknown>, signal: AbortSignal) => {
+      const answer = await api<Result>(discussionSurfacePath(room), { ...input, views: [{ message_id: id, part, ...(expanded ? { expanded: true } : {}) }] }, signal);
+      if (readLate(answer)) throw new Error("");
+      return answer;
+    }, { source: () => ({}), batched: true, defaults: false });
+    return [{ part, id, root, view, read: false, painted: false, failed: false }];
+  });
 }
 
-async function runDiscussionBatches(
-  waiting: Array<[HTMLElement, DiscussionPartEntry]>, room: string, request: AbortController, st: DiscussionState,
-  inViewport: (row: HTMLElement) => boolean, visible: (root: HTMLElement) => boolean,
-  api: DiscussionApi, mount: PositionMount, refresh: () => void,
-): Promise<void> {
-  const active = () => st[2] === request && st[0] === room;
-  for (let offset = 0; offset < waiting.length; offset += 6) {
-    const batch = waiting.slice(offset, offset + 6).filter(([row]) => inViewport(row));
-    if (!batch.length) continue;
-    try {
-      const data = await api<SurfaceHomeDisplay>(discussionSurfacePath(room), { views: batch.map(([, entry]) =>
-        ({ message_id: entry[1], part: entry[0], ...(entry[3].expanded() ? { expanded: true } : {}) })) }, request.signal);
-      if (!active() || request.signal.aborted) return;
-      const stream = st[1];
-      if (offset === 0 && stream) {
-        let defs = st[3];
-        if (!defs) {
-          const root = stream.ownerDocument.createElement("div");
-          root.className = "discussion-display-defaults";
-          (stream.closest("[data-scroll]") ?? stream).before(root);
-          const entry: DiscussionDefaults = [root, mount(root, (input, signal) => {
-            const source = entry[2];
-            return source ? api(discussionSurfacePath(room), { ...input, views: [{ message_id: source[0], part: source[1] }] }, signal)
-              : Promise.reject(new DOMException("Message changed", "AbortError"));
-          }, { source: () => ({}), batched: true, headerOnly: true })];
-          st[3] = defs = entry;
-        }
-        defs[2] = [batch[0]![1][1], batch[0]![1][0]];
-        defs[1].paint(data, 0);
-      }
-      const viewport = stream?.closest<HTMLElement>("[data-scroll]") ?? stream;
-      const focusedRow = viewport?.ownerDocument.activeElement?.closest<HTMLElement>("[data-message]");
-      const anchor = focusedRow && inViewport(focusedRow) ? focusedRow : null;
-      const anchorTop = anchor?.getBoundingClientRect().top;
-      const painting = batch.flatMap(([row, entry], index) => visible(entry[2]) && inViewport(row) ? [[entry, index] as const] : []);
-      for (const [entry, index] of painting) {
-        entry[2].querySelector("[data-im-object-error]")?.remove();
-        entry[3].paint(data, index); entry[4] = true; entry[5] = true; entry[6] = false;
-        if (entry[3].recovery()) void entry[3].update();
-      }
-      if (viewport && anchor?.isConnected && anchorTop !== undefined) viewport.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
-    } catch (error) {
-      if (request.signal.aborted || !active()) return;
-      for (const [, entry] of batch) {
-        entry[6] = true;
-        const box = paintPositionError(entry[2], error, entry[5], "data-im-object-error", "data-im-object-retry", "mw-btn mw-btn--ghost mw-btn--sm",
-          () => { entry[6] = false; entry[4] = false; box.remove(); refresh(); }, true);
-      }
-      return;
-    }
+/** How the whole stream shows its objects is set once, above it. */
+function paintDiscussionDefaults(st: DiscussionState, stream: HTMLElement, data: SurfaceHomeDisplay, { id, part }: DiscussionPartEntry, api: DiscussionApi, mount: PositionMount) {
+  let { defaults } = st;
+  if (!defaults) {
+    const root = stream.ownerDocument.createElement("div");
+    root.className = "discussion-display-defaults";
+    (stream.closest("[data-scroll]") ?? stream).before(root);
+    const made: DiscussionDefaults = { root, view: mount(root, (input, signal) => made.source
+      ? api(discussionSurfacePath(st.room), { ...input, views: [{ message_id: made.source.id, part: made.source.part }] }, signal)
+      : Promise.reject(new DOMException("Message changed", "AbortError")), { source: () => ({}), batched: true, headerOnly: true }) };
+    st.defaults = defaults = made;
   }
+  defaults.source = { id, part };
+  defaults.view.paint(data, 0);
 }
 
 /** So many fit one request, whatever their ids. */
@@ -451,49 +417,124 @@ function excerptSources(api: DiscussionApi, open: (subject: ActionSubject) => vo
   };
 }
 
+/** So many parts of messages are read in one request. */
+const PARTS_AT_ONCE = 6;
+
 /** Translate visible, actual message parts into bounded reads; the shared view owns rendering and navigation. */
 export function mountDiscussionObjects(container: HTMLElement, api: DiscussionApi, mount: PositionMount, visible: (root: HTMLElement) => boolean, open: (subject: ActionSubject) => void = () => undefined) {
   const quoted = excerptSources(api, open);
   const entries = new Map<HTMLElement, DiscussionPartEntry[]>();
-  const st: DiscussionState = ["", null, undefined, undefined];
-  let frameId = 0, scroller: HTMLElement | null = null;
+  const st: DiscussionState = { room: "", stream: null };
+  let frameId = 0, scroller: HTMLElement | null = null, unread: HTMLElement | undefined;
   const docOf = () => container instanceof HTMLIFrameElement ? container.contentDocument : container.ownerDocument;
   const schedule = () => { if (!frameId) frameId = requestAnimationFrame(() => { frameId = 0; refresh(); }); };
+  const every = () => [...entries.values()].flat();
+  const settleUnread = () => { if (unread && !every().some(entry => entry.failed)) { unread.remove(); unread = undefined; } };
+  const retry = () => {
+    const held = unread?.contains(unread.ownerDocument.activeElement);
+    for (const entry of every()) entry.failed = false;
+    settleUnread();
+    if (held) scroller?.focus({ preventScroll: true });
+    refresh();
+  };
+  /**
+   * Said once above the messages, however many of them it is about. Which of them bring something along is told to nobody (S-im-discussion-objects),
+   * so said under each it would stand under those that bring nothing too, and read as if they had not gone out.
+   */
+  const fail = (parts: readonly DiscussionPartEntry[], error?: unknown) => {
+    for (const entry of parts) entry.failed = true;
+    if (!scroller) return;
+    const doc = scroller.ownerDocument;
+    if (!unread) {
+      unread = doc.createElement("div");
+      unread.className = "mw-disc-status is-error"; unread.dataset.imObjectError = ""; unread.setAttribute("role", "alert");
+      scroller.before(unread);
+    }
+    const what = doc.createElement("span"), why = doc.createElement("span");
+    what.textContent = uiText.text("workbench.discussion.objects-unread");
+    if (error !== undefined) molisWorkRequest.show(why, error, "", { retry });
+    unread.replaceChildren(what, why);
+    if (stepOf(error) === "retry") return;
+    const again = doc.createElement("button");
+    again.type = "button"; again.className = "mw-btn mw-btn--ghost mw-btn--sm"; again.dataset.imObjectRetry = "";
+    again.textContent = uiText.text("common.control.retry"); again.addEventListener("click", retry);
+    unread.append(again);
+  };
   const clear = () => {
-    st[2]?.abort(); cancelAnimationFrame(frameId); frameId = 0;
+    st.request?.abort(); st.request = undefined; cancelAnimationFrame(frameId); frameId = 0;
     scroller?.removeEventListener("scroll", schedule); scroller = null;
-    for (const parts of entries.values()) for (const entry of parts) { entry[3].destroy(); entry[2].remove(); }
-    st[3]?.[1].destroy(); st[3]?.[0].remove(); st[3] = undefined;
+    for (const entry of every()) { entry.view.destroy(); entry.root.remove(); }
+    st.defaults?.view.destroy(); st.defaults?.root.remove(); st.defaults = undefined;
+    unread?.remove(); unread = undefined;
     quoted.clear(entries.keys());
-    entries.clear(); st[1] = null;
+    entries.clear(); st.stream = null;
   };
   const inViewport = (row: HTMLElement) => {
-    if (!st[1]?.contains(row)) return false;
-    const bounds = (st[1].closest("[data-scroll]") ?? st[1]).getBoundingClientRect(), box = row.getBoundingClientRect();
+    if (!st.stream?.contains(row)) return false;
+    const bounds = (st.stream.closest("[data-scroll]") ?? st.stream).getBoundingClientRect(), box = row.getBoundingClientRect();
     return box.bottom > bounds.top && box.top < bounds.bottom && box.width > 0;
   };
+  /** What is in sight now and has not been read. */
+  const waiting = () => {
+    const found: [HTMLElement, DiscussionPartEntry][] = [];
+    for (const row of st.stream?.querySelectorAll<HTMLElement>("[data-message]") ?? []) {
+      if (!row.dataset.message || !inViewport(row)) continue;
+      if (!entries.has(row)) entries.set(row, discussionParts(row, st.room, api, mount));
+      for (const entry of entries.get(row)!) if (!entry.read && !entry.failed) found.push([row, entry]);
+    }
+    return found;
+  };
+  const paint = (batch: readonly [HTMLElement, DiscussionPartEntry][], data: SurfaceHomeDisplay) => {
+    const focusedRow = scroller?.ownerDocument.activeElement?.closest<HTMLElement>("[data-message]");
+    const anchor = focusedRow && inViewport(focusedRow) ? focusedRow : null, anchorTop = anchor?.getBoundingClientRect().top;
+    const late: DiscussionPartEntry[] = [];
+    // Measured before any of them is drawn: what one of them adds takes the next out of sight.
+    const shown = batch.map(([row, { root }]) => visible(root) && inViewport(row));
+    for (const [index, [, entry]] of batch.entries()) {
+      if (!shown[index]) continue;
+      const missing = readLate(data, index);
+      if (missing) late.push(entry);
+      // What was read before stays: that there was no time to read it again says nothing against it.
+      if (missing && entry.painted) continue;
+      entry.view.paint(data, index); entry.painted = true; entry.read = !missing;
+      if (!missing && entry.view.recovery()) void entry.view.update();
+    }
+    if (late.length) fail(late); else settleUnread();
+    if (scroller && anchor?.isConnected && anchorTop !== undefined) scroller.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
+  };
+  /** One request at a time, each for what is in sight as it goes out: scrolling neither takes back what was asked nor asks for it twice. */
+  const readOn = async () => {
+    const request = st.request = new AbortController(), current = () => st.request === request && !request.signal.aborted;
+    // A page may be asked for just before it counts as shown, and is by the time of the answer. What could not be drawn even then is not asked for over and over.
+    const asked = new Set<DiscussionPartEntry>(), next = () => waiting().filter(([, entry]) => !asked.has(entry) || visible(entry.root)).slice(0, PARTS_AT_ONCE);
+    for (let first = true, batch = next(); batch.length; first = false, batch = next()) {
+      for (const [, entry] of batch) asked.add(entry);
+      let data: SurfaceHomeDisplay;
+      try {
+        data = await api<SurfaceHomeDisplay>(discussionSurfacePath(st.room), { views: batch.map(([, { id, part, view }]) =>
+          ({ message_id: id, part, ...(view.expanded() ? { expanded: true } : {}) })) }, request.signal);
+      } catch (error) {
+        if (!current()) return;
+        // The rest in sight would go the same way.
+        fail([...batch, ...waiting()].map(([, entry]) => entry), error);
+        continue;
+      }
+      if (!current() || !st.stream) return;
+      if (first) paintDiscussionDefaults(st, st.stream, data, batch[0]![1], api, mount);
+      paint(batch, data);
+    }
+    st.request = undefined;
+  };
   const refresh = () => {
-    if (!st[1]?.isConnected || docOf() !== st[1].ownerDocument || container.closest("[hidden]")) { clear(); return; }
-    const rows = [...st[1].querySelectorAll<HTMLElement>("[data-message]")];
+    if (!st.stream?.isConnected || docOf() !== st.stream.ownerDocument || container.closest("[hidden]")) { clear(); return; }
+    const rows = [...st.stream.querySelectorAll<HTMLElement>("[data-message]")];
     for (const [row, parts] of entries) if (!rows.includes(row)) {
-      for (const entry of parts) entry[3].destroy();
+      for (const entry of parts) entry.view.destroy();
       entries.delete(row);
     }
-    const waiting: Array<[HTMLElement, DiscussionPartEntry]> = [];
-    for (const row of rows) {
-      if (!inViewport(row)) continue;
-      let parts = entries.get(row);
-      if (!parts) {
-        if (!row.dataset.message) continue;
-        parts = ensureDiscussionParts(row, st[0], api, mount);
-        entries.set(row, parts);
-      }
-      waiting.push(...parts.filter(entry => !entry[4] && !entry[6]).map(entry => [row, entry] as [HTMLElement, DiscussionPartEntry]));
-    }
-    quoted.read(st[0], rows.filter(inViewport));
-    if (!waiting.length) return;
-    st[2]?.abort(); const request = st[2] = new AbortController();
-    void runDiscussionBatches(waiting, st[0], request, st, inViewport, visible, api, mount, refresh);
+    settleUnread();
+    quoted.read(st.room, rows.filter(inViewport));
+    if (!st.request && waiting().length) void readOn();
   };
   if (container instanceof HTMLIFrameElement) container.contentWindow?.addEventListener("pagehide", clear, { once: true });
   const bridge: DiscussionObjectBridge = {
@@ -502,8 +543,8 @@ export function mountDiscussionObjects(container: HTMLElement, api: DiscussionAp
     sources(roomId, sources, signal) { return api(discussionSurfacePath(roomId), { sources }, signal); },
     update(id, node, shown) {
       if (!shown || docOf() !== node.ownerDocument) { clear(); return; }
-      if (st[0] !== id || st[1] !== node) {
-        clear(); st[0] = id; st[1] = node;
+      if (st.room !== id || st.stream !== node) {
+        clear(); st.room = id; st.stream = node;
         scroller = node.closest<HTMLElement>("[data-scroll]") ?? node; scroller.addEventListener("scroll", schedule, { passive: true });
       }
       schedule();
@@ -511,11 +552,13 @@ export function mountDiscussionObjects(container: HTMLElement, api: DiscussionAp
     clear,
   };
   return { bridge, clear, invalidate() {
+    // What is on its way was asked before this.
+    st.request?.abort(); st.request = undefined;
     quoted.stale(entries.keys(), inViewport);
-    st[3]?.[1].suspend();
+    st.defaults?.view.suspend();
     for (const [row, parts] of entries) for (const entry of parts) {
-      if (inViewport(row)) entry[3].suspend(); else { entry[3].clear(); entry[5] = false; }
-      entry[4] = false; entry[6] = false;
+      if (inViewport(row)) entry.view.suspend(); else { entry.view.clear(); entry.painted = false; }
+      entry.read = entry.failed = false;
     }
     refresh();
   } };

@@ -577,7 +577,8 @@ Object.assign(globalThis, {
   Node: FakeElement,
   CustomEvent: FakeEvent,
   CSS: { escape: (v: string) => v },
-  requestAnimationFrame: (cb: () => void) => { cb(); return 1; },
+  // Later, as a browser does: called at once, its own number would come back after what it cleared.
+  requestAnimationFrame: (cb: () => void) => { queueMicrotask(cb); return 1; },
   cancelAnimationFrame: () => {},
   localStorage: { getItem: () => null, setItem: () => {} },
   location: { pathname: "/projects/p-1" },
@@ -1178,58 +1179,92 @@ test("project-position shows error with retry on failure and keeps last good row
   assert.ok(root.querySelector("[data-home-position-error]"));
 });
 
-test("project-position-discussion shows per-part error with retry without clearing defaults or previously rendered views", async () => {
-  resetEnv();
-  const container = doc.createElement("div");
-  const stream = doc.createElement("div");
-  const row = doc.createElement("div");
-  row.dataset.message = "m1";
-  const msgBody = doc.createElement("p");
-  msgBody.className = "mw-disc-msg-body";
-  row.append(msgBody);
-  stream.append(row);
-  container.append(stream);
-  doc.body.append(container);
-
-  let mode: "fail" | "ok" = "fail";
-  let clearCount = 0;
-  const paintedRoots: FakeElement[] = [];
-  const mounted = mountDiscussionObjects(
-    container as unknown as HTMLElement,
-    async () => {
-      if (mode === "fail") throw makeError("surfaces down", { callId: "call-disc-1" });
-      return { groups: [] } as never;
-    },
-    ((root: FakeElement) => ({
-      paint: () => { paintedRoots.push(root); root.textContent = "CHIP_OK"; },
-      clear: () => { clearCount++; root.replaceChildren(); },
-      destroy: () => {},
-      expanded: () => false,
-      suspend: () => {},
-      recovery: () => undefined,
-      update: async () => {},
-    })) as never,
-    () => true,
-  );
-
+/** A stream of messages in sight, and what the server says to each request about them. */
+function discussionObjects(ids: string[], answer: (views: { message_id: string }[], signal: AbortSignal) => unknown, shown = () => true) {
+  const container = doc.createElement("div"), stream = doc.createElement("div");
+  const rows = ids.map(id => {
+    const row = doc.createElement("div"), body = doc.createElement("p");
+    row.dataset.message = id; body.className = "mw-disc-msg-body"; row.append(body);
+    return row;
+  });
+  stream.append(...rows); container.append(stream); doc.body.append(container);
+  const asked: string[][] = [], cleared: FakeElement[] = [];
+  const mounted = mountDiscussionObjects(container as unknown as HTMLElement,
+    (async (_path: string, body: { views: { message_id: string }[] }, signal: AbortSignal) => { asked.push(body.views.map(view => view.message_id)); return answer(body.views, signal); }) as never,
+    ((root: FakeElement) => ({ paint: () => { root.textContent = "CHIP_OK"; }, clear: () => { cleared.push(root); root.replaceChildren(); }, destroy: () => {}, expanded: () => false, suspend: () => {}, recovery: () => undefined, update: async () => {} })) as never,
+    shown);
   mounted.bridge.update("r1", stream as unknown as HTMLElement, true);
-  await flush();
-  const errBox = row.querySelector("[data-im-object-error]")!;
-  assert.ok(errBox, "failed batch renders error inside message part");
-  assert.ok(errBox.textContent.includes("surfaces down"));
-  assert.equal(clearCount, 0, "failed batch must not call clear()");
+  return { mounted, rows, stream, asked, cleared, said: () => container.querySelectorAll("[data-im-object-error]") };
+}
+const allRead = (views: unknown[]) => ({ groups: views.map(() => ({ state: "ok", items: [] })) });
 
-  mode = "ok";
-  errBox.querySelector("[data-im-object-retry]")!.click();
+test("project-position-discussion says once that objects were not read, above the messages, and keeps what was drawn before", async () => {
+  resetEnv();
+  let fails = true;
+  const f = discussionObjects(["m1", "m2", "m3"], views => { if (fails) throw makeError("surfaces down", { callId: "call-disc-1" }); return allRead(views); });
   await flush();
-  assert.ok(row.textContent.includes("CHIP_OK"));
-  assert.equal(row.querySelector("[data-im-object-error]"), null);
+  assert.equal(f.said().length, 1, "one word for all of them");
+  assert.ok(f.said()[0]!.textContent.includes("surfaces down"));
+  assert.ok(f.rows.every(row => !row.textContent.includes("surfaces down")), "nothing under a message that may bring nothing along");
+  assert.equal(f.cleared.length, 0, "a failed read clears nothing");
 
-  // Invalidate + refresh failure keeps rendered CHIP_OK intact and prepends alert.
-  mode = "fail";
-  mounted.invalidate();
+  fails = false;
+  f.said()[0]!.querySelector("[data-im-object-retry]")!.click();
   await flush();
-  assert.ok(row.textContent.includes("CHIP_OK"), "previously rendered view survives refresh failure");
-  assert.ok(row.querySelector("[data-im-object-error]"));
-  assert.equal(clearCount, 0, "in-viewport failure must not clear defaults or rendered views");
+  assert.ok(f.rows.every(row => row.textContent.includes("CHIP_OK")));
+  assert.equal(f.said().length, 0);
+
+  fails = true;
+  f.mounted.invalidate();
+  await flush();
+  assert.ok(f.rows.every(row => row.textContent.includes("CHIP_OK")), "what was drawn stays when reading it again fails");
+  assert.equal(f.said().length, 1);
+  assert.equal(f.cleared.length, 0);
+});
+
+test("project-position-discussion a message whose objects were not read in time can be asked for again, and the others are not asked for twice", async () => {
+  resetEnv();
+  let late = ["m2"];
+  const f = discussionObjects(["m1", "m2"], views => ({ groups: (views as { message_id: string }[]).map(({ message_id }) => ({ state: late.includes(message_id) ? "unreadable" : "ok", items: [] })) }));
+  await flush();
+  assert.equal(f.said().length, 1);
+  late = [];
+  f.said()[0]!.querySelector("[data-im-object-retry]")!.click();
+  await flush();
+  assert.equal(f.said().length, 0);
+  assert.deepEqual(f.asked, [["m1", "m2"], ["m2"]]);
+});
+
+test("project-position-discussion what is asked for before the page counts as shown is drawn once it does, and not asked for over and over while it does not", async () => {
+  resetEnv();
+  let shown = false;
+  const f = discussionObjects(["m1"], views => { shown = f.asked.length > 1; return allRead(views); }, () => shown);
+  await flush();
+  assert.deepEqual(f.asked, [["m1"]]);
+  assert.ok(!f.rows[0]!.textContent.includes("CHIP_OK"));
+  f.mounted.bridge.update("r1", f.stream as unknown as HTMLElement, true);
+  await flush();
+  assert.deepEqual(f.asked, [["m1"], ["m1"]]);
+  assert.ok(f.rows[0]!.textContent.includes("CHIP_OK"));
+});
+
+test("project-position-discussion scrolling takes back no request on its way and asks for nothing twice", async () => {
+  resetEnv();
+  const signals: AbortSignal[] = [], answers: (() => void)[] = [];
+  const f = discussionObjects(["m1"], (views, signal) => { signals.push(signal); return new Promise(resolve => answers.push(() => resolve(allRead(views)))); });
+  await flush();
+  for (let turn = 0; turn < 3; turn++) { f.mounted.bridge.update("r1", f.stream as unknown as HTMLElement, true); await flush(); }
+  assert.deepEqual(f.asked, [["m1"]]);
+  assert.equal(signals[0]!.aborted, false);
+  answers[0]!();
+  await flush();
+  assert.ok(f.rows[0]!.textContent.includes("CHIP_OK"));
+  assert.deepEqual(f.asked, [["m1"]]);
+  // What changed meanwhile is another matter: the answer on its way is about what was there before.
+  f.mounted.invalidate();
+  await flush();
+  f.mounted.invalidate();
+  await flush();
+  assert.equal(signals[1]!.aborted, true);
+  assert.deepEqual(f.asked, [["m1"], ["m1"], ["m1"]]);
 });

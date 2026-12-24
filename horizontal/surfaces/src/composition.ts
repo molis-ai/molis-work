@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ActionError, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { type HomeLayout, type SurfaceCorrectionInput, type SurfaceDescription, type SurfaceGroup, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
@@ -7,7 +7,7 @@ import { assertSurfaceDescription } from "@molis-ai/molis-work-plugin-sdk/presen
 import { composeHome } from "./home.js";
 import { composeObjects, groupState, readAttention, retainDisplayedOperations, type ObjectSource } from "./objects.js";
 import { deliveredSubjects, positionFor, type Position } from "./operations.js";
-import { checkCurrent, invalidInput, surfaceErrors, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "./ports.js";
+import { checkCurrent, invalidInput, subjectKey, surfaceErrors, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "./ports.js";
 import { homeLayoutRowOverridesAsCorrections, type SurfaceCorrectionsSnapshot } from "./stores.js";
 import { startDeadline } from "./values.js";
 
@@ -163,13 +163,16 @@ async function composeGroup(read: ComposeRead) {
   if (request.slot.kind === "discussion" && read.ports.discussion) {
     const { views, keep } = read.ports.discussion;
     const reasons: Array<SurfaceDescription["reason"]> = [];
+    const proved = new Set(objects.readable.map(row => subjectKey(row.item.subject)));
+    // Time running out says nothing about a message that brings nothing along, nor about one whose objects were all read by then.
+    const unread = (subjects: readonly ActionSubject[]) => !deadline.active && subjects.some(subject => !proved.has(subjectKey(subject)));
     const groups = views.map(({ subjects, expanded }): SurfaceGroup => {
       const rows = objects.forDiscussion(subjects);
       const selected = expanded ? rows : rows.slice(0, position.max);
       const remaining = rows.length - selected.length;
       retainDisplayedOperations(read, selected);
       reasons.push(compositionReason(read, selected.some(row => row.simpler), selected.some(row => row.adjusted)));
-      return { kind: "slot", ...groupState(selected, !deadline.active), items: selected.map(row => row.item),
+      return { kind: "slot", ...groupState(selected, unread(subjects)), items: selected.map(row => row.item),
         ...(remaining ? { overflow: { count: remaining } } : {}) };
     });
     keep(groups, reasons);

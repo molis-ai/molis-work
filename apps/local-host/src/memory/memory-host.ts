@@ -633,7 +633,7 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
         const host = memoryHostFor(ports.localHost)!, reader = sessionOwner!.plugin_id ?? "assistant", own: MemoryRound["own"] = [];
         for (let cursor: string | undefined, more = true; more;) {
           const page = await call(memoryActions.page, cursor ? { cursor } : {}) as MemoryPageResponse;
-          own.push(...page.items.map(({ memory_id, text }) => ({ memory_id, text })));
+          own.push(...page.items.flatMap(({ memory_id, text, classification }) => classification?.lifecycle === "session" ? [{ memory_id, text }] : []));
           cursor = page.cursor; more = !page.exhausted && !!cursor;
         }
         const [who, noted] = await Promise.all([readerCards(), context().then(caller => host.service.sessionClear.noted(host.caller(caller)))]);

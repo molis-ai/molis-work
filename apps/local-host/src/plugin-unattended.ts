@@ -1,34 +1,35 @@
 import { ActionError, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, permissionScopeKey, subjectKeyOf, type PermissionGrantRecord, type PermissionScope, type PermissionSubject } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionScopeKey, subjectKeyOf, unattendedWorkId, type PermissionGrantRecord, type PermissionScope, type PermissionSubject } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginManifest, PluginStartContext, PluginUnattendedClient, UnattendedCoverage } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, outsidePluginAction, workBehind } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { runBackgroundWorkIn } from "./product-home.js";
 import { type openForReading, type ProjectReading, readingCaller, readKey } from "./unattended-reading.js";
 
-// Work with nobody there (decision 119, S-unattended-work): what a person let run by itself is one grant under `workflow:<id>`, written from the
-// platform's own card (`plugin-grant-card-http.ts`) and by nothing else. The Host then calls the plugin's own command as that work. Everything it
+// Work with nobody there (decision 119, S-unattended-work): what a person let run by itself is one grant under `workflow:<plugin_uuid>:<id>`,
+// written from the platform's own card (`plugin-grant-card-http.ts`) and by nothing else. The Host then calls the plugin's own command as that work. Everything it
 // does goes through the ordinary chain, as a caller of the `workflow` audience that is no person: the kernel refuses it deletions and sends
 // (S-irreversible-callers), and its background work asks this grant again for every target (S-43).
 
 const off = () => new ActionError("actions.forbidden", "This work is not turned on to run by itself", { text_key: "workbench.unattended.error.off" });
-const narrow = () => new ActionError("actions.forbidden", "Work with nobody there cannot list what other plugins offer", { text_key: "workbench.unattended.error.narrow" });
-const beyond = () => new ActionError("actions.forbidden", "This work was not turned on for that action", { text_key: "workbench.unattended.error.beyond" });
+const narrow = () => new ActionError("actions.forbidden", "Work with nobody there cannot list what other plugins offer", { text_key: "workbench.unattended.error.narrow", recovery: "ask_person" });
+const beyond = () => new ActionError("actions.forbidden", "This work was not turned on for that action", { text_key: "workbench.unattended.error.beyond", recovery: "ask_person" });
 
-export const unattendedSubject = (id: string): PermissionSubject => ({ kind: "workflow", workflowId: id });
+/** Whom such work is to the permission service, by its full name (`unattendedWorkId`). */
+export const unattendedSubject = (workId: string): PermissionSubject => ({ kind: "workflow", workflowId: workId });
 const scopeOf = (projectId: string): PermissionScope => ({ kind: "partition", partitionId: projectId });
 
-/** The allow that stands for this work in this project, when it is this plugin's. */
-export function unattendedGrant(service: Pick<LocalPermissionService, "listGrantsSync">, projectId: string, pluginUuid: string, id: string): (PermissionGrantRecord & { readonly coverage: Readonly<Record<string, unknown>> & UnattendedCoverage }) | undefined {
-  const rows = service.listGrantsSync({ scopeKey: permissionScopeKey(scopeOf(projectId)), subjectKey: subjectKeyOf(unattendedSubject(id)), capabilityPrefix: capability.runsByItself });
+/** The allow that stands in this project for the work of this full name, when it is this plugin's. */
+export function unattendedGrant(service: Pick<LocalPermissionService, "listGrantsSync">, projectId: string, pluginUuid: string, workId: string): (PermissionGrantRecord & { readonly coverage: Readonly<Record<string, unknown>> & UnattendedCoverage }) | undefined {
+  const rows = service.listGrantsSync({ scopeKey: permissionScopeKey(scopeOf(projectId)), subjectKey: subjectKeyOf(unattendedSubject(workId)), capabilityPrefix: capability.runsByItself });
   if (rows.some(row => row.effect === "deny")) return undefined;
   const found = rows.find(row => row.effect === "allow" && row.capability === capability.runsByItself), coverage = found?.coverage as UnattendedCoverage | undefined;
   return found && coverage?.plugin_uuid === pluginUuid ? { ...found, coverage: coverage as never } : undefined;
 }
 
-/** Aborts once what the person let run under this id here is taken back, whoever does its work by then (C-09); `ended` lets go of the watch. */
-export const unattendedTakenBack = (service: Pick<LocalPermissionService, "revocationSignal">, projectId: string, id: string, ended: AbortSignal): AbortSignal =>
-  service.revocationSignal({ scopeKey: permissionScopeKey(scopeOf(projectId)), subjectKey: subjectKeyOf(unattendedSubject(id)), capability: capability.runsByItself }, ended);
+/** Aborts once what the person let run under this full name here is taken back, whoever does its work by then (C-09); `ended` lets go of the watch. */
+export const unattendedTakenBack = (service: Pick<LocalPermissionService, "revocationSignal">, projectId: string, workId: string, ended: AbortSignal): AbortSignal =>
+  service.revocationSignal({ scopeKey: permissionScopeKey(scopeOf(projectId)), subjectKey: subjectKeyOf(unattendedSubject(workId)), capability: capability.runsByItself }, ended);
 
 export interface UnattendedOptions {
   /** The Home, whose language last used is the one such work speaks: nobody has a page open. */
@@ -48,7 +49,7 @@ export interface UnattendedOptions {
 /** `services.unattended`; none for a plugin that declares nothing a person could let run by itself. */
 export function pluginUnattendedFor(manifest: PluginManifest, context: PluginStartContext, options: UnattendedOptions): PluginUnattendedClient | undefined {
   if (!manifest.actions?.some(({ action }) => action.trusted_grant)) return undefined;
-  const grantOf = (id: string) => { const service = options.permissions(); return service && unattendedGrant(service, options.project_id, manifest.plugin_uuid, id); };
+  const grantOf = (id: string) => { const service = options.permissions(); return service && unattendedGrant(service, options.project_id, manifest.plugin_uuid, unattendedWorkId(manifest.plugin_uuid, id)); };
   return Object.freeze<PluginUnattendedClient>({
     standing: id => {
       options.assertActive();
@@ -62,11 +63,15 @@ export function pluginUnattendedFor(manifest: PluginManifest, context: PluginSta
       if (!own) throw beyond();
       if (!service || !grant || grant.coverage.version !== version) throw off();
       const reference = { capability_id: own.capability_id, provider_id: context.provider_id };
-      const caller = unattendedCaller({ ...options, id, grant, own: { reference, effect: own.action.effect, permissions: own.action.permissions }, service, current: () => grantOf(id) });
+      const name = unattendedWorkId(manifest.plugin_uuid, id), outer = currentPluginInvocation()?.caller;
+      const caller = unattendedCaller({ ...options, id: name, grant, own: { reference, effect: own.action.effect, permissions: own.action.permissions }, service, current: () => grantOf(id) });
+      // What set it off goes on with it: it is asked for outside every call from here on. Begun again as its last time ends, it is not set off by what
+      // had set that off: something else may have changed since, the person's own hand included.
+      const behind = outer?.principal.kind === "workflow" && outer.principal.workflow_id === name ? {} : workBehind(outer);
       // Its own instance stays up for as long as the call runs, and whatever work the call accepted.
       const held = await options.startPeer?.(manifest.plugin_uuid);
       caller.hold(held);
-      try { return await outsidePluginAction(() => runBackgroundWorkIn(options.home, locale => options.client.invoke({ ...caller.context, locale }, reference, input))) as Output; }
+      try { return await outsidePluginAction(() => runBackgroundWorkIn(options.home, locale => options.client.invoke({ ...caller.context, ...behind, locale }, reference, input))) as Output; }
       finally { caller.answered(); }
     },
     withdraw: async id => {
@@ -78,6 +83,7 @@ export function pluginUnattendedFor(manifest: PluginManifest, context: PluginSta
 }
 
 interface UnattendedCall extends UnattendedOptions {
+  /** Its full name. */
   readonly id: string;
   readonly grant: PermissionGrantRecord & { readonly coverage: UnattendedCoverage };
   readonly own: { readonly reference: Required<Pick<ActionReference, "capability_id">> & { readonly provider_id: string }; readonly effect: string; readonly permissions: readonly string[] };

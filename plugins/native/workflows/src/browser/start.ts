@@ -64,8 +64,11 @@ function noteHtml(page: WorkflowsPage): string {
     const words = said.by === "assistant" ? t("workflows.start.changed-assistant", { time: at! }) : said.by === "tool" ? t("workflows.start.changed-tool", { time: at! }) : t("workflows.start.changed-computer", { time: at! });
     return problem(words, look + back(t("workflows.start.back"))) + (auto.was ? changesHtml(page, auto.was) : "");
   }
-  if (said?.kind === "gone") return problem(t("workflows.start.gone", { thing: flow.start?.watch ? quoted(page, flow.start.watch) : "" }), button(t("workflows.start.other-thing"), "word", { step: "", about: "thing" }) + (flow.start?.time ? button(t("workflows.start.time-only"), "watch-off", {}, "ghost") : ""));
-  if (said?.kind === "loop") return problem(t("workflows.start.loop", { title: said.title || t.text("workflows.flow.untitled") }), `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-wf-open="${esc(said.workflow_id)}">${t("workflows.start.see-other")}</button>` + (flow.start?.time && flow.start.watch ? button(t("workflows.start.time-only"), "watch-off", {}, "ghost") : ""));
+  // What it watches stands in its way, not in that of its times.
+  const another = button(t("workflows.start.other-thing"), "word", { step: "", about: "thing" }) + (flow.start?.time ? button(t("workflows.start.time-only"), "watch-off", {}, "ghost") : "");
+  if (said?.kind === "gone") return problem(t("workflows.start.gone", { thing: flow.start?.watch ? quoted(page, flow.start.watch) : "" }), another);
+  if (said?.kind === "loop" && !said.workflow_id) return problem(t("workflows.start.loop-plugin", { thing: flow.start?.watch ? quoted(page, flow.start.watch) : "" }), another);
+  if (said?.kind === "loop") return problem(t("workflows.start.loop", { title: said.title || t.text("workflows.flow.untitled") }), `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-wf-open="${esc(said.workflow_id!)}">${t("workflows.start.see-other")}</button>` + (flow.start?.time && flow.start.watch ? button(t("workflows.start.time-only"), "watch-off", {}, "ghost") : ""));
   if (auto.owes && flow.start?.watch) return problem(t("workflows.start.owes", { thing: quoted(page, flow.start.watch) }), "");
   if (said?.kind === "cut") return problem(t("workflows.start.cut", { time: at! }), "");
   if (said?.kind === "busy") return problem(t("workflows.start.busy", { time: at! }), "");

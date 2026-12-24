@@ -417,7 +417,7 @@ export const capability = {
    */
   clientUse: "client:use",
   /**
-   * A workflow the person let run with nobody there (decision 119): a lasting allow in its project under `workflow:<id>`, recorded by the Host from
+   * A workflow the person let run with nobody there (decision 119): a lasting allow in its project under `workflow:<plugin_uuid>:<id>`, recorded by the Host from
    * the platform's own card and by nothing else. Its coverage is what that card listed (`UnattendedCoverage`): the work reaches those actions, each
    * as it was then, and never a deletion or a send. Without it nothing is asked: the workflow does not run by itself.
    */
@@ -464,11 +464,18 @@ export function mcpActionReference(key: string): ExactActionReference | undefine
   } catch { /* A malformed grant names no action. */ }
 }
 
+/**
+ * The full name of work a plugin lets run with nobody there: `id` is the plugin's own name for it (`services.unattended`), and two plugins may use
+ * the same one. Its grant is kept, and its calls are made (`principal.workflow_id`), under this name.
+ */
+export const unattendedWorkId = (pluginUuid: PluginUuid, id: string): string => `${pluginUuid}:${id}`;
+
 /** Who is calling, as the Host signs it into the call context (C-05). Never read from input. A subagent calls as its parent. */
 export type CallPrincipal =
   | { readonly kind: "human"; readonly entry: "workbench" | "desktop" | "cli" }
   | { readonly kind: "assistant" }
   | { readonly kind: "scheduled_task"; readonly task_id: string }
+  /** Work of a plugin that the person let run with nobody there, by its full name (`unattendedWorkId`). */
   | { readonly kind: "workflow"; readonly workflow_id: string }
   | { readonly kind: "plugin"; readonly plugin_uuid: PluginUuid }
   | { readonly kind: "mcp_client"; readonly client_id: string }

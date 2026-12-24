@@ -469,8 +469,9 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
     },
     async setNetwork(ref, network) {
       const { saved } = await open(ref);
-      if (saved.parent_run || saved.handed_from) throw agentErrors.session_unknown("A sub-task follows its conversation's network switch", { key: "common.error.invalid" });
+      if (saved.parent_run || saved.handed_from && !saved.handed_from.taken_as) throw agentErrors.session_unknown("A sub-task follows its conversation's network switch", { key: "common.error.invalid" });
       await deps.network.setConversation(ref.session_id, network === "on");
+      if (network === "on" && await deps.network.switchedOff(ref.session_id)) throw agentErrors.review_not_permitted("The conversation that handed this work out has the network off", { key: "workbench.agent-network.error.follows" });
     },
     async continue(ref, writes) {
       const { saved, session } = await open(ref);
@@ -489,7 +490,7 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
         throw error;
       });
       const ids = checkFirst.map(item => item.effect.id);
-      if (!await index.read(next.id)) await index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title: saved.title, owner: saved.owner, attempts: [], conversation, continues: saved.ref.id,
+      if (!await index.read(next.id)) await index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title: saved.title, owner: saved.owner, attempts: [], conversation, continues: saved.ref.id, ...(saved.item_id === undefined ? {} : { item_id: saved.item_id }),
         earlier_plan: latestPlan(saved), ...(saved.step_pause_mode ? { step_pause_mode: saved.step_pause_mode } : {}), ...(saved.network_off ? { network_off: true as const } : {}), ...(ids.length ? { handoff_effects: ids } : {}),
         ...(saved.handed_out ? { handed_out: saved.handed_out } : {}), ...(saved.handed_back ? { handed_back: saved.handed_back } : {}), ...(saved.handed_from ? { handed_from: saved.handed_from } : {}) });
       await boards.moved(saved.ref.id, next.id);

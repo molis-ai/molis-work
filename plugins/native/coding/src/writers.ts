@@ -1,4 +1,4 @@
-import type { WriterFileTarget, WriterWorktree } from "./executor.js";
+import type { WriterFileTarget, WriterWorktree } from "./git-actions.js";
 import { codingErrors, codingText } from "./words.js";
 import { createInFlightCoalescer, type InFlightCaller } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentWriteCheckResult, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";

@@ -10,7 +10,7 @@ import { executorHandedActions, type ExecutorHandedWork, type ExecutorTaker } fr
 import type { AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ExecutorHandedWorks, executorHandedRegistration, goOnHanded, handedWorksOf, onwardHanded } from "../apps/local-host/dist/assistant/executor-handed.js";
 import { handedConversation, type HandedConversation } from "../apps/local-host/dist/assistant/handed-conversation.js";
-import { EXECUTOR_MODES, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
+import { EXECUTOR_MODES, standingOf, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 
 // 115-9 ④: a plugin hands a piece of the person's work to one that changes the project's own files. Held to what `assistant.handed.*` is held to
 // (C-11): the person started it, a plugin passes it on; and that plugin is told how it goes, never what was said.
@@ -19,16 +19,16 @@ const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69", OTHER = "c0e291ad-8f48-464e-
 async function bench(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "executor-handed-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const awake: string[] = [], watched: string[] = [], works = new Map<string, AbortController>(), called: { role: string; input: Record<string, any> }[] = [], world = { /** What the platform is told of the rounds that are to begin. */ starts: [] as object[], workspace_id: FOLDER as string | null, runs: [] as Record<string, unknown>[], refuse: null as Error | null, deleted: false, /** What happens as a round is accepted, before its answer is given. */ accepts: null as (() => void) | null, views: roleViews(CODER, "Coder", "coder_session"), gate: null as Promise<void> | null,
+  const awake: string[] = [], watched: string[] = [], works = new Map<string, AbortController>(), called: { role: string; input: Record<string, any> }[] = [], world = { /** What the platform is told of the rounds that are to begin. */ starts: [] as object[], workspace_id: FOLDER as string | null, runs: [] as (Record<string, unknown> & { phase: string })[], refuse: null as Error | null, deleted: false, /** What happens as a round is accepted, before its answer is given. */ accepts: null as (() => void) | null, views: roleViews(CODER, "Coder", "coder_session"), gate: null as Promise<void> | null,
     begins: "run-1", /** The conversation as the platform holds it; none as for a plugin whose rounds are not the platform's. */
     held: null as Pick<HandedConversation, "next" | "started"> | null, /** The conversation is to be checked after a restart. */ recovery: null as { message: string } | null, /** Rounds there that the person began. */ theirs: [] as string[], ended: [] as string[][], /** Since when each piece of work may run by itself. */ standing: new Map<string, string>() };
   const client = { discover: async () => world.views, discoverOne: async () => undefined, invoke: async ({ capability_id }: { capability_id: string }, input: Record<string, unknown>) => {
     const role = roleOfCapability(CODER, capability_id);
     called.push({ role, input });
     if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false, workspace_id: world.workspace_id };
-    if (role === "session.open") { await world.gate; return { session_id: `session-${called.filter(one => one.role === "session.open").length}` }; }
+    if (role === "session.open") { await world.gate; const session_id = `session-${called.filter(one => one.role === "session.open").length}`; return { session_id, runtime_session_id: session_id }; }
     if (role === "session.read" && world.deleted) throw new ActionError("coding.session_unknown", "Session not found", { kind: "not_found", text_key: "common.error.not-found" });
-    if (role === "session.read") return { session_id: input.session_id, title: "", mode: null, runs: world.runs, runtime_session_id: null, recovery: world.recovery, for_caller: null };
+    if (role === "session.read") return { session_id: input.session_id, title: "", state: standingOf(world.runs), mode: null, runs: world.runs, runtime_session_id: null, recovery: world.recovery, for_caller: null };
     if (role === "run.control") return { accepted: true };
     if (role === "run.start") { world.accepts?.(); if (world.refuse) throw world.refuse; return { run_id: world.begins }; }
     throw new Error(role);
@@ -45,8 +45,8 @@ async function bench(t: TestContext) {
     audience: "workflow", principal: { kind: "human", entry: "workbench" }, delegated_by: GIT, permissions: ["agent:run"], beforeEffect: async () => {}, ...caller } as unknown as ActionExecutionContext, input) as O;
   const starts = () => called.filter(one => one.role === "run.start").map(one => one.input);
   /** The platform is about to have the conversation go on by itself: `wait` says whose that next round is. */
-  const goOn = async (start: () => Promise<AgentContinuationStartAnswer>, by: "agent" | "app" = "agent") => goOnHanded(home, { collaboration: { read: async () => [{ session_id: "r", wait: { by } }], lastStarted: async () => ({ started: world.held?.started, latest: "" }) } } as never,
-    { runtime_id: "prologue", project_id: PROJECT, session_id: "r", owner: { plugin_id: CODER, install_id: "i" }, request_key: "k", wait_id: "wait-1", taskboard_id: "b", node_id: "n", rounds_alone: 0 }, start);
+  const goOn = async (start: () => Promise<AgentContinuationStartAnswer>, by: "agent" | "app" = "agent", { boards, ...at }: { session_id?: string; owner?: { plugin_id: string; install_id: string }; boards?: unknown } = {}) => goOnHanded(home, { collaboration: { boards, read: async () => [{ session_id: "r", wait: { by } }], lastStarted: async () => ({ started: world.held?.started, latest: "" }) } } as never,
+    { runtime_id: "prologue", project_id: PROJECT, session_id: "r", owner: { plugin_id: CODER, install_id: "i" }, request_key: "k", wait_id: "wait-1", taskboard_id: "b", node_id: "n", rounds_alone: 0, ...at }, start);
   /** A role that conversation gave work to is about to start a round, for its round `run`: the person's own there are `person`. */
   const onward = (start: () => Promise<string>, run = world.held?.started ?? "") => onwardHanded(home, { collaboration: { lastStarted: async (_session: string, upTo: string) => ({ started: upTo, latest: upTo }) } } as never, PROJECT, CODER, { session_id: "r", run_id: run }, start);
   return { world, goOn, onward, leave: () => leave(), called, starts, awake, watched, works, /** The Host is started again: what it kept in memory is gone. */ restart: () => { watched.length = 0; handlers = started(); }, takers: (caller?: Partial<ActionExecutionContext>) => call<{ takers: ExecutorTaker[] }>(executorHandedActions.takers, {}, caller),
@@ -322,7 +322,7 @@ test("S-executor-handed a round the person queued there hides no role still at w
     collaboration: { read: async () => [{ session_id: "s", wait: { wait_id: "queued", by: "app", run_id: undefined } }], control: async () => { throw new Error("the person's own wait"); },
       lastStarted: async (_session: string, upTo = "run-2") => ({ started: upTo === "person" ? "person" : "run-1", latest: upTo }) },
     readSession: async ({ session_id }: { session_id: string }) => ({ owner: { plugin_id: "coder" }, runs: session_id === "s" ? [] : [{ session_id, run_id: `${session_id}-1` }] }),
-    read: async (run: { run_id: string }) => ({ ref: run, phase: "completed", turn_changes: [{ turn: 0, sequence: 1, at: null, files: [{ path: run.run_id, digest: "d" }] }] }),
+    read: async (run: { run_id: string }) => ({ ref: run, phase: "completed", frozen: { directories: { execution: { kind: "folder", workspace_id: run.run_id === "c-1" ? "elsewhere" : "here" } } }, turn_changes: [{ turn: 0, sequence: 1, at: null, files: [{ path: run.run_id, digest: "d" }] }] }),
     control: async (run: { run_id: string }) => { stopped.push(run.run_id); }, subagents: { list: async (run: { run_id: string }) => { ended.push(run.run_id); return []; } }, background: { read: async () => [] },
   };
   const look = async () => (await handedConversation(runtime as never, "p", "coder", at.session_id, "run-1", "person", () => ({ parts: async () => parts, end: async (_session: string, _control: unknown, rounds?: readonly { run_id: string }[]) => { ended.push(rounds!.map(round => round.run_id)); } }) as never))!;
@@ -333,6 +333,30 @@ test("S-executor-handed a round the person queued there hides no role still at w
   assert.deepEqual([ended, stopped], [[["run-1", "run-2"], "run-1", "run-2", "a-1"], []], "the role the person went on with is theirs");
   parts = [part("a", "run-2", "completed"), part("b", undefined, "running")];
   assert.deepEqual([(await look()).next, (await look()).busy], [null, false]);
+  // One that another plugin took is counted the same, and what it wrote in another folder is no file of this one.
+  parts = [part("a", "run-2", "completed"), part("c", "run-2", "waiting-review")];
+  assert.deepEqual([(await look()).next, (await (await look()).wrote(rounds)).flatMap(turn => turn.files.map(file => file.path))], ["running", ["a-1"]]);
+});
+
+test("C-09 S-executor-handed S-agent-handover a conversation another plugin took goes on by itself only while the work it came from may", async t => {
+  const b = await bench(t), start = async () => ({ run: { session_id: "taken", run_id: "next" } }), stopped = { refused: { code: "agent.continuation_stopped" } };
+  await b.run();
+  b.world.runs = [{ ref: { session_id: "r", run_id: "run-1" }, phase: "completed", turns: [], activity: [] }];
+  b.world.held = { next: "running", started: "run-1" };
+  // Coder's conversation "r" handed a part to another plugin, whose own conversation it is ("taken").
+  const owner = (plugin_id: string) => ({ plugin_id, project_id: PROJECT, install_id: "i", actor_id: "person" });
+  let theirs = false, known = true;
+  const sessions: Record<string, unknown> = { r: { owner: owner(CODER), rounds: [] }, get taken() { return { owner: owner("taker"), handed_from: { board: "board-r", role_id: "maker", as: null, taken_as: "made:1" }, rounds: [{ run_id: "x", given: { text: "", person: theirs } }] }; } };
+  const boards = { handouts: { load: async () => {}, session: (id: string) => sessions[id], conversationOf: () => known ? "r" : undefined, of: () => [{ part_id: "taken", instruction_run: "run-1", instruction_session: "r" }] } };
+  const goOn = () => b.goOn(start, "agent", { session_id: "taken", owner: { plugin_id: "taker", install_id: "i" }, boards });
+  assert.deepEqual(await goOn(), await start());
+  known = false;
+  assert.ok("later" in await goOn(), "whose part it is cannot be told: not now");
+  known = true;
+  await b.stop();
+  assert.deepEqual(await goOn(), stopped);
+  theirs = true;
+  assert.deepEqual(await goOn(), await start(), "what the person went on with there is theirs");
 });
 
 test("S-partition-wake-scope a round handed over is begun for the work it was handed over for, so that what it changes is not taken for somebody else's", async t => {

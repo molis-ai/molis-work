@@ -79,6 +79,7 @@ export type {
   AgentDeliveryReport,
   AgentDelivery,
   AgentDelegation,
+  AgentHandoutInput, AgentHandoutPermit,
   AgentReportRange,
   AgentMemoryTools,
   AgentActionClient,

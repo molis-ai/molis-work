@@ -1,8 +1,9 @@
 import type { AgentConversationBoardPort, AgentHandout, AgentHandoutPending } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { savedRefusal } from "../adapters/prologue-refusals.js";
+import { holdPermit } from "./hand-over.js";
 import { assertAssignedRole, dispatchRole } from "./roles.js";
-import { boardsOf, checked, handoutChanged as changed, handoutOf, handoutRequest, inHandoutEffect, openSteps, WAITS_FOR_PARTS } from "./parts.js";
+import { boardsOf, checked, handoutChanged as changed, handoutOf, handoutRequest, inHandoutEffect, openSteps, permissionOf, WAITS_FOR_PARTS } from "./parts.js";
 import type { DispatchConversation, DispatchInput, DispatchScene } from "./port.js";
 
 /** A part that waits for its turn is already assigned on the board. Its record holds just the input nobody has taken up yet. */
@@ -28,7 +29,7 @@ export class DispatchStarts {
   async guardRound(part: DispatchConversation, requested: boolean) {
     const parent = this.scene.parentOf(part);
     if (!parent) throw changed();
-    const next = requested ? await this.scene.permission(part) : undefined;
+    const next = requested ? await permissionOf(this.scene, part) : undefined;
     const check = await this.guard(parent, part, () => next?.assertCurrent(), next?.version);
     return { check, accepted: async () => {
       const { boards } = await this.boards(parent);
@@ -36,28 +37,28 @@ export class DispatchStarts {
     } };
   }
 
-  /** A part does the work as the role it was handed to, on the two permissions it was handed out under. */
+  /** A part does the work as the role it was handed to, on the two permissions it was handed out under. In another plugin it works as that plugin has it, which its own standing answers for. */
   async guard(parent: DispatchConversation, part: DispatchConversation, also?: () => void, renewed?: string) {
     const check = await this.permits(parent, part, also, renewed);
-    if (part.role) assertAssignedRole(await this.scene.roles?.(parent) ?? null, part.role);
+    if (part.role && !part.taken) assertAssignedRole(await this.scene.roles?.(parent) ?? null, part.role);
     return check;
   }
 
-  /** Recheck the same two permissions at each asynchronous boundary, including cleanup. */
-  private async permits(parent: DispatchConversation, part: DispatchConversation, also: () => void = () => {}, renewed?: string) {
-    const { scene } = this, issuer = await scene.permission(parent), recipient = await scene.permission(part);
+  /** Recheck the same two permissions at each asynchronous boundary, including cleanup. `givers`: that of the conversation that hands out alone, for a part that has not gone yet. */
+  private async permits(parent: DispatchConversation, part: DispatchConversation, also: () => void = () => {}, renewed?: string, givers = false) {
+    const { scene } = this, issuer = await scene.permission(parent), recipient = givers ? undefined : await permissionOf(scene, part);
     const { boards } = await this.boards(parent);
     const check = (purpose?: "stop-record") => {
       // Only the runtime's personal stop receipt may outlive a stopped execution grant.
       // Stopping a whole work also ends the issuer. The original caller still checks separately.
       if (purpose === "stop-record") {
-        if (!recipient.stoppedByPerson()) throw changed();
+        if (!recipient?.stoppedByPerson()) throw changed();
         if (!issuer.stoppedByPerson()) { issuer.assertCurrent(); issuer.assertSettled?.(); }
-      } else { also(); for (const one of [issuer, recipient]) { one.assertCurrent(); one.assertSettled?.(); } }
+      } else { also(); for (const one of [issuer, recipient]) { one?.assertCurrent(); one?.assertSettled?.(); } }
       const current = scene.conversation(part.id), origin = scene.conversation(parent.id), handout = handoutOf(boards, origin, part);
       if (this.slots.closed || !origin || !current || !handout || origin.gone || current.gone || current.taken_back || origin.session_id !== parent.session_id
         || current.handed_on !== origin.board || part.session_id && part.session_id !== current.session_id || origin.space !== current.space
-        || handout.parent_version !== issuer.version || (renewed ?? handout.child_version) !== recipient.version) throw changed();
+        || handout.parent_version !== issuer.version || recipient && (renewed ?? handout.child_version) !== recipient.version) throw changed();
     };
     check();
     return check;
@@ -69,7 +70,7 @@ export class DispatchStarts {
     const { scene } = this, issuer = await scene.permission(parent);
     const checkParent = () => { assertCurrent(); issuer.assertCurrent(); };
     checkParent();
-    const recipient = await scene.permission(part, checkParent);
+    const recipient = await permissionOf(scene, part, checkParent);
     const check = () => { checkParent(); recipient.assertCurrent(); recipient.assertSettled?.(); };
     check();
     const { adapter, boards } = await this.boards(parent), effect = checked(check);
@@ -130,7 +131,7 @@ export class DispatchStarts {
     if (this.slots.closed) return;
     if (handout?.pending?.node_id !== node_id) { this.slots.forget(id); return; }
     const read = async () => (await boards.read(parent.board!)).find(node => node.node_id === node_id);
-    const step = await read(), held = await scene.holdParent(parent), guard = await this.permits(parent, part, held);
+    const step = await read(), held = await scene.holdParent(parent), guard = await this.permits(parent, part, held, undefined, part.taken !== undefined);
     const check = () => {
       const current = scene.conversation(id);
       if ((current?.role?.id ?? null) !== handout.role || handoutOf(boards, parent, part)?.pending?.node_id !== node_id) throw changed();
@@ -150,11 +151,17 @@ export class DispatchStarts {
     }
     if (step.state !== "ready") throw changed();
     try {
-      if (part.role) {
-        const catalog = await scene.roles?.(parent) ?? null;
-        dispatchRole(catalog, part.role.id); assertAssignedRole(catalog, part.role);
+      if (part.taken) {
+        // It has not gone while it waited for its turn: the person's yes, and whether that plugin still takes it, are looked at now. A no ends it here.
+        const may = await holdPermit(scene, parent, { plugin_id: part.taken.plugin_id, once: handout.let_once === true }), there = await this.permits(parent, part, held);
+        await scene.start(part, pending, request, () => { check(); may(); there(); });
+      } else {
+        if (part.role) {
+          const catalog = await scene.roles?.(parent) ?? null;
+          dispatchRole(catalog, part.role.id); assertAssignedRole(catalog, part.role);
+        }
+        await scene.start(part, pending, request, check);
       }
-      await scene.start(part, pending, request, check);
     } catch (error) {
       // A revoked authority cannot close the step or send a fresh notice. An uncertain dispatch cannot be repeated.
       check();

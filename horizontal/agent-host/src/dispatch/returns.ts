@@ -1,6 +1,6 @@
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentBoardCell, AgentConversationBoardPort, AgentHandedBack, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { planTextMaterial, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, planTextMaterial, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { factualQuestion, questionInformation, verifiedAnswer } from "../delegation-facts.js";
 import { agentErrors } from "../errors.js";
 import { boardsOf, checked, handoutChanged, handoutOf, inHandoutEffect, lastEnded, NO_LONGER_HANDED, openSteps, partSteps, personsOwn, receiptOf, unstartedOf } from "./parts.js";
@@ -127,7 +127,7 @@ export class DispatchReturns {
   /** What was handed back since its latest round began, as a material of the round that starts now. */
   async material(parent: DispatchConversation, checks: Array<() => void>, told: HandedBackNow): Promise<AgentTextMaterial[]> {
     if (parent.handed_on || !parent.board) return [];
-    told.returned.push(...await (await boardsOf(this.scene)).boards.returned(parent.board));
+    told.returned.push(...await (await boardsOf(this.scene)).boards.asking(parent.board));
     const latest = await this.latest(parent), back = await this.back(parent, true, latest);
     // What the round before read by itself is receipted with this round: from here on the receipts alone say what was handed back.
     told.delivered.push(...this.readItself(parent, latest));
@@ -161,6 +161,13 @@ export class DispatchReturns {
   async asksParent(part: DispatchConversation): Promise<boolean> {
     const parent = this.scene.parentOf(part);
     return Boolean(parent && !parent.gone && parent.held !== "paused" && parent.held !== "stopped" && await this.question(parent, part));
+  }
+
+  /** Whether it is the person's to answer: the conversation above cannot tell it from what it knows, or was told of it, had its turn, and did not. */
+  async asksPerson(part: DispatchConversation): Promise<boolean> {
+    if (!await this.asksParent(part)) return true;
+    const parent = this.scene.parentOf(part)!, question = await this.question(parent, part), latest = await this.latest(parent), { boards } = await boardsOf(this.scene);
+    return question !== undefined && handedTo(boards.handouts.told(parent.session_id!)).has(questionReceipt(question.pending)) && (!latest || isTerminalAgentPhase(latest.phase));
   }
 
   /**
@@ -234,7 +241,7 @@ export class DispatchReturns {
   async supply(parent: DispatchConversation, part: DispatchConversation, pendingId: string, facts: readonly string[], guard: () => void) {
     const original = await this.question(parent, part), sender = await this.latest(parent), { boards } = await boardsOf(this.scene), handout = handoutOf(boards, parent, part);
     if (!original || original.pending.pending_id !== pendingId || !handout || sender?.phase !== "running") throw questionGone();
-    const { run, pending } = original, { basis, answer } = verifiedAnswer(pending, facts, this.scene.words(parent, handout), unsupportedFact);
+    const { run, pending } = original, { basis, answer } = verifiedAnswer(pending, facts, await this.scene.words(parent, handout), unsupportedFact);
     const assertCurrent = () => {
       guard();
       if (this.scene.latestRun(parent) !== sender.ref.run_id || this.scene.latestRun(part) !== run.ref.run_id) throw questionGone();

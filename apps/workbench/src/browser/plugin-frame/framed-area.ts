@@ -259,6 +259,8 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     entry.dom = dom; entry.movedAt = entry.looked = performance.now();
     if (!looking) looking = view.setInterval(lookOver, LOOK_MS);
     dom.cleanup = entry.options.mount(surface);
+    // It is measured in this very frame, where it may still be coming in, and nobody was watching yet to see that start: it is measured again in the next.
+    schedule();
     return dom;
   };
   const place = (entry: AreaEntry, { owner, clip, room }: ReturnType<typeof geom.measureFrame>) => {

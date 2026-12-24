@@ -132,8 +132,10 @@ export class FeedSourceService {
   }
 
   setEnabled(sourceId: string, enabled: boolean): FeedSourceRecord {
-    this.activeSource(sourceId);
-    const source = this.feed.sources.setEnabled(this.projectId, sourceId, enabled);
+    const before = this.activeSource(sourceId);
+    let source = this.feed.sources.setEnabled(this.projectId, sourceId, enabled);
+    // Disconnecting forgot how far it had read, so its next pull is a first one again.
+    if (enabled && !before.enabled && before.status === "disconnected") source = this.feed.sources.upsert({ ...source, last_sync_at: null, last_outcome: null });
     this.ports.appendEvent(this.projectId, sourceId, enabled ? "feed_source.resumed" : "feed_source.paused",
       journalReason(enabled ? "feed.journal.source-resumed" : "feed.journal.source-paused"));
     return source;
@@ -182,7 +184,7 @@ export class FeedSourceService {
     }
     const updated = this.feed.sources.upsert({
       ...source, name, description, config: { ...config, ...(scope == null ? {} : { scope }) }, cursor,
-      ...(!changed ? {} : { status: source.enabled ? "active" : "paused", last_error_code: null }), updated_at: now,
+      ...(!changed ? {} : { status: source.enabled ? "active" : "paused", last_sync_at: null, last_outcome: null, last_error_code: null }), updated_at: now,
     });
     this.ports.appendEvent(this.projectId, updated.source_id, "feed_source.configuration_updated", journalReason("feed.journal.configuration-updated"));
     return updated;

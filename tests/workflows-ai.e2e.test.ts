@@ -269,5 +269,5 @@ test("a run of before that still waits for a send shows what would go out as soo
   await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
   await waitFor(`document.querySelector('[data-wf=run][data-run="${waits}"]')`);
   await click(`[data-wf=run][data-run="${waits}"]`);
-  await browser.waitFor("document.querySelector('[data-send-area] [data-send-field=\"title\"]')?.value === '周六见'", 15_000);
+  await browser.waitFor("document.querySelector('[data-send-area] [data-send-field=\"0\"]')?.value === '周六见'", 15_000);
 });

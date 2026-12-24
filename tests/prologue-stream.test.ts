@@ -1,9 +1,10 @@
 // PA-22: base SDK adoption behavior and retained review/budget boundaries.
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import test from "node:test";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 import { agentHostNoticeText } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { type PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
+import { type PrologueUsageReceipt, savedAgentHistoryView } from "@molis-ai/molis-work-service-agent-host";
 import {
   applyRunEvent,
   closeInterruptedPrologueStream,
@@ -15,6 +16,7 @@ import {
 } from "@molis-ai/molis-work-service-agent-host/testing";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 
+const { buildExport } = await import(createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url)).resolve("@prologue/sdk")) as { buildExport(input: object): object };
 const AT = "2026-09-19T00:00:00.000Z";
 
 test("SAI-03/07: peer results remain notices while person input remains a user message", () => {
@@ -162,6 +164,19 @@ test("推理作为活动出现，按原顺序与正文、工具调用分开，�
   apply(state, { type: "reasoning-delta", text: "x".repeat(20_000) }, { type: "completed" });
   const long = state.activity.at(-1)!;
   assert.equal(long.output!.length, 16_384); assert.equal(long.output_truncated, true); assert.equal(long.state, "completed", "结束时推理随之收尾");
+});
+
+test("CUI-25: the history another device reads keeps what the model thought apart from what it answered, in order", () => {
+  const events = [
+    { type: "prompt", role: "user", source: "person", text: "修一下登录", atMs: 1 },
+    { type: "reasoning-delta", text: "先确认登录入口，" }, { type: "reasoning-delta", text: "再看会话校验。" },
+    { type: "text-delta", text: "我先读" }, { type: "reasoning-delta", text: "" }, { type: "text-delta", text: "登录文件。" },
+    { type: "reasoning-delta", text: "入口在 src/login.ts。" }, { type: "text-delta", text: "已修好。" }, { type: "completed" },
+  ];
+  const { runs } = savedAgentHistoryView(JSON.stringify(buildExport({ sessionId: "s", runs: [{ runId: "r", events }] })));
+  assert.deepEqual(runs[0]!.messages.map(message => [message.role, message.text]), [
+    ["user", "修一下登录"], ["reasoning", "先确认登录入口，再看会话校验。"], ["assistant", "我先读登录文件。"], ["reasoning", "入口在 src/login.ts。"], ["assistant", "已修好。"],
+  ]);
 });
 
 test("a tool result completes exactly its own call", () => {

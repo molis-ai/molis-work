@@ -94,7 +94,7 @@ test("S-51 a follow-up scheduled before its executor plugin is revoked, or the p
 
     // The Assistant as the Host composes it, with the person's own clients.
     const { service, store } = assistantServiceFor({ localHost: local, homeDirectory: home, agentHost: agents, agentReady: async () => {},
-      projectTitle: async () => "执行方撤权", projectReference: async () => reference, pages: async () => [] });
+      projectTitle: async () => "执行方撤权", projectReference: async () => reference, });
     assert.equal(await service.notices.attachSchedule(), true);
     const sent = await service.send({ text: "先整理一下这项工作", request_id: "executor-revoked-0001" }, { project_ref: reference });
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed");

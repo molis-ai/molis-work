@@ -55,7 +55,7 @@ async function codingRound(f: Product) {
 test("MEM-V0-A4-L Assistant draft archive and restore never initialize a Runtime", async t => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db); t.after(() => db.close());
   let calls = 0;
-  const service = new AssistantService(store, { personalSpace, pages: async () => [], host: async () => { calls++; throw new Error("draft has no Runtime"); },
+  const service = new AssistantService(store, { personalSpace, host: async () => { calls++; throw new Error("draft has no Runtime"); },
     authority: async () => { throw new Error("draft has no authority request"); } }, LOCAL_PERSON_ACTOR_ID);
   t.after(() => service.continuations.close());
   const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "尚未发送的草稿", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });

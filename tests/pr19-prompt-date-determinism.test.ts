@@ -19,8 +19,9 @@ import { quotedFrom } from "../horizontal/memory/dist/spoken.js";
 import { formationPending } from "../horizontal/memory/dist/formation.js";
 import { pathPattern } from "../horizontal/knowledge/dist/glob.js";
 import { characterRuns } from "../apps/local-host/dist/character-runs.js";
-import { addFollowUpInput, addRuleInput, roleInput } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
-import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RULE_ACTIONS } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
+import { addFollowUpInput, roleInput } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
+import { ASSISTANT_FOLLOW_UP_ACTIONS } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
+import { QUIET_ACTIONS } from "../apps/local-host/dist/notifications/quiet.js";
 import { assistantSettingActions } from "../apps/local-host/dist/assistant/assistant-setting-records.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MemoryService, readerOutcome } from "@molis-ai/molis-work-service-memory";
@@ -167,10 +168,8 @@ test("P1-27 Part A and P2-14 model side: native character bundle and assistant s
 
   const schemaJson = JSON.stringify([
     roleInput,
-    addRuleInput,
     addFollowUpInput,
-    ASSISTANT_RULE_ACTIONS.list.action.output_schema,
-    ASSISTANT_RULE_ACTIONS.remove.action.input_schema,
+    ...Object.values(QUIET_ACTIONS).map(definition => definition.action),
     ASSISTANT_FOLLOW_UP_ACTIONS.list.action.output_schema,
     ASSISTANT_FOLLOW_UP_ACTIONS.remove.action.input_schema,
     assistantSettingActions.write.action.description,

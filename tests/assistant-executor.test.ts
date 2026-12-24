@@ -77,7 +77,7 @@ function fixture(executors: Array<ReturnType<typeof fakeExecutor>> = [fakeExecut
       const owner = executors.find(row => row.views.some(view => view.capability_id === definition.capability_id)) ?? exec;
       return await owner.actions.invoke(definition, input, control as never) as Out;
     } });
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
+  const service = new AssistantService(store, { personalSpace, host: async () => host as never, authority: async () => { throw new Error("not used"); },
     personActions: async () => actions, ...ports }, "web-user");
   const caller = { project_ref: PROJECT_REF };
   const plugin = { kind: "plugin" as const, plugin_id: PLUGIN };
@@ -543,7 +543,7 @@ test("handing a work to a plugin carries what its documents say now, read from t
       title: "Other project", revision: "3", content: "B-only" };
     return { subject: { kind: "pages_document", id: "doc-1" }, revision: "2", title: "calc average 需求", content: documentText };
   } };
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
+  const service = new AssistantService(store, { personalSpace, host: async () => host as never, authority: async () => { throw new Error("not used"); },
     personActions: async () => exec.actions, scopeActions: async () => pages }, "web-user");
   const project_ref = PROJECT_REF;
   const work = store.create({ actor_id: "web-user", title: "calc average", scope: "project", origin: null, project_ref });
@@ -729,7 +729,7 @@ test("an installed external executor receives whole handovers and provenance; re
   const home = await openTestHome(t, { host: { pluginFixtures: { project: [plugin] } } }), project = await home.createProject("原输入转交");
   const system = ensureSystemAgentService(home.host, home.home); await system.ready;
   const { service } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: system.agentHost,
-    agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] });
+    agentReady: () => system.ready, projectTitle: async () => null, });
   const { platform, install: installed } = await grantPartitionFixture(home.host, project, PLUGIN, [permission]);
   const runtime = platform.runtime, repository = await home.host.withProject(project.reference, opened => pluginInstallRecords(opened.store.db));
   try {

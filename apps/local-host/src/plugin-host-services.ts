@@ -43,6 +43,8 @@ import type { PluginHostExecutorOptions } from "./plugin-executor.js";
 import { registerPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginModelFor } from "./plugin-model-service.js";
 import { startPartitionPeer } from "./partition-plugin-hosts.js";
+import { activePermissionService } from "./permission-host.js";
+import { pluginUnattendedFor } from "./plugin-unattended.js";
 import { pluginDueFor, pluginPersonSettingsFor } from "./partition-platform-services.js";
 import { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 import { pluginPageFiles } from "./plugin-owner-files.js";
@@ -641,6 +643,9 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
   const actions = vouchActionClient(pluginHostActions(context, manifest, { ...options.actions, actor_id: options.actor_id, assertActive, pluginCaller,
     ...(options.partitionScope ? { startPeer: (pluginId: string) => outsidePluginAction(() => startPartitionPeer(options.home?.directory, options.partitionScope!.partition_id, pluginId)) } : {}),
     ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}) }));
+  const home = options.home?.directory, projectId = options.project_id;
+  const unattended = home && projectId ? pluginUnattendedFor(manifest, context, { client: options.actions.client, project_id: projectId, permissions: () => activePermissionService(home), assertActive,
+    ...(options.partitionScope ? { startPeer: (pluginId: string) => outsidePluginAction(() => startPartitionPeer(home, options.partitionScope!.partition_id, pluginId)) } : {}) }) : undefined;
   const wiring = options.wiring;
   const artifacts = platformClient(artifactService.client);
   const notifications = pluginNotificationsFor(manifest, context, options.projectLibrary?.db, options.project_id, assertActive, () => options.record?.(context.install_id) ?? null, options.installations);
@@ -692,6 +697,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...(parts.sourcePull === undefined ? {} : { sourcePull: vouchSourcePull(parts.sourcePull) }),
       ...(parts.evidence === undefined ? {} : { evidence: platformClient(parts.evidence) }),
       ...(parts.background === undefined ? {} : { background: platformClient(parts.background) }),
+      ...(unattended === undefined ? {} : { unattended: platformClient(unattended) }),
       ...(parts.directory === undefined ? {} : { directory: platformClient(parts.directory) }),
       ...(parts.terminal === undefined ? {} : { terminal: platformClient(parts.terminal) }),
       ...(parts.vcs === undefined ? {} : { vcs: platformClient(parts.vcs) }),

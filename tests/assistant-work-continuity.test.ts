@@ -1,3 +1,4 @@
+import { toldNow } from "./fixtures/told-now.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -102,7 +103,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const person: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write"] };
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views), (view, input, output) => service.outcomes.recordResult(work, view, input, output)),
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }),
     projectTitle: async () => "Fixture project",
@@ -222,15 +223,15 @@ test("what the person does in the plugin settles what it made redundant: a sugge
     const held = await until(async () => { await f.service.list(); const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "approve" });
     await until(async () => (await f.service.list()).find(work => work.work_id === sent.work.work_id)?.state === "completed", "completed");
-    assert.ok(f.service.notices.notices(null).some(notice => notice.work_id === sent.work.work_id && notice.kind === "completed"));
+    const news = () => toldNow(f.store.notices).filter(notice => notice.work_id === sent.work.work_id && notice.channel_id === "done").map(notice => "key" in notice.text && notice.text.key);
+    assert.deepEqual(news(), ["workbench.assistant-notice.completed"]);
     assert.equal(await f.service.notices.settleHandledNotices(), 0, "not yet acted on");
     const made = [...f.notes.entries()].find(([, value]) => value.text === "made by the assistant")![0];
     // SAI-07: a new child result remains unread even when the parent's older artifact was handled.
     f.service.notices.subtaskResult(f.store.get("web-user", sent.work.work_id), "child update", "sai-child-result");
     f.notes.set(made, { text: "made, then edited by hand", version: 2 });
     assert.equal(await f.service.notices.settleHandledNotices(), 1);
-    assert.equal(f.service.notices.notices(null).filter(notice => notice.work_id === sent.work.work_id && notice.kind === "completed").length, 0);
-    assert.equal(f.service.notices.notices(null).filter(notice => notice.work_id === sent.work.work_id && notice.kind === "result").length, 1);
+    assert.deepEqual(news(), ["workbench.assistant-notice.subtask-result"]);
   } finally { await f.close(); }
 });
 

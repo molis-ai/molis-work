@@ -115,7 +115,7 @@ test("Send keeps uncoded and owner failures correctly, overrides a forged work, 
   try {
     const store = new AssistantStore(db);
     let fault: unknown = new Error("decoder lost its resource");
-    service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { if (fault) throw fault; return agent.agentHost; },
+    service = new AssistantService(store, { personalSpace, host: async () => { if (fault) throw fault; return agent.agentHost; },
       authority: async work => assistantRoundActions(home.host, work, () => new Set()) }, LOCAL_PERSON_ACTOR_ID);
     const input = { text: "保留我发送的原话", request_id: "g3-send-recovery-001" };
     await assert.rejects(service.send(input, {}), error => {
@@ -158,7 +158,7 @@ test("Assistant memory tools keep Memory's forbidden and pending-limit kinds wit
   try {
     const memory = new MemoryService({ backend: prologueMemoryBackend(async () => agent.agentHost.adapter("prologue").memory!), ledger });
     const { service, store } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: agent.agentHost,
-      agentReady: () => agent.ready, projectTitle: async () => null, pages: async () => ["home"] });
+      agentReady: () => agent.ready, projectTitle: async () => null, });
     const project = await home.createProject("记忆错误分类");
     const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "写周报", scope: project.project_id, origin: null, project_ref: project.reference });
     const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui" as const, person: true };

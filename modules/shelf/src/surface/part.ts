@@ -89,7 +89,7 @@ async function prepareSources(
       return undefined;
     }
     const blob = found(files.open(relative));
-    if (!materials.extract) throw shelfErrors.extraction_unavailable("Material extractor unavailable", { key: "workbench.shelf.error.extract-unavailable" });
+    if (!materials.extract) throw shelfErrors.extraction_unavailable("Material extractor unavailable", { key: "shelf.error.extract-unavailable" });
     let content: string, partial: ShelfUseReason | undefined;
     if (kind === "pdf" || format?.extractor === "pdf" || format?.extractor === "html" || format?.office) {
       const extracted = await materials.extract({ file_name: kind === "pdf" ? "source.pdf" : path.posix.basename(relative), blob },
@@ -105,11 +105,11 @@ async function prepareSources(
       }
     } else {
       const extracted = await materials.extract({ file_name: "source.txt", blob }, { signal: control.signal, textFormat: "text", limits: { maxBytes: MATERIAL_FILE_MAX_BYTES, maxCharacters: 175_000 } });
-      if (extracted.coverage.truncated) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "workbench.shelf.error.text-too-long", args: { limit: 175_000 } });
+      if (extracted.coverage.truncated) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "shelf.error.text-too-long", args: { limit: 175_000 } });
       content = extracted.text;
     }
     characters += content.length + display.length;
-    if (characters > 175_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "workbench.shelf.error.text-too-long", args: { limit: 175_000 } });
+    if (characters > 175_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "shelf.error.text-too-long", args: { limit: 175_000 } });
     text.push({ source: display, text: content });
     return partial;
   };
@@ -201,6 +201,9 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       assertEnoughUsed(use, input.minimum_count);
       const optionId = input.option_id ?? "";
       const { shortcut } = input, recipe = shortcut ? shortcut.replaces : input.recipe;
+      // A redacted copy is made to be given away, and a material's name may hold the very thing that is to be hidden: the model is told no name, and none is written into the file. The item says what was left out.
+      const unnamed = recipe === "redact", filed = unnamed ? [] : notes;
+      const pictures = unnamed ? images.map((image, index) => ({ ...image, label: `Picture ${index + 1}` })) : images;
       const button = SHELF_BUTTONS.find(entry => entry.recipe === recipe && entry.requires_agent) as Extract<ShelfButton, { requires_agent: true }> | undefined;
       const built = button?.instructions.find(row => !row.options || row.options.includes(optionId));
       // The person's words answer in the language the built-in action would have: a translation or a redaction never follows the interface's.
@@ -210,20 +213,21 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       const request = { recipe: recipe ?? input.recipe, option: optionId,
         ...(shortcut ? { user_instruction: shortcut.prompt } : {}),
         ...(choice ? { choice_name: say.text({ owner: SHELF_PLUGIN_ID, ...choice.title }), choice_requirement: button!.choice_meanings[choice.id] } : {}) };
-      const call = { prompt_id, data: JSON.stringify(request), materials: { materials: text, images: images.map(image => image.label), coverage } };
-      if (promptCallData(call).text.length > 180_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "workbench.shelf.error.text-too-long", args: { limit: 180_000 } });
+      const call = { prompt_id, data: JSON.stringify(request), materials: {
+        materials: unnamed ? text.map((one, index) => ({ ...one, source: `Material ${index + 1}` })) : text, images: pictures.map(image => image.label), coverage: unnamed ? [] : coverage } };
+      if (promptCallData(call).text.length > 180_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "shelf.error.text-too-long", args: { limit: 180_000 } });
       const output = recipe === "extract_structure" && optionId === "json" ? { schema: FACTS, name: "shelf_extract_structure" } : "text";
       let execution: BoundedInferenceReceipt | undefined;
       tellRunProgress({ phase: "writing" });
       try {
-        const result = await model.complete(call, { system: SHELF_PREAMBLE, selection: input.selection, signal: control.signal, images, output });
+        const result = await model.complete(call, { system: SHELF_PREAMBLE, selection: input.selection, signal: control.signal, images: pictures, output });
         execution = result.execution;
         await check();
         const truncated = result.truncated || result.stop_reason === "max_tokens";
         if (truncated) {
-          notes.push(tryUiText("shelf.ai.output-truncated") ?? "Model output reached the length limit. The end may be incomplete; split the input or continue generating if needed.");
+          filed.push(tryUiText("shelf.ai.output-truncated") ?? "Model output reached the length limit. The end may be incomplete; split the input or continue generating if needed.");
         }
-        return { text: finalizeShelfRecipeResult(result, notes), ...(execution ? { execution } : {}), ...(truncated ? { truncated } : {}) };
+        return { text: finalizeShelfRecipeResult(result, filed), ...(execution ? { execution } : {}), ...(truncated ? { truncated } : {}) };
       } catch (error) {
         if (error instanceof ActionError && error.code === "actions.configuration_changed") throw error;
         const source = error as PluginModelFailure;
@@ -347,7 +351,7 @@ export function createShelfPart(): PluginDefinition {
           ...SHELF_PROJECT_ACTIONS.map(definition => ({
             ...definition,
             handle: (caller: ActionExecutionContext, input: unknown) => {
-              if (!caller.project_id) throw new ActionError("actions.project_required", "Saving a Shelf item needs a project", { text_key: "workbench.shelf.error.project-required" });
+              if (!caller.project_id) throw new ActionError("actions.project_required", "Saving a Shelf item needs a project", { text_key: "shelf.error.project-required" });
               return createShelfProjectActionHandlers(caller.project_id, {
                 readFile: id => store().readFile(id),
                 async publish(payload, control) {

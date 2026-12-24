@@ -180,6 +180,20 @@ test("a web page's file read whole is not called part-read; one cut at the limit
   }
 }));
 
+test("a redacted copy never names its material, and the item says what was left out; other results say it in the file too", async () => fixture(async home => {
+  const { asked, client } = askedModel(), reader = { extract: (source: Parameters<typeof extractMaterial>[0], options: Parameters<typeof extractMaterial>[1]) => extractMaterial(source, { ...options, limits: { ...options?.limits, maxCharacters: 40 } }) };
+  const store = openTestShelfStore(home, materials, shelfAiPorts(client, reader));
+  const page = await store.admit({ filename: "王小明的简历.html", mime: "text/html", bytes: Buffer.from(`<html><body><p>${"Doors open at 18:30. ".repeat(20)}</p></body></html>`) });
+  const written = async (recipe: "redact" | "summarize", option_id?: string) => {
+    const { result } = await store.runJob({ recipe, item_id: page.item_id, ...(option_id ? { option_id } : {}) });
+    assert.ok(result!.material_use![0]!.reason, "read in part");
+    return store.readFile(result!.item_id).bytes.toString("utf8");
+  };
+  assert.match(await written("summarize"), /王小明/u);
+  assert.equal(await written("redact", "all"), "# Together");
+  assert.deepEqual(asked.map(({ materials }) => materials.includes("王小明")), [true, false], "the model cannot write a name it was not told");
+}));
+
 test("many files left out of a folder for one reason are one line to the model and in the file, and each its own line on the item", async () => fixture(async home => {
   const { asked, client } = askedModel(false), store = openTestShelfStore(home, materials, shelfAiPorts(client, materials));
   const picture = readFileSync(new URL("./fixtures/shelf-ocr-text.png", import.meta.url)), names = Array.from({ length: 40 }, (_, index) => `photos/${index}.png`);

@@ -1,6 +1,6 @@
 import type { Drafts, NoteDraft } from "./drafts.js";
 import type { Outgoing, Sender } from "./outgoing.js";
-import { el, replaceChanged, showError, smallButton, wordsOf, type DiscussionState } from "./room.js";
+import { el, replaceChanged, saidIn, showError, smallButton, titleOf, wordsOf, type DiscussionState } from "./room.js";
 import { focusBox } from "./steps.js";
 
 type Action = [label: string, run: (button: HTMLButtonElement) => void];
@@ -62,7 +62,7 @@ function wordsFor({ ask }: Outgoing) {
 }
 /** The person's own words as they wrote them; a shared reply is someone's message, shown only while it can be read here. */
 function wordsIn({ ask }: Outgoing, state: DiscussionState): string {
-  if (ask.kind === "message") return ask.draft.text;
+  if (ask.kind === "message") return ask.draft.text || ask.draft.excerpts.map(({ text }) => text).join("\n");
   if (ask.kind === "topic") return ask.topic.title + (ask.topic.text ? "\n" + ask.topic.text : "");
   if (ask.kind === "conclusion") return ask.note.text;
   const reply = state.messages.find((message) => message.id === ask.reply);
@@ -73,7 +73,7 @@ function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: Discussio
   const words = wordsFor(entry),
     own = wordsIn(entry, state),
     { t } = globalThis,
-    text = own || (entry.ask.kind === "message" ? t.text("workbench.discussion.objects-only") : "");
+    text = entry.ask.kind === "message" ? saidIn({ body: entry.ask.draft.text, excerpts: entry.ask.draft.excerpts.map(({ text }) => ({ text })) }) || t.text("workbench.discussion.objects-only") : own;
   if (entry.state === "confirmed")
     return noticeRow(
       words.confirmed,
@@ -127,8 +127,8 @@ function noteRow({ text, sources, revises, sent }: NoteDraft, why: unknown, go: 
 const about = new WeakMap<Element, object>(),
   RETURNED = {},
   DRAFT = {};
-const notesSaid = new Map<string, object>(),
-  aboutNote = (name: string) => notesSaid.get(name) ?? notesSaid.set(name, {}).get(name)!;
+const said = new Map<string, object>(),
+  aboutNamed = (name: string) => said.get(name) ?? said.set(name, {}).get(name)!;
 const lineOf = (row: HTMLElement | null, what: object) => {
   if (row) about.set(row, what);
   return row;
@@ -141,12 +141,13 @@ export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sen
     notes = state.conclusions ? Object.entries(drafts.readNotes()).filter(([name]) => drafts.notesKey() + name !== state.note) : [],
     notesHere = notes.length > 0 && drafts.notesOnlyHere(),
     entries = settle.entries(),
+    elsewhere = settle.elsewhere(),
     returned = entries.some(({ ask }) => ask.kind === "message") ? null : settle.returned();
   for (const place of document.querySelectorAll<HTMLElement>("[data-discussion-notices]")) {
     const rows = [
       returned ? lineOf(noticeRow(t.text("workbench.discussion.not-sent"), "", [], returned.cause), RETURNED) : null,
       ...entries.map((entry) => lineOf(outgoingRow(entry, settle, state), entry)),
-      ...notes.map(([name, note]) => lineOf(noteRow(note, note.sent && drafts.noteReasons.get(note.sent), () => resume(name)), aboutNote(name))),
+      ...notes.map(([name, note]) => lineOf(noteRow(note, note.sent && drafts.noteReasons.get(note.sent), () => resume(name)), aboutNamed("note:" + name))),
       drafts.onlyHere() || settle.onlyHere() || notesHere
         ? lineOf(
             noticeRow(t.text("workbench.discussion.draft-only-here"), "", [
@@ -162,6 +163,19 @@ export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sen
             DRAFT,
           )
         : null,
+      ...elsewhere.map(({ threadId, refused }) => {
+        const topic = titleOf(state, threadId);
+        return lineOf(
+          noticeRow(
+            refused
+              ? t.text("workbench.discussion.elsewhere-not-sent", { topic })
+              : t.text("workbench.discussion.elsewhere-unconfirmed", { topic }),
+            "",
+            [[t.text("workbench.discussion.elsewhere-open"), () => settle.goTo(threadId)]],
+          ),
+          aboutNamed("elsewhere:" + threadId),
+        );
+      }),
     ].filter((row) => row !== null);
     const active = place.contains(document.activeElement) ? document.activeElement : null,
       line = active && [...place.children].find((row) => row.contains(active)),

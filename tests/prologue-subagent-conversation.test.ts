@@ -554,15 +554,17 @@ test("a gateway subagent's first run binds its own action session and keeps writ
   const budgets: Array<[string, number]> = [];
   const action: ActionView = { capability_id: "fixture.save", operation: "command", action: { title: "Save", description: "Save a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
     provider: { provider_id: "fixture", kind: "plugin", title: "Fixture" }, availability: { available: true } };
-  const client = (sessionId: string): AgentActionClient => ({ discover: async () => [action], invoke: async (_ref, input) => {
-    actionSessions.push(sessionId); assert.deepEqual(input, { text: "saved by child" }); writes++; return { saved: true };
+  const rounds: Array<string | undefined> = [];
+  const client = (sessionId: string): AgentActionClient => ({ discover: async () => [action], invoke: async (_ref, input, _signal, _memory, _review, _hold, step) => {
+    actionSessions.push(sessionId); rounds.push(step?.run_id); assert.ok(step?.call_id); assert.deepEqual(input, { text: "saved by child" }); writes++; return { saved: true };
   }, budgetSkills: chars => { budgets.push([sessionId, chars]); } });
   const f = await fixture(body => {
     if (userTexts(body).some(one => one.startsWith("SAI_BUSINESS_CHILD"))) {
       childCalls++;
       const names = body.tools?.map(one => one.name) ?? [];
       assert.ok(names.includes("change-capability"));
-      for (const forbidden of ["read", "write", "run-command", "delegate-work", "remember", "report-delivery"]) assert.ok(!names.includes(forbidden), forbidden);
+      // The parent may suggest; what its child suggested would be shown to nobody.
+      for (const forbidden of ["read", "write", "run-command", "delegate-work", "remember", "report-delivery", "suggest-action"]) assert.ok(!names.includes(forbidden), forbidden);
       if (childCalls % 3 === 1) return reply({ name: "find-capabilities", input: { query: "Save" } });
       if (childCalls % 3 === 2) return reply({ name: "change-capability", input: { capability_id: "fixture.save", provider_id: "fixture", input: { text: "saved by child" } } });
       return reply(undefined, "The requested note was saved.");
@@ -574,7 +576,7 @@ test("a gateway subagent's first run binds its own action session and keeps writ
     return reply(undefined, "The child is handling the note.");
   });
   try {
-    const manifest: AgentManifest = { roles: [{ role_id: "parent", name: "Parent", execution: "operate", host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS], prompts: [] }], subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: [...CONVERSATION_CHILD_HOST_TOOLS] }] } };
+    const manifest: AgentManifest = { roles: [{ role_id: "parent", name: "Parent", execution: "operate", host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "suggest-action"], prompts: [] }], subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: [...CONVERSATION_CHILD_HOST_TOOLS] }] } };
     const prompts = [agentPrompt("child", "Use the available business actions to finish the assigned task.")];
     const session = await f.adapter.createSession({ ...owner, title: "Business", role_id: "parent" });
     const parent = await f.host.start("prologue", { ...owner, session, role_id: "parent", task: "Delegate one business operation.", action_gateway: true },
@@ -605,6 +607,7 @@ test("a gateway subagent's first run binds its own action session and keeps writ
     assert.equal(bindings, 1); assert.equal(writes, 2); assert.equal(childCalls, 6);
     assert.deepEqual(actionSessions, [child.child_run.session_id, child.child_run.session_id]);
     assert.deepEqual(childBudgets(), [skillAutoChars(WINDOW), skillAutoChars(WINDOW)], "a continued child is budgeted again");
+    assert.deepEqual(rounds, [parent.ref.run_id, parent.ref.run_id], "what a child changes belongs to the round that started it, on its first run and when it goes on (134-3)");
 
     assert.deepEqual(f.errors, []);
   } finally { await f.close(); }

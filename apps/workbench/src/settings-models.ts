@@ -336,7 +336,7 @@ function usableTextModels(model: ModelSettingsModel): Array<{ provider: ModelPro
 
 /**
  * 备用模型 (104-1): off unless the person picks one, and picking one asks them, on one screen, to confirm where their materials would
- * go. The script reads the saved choice and writes it through the assistant preferences; with fewer than two usable models there is
+ * go. The script reads the saved choice and writes it through the model preferences; with fewer than two usable models there is
  * nothing to fall back to, so there is no row.
  */
 function renderFallback(model: ModelSettingsModel): string {

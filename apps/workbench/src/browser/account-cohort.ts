@@ -62,10 +62,11 @@ export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPrep
   const rejectWaiting = () => {
     if (waiting) { clearTimeout(waiting.timer); waiting.reject(new Error(globalThis.t.text("workbench.personal-account.cancelled"))); waiting = null; }
   };
-  const resume = () => {
+  const settle = () => {
     preparationAbort?.abort(); preparationAbort = null;
-    current = null; preparing = null; revision++; rejectWaiting(); transition.resume();
+    current = null; preparing = null; revision++; rejectWaiting();
   };
+  const resume = () => { settle(); transition.resume(); };
   const cancel = (): Promise<void> => {
     if (cancellation) return cancellation;
     const id = current?.id; rejectWaiting();
@@ -103,7 +104,7 @@ export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPrep
   const events = accountEventStream(pageId, value => {
     if (value.type === "cancelled") { resume(); return; }
     observe(value.preparation);
-  }, () => { if (current) void cancel().catch(failure); }, () => { resume(); revoked(); });
+  }, () => { if (current) void cancel().catch(failure); }, () => { settle(); revoked(); });
   let registered = false;
   const connect = (binding?: string) => events.connect(binding);
   const detach = transition.changed(() => { if (current) void cancel().catch(failure); });

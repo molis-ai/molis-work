@@ -168,6 +168,7 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
   return service.upkeep(caller, {
     projects: input.projects,
     onUnfinished: error => hostLog.warn("memory", "deletion_unfinished", error),
+    onFailed: error => hostLog.warn("memory", "upkeep_incomplete", error),
     ...(generate ? { tidy: async (entries, project_id) => {
       signal?.throwIfAborted();
       await input.beforeDispatch?.();

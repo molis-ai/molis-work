@@ -229,22 +229,22 @@ export function readShelfPortableFiles(port: Files, relative: string, record: Sh
     let bytes: Buffer;
     try {
       const stat = port.stat(entry.source);
-      if (!stat) throw shelfErrors.sync_unavailable("Shelf sync source is missing", { key: "workbench.shelf.error.sync-unavailable" });
+      if (!stat) throw shelfErrors.sync_unavailable("Shelf sync source is missing", { key: "shelf.error.sync-unavailable" });
       if (stat.kind !== "file" || stat.size !== entry.size || stat.size > MATERIAL_FILE_MAX_BYTES) {
-        throw shelfErrors.hash_changed("Shelf sync source type or size changed", { key: "workbench.shelf.error.sync-changed" });
+        throw shelfErrors.hash_changed("Shelf sync source type or size changed", { key: "shelf.error.sync-changed" });
       }
       const data = port.read(entry.source);
-      if (!data) throw shelfErrors.sync_unavailable("Shelf sync source could not be read", { key: "workbench.shelf.error.sync-unavailable" });
+      if (!data) throw shelfErrors.sync_unavailable("Shelf sync source could not be read", { key: "shelf.error.sync-unavailable" });
       bytes = Buffer.from(data);
     } catch (error) {
       if (error && typeof error === "object" && "code" in error && ["ENOENT", "EACCES", "EPERM"].includes(String(error.code))) {
-        throw shelfErrors.sync_unavailable("Shelf sync source inaccessible", { key: "workbench.shelf.error.sync-unavailable" });
+        throw shelfErrors.sync_unavailable("Shelf sync source inaccessible", { key: "shelf.error.sync-unavailable" });
       }
       throw error;
     }
     return { relative: entry.relative, digest: sha256(bytes), size: bytes.byteLength, data: bytes.toString("base64") };
   });
-  if (shelfPortableHash(record, files) !== record.copy_hash) throw shelfErrors.hash_changed("Shelf copy changed outside the catalog", { key: "workbench.shelf.error.sync-changed" });
+  if (shelfPortableHash(record, files) !== record.copy_hash) throw shelfErrors.hash_changed("Shelf copy changed outside the catalog", { key: "shelf.error.sync-changed" });
   return files;
 }
 

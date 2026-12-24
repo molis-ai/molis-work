@@ -152,7 +152,7 @@ test("admitting a local file copies bytes and refuses to write if the original h
     await writeFile(originPath, createExtractablePdf("changed original"));
     await assert.rejects(
       store.runJob({ recipe: "extract_text", item_id: item.item_id }),
-      (error: unknown) => isShelfFailure(error) && error.code === "shelf.origin_changed" && error.text_key === "workbench.shelf.error.original-changed",
+      (error: unknown) => isShelfFailure(error) && error.code === "shelf.origin_changed" && error.text_key === "shelf.error.original-changed",
     );
     await assert.rejects(
       store.runJob({ recipe: "summarize", item_id: item.item_id }),
@@ -166,7 +166,7 @@ test("a folder over 32 MB is refused whole with a message that says how to split
     const store = openTestShelfStore(home, { extract: extractMaterial });
     const half = Buffer.alloc(16 * 1024 * 1024, 0x61);
     await assert.rejects(store.admitFolder({ name: "big", entries: [{ relative: "a.txt", bytes: half }, { relative: "b.txt", bytes: half }, { relative: "c.txt", bytes: Buffer.from("x") }] }),
-      (error: unknown) => isShelfFailure(error) && error.code === "shelf.too_large" && error.text_key === "workbench.desktop-shelf.folder-too-large");
+      (error: unknown) => isShelfFailure(error) && error.code === "shelf.too_large" && error.text_key === "shelf.admit.this-folder-is-over-32");
     assert.equal((await store.snapshot()).materials.length, 0, "nothing of a refused folder lands on the shelf");
     const fits = await store.admitFolder({ name: "fits", entries: [{ relative: "a.txt", bytes: half }, { relative: "b.txt", bytes: half }] });
     assert.equal(fits.size_bytes, 32 * 1024 * 1024);
@@ -515,7 +515,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_STYLES, /shelf-drop-frame/);
   assert.match(SHELF_STYLES, /shelf-act-rule/);
   assert.match(SHELF_STYLES, /\[aria-disabled="true"\]/);
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /application\/x-molis-shelf/);
+  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molis:surface-put/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-act-rule/);
   assert.ok(clientSays("整理做法"));
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-confirm-title/);
@@ -1109,7 +1109,7 @@ test("Wave 2C Shelf: writeCopy reverts B->A past stale expectedContentHash, enfo
     await assert.rejects(
       store.writeCopy(item.item_id, "x".repeat(2_000_001)),
       (error: unknown) => isShelfFailure(error) && error.code === "shelf.too_large"
-        && error.text_key === "workbench.shelf.error.text-too-long" && error.text_args?.limit === 2_000_000,
+        && error.text_key === "shelf.error.text-too-long" && error.text_args?.limit === 2_000_000,
     );
     assert.equal(store.readFile(item.item_id).bytes.toString("utf8"), "alpha");
 

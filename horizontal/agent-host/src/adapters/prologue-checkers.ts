@@ -3,13 +3,14 @@ import type { AgentSessionView, AgentActionClient, AgentScheduledTask } from "@m
 import { agentErrors } from "../errors.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SelectPrompt } from "../model-dispatch.js";
-import { TOOL_PROMPTS, toolReply, WAIT_FILE, WAIT_QUERY } from "../gateway-prompts.js";
+import { GATEWAY_FEEDBACK, GATEWAY_TOOLS, TOOL_PROMPTS, toolReply, WAIT_FILE, WAIT_QUERY } from "../gateway-prompts.js";
 import { isRecord as object } from "@molis-ai/molis-work-plugin-sdk";
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { exactBoundActionView, platformErrorKind, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PrologueRuntimePort } from "./prologue.js";
 import type { PrologueEffects } from "./prologue-effects.js";
+import { actionReaches } from "./prologue-network.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 
 /** Trusted session identity, read by the adapter; never supplied in checker parameters. */
@@ -87,6 +88,8 @@ interface RoundCheckAuthority {
   readonly actions?: { readonly client: AgentActionClient };
   /** The round's action tools by the name the model calls them (`actionToolRefs`, prologue-action-tools.ts); a name outside it is refused. */
   readonly tools?: Promise<ReadonlyMap<string, ExactActionReference>>;
+  /** The round reads any action of its gateway through `read-capability`, so a look may name one that way. */
+  readonly gateway?: true;
   /** The round's authorized directory. */
   readonly root_path?: string;
 }
@@ -135,6 +138,8 @@ type Look = (round: Remembered, params: unknown, signal: AbortSignal) => Promise
 
 interface Remembered extends RoundCheckAuthority {
   readonly started_at_ms: number;
+  /** Whether the person has the network on for its conversation now. */
+  online(): boolean;
   /** A job the work follows: its owner declares only what done and failed are, so any other state is not yet. */
   readonly anyOtherPending?: true;
 }
@@ -228,10 +233,13 @@ const PARAMS = new Map<string, Readonly<Record<string, unknown>>>([
 ]);
 
 /** The action behind one of the round's tool names, as the round may call it now: found through the action service, a read-only query. */
-async function readableAction(round: Remembered, tool: string): Promise<{ view: ActionView; ref: ExactActionReference } | { refused: string; reason: OwnedPrompt } | { unknown: CheckerResult }> {
+async function readableAction(round: Remembered, { tool, input = {} }: { tool: string; input?: unknown }): Promise<{ view: ActionView; ref: ExactActionReference; input: unknown } | { refused: string; reason: OwnedPrompt } | { answer: CheckerResult; reason?: OwnedPrompt }> {
   if (!round.actions) return { refused: REFUSED, reason: TOOL_PROMPTS.waitUnknown };
-  const ref = (await round.tools?.catch(() => undefined))?.get(tool);
-  if (!ref) return { refused: REFUSED, reason: TOOL_PROMPTS.waitUnknown };
+  // A gateway round has one tool for every read: the action is in its input, as the model calls it.
+  const through = tool === GATEWAY_TOOLS.read && object(input) && typeof input.capability_id === "string" && typeof input.provider_id === "string" ? input : undefined;
+  const named = through ? undefined : (await round.tools?.catch(() => undefined))?.get(tool);
+  const ref = through ? { capability_id: through.capability_id as string, provider_id: through.provider_id as string } : named;
+  if (!ref || through && !round.gateway) return { refused: REFUSED, reason: TOOL_PROMPTS.waitUnknown };
   let view: ActionView | undefined;
   try { view = await exactBoundActionView(round.actions.client, ref); }
   catch (error) { if (notAllowed(error)) return { refused: codeOf(error, REFUSED), reason: TOOL_PROMPTS.waitAuthority }; throw error; }
@@ -242,8 +250,11 @@ async function readableAction(round: Remembered, tool: string): Promise<{ view: 
   }
   // Looked at again and again, a query that asks a model (it declares model:invoke) would spend on every look (coordinator 2026-10-16).
   if (view.action.permissions.includes("model:invoke")) return { refused: NOT_READ, reason: TOOL_PROMPTS.waitModel };
-  if (!view.availability.available) return { unknown: { status: "unknown", note: "unavailable" } };
-  return { view, ref };
+  if (!view.availability.available) return { answer: { status: "unknown", note: "unavailable" } };
+  // The person may turn the network off and on again while it waits: nothing goes out meanwhile, and the wait goes on. Not "unknown": the
+  // SDK stops looking, and calls the condition failed, after a few of those in a row.
+  if (!round.online() && await actionReaches(round.actions.client, view)) return { answer: { status: "pending", note: "network_off" }, reason: GATEWAY_FEEDBACK.networkOff };
+  return { view, ref, input: through ? through.input ?? {} : input };
 }
 
 /** A JSON Pointer into the submitted condition. Never put an owner's display title or arbitrary answer in an SDK wait note. */
@@ -253,12 +264,12 @@ const answerAt = (value: unknown, path: readonly string[]) => path.reduce<unknow
 
 const lookAtAction: Look = async (round, params, signal) => {
   const query = params as { tool: string; input?: unknown; status: { path: string[]; satisfied: string[]; failed?: string[]; pending?: string[] } };
-  const found = await readableAction(round, query.tool);
+  const found = await readableAction(round, query);
   if ("refused" in found) return refused(found.refused);
-  if ("unknown" in found) return found.unknown;
+  if ("answer" in found) return found.answer;
   signal.throwIfAborted();
   let output: unknown;
-  try { output = await round.actions!.client.invoke(found.ref, query.input ?? {}, signal); }
+  try { output = await round.actions!.client.invoke(found.ref, found.input, signal); }
   catch (error) { if (notAllowed(error)) return refused(codeOf(error, REFUSED)); throw error; }
   const said = answerAt(output, query.status.path), source = { ref: `${found.ref.capability_id}` };
   if (typeof said !== "string" && typeof said !== "number" && typeof said !== "boolean") return { status: "unknown", source, note: "missing_state" };
@@ -318,7 +329,7 @@ const REGISTER_HOOK = "molis-external-check-register";
  */
 export function createPrologueConditionCheckers(deps: {
   readonly selectPrompt?: (runId: string) => SelectPrompt | undefined;
-  readonly runtime: () => Runtime; readonly ports?: PrologueCheckPorts; readonly project: (sessionId: string) => Promise<string | undefined>; readonly owner: (sessionId: string) => Promise<AgentSessionView["owner"] | undefined> }) {
+  readonly runtime: () => Runtime; readonly online: (sessionId: string) => boolean; readonly ports?: PrologueCheckPorts; readonly project: (sessionId: string) => Promise<string | undefined>; readonly owner: (sessionId: string) => Promise<AgentSessionView["owner"] | undefined> }) {
   const rounds = new Map<string, Remembered>(), ended = new Set<string>(), offs: Array<() => void> = [];
   const ports = deps.ports ?? {};
   const owned = ownedConditionChecks(ports.owned ?? [], deps.owner);
@@ -340,8 +351,8 @@ export function createPrologueConditionCheckers(deps: {
     if (stop) return TOOL_PROMPTS.waitAuthority;
     if (owned.entries.has(checker)) return await owned.authorized(checker, sessionId, params) ? undefined : TOOL_PROMPTS.waitOwner;
     if (checker === ACTION_QUERY_CHECKER.id) {
-      const found = await readableAction(round!, (params as { tool: string }).tool).catch(() => undefined);
-      return found && "refused" in found ? found.reason : undefined;
+      const found = await readableAction(round!, params as { tool: string; input?: unknown }).catch(() => undefined);
+      return found && "reason" in found ? found.reason : undefined;
     }
     const projectId = await deps.project(sessionId);
     if (!round!.root_path || !projectId || !ports.directoryAuthorized || !await ports.directoryAuthorized(projectId, round!.root_path)) return TOOL_PROMPTS.waitDirectory;
@@ -362,7 +373,7 @@ export function createPrologueConditionCheckers(deps: {
       const query = one.kind === "external" ? jobQueryRef(one.check.params) : undefined;
       if (query) tools.set(query.tool, query.action);
     }
-    return { session_id: wait.session.id, ...authority, tools: Promise.resolve(tools), started_at_ms: wait.createdAtMs, anyOtherPending: true };
+    return { session_id: wait.session.id, ...authority, tools: Promise.resolve(tools), started_at_ms: wait.createdAtMs, online: () => deps.online(wait.session.id), anyOtherPending: true };
   };
   const checkers: ConditionCheckers = {
     list: () => [ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER, ...[...owned.entries.values()].map(({ id }) => ({ id }))],
@@ -411,7 +422,7 @@ export function createPrologueConditionCheckers(deps: {
     checkers,
     /** A round started: what its waits will be checked against, until it is over and nothing it registered still waits. */
     remember(runId: string, authority: RoundCheckAuthority, events: { subscribe(listener: (event: { type: string }) => void): () => void }) {
-      rounds.set(runId, { ...authority, started_at_ms: Date.now() });
+      rounds.set(runId, { ...authority, started_at_ms: Date.now(), online: () => deps.online(authority.session_id) });
       // A round that already ended replays its end while subscribing: `off` is read only after the microtask, once it is set.
       let off: () => void = () => undefined;
       off = events.subscribe(event => {

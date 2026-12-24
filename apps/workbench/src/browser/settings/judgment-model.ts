@@ -3,7 +3,7 @@ import { JUDGMENT_MODEL_SETTING, type JudgmentModelSetting } from "@molis-ai/mol
 interface Preference { key: string; revision: string; value: JudgmentModelSetting }
 interface TypeSafeSetup { provider_id: string; display_name: string; base_url: string; models: { model_id: string; enabled: boolean }[]; model_id: string; updated_at: string | null }
 
-const PREFERENCES = "/api/assistant/preferences";
+const PREFERENCES = "/api/settings/model-preferences";
 const t = globalThis.t.text;
 
 /** Writes the choice and gives the one it replaced, for the undo. */

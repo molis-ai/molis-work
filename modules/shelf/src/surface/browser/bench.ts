@@ -4,6 +4,7 @@ import { fillConfirm } from "./confirm.js";
 import { closest, post } from "./dom.js";
 import { chosenOption, items, recipeForAct, renderBar, shortcutFor, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { expandShelfStage, flushEdit, paintPreview, stopEdit, syncShelfStage } from "./preview.js";
+import { putClick } from "./put.js";
 import { applySnapshot, paintLists } from "./rows.js";
 
 type Handler = (page: ShelfPage, event: Event) => boolean | Promise<boolean>;
@@ -145,7 +146,7 @@ const actClick: Handler = async (page, event) => {
   return true;
 };
 
-const HANDLERS: readonly Handler[] = [collapseClick, retryClick, sourceClick, moreClick, hiddenActionClick, pickClick, choiceClick, actClick];
+const HANDLERS: readonly Handler[] = [collapseClick, putClick, retryClick, sourceClick, moreClick, hiddenActionClick, pickClick, choiceClick, actClick];
 
 /** Clicks outside the directory run through the handlers in turn; the first that takes it ends the turn. */
 export async function benchClick(page: ShelfPage, event: Event): Promise<void> {

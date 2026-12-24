@@ -80,11 +80,11 @@ async function rig(t: TestContext) {
   };
   const notices = () => {
     const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
-    try { return new AssistantStore(db).openNotices(LOCAL_PERSON_ACTOR_ID).filter(notice => notice.kind === "connection"); } finally { db.close(); }
+    try { return new AssistantStore(db).notices.open().filter(notice => notice.kind === "connection"); } finally { db.close(); }
   };
   const dismiss = (notice_id: string) => {
     const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
-    try { new AssistantStore(db).settleNotices(LOCAL_PERSON_ACTOR_ID, { notice_id }, "dismissed"); } finally { db.close(); }
+    try { new AssistantStore(db).notices.settle({ notice_id }, "removed"); } finally { db.close(); }
   };
   return { home, connection, send, call, startedAgo, quietFor, notices, dismiss, port, dispatch };
 }
@@ -195,7 +195,7 @@ test("ASC-58 a record read the service refuses or cannot answer is counted, and 
     .connections.find(item => item.connection_id === row.connection_id)!.status;
   const notices = () => {
     const db = openHomeSqliteDatabase(home.home, ASSISTANT_STORE_NAME);
-    try { return new AssistantStore(db).openNotices(LOCAL_PERSON_ACTOR_ID).filter(notice => notice.kind === "connection"); } finally { db.close(); }
+    try { return new AssistantStore(db).notices.open().filter(notice => notice.kind === "connection"); } finally { db.close(); }
   };
   // A key the service refuses twice in a row: told once, and the connection's status asks to authorize again rather than "connected".
   await readRecords(); await readRecords();

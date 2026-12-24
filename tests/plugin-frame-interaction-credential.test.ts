@@ -66,6 +66,26 @@ function makePortPair(): [MessagePort & FakePort, MessagePort & FakePort] {
   return [a as unknown as MessagePort & FakePort, b as unknown as MessagePort & FakePort];
 }
 
+/**
+ * Until everything posted on this channel so far, and what the parent posted in answer, has been delivered. Ports deliver in order, so a mark sent
+ * up and another sent back down pass only behind all of it: what a listener has seen by then is all there is. No time is waited for, since a busy
+ * machine may let any timer run out before the first message is delivered.
+ */
+async function portsSettled(parentPort: MessagePort, childPort: MessagePort): Promise<void> {
+  for (const [from, to] of [[childPort, parentPort], [parentPort, childPort]] as const) {
+    const type = `settled:${crypto.randomUUID()}`;
+    await new Promise<void>(resolve => {
+      const onMark = (event: Event): void => {
+        if ((event as MessageEvent<{ type: string }>).data.type !== type) return;
+        to.removeEventListener("message", onMark);
+        resolve();
+      };
+      to.addEventListener("message", onMark);
+      from.postMessage({ type });
+    });
+  }
+}
+
 function makeScope(visibleInitial = true) {
   const controller = new AbortController();
   const cleanups: Array<() => void> = [];
@@ -562,7 +582,7 @@ test("BLIND-21 locate-text roundtrips over MessagePort and highlights/scrolls ma
   }
 });
 
-test("BLIND-22 P1-13: async MessagePort keyboard gesture correlates by claimId without FIFO races, blocks forgery, and handles preemptive parent mint", async t => {
+test("BLIND-22 P1-13: async MessagePort keyboard gesture correlates by claimId without FIFO races, blocks forgery, and handles preemptive parent mint", { timeout: 60_000 }, async t => {
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
   const prevNavigator = globalThis.navigator;
@@ -615,22 +635,7 @@ test("BLIND-22 P1-13: async MessagePort keyboard gesture correlates by claimId w
         gate.onClaim(data.secret, data.claimId);
       } else if (data.type === "copy") {
         consumedResults.push({ id: data.id, ok: gate.consume(data.credential) });
-      } else if ((data as { type: string }).type === "round-trip") {
-        parentPort.postMessage({ type: "round-trip" });
       }
-    });
-
-    /** A port delivers in order, so once a message sent now has come back, all sent before it, and the parent's replies to them, are in. */
-    const flushPort = () => new Promise<void>((resolve, reject) => {
-      const limit = setTimeout(() => reject(new Error("The frame port did not deliver within 10 seconds")), 10_000);
-      const back = (event: Event) => {
-        if ((event as MessageEvent<{ type: string }>).data.type !== "round-trip") return;
-        clearTimeout(limit);
-        childPort.removeEventListener("message", back);
-        resolve();
-      };
-      childPort.addEventListener("message", back);
-      childPort.postMessage({ type: "round-trip" });
     });
 
     // 1. Keyboard Enter inside focused iframe with empty wallet + userActivation=false:
@@ -650,7 +655,7 @@ test("BLIND-22 P1-13: async MessagePort keyboard gesture correlates by claimId w
     // Uncorrelated action with undefined credential while userActivation=false — must fail (no blind FIFO pop).
     childPort.postMessage({ type: "copy", id: 4, text: "no-cred" } satisfies FrameUp);
 
-    await flushPort();
+    await portsSettled(parentPort, childPort);
     assert.deepEqual(consumedResults, [
       { id: 1, ok: false },
       { id: 2, ok: true },
@@ -666,7 +671,7 @@ test("BLIND-22 P1-13: async MessagePort keyboard gesture correlates by claimId w
     assert.equal(typeof secondCred, "string");
     assert.notEqual(secondCred, firstCred);
     childPort.postMessage({ type: "copy", id: 5, text: "second-keydown", credential: secondCred } satisfies FrameUp);
-    await flushPort();
+    await portsSettled(parentPort, childPort);
     assert.deepEqual(consumedResults, [{ id: 5, ok: true }]);
 
     // 3. Preemptive parent pointerdown + simultaneous child pointerdown before async reply arrives:
@@ -678,7 +683,7 @@ test("BLIND-22 P1-13: async MessagePort keyboard gesture correlates by claimId w
     assert.equal(typeof clickCred, "string");
     childPort.postMessage({ type: "copy", id: 6, text: "click-action", credential: clickCred } satisfies FrameUp);
     childPort.postMessage({ type: "copy", id: 7, text: "click-replay", credential: clickCred } satisfies FrameUp);
-    await flushPort();
+    await portsSettled(parentPort, childPort);
     assert.deepEqual(consumedResults, [
       { id: 6, ok: true },
       { id: 7, ok: false },
@@ -688,7 +693,7 @@ test("BLIND-22 P1-13: async MessagePort keyboard gesture correlates by claimId w
     assert.equal(childWallet.take(), undefined, "neither message restores a spent credential");
     childWindow.dispatchEvent(trustedEvent("pointerdown"));
     childPort.postMessage({ type: "copy", id: 8, text: "next-click", credential: childWallet.take() } satisfies FrameUp);
-    await flushPort();
+    await portsSettled(parentPort, childPort);
     assert.deepEqual(consumedResults.at(-1), { id: 8, ok: true });
   } finally {
     Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
@@ -1234,7 +1239,7 @@ test("BLIND-22 a press shortly before the held credential runs out gets the whol
   assert.equal(wallet.take(), undefined);
 });
 
-test("PR-49 S4-1-P1-02: pageCharacterRun mirrors target declaration and relays sanitized character-run-open over MessageChannel", async t => {
+test("PR-49 S4-1-P1-02: pageCharacterRun mirrors target declaration and relays sanitized character-run-open over MessageChannel", { timeout: 60_000 }, async t => {
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
 
@@ -1286,7 +1291,7 @@ test("PR-49 S4-1-P1-02: pageCharacterRun mirrors target declaration and relays s
     cancelable: true,
     detail: { character_id: "char-1", title: "Reviewer", task: "Inspect PR", workspace_id: "ws-1", skill_ids: ["s1", 42], extra: "dropped" },
   }));
-  await new Promise<void>(resolve => setTimeout(resolve, 15));
+  await portsSettled(parentPort, childPort);
   assert.deepEqual(received, [{ character_id: "char-1", title: "Reviewer", task: "Inspect PR", workspace_id: "ws-1", skill_ids: ["s1"] }]);
 
   setTarget(false);

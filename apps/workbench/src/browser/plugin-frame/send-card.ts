@@ -1,5 +1,6 @@
+import { withKeptEdits } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { UiSendCardOutcome, UiSendCardTarget } from "@molis-ai/molis-work-contracts/platform/ui";
-import { SEND_CARD_HEIGHTS, sendCardFoot, sendCardHtml, type SendCardContent, type SendCardStage } from "../../send-card.js";
+import { SEND_CARD_HEIGHTS, sendCardFoot, sendCardHtml, sendIsBlank, sendValue, withSendValue, type SendCardContent, type SendCardStage } from "../../send-card.js";
 import { childFramedAreaRequest, gateFramedAreaPress, type FramedArea, type PageFramedAreas } from "./framed-area.js";
 import { isSafePositiveId } from "./port-rpc.js";
 import type { FrameBox, FrameScope, SendCardDown, SendCardUp, Translate } from "./types.js";
@@ -7,6 +8,8 @@ import type { FrameBox, FrameScope, SendCardDown, SendCardUp, Translate } from "
 const UNAVAILABLE = "Unavailable";
 type Read = SendCardContent & { readonly sends: unknown };
 interface Entry {
+  /** What it would send as the page asked, before the person changed anything. */
+  from?: SendCardContent["input"];
   readonly id: number; readonly target: UiSendCardTarget; readonly area: FramedArea; readonly heights: { narrow: number; wide: number };
   box: FrameBox | null; stage: SendCardStage; note: string; failure?: unknown; content?: Read; key?: string; arrives?: boolean;
 }
@@ -17,6 +20,13 @@ function sendTarget(value: unknown): UiSendCardTarget | null {
 }
 const written = (value: unknown): string => typeof value === "string" ? value : Array.isArray(value) && value.every(item => typeof item === "string" || typeof item === "number") ? value.join("\n") : JSON.stringify(value, null, 1);
 
+/**
+ * What the person wrote on a card they put off, by the send it was for: opened again, the card goes on from it, field by field where what the page
+ * asks for is still the same. Only this document keeps it, and the page is told nothing of it.
+ */
+const putOff = new Map<string, { readonly from: SendCardContent["input"]; readonly input: SendCardContent["input"] }>();
+const MOST_PUT_OFF = 50;
+
 /** The shell's half: one send at a time on a page. The page names what waits; everything the card says is the Host's, read from the command itself. */
 export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFramedAreas, pageId: string, route: (path: string) => string, t: Translate, owner: string) {
   let entry: Entry | null = null;
@@ -26,11 +36,11 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
     const { surface } = own.area;
     if (!surface || !own.content) return;
     for (const field of surface.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-send-field]")) {
-      field.value = String(own.content.input[field.dataset.sendField!]);
+      field.value = String(sendValue(own.content.input, own.content.rows[Number(field.dataset.sendField)]!.at));
       field.readOnly = own.stage === "sending";
       if (field instanceof HTMLTextAreaElement) window.molisFit?.(field);
     }
-    for (const output of surface.querySelectorAll<HTMLElement>("[data-send-value]")) output.textContent = written(own.content.input[output.dataset.sendValue!]);
+    for (const output of surface.querySelectorAll<HTMLElement>("[data-send-value]")) { const { at, words } = own.content.rows[Number(output.dataset.sendValue)]!; output.textContent = words ?? written(sendValue(own.content.input, at)); }
   };
   /** As tall as what is sent, up to a point; past it the words scroll between the head and the foot. */
   const fit = (own: Entry) => {
@@ -65,11 +75,20 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
     if (!entry) return;
     const own = entry;
     entry = null;
+    if (own.stage !== "sending") keep(own);
     own.area.close();
     if (error) send("done", own.id, { error });
   };
   scope.own(() => close());
-  const settle = (own: Entry, status: UiSendCardOutcome["status"]) => { send("done", own.id, { outcome: { status } }); if (entry === own) close(); };
+  const keyOf = ({ target }: Entry) => JSON.stringify([route("/"), target.action, target.request_id]);
+  const keep = (own: Entry) => {
+    const { content, from } = own, key = keyOf(own);
+    putOff.delete(key);
+    if (!content || from === undefined || JSON.stringify(content.input) === JSON.stringify(from)) return;
+    putOff.set(key, { from, input: content.input });
+    if (putOff.size > MOST_PUT_OFF) putOff.delete(putOff.keys().next().value!);
+  };
+  const settle = (own: Entry, status: UiSendCardOutcome["status"]) => { if (status === "decided") putOff.delete(keyOf(own)); send("done", own.id, { outcome: { status } }); if (entry === own) close(); };
 
   const read = async (own: Entry) => {
     say(own, "asking");
@@ -78,7 +97,8 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
       if (entry !== own) return;
       // The account it leaves from is named in what is approved: the one the step says, else the first the person has.
       const { accounts } = content, account = accounts?.some(row => row.account === content.input.account) ? content.input.account : accounts?.[0]?.account;
-      Object.assign(own, { content: account === undefined ? content : { ...content, input: { ...content.input, account } }, stage: "ready", note: "", failure: undefined, key: undefined });
+      const given = account === undefined ? content.input : { ...content.input, account }, kept = putOff.get(keyOf(own));
+      Object.assign(own, { from: given, content: { ...content, rows: content.rows.filter(row => !(accounts && row.at[0] === "account")), input: kept ? withKeptEdits(kept, given) : given }, stage: "ready", note: "", failure: undefined, key: undefined });
       draw(own);
       own.area.unread();
     } catch (error) { if (entry === own && (error as { name?: string }).name !== "AbortError") say(own, "gone", t("workbench.send-card.unread"), error); }
@@ -119,11 +139,11 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
       surface.dataset.sendArea = "";
       surface.setAttribute("aria-label", t("workbench.send-card.label", { owner }));
       surface.addEventListener("click", event => press(own, event));
-      surface.addEventListener("change", event => { const picked = (event.target as Element).closest<HTMLSelectElement>("[data-send-account]"); if (picked && own.content) change(own, "account", picked.value); });
+      surface.addEventListener("change", event => { const picked = (event.target as Element).closest<HTMLSelectElement>("[data-send-account]"); if (picked && own.content) change(own, ["account"], picked.value); });
       surface.addEventListener("input", event => {
-        const field = event.target as HTMLInputElement, name = field.dataset.sendField;
-        if (!name || !own.content) return;
-        change(own, name, field.value);
+        const field = event.target as HTMLInputElement, row = own.content?.rows[Number(field.dataset.sendField ?? NaN)];
+        if (!row) return;
+        change(own, row.at, field.value);
         fit(own);
       });
       surface.innerHTML = sendCardHtml(t, own);
@@ -131,9 +151,10 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
       // It has no width yet, and its words no height to go by.
       requestAnimationFrame(() => { if (entry === own) fit(own); });
     } });
-    const change = (own: Entry, name: string, value: string) => {
-      own.content = { ...own.content!, input: { ...own.content!.input, [name]: value } }; own.key = undefined;
-      if (own.stage === "failed" || own.note) say(own, "ready");
+    const change = (own: Entry, at: readonly (string | number)[], value: string) => {
+      const blank = sendIsBlank(own.content!);
+      own.content = { ...own.content!, input: withSendValue(own.content!.input, at, value) }; own.key = undefined;
+      if (own.stage === "failed" || own.note || blank !== sendIsBlank(own.content)) say(own, "ready");
     };
     const own: Entry = entry = { id, target, area, heights, box: null, stage: "asking", note: "" };
     send("shown", id);

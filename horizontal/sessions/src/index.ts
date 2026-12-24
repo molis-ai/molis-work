@@ -97,6 +97,8 @@ export {
   type SessionsPorts,
 } from "./ports.js";
 export type { SessionsCaller } from "./runtime-view.js";
+export { createCodexProtocolsPort, createSessionFilesPort, sourceFailure } from "./tools/sessions-codex-rpc.js";
+export { createSessionControlPort } from "./tools/sessions-control-port.js";
 
 export interface SessionsListReadiness {
   readonly ready: boolean;

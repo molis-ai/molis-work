@@ -119,3 +119,43 @@ test("S-28 (D25) in a round of more than 32 action tools the suggest tool still 
     assert.equal(round.queue.list("project", "pending").length, 0);
   } finally { await round.close(); }
 });
+
+// A gateway round is given no list of its own actions: what it may use is asked of the directory each time (the person's answer of 2026-12-23:
+// a suggestion may name anything the round may use anyway). The rest holds as above: recorded only, checked now, never run by the round.
+test("S-28 (D25) a gateway round suggests any action it may use now, and nothing its Character leaves out, that asks the person itself, is gone, or takes other input", { timeout: 90_000 }, async t => {
+  const round = await suggestRound(t);
+  try {
+    const wipe = { ...NOTES_DELETE, capability_id: "fixture.notes.wipe", action: { ...NOTES_DELETE.action, effect: "destructive" as const } };
+    const program = { ...NOTES_DELETE, capability_id: "fixture.notes.script", action: { ...NOTES_DELETE.action, effect: "exec" as const } };
+    round.setAvailable([NOTES_WRITE, NOTES_DELETE, wipe, program]);
+    const suggest = (view: typeof NOTES_WRITE, input: unknown = { text: "x" }) => () => reply("suggest-action", { ...refOf(view), title: "保存", summary: "存一条", input });
+    const run = async (name: string, turn: () => Response, allowed?: ReturnType<typeof refOf>[]) => {
+      let offered = false;
+      round.turns.push(body => { offered = body.tools?.some(tool => tool.name === "suggest-action") ?? false; return turn(); });
+      const view = await round.finished((await round.startGateway("Suggest: " + name, "operate", ["suggest-action"], allowed)).ref);
+      assert.equal(view.phase, "completed", name + ": " + view.stop_reason);
+      assert.ok(offered, name);
+      // The session goes on from round to round, so only what this one's suggestion was answered with counts.
+      return { view, answered: JSON.stringify(round.requests.at(-1)!.messages.at(-1)) };
+    };
+    const made = await run("one it was never told of", suggest(NOTES_DELETE));
+    assert.deepEqual(made.view.offers?.map(offer => [offer.reference, offer.input]), [[refOf(NOTES_DELETE), { text: "x" }]]);
+    for (const [name, turn, refused, allowed] of [
+      ["outside the Character's actions", suggest(NOTES_DELETE), /unavailable/i, [refOf(NOTES_WRITE)]],
+      ["a deletion", suggest(wipe), /the person is asked when it is called/],
+      ["a program", suggest(program), /the person is asked when it is called/],
+      ["one that is not there", suggest({ ...NOTES_WRITE, capability_id: "fixture.notes.gone" }), /unavailable/i],
+      ["input the action refuses", suggest(NOTES_WRITE, { text: 42 }), /TOOL_ARGUMENTS_INVALID.*required/],
+      ["too large to record whole", suggest(NOTES_WRITE, { text: "长".repeat(20_000) }), /over 32 KiB; nothing was suggested/],
+    ] as const) {
+      const { view, answered } = await run(name, turn, allowed ? [...allowed] : undefined);
+      assert.equal(view.offers, undefined, name + ": nothing is recorded");
+      assert.match(answered, refused, name);
+    }
+    round.turns.push(body => { assert.ok(!body.tools?.some(tool => tool.name === "suggest-action"), "a role that was not given it cannot suggest"); return undefined; });
+    await round.finished((await round.startGateway("No suggestions", "operate", [])).ref);
+    await assert.rejects(round.startGateway("Read only", "read-only", ["suggest-action"]), { code: "agent.role_execution_exceeded" });
+    assert.equal(round.counts.invoked, 0, "no suggestion ran anything");
+    assert.equal(round.queue.list("project", "pending").length, 0);
+  } finally { await round.close(); }
+});

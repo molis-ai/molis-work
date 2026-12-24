@@ -14,7 +14,7 @@ const post = { path: "/2/files/search_v2", fixed: {}, parameters: ["query"], cur
 const search = serviceAction("dropbox.file.search", {
   title: "Search Dropbox files", description: "Find files by name or content. Dropbox returns up to 10,000 matches including folders.",
   title_text: { key: "dropbox.file.search" }, description_text: { key: "dropbox.file.search.description" },
-  account: { ...account, scopes: ["files.metadata.read"], post }, effect: "read", finds: true,
+  account: { ...account, scopes: ["files.metadata.read"], post }, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "name" },
   input: objectSchema({ query: str, cursor }, ["query"]), output: objectSchema({ items: arraySchema(hit), next_cursor: cursor }),
 }, async ({ query }, { request, cursor, refuse }) => {
   const position = cursor.read();
@@ -22,6 +22,7 @@ const search = serviceAction("dropbox.file.search", {
   const { data } = await request(position ? post.cursor_path : post.path, { parameters: position ? { cursor: position } : { query },
     response: objectSchema({ matches: arraySchema(match), has_more: { type: "boolean" }, cursor: str }, ["matches", "has_more"]) });
   if (data.has_more && !data.cursor) return refuse("upstream");
+  // Dropbox stops at 10,000 matches. Its answer has no total and does not say that it stopped there, so the description says it.
   const items = data.matches.map(item => item.metadata.metadata).filter(item => item[".tag"] === "file").map(({ id, name }) => ({ id, name }));
   return { items, next_cursor: data.has_more ? cursor.next(data.cursor!) : null };
 });

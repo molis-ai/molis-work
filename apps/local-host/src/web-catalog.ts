@@ -37,7 +37,7 @@ import type { LocalWebComposition } from "./web-composition.js";
 import { handleConnectorConnectionsHttp, handleConnectorMethodsHttp, handleLocalConnectorsSettingsHttp } from "./web-connector-connections.js";
 import { sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import { handleMcpActionSettingsHttp } from "./web-mcp-action-settings.js";
-import { handleModelSettingsHttp } from "./web-model-settings.js";
+import { handleModelPreferencesHttp, handleModelSettingsHttp } from "./web-model-settings.js";
 import type { SetProjectPluginFromWeb } from "./web-project-settings.js";
 import { dispatchWebRoutes, type WebRoute, type WebServerOptions } from "./web-routing.js";
 import { handleLocalRuntimeSettingsHttp, handleStorageUseHttp, serviceProcessId } from "./web-runtime-settings.js";
@@ -115,6 +115,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
     response.end();
     return true;
   } },
+  { id: "model-preferences", handle: ({ request, response, url, serverOptions, localHost }) => handleModelPreferencesHttp(request, response, url, localHost, serverOptions.assertAccountCurrent) },
   { id: "model-settings", handle: ({ request, response, url, serverOptions, localHost, composition }) => handleModelSettingsHttp(request, response, url, composition.withCatalog, serverOptions.homeDirectory, { assertAccountCurrent: serverOptions.assertAccountCurrent, host: localHost }) },
   { id: "settings-page", handle: handleSettingsPage },
   { id: "plugin-settings-page", handle: handlePluginSettingsPage },

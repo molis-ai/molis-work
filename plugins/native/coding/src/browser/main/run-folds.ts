@@ -19,27 +19,17 @@ function summaryOf(icon: string, label: string, truncated = false): HTMLElement 
 }
 
 /**
- * The opening of a round Coding put together reads as the person's request; what Coding put around it (the digest of
- * earlier rounds, that it goes on from a stop) stays one click away. Which parts there are comes from the round's record, never
- * from finding the headings in the text (rounds.ts, decision 90). The files, folders and definitions named with @ are the
- * round's picks, each drawn as the material it is (`foldMaterial`).
+ * A round that goes on from a stop or an answer: what Coding told the model stays one click away. That it is one comes from the
+ * round's record, never from finding headings in the text (rounds.ts, decision 90). The files, folders and definitions named with @
+ * are the round's picks, each drawn as the material it is (`foldMaterial`).
  */
-function foldOpening(node: HTMLElement, round: CodingRound) {
-  node.replaceChildren();
-  if (round.digest) {
-    node.classList.add("has-digest");
-    const details = el("details", "", "coding-digest");
-    details.append(summaryOf("history", uiText.text(round.digest.by === "model" ? "coding.digest.by-model" : "coding.digest.by-host", { count: round.digest.rounds }), round.digest.truncated), el("pre", round.digest.account));
-    node.append(details);
-  }
-  if (round.continues || round.resumes) {
-    node.classList.add("is-continuation");
-    const details = el("details");
-    const title = round.continues ? uiText.text("coding.turn.continued", { line: round.continues.line })
-      : uiText.text(round.resumes === "wait" ? "coding.turn.wait-ended" : "coding.turn.answer-received");
-    details.append(summaryOf("play", title), el("pre", round.request, "coding-continuation-facts"));
-    node.append(details);
-  } else node.append(el("div", round.request, "coding-turn-own"));
+function foldContinuation(node: HTMLElement, round: CodingRound) {
+  node.classList.add("is-continuation");
+  const details = el("details");
+  const title = round.continues ? uiText.text("coding.turn.continued", { line: round.continues.line })
+    : uiText.text(round.resumes === "wait" ? "coding.turn.wait-ended" : "coding.turn.answer-received");
+  details.append(summaryOf("play", title), el("pre", round.request, "coding-continuation-facts"));
+  node.replaceChildren(details);
 }
 
 /** Material the runtime handed the model arrives wrapped as reference data; it reads as one line naming the material. */
@@ -58,11 +48,11 @@ function foldMaterial(node: HTMLElement, run: Pick<RunView, "frozen" | "turns">,
 export function foldTurn(_page: Page, node: HTMLElement, turn: TurnView, run: Pick<RunView, "turns" | "round" | "frozen">) {
   if (turn.kind !== "user") return;
   const round = run.round, opening = run.turns.find(one => one.kind === "user" && !one.steer) === turn;
-  if (opening && round && !round.writers && (round.digest || round.continues || round.resumes)) foldOpening(node, round);
+  if (opening && round && !round.writers && (round.continues || round.resumes)) foldContinuation(node, round);
   else if (opening && !turn.text) node.replaceChildren(el("p", uiText.text("coding.turn.request-unavailable")));
   else if (!opening && !turn.steer && turn.text.startsWith(MATERIAL_HEAD)) foldMaterial(node, run, turn);
   if (opening && round?.title_draft_reply !== undefined) {
-    const details = el("details", "", "coding-digest");
+    const details = el("details", "", "coding-title-reply");
     details.append(summaryOf("history", uiText.text("coding.session.title-draft-reply"), round.title_draft_truncated), el("pre", round.title_draft_reply));
     node.append(details);
   }

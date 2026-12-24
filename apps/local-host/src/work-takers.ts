@@ -1,7 +1,7 @@
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { bindActionClient, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, outsidePluginAction, workBehind } from "@molis-ai/molis-work-plugin-runtime";
 import type { DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
@@ -23,7 +23,9 @@ export interface WorkTakerPorts {
  */
 export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts): DispatchTakers {
   const person = async (space: string) => {
-    const reference = await project(space), caller = await localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS);
+    // The work the round that hands it over is at goes along, as it does to a role's: what is changed there was changed for that (S-partition-wake-scope).
+    const behind = workBehind(currentPluginInvocation()?.caller), reference = await project(space);
+    const caller: ActionCallContext = { ...await localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS), ...behind };
     return { caller, client: (as: ActionCallContext = caller) => bindActionClient(localHost.actionClient(reference), () => as) };
   };
   const awake = (space: string, plugin_id: string) => outsidePluginAction(() => startPartitionPeer(homeDirectory, space, plugin_id));

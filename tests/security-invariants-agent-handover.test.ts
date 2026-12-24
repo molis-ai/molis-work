@@ -13,7 +13,7 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { heldForPerson, openWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginControlActions } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginControlActions } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { finishSteps } from "./fixtures/board-report.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -24,6 +24,9 @@ import { MAKER, TAKER } from "./fixtures/work-taker.js";
 import { openThere, standingThere, stopThere, takenFor, theirOwn } from "@molis-ai/molis-work-service-agent-host";
 import { endPartsOfTurnedOff } from "../apps/local-host/dist/plugin-subagent-recovery.js";
 import { keepPluginUp } from "../apps/local-host/dist/partition-plugin-hosts.js";
+import { workTakers } from "../apps/local-host/dist/work-takers.js";
+import { assistantStoreFor } from "../apps/local-host/dist/assistant/assistant-store.js";
+import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { keptFor } from "../horizontal/agent-host/dist/dispatch/kept.js";
 import { roundOfPart } from "../horizontal/agent-host/dist/dispatch/parts.js";
 import { mayHandWork } from "../horizontal/agent-host/dist/review-decisions.js";
@@ -202,6 +205,63 @@ for (const whose of ["the Assistant's AI handed over", "the person gave it"] as 
   };
   let pending: unknown = "not asked";
   await until(async () => { const steps = await left(); pending = steps; return steps?.length === 0; }, () => pending);
+});
+
+// What a round changes was changed for the piece of work it is at: else a workflow whose step hands work to Coding would be woken by what Coding changes.
+for (const giver of ["the Assistant", "another plugin"] as const) test(`S-agent-handover S-partition-wake-scope what Coding does of a part ${giver} handed it is done for the work that is at, in its first round and called back`, { timeout: 300_000 }, async t => {
+  const FOR = [{ plugin_uuid: TAKER, work: "run-7" }], done = Promise.withResolvers<string>(), begun = Promise.withResolvers<void>();
+  let part = "";
+  const assistant: Array<() => string | Call | Promise<Call>> = [() => begun.promise.then(() => hand()), () => "交给 Coding 了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "再深一点" } }), () => "让它再改深一点。"];
+  const coding: Array<string | Promise<string>> = [done.promise, "改成深蓝了。"];
+  const f = await codingProductHost(t, async request => {
+    if (!request.tools?.length) return cogniaModelResponse("{}");
+    const next = await (request.tools.some(tool => tool.name === "run-command") ? coding.shift() : assistant.shift()?.()) ?? finishSteps(request.messages as never) ?? "好的。";
+    return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
+  }, { memoryExtractAside: true });
+  const { project_id } = f.project, reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project_id });
+  // Each action a round of an Agent's asks for, by its conversation: whose work it says it is.
+  const at = new Map<string, unknown[]>(), clientOf = f.host.actionClient.bind(f.host);
+  t.mock.method(f.host, "actionClient", (...asked: Parameters<typeof clientOf>) => new Proxy(clientOf(...asked), { get: (client, key) => {
+    const method = Reflect.get(client, key) as unknown;
+    return typeof method !== "function" ? method : (caller: { audience?: string; runtime_session_id?: string; pieces_of_work?: unknown }, ...rest: unknown[]) => {
+      if (caller?.audience === "agent" && caller.runtime_session_id) at.set(caller.runtime_session_id, [...at.get(caller.runtime_session_id) ?? [], caller.pieces_of_work]);
+      return method.call(client, caller, ...rest);
+    };
+  } }));
+  const agents = ensureSystemAgentService(f.host, f.home);
+  await agents.ready;
+  const adapter = agents.agentHost.adapter("prologue"), rounds = async (session_id: string) => { const { runs } = await adapter.readSession({ runtime_id: "prologue", session_id }); return Promise.all(runs.map(run => adapter.read(run))); };
+  let there = "", callBack: () => Promise<unknown>;
+  if (giver === "the Assistant") {
+    const call = async <T>(path: string, body?: unknown) => { const { status, body: answer } = await f.call<T>(project_id, path, body); assert.equal(status, 200, JSON.stringify(answer)); return answer; };
+    const { work: { work_id } } = await call<AssistantSendResult>("/api/assistant/send", { text: "把登录页按钮改成蓝色", request_id: randomUUID(), scope: project_id });
+    const read = () => call<AssistantWorkView>(`/api/assistant/works/${work_id}`), settled = (count: number) => until(async () => { const { rounds, work } = await read(); return rounds.length === count && work.state === "completed"; });
+    // As a plugin's step hands it over (`assistant.handed.run`).
+    assistantStoreFor(f.home)().update("web-user", work_id, null, { handed_for: FOR } as never, false);
+    begun.resolve();
+    const card = await until(async () => (await read()).reviews[0]);
+    await call(`/api/assistant/works/${work_id}/reviews/${encodeURIComponent(card.review_id)}`, { decision: "approve", version: card.version, remember: "permanent" });
+    await settled(1);
+    part = (await read()).delegated![0]!.work_id;
+    ({ runtime_session_id: there } = (await call<{ sessions: { runtime_session_id: string }[] }>(`/api/plugins/${CODING}/state`)).sessions[0]!);
+    callBack = async () => {};
+  } else {
+    // As the round of a plugin that works for that piece hands it on.
+    const takers = workTakers({ localHost: f.host, homeDirectory: f.home, project: async () => reference }), caller = { actor_id: "web-user", project_id, audience: "plugin", pieces_of_work: FOR } as never;
+    const within = <T>(run: () => Promise<T>) => runInPluginAction({ caller, install_id: TAKER, definition: {} as never } as never, run), words = (text: string) => ({ input_id: randomUUID(), text, written_by: "host" as const, occurred_at: new Date().toISOString() });
+    const opened = await within(() => takers.open(project_id, { plugin_id: CODING, role_id: "builder", workspace_id: f.workspaceId } as never, { title: "按钮", done_when: "是蓝色的" }, () => {}));
+    const start = (task: string) => within(() => takers.start(project_id, { plugin_id: CODING, session_id: opened.session_id }, { task, original_input: words(task), caller_tells: ["asks", "end"] }, () => {}));
+    there = opened.runtime_session_id;
+    await start("把按钮改成蓝色");
+    callBack = () => start("再深一点");
+  }
+  const over = (count: number) => until(async () => { const all = await rounds(there); return all.length === count && all.at(-1)!.ended_at; }), seen = () => { const all = at.get(there) ?? []; at.delete(there); return [all.length > 0, all.filter(one => JSON.stringify(one) !== JSON.stringify(FOR))]; };
+  done.resolve("按钮改成蓝色了。");
+  await over(1);
+  assert.deepEqual(seen(), [true, []], "its first round");
+  await callBack();
+  await over(2);
+  assert.deepEqual(seen(), [true, []], "called back");
 });
 
 // Every round there is told from the others by its own start, never by the one before it: the Assistant's says that its words are not the person's.

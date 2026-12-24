@@ -954,6 +954,7 @@
     "workbench.catalog-board.ex.ix-cap-op-unknown": "操作卡 · 结果未知，只能核对",
     "workbench.catalog-board.ex.ix-cap-opt-multi": "选项组 · 短选项多选",
     "workbench.catalog-board.ex.ix-cap-opt-rich": "选项组 · 带说明与推荐",
+    "workbench.catalog-board.ex.ix-cap-q-answers": "问卷 · 每题都有答案，一题一行，点答案就地改",
     "workbench.catalog-board.ex.ix-cap-q-done": "问卷 · 已交回",
     "workbench.catalog-board.ex.ix-cap-q-expired": "问卷 · 已过期，草稿保留",
     "workbench.catalog-board.ex.ix-cap-q-open": "问卷 · 待答，带错误与冲突确认",

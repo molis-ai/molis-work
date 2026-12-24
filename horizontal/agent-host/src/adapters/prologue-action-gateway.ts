@@ -48,6 +48,13 @@ export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change |
 
 type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { /** The capability a call names was found: what people call it is kept for the step. */ note?(view: ActionView, callId: string | undefined): Promise<void>; meet?(view: ActionView): void; declare?(view: ActionView): void; drop?(reference: ExactActionReference): void; feedback?: GatewayFeedback; suggests?: boolean };
 
+/**
+ * What the owner of an entry says to have before making one (`IntakeNeed`, 119-2), so what is missing can be asked for in one go. The
+ * need's own words are for a person's page; the model has the field's name and its schema.
+ */
+const needsOf = ({ intake, input_schema }: ActionView["action"]) => intake && "needs" in intake ? intake.needs?.map(({ field, item_kind }) => ({ field,
+  required: Array.isArray(input_schema.required) && input_schema.required.includes(field), ...(item_kind === undefined ? {} : { item_kind }) })) : undefined;
+
 const describe = (view: ActionView, direct = false) => {
   const identity = {
     capability_id: view.capability_id,
@@ -58,11 +65,12 @@ const describe = (view: ActionView, direct = false) => {
   // There but not usable now: its owner's reason, and nothing to call it with (the call would be refused).
   if (!view.availability.available) return { ...identity, available: false, reason: actionReasonForModel(view.provider, view.availability) };
   const effect = view.action.effect;
-  const scenario = view.action.agent_scenario;
+  const scenario = view.action.agent_scenario, needs = needsOf(view.action);
   return { ...identity,
     effect: actionReads(view) ? "read" : isIrreversible(effect) ? "irreversible-change" : effect === "exec" ? (direct ? "runs-program-reversible" : "runs-program") : direct ? "reversible-change" : "change",
     use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description,
     ...(scenario ? { scenario: { title: scenario.title, instructions: scenario.instructions } } : {}),
+    ...(needs?.length ? { needs } : {}),
     input_schema: actionSchemaForModel(view.action.input_schema) };
 };
 

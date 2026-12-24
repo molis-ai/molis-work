@@ -954,6 +954,7 @@
     "workbench.catalog-board.ex.ix-cap-op-unknown": "Action card · Unknown result, check only",
     "workbench.catalog-board.ex.ix-cap-opt-multi": "Option group · Short multi-select",
     "workbench.catalog-board.ex.ix-cap-opt-rich": "Option group · With descriptions and recommendation",
+    "workbench.catalog-board.ex.ix-cap-q-answers": "Questionnaire · Every question answered, one line each, changed in place",
     "workbench.catalog-board.ex.ix-cap-q-done": "Questionnaire · Submitted",
     "workbench.catalog-board.ex.ix-cap-q-expired": "Questionnaire · Expired, draft kept",
     "workbench.catalog-board.ex.ix-cap-q-open": "Questionnaire · Open with errors and conflict check",

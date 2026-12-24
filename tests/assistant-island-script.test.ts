@@ -1035,7 +1035,7 @@ for (const kept of ["on this machine", "in a team space"] as const) {
         async submit(text: string) { await this.type(text); input.value = ""; return drafts.sending(draft) as () => void; },
         leave() { drafts.noteLeft(); here = drafts.draftFor("elsewhere"); input.value = ""; },
         async back() { here = draft; return input.value = await draft.read(); },
-        async founded(submission: string) { works.push(work as AssistantWork); drafts.promote(work.work_id, submission, assert.fail); await draft.held.read(); await new Promise<void>(resolve => setImmediate(resolve)); },
+        async founded(submission: string, failed: (error: unknown) => void = assert.fail) { works.push(work as AssistantWork); drafts.promote(work.work_id, submission, failed); await draft.held.read(); await new Promise<void>(resolve => setImmediate(resolve)); },
       };
     } };
     return place;
@@ -1205,6 +1205,21 @@ for (const kept of ["on this machine", "in a team space"] as const) {
     place.close("a");
     const again = place.open("a, loaded again"), [held, text] = await Promise.all([again.draft.held.read(), again.draft.read()]);
     assert.deepEqual([structuredClone(held), text], [[], "next words"], "and only they are left");
+  });
+
+  test(`words that could not follow into their conversation stay ${kept} behind those written since`, async () => {
+    const place = windows(), a = place.open("a");
+    await a.submit("first words"); await a.type("later words");
+    const saving = Promise.withResolvers<void>(); place.slow = saving.promise;
+    const failures: unknown[] = [], founded = a.founded("send-a", error => failures.push(error)), next = a.drafts.draftFor(null);
+    await next.write("next words");
+    saving.reject(new Error("offline")); await founded.catch(() => undefined);
+    assert.equal(await next.read(), "next words");
+    assert.equal(failures.length, 1);
+    await next.write("next words, more");
+    assert.equal(await next.read(), "next words, more");
+    await next.sent();
+    assert.equal(await next.read(), "later words", "once those are sent, the others are in the box");
   });
 
   test(`a new conversation takes along the held messages its window has, not one another window is still sending, ${kept}`, async () => {

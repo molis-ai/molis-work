@@ -156,10 +156,10 @@ function createNewDraft(list: EntryList, windows: OpenWindows, evidence: boolean
   const known = new Map<string, Entry>();
   const mine = (one: Entry) => Boolean(one.draft) && one.from === windows.id;
   const owner = { from: windows.id, tab: windows.tab };
-  /** What the box shows of the list. */
+  /** What the box shows of the list: its own words before any older draft of this window that could not leave the list. */
   const shown = (now: readonly Entry[], others: ReadonlySet<string>) => {
     const left = now.filter(one => !others.has(one.from) && !known.has(one.id));
-    return now.find(mine) ?? now.find(one => one.id === saved?.id) ?? lastDraft(left, one => one.tab === windows.tab) ?? lastDraft(left) ?? (looked ? undefined : lastDraft(now));
+    return now.find(one => one.id === saved?.id) ?? now.find(mine) ?? lastDraft(left, one => one.tab === windows.tab) ?? lastDraft(left) ?? (looked ? undefined : lastDraft(now));
   };
   /** What was typed over: text put back without an input event is still what it was. */
   const baseOf = (text: string) => typed?.value === text ? typed.base : [previous, ...known.values()].find(one => one?.text === text)?.base;

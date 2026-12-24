@@ -34,7 +34,7 @@ async function fixture(t: TestContext) {
   const access = { ...openAccess, mayUse: (_space: string, reader: { plugin_id?: string | null }) => !reader.plugin_id || !denied.has(reader.plugin_id) };
   const owner: MemoryRuntimePolicyOwner = { alive: () => true,
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
-    bindableSpaces: (reader, automatic) => service.bindableSpaces(reader, automatic),
+    lastSpaces: () => [], bindableSpaces: (reader, automatic) => service.bindableSpaces(reader, automatic),
     forgettingPhase: () => service.forgettingPhase(),
     projectExists: async id => id === "project-a", deletingProject: () => undefined };
   let models = 0, writes = 0, updates = 0, proposals = 0, promotions = 0, settlements = 0;

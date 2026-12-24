@@ -158,6 +158,9 @@ export class MemoryService {
     return bindableSpaces(caller, { prefsFor: this.preferences.prefsFor, access: this.ports.access }, automatic);
   }
 
+  /** Where a memory is used, as the log last recorded it; none for one it does not know. */
+  lastSpaces(memoryId: string): readonly string[] { return this.ports.ledger.changesOf(memoryId)[0]?.spaces ?? []; }
+
   prefsFor(actorId: string, scope: MemoryScope, projectId: string | null): MemoryPrefs { return this.preferences.prefsFor(actorId, scope, projectId); }
   prefs(caller: MemoryCaller, scope?: MemoryScope): MemoryPrefsView { return this.preferences.prefs(caller, scope); }
   savePrefs(caller: MemoryCaller, scope: MemoryScope | undefined, input: MemoryPrefsChange | MemoryPreset): MemoryPrefsView { return this.preferences.savePrefs(caller, scope, input); }

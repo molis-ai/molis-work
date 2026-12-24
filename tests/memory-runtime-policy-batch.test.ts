@@ -24,7 +24,7 @@ function owner(forgotten: Set<string> = new Set()) {
       return { isForgotten: (_kind, id) => { counts.checks++; return seen.has(id); }, cleanupPending: id => { counts.checks++; return seen.has(id); } };
     },
     prefsIn: () => defaultPrefs("assisted"),
-    bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: () => defaultPrefs("assisted"), access: openAccess }, automatic),
+    lastSpaces: () => [], bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: () => defaultPrefs("assisted"), access: openAccess }, automatic),
     projectExists: async id => id === "a", deletingProject: () => undefined,
   };
   return { value, counts };

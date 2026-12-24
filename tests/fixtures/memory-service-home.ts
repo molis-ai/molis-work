@@ -100,7 +100,7 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
   const owner: MemoryRuntimePolicyOwner = {
     authorizeSessionPurge: (caller, target) => service.sessionClear.authorizePurge(caller, target),
     alive: () => alive, prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
-    bindableSpaces: (caller, automatic) => bindableSpaces(caller, { prefsFor: (...of) => service.prefsFor(...of), access }, automatic),
+    lastSpaces: id => service.lastSpaces(id), bindableSpaces: (caller, automatic) => bindableSpaces(caller, { prefsFor: (...of) => service.prefsFor(...of), access }, automatic),
     forgettingPhase: () => service.forgettingPhase(),
     projectExists: async id => projects.has(id), deletingProject: () => undefined,
   };
@@ -185,8 +185,8 @@ export async function purgeCandidate(bound: Pick<MemoryBackendPort, "tombstone" 
 export const openAccess: MemoryReaderAccess = { mayUse: () => true, crosses: () => false, projects: () => [] };
 
 /** What the runtime policy asks its owner, answered by a service made for one test and by `access`. */
-export const policyFacts = (service: () => MemoryService, access: MemoryReaderAccess = openAccess): Pick<MemoryRuntimePolicyOwner, "prefsIn" | "bindableSpaces" | "forgettingPhase"> => ({
+export const policyFacts = (service: () => MemoryService, access: MemoryReaderAccess = openAccess): Pick<MemoryRuntimePolicyOwner, "prefsIn" | "bindableSpaces" | "lastSpaces" | "forgettingPhase"> => ({
   prefsIn: space => { const { scope, project_id } = switchesOf(space); return service().prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
-  bindableSpaces: (reader, automatic) => bindableSpaces(reader, { prefsFor: (...of) => service().prefsFor(...of), access }, automatic),
+  lastSpaces: id => service().lastSpaces(id), bindableSpaces: (reader, automatic) => bindableSpaces(reader, { prefsFor: (...of) => service().prefsFor(...of), access }, automatic),
   forgettingPhase: () => service().forgettingPhase(),
 });

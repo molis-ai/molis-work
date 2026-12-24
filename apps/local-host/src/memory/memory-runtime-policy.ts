@@ -32,6 +32,8 @@ export interface MemoryRuntimePolicyOwner {
   prefsIn(space: string): MemoryPrefs;
   /** The one rule for which spaces a reader may bind now. `automatic`: only those that come up by themselves. */
   bindableSpaces(caller: Reader, automatic?: boolean): readonly string[];
+  /** Where a memory is used, as the log last recorded it; none for one it does not know. The store's question names a memory and says nothing of it. */
+  lastSpaces(memoryId: string): readonly string[];
   /** Whether a started Session clear planned these exact entries; see `MemorySessionClear.authorizePurge`. */
   authorizeSessionPurge?(caller: AgentMemoryCaller, request: MemorySessionPurgeRequest): boolean;
   projectExists(projectId: string): Promise<boolean | null>;
@@ -144,9 +146,13 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
   if (erasingRead || erasing && operation === "delete" && onTarget) return { allowed: true };
   if (operation === "delete") return deny;
   const here = spaceOf(caller), prefs = state.owner.prefsIn(here), forms = formationAllowed(state.owner.prefsIn(MEMORY_EVERYWHERE), prefs);
-  if (operation === "read") return boundStill(caller, state)
-    // What a plugin's AI is never given at all is closed in the store itself; what depends on where it is used is checked for each one.
-    ? { allowed: true, ...(caller.plugin_id ? { restrictions: [{ kinds: KINDS.filter(kind => !pluginReadsKind(kind, [here], here)), read: "none" as const }] } : {}) } : deny;
+  if (operation === "read") {
+    if (!boundStill(caller, state)) return deny;
+    // What a plugin's AI is never given is closed in the store itself: of every memory when it names none, where what depends on the memory's
+    // spaces is checked for each one (`readable`, the service's own reads); of the ones it names, by where each is used.
+    const places = request.refs?.length ? request.refs.map(ref => state.owner.lastSpaces(ref.id)) : [[here]];
+    return { allowed: true, ...(caller.plugin_id ? { restrictions: [{ kinds: KINDS.filter(kind => !places.every(spaces => pluginReadsKind(kind, spaces, here))), read: "none" as const }] } : {}) };
+  }
   const mayUse = caller.spaces ? boundStill(caller, state) && caller.spaces.includes(here) : !caller.session_id && state.owner.bindableSpaces(readerOf(caller)).includes(here);
   if (operation === "manage-read") {
     // A management read is narrowed by no space, so an AI has none: only the memory service's own, for its own decision, which hands on

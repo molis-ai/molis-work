@@ -64,7 +64,7 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
     view.setInterval(beat, 50); for (const name of ["pointerdown", "keydown", "click"]) { view.addEventListener(name, () => { beat(); held = true; }, true); view.addEventListener(name, () => { last = view.performance.now(); }); } })(${view})`);
   /** Where the middle of the card's button is, seen from the workbench's own window. */
   const at = (kind: Kind) => browser.evaluate<{ x: number; y: number }>(`(() => { const box = ${button(kind)}.getBoundingClientRect(), around = ${view}.frameElement?.getBoundingClientRect() ?? { x: 0, y: 0 }; return { x: around.x + box.x + box.width / 2, y: around.y + box.y + box.height / 2 }; })()`);
-  const note = (kind: Kind) => browser.evaluate<string>(`${find(kind, CARDS[kind].note)}?.textContent ?? ""`);
+  const note = (kind: Kind) => browser.evaluate<string>(`${find(kind, CARDS[kind].note + ":not([data-said-before])")}?.textContent ?? ""`);
   const ready = (kind: Kind) => browser.waitFor(`(() => { const area = ${find(kind)}, button = ${button(kind)}; if (!area || !button || button.disabled || area.hasAttribute("data-unready")) return false; ${view}.isReady(); return true; })()`, 30_000);
   const toast = "document.querySelector(':is([data-toast], [data-molis-host-toast]).is-visible')";
   /** One press of the mouse, made at `when` (since the epoch) however late it reaches the page: what it wrote, or what the card said to it. */
@@ -76,11 +76,10 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
     });
   };
   const came = async (kind: Kind, press: () => Promise<void>): Promise<string> => {
-    // What the card said to the press before is wiped, so that the same words said again are seen.
-    await browser.evaluate(`void (() => { window.written = 0; const note = ${find(kind, CARDS[kind].note)}; if (note && ${JSON.stringify([SHOW_WHOLE, JUST_MOVED])}.includes(note.textContent)) note.textContent = ""; })()`);
-    const before = await note(kind);
+    // The card writes its line anew for each answer: what it said to the press before is told from the same words said again.
+    await browser.evaluate(`void (() => { window.written = 0; ${find(kind, CARDS[kind].note)}?.toggleAttribute("data-said-before", true); })()`);
     await press();
-    const said = await until(async () => await browser.evaluate<number>("window.written") > 0 ? "written" : await note(kind), text => text === "written" || text !== before && [SHOW_WHOLE, JUST_MOVED].includes(text), `${kind}: the press came to nothing`);
+    const said = await until(async () => await browser.evaluate<number>("window.written") > 0 ? "written" : await note(kind), text => ["written", SHOW_WHOLE, JUST_MOVED].includes(text), `${kind}: the press came to nothing`);
     if (said !== "written") assert.equal(await browser.evaluate("window.written"), 0);
     return said;
   };

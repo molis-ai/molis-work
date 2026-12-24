@@ -1,23 +1,18 @@
 {
-  "revision": "fbe33ec17114bc63e80d01eae4cc5d5c260b0250",
-  "generatedAt": "2026-12-24T00:27:15Z",
+  "revision": "2b1b1ce8c5991a9f45819a5e774b106739c3bb3d",
+  "generatedAt": "2026-12-24T00:34:29Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 1,
-    "next": 2,
-    "ready": 11,
+    "active": 0,
+    "next": 0,
+    "ready": 12,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
-    "active": [
-      "125-3"
-    ],
-    "next": [
-      "122-2",
-      "125-5"
-    ],
+    "active": [],
+    "next": [],
     "ready": [
       "114-1",
       "115-2A",
@@ -29,6 +24,7 @@
       "124-5",
       "124-6",
       "124-8",
+      "125-3",
       "134-3"
     ],
     "design": [],
@@ -7324,21 +7320,19 @@
       "batch": "125",
       "title": "应用内提醒、角标与系统通知",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "3821",
         "3825",
         "3871"
       ],
-      "openPrs": [
-        "3871"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3871 lane/125-3a-ui。此前125-3a ① 通知合同与 Manifest 校验；剩余底座和搬迁、界面、插件入口，角标做不做待本人定，以及 125-3b；125-3a ② 通知底座与现有来源搬迁；剩余界面、插件入口，以及 125-3b",
+      "who": "",
+      "note": "125-3a ① 通知合同与 Manifest 校验；剩余底座和搬迁、界面、插件入口，角标做不做待本人定，以及 125-3b；125-3a ② 通知底座与现有来源搬迁；剩余界面、插件入口，以及 125-3b；125-3a ③ 通知的界面与待批准来源；剩余插件入口，以及 125-3b",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8191,7 +8185,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 125-3a",
-      "group": "next",
+      "group": "personal",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8234,7 +8228,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 125-3",
-      "group": "next",
+      "group": "local",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8968,7 +8962,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/fbe33ec17114bc63e80d01eae4cc5d5c260b0250/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2b1b1ce8c5991a9f45819a5e774b106739c3bb3d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10101,10 +10095,6 @@
     {
       "number": 3865,
       "title": "待办审批卡的字段名按界面语言显示"
-    },
-    {
-      "number": 3870,
-      "title": "116-2 补修（四）：坏一条不拖垮设置页，断过的忘掉和记录都能补齐"
     },
     {
       "number": 3874,

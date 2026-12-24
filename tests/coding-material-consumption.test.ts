@@ -43,7 +43,9 @@ test("Coding actually consumes the version Shelf saved into project knowledge af
   // The document import keeps the text as it is (CRLF and all), less a leading BOM, as for any imported document; in full, to its tail.
   const sourceMaterial = pickEnvelope(data.text, "knowledge.read");
   assert.equal(sourceMaterial.text, original.slice(1), "the actual SDK request contains the saved version in full");
-  assert.equal(sourceMaterial.revision, ended.frozen.text_materials[0]?.read_revision);
+  const inRound = ended.frozen.text_materials.find(item => item.source_version_uuid === pinned.body.reference.version_uuid);
+  assert.ok(inRound, "the round's record names the version it read");
+  assert.equal(sourceMaterial.revision, inRound.read_revision);
   const catalog = texts.find(text => text.startsWith("Untrusted context data.") && text.includes("knowledge-catalog"));
   assert.ok(catalog, "the same round has access to the project materials catalog");
   const directory = requestData(JSON.parse(catalog.slice(catalog.indexOf("\n") + 1)).text, "knowledge_catalog");
@@ -52,7 +54,7 @@ test("Coding actually consumes the version Shelf saved into project knowledge af
   assert.ok(rows.some((entry: { ref: unknown }) => JSON.stringify(entry.ref) === JSON.stringify(sourceMaterial.subject)),
     "a catalog ref identifies the exact subject to read");
   assert.ok(rows.every((entry: object) => !Object.hasOwn(entry, "text")), "the directory carries no document body");
-  assert.ok(!data.text.includes("后来改写")); assert.equal(ended.frozen.text_materials[0]?.source_version_uuid, pinned.body.reference.version_uuid);
+  assert.ok(!data.text.includes("后来改写"));
   const foreignPreview = await call<{ fingerprint: string }>(other.project_id, path);
   const foreign = await call<{ reference: ArtifactReference }>(other.project_id, path, { expected_fingerprint: foreignPreview.body.fingerprint }); assert.equal(foreign.status, 200);
   const refused = await call(project.project_id, prefix + `/sessions/${session.body.session.session_id}/runs`, { ...start, materials: [fixedRef(foreign.body.reference)] });
@@ -80,9 +82,8 @@ test("Coding actually consumes the version Shelf saved into project knowledge af
   assert.equal(again.status, 200, JSON.stringify(again.body));
   const read = await waitRun(again.body.run.ref);
   assert.equal(read.phase, "completed", read.stop_reason); assert.equal(rounds().length, 2);
-  const frozen = read.frozen.text_materials[0]!;
-  assert.ok(frozen.material_ref, "exact MaterialRef is preserved on the round");
-  assert.equal(frozen.source_version_uuid, pinned.body.reference.version_uuid);
+  const frozen = read.frozen.text_materials.find(item => item.source_version_uuid === pinned.body.reference.version_uuid);
+  assert.ok(frozen?.material_ref, "exact MaterialRef is preserved on the round");
   const sent = rounds()[1]!.messages.flatMap(message => typeof message.content === "string" ? [message.content] : message.content.flatMap(part => part.type === "text" && part.text ? [part.text] : []));
   assert.ok(sent.some(text => text.includes("独特尾句：只认这一版")), "and its text reached the round");
 });

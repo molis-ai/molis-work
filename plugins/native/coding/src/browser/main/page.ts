@@ -4,8 +4,7 @@ import type { codingComposerLabels } from "../../words.js";
 import { createCodingTimeline } from "../../page/timeline.js";
 import { createCodingTurnChanges } from "../../page/turn-changes-client.js";
 import type { createCodingCodePaint } from "./code-paint.js";
-import type { ActionRef } from "../actions.js";
-import type { actionsClient } from "../actions.js";
+import type { cardRenderer } from "../actions.js";
 import type { CharacterRef } from "../composer-model.js";
 import type { ChangesetClient } from "../changeset.js";
 import type { CommandsClient } from "../draft.js";
@@ -26,7 +25,7 @@ import type { WriterDirectories } from "../writers.js";
 import type { WriterIntegration } from "../writers.js";
 import type { CodingHost } from "./helpers.js";
 import type {
-  ArtifactRow, SessionRecord, GoalChoice, GoalSummary, McpSourceRef, McpToolRef, ProgressView, SkillSelection, ReportOutput, RunView, SessionConfiguration, SessionData, StateRead,
+  ArtifactRow, SessionRecord, GoalChoice, GoalSummary, McpSourceRef, ProgressView, SkillSelection, ReportOutput, RunView, SessionConfiguration, SessionData, StateRead,
 } from "./shapes.js";
 
 /** Everything the page remembers between one event and the next. */
@@ -34,7 +33,6 @@ export interface State {
   ROLE_NAMES: Record<string, string>;
   SECTION_SHORT: Record<string, string>;
   SESSION_STATE: Record<string, string>;
-  actionSelections: Map<string, readonly ActionRef[]>;
   allRuns: RunView[];
   answeredQuestions: Set<string>;
   artifactRows: ArtifactRow[];
@@ -106,8 +104,6 @@ export interface State {
   reading: Promise<import("./read.js").ReadEnd>;
   materialSelections: Map<string, readonly unknown[]>;
   materialTicket: number;
-  mcpChoices: McpToolRef[];
-  mcpSelections: Map<string, readonly McpToolRef[]>;
   mcpSourceChoices: McpSourceRef[];
   mcpSourceSelections: Map<string, readonly McpSourceRef[]>;
   methodChoices: SkillSelection[];
@@ -199,11 +195,10 @@ export interface Refs {
   planProgress: PlanProgress;
   /** What `@` names in the composer: the workspace's files and their definitions (mentions.ts). */
   mentions: (query: string, signal: AbortSignal) => Promise<readonly ComposerMention[]>;
-  /** Opens the choice of the actions, and of the Character, the next round is given. */
-  openActions: () => void;
+  /** Opens the choice of the Character the next round is given. */
   openCharacter: () => void;
   plans: PlansClient;
-  renderCards: ReturnType<typeof actionsClient>["renderCards"];
+  renderCards: ReturnType<typeof cardRenderer>;
   stepReports: StepReports;
   subagents: SubagentGroups;
   /** The subtask whose conversation a record tab shows. */

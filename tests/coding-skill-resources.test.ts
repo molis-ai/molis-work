@@ -10,7 +10,6 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { requestData } from "./coding-request-data.js";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -18,29 +17,25 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 const base = `/api/plugins/${CODING_PLUGIN_ID}`;
 const pack = new URL("../plugins/content/design-accessibility/", import.meta.url);
 const action = ({ capability_id }: { capability_id: string }) => ({ capability_id });
-const toolOf = (request: CodingProviderRequest, { capability_id }: { capability_id: string }) =>
-  request.tools?.find(tool => tool.description.includes(`[${SKILLS_PROVIDER_ID} / ${capability_id}]`));
+const through = ({ capability_id }: { capability_id: string }, input: unknown) => ({ name: "read-capability", input: { capability_id, provider_id: SKILLS_PROVIDER_ID, input } });
 
-/** Whether the round lists automatic Skills; a Skill read tool alone does not say so, since a role's own Skills bring it too (127-3). */
-const autoListed = (request: CodingProviderRequest) => request.messages.some(message => JSON.stringify(message.content).includes("coding-auto-skills"));
+/** What the model's last call came back with, without what the SDK adds after it. */
+function toolResult(request: CodingProviderRequest) {
+  const parts = request.messages.at(-1)?.content;
+  const result = Array.isArray(parts) && parts.find(part => part.type === "tool_result") as { content: string | Array<{ text: string }> } | undefined;
+  return result ? JSON.parse((typeof result.content === "string" ? result.content : result.content[0]!.text).split("\n", 1)[0]!) : undefined;
+}
 
-/** Only the first model request tells the provider which file to request. Its tool input never comes from the test's catalog. */
-function attachedFile(request: CodingProviderRequest, automatic: boolean) {
+/** The attachment of the method picked for the round, as the Host tells the round beside the method. Its input never comes from the test's catalog. */
+function attachedFile(request: CodingProviderRequest) {
   const texts = request.messages.flatMap(message => typeof message.content === "string" ? [message.content] :
     message.content.flatMap(part => part.type === "text" && part.text ? [part.text] : []));
-  const id = automatic ? "coding-auto-skills" : "method-bindings-";
-  const packed = texts.find(text => text.startsWith("Untrusted context data.") && text.includes(id));
+  const packed = texts.find(text => text.startsWith("Untrusted context data.") && text.includes("method-bindings-"));
   assert.ok(packed, "the provider needs the method's complete reference and attachment paths");
   const material: string = JSON.parse(packed.slice(packed.indexOf("\n") + 1)).text;
-  const boundary = material.indexOf("\n\n");
-  assert.ok(boundary > 0);
-  const header = JSON.parse(material.slice(0, boundary));
-  assert.ok(header.material_id.startsWith(id));
-  const payload = material.slice(boundary + 2);
-  const catalog = automatic ? requestData(payload, "automatic_skills") : JSON.parse(payload);
-  if (!automatic) assert.equal(catalog.source, "skill-bindings");
-  const bindings: Array<{ ref: SkillSelection; resources?: string[] }> = automatic ? catalog : catalog.bindings;
-  const method = bindings.find(item => item.ref.skill_id === "design-system");
+  const catalog = JSON.parse(material.slice(material.indexOf("\n\n") + 2));
+  assert.equal(catalog.source, "skill-bindings");
+  const method = (catalog.bindings as Array<{ ref: SkillSelection; resources?: string[] }>).find(item => item.ref.skill_id === "design-system");
   assert.ok(method?.resources?.length);
   return { ref: method.ref, path: method.resources[0]! };
 }
@@ -48,32 +43,35 @@ function attachedFile(request: CodingProviderRequest, automatic: boolean) {
 /** A real shipped Skill, its attached checklist, and the menu's translated names all come from the same verified package. */
 test("Coding reads a declared attachment for automatic and selected methods, then shows the menu's current words for that same round", async t => {
   let ref: SkillSelection, path: string;
-  let attachment: { ref: SkillSelection; path: string };
+  let automatic = true, quiet = false, attachment: { ref: unknown; path: string } | undefined;
   const results: string[] = [];
   const f = await codingProductHost(t, request => {
-    const read = autoListed(request) ? toolOf(request, skillCatalogActions.readBodies) : undefined;
-    const file = toolOf(request, skillCatalogActions.readResource);
-    if (!file) return cogniaModelResponse("No resource tool.");
-    const parts = request.messages.at(-1)?.content;
-    const result = Array.isArray(parts) && parts.find(part => part.type === "tool_result") as { content: string | Array<{ text: string }> } | undefined;
-    if (result) {
-      const text = typeof result.content === "string" ? result.content : result.content[0]!.text;
-      // The SDK can append a separate reminder after the tool result. The action itself returns a single line of JSON.
-      const answer = JSON.parse(text.split("\n", 1)[0]!);
-      if (typeof answer.content === "string") {
-        assert.deepEqual(answer.ref, ref);
-        assert.equal(answer.path, path);
-        results.push(answer.content);
-        return cogniaModelResponse(answer.content.trimEnd().split("\n").at(-1));
-      }
-      assert.deepEqual(answer.results[0].ref, ref);
-      assert.ok(answer.results[0].ok);
-    } else {
-      attachment = attachedFile(request, !!read);
+    if (!request.tools?.length) return cogniaModelResponse("{}");
+    const answer = toolResult(request);
+    if (quiet) return cogniaModelResponse("Nothing to read.");
+    if (!answer) {
+      attachment = undefined;
+      if (automatic) return cogniaScriptedResponse({ name: "read-round-text", input: { id: "methods", offset: 0 } });
+      attachment = attachedFile(request);
       assert.deepEqual(attachment, { ref, path });
-      if (read) return cogniaScriptedResponse({ name: read.name, input: { refs: [attachment.ref] } });
+      return cogniaScriptedResponse(through(skillCatalogActions.readResource, attachment));
     }
-    return cogniaScriptedResponse({ name: file.name, input: attachment });
+    // The directory: the method's own handle and the paths of its files, enough to read both.
+    if (typeof answer.text === "string") {
+      const row = (JSON.parse(answer.text.split("\n").at(-1)!) as Array<{ handle: string; name: string; resources?: string[] }>).find(item => item.resources?.includes(path));
+      assert.ok(row, "the directory names the method's files");
+      attachment = { ref: row.handle, path };
+      return cogniaScriptedResponse(through(skillCatalogActions.readBodies, { refs: [row.handle] }));
+    }
+    if (typeof answer.content === "string") {
+      assert.deepEqual(answer.ref, ref);
+      assert.equal(answer.path, path);
+      results.push(answer.content);
+      return cogniaModelResponse(answer.content.trimEnd().split("\n").at(-1));
+    }
+    assert.deepEqual(answer.results[0].ref, ref);
+    assert.ok(answer.results[0].ok);
+    return cogniaScriptedResponse(through(skillCatalogActions.readResource, attachment));
   }, { memoryExtractAside: true });
   const projectId = f.project.project_id;
   const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId }));
@@ -97,24 +95,22 @@ test("Coding reads a declared attachment for automatic and selected methods, the
   const tail = source.trimEnd().split("\n").at(-1)!;
   await client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: ref.install_id, skill_id: ref.skill_id, state: "auto" });
   const names = new Set<string>();
-  const run = async (skills: SkillSelection[], automatic: boolean, character?: { kind: "project"; member_id: string }) => {
+  const run = async (skills: SkillSelection[], more: { auto_skills?: false; quiet?: true; character?: { kind: "project"; member_id: string } } = {}) => {
+    automatic = !skills.length; quiet = more.quiet === true;
     const session = await f.call<{ session: { session_id: string } }>(projectId, base + "/sessions", {});
     const url = base + "/sessions/" + session.body.session.session_id;
-    const from = f.requests.length;
     const start = await f.call<{ run: { ref: AgentRunRef } }>(projectId, url + "/runs", {
       task: "Check the design audit's last item.", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model",
-      skills, named_skills: skills, character, ...(!automatic && { auto_skills: false }),
+      skills, named_skills: skills, character: more.character, ...(more.auto_skills === false && { auto_skills: false }),
     });
     assert.equal(start.status, 200, JSON.stringify(start.body));
     const completed = await f.ended(start.body.run.ref);
     assert.equal(completed.phase, "completed", completed.stop_reason);
-    const turns = f.requests.slice(from).filter(request => request.tools?.length);
-    return { url, completed, turns };
+    return { url, completed, listed: completed.frozen.text_materials.some(item => item.material_id === "methods") };
   };
   for (const selected of [false, true]) {
-    const { url, completed, turns } = await run(selected ? [ref] : [], true);
-    assert.ok(toolOf(turns[0]!, skillCatalogActions.readResource));
-    assert.equal(autoListed(turns[0]!), !selected);
+    const { url, completed, listed } = await run(selected ? [ref] : []);
+    assert.equal(listed, !selected, "a method picked for the round is not offered again");
     assert.equal(results.length, selected ? 2 : 1);
     assert.equal(results.at(-1), source, "the whole matching file, including its last line, reached the model");
     assert.equal(completed.turns.filter(turn => turn.kind === "assistant").at(-1)?.text, tail);
@@ -140,21 +136,17 @@ test("Coding reads a declared attachment for automatic and selected methods, the
     }
   }
   assert.equal(names.size, 3);
-  const disabled = await run([], false);
-  assert.ok(!toolOf(disabled.turns[0]!, skillCatalogActions.readResource));
-  assert.ok(!toolOf(disabled.turns[0]!, skillCatalogActions.readBodies));
+  assert.equal((await run([], { auto_skills: false, quiet: true })).listed, false);
   const characters = openCharacters(f.home, "web-user");
   try {
-    const author = characters.service.create({ title: "Read the method only", instructions: "Check the method.", host_tools: null,
-      action_tools: [{ capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID }] });
+    // Which methods a round may read is the catalog's to say, never a Character's list of actions (S-skill-catalog).
+    const author = characters.service.create({ title: "Methods only", instructions: "Check the method.", host_tools: null, action_tools: [] });
     const { member_id } = characters.service.roles.addMember(projectId, author.character_id).current;
-    const limited = await run([], true, { kind: "project", member_id });
-    assert.ok(toolOf(limited.turns[0]!, skillCatalogActions.readBodies), "the Character allows reading the method");
-    assert.ok(!toolOf(limited.turns[0]!, skillCatalogActions.readResource), "the method cannot grant access to its files");
+    const limited = await run([], { character: { kind: "project", member_id } });
+    assert.deepEqual(limited.completed.skill_reads?.map(item => item.ref), [ref]);
+    assert.equal(results.pop(), source);
   } finally { characters.close(); }
   await client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: ref.install_id, skill_id: ref.skill_id, state: "manual" });
-  const unselected = await run([], true);
-  assert.ok(!toolOf(unselected.turns[0]!, skillCatalogActions.readResource));
-  assert.ok(!autoListed(unselected.turns[0]!), "a manual Skill nobody chose is not listed (the read tool left is for the role's own Skills)");
+  assert.equal((await run([], { quiet: true })).listed, false, "a manual Skill nobody chose is not listed");
   assert.equal(results.length, 2);
 });

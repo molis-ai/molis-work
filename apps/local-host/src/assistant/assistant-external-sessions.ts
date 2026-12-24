@@ -1,8 +1,8 @@
-import type { AgentPickRead, AgentSubjectReader } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentPickRead, AgentSubjectReader, RoundDirectoryId } from "@molis-ai/molis-work-service-agent-host";
 import { citationHeader, citationPrefix, citationSource } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantMethod, AssistantMethodSelection, AssistantLanding } from "@molis-ai/molis-work-contracts/services/assistant";
 import { EXTERNAL_SESSION_SUBJECT_KIND, SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
-import { type AgentTextMaterial, AGENT_TEXT_MATERIAL_ID_CHARS, onDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentTextMaterial, AGENT_TEXT_MATERIAL_ID_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { createHash } from "node:crypto";
 import type { PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -164,21 +164,16 @@ export interface MethodHandoff { assertCurrent(): void; accepted(runId: string):
 /** A running Plugin's role material as one round is handed it. */
 export type ReadRoleMaterial = Extract<AssistantMethod, { kind: "role" }> & { body: string; effective: "default" | "user"; user_revision: number | null; use: PromptUse; assertCurrent(): void };
 
-// Keys are the model's read-round-text IDs. Use the same identity for the
-// round pointer and the human-readable step, never the model-facing title.
-const directories = {
-  capabilities: { title: "Capability directory", key: "workbench.assistant-process.tools-directory" },
-  readers: { title: "Original readers by object kind", key: "workbench.assistant-process.readers-directory" },
-  methods: { title: "Methods", key: "workbench.assistant-process.methods-directory" },
-  roles: { title: "Available delegates", key: "workbench.assistant-process.delegates-directory" },
+/** The page's words for a round directory, by the id the model reads it with. */
+const directoryKeys: Readonly<Record<RoundDirectoryId, string>> = {
+  capabilities: "workbench.assistant-process.tools-directory",
+  readers: "workbench.assistant-process.readers-directory",
+  methods: "workbench.assistant-process.methods-directory",
+  roles: "workbench.assistant-process.delegates-directory",
 };
 
-export function roundDirectory(material_id: keyof typeof directories, text: string) {
-  return onDemandTextMaterial({ material_id, title: directories[material_id].title, text });
-}
-
 export function directoryKey(id: string) {
-  return Object.hasOwn(directories, id) ? directories[id as keyof typeof directories].key : undefined;
+  return Object.hasOwn(directoryKeys, id) ? directoryKeys[id as RoundDirectoryId] : undefined;
 }
 
 /** The round reader has a protocol limit on its key. Keep the original id in the work. A distinct separator

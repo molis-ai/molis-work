@@ -6,7 +6,7 @@ import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { agentActions, capabilityDirectory, subjectReaderDirectory } from "../apps/local-host/dist/assistant/assistant-round-materials.js";
+import { directEligible } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { personalPartition } from "./fixtures/assistant-partition.js";
@@ -30,7 +30,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { AGENT_TOOLS, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AGENT_TOOLS, AgentReviewQueue, agentActions, capabilityDirectory, createPrologueNodeAdapter, subjectReaderDirectory } from "@molis-ai/molis-work-service-agent-host";
 import { isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host/testing";
 import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionErrorFromAvailability, defineSubjectContextAction, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -2303,7 +2303,7 @@ test("the initial directory groups only equal providers, effects and confirmatio
   const send: ActionDefinition = { ...write, action: { ...write.action, effect: "external_send" } };
   const offered = [offer("first", count, "notes.read"), offer("first", write, "notes.undo"), offer("first", count, "notes.count"),
     offer("first", reversible, "notes.edit"), offer("second", reversible, "notes.edit"), offer("first", send, "notes.send")];
-  const { available } = JSON.parse(capabilityDirectory(offered, [], new Set()));
+  const { available } = JSON.parse(capabilityDirectory(offered, [], view => directEligible(view, offered, new Set())));
   assert.deepEqual(available, [
     { provider_id: "first", name: "Notes", effect: "read", irreversible: false, reads: { "notes.read": "How many notes there are", "notes.count": "How many notes there are" } },
     { provider_id: "first", name: "Notes", effect: "local_write", irreversible: false, direct_with_undo: false, capability_ids: ["notes.undo"] },
@@ -2321,7 +2321,7 @@ test("the directory says what each source is and reads, and one lookup by its pr
   const views = [...Array.from({ length: 30 }, (_, index) => offer(`1${String(index).padStart(7, "0")}-0000-4000-8000-000000000000`, `Other ${index}`, "items.list", "Read items.")),
     offer(activity, "Project activity", "changes.recent", "Read what changed in this project recently."), offer(activity, "Project activity", "waiting.list", "Read what this project waits for."),
     offer(last, "Signups", "weekly", "Read weekly signups.")];
-  const listed = JSON.parse(capabilityDirectory(views, [], new Set())).available.find((row: { provider_id: string }) => row.provider_id === activity);
+  const listed = JSON.parse(capabilityDirectory(views, [], () => false)).available.find((row: { provider_id: string }) => row.provider_id === activity);
   assert.deepEqual([listed.name, listed.summary, listed.reads], ["Project activity", "About Project activity",
     { "changes.recent": "Read what changed in this project recently.", "waiting.list": "Read what this project waits for." }]);
 
@@ -2354,7 +2354,7 @@ test("system directory, blocked action and round report use the same model contr
     const { executors, tools } = prologueActionGateway({ operate: true, client, report: { view: report, submit: async () => ({}) } });
     const catalog = JSON.parse(await executors["find-capabilities"]!({ args: {} } as never) as string);
     const tool = tools.find(tool => tool.registration.name === "report-round")!.registration;
-    const unavailable = JSON.parse(capabilityDirectory([], [blocked], new Set()));
+    const unavailable = JSON.parse(capabilityDirectory([], [blocked], () => false));
     const error = await gatewayProblem({ operate: true, client }, "change-capability", { capability_id: blocked.capability_id, provider_id: provider.provider_id, input: {} });
     const sent = { catalog, tool, unavailable, error };
     assert.ok(!JSON.stringify(sent).includes(title));

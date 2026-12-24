@@ -23,7 +23,7 @@ test('Coding local draft saves use last-write-wins with undo and preserve indepe
  assert.equal(saved.input_revision,1);
  assert.deepEqual(saved.previous_inputs,{draft:'',question_drafts:{},revision:0});
  const invalid=await fixture.call(url,{draft:'must not write',question_drafts:[],expected_input_revision:1},'PATCH');assert.equal(invalid?.status,400);
- for(const bad of [{mcp_sources:[{}]},{mcp_tools:[{}]},{mcp_tools:[{server:'s',tool:'t',version:'v'}]},{skills:[{}]},{budget:{tokens:0}},{budget:{tokens:1.5}},{title:''}]){
+ for(const bad of [{mcp_sources:[{}]},{mcp_sources:[{server:'s'}]},{skills:[{}]},{budget:{tokens:0}},{budget:{tokens:1.5}},{title:''}]){
   const refused=await fixture.call(url,{draft:'invalid mixed request',expected_input_revision:1,configuration:{...configuration,intent:'execute'},...bad},'PATCH');
   assert.equal(refused?.status,400,JSON.stringify(refused));
   const after=data<Saved>(await fixture.call(url));assert.equal(after.draft,'original');assert.equal(after.input_revision,1);assert.deepEqual(after.configuration,configuration);

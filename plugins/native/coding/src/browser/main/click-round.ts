@@ -43,12 +43,11 @@ async function rerunChecks(page: Page, target: HTMLButtonElement) {
   }
 }
 
-/** The tool choice dialog opens on the session's own choices, read fresh from the Host's list. */
+/** The choice of MCP material sources opens on the session's own choices, read fresh from the Host's list. */
 export async function openMcp(page: Page) {
   const { q, s } = page, id = s.current;
   await refreshState(page);
   if (s.current !== id || shut(page)) return;
-  s.mcpChoices = [...structuredClone(s.mcpSelections.get(s.current) || [])];
   s.mcpSourceChoices = [...structuredClone(s.mcpSourceSelections.get(s.current) || [])];
   renderMcp(page);
   q("[data-coding-mcp-error]").textContent = "";

@@ -884,8 +884,6 @@ test("coding: composer-mount includes recovery: stepOf(error) when submit fails 
       state: { sessions: [], models: [], workspaces: [] },
       materialSelections: new Map(),
       characterSelections: new Map(),
-      actionSelections: new Map(),
-      mcpSelections: new Map(),
       mcpSourceSelections: new Map(),
       methodSelections: new Map(),
       configurations: new Map(),

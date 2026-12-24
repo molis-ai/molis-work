@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { executorHandedActions, type ExecutorHandedWork, type ExecutorTaker } from "@molis-ai/molis-work-contracts/services/executor-handed";
 import { createPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
-import { visibleText } from "@molis-ai/molis-work-plugin-sdk/visible-text";
+import { visibleCharacters, visibleText } from "@molis-ai/molis-work-plugin-sdk/visible-text";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { gitErrors, gitRefusal, gitSays, vcsUnavailable } from "./errors.js";
 import { parsePorcelainStatus } from "./porcelain.js";
@@ -34,14 +34,14 @@ const REFUSED: Readonly<Record<FixBlock, string>> = { rules: "git.fix.block.rule
 
 const shown = (body: string | null): string => body === null ? "" : visibleText(body).text.trim();
 /** A name somebody else chose, on one line: a check, a branch, a title, a file. It is material like the rest, and never part of what is asked. */
-const named = (name: string): string => cutWithEllipsis(shown(name).replaceAll(/\s+/gu, " "), 200);
+const named = (name: string): string => cutWithEllipsis(visibleCharacters(name).replaceAll(/\s+/gu, " ").trim(), 200);
 const said = ({ author, body }: Pick<PullMessage, "author" | "body">): string => `${author ?? "unknown"}: ${shown(body)}`;
 function aboutCheck(check: PullCheck): string {
   // A warning beside a failure is not why it failed, as on the page.
   const failures = check.places.filter(place => place.level === "failure"), places = (failures.length ? failures : check.places).map(({ path, line, level, title, message }) => `- ${path ? `${path}${line ? `:${line}` : ""} ` : ""}[${level}] ${[title, message].filter(Boolean).map(shown).join("\n  ")}`);
   return [`Check: ${named(check.name)} (failed)`, ...check.failed_steps.map(step => `Failed step: ${named(step)}`), check.title ? `Result: ${shown(check.title)}` : "", ...(places.length ? ["Places:", ...places] : []), ...[check.summary, check.text].map(shown)].filter(Boolean).join("\n");
 }
-const aboutThread = ({ path, line, side, hunk, comments }: PullThread): string => [`Review thread on ${named(path)}${line ? `:${line}` : ""} (${side === "before" ? "old" : "new"} side)`, shown(hunk), ...comments.map(said)].filter(Boolean).join("\n\n");
+const aboutThread = ({ path, line, side, hunk, comments }: PullThread): string => [`Review thread on ${named(path)}${line ? `:${line}` : ""} (${side === "before" ? "old" : "new"} side)`, visibleCharacters(hunk), ...comments.map(said)].filter(Boolean).join("\n\n");
 
 export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof gitPulls>) {
   const stores = () => createPartitionStores(platform.services.database!, db => ({
@@ -85,19 +85,23 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     const read = await platform.readContext(vcs()).files({ workspace_id: workspaceId, path: path.split("/"), kind: "text" });
     return "fingerprint" in read && read.fingerprint || "";
   };
-  /** The last commit since `began` that touches one of the files, and how many came after it. A commit never changes, so what was found once holds. */
+  /**
+   * The last commit since `began` that touches one of the files, and how many came after it; `null` too where `began` is not among what the folder is
+   * on, as on another branch. A commit never changes, so what was found once holds.
+   */
   const kept = new Map<string, { readonly id: string; readonly after: number } | null>();
   const commitOf = async (workspaceId: string, began: string | null, head: string | null, files: readonly string[]) => {
     if (!head || head === began) return null;
     const key = JSON.stringify([began, head, files]), known = kept.get(key);
     if (known !== undefined) return known;
     let found: { readonly id: string; readonly after: number } | null = null;
-    for (let id = head, after = 0; after < COMMITS_BACK && id !== began && !found; after++) {
-      const parent = (await runGit(vcs(), folder(workspaceId), ["log", "-1", "--format=%P", "--end-of-options", id])).trim().split(" ")[0];
-      if (!parent) break;
-      if (await runGit(vcs(), folder(workspaceId), ["diff", "--raw", "-z", "--end-of-options", parent, id, "--", ...files])) found = { id, after };
-      id = parent;
+    let id: string | null = head;
+    for (let after = 0; after < COMMITS_BACK && id && id !== began; after++) {
+      const parent: string | undefined = (await runGit(vcs(), folder(workspaceId), ["log", "-1", "--format=%P", "--end-of-options", id])).trim().split(" ")[0];
+      if (!found && parent && await runGit(vcs(), folder(workspaceId), ["diff", "--raw", "-z", "--end-of-options", parent, id, "--", ...files])) found = { id, after };
+      id = parent || null;
     }
+    if (id !== began) found = null;
     if (kept.size > 200) kept.clear();
     kept.set(key, found);
     return found;
@@ -110,8 +114,11 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
   };
   type Work = Awaited<ReturnType<typeof workOf>>;
   const told = async ({ row, work, wrote }: Work, all: readonly Work[], workspaceId: string, { local, changed, ahead }: Folder): Promise<PullFix> => {
-    const { id, kind, target, head_sha, executor, began } = row, { state, doing, session } = work, files = wrote.map(file => file.path), left = files.filter(path => changed.includes(path));
-    const commit = files.length && !left.length ? await commitOf(workspaceId, began.head, local.head, files) : null, written = new Set(all.flatMap(one => one.wrote.map(file => file.path)));
+    const { id, kind, target, head_sha, executor, began } = row, { state, doing, session } = work, files = wrote.map(file => file.path);
+    const committed = files.length ? await commitOf(workspaceId, began.head, local.head, files) : null, left: string[] = [];
+    // Once a commit holds a file of it, a change in that file is somebody's later one, unless it is still as the fix left it.
+    for (const { path, digest } of wrote) if (changed.includes(path) && (!committed || !await commitOf(workspaceId, began.head, local.head, [path]) || await digestOf(workspaceId, path) === digest)) left.push(path);
+    const commit = left.length ? null : committed, written = new Set(all.flatMap(one => one.wrote.map(file => file.path)));
     return { id, kind, target, head_sha, executor, state, doing, files, mixed: wrote.filter(file => file.mixed).map(file => file.path), session, left,
       beside: state === "running" || state === "waiting" || !left.length ? [] : changed.filter(path => !began.changed.includes(path) && !written.has(path)),
       commit: commit && { id: commit.id, pushed: ahead !== null && commit.after >= ahead } };

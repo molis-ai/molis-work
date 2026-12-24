@@ -167,7 +167,7 @@ test("what can be fixed is offered on one's own pull request where it can be don
   assert.deepEqual([starts({ fixes: fixes({ fixes: [fix] }) }), offers(going).filter(([name]) => name!.startsWith("fix-")).map(([name]) => name)], [[["thread:t1", true]], ["fix-stop", "fix-open"]]);
   const done = { ...fix, state: "succeeded" as const, doing: null, files: ["src/a.ts"], left: ["src/a.ts"] };
   const mixed = drawn({ ...open, fixes: fixes({ fixes: [{ ...done, mixed: ["src/a.ts"] }] }) });
-  assert.match(words(mixed), /Coder 改了 1 个文件.*a\.ts.*a\.ts 里原来就有你没提交的修改/u);
+  assert.match(words(mixed), /Coder 改了 1 个文件.*a\.ts.*a\.ts 里原来就有别的没提交的修改/u);
   assert.doesNotMatch(mixed, /fix-ship/u, "what is the person's own is not committed as the fix");
   // Done: one press more commits and pushes it, with a message that is the person's to change; then the platform's card takes that place.
   const ships = (more: Partial<State>, one: object = {}) => { const html = drawn({ ...open, fixes: fixes({ fixes: [{ ...done, ...one }] }), ...more }); return [offers(html).filter(([name]) => name === "fix-ship" || name === "fix-card").map(([name, , on]) => [name, on]), /data-fix-message="f1"[^>]*>([^<]*)</u.exec(html)?.[1] ?? null, html.includes("data-pull-card")]; };
@@ -178,7 +178,7 @@ test("what can be fixed is offered on one's own pull request where it can be don
   assert.deepEqual(ships({ waits: "f1" }), [[["fix-card", true]], null, false], "its own card was put away and still waits");
   assert.deepEqual(ships({ waits: "f1", card: { place: "ship:f1", stage: "shown" } }), [[], null, true]);
   assert.deepEqual(ships({}, { left: [], commit: { id: "c".repeat(40), pushed: true } }), [[], null, false]);
-  const later: [{ left: string[]; commit?: { id: string; pushed: boolean } }, RegExp][] = [[{ left: [], commit: { id: "c".repeat(40), pushed: false } }, /已经提交（cccccccc），还没推上去/u], [{ left: [], commit: { id: "c".repeat(40), pushed: true } }, /已经提交并推上去了（cccccccc）/u], [{ left: [] }, /已经不在文件夹里了/u]];
+  const later: [{ left: string[]; commit?: { id: string; pushed: boolean } }, RegExp][] = [[{ left: [], commit: { id: "c".repeat(40), pushed: false } }, /已经提交（cccccccc），还没推上去/u], [{ left: [], commit: { id: "c".repeat(40), pushed: true } }, /已经提交并推上去了（cccccccc）/u], [{ left: [] }, /都没有还没提交的改动了/u]];
   for (const [one, said] of later) {
     assert.match(words(drawn({ ...open, fixes: fixes({ fixes: [{ ...done, ...one }] }) })), said);
   }

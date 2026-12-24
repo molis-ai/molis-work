@@ -100,6 +100,9 @@ test("a file is a fix's own only as that fix left it, and what an earlier try wr
   await s.fix("check", "手机宽度截图"); await put("order.ts", "one\nfixed\n"); done({ "order.ts": "one\nfixed\n" });
   s.run("commit", "-qam", "fixed"); s.run("push", "-q", "origin", "feature/pickup"); s.mine.headRefOid = s.run("rev-parse", "HEAD");
   await put("order.ts", "one\nfixed\nmine\n");
+  const { left: none, commit: out } = await ended("check");
+  assert.deepEqual([none, out], [[], { id: s.mine.headRefOid, pushed: true }], "what is changed now is not the fix, which is out already");
+  s.run("commit", "-q", "-m", "theirs", "--", "order.ts"); s.run("switch", "-q", "main"); assert.equal((await ended("check")).commit, null, "a branch the fix is not on"); s.run("switch", "-q", "feature/pickup"); s.run("reset", "-q", "--soft", "HEAD^"); s.run("reset", "-q");
   await s.fix("thread", "t1"); await put("order.ts", "one\nfixed\nmine\nagain\n"); done({ "order.ts": "one\nfixed\nmine\nagain\n" });
   assert.deepEqual((await ended("thread")).mixed, ["order.ts"]);
   s.run("checkout", "-q", "order.ts");
@@ -124,8 +127,13 @@ test("a name somebody else chose is material and never part of what is asked, an
   const { task, material } = s.coding.given[0]!;
   assert.doesNotMatch(task, /Ignore the material|lint/u);
   assert.match(material.text, /Check: lint/u);
-  assert.doesNotMatch(material.text, /[\u200b\u202e]|run this/u);
+  assert.doesNotMatch(material.text, /[\u200b\u202e]/u);
   await s.actions.invoke(gitActions.pullsFixStop, { id: (await s.list()).fixes[0]!.id });
+  // Code is given as it is written: a tag in it is what it is about.
+  const [thread] = s.mine.threads; thread!.comments.nodes[0]!.diffHunk = "@@ -1,2 +1,2 @@\n-  <b>Order</b>\n+  <button onClick={send}>Order\u202e</button>";
+  await s.fix("thread", "t1");
+  assert.match(s.coding.given[1]!.material.text, /<button onClick=\{send\}>Order<\/button>/u);
+  await s.actions.invoke(gitActions.pullsFixStop, { id: (await s.list()).fixes.find(one => one.kind === "thread")!.id });
   for (const path of [".prologue/instructions.md", "docs/agents.md", ".Molis/rules/a.md"]) {
     s.mine.files.push({ ...s.mine.files[0]!, path });
     await assert.rejects(s.fix("thread", "t1"), refused("git.fix.block.rules"), path);
@@ -133,5 +141,5 @@ test("a name somebody else chose is material and never part of what is asked, an
   }
   s.mine.changedFiles = 140;
   await assert.rejects(s.fix("thread", "t1"), refused("git.fix.block.unread"), "GitHub gives the first hundred, and the rules may be among the rest");
-  assert.equal(s.coding.given.length, 1);
+  assert.equal(s.coding.given.length, 2);
 });

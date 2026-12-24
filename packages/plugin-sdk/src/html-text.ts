@@ -10,7 +10,7 @@ import { visibleCharacters } from "./visible-characters.js";
 export interface HtmlTextOptions {
   /** Headings, lists, paragraphs and code keep their Markdown marks; without it the words stand on their lines alone. */
   readonly markdown?: boolean;
-  /** Links keep their address (`[words](https://…)`), and a `<` in the words is written so that Markdown does not read it as a tag. */
+  /** To be drawn as Markdown: links keep their address (`[words](https://…)`), lines stay lines, and nothing in the words is taken for a mark of its own. */
   readonly links?: boolean;
   /** Read where its scripts run (a web page, not a mail): what stands at `opacity: 0` is waiting to fade in, so a reader does see it. */
   readonly scripted?: boolean;
@@ -221,34 +221,68 @@ function without(parts: readonly Part[], names: ReadonlySet<string>): Part[] {
   });
 }
 
-const ADDRESS = /^(?:https?|mailto):/iu;
-/** A `<` Markdown would take for the start of a tag; an address between angle brackets is one, and stays. */
-const TAG_LIKE = /<(?!(?:https?:\/\/|mailto:)[^\s<>]+>|[^\s<>@]+@[^\s<>@]+>)(?=[a-zA-Z/!?])/gu;
-
-/** Plain text someone else wrote, in Markdown that shows it as it was written: every line on its own, and nothing in it taken for a tag. */
-export function plainMarkdown(text: string): string {
-  return text.replace(/\r\n?/gu, "\n").replace(TAG_LIKE, "\\<")
-    // A line of dashes or equals signs would make a heading of the words above it.
-    .replace(/^( {0,3})(?=(?:-+|=+)[ \t]*$)/gmu, "$1\\")
-    .replace(/(\S)[ \t]*\n(?=[ \t]*\S)/gu, "$1  \n");
+/** The tags that shape the text below. Any other leaves its words where they are: a bold letter does not cut an address in two. */
+const SHAPES = new Set([...BLOCKS, "a", "br", "hr", "li", "pre", "td", "th"]);
+function shaping(parts: readonly Part[]): Part[] {
+  const kept: Part[] = [];
+  let words: string[] = [];
+  const say = () => { if (words.length) kept.push(words.join("")); words = []; };
+  for (const part of parts) if (typeof part === "string") words.push(part); else if (SHAPES.has(part.name)) { say(); kept.push(part); }
+  say();
+  return kept;
 }
+
+const ADDRESS = /^(?:https?|mailto):/iu;
+/**
+ * What Markdown would read as a mark of its own inside a line; a `*`, `_` or `~` between spaces and a `_` inside a word never are. An address
+ * written out (the first group) is left as it is, for a backslash would become part of it, and one between angle brackets stays a link. Where
+ * the words begin or end, what stands beside them is not known, so it counts as the worst.
+ */
+const MARKS = new RegExp([
+  String.raw`((?:(?<![a-zA-Z])https?:\/\/|(?<![^\s(*_[\]~])www\.)[\p{L}\p{N}](?:[^\s<\]]|\](?![([\s]|$))*)`,
+  String.raw`<(?!(?:https?:\/\/|mailto:)[^\s<>]+>|[^\s<>@]+@[^\s<>@]+>)(?=[a-zA-Z/!?]|$)`,
+  String.raw`\\(?=[!-/:-@[-${"`"}{-~]|$)`,
+  "[`[]",
+  String.raw`&(?=#?[a-zA-Z0-9]{1,32};|$)`,
+  String.raw`(?<!\s)[*~]|[*~](?!\s)`,
+  String.raw`(?<!\s)_(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])_(?!\s)`,
+].join("|"), "gu");
+const literal = (text: string) => text.replace(MARKS, (mark, address?: string) => address ?? `\\${mark}`);
+/** What would begin a heading, a list, a quote, a rule or a table where a line begins. The words are `literal` already. */
+const literalStart = (text: string) => text.replace(/^(?=#{1,6}(?:\s|$)|[-+*](?:\s|$)|>|[-=:|][-=:| ]*$)/u, "\\").replace(/^(\d{1,9})(?=[.)](?:\s|$))/u, "$1\\");
+
+/** Plain text someone else wrote, in Markdown that shows it as it was written: every line on its own and as far in, and nothing in it taken for a mark. */
+export function plainMarkdown(text: string): string {
+  const lines = text.replace(/\r\n?/gu, "\n").split("\n").map(line => line.trimEnd());
+  return lines.map((line, at) => {
+    const words = line.trimStart(), indent = line.slice(0, line.length - words.length).replace(/\t/gu, "    ").length;
+    // Spaces at the start would be dropped, or make a block of code; these are not.
+    return "\u00a0".repeat(indent) + (indent ? literal(words) : literalStart(literal(words))) + (line && lines[at + 1] ? "  " : "");
+  }).join("\n");
+}
+
+/** A line that begins a block by itself, as `htmlText` writes them. */
+const OWN_LINE = /^(?:- |#{1,6} |```$)/u;
 
 export function htmlText(source: string, options: HtmlTextOptions = {}): { text: string; title?: string } {
   const { markdown = false, links = false, scripted = false, article } = options;
   const shown = shownParts(source, scripted);
   let { parts } = shown;
   if (article) parts = without(within(parts, "article") ?? within(parts, "main") ?? parts, new Set(article.without));
-  const written = (text: string) => links ? text.replace(TAG_LIKE, "\\<") : text;
+  const written = (text: string) => links ? literal(text) : text;
   // Whole lines and the one being written, so that nothing already read is looked through again.
   const lines: string[] = [];
   let line = "", code = 0, link: { href: string; words: string } | null = null;
   /** Whether the line is empty or ends in a space, so that a run of spaces across tags is one. */
   let spaced = true;
-  const put = (text: string) => { if (text) { line += text; spaced = text.endsWith(" "); } };
-  const add = (text: string) => { const joined = text.replace(/\s+/gu, " "); put(spaced ? joined.replace(/^ /u, "") : joined); };
-  const end = () => { lines.push(line.trimEnd()); line = ""; spaced = true; };
+  /** Whether the line has no words yet, only the mark of its own list item or heading if any. */
+  let fresh = true;
+  const put = (text: string) => { if (text) { line += text; spaced = text.endsWith(" "); fresh = false; } };
+  const add = (text: string) => { const joined = text.replace(/\s+/gu, " "), said = spaced ? joined.replace(/^ /u, "") : joined; put(links && fresh ? literalStart(said) : said); };
+  const end = () => { lines.push(line.trimEnd()); line = ""; spaced = fresh = true; };
+  const mark = (text: string) => { put(text); fresh = true; };
   /** The next words begin a line of their own, after an empty one when `apart`. */
-  const begin = (apart = false) => { if (line.trim()) end(); else { line = ""; spaced = true; } if (apart && lines.length && lines.at(-1) !== "") lines.push(""); };
+  const begin = (apart = false) => { if (line.trim()) end(); else { line = ""; spaced = fresh = true; } if (apart && lines.length && lines.at(-1) !== "") lines.push(""); };
   const endLink = () => {
     if (!link) return;
     const { href } = link, said = link.words.replace(/\s+/gu, " "), name = said.trim();
@@ -256,10 +290,10 @@ export function htmlText(source: string, options: HtmlTextOptions = {}): { text:
     if (!name) { add(said); return; }
     const address = href.replace(/[\s<>()]/gu, character => `%${character.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
     add(said.startsWith(" ") ? " " : "");
-    put(name === href || `mailto:${name}` === href ? name : `[${name.replace(/[[\]]/gu, "\\$&")}](${address})`);
+    put(name === href || `mailto:${name}` === href ? name : `[${name.replace(/\\([\s\S])|[[\]]/gu, (one, kept?: string) => kept ? one : `\\${one}`)}](${address})`);
     if (said.endsWith(" ")) add(" ");
   };
-  for (const part of parts) {
+  for (const part of shaping(parts)) {
     if (typeof part === "string") {
       if (link) link.words += written(part);
       else if (code) { const [first, ...rest] = part.split("\n"); put(first!); for (const next of rest) { end(); put(next); } }
@@ -275,12 +309,18 @@ export function htmlText(source: string, options: HtmlTextOptions = {}): { text:
     else if (name === "pre") {
       begin(markdown && !closing);
       if (!closing || code > 0) { code += closing ? -1 : 1; if (markdown) { line = "```"; end(); if (closing) lines.push(""); } }
-    } else if (markdown && /^h[1-6]$/u.test(name)) { begin(!closing); if (!closing) put(`${"#".repeat(Number(name[1]))} `); }
-    else if (name === "li") { begin(); if (markdown && !closing) put("- "); }
+    } else if (markdown && /^h[1-6]$/u.test(name)) { begin(!closing); if (!closing) mark(`${"#".repeat(Number(name[1]))} `); }
+    else if (name === "li") { begin(); if (markdown && !closing) mark("- "); }
     else if (BLOCKS.has(name)) begin(name === "p" && markdown);
   }
   endLink();
   end();
-  const read = visibleCharacters(lines.join("\n")).replace(/\u00a0/gu, " ").split("\n").map(one => one.trimEnd()).join("\n").replace(/\n{3,}/gu, "\n\n").trim();
+  let fenced = false;
+  const read = visibleCharacters(lines.join("\n")).replace(/\u00a0/gu, " ").split("\n").map(one => one.trimEnd()).map((one, at, all) => {
+    if (one === "```") fenced = !fenced;
+    // Two lines in one paragraph would be drawn as one.
+    const next = all[at + 1];
+    return links && one && next && !fenced && !OWN_LINE.test(next) && !/^(?:#{1,6} |```$)/u.test(one) ? `${one}  ` : one;
+  }).join("\n").replace(/\n{3,}/gu, "\n\n").trim();
   return { text: read, ...(shown.title ? { title: shown.title } : {}) };
 }

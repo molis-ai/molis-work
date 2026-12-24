@@ -167,7 +167,7 @@ function sizeText(bytes: number): string {
   return uiText.text(key, { size: value });
 }
 
-/** What is worth saying beside the size: why a file is not here, or that a kind is only kept. Nothing about one that is simply here. */
+/** What is worth saying beside the size: why a file is not here, or that a kind is not opened. Nothing about one that is simply here. */
 function attachmentNote(file: FeedAttachmentView): string {
   switch (file.state) {
     case "coming": return uiText.text("feed.attachment.coming");
@@ -175,7 +175,7 @@ function attachmentNote(file: FeedAttachmentView): string {
     case "no_space": return uiText.text("feed.attachment.no-space");
     case "account": return uiText.text("feed.attachment.account");
     case "failed": return uiText.text("feed.attachment.failed");
-    default: return file.opens === null && !file.asks ? uiText.text("feed.attachment.kept-only") : "";
+    default: return file.opens !== null ? "" : uiText.text(file.asks ? "feed.attachment.ask-only" : "feed.attachment.kept-only");
   }
 }
 

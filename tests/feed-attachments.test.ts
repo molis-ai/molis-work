@@ -24,7 +24,8 @@ const files: readonly SourceAttachment[] = [pdf,
   { attachment_id: "5", name: "扫描.pdf", media_type: "application/pdf", byte_length: 40_000_000 },
   { attachment_id: "6", name: "sign-in.html", media_type: "text/html", byte_length: 900 }];
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
-const refused = (value: string) => Object.assign(new Error(value), { code: value });
+const refused = (value: string, details?: { status: number }) => Object.assign(new Error(value), { code: value, details });
+const until = async (reached: () => boolean) => { for (let waited = 0; !reached() && waited < 400; waited++) await new Promise(resolve => setTimeout(resolve, 5)); assert.ok(reached()); };
 
 /** Feed's own folder, in memory. */
 function folder() {
@@ -40,7 +41,7 @@ function folder() {
   return { kept, client };
 }
 
-function rig(t: TestContext) {
+function rig(t: TestContext, retry: readonly number[] = [5]) {
   const directory = mkdtempSync(join(tmpdir(), "feed-attachments-")); t.after(() => rmSync(directory, { recursive: true, force: true }));
   mkdirSync(directory, { recursive: true });
   const database = join(directory, "project.sqlite"); seedDemoBoard(database);
@@ -51,24 +52,31 @@ function rig(t: TestContext) {
   let fetch: (request: SourceAttachmentSave) => Promise<void> = async () => {};
   const connector = { async saveAttachment(request: SourceAttachmentSave) { asked.push(request); await fetch(request); box.kept.set(request.file, Buffer.from(`bytes of ${request.attachment_id}`)); return { byte_length: 1 }; } } as unknown as PluginConnectorSourceClient;
   const materials = { async extract({ file_name }: { file_name: string }) { reads.push(file_name); return { text: `text of ${file_name}`, pages: [], coverage: {} }; } } as unknown as PluginMaterialsClient;
-  const attachments = new FeedAttachments({ feed, projectId: DEMO_PROJECT_ID, sql, files: box.client, connector, materials });
-  const commit = async <T>(body: () => T) => sql.transaction(body);
+  const attachments = new FeedAttachments({ feed, projectId: DEMO_PROJECT_ID, sql, files: box.client, connector, materials }, retry);
+  const breaks: Error[] = [], commit = async <T>(body: () => T) => { const fault = breaks.shift(); if (fault) throw fault; return sql.transaction(body); };
   const message = (external: string, list: readonly SourceAttachment[] = files, revision = 1) => feed.ingestItem({ source, externalId: `${source.source_id}:${external}`, title: "布景清单，请查收", summary: "请确认", body: "附件里是布景。",
     kind: "message", occurredAt: new Date().toISOString(), attention: false, attachments: list, signal: { signal_id: `signal-${external}`, revision } }).item;
   const caller = { actor_id: "owner", audience: "user", project_id: DEMO_PROJECT_ID, permissions: [] } as unknown as ActionExecutionContext;
   const handlers = attachments.handlers((_caller, body) => commit(body));
   const run = async <Input, Output>(action: { capability_id: string }, input: Input, signal?: AbortSignal): Promise<Output> =>
     await handlers.find(one => one.capability_id === action.capability_id)!.handle(signal ? { ...caller, signal } : caller, input) as Output;
-  /** The job the installation keeps, until it has nothing left to do. */
+  /** The job the installation keeps. `revoke` takes the person's leave back, as its next check finds. */
+  const start = () => {
+    const stop = new AbortController(); let revoked = false;
+    const control = { signal: stop.signal, assert_authority_current() { if (revoked) throw refused("plugin.grant_denied"); }, async beforeEffect() {} } as unknown as PluginJobControl;
+    let done: Promise<unknown> = Promise.resolve();
+    attachments.keep({ keep: (_id: string, job: (control: PluginJobControl) => Promise<void>) => { done = job(control); return { done, cancel() {} }; } } as unknown as PluginBackgroundClient, (_control, body) => commit(body));
+    t.after(() => stop.abort());
+    return { revoke() { revoked = true; }, ended: () => done.catch(() => {}), async stop() { stop.abort(); await done.catch(() => {}); } };
+  };
+  /** The same, until it has nothing left to do. */
   const work = async (rounds = 2) => {
-    const stop = new AbortController(), control = { signal: stop.signal, assert_authority_current() {}, async beforeEffect() {} } as unknown as PluginJobControl;
-    let kept: Promise<unknown> | undefined;
-    attachments.keep({ keep: (_id: string, job: (control: PluginJobControl) => Promise<void>) => { kept = job(control); } } as unknown as PluginBackgroundClient, (_control, body) => commit(body));
+    const job = start();
     for (let waited = 0; waited < 200 && (waited < rounds || nextAskedAttachment(sql)); waited++) await new Promise(resolve => setTimeout(resolve, 5));
-    stop.abort(); await kept?.catch(() => {});
+    await job.stop();
   };
   const view = (itemId: string) => attachments.views(feed.getFeedItem(DEMO_PROJECT_ID, itemId));
-  return { feed, sql, source, attachments, box, asked, reads, message, commit, run, work, view, fetches(next: typeof fetch) { fetch = next; },
+  return { feed, sql, source, attachments, box, asked, reads, message, commit, breaks, run, start, work, view, fetches(next: typeof fetch) { fetch = next; },
     ask: (itemId: string) => askForAttachments(sql, itemId, new Date().toISOString()) };
 }
 
@@ -76,7 +84,7 @@ test("a message lists its files with what can be done with each: a program and a
   const f = rig(t), item = f.message("m1");
   assert.deepEqual(f.view(item.item_id).map(({ name, byte_length, state, opens, asks }) => ({ name, byte_length, state, opens, asks })), [
     { name: "布景清单.pdf", byte_length: 1_200_000, state: "listed", opens: "beside", asks: true },
-    { name: "报价.xls", byte_length: 86_000, state: "listed", opens: "program", asks: true },
+    { name: "报价.xls", byte_length: 86_000, state: "listed", opens: null, asks: true },
     { name: "搭建录像.mov", byte_length: 18_000_000, state: "listed", opens: "program", asks: false },
     { name: "../../lights.exe", byte_length: 3_000_000, state: "listed", opens: null, asks: false },
     { name: "扫描.pdf", byte_length: 40_000_000, state: "listed", opens: "program", asks: true },
@@ -87,6 +95,8 @@ test("a message lists its files with what can be done with each: a program and a
     assert.equal(named(name).opens, null, name);
     assert.match(named(name).file, /\/[0-9a-f]{32}$/u, `${name} keeps no ending a computer would run it by`);
   }
+  // An older Office file, or one of OpenDocument, carries macros under its ordinary name; Word runs those of a `.doc` renamed to `.rtf` too (C-06).
+  for (const name of ["a.xls", "a.doc", "a.ppt", "a.rtf", "a.odt", "a.ods", "a.odp"]) assert.deepEqual([named(name).opens, named(name).asks, /\.[a-z]+$/u.test(named(name).file)], [null, true, false], name);
   assert.deepEqual(["a.docx", "a.epub", "a.log", "a.csv", "a.heic", "a.mp3"].map(name => named(name).opens), ["program", "program", "beside", "beside", "program", "program"]);
   for (const { file, name } of f.view(item.item_id)) {
     assert.match(file, new RegExp(`^attachments/${item.item_id}/[0-9a-f]{32}(?:\\.[a-z0-9]+)?$`, "u"), "a sender's name is never a path");
@@ -192,16 +202,91 @@ test("a model given a mail whose text was too large is told that this is not all
 });
 
 test("a file that could not be fetched says why, does not hold up the next one, and can be tried again", async t => {
-  const f = rig(t), item = f.message("m1"), reasons = ["connector.source_pull.attachment_gone", "host.owner_file_no_space", "connector.source_pull.account_unavailable", "connector.plugin_requests.upstream"];
+  const f = rig(t), item = f.message("m1"), reasons = ["connector.source_pull.attachment_gone", "host.owner_file_no_space", "connector.source_pull.account_unavailable", "connector.plugin_requests.content_refused"];
   f.fetches(async ({ attachment_id }) => { const reason = reasons[Number(attachment_id[0]) - 1]; if (reason) throw refused(reason); });
   f.ask(item.item_id); await f.work();
   assert.deepEqual(f.view(item.item_id).map(file => file.state), ["gone", "no_space", "account", "failed", "here", "here"]);
-  const before = f.asked.length; await f.work();
-  assert.equal(f.asked.length, before, "a failure waits for the person");
+  const job = f.start(), before = f.asked.length;
+  f.fetches(async () => { throw refused("connector.plugin_requests.content_refused"); });
+  await until(() => f.asked.length > before); await new Promise(resolve => setTimeout(resolve, 60)); await job.stop();
+  assert.deepEqual(f.asked.slice(before).map(({ attachment_id }) => attachment_id), ["4.0"], "a lasting failure waits for the person; one that may have passed is tried once more after a start");
+  f.fetches(async () => { throw refused("host.owner_file_no_space"); });
   await assert.rejects(f.run(feedAttachmentActions.save, { item_id: item.item_id, attachment_id: "2" }), code("feed.attachment_no_space"));
   f.fetches(async () => {});
   await f.run(feedAttachmentActions.save, { item_id: item.item_id, attachment_id: "2" });
   assert.equal(f.view(item.item_id)[1]!.state, "here");
+});
+
+test("a break of the network holds the files back, and they come by themselves when it is over", async t => {
+  const f = rig(t, [5, 5, 60_000]), item = f.message("m1");
+  let down = true;
+  f.fetches(async () => { if (down) throw refused("connector.plugin_requests.upstream"); });
+  f.ask(item.item_id); f.start();
+  await until(() => f.asked.length === 3);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(f.asked.length, 3, "it rests longer each time, and does not go through the whole line against a dead network");
+  assert.equal(f.view(item.item_id)[0]!.state, "failed", "meanwhile the row says so, and can be pressed");
+  down = false; f.attachments.wake();
+  await until(() => f.view(item.item_id).every(file => file.state === "here"));
+});
+
+test("a limit of the service is waited out, a plain refusal is not, and what failed before the app was closed is tried again", async t => {
+  const f = rig(t), item = f.message("m1", files.slice(0, 3)), tries = new Map<string, number>();
+  const answers: Record<string, number[]> = { 1: [429, 503], 2: [403], 3: [404, 404] };
+  f.fetches(async ({ attachment_id }) => {
+    const nth = tries.get(attachment_id) ?? 0, status = answers[attachment_id]![nth];
+    tries.set(attachment_id, nth + 1);
+    if (status) throw refused("connector.source_pull.attachment_refused", { status });
+  });
+  f.ask(item.item_id); const job = f.start();
+  await until(() => f.view(item.item_id).filter(file => file.state === "here").length === 2);
+  await job.stop();
+  assert.deepEqual([...tries], [["1", 3], ["2", 2], ["3", 1]]);
+  answers["3"] = []; f.start();
+  await until(() => f.view(item.item_id)[2]!.state === "here");
+});
+
+test("an error nobody foresaw neither ends the background nor holds up the files after it", async t => {
+  const f = rig(t), item = f.message("m1");
+  f.breaks.push(new Error("database is locked"), new Error("database is locked"));
+  f.ask(item.item_id); f.start();
+  await until(() => f.view(item.item_id).every(file => file.state === "here"));
+  f.message("m2", []); const later = f.message("m3", [pdf]);
+  f.ask(later.item_id); f.attachments.wake();
+  await until(() => f.view(later.item_id)[0]!.state === "here");
+});
+
+test("when the background has ended nothing is said to be coming, and a question about a file somebody left ends", async t => {
+  const f = rig(t), item = f.message("m1", [pdf]), other = f.message("m2", [pdf]), subject_id = f.view(item.item_id)[0]!.subject_id, left = new AbortController();
+  const job = f.start(), stuck = Promise.withResolvers<void>();
+  f.fetches(async () => { await stuck.promise; throw refused("connector.plugin_requests.upstream"); });
+  f.ask(other.item_id); f.attachments.wake();
+  await until(() => f.asked.length === 1);
+  assert.equal(f.view(other.item_id)[0]!.state, "coming");
+  const pressed = f.run(feedAttachmentActions.save, { item_id: item.item_id, attachment_id: "1" }, left.signal).catch((error: Error) => error.name);
+  await until(() => f.asked.length === 2);
+  const question = f.run(feedAttachmentActions.read, { subject_id }).then(() => "answered", (error: ActionError) => error.code);
+  job.revoke(); stuck.resolve(); await job.ended();
+  assert.deepEqual([await pressed, await question], ["ActionError", "feed.attachment_failed"]);
+  const later = f.message("m3", [pdf]);
+  f.ask(later.item_id);
+  assert.equal(f.view(later.item_id)[0]!.state, "listed");
+});
+
+test("a question goes on after its page was left, and ends when the background cannot fetch the file either", async t => {
+  const f = rig(t, [60_000]), item = f.message("m1", [pdf]), subject_id = f.view(item.item_id)[0]!.subject_id, left = new AbortController();
+  f.start(); await new Promise(resolve => setTimeout(resolve, 20));
+  let first = true;
+  f.fetches(async () => {
+    if (!first) throw refused("connector.plugin_requests.timeout");
+    first = false; await new Promise((_, reject) => left.signal.addEventListener("abort", () => reject(left.signal.reason as Error)));
+  });
+  // The press begins the download before the background, which is woken by it, gets to it.
+  const pressed = f.run(feedAttachmentActions.save, { item_id: item.item_id, attachment_id: "1" }, left.signal).catch(() => {});
+  await until(() => f.asked.length === 1);
+  const question = f.run(feedAttachmentActions.read, { subject_id }).then(() => "answered", (error: ActionError) => error.code);
+  left.abort(); await pressed;
+  assert.equal(await Promise.race([question, new Promise(resolve => setTimeout(resolve, 2_000, "still waiting"))]), "feed.attachment_failed");
 });
 
 test("the list follows the source, and a deleted source takes its files with it", async t => {

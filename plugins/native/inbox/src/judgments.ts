@@ -111,6 +111,8 @@ export interface InboxFeedContent {
   readonly title: string;
   readonly summary: string | null;
   readonly body: string | null;
+  /** The text was too large to read: what is here is not all of it. */
+  readonly body_omitted: boolean;
   readonly materials: ReadonlyArray<{ readonly content: string | null; readonly preview: string | null }>;
 }
 
@@ -118,9 +120,12 @@ export interface InboxFeedContent {
 export interface InboxJudgmentEntry { readonly owner_plugin_uuid?: string; readonly entry_key: string; readonly status: string; readonly reason: string; readonly detail: unknown;
   readonly subject_type: string; readonly subject_id: string }
 
+/** Said to the model, so that the summary is not taken for all of a message whose text was too large to read. */
+const TEXT_LEFT_OUT = "The text of this message was too large to read. What is given here is not all of it.";
+
 /** What a judgment of an entry reads: the reason, the item's text and the entry's detail; one string, so a change anywhere changes it. */
 export function judgmentContent(entry: InboxJudgmentEntry, item: InboxFeedContent | null): string {
-  return [entry.reason, item?.title, item?.summary, item?.body, ...(item?.materials.map(material => material.content || material.preview) ?? []), JSON.stringify(entry.detail)]
+  return [entry.reason, item?.title, item?.summary, item?.body, ...(item?.materials.map(material => material.content || material.preview) ?? []), item?.body_omitted ? TEXT_LEFT_OUT : "", JSON.stringify(entry.detail)]
     .filter(Boolean).join("\n");
 }
 

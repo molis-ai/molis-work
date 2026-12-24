@@ -19,7 +19,7 @@ test("a container of no size, or invisible, does not take away what sets its own
     <div style="font-family:Arial;font-size:13px;line-height:1">Your order is on its way.</div></td></tr></table></div></td></tr></table>`), "Your order is on its way.");
   assert.equal(mail(`<ul style="font-size:0"><li style="font:700 16px/1.5 Arial">One<li style="font-size:1rem">Two<li style="font-size:100%">no size<li>none</ul>`), "- One\n- Two");
   assert.equal(mail(`<style>.row{font-size:0} .row li{font-size:14px} p{font-size:1em} .off{visibility:hidden}</style><ul class="row"><li>Menu</ul><div class="row"><p>gone</p></div>
-    <div class="off">gone<b style="visibility:visible">back</b></div>`), "- Menu\nback");
+    <div class="off">gone<b style="visibility:visible">back</b></div>`), "- Menu  \nback");
   assert.equal(mail(`<div style="display:none"><p style="font-size:16px;visibility:visible">gone</p></div><a style="font:0/0 a">gone</a>`), "");
   // Only Outlook hides this, and it shows another button instead.
   assert.equal(mail(`<a href="https://a.example/reset" style="padding:9px;mso-hide:all">Reset password</a>`), "[Reset password](https://a.example/reset)");
@@ -33,7 +33,7 @@ test("a page's words that wait to fade in are read; in a mail, where no script r
 });
 
 test("an element nobody closed hides only what it holds", () => {
-  assert.equal(mail(`<table><tr><td><p style="display:none">gone<p>shown<td style="display:none">gone too<td>beside</tr></table>after`), "shown beside\nafter");
+  assert.equal(mail(`<table><tr><td><p style="display:none">gone<p>shown<td style="display:none">gone too<td>beside</tr></table>after`), "shown beside  \nafter");
   assert.equal(mail(`<ul><li hidden>gone<li>shown</ul>`), "- shown");
   assert.equal(mail(`before<div style="display:none">gone, to the end`), "before");
 });
@@ -53,11 +53,46 @@ test("plain text is shown as it was written, line for line and with nothing take
   assert.match(drawn("See <https://a.example/x> or <mo@a.example>"), /href="https:\/\/a\.example\/x".*mo@a\.example/u);
 });
 
+/** The words the page draws, without its tags. */
+const seen = (markdown: string) => renderRichText(markdown).replace(/<br\s*\/?>/gu, "\n").replace(/<[^>]+>/gu, "").replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, "\"").replace(/&#39;/gu, "'").replace(/&amp;/gu, "&");
+const flat = (text: string) => text.replace(/\s+/gu, " ").trim();
+const inHtml = (text: string) => text.split("\n").map(line => `<p>${line.replace(/&/gu, "&amp;").replace(/</gu, "&lt;")}</p>`).join("");
+
+test("nothing a mail says is taken for Markdown: paths, stars, numbers with a hash, rules, tables, quotes and references stay as they were written", () => {
+  for (const text of ["Copy it to \\\\server\\share", "C:\\Users\\mo\\", "# 3 is the room\n#4 is not", "*word* and **more** and _this_ and ~~that~~ and snake_case_name and 2 * 3 * 4", "Name: ________",
+    "R&amp;D &copy; &#35; AT&T", "`code` and ```", "- one\n+ two\n* three\n1. four\n7) five", "> he wrote\n>> she wrote", "a | b\n--- | ---\n1 | 2", "Title\n-----\n***\n___\n===", "[1]: https://a.example/x\nsee [1] and [the plan](https://b.example/) ![x](y)",
+    "*see https://a.example/x_(y)_z*?a=1&b=2* now", "    Total    5\n\tTax  *1*", "~~~\nnot code\n~~~"]) {
+    assert.equal(flat(seen(plainMarkdown(text))), flat(text), text);
+    assert.equal(flat(seen(mail(inHtml(text)))), flat(text), text);
+  }
+  assert.equal(plainMarkdown("An ordinary line, 50% off (today) - see you @ 5."), "An ordinary line, 50% off (today) - see you @ 5.", "and ordinary words are left as they are");
+  assert.match(renderRichText(plainMarkdown("https://a.example/a_b_c*d")), /href="https:\/\/a\.example\/a_b_c\*d"/u);
+  assert.equal(renderRichText(plainMarkdown("Sum:\n\n    5 apples\n    6 pears")).trim(), "<p>Sum:</p>\n<p>\u00a0\u00a0\u00a0\u00a05 apples<br />\n\u00a0\u00a0\u00a0\u00a06 pears</p>", "columns set in stay in, and are no block of code");
+});
+
+test("marks put together at random are drawn as they were written", () => {
+  const bits = ["*", "**", "_", "__", "~", "~~", "`", "```", "\\", "\\\\", "#", "# ", ">", "- ", "+ ", "1. ", "2) ", "[", "]", "](", "]: ", "!", "|", "---", "===", ":--", "&", "&amp;", "&#35;", "<", "<b>", "<!--", " ", " ", " ", "\n", "\n", "\n\n", "    ", "\t", "a", "word", "你好", "x_y", "3", ".", ",", "(", ")"];
+  let state = 7;
+  const pick = () => { state = Math.imul(state ^ state >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; return bits[(state >>> 8) % bits.length]!; };
+  for (let made = 0; made < 1_500; made++) {
+    const text = Array.from({ length: 2 + made % 9 }, pick).join("");
+    assert.equal(flat(seen(plainMarkdown(text))), flat(text), JSON.stringify(text));
+    assert.equal(flat(seen(mail(inHtml(text)))), flat(text), JSON.stringify(text));
+  }
+});
+
+test("the lines of an HTML mail stay lines on the page, and a tag inside a word does not cut it", () => {
+  assert.equal(renderRichText(mail("<p>Regards,<br>Mo Li<br>Tel 123</p>")).trim(), "<p>Regards,<br />\nMo Li<br />\nTel 123</p>");
+  assert.equal(renderRichText(mail("<div>One</div><div>Two</div>")).trim(), "<p>One<br />\nTwo</p>");
+  assert.match(renderRichText(mail("https://a.example/long_<wbr>name_<b>x*</b>")), /href="https:\/\/a\.example\/long_name_x\*?"/u);
+  assert.equal(mail(`<a href="https://a.example/">[1] a\\</a>`), "[\\[1\\] a\\\\](https://a.example/)");
+});
+
 test("words keep their lines, links their address, and letters their characters", () => {
   assert.equal(mail(`<h2>Plan</h2><p>Line one\nwraps <b>here</b>.<br>Next <a href="https://a.example/x?a=1&amp;b=(2)">read\n<b>more</b></a>, <a href="https://b.example/">https://b.example/</a> <a href="javascript:x()">no</a><a href="https://c.example"><img src=x></a></p>
     <ul><li>One<li>Two</ul><pre>a  b\n c</pre>`),
-    "## Plan\n\nLine one wraps here.\nNext [read more](https://a.example/x?a=1&b=%282%29), https://b.example/ no\n\n- One\n- Two\n\n```\na  b\n c\n```");
-  assert.equal(mail("caf&eacute; &#20320;&#x597d; it&#146;s &amp;lt; &#99999999; a&zwnj;&#8203;b &#x26;amp;"), "café 你好 it’s &lt; &#99999999; ab &amp;");
+    "## Plan\n\nLine one wraps here.  \nNext [read more](https://a.example/x?a=1&b=%282%29), https://b.example/ no\n\n- One\n- Two\n\n```\na  b\n c\n```");
+  assert.equal(mail("caf&eacute; &#20320;&#x597d; it&#146;s &amp;lt; &#99999999; a&zwnj;&#8203;b &#x26;amp;"), "café 你好 it’s \\&lt; \\&#99999999; ab \\&amp;");
   // Written so that Markdown shows it too, instead of taking it for a tag nobody sees.
   assert.equal(mail("&lt;!-- shown in the mail --&gt; 1 &lt; 2"), "\\<!-- shown in the mail --> 1 < 2");
 });

@@ -68,7 +68,7 @@ async function readWork(id: string): Promise<{ round: NonNullable<Shown["round"]
   for (const one of view.rounds) { for (const item of one.memories_used?.used ?? []) used.set(item.memory_id, item.text); for (const item of one.memories_used?.omitted ?? []) left.set(item.memory_id, item.text); }
   for (const one of used.keys()) left.delete(one);
   // Before its first answer there is no conversation to ask about yet.
-  const session: MemorySessionTarget = { kind: "assistant", id, project_id: view.work.scope.project_id }, nothing = { used, left, noted: [], own: [], ...(view.conversation ? { conversation: view.conversation } : {}) };
+  const session: MemorySessionTarget = { kind: "assistant", id, project_id: view.work.scope.project_id }, nothing = { used, left, noted: [], own: [], ...(view.remembering ? { conversation: view.remembering } : {}) };
   const round = !view.rounds.length ? nothing : await molisWorkRequest<MemoryRound>(conversationPath(session, "round")).then(rest => ({ ...rest, used, left }), failure => ({ ...nothing, failure }));
   return { round, session };
 }

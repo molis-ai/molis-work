@@ -71,7 +71,7 @@ export interface DelegationPorts {
   replyOf(work: StoredWork, attempt: string): Promise<{ run_id: string; phase: string; text?: string } | undefined>;
   chooseCharacter(work: StoredWork, choice: AssistantCharacterRef, assertCurrent: () => void): Promise<StoredWork>;
   /** 无痕 of the work that hands out. */
-  conversation(work: StoredWork): MemoryConversation | undefined;
+  remembering(work: StoredWork): MemoryConversation | undefined;
   /** The events the work line shows to this work, read with the work's own authority; absent or refused, a sub-task cannot be hung on an event. */
   lineEvents?(work: StoredWork): Promise<ReadonlyArray<{ kind: string; id: string }>>;
   /** Requirements and acceptance for a work's own object, called as that work. Absent (or undefined for this work): sub-tasks carry no item-by-item requirements. */
@@ -134,7 +134,7 @@ function assistantScene(ports: DelegationPorts): DispatchScene {
         ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track ? {} : { serves: eventBehind(parent) }),
         ...(input.track ? { line_event: true as const } : {}), handed_for: asHanded(store, parent, true).handed_for,
         // What is handed out of a conversation kept out of memory is kept out of it too.
-        conversation: ports.conversation(parent) });
+        remembering: ports.remembering(parent) });
       try {
         // Decision 107 (3C #22, resolving work-line/spec.md:639): subtasks dispatched from a Character conversation belong to
         // the project/partition work line with only a Character origin label; only an explicit `role` assigns one.

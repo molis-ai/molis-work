@@ -12591,7 +12591,7 @@
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-cards-redo.title": "操作カードを作り直す",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-cards-run.title": "カードの操作を実行",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-control.title": "作業を一時停止、再開、停止または取り消す",
-    "workbench.capability-library.system-assistant-panel--assistant-panel-works-conversation.title": "このチャットをシークレットにするか設定",
+    "workbench.capability-library.system-assistant-panel--assistant-panel-works-remembering.title": "このチャットをシークレットにするか設定",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-draft.title": "メッセージの下書きを保存",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff.title": "新しいチャットで続ける",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff_check.title": "引き継いだ結果を確認",

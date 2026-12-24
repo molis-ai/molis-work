@@ -104,11 +104,11 @@ export function createChoosers({
   const roleKey = (ref?: AssistantCharacterRef ) => !ref ? "" : characterRefKey(ref);
   const chosenCharacter = () => { const work = getWork(); return work ? (targeting.pendingChar !== undefined ? targeting.pendingChar : work.character || null) : targeting.nextChar; };
   /** 无痕 of the conversation in front, or of the one the next message starts. Undefined: it has no such choice, or it is not read yet. */
-  const conversation = (): MemoryConversation | undefined => getWork() ? session.view?.work.work_id === session.curId ? session.view.conversation : undefined : targeting.nextConversation ?? { incognito: false, no_earlier: false };
-  const keepConversation = async (choice: MemoryConversation) => {
+  const remembering = (): MemoryConversation | undefined => getWork() ? session.view?.work.work_id === session.curId ? session.view.remembering : undefined : targeting.nextRemembering ?? { incognito: false, no_earlier: false };
+  const setRemembering = async (choice: MemoryConversation) => {
     const work = getWork();
-    if (work) adoptView(work.work_id, await api(workApiPath(work.work_id, "/conversation"), "POST", choice));
-    else targeting.nextConversation = choice.incognito ? choice : undefined;
+    if (work) adoptView(work.work_id, await api(workApiPath(work.work_id, "/remembering"), "POST", choice));
+    else targeting.nextRemembering = choice.incognito ? choice : undefined;
     paintAim(); paintSum();
   };
   const allowsCharacter = () => { const work = getWork(); return work ? work.executor.kind !== "plugin" : targeting.nextExec === "assistant"; };
@@ -173,5 +173,5 @@ export function createChoosers({
     document.removeEventListener("molis-work:plugins-changed", onExecutorPluginsChanged);
   };
 
-  return { conversation, keepConversation, executorIssue, executorOffer, ensureExecutors, selectedPartition, modeOffer, modeRows, executorChoices, roleButtonLabel, get executors() { return executors; }, openRolePicker, closeRolePicker, applyMode, allowsCharacter, roleKey, partitionApi, chosenCharacter, characterChoices, resetChoosers, projectExecutors, disposeChoosers };
+  return { remembering, setRemembering, executorIssue, executorOffer, ensureExecutors, selectedPartition, modeOffer, modeRows, executorChoices, roleButtonLabel, get executors() { return executors; }, openRolePicker, closeRolePicker, applyMode, allowsCharacter, roleKey, partitionApi, chosenCharacter, characterChoices, resetChoosers, projectExecutors, disposeChoosers };
 }

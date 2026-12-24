@@ -427,7 +427,7 @@ function wireAssistantCollaborators(
     sdkSubtasks: { pending: () => service.sdkSubtasks.pending(), returnGuard: (...args) => service.sdkSubtasks.returnGuard(...args), command: (...args) => service.sdkSubtasks.command(...args),
       questions: work => service.sdkSubtasks.questions(work), inform: (...args) => service.sdkSubtasks.inform(...args) },
     prepare: (work, current) => service.dispatcher.prepareDelegation(work, current),
-    answer: (...args) => service.outcomes.answer(...args), conversation: work => service.memory.conversation(work),
+    answer: (...args) => service.outcomes.answer(...args), remembering: work => service.memory.remembering(work),
     subtaskReports: { read: (...args) => service.subtaskReports.read(...args), kick: id => service.subtaskReports.kick(id), attach: () => service.subtaskReports.attach() }, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
     stateOf: (host, work, inspectActual) => service.reads.stateFor(host, work, inspectActual), latestRun: (host, work) => service.reads.latestRun(host, work), chooseCharacter: (work, choice, assertCurrent) => chooseCharacter(store, actorId, ports.characters, work, choice, assertCurrent),
     replyOf: async (work, attempt) => {
@@ -464,12 +464,12 @@ function wireAssistantCollaborators(
   const materialAccess = new AssistantMaterialAccess(store, actorId, ports.attachments, (work, item, signal) => checkMaterialEdition(work, item, ports, signal));
   const reads = new AssistantWorkReads(store, ports, actorId, now, { startingAt: (...a) => service.dispatcher.startingAt(...a), executorOf: (...a) => service.dispatcher.executorOf(...a), holdsImage: (...a) => materialAccess.holdsImage(...a), continuations, delegations });
   const handoff = new AssistantHandoff(store, actorId, () => ports.host(), service, (id, control, transfer) => service.archive(id, true, control, transfer));
-  const dispatcher = new AssistantDispatch(store, ports, actorId, now, w.starting, w.chosenMemory, { assistantPart: (...a) => reads.assistantPart(...a), workObjects: (...a) => reads.workObjects(...a), stateSafely: (...a) => reads.stateSafely(...a), executorGone: (...a) => reads.executorGone(...a), summary: work => reads.summary(work), roundMaterials: (...a) => materials.roundMaterials(...a), memoryForRound: (...a) => memory.memoryForRound(...a), keepConversation: (...a) => memory.keepConversation(...a), notice: (...a) => notices.notice(...a), read: (...a) => service.read(...a), continuations, delegations });
+  const dispatcher = new AssistantDispatch(store, ports, actorId, now, w.starting, w.chosenMemory, { assistantPart: (...a) => reads.assistantPart(...a), workObjects: (...a) => reads.workObjects(...a), stateSafely: (...a) => reads.stateSafely(...a), executorGone: (...a) => reads.executorGone(...a), summary: work => reads.summary(work), roundMaterials: (...a) => materials.roundMaterials(...a), memoryForRound: (...a) => memory.memoryForRound(...a), setRemembering: (...a) => memory.setRemembering(...a), notice: (...a) => notices.notice(...a), read: (...a) => service.read(...a), continuations, delegations });
   const outcomes = new AssistantOutcomes(store, ports, actorId, now, { signal: background.signal, executorOf: (...a) => dispatcher.executorOf(...a), dispatch: (...a) => dispatcher.dispatch(...a), latestRun: (...a) => reads.latestRun(...a), read: (...a) => service.read(...a), jobs });
   const workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes, dispatch: (...args) => dispatcher.dispatch(...args), executorOf: (...args) => dispatcher.executorOf(...args), parentOf: work => delegations.parentOf(work), read: workId => service.read(workId), summary: work => reads.summary(work),
     publicWork: (work, state) => reads.publicWork(work, state),
     applyControl: (work, control, caller) => controlAssistantWork(work, control, w.controlPorts(), caller) });
-  const materials = new AssistantRoundMaterials(store, ports, actorId, now, w.starting, { workObjects: (...a) => reads.workObjects(...a), related: (...a) => reads.related(...a), methods: (...a) => reads.methods(...a), readRole: (...a) => reads.readRole(...a), readSkills: (...a) => reads.readSkills(...a), memoryTools: (...a) => memory.memoryTools(...a), conversation: work => memory.conversation(work), jobs, delegations });
+  const materials = new AssistantRoundMaterials(store, ports, actorId, now, w.starting, { workObjects: (...a) => reads.workObjects(...a), related: (...a) => reads.related(...a), methods: (...a) => reads.methods(...a), readRole: (...a) => reads.readRole(...a), readSkills: (...a) => reads.readSkills(...a), memoryTools: (...a) => memory.memoryTools(...a), remembering: work => memory.remembering(work), jobs, delegations });
   const memory = new AssistantMemoryBridge(store, ports, actorId, w.chosenMemory, w.memorySourceWithdrawals, { assistantPart: (...a) => reads.assistantPart(...a), continuations });
   const usage = new AssistantUsageStats(store, ports, actorId, now, delegations);
   continuations.signal.addEventListener("abort", () => delegations.close(), { once: true });
@@ -631,7 +631,7 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     assertOrigin();
     work = existing ? store.get(actorId, existing.work_id) : await deps.createWork(text, context, caller, partition, choice, serves, workItemId);
     // Before anything is started: its first message is already said in 无痕.
-    if (!existing && input.conversation?.incognito) { await service.memory.keepConversation(work.work_id, input.conversation); work = store.get(actorId, work.work_id); }
+    if (!existing && input.remembering?.incognito) { await service.memory.setRemembering(work.work_id, input.remembering); work = store.get(actorId, work.work_id); }
     // A new work can be archived and restored while the first executor is still replying.
     originalInput ??= store.permissionTransitions.holdWorkInput(work.work_id);
     if (!existing && ports.workTitle) titleWork(store, actorId, work, text, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal },

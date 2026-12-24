@@ -657,7 +657,7 @@ type WorkViewLinks = {
   sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
   followUps: Pick<AssistantFollowUps<StoredWork>, "list">;
   jobs: Pick<AssistantJobs, "views">;
-  memory: Pick<AssistantMemoryBridge, "memoryCandidates" | "memoryTrail" | "conversation">;
+  memory: Pick<AssistantMemoryBridge, "memoryCandidates" | "memoryTrail" | "remembering">;
   usage: Pick<AssistantUsageStats, "forWork">;
   offers: Pick<AssistantOffers, "sweep">;
 };
@@ -726,8 +726,8 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const owner = !work.archived && work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by?.taken_back_at
       ? (work.session_id ? await ports.host() : await ports.hostForDraftPermissions?.()) : undefined;
     const grant = owner ? await assistantWorkEnding(owner, work)?.read().catch(() => null) : null;
-    const terminal = ports.terminals?.view(work), conversation = link.memory.conversation(work), ask_each_step = await link.dispatcher.asksEachStep(work);
-    return { ...(terminal ? { terminal } : {}), ...(ask_each_step === undefined ? {} : { ask_each_step }), ...(conversation ? { conversation } : {}), ...(grant?.lifecycle === "ended" && grant.ended_reason === "archived" ? { archived_permission_ended: true } : {}),
+    const terminal = ports.terminals?.view(work), remembering = link.memory.remembering(work), ask_each_step = await link.dispatcher.asksEachStep(work);
+    return { ...(terminal ? { terminal } : {}), ...(ask_each_step === undefined ? {} : { ask_each_step }), ...(remembering ? { remembering } : {}), ...(grant?.lifecycle === "ended" && grant.ended_reason === "archived" ? { archived_permission_ended: true } : {}),
       ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
       ...(shown.handoff ? { handoff: shown.handoff.facts,
         ...(shown.handoff.checks.length ? { handoff_checks: await handoffChecks(shown, await ports.host()) } : {}),

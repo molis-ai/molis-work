@@ -119,7 +119,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   memoryProjects?(): Promise<void>;
   memorySources?: Pick<ReturnType<typeof memorySources>, "check">;
   /** 无痕 for the plugin's own conversation that carries a work. A plugin that keeps no memories of its conversations has nothing to set. */
-  executorConversation?(work: StoredWork, choice: MemoryConversation): Promise<void>;
+  executorRemembering?(work: StoredWork, choice: MemoryConversation): Promise<void>;
   /** A round of a work finished: the platform memory may draw out what is worth keeping from the person's own words. */
   learnFromRound?(input: { work: StoredWork; said: string[]; run_id: string; sources: AssistantMemorySourceRef[] }): void;
   /** A live run, subagent, or work board changed: signal the Home's `/api/events` SSE stream so pages reread without polling. */

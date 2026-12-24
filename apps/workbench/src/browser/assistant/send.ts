@@ -70,7 +70,7 @@ function buildSendBody(
     }
   } else {
     body.scope = choices.selectedPartition();
-    if (!pageSend && targeting.nextConversation) body.conversation = targeting.nextConversation;
+    if (!pageSend && targeting.nextRemembering) body.remembering = targeting.nextRemembering;
     if (body.scope === session.project?.id && session.currentWorkItem) body.work_item_id = session.currentWorkItem.id;
     const executor = pageSend ? extra.executor : targeting.nextExec;
     if (executor && executor !== "assistant") {
@@ -179,7 +179,7 @@ export function createSend(options: Options) {
     if (!intent.work) {
       if (intent.drafted) drafts.promote(work.work_id, delivered, error => { if (session.curId === work.work_id) showError(error); });
       session.askedIn = work.work_id;
-      targeting.nextConversation = undefined;
+      targeting.nextRemembering = undefined;
     }
     session.curId = work.work_id; conversation.pending.draw(); remember(); entered();
   };

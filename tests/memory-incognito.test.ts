@@ -84,18 +84,18 @@ test("chosen before the first message, it holds from that message on; the AI is 
   const f = await codingProductHost(t, () => cogniaModelResponse("好的。"), { memoryExtractAside: true }), project = f.project.project_id;
   const send = (body: object) => f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, ...body });
   await f.web.post("/api/memory/items", { text: "回答先给结论", kind: "convention", spaces: ["*"] });
-  const sent = await send({ text: "记住：周报用短句", conversation: { incognito: true, no_earlier: true } });
+  const sent = await send({ text: "记住：周报用短句", remembering: { incognito: true, no_earlier: true } });
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
   const { work_id } = sent.body.work, view = await finished(f, work_id), first = f.requests.at(-1)!;
-  assert.deepEqual([view.conversation, toolsOf(first)], [{ incognito: true, no_earlier: true }, []]);
+  assert.deepEqual([view.remembering, toolsOf(first)], [{ incognito: true, no_earlier: true }, []]);
   assert.deepEqual(roundMaterial(JSON.stringify(first), "memory-off"), { formation: false, suggestions: false, incognito: true, no_earlier: true });
   assert.ok(!JSON.stringify(first).includes("回答先给结论"));
   assert.ok(!f.providerRequests.some(body => body.includes("memory.extract")), "nothing is learned from it");
 
-  const choose = (body: unknown) => f.call<AssistantWorkView>(project, `/api/assistant/works/${work_id}/conversation`, body);
+  const choose = (body: unknown) => f.call<AssistantWorkView>(project, `/api/assistant/works/${work_id}/remembering`, body);
   assert.equal((await choose({ incognito: "yes" })).status, 400);
   const off = await choose({ incognito: false });
-  assert.deepEqual([off.status, off.body.conversation], [200, { incognito: false, no_earlier: false }]);
+  assert.deepEqual([off.status, off.body.remembering], [200, { incognito: false, no_earlier: false }]);
   assert.equal((await send({ work_id, text: "再看一遍" })).status, 200);
   await finished(f, work_id);
   assert.deepEqual(toolsOf(f.requests.at(-1)!).sort(), ["list-memories", "remember"]);
@@ -104,15 +104,16 @@ test("chosen before the first message, it holds from that message on; the AI is 
 test("a work Coding carries is in it too: what Coding's AI asks to keep is refused and says why, and either page shows and changes the same choice", { timeout: 120_000 }, async t => {
   let tried = false, told = "";
   const f = await codingProductHost(t, request => {
-    if (tried && !told) told = JSON.stringify(request.messages);
+    const messages = JSON.stringify(request.messages);
+    if (messages.includes('"tool_result"')) told ||= messages;
     if (tried || !toolsOf(request).includes("remember")) return cogniaModelResponse("好的。");
     tried = true;
     return cogniaScriptedResponse({ name: "remember", input: { text: "改完先跑测试", said: "记住：改完先跑测试" } });
   }, { memoryExtractAside: true }), project = f.project.project_id;
-  const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, text: "记住：改完先跑测试", executor: { kind: "plugin", plugin_id: CODING }, mode: "discuss", conversation: { incognito: true } });
+  const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, text: "记住：改完先跑测试", executor: { kind: "plugin", plugin_id: CODING }, mode: "discuss", remembering: { incognito: true } });
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
   const { work_id, executor } = sent.body.work, view = await finished(f, work_id), session = (executor as { session_id: string }).session_id;
-  assert.deepEqual(view.conversation, { incognito: true, no_earlier: false });
+  assert.deepEqual(view.remembering, { incognito: true, no_earlier: false });
   assert.ok(tried, "Coding's AI had the tool"); assert.match(told, /made this conversation incognito/);
   assert.deepEqual([(await f.web.get<MemoryBoard>("/api/memory/board")).rows, await memoryHostFor(f.host)!.service.candidates({ ...person, project_id: project })], [[], []]);
 

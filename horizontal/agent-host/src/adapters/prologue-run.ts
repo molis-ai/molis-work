@@ -8,6 +8,7 @@ import { ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import { modelIdleMsOf } from "./prologue-common.js";
+import { goesOnByItself } from "./prologue-collaboration.js";
 import { resultSubmissionTool } from "./prologue-round-lifecycle.js";
 import { roundTextReader } from "./prologue-common.js";
 import { bindChildGateway, attachChildTail, childSetup, limitRolelessTools } from "./prologue-round-children.js";
@@ -534,7 +535,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const { attemptIndex, abandon, recordMaterials } = await recordAttempt(deps, input, { ...input.provenance, task: input.task, ...(root ? { root_ref: root.ref } : {}),
       ...(input.model_selection ? { model_selection: structuredClone(input.model_selection) } : {}),
       frozen_model: structuredClone(input.model),
-      ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(binding?.requestKey ? { by_itself: true as const } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
+      ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(binding?.requestKey && goesOnByItself(runtime, binding.requestKey) ? { by_itself: true as const } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) });
     const dispatchCompaction = <T>(send: () => Promise<T>) =>
       deps.dispatchGuards.run({ ...dispatchGuard, bindModelDispatch: () => () => input.onModelDispatch?.(input.provenance.frozen.compaction!.prompt_id) }, send);

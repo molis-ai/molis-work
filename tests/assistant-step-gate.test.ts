@@ -46,7 +46,7 @@ async function rig(t: TestContext, name: string) {
   // The runtime's own record of the wait is not this fixture's to change: a stop's withdrawal is taken as done.
   t.mock.method(service.continuations, "withdraw", async () => true);
   const ask = () => (ended = true, starter!)({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
-    request_key: key, wait_id: "w1", taskboard_id: "g", node_id: "n" });
+    request_key: key, wait_id: "w1", taskboard_id: "g", node_id: "n", rounds_alone: 0 });
   t.after(async () => { service.continuations.close(); await adapter.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
   return { service, store, work, ask, starts: () => starts, next: (value: string) => { key = value; } };
 }

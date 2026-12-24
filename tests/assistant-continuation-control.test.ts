@@ -327,7 +327,7 @@ test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter an
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
   const ask = () => starter!({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
-    request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n" });
+    request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n", rounds_alone: 0 });
   try {
     const work = store.create({ actor_id: "user", title: "Pending work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     store.update("user", work.work_id, null, { session_id: "owned-session" });
@@ -444,6 +444,7 @@ test("101-2: concurrent startFor reuses settled same-key run and re-evaluates af
     wait_id: "wait-1",
     taskboard_id: "graph-1",
     node_id: "node-1",
+    rounds_alone: 0,
   };
   let startCount = 0;
   const gate = Promise.withResolvers<void>();

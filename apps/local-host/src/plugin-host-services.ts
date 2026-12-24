@@ -14,7 +14,7 @@ import { pluginPageActions } from "./plugin-actions-client.js";
 import { ActionError, type ActionInvokeTransport, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
-import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginContextLedgerClient, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginOwnerFilesReader, type PluginOwnerFilesWriter, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginContextLedgerClient, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginJobControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginOwnerFilesReader, type PluginOwnerFilesWriter, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSourcePullClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
@@ -69,7 +69,10 @@ export interface HostSession {
   readonly context: PluginStartContext;
   /** Runs the Plugin's `start()`: until it settles, the activation may keep its jobs outside every action (PG-038). */
   starting<T>(run: () => T): T;
-  recoverSubagents(): void;
+  /** Runs what the platform gives the running plugin as one of its declared jobs. */
+  runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T>;
+  /** The plugin runs: what its Agent sessions left waiting for it goes on. */
+  resumeAgents(): void;
   stopProjectJobs(projectId: string): Promise<void>;
   /** Whether work this instance runs in the project would end if the project closed: a background execution or job, or a terminal. */
   hasProjectWork(projectId: string): boolean;
@@ -195,9 +198,12 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       assertCurrent: authorizePage }) : undefined;
     const syncLibrary = library?.sync;
     return { syncLibrary, context: servicesUntilStopped(hosted, () => stopped, stoppedCalls), starting: run => background ? background.starting(run) : run(),
-      recoverSubagents: () => {
-        if (options.home && manifest.agent?.subagents && pluginCaller.project_id)
-          pluginAgentRuntime(options.home)?.recoverSubagents(pluginCaller);
+      runJob: (job, work) => {
+        if (!background) throw new ActionError("actions.plugin_unavailable", "Plugin has no background execution", { text_key: "common.error.plugin-unavailable" });
+        return background.runJob(job, work);
+      },
+      resumeAgents: () => {
+        if (options.home && manifest.agent && pluginCaller.project_id) pluginAgentRuntime(options.home)?.resumeAgents(pluginCaller);
       },
       stopProjectJobs: async projectId => { await background?.stopProjectJobs(projectId); },
       hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live(),

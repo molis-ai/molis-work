@@ -122,8 +122,12 @@ function toolResult(request: CodingProviderRequest): string | undefined {
   return found && (typeof found.content === "string" ? found.content : found.content?.[0]?.text ?? "").split("\n", 1)[0];
 }
 type Row = { handle: string; name: string };
-/** The round's `methods` directory as the model reads it: how to read one, then the rows. */
-const methodRows = (result: string): Row[] => JSON.parse((JSON.parse(result) as { text: string }).text.split("\n").at(-1)!) as Row[];
+/** The round's `methods` directory as the model reads it: how to read one and every name, then the rows. */
+const methodRows = (result: string): Row[] => {
+  const [head, rows] = (JSON.parse(result) as { text: string }).text.split("\n").slice(-2).map(line => JSON.parse(line)) as [{ names: unknown }, Row[]];
+  assert.deepEqual(head.names, { skills: Object.fromEntries(rows.map(row => [row.handle, row.name])) }, "a model that reads only the start learns them all");
+  return rows;
+};
 const readBody = (ref: unknown) => ({ name: "read-capability", input: { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID, input: { refs: [ref] } } });
 const hasMethods = (run: AgentRunView) => run.frozen.text_materials.some(item => item.material_id === "methods");
 

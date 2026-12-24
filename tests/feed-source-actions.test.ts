@@ -169,8 +169,8 @@ test("P1-61: FeedSourceService.update merges submitted fields with LWW when back
     assert.equal(updated.name, "Renamed Blog");
     assert.equal((updated.config.input as Record<string, string>).feed_url, "https://example.com/c.xml");
     assert.equal(updated.description, "Background description");
-    assert.equal(updated.last_sync_at, syncedAt);
-    assert.equal(updated.last_outcome, "completed");
+    // That pull read the old address: the new one has not been pulled, as after adding a source.
+    assert.deepEqual([updated.last_sync_at, updated.last_outcome], [null, null]);
 
     simulateConcurrentSync = false;
     await assert.rejects(

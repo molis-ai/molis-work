@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, type ExactActionReference, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type PluginDefinition, pluginErrors, type PluginExecutionControl, type PluginExecutor, type PluginInstallationCleanup, type PluginInstanceRecord, type PluginManifest, type PluginPrivateStorage, type PluginRuntimeRepository, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginDefinition, pluginErrors, type PluginExecutionControl, type PluginExecutor, type PluginInstallationCleanup, type PluginInstanceRecord, type PluginJobControl, type PluginManifest, type PluginPrivateStorage, type PluginRuntimeRepository, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDevelopmentInput, PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
 import { forgetDeclaredRulesIn, forgetInstallJudgmentsIn } from "@molis-ai/molis-work-module-judgment-rules";
@@ -301,6 +301,9 @@ export class PluginHostExecutor implements PluginExecutor {
     check(); return result as Output;
   }
 
+  /** The plugin runs and is on record as running: what its Agent sessions left ready is taken up. Asked for any sooner, it is told that the plugin is not there. */
+  resumeAgents(installId: string): void { this.sessions.get(installId)?.session.resumeAgents(); }
+
   async start(definition: HostPluginDefinition, context: PluginStartContext, openingPartition?: boolean) {
     const execution = definition.execution;
     const session = await openHostSession(this.options, definition, context, this.stoppedCalls);
@@ -316,7 +319,6 @@ export class PluginHostExecutor implements PluginExecutor {
         definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined);
       this.sessions.set(context.install_id, { session, definition });
       this.executions.set(context.install_id, execution);
-      session.recoverSubagents();
       return { actor_id: this.options.actor_id, contribution: delivered };
     } catch (error) {
       // Nothing above holds a start that did not return: once the plugin's own start ran, this start ends it as a stop would. The start's
@@ -348,6 +350,13 @@ export class PluginHostExecutor implements PluginExecutor {
     } finally {
       await session?.dispose();
     }
+  }
+
+  /** Runs what the platform gives a running installation as one of its declared jobs (`HostSession.runJob`). */
+  runJob<T>(installId: string, job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T> {
+    const session = this.sessions.get(installId)?.session;
+    if (!session) throw new ActionError("actions.plugin_unavailable", "Plugin is not running", { text_key: "common.error.plugin-unavailable" });
+    return session.runJob(job, work);
   }
 
   async stopProjectJobs(projectId: string): Promise<void> {

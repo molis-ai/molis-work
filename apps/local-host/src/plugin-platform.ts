@@ -1,6 +1,8 @@
 import { watch } from "node:fs";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CONTINUE_JOB, type PluginContinuation } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { PluginDefinition, PluginDueContext, PluginDueDelivery, PluginDueOutcome, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginRuntimeRepository, PluginStartContext, PluginStartControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentKind, PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { portTypeKey } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
@@ -189,6 +191,11 @@ export interface PluginPlatform {
    * Answers its outcome, or undefined when it gives no handler; refused when the plugin is not running here.
    */
   deliverDue(pluginId: string, delivery: PluginDueDelivery): Promise<PluginDueOutcome | undefined>;
+  /**
+   * Has the running installation start the next round of one of its sessions (`PluginContribution.onContinue`), as its job `continue`.
+   * Refused when that installation does not run here, or starts no round itself.
+   */
+  continueRound(owner: { plugin_id: string; install_id: string }, session: PluginContinuation): Promise<AgentContinuationStartAnswer>;
   /** Grants effective right now for an installation. */
   readonly supervisor: PluginSupervisor;
   readonly events: PluginEventBus;
@@ -402,7 +409,8 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const shell = options.home && pluginPagesFor(options.home.directory).events;
   const detachActivation = supervisor.observeActivation(pluginId => {
     shell?.directory(options.project_id);
-    if (supervisor.state(pluginId)?.status !== "running") abortDue(pluginId);
+    const state = supervisor.state(pluginId);
+    if (state?.status !== "running") abortDue(pluginId); else if (state.install_id) executor.resumeAgents(state.install_id);
     if (!stopArtifactRefresh && options.journal && supervisor.manifest(pluginId)?.ports?.inputs.length) {
       stopArtifactRefresh = observePluginArtifacts(options.project_id, options.journal, wiring);
     }
@@ -429,6 +437,13 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     },
     closeOwnedStores: () => { if (ownedInstalls?.isOpen) ownedInstalls.close(); },
     deliverDue: (pluginId, delivery) => deliverPlatformDue(supervisor, options.project_id, activeDue, () => closed, pluginId, delivery),
+    async continueRound({ plugin_id, install_id }, session) {
+      const state = supervisor.state(plugin_id), contribution = supervisor.contribution(plugin_id);
+      if (closed || state?.status !== "running" || state.install_id !== install_id || !contribution?.onContinue) {
+        throw new ActionError("actions.plugin_unavailable", "Plugin does not start this session's rounds here", { text_key: "common.error.plugin-unavailable" });
+      }
+      return executor.runJob(install_id, CONTINUE_JOB, control => contribution.onContinue!(structuredClone(session), control));
+    },
     router: () => buildPlatformRouter(supervisor),
     consents, upgradeCandidates: () => supervisor.upgradeCandidates(),
     upgrade: (pluginId, definition, opt) => supervisor.upgrade(pluginId, definition, opt),

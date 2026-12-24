@@ -6,14 +6,12 @@ import type { PluginDispatches } from "@molis-ai/molis-work-service-agent-host";
 import { stopOriginalRun } from "./assistant-work-permissions.js";
 import { RUNTIME } from "./assistant-service-shared.js";
 
-type ConversationRuntime = Pick<AgentRuntimeAdapter, "background" | "collaboration" | "control" | "observe" | "read" | "readSession" | "readSessionStatus" | "sessionTransitionPending" | "subagents" | "withEffect">;
+type ConversationRuntime = Pick<AgentRuntimeAdapter, "background" | "collaboration" | "control" | "observe" | "read" | "readSession" | "readSessionStatus" | "recovery" | "sessionTransitionPending" | "subagents" | "withEffect">;
 
 /** What the platform itself holds of a conversation a plugin's rounds run in, whichever plugin that is (S-continuation-start). */
 export interface HandedConversation {
   /** Its latest round is not the end of it: it goes on by itself once what it waits for is there (`running`), or once the person says so (`waiting`). */
   readonly next: "running" | "waiting" | null;
-  /** Which of its waits that is, another each time. */
-  readonly wait: string | undefined;
   /** The round somebody last started there; those after it, up to the latest, came by themselves. */
   readonly started: string | undefined;
   readonly latest: string | undefined;
@@ -52,8 +50,16 @@ export async function handedConversation(runtime: ConversationRuntime, projectId
     const parts = (await dispatched()).filter(({ handout, works_for }) => rounds.some(({ run_id }) => run_id === works_for || !at_it && [handout.instruction_run, handout.called_by?.run_id].includes(run_id)));
     return (await Promise.all(parts.map(async ({ part }) => (await runtime.readSession({ runtime_id: RUNTIME, session_id: part.id })).runs))).flat();
   };
+  /** One that was cut off as the computer was restarted has nothing going to be stopped: it is closed, and the question it waited on with it. What cannot be closed yet is for the person to check there. */
+  const stopped = async (run: AgentRunRef) => {
+    try { await stopOriginalRun(runtime as AgentRuntimeAdapter, run, DECIDED); } catch (error) {
+      const cut = (await runtime.recovery?.inspect(at))?.runs.find(({ run_id, live }) => run_id === run.run_id && !live);
+      if (!cut) throw error;
+      if (cut.can_close) await runtime.recovery!.close(at, run.run_id, cut.version);
+    }
+  };
   return {
-    next: starting || busy && !view ? "running" : !view ? null : heldForPerson(view) ? "waiting" : "running", busy, came, wait: view?.wait.wait_id, started: rounds?.started, latest: rounds?.latest,
+    next: starting || busy && !view ? "running" : !view ? null : heldForPerson(view) ? "waiting" : "running", busy, came, started: rounds?.started, latest: rounds?.latest,
     async wrote(rounds) {
       const [first] = rounds, folder = async (run: AgentRunRef) => (await runtime.read(run)).frozen.directories?.execution, here = first && await folder(first);
       // A part another plugin took can be done in another folder: what it wrote there is no file of this one.
@@ -62,7 +68,7 @@ export async function handedConversation(runtime: ConversationRuntime, projectId
     async end(rounds) {
       const failures: unknown[] = [], attempt = async (work: () => Promise<unknown>) => { try { await work(); } catch (error) { failures.push(error); } };
       // One that is stopped is waited for: only then is it known what it leaves.
-      for (const run of rounds) await attempt(() => stopOriginalRun(runtime as AgentRuntimeAdapter, run, DECIDED));
+      for (const run of rounds) await attempt(() => stopped(run));
       // What it waits for goes first: a sub-task or a command that is stopped would be an answer to it, and begin a round.
       const given = new Set<string>(), ids = new Set(rounds.map(round => round.run_id));
       for (let open = own(await read(), ids); open && !given.has(open.wait.wait_id); open = own(await read(), ids)) {

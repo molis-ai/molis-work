@@ -185,7 +185,7 @@ export class ExecutorHandedWorks {
     // A round that stopped on a question outlives a restart: it takes its answer still, though nothing else is begun there before that. All else in a conversation to be checked is not done.
     const recovery = found.recovery !== null && latest.phase !== "awaiting-input";
     return { state: stopped && (over || found.recovery) ? "failed" : recovery || !over ? HOSTED_STATE[stateOf(latest.phase, recovery)] : next ?? HOSTED_STATE[stateOf(latest.phase, false)],
-      ...(next === "waiting" && !recovery && conversation?.wait ? { held: conversation.wait } : {}), doing: doingOf(latest), files: filesOf([...rounds.flatMap(round => round.turn_changes ?? []), ...await conversation?.wrote(rounds.map(round => round.ref)) ?? []]), session: { kind: executor.provider.session_kind, id: handed!.session_id } };
+      doing: doingOf(latest), files: filesOf([...rounds.flatMap(round => round.turn_changes ?? []), ...await conversation?.wrote(rounds.map(round => round.ref)) ?? []]), session: { kind: executor.provider.session_kind, id: handed!.session_id } };
   }
 
   /** The person's own press: what is told as going on ends, the round they went on in there included (the user decided on 2026-12-24). */

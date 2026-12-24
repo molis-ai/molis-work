@@ -1,6 +1,6 @@
 {
-  "revision": "25a1a6fd4b7f438bfdf73f185c7c6de3bbaebd8e",
-  "generatedAt": "2026-12-24T05:11:42Z",
+  "revision": "2444310a77792c3765f81fe48675ae040b72f0bd",
+  "generatedAt": "2026-12-24T05:15:53Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8949,7 +8949,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/25a1a6fd4b7f438bfdf73f185c7c6de3bbaebd8e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2444310a77792c3765f81fe48675ae040b72f0bd/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10095,10 +10095,6 @@
     {
       "number": 3910,
       "title": "打开平台积分后，点名的模型不再被换掉；分包收尾"
-    },
-    {
-      "number": 3914,
-      "title": "助理第一句话送达后不再请人重发，等待时新写的字跟进新对话"
     },
     {
       "number": 3916,

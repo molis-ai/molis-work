@@ -545,7 +545,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
       container.querySelectorAll('[data-agent-review-deck]').forEach(hydrateDeck);
       // Older settled history is one click away rather than resent on every refresh.
       let more=container.querySelector(':scope > [data-review-more]');
-      // As in `syncActions`: what is there already is left alone, or a list read again with nothing new in it would restart the time a card has to stand still.
+      // As in syncActions: what is there already is left alone, or a list read again with nothing new in it would restart the time a card has to stand still.
       if(data.omitted>0 && scope?.limit!==0){const word=globalThis.t.text("workbench.agent-review.older", { count: data.omitted });if(!more){more=document.createElement('button');more.type='button';more.className='mw-btn mw-btn--ghost';more.dataset.reviewMore='';}if(more!==container.lastElementChild)container.append(more);if(more.textContent!==word)more.textContent=word;}
       else more?.remove();
     } catch(error) {

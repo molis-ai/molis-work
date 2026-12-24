@@ -20,7 +20,7 @@ import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
 // The panel translates a tool name or leaves it out.
 test("every tool a round with actions can be given reads in the person's words in the panel, or is left out", () => {
-  const process = assistantModule("process", { t: { text: (key: string) => key } }).createProcess({});
+  const process = assistantModule("process", { t: { text: (key: string) => key } });
   for (const name of GUARDED_TOOL_NAMES) {
     const kind = agentToolActivityKind(name);
     const [shown] = presentActivity([{ call_id: "c", name, ...(kind ? { activity_kind: kind } : {}), target: "", state: "completed", summary: "", at: null }]);
@@ -56,7 +56,7 @@ test("a returned child updates only the matching attempt, even after the next on
 });
 
 test("child steps and diagnostics use the current language and distinguish all terminal states", () => {
-  const panel = assistantModule("process", { t: uiText }).createProcess({});
+  const panel = assistantModule("process", { t: uiText });
   const activity = (["started", "completed", "failed", "failed", "unknown"] as const).map((state, index) => ({
     call_id: "child-" + index, name: "subagent", target: "reviewer", state, at: null, summary: "",
     ...(index === 3 ? { error_code: "CANCELLED" } : {}),
@@ -160,7 +160,7 @@ test("a successful desktop action reads as operating an app, and the same browse
   ]);
   assert.equal(browser.find(item => item.call_id === "act")?.verb, "browser-act");
   // Each verb is written whole in its three forms (as said, under way, done; specs/visual-ui-experience slice 67).
-  const process = assistantModule("process", { t: { text: (key: string) => key } }).createProcess({});
+  const process = assistantModule("process", { t: { text: (key: string) => key } });
   for (const verb of ["computer-act", "browser-act"]) {
     for (const [state, form] of [["started", "started"], ["completed", "completed"], ["failed", "bare"]]) {
       assert.ok(process.activityLine({ verb, state }).toLowerCase().includes(`workbench.assistant-process.${verb}.${form}`));
@@ -311,8 +311,7 @@ const STEP_WORDS = [
 ] as const;
 
 test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed meaning in both languages", () => {
-  const factory = assistantModule("process", { t: uiText }).createProcess as (input: object) => { activityLine(item: object): string };
-  const process = factory({});
+  const process = assistantModule("process", { t: uiText }) as { activityLine(item: object): string };
   for (const locale of ["zh", "en"] as const) withPageText(locale, [], () => {
     for (const [verb, zh, en] of STEP_WORDS) {
       const words = locale === "zh" ? zh : en, target = "原文 <x> & ‘read’";
@@ -328,136 +327,51 @@ test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed m
   });
 });
 
-interface MockNode {
-  tagName: string;
-  className: string;
-  textContent: string;
-  dataset: Record<string, string>;
-  attrs: Map<string, string>;
-  children: MockNode[];
-  open?: boolean;
-  translate?: boolean;
-  title?: string;
-  type?: string;
-  isConnected: boolean;
-  readonly firstElementChild: MockNode | undefined;
-  readonly lastElementChild: MockNode | undefined;
-  readonly childElementCount: number;
-  append(...nodes: Array<MockNode | string>): void;
-  replaceChildren(...nodes: Array<MockNode | string>): void;
-  replaceWith(fresh: MockNode): void;
-  remove(): void;
-  setAttribute(name: string, value: string): void;
-  toggleAttribute(name: string, force?: boolean): boolean;
-  getAttribute(name: string): string | null;
-  contains(other: unknown): boolean;
-  querySelectorAll(selector: string): MockNode[];
-  parent?: MockNode;
-}
-
-function createProcessDom() {
-  const makeNode = (tag: string, cls = "", text = ""): MockNode => {
-    const node: MockNode = {
-      tagName: tag.toUpperCase(),
-      className: cls,
-      textContent: text,
-      dataset: {},
-      attrs: new Map(),
-      children: [],
-      isConnected: true,
-      get firstElementChild() { return this.children[0]; },
-      get lastElementChild() { return this.children.at(-1); },
-      get childElementCount() { return this.children.length; },
-      append(...items) {
-        for (const item of items) {
-          const child = typeof item === "string" ? makeNode("#text", "", item) : item;
-          child.parent = this;
-          child.isConnected = true;
-          this.children.push(child);
-        }
-      },
-      replaceChildren(...items) {
-        for (const child of this.children) { child.parent = undefined; child.isConnected = false; }
-        this.children = [];
-        this.textContent = "";
-        this.append(...items);
-      },
-      replaceWith(fresh) {
-        if (!this.parent) return;
-        const idx = this.parent.children.indexOf(this);
-        if (idx >= 0) {
-          fresh.parent = this.parent;
-          fresh.isConnected = true;
-          this.parent.children[idx] = fresh;
-        }
-        this.parent = undefined;
-        this.isConnected = false;
-      },
-      remove() {
-        if (!this.parent) return;
-        this.parent.children = this.parent.children.filter(c => c !== this);
-        this.parent = undefined;
-        this.isConnected = false;
-      },
-      setAttribute(name, value) { this.attrs.set(name, value); },
-      toggleAttribute(name, force) {
-        const next = force ?? !this.attrs.has(name);
-        if (next) this.attrs.set(name, ""); else this.attrs.delete(name);
-        return next;
-      },
-      getAttribute(name) { return this.attrs.get(name) ?? null; },
-      contains(other) { return other === this || this.children.some(c => c.contains(other)); },
-      querySelectorAll(selector) {
-        const out: MockNode[] = [];
-        const match = (n: MockNode) => selector.startsWith(".") ? n.className.split(/\s+/).includes(selector.slice(1)) : n.tagName === selector.toUpperCase();
-        const walk = (n: MockNode) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
-        walk(this);
-        return out;
-      },
-    };
-    return node;
-  };
-  const textOf = (node: MockNode | undefined): string => !node ? "" : node.textContent + node.children.map(textOf).join("");
-  const placer = (parent: MockNode) => (child: MockNode) => { if (!parent.children.includes(child)) parent.append(child); };
-  const keyed = (parent: MockNode, attr: string, val: string, create: () => MockNode) => {
-    let found = parent.children.find(c => c.getAttribute(attr) === val);
-    if (!found) { found = create(); found.setAttribute(attr, val); parent.append(found); }
-    return found;
-  };
-  const factory = assistantModule("process", {
-    t: uiText,
-    listArg: (items: readonly string[]) => format.list.text([...items]),
-    document: { activeElement: null },
-  }).createProcess as (input: object) => {
-    activityLine(item: object): string;
-    place(round: MockNode, run: object[], put: (node: MockNode) => void, anchor: string): void;
-  };
-  const process = factory({
-    readText: (k: string) => uiText.text(k),
-    el: makeNode,
-    glyph: (name: string) => makeNode("i", `glyph-${name}`),
-    spinner: (kind = "spin") => makeNode("i", `spinner-${kind}`),
-    keyed,
-    setText: (node: MockNode, text: string) => { node.replaceChildren(text); },
-    placer,
-  });
-  return { makeNode, textOf, placer, process };
+const UI_TEXT = Symbol.for("molis.work.ui-text.v1");
+/** One ended round read the way the conversation draws it: the line before the answer and what stands under it. */
+function readRound(activity: AssistantActivity[], more: { asked?: Map<string, string>; dismissed?: boolean } = {}): { process: string; after: string } {
+  const page = Object.defineProperty({ t: uiText, format }, UI_TEXT, { get: () => Reflect.get(globalThis, UI_TEXT) });
+  const { drawRound } = assistantModule("reading", page);
+  const round = { run_id: "r-1", phase: "completed", started_at: "2026-12-13T00:00:00.000Z", ended_at: "2026-12-13T00:00:04.000Z", turns: [], activity, materials: [], awaiting_input: [] };
+  return drawRound(round, activity, { objects: [], surface: () => "", glyph: () => "file", asked: more.asked ?? new Map(), undone: () => 0, reports: new Map(), dismissedAiRead: new Set(more.dismissed ? ["r-1"] : []) });
 }
 
 test("a web search refused because the free quota is used up says so in the step and links to where the search is chosen", () => {
   const code = "connector.web_search.quota_exhausted";
   const step = refusedStep(`HOST_RESPONSE_INVALID: ${code}: words for the model`, "HOST_RESPONSE_INVALID", "read-capability", { code, kind: "unavailable" });
   for (const [locale, words] of [["zh", /免费额度用完了/u], ["en", /free quota/u], ["ja", /無料枠/u]] as const) withPageText(locale, [], () => {
-    const { makeNode, textOf, placer, process } = createProcessDom();
-    const round = makeNode("section");
-    process.place(round, [{ ...step, sequence: 1 }], placer(round), "quota");
-    assert.match(textOf(round), words);
-    const links = round.querySelectorAll("a") as (MockNode & { href?: string })[];
-    assert.deepEqual(links.map(link => link.href), ["/settings/connectors"]);
-    assert.ok(links[0]!.textContent);
-    assert.equal(links[0]!.parent?.tagName, "P", "in a row of its own: the body around the step sets the padding of what it holds directly");
+    const { process, after } = readRound([{ ...step, sequence: 1 }]);
+    assert.match(process, words);
+    assert.match(after, words, "what the person can put right is not left inside the closed line");
+    assert.deepEqual([...after.matchAll(/<a [^>]*href="([^"]*)"/gu)].map(match => match[1]), ["/settings/connectors"]);
   });
 });
+
+test("CUI-26: a call written in the wrong form and written again is no failure; one that was really refused still is", () => withPageText("zh", [], () => {
+  const create = (call_id: string, more: Partial<AssistantActivity>): AssistantActivity => ({ call_id, verb: "change", target: "", title: "新建文档", capability_id: "pages.create", state: "completed", sequence: Number(call_id.slice(1)), ...more });
+  const slip = create("c1", { state: "failed", error_code: "actions.input_invalid", failure: { kind: "invalid" } });
+  assert.equal(readRound([slip, create("c2", {})]).after, "", "nothing was sent, and the next one went through");
+  assert.match(readRound([slip]).after, /新建文档/, "with nothing after it, the document was not made and that is said");
+  const refused = create("c1", { state: "failed", error_code: "actions.forbidden", failure: { kind: "forbidden" } });
+  assert.match(readRound([refused, create("c2", {})]).after, /没有权限/, "another document made later does not cover the one that was refused");
+  const owners = create("c1", { state: "failed", error_code: "pages.title_taken", failure: { kind: "invalid" } });
+  assert.match(readRound([owners, create("c2", {})]).after, /新建文档/, "its owner turned it down: a failure, whatever kind the owner gives it");
+}));
+
+test("CUI-26: what checking found is said for a command too, whose own record has nowhere to keep it", () => withPageText("zh", [], () => {
+  const step: AssistantActivity = { call_id: "c1", verb: "command", target: "pnpm build", state: "unknown", sequence: 1 };
+  assert.match(readRound([step]).after, /data-check-step="c1"/);
+  const heard = readRound([step], { asked: new Map([["r-1:c1", "completed"]]) }).after;
+  assert.match(heard, /已经做成/); assert.doesNotMatch(heard, /data-check-step/, "it is answered, not asked again");
+}));
+
+test("CUI-25: the project's own switch for reading outside conversations is offered in the open, and goes once the person passes", () => withPageText("zh", [], () => {
+  const step: AssistantActivity = { call_id: "c1", verb: "read", target: "会话", state: "failed", sequence: 1, error_code: "sessions.project_ai_read_off", failure: { kind: "forbidden" } };
+  const { after } = readRound([step]);
+  assert.match(after, /data-sessions-open-scope="project_ai_read"/); assert.match(after, /data-ai-permit-skip="r-1"/);
+  const passed = readRound([step], { dismissed: true });
+  assert.equal(passed.after, ""); assert.match(passed.process, /1 项没/);
+}));
 
 test("CUI-10: a directory and two same-name originals keep distinct, translated targets", () => {
   const materials = ["first", "second"].map(material_id => ({ material_id, title: "Summary", kind: "text" as const, explicit: true }));
@@ -514,7 +428,7 @@ test("CUI-10: a step is named by the capability it called, never by a namesake o
   assert.ok(state.activity.every((item, index) => item === named[index]), "a step named already is not sent to an open page again");
 });
 
-test("BL-batch27-audit-followups 3a: missing capability titles hide internal capability_id from main lines while keeping capability_id in details and diagnostics", () => {
+test("BL-batch27-audit-followups 3a: missing capability titles hide internal capability_id from main lines while diagnostics keep it", () => {
   const rawReadId = "notes.secret.internal_read_v2";
   const rawChangeId = "todo.internal.patch_v3";
   const rawSuggestId = "mail.draft.prepare_secret_v1";
@@ -545,35 +459,20 @@ test("BL-batch27-audit-followups 3a: missing capability titles hide internal cap
   assert.equal(diag.failures[0]?.target, rawSuggestId, "diagnostics keep internal capability_id on failed calls");
 
   for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, [], () => {
-    const { makeNode, textOf, placer, process } = createProcessDom();
-    for (const item of presented.slice(0, 3)) {
-      const lineText = process.activityLine(item);
-      assert.equal(lineText.includes(rawReadId), false, `main line leaked ${rawReadId} in ${locale}: ${lineText}`);
-      assert.equal(lineText.includes(rawChangeId), false, `main line leaked ${rawChangeId} in ${locale}: ${lineText}`);
-      assert.equal(lineText.includes(rawSuggestId), false, `main line leaked ${rawSuggestId} in ${locale}: ${lineText}`);
-
-      const singleRound = makeNode("div");
-      process.place(singleRound, [item], placer(singleRound), item.call_id);
-      const fold = singleRound.children[0]!;
-      assert.equal(fold.tagName, "DETAILS", "capability_id produces a technical fold");
-      const mainSummary = textOf(fold.firstElementChild);
-      assert.equal(mainSummary, lineText);
-      const detailText = textOf(fold.lastElementChild);
-      assert.equal(detailText.includes(item.capability_id!), true, `fold detail retains capability_id in ${locale}`);
+    const process = assistantModule("process", { t: uiText });
+    for (const item of presented) for (const id of [rawReadId, rawChangeId, rawSuggestId, knownId]) {
+      assert.equal(process.activityLine(item).includes(id), false, `a step's words never carry ${id} in ${locale}`);
     }
     assert.equal(process.activityLine(presented[0]!), uiText.text("workbench.assistant-process.read.completed"));
     assert.equal(process.activityLine(presented[1]!), uiText.text("workbench.assistant-process.change.started"));
     assert.equal(process.activityLine(presented[3]!), `${uiText.text("workbench.assistant-process.read.completed")} 笔记 · 读取周报`);
 
-    const groupRound = makeNode("div");
-    process.place(groupRound, [presented[0]!, presented[2]!], placer(groupRound), "group");
-    const groupSummary = textOf(groupRound.children[0]?.firstElementChild);
-    assert.equal(groupSummary.includes(rawReadId), false);
-    assert.equal(groupSummary.includes(rawSuggestId), false);
+    const { process: drawn, after } = readRound(presented);
+    for (const id of [rawReadId, rawChangeId, rawSuggestId, knownId, "suggest-action"]) assert.equal((drawn + after).includes(id), false, `${id} is for the diagnostics page, not the conversation (${locale})`);
   });
 });
 
-test("BL-batch27-audit-followups 3b: mirrorPending failure hides effectRef.id and raw error.message from main line while retaining them in diagnostics and raw fold", async () => {
+test("BL-batch27-audit-followups 3b: mirrorPending failure keeps effectRef.id and raw error.message out of the conversation, whole or folded, and in diagnostics", async () => {
   let emitEvent!: (event: PrologueEvent) => void;
   const runtime = { sessions: {} } as never;
   const approvals = {
@@ -659,24 +558,11 @@ test("BL-batch27-audit-followups 3b: mirrorPending failure hides effectRef.id an
     ja: "確認の表示 — この確認を表示できなかったため実行されませんでした",
   };
   for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, [], () => {
-    const { makeNode, textOf, placer, process } = createProcessDom();
-    const mainLine = process.activityLine(presented);
+    const mainLine = assistantModule("process", { t: uiText }).activityLine(presented);
     assert.equal(mainLine, expectedMain[locale]);
-    assert.equal(mainLine.includes("effect-internal-99"), false);
-    assert.equal(mainLine.includes("pending-secret-42"), false);
-    assert.equal(mainLine.includes("SQLITE_BUSY"), false);
-
-    const round = makeNode("div");
-    process.place(round, [presented], placer(round), "mirror");
-    const fold = round.children[0]!;
-    assert.equal(fold.tagName, "DETAILS");
-    assert.equal(textOf(fold.firstElementChild), expectedMain[locale]);
-    const detailBox = fold.lastElementChild!;
-    const topRowsText = detailBox.children.filter(c => c.tagName === "P").map(textOf).join(" | ");
-    assert.equal(topRowsText.includes("effect-internal-99"), false, `top reason row must not leak effectRef.id in ${locale}`);
-    assert.equal(topRowsText.includes("SQLITE_BUSY"), false, `top reason row must not leak raw error.message in ${locale}`);
-    const rawFold = detailBox.querySelectorAll(".assistant-activity-raw")[0];
-    assert.ok(rawFold, `raw diagnostic fold exists in ${locale}`);
-    assert.match(textOf(rawFold), /effect_id=effect-internal-99: SQLITE_BUSY: mirror queue database is locked/);
+    const { process: drawn, after } = readRound([presented]);
+    const words = (drawn + after).replace(/<[^>]*>/gu, " ");
+    for (const raw of ["effect-internal-99", "pending-secret-42", "SQLITE_BUSY", "agent.approval_mirror_failed"]) assert.equal(words.includes(raw), false, `${raw} in ${locale}`);
+    assert.ok(after.includes(uiText.text("workbench.assistant-process.approval-mirror-failed")), "what never reached the person is said outside the folded line, with why");
   });
 });

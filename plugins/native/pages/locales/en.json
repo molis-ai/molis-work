@@ -647,6 +647,8 @@
     "pages.cap.artifacts-preview.title": "Preview document",
     "pages.cap.artifacts-referrers.description": "List documents that link to this saved version in Artifacts. Read-only.",
     "pages.cap.artifacts-referrers.title": "Documents linking this version",
+    "pages.cap.changes.description": "Shows what one edit by the assistant or a workflow changed in a document: the text before and after it. It is kept as long as the edit can be undone.",
+    "pages.cap.changes.title": "See one edit",
     "pages.cap.comments-append.description": "Add a new comment to a passage in a document.",
     "pages.cap.comments-append.title": "Add comment",
     "pages.cap.comments-context.description": "Read the quoted passage and existing replies for a comment so discussion stays accurate. Read-only.",

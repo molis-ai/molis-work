@@ -57,6 +57,16 @@ test("an undo names another command of the same registration, fills its inputs f
     "an input the undo command takes but does not need may be filled");
 });
 
+test("134-4 a change is read back by a query of the same registration, filled whole from its output", () => {
+  const read = (over: Part = {}, top: Part = {}) => defined("notes.change", "query", { input_schema: { type: "object", properties: { note_id: ID }, required: ["note_id"] }, ...over }, top);
+  const seen = (change_view: unknown) => add({ undo: undefined, change_view });
+  assert.deepEqual(problems(seen({ capability_id: "notes.change", input: { note_id: "note.id" } }), read()), []);
+  assert.deepEqual(problems(seen({ capability_id: "notes.change", input: { note_id: "note.id" } })), ["Action notes.add change_view notes.change is not a query of the same provider and scope"]);
+  assert.deepEqual(problems(seen({ capability_id: "notes.change", input: { id: "note.id" } }), read()), ["Action notes.add change_view does not fill the input of notes.change"]);
+  assert.deepEqual(problems(seen({ capability_id: "notes.change", input: { note_id: "note.key" }, places: "note.places" }), read()),
+    ["Action notes.add change_view path note.key is not in its output", "Action notes.add change_view path note.places is not in its output"]);
+});
+
 test("an undo whose command is not in the group, or is the change itself, is refused", () => {
   assert.deepEqual(problems(add()), ["能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里"]);
   assert.deepEqual(problems(add({ undo: undo({ capability_id: "notes.add" }) })), ["能力 notes.add 的撤销命令不能是它自己"]);
@@ -194,8 +204,9 @@ test("CORE-14 input_subject is validated against input_schema just like result_s
 
 test("a result object that is not an object is refused, whatever it is: nothing else reports it, and at use the string would stop the Assistant after the change was made", () => {
   const notAnObject = "能力 notes.save 的结果对象声明必须是对象，写明 id（可加 revision）在输出里的路径";
-  for (const declared of ["note.id", "", true, false, 0, 3, ["note.id"], []]) assert.deepEqual(problems(subject(declared)), [notAnObject], JSON.stringify(declared));
+  for (const declared of ["note.id", "", true, 0, 3, ["note.id"], []]) assert.deepEqual(problems(subject(declared)), [notAnObject], JSON.stringify(declared));
   for (const absent of [undefined, null]) assert.deepEqual(problems(subject(absent)), [], `${absent}: not declared`);
+  assert.deepEqual(problems(subject(false)), [], "false: declared to answer with something else than its subject kind (134-4)");
   assert.deepEqual(problems(subject("note.id", { output_schema: undefined })), [notAnObject], "an output the declaration could not be found in does not add a second problem");
   assert.deepEqual(problems(subject("note.id", { title: "" })), [notAnObject], "it is reported with the body incomplete too: the shape check reports the body, not this");
 });

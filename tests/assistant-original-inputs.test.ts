@@ -13,6 +13,7 @@ import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionC
 import { ASSISTANT_INSTALL_ID, type AssistantFolder, type AssistantHandoffPreview, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { testProjectReference, openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
+import { roundMaterial } from "./fixtures/round-parts.js";
 
 async function owner(home: Awaited<ReturnType<typeof openTestHome>>) {
   const system = ensureSystemAgentService(home.host, home.home); await system.ready;
@@ -261,8 +262,8 @@ test("the Assistant is told which folder its round is in, whose choice that was 
   const model = await connectorAssistantModel(t, home.home, () => "Done.", home.withCatalog);
   const sent = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Look at the site", request_id: randomUUID(), workspace_id: venue.workspace_id }), work_id = sent.work.work_id;
   const settled = settledAt(home, api + "/assistant/works/" + work_id), more = () => home.web.post(api + "/assistant/send", { work_id, text: "Change the title", request_id: randomUUID() });
-  /** What the round's own facts say of its folder. */
-  const told = (turn: number) => { const [, facts] = JSON.stringify(model.requests[turn]).match(/(\\+"folder\\+":\{[^}]*\})/u) ?? []; return JSON.parse(`{${(facts ?? '"folder":null').replaceAll(/\\+"/gu, '"')}}`).folder as Record<string, string> | null; };
+  /** What the round's own facts say of its folder: the newest situation, for those of the rounds before stay where they were told. */
+  const told = (turn: number) => (roundMaterial(JSON.stringify(model.requests[turn]), "situation") as { folder?: Record<string, string> } | undefined)?.folder ?? null;
   const goesOn = async (rounds: number) => home.web.post(api + "/assistant/send", { work_id, text: "Look at the site", request_id: randomUUID(), written_by: "page", goes_on_run: (await settled(rounds)).rounds.at(-1)!.run_id });
   await settled(1);
   assert.deepEqual([told(0)?.name, told(0)?.chosen_by === "the person", told(0)?.before], [venue.display_name, true, undefined]);

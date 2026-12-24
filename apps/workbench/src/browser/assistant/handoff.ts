@@ -103,7 +103,8 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
   };
   const line = (fact: AssistantHandoffFact, brought = false) => handoffLine(say, names, fact, brought);
   const carried = el("details", "mw-disclosure assistant-handoff-carried"), end = el("div", "assistant-handoff-end");
-  const open = el("button", "mw-btn mw-btn--ghost mw-btn--sm", say("workbench.handoff.open"));
+  // Going on elsewhere is something done to the conversation, so it stands in its own menu; only a conversation that is nearly full says so at its end.
+  const entry = panel.querySelector<HTMLButtonElement>("[data-assistant-handoff]"), open = el("button", "mw-btn mw-btn--ghost mw-btn--sm", say("workbench.handoff.open"));
   const reason = el("span", "", say("workbench.handoff.full"));
   const box = el("section", "assistant-handoff");
   box.setAttribute("aria-label", say("workbench.handoff.pick"));
@@ -112,8 +113,10 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
   const place = () => {
     const split = active && panel.dataset.layout === "split";
     side.toggleAttribute("data-handoff", split);
-    open.hidden = reason.hidden = active;
-    if (!active) { putAway = undefined; box.remove(); reason.hidden = !end.hasAttribute("data-full"); return; }
+    const full = end.hasAttribute("data-full");
+    open.hidden = reason.hidden = active || !full;
+    end.hidden = !full && (!active || split);
+    if (!active) { putAway = undefined; box.remove(); return; }
     const target = split ? side : end;
     // The column can be closed on the way in: when the choice moves there, and when the sheet it stands in is maximized.
     const max = panel.hasAttribute("data-max"), entered = box.parentElement !== target || max !== wasMax;
@@ -127,8 +130,9 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
     layout.observe(panel, { attributes: true, attributeFilter: ["data-layout"] });
     signal?.addEventListener("abort", () => layout.disconnect(), { once: true });
   }
-  const close = () => { const back = putAway; active = false; place(); back?.(); open.focus({ preventScroll: true }); };
+  const close = () => { const back = putAway; active = false; place(); back?.(); (open.hidden ? panel.querySelector<HTMLElement>("[data-assistant-more]") : open)?.focus({ preventScroll: true }); };
   open.onclick = () => previewHandoff();
+  entry?.addEventListener("click", () => { void previewHandoff(); }, signal ? { signal } : {});
   async function previewHandoff(changed = false) {
     const source = id;
     if (!source || !project || open.disabled) return;
@@ -195,10 +199,11 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
       const work = view?.work, last = view?.rounds.at(-1);
       if (last) showChecks(view, put);
       if (!work?.session_id || work.archived || work.executor.kind !== "assistant" || work.reply_target || work.delegated_by || !last) {
-        active = false; place(); end.remove(); return;
+        active = false; place(); end.remove(); if (entry) entry.hidden = true; return;
       }
       const used = last.usage?.context, size = last.model?.window_tokens;
       end.toggleAttribute("data-full", !!size && !!used && used.coverage !== "unknown" && used.tokens >= size * HANDOFF_WINDOW);
+      if (entry) entry.hidden = false;
       place(); put(end);
     },
   };

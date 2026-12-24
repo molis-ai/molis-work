@@ -4,7 +4,7 @@ import { prepareToolClauses, type ActionLabels } from "./prologue-round-setup.js
 import { modelReceipts } from "./prologue-round-setup.js";
 import { DELEGATION_TOOLS, feedbackFor } from "../gateway-prompts.js";
 import { earlierStepReader } from "./prologue-earlier-steps.js";
-import { ROLE_POINTER } from "../run-prompts.js";
+import { OPENING_NONE, ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import { modelIdleMsOf } from "./prologue-common.js";
@@ -40,7 +40,7 @@ import { childGrant, type PrologueSubagentRoot } from "./prologue-subagents.js";
 import type { SurfaceAttachment } from "./prologue-surfaces.js";
 import type { PrologueEvent } from "./prologue-stream.js";
 import type { PrologueRuntimePort, PrologueStartInput } from "./prologue.js";
-import { prologueToolName, stageTextResource } from "./prologue-node-kit.js";
+import { prologueToolName } from "./prologue-node-kit.js";
 import type { SessionIndex } from "./prologue-session-index.js";
 import { watchReplyIds } from "./prologue-reply-ids.js";
 import { roundMcp } from "./prologue-mcp-dispatch.js";
@@ -50,10 +50,12 @@ import type { ReviewDecisionControl } from "../review-decisions.js";
 import { worksOnBoard } from "../tool-catalog.js";
 import { dimensionTags } from "./prologue-memory-values.js";
 import type { RunDeps, Session, ChildRole, ChildMaterials, ChildDispatches, Started } from "./prologue-node-port.js";
-import { roundCharacter, roundChecks, hostSystemTools, roundMaterials, roundPanel, roundSurface, roundBinding, roundFocus, systemTools, stageMaterials } from "./prologue-round-setup.js";
+import { roundCharacter, roundChecks, hostSystemTools, roundMaterials, roundPanel, roundSurface, roundBinding, roundFocus, systemTools } from "./prologue-round-setup.js";
 import { watchChild } from "./prologue-round-children.js";
 import { watchRoundLifecycle, roundReminders, attachStartedRound, roundHandle } from "./prologue-round-lifecycle.js";
-import { RUN_MATERIAL_BYTES, addMaterialBytes, observationRetention } from "./prologue-frozen.js";
+import { observationRetention } from "./prologue-frozen.js";
+import { roundOpenings, type MountedOpening, type RoundOpenings } from "./prologue-openings.js";
+import { OPENING, materialOpening, type ToldOpening } from "../rounds/openings.js";
 import { markDispatchRefusal } from "../inference.js";
 
 /**
@@ -93,7 +95,7 @@ function assertRound(input: PrologueStartInput, index: SessionIndex | undefined)
  * The caller is checked once more, then only this invocation's prepared intent is recorded: acceptance is the SDK's
  * initial durable Run commit. `abandon` takes back an intent the SDK never accepted.
  */
-async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: SessionIndex["attempts"][number]) {
+async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: SessionIndex["attempts"][number], openings: Pick<RoundOpenings, "needed">) {
   const intent = structuredClone({ ...attempt, ...(input.memory ? { memory_context: {
     class_restrictions: input.memory.class_restrictions, consumer: input.memory.consumer, current_scene: input.memory.current_scene,
     ...(input.memory.facts ? { facts: input.memory.facts } : {}),
@@ -104,6 +106,7 @@ async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: 
   await deps.index.update(input.session_id, index => {
     attemptIndex = index.attempts.length;
     recordOriginalInput(index, intent, input.original_input);
+    for (const round of [index.forked_from, ...index.attempts]) if (round?.told) round.told = round.told.filter(openings.needed);
     index.attempts.push(intent);
   });
   const abandon = () => deps.effects.detach(() => deps.index.update(input.session_id, saved => {
@@ -111,13 +114,15 @@ async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: 
     if (held && !held.run_id && isDeepStrictEqual(held, intent)) saved.attempts.splice(attemptIndex, 1);
   }));
   // Packing can discover an overrun after seeing the session opening. Revise only this still-unaccepted intent.
-  const recordMaterials = async (materials: AgentFrozenStart["text_materials"]) => {
+  const recordMaterials = async (materials: AgentFrozenStart["text_materials"], told: readonly ToldOpening[]) => {
     await deps.index.update(input.session_id, saved => {
       const held = saved.attempts[attemptIndex];
       if (!held || held.run_id || !isDeepStrictEqual(held, intent)) throw agentErrors.capability_unavailable("Start intent changed before material commit", { key: "common.error.invalid" });
       held.frozen.text_materials = structuredClone(materials);
+      held.told = structuredClone([...told]);
     });
     intent.frozen.text_materials = structuredClone(materials);
+    intent.told = structuredClone([...told]);
   };
   return { attemptIndex, abandon, recordMaterials };
 }
@@ -140,7 +145,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly isRevoked: () => boolean;
   readonly usePolicy: (id: string, assertCurrent: () => void) => void;
   readonly childScope: (enter: () => void) => void;
-  readonly character: { ref: ExactRef<"character"> }; readonly textResources: Array<{ ref: ExactRef<"resource">; as: "original" }>;
+  readonly character: { ref: ExactRef<"character"> }; readonly textResources: MountedOpening[];
   readonly tools: DynamicTool[];
   readonly pinnedMemory: Awaited<ReturnType<typeof roundCharacter>>["pinnedMemory"];
   readonly tail: readonly string[];
@@ -153,9 +158,8 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   const { session, root, bare, credentialRef, childRoles, childRoots } = parts;
   const { budget, reasoning_effort, model_context } = input.provenance.frozen;
   const params = { ...runModelParams(input.model, budget, reasoning_effort, model_context?.window_tokens),
-    // What this round alone is told goes after the conversation, and the model's own reasoning goes back as it came: a service that
-    // caches by exact prefix then reads the conversation at its cached price, instead of all of it again each round.
-    ...(input.model.wire?.late_instructions && protocolSupportsKnob(input.model.protocol, "dynamicSystem") ? { dynamicSystem: "before-task" as const } : {}),
+    // The model's own reasoning goes back as it came, within a round and from one to the next: a service that caches by exact prefix then
+    // reads the conversation at its cached price, instead of all of it again each round.
     ...(input.model.wire?.replay_reasoning && protocolSupportsKnob(input.model.protocol, "reasoningReplay") ? { reasoningReplay: true } : {}) };
   const cache = input.model.prompt_cache === undefined || input.model.prompt_cache === "off" ? {} : { promptCache: input.model.prompt_cache };
   const tools = [parts.reader, parts.submitResult, ...parts.tools].filter(tool => tool !== undefined);
@@ -235,7 +239,8 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       // Memory IDs reach the model only in a round that can address a memory: the capability gateway (forget, replace, or a Memory
       // Action from the directory) or a frozen Memory Action. Elsewhere they were tokens on every recalled memory that nothing
       // could use (BL-1073).
-      ...(input.memory ? { memory: { consumer: input.memory.consumer, currentScene: input.memory.current_scene,
+      // What was recalled stays in the conversation too, by version: each run reads it again, and one the person deleted or changed is gone.
+      ...(input.memory ? { memory: { stays: true as const, consumer: input.memory.consumer, currentScene: input.memory.current_scene,
         addressable: !!input.action_gateway || !!input.actions?.tools.some(tool => (tool.provider_id ?? tool.provider.provider_id) === MEMORY_PROVIDER_ID),
         ...(input.memory.facts ? { facts: { tags: dimensionTags(input.memory.facts) } } : {}),
         scopes: input.memory.scopes, resident: parts.pinnedMemory, task: input.memory.task, skip: input.memory.skip,
@@ -325,7 +330,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
   let gatewayHookId: string | undefined;
   let extensions: PreparedRoundExtension | undefined;
   let surface: SurfaceAttachment | undefined;
-  let stagedTextResources: Array<{ ref: ExactRef<"resource">; as: "original" }> | undefined;
+  const openings = roundOpenings(runtime, index);
   let unsubMcp: (() => void) | undefined;
   const onAborted = () => { aborted = true; };
   const onRevocation = () => {
@@ -390,8 +395,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const childDispatches: ChildDispatches = { prepared: new Map(), runs: new Map() };
     const labels = new Map<string, ActionLabels>();
     if (actionTools) labels.set(input.session_id, actionTools.effects);
-    let idleRun: string | undefined, keepAtSteps: (() => Promise<void>) | undefined;
-    const dispatchGuard = { beforeModel: async () => { await keepAtSteps?.().catch(() => undefined); }, assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), prepareDispatch,
+    let idleRun: string | undefined;
+    const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), prepareDispatch,
       bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs, labels, runId => { idleRun = runId; }, runDone.signal),
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item =>
@@ -430,9 +435,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // and is told once how the board is used.
     const roundTools = [...input.character.tools, ...(actionTools?.names ?? [])];
     const onBoard = Boolean(plan) || childRoles.size > 0 || worksOnBoard(roundTools);
-    const materials = await roundMaterials(deps, input, index, session, onBoard, plan, roundTools.includes("board-report"));
-    stagedTextResources = materials.textResources;
-    keepAtSteps = materials.keepAtSteps;
+    const materials = await roundMaterials(deps, input, index, session, openings, onBoard, plan, roundTools.includes("board-report"));
     const panel = roundPanel(deps, input, index);
     surface = await roundSurface(deps, input, index, session, surfaceControl, panel);
     const readObservationText = surface.readObservationText;
@@ -494,21 +497,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     }
     // Read once and staged with the round's opening materials, so every model call of the round, a role retry included, reads the same bytes.
     const focus = binding && onBoard ? await roundFocus(deps, input, session, binding, systemTools(input, toolOverrides, excludedHostTools)) : undefined;
-    if (focus) {
-      const bytes = materials.textResources.reduce(
-        (total, item) => total + Math.max(runtime.resources.inspect(item.ref)?.byteLength ?? 0, RUN_MATERIAL_BYTES.minimumPerResource),
-        0,
-      );
-      try {
-        addMaterialBytes(bytes, focus);
-      } catch (error) {
-        const code = (error as { code?: string })?.code;
-        if (error instanceof Error && (code === "agent.material_too_large" || code === "agent.material_batch_too_large")) throw markDispatchRefusal(error);
-        throw error;
-      }
-      materials.textResources.splice(materials.boardAt, 0, ...await stageMaterials(runtime, [{ text: focus, label: "agent-board-focus" }]));
-    }
-    const roleParts = { hasTextReader: !!reader, rewinds: materials.rewinds, methods, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools, toolOverrides, excludedHostTools };
+    if (focus) materials.textResources.splice(materials.boardAt, 0, ...await openings.stage([{ text: focus, name: OPENING.board, label: "agent-board-focus" }]));
+    const roleParts = { hasTextReader: !!reader, methods, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools, toolOverrides, excludedHostTools };
     // Packing against the real conversation can displace additional documents. The retry for the same
     // frozen role walks the same largest-first order, so keep each previous resource and receipt once.
     const stagedRoleMaterials = new Set<string>();
@@ -517,8 +507,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       for (const material of delivery.materials) {
         if (stagedRoleMaterials.has(material.material_id)) continue;
         stagedRoleMaterials.add(material.material_id);
-        const ref = await stageTextResource(runtime, agentTextMaterialContent(material, deps.options.budgets?.untrustedChars), "agent-material");
-        materials.textResources.push({ ref, as: "original" });
+        materials.textResources.push(...await openings.stage([{ text: agentTextMaterialContent(material, deps.options.budgets?.untrustedChars), name: materialOpening(material.material_id), label: "agent-material" }]));
         const { material_id, title, delivery: mode } = material;
         input.provenance.frozen.text_materials.push({ material_id, title, delivery: mode });
       }
@@ -535,6 +524,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       return { character, runTools, pinnedMemory, tail, tools, paged: delivery.materials.length };
     };
     let prepared = await prepareRole(false);
+    const endings = async () => { const over = await openings.end(OPENING_NONE.body); if (over.length) input.selectPrompt?.(OPENING_NONE); return over; };
+    let ended = await endings();
     const referenceKinds = await roundReferenceKinds(deps.options, index.owner);
     // Exchange our reference for one Prologue can resolve, before the Run is started rather than when it first calls out.
     const credentialRef = await deps.credentials.modelRefFor(input.model.credential_ref);
@@ -550,10 +541,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     assertStillThere();
     const { attemptIndex, abandon, recordMaterials } = await recordAttempt(deps, input, { ...input.provenance, task: input.task, ...(root ? { root_ref: root.ref } : {}),
       ...(input.model_selection ? { model_selection: structuredClone(input.model_selection) } : {}),
-      frozen_model: structuredClone(input.model),
+      frozen_model: structuredClone(input.model), told: [...openings.told],
       ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(goingOn && !input.queued_wait_id ? { by_itself: true as const } : {}), ...(panel ? { side_panel: true as const } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
       ...(input.delivered_questions?.length ? { delivered_questions: [...input.delivered_questions] } : {}),
-      ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) });
+      ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) }, openings);
     const dispatchCompaction = <T>(send: () => Promise<T>) =>
       deps.dispatchGuards.run({ ...dispatchGuard, bindModelDispatch: () => () => input.onModelDispatch?.(input.provenance.frozen.compaction!.prompt_id) }, send);
     state.replyScopes.set(input.session_id, { actions: reach.actions, reader: input.action_gateway?.client.reader ?? "person", task: input.task });
@@ -563,9 +554,9 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const start = () => {
       const config = sdkStart(deps, input, index, {
         compactionConnection,
-        childScope: enter => deps.dispatchGuards.run({ ...dispatchGuard, beforeModel: undefined, assertCurrent: assertChild,
+        childScope: enter => deps.dispatchGuards.run({ ...dispatchGuard, assertCurrent: assertChild,
           prepareDispatch: () => prepare(assertChild), beforeEffect: async () => (await prepare(assertChild))() }, enter),
-        attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, usePolicy: (id, assert) => { appliedPolicies.set(id, assert); }, ...prepared, work, reader, readOpening, submitResult, textResources: materials.textResources, binding, referenceKinds,
+        attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, usePolicy: (id, assert) => { appliedPolicies.set(id, assert); }, ...prepared, work, reader, readOpening, submitResult, textResources: [...materials.textResources, ...ended], binding, referenceKinds,
         ...(resolveCheck ? { resolveCheck } : {}),
         ...(modelIdleMs === undefined ? {} : { modelIdleMs }),
         repeatNotice: switches.repeat_notice,
@@ -585,8 +576,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
           const deferred = await prepareRole(true);
           if (deferred.paged <= prepared.paged) throw error;
           prepared = deferred;
+          // The role may go by page only now, and what it is given then has not ended.
+          ended = await endings();
           assertDispatchCurrent();
-          await recordMaterials(input.provenance.frozen.text_materials);
+          await recordMaterials(input.provenance.frozen.text_materials, openings.told);
           return start();
         }
       }), prepareDispatch, input.disposeDispatch).catch(async (error: unknown) => {
@@ -670,7 +663,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       ...(surface.desktop_target ? [surface.desktop_target] : [])])];
     return { ...roundHandle(deps, input, { started, session, compactionConnection, attemptIndex, actionController, surface, stopping, onAborted, actionReviews, idleRun: () => idleRun, hostStop: lifecycle.hostStop }),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}),
-      skill_read_pages: gateway.results.skill_read_pages, capability_words: gateway.capability_words,
+      skill_read_pages: gateway.results.skill_read_pages, capability_words: gateway.capability_words, step_subjects: gateway.step_subjects,
       ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}), ...(instructions ? { instructions } : {}), ...(code_intelligence ? { code_intelligence } : {}) };
   } catch (error) {
     runDone.abort();
@@ -696,9 +689,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     if (!accepted || lifecycleDisposed) unsubMcp?.();
     const lifecycleOwnsCleanup = lifecycleDisposed || (lifecycle !== undefined && (cancelFailed || lifecycle.isSettled()));
     if (!lifecycleOwnsCleanup) {
-      if (!accepted && !deps.effects.accepted() && stagedTextResources?.length) {
-        await deps.effects.detach(() => Promise.allSettled(stagedTextResources!.map(item => runtime.resources.revoke(item.ref))));
-      }
+      if (!accepted && !deps.effects.accepted()) await deps.effects.detach(() => openings.discard());
       if (actionReviews && state.actionReviews.get(input.session_id) === actionReviews) state.actionReviews.delete(input.session_id);
       if (!accepted && gatewayHookId) {
         runtime.hooks.unregister(gatewayHookId);

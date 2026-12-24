@@ -248,10 +248,10 @@ test("AEG-02 Coding replays optional expense, diagnosis, changed evidence and a 
     const resumed = await run("I restored that file. Check the current value without editing.", "en");
     for (const wire of resumed.wires) {
       const system = wire.system.map(part => part.text).join("\n");
-      assert.equal(system.split(rewind.body).length, 2);
-      assert.ok(!system.includes(checkpoint));
+      assert.ok(!system.includes(rewind.body) && !system.includes(checkpoint), "the instructions are the same as in the round before");
       const entries = roundSourceTexts(JSON.stringify(wire.messages)).filter(part => part.includes(checkpoint));
       assert.equal(entries.length, 1);
+      assert.ok(entries[0]!.startsWith(rewind.body), "what to do with the log stands ahead of it");
       assert.deepEqual(parseFencedMaterials(entries[0]!), { source: "manual-rewinds", total: 1, recent: [{
         action: "manual-checkpoint-rewind", operation_id: review.operation!.operation_id, at: review.requested_at,
         checkpoint, paths: [target], result: "restored",

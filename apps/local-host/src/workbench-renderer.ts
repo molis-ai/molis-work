@@ -11,11 +11,11 @@ export const catalogTextPacks: WorkbenchRendererPorts["catalogTextPacks"] = mani
 };
 
 /** Bind Workbench to this Host's request scope; Desktop supplies its own optional-shell behavior. */
-export function createLocalHostWorkbenchRenderer(desktop: WorkbenchRendererPorts["desktop"], accountRegistration=false, appearance?: WorkbenchRendererPorts["appearance"], projectDeletionLabels?: WorkbenchRendererPorts["projectDeletionLabels"], localWorkbench = false): WorkbenchRenderer {
+export function createLocalHostWorkbenchRenderer(desktop: WorkbenchRendererPorts["desktop"], accountRegistration=false, appearance?: WorkbenchRendererPorts["appearance"], projectDeletionLabels?: WorkbenchRendererPorts["projectDeletionLabels"]): WorkbenchRenderer {
   installHostUiText();
   return createWorkbenchRenderer({
     locale: { readText, currentLocale, htmlLang, dateTimeLocale, localeSwitchHref },
-    desktop, accountRegistration, localWorkbench, appearance, projectDeletionLabels, environmentName: localEnvironmentName,
+    desktop, accountRegistration, appearance, projectDeletionLabels, environmentName: localEnvironmentName,
     catalogTextPacks,
   });
 }

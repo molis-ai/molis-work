@@ -303,8 +303,16 @@ export function failureOf(event: Extract<PrologueEvent, { type: "tool-result" }>
 /** What people call each capability the round used, by the identity its calls name (`identityKey`). */
 export type CapabilityWords = Record<string, AgentCapabilityWords>;
 
+/** The object each capability call was asked to act on, by SDK call id. */
+export type StepSubjects = Record<string, NonNullable<AgentToolActivity["subject"]>>;
+
 /** Names each capability step once the Host has found its capability; a step named already stays the very same entry (`agentRunPatch`). */
-export function nameCapabilitySteps({ activity, capability_words: words }: Pick<PrologueStreamState, "activity" | "capability_words">): void {
+export function nameCapabilitySteps({ activity, capability_words: words, step_subjects: subjects }: Pick<PrologueStreamState, "activity" | "capability_words" | "step_subjects">): void {
+  // A provider may reuse a call id: then the record does not say which of the steps it was.
+  if (subjects) for (const item of [...activity]) {
+    const subject = item.provider_id !== undefined && !item.subject && Object.hasOwn(subjects, item.call_id) ? subjects[item.call_id] : undefined;
+    if (subject && activity.filter(other => other.call_id === item.call_id).length === 1) replaceActivity(activity, item, { subject });
+  }
   if (words) for (const item of [...activity]) {
     const capability = item.provider_id !== undefined && !item.capability && words[identityKey({ provider_id: item.provider_id, capability_id: item.target })];
     if (capability) replaceActivity(activity, item, { capability });

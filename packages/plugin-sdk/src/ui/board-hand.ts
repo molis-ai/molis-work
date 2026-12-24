@@ -27,7 +27,7 @@ const option = (value: string, label: string, chosen: boolean, more = "") => `<o
 const choice = (part: string, label: string, options: string) =>
   `<label class="mw-step-change__${part}"><span>${escapeHtml(label)}</span><select class="mw-select mw-select--sm" data-mw-select-skip="true" data-step-${part}>${options}</select></label>`;
 const words = (value: string, label: string, ok: string, attrs: Record<string, AttrValue>) =>
-  `<form class="mw-step-change__words"${renderAttrs(attrs)}><textarea class="mw-textarea" rows="1" name="words" required aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(label)}">${escapeHtml(value)}</textarea>${renderButton({ label: ok, type: "submit", variant: "secondary", size: "sm" })}</form>`;
+  `<form class="mw-step-change__words"${renderAttrs(attrs)}><textarea class="mw-textarea" rows="1" data-fit name="words" required aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(label)}">${escapeHtml(value)}</textarea>${renderButton({ label: ok, type: "submit", variant: "secondary", size: "sm" })}</form>`;
 
 /** What can be changed of one step: its words (`writing`: as the person has them so far), what comes first, who does it, or that it is done at all. */
 export function renderStepChange(task: AgentBoardTask, tasks: readonly AgentBoardTask[], depth: number, writing = task.title): string {
@@ -85,6 +85,16 @@ export function keepHand(place: HTMLElement, hand: BoardHand, tasks: readonly Ag
 }
 
 /**
+ * Called with the board as drawn and as it is to be drawn, before the two are compared. Where the engine cannot size a field by its
+ * content, the page's sizing (`data-fit`) writes the height on the field: that is no change of the board's, and the field with what the
+ * person is writing in it must not be put anew for it.
+ */
+export function carryFit(drawn: ParentNode, next: ParentNode): void {
+  const field = ".mw-step-change__words textarea", sized = drawn.querySelector(field)?.getAttribute("style");
+  if (sized) next.querySelector(field)?.setAttribute("style", sized);
+}
+
+/**
  * What a press, a key or a choice in a board's changes does. The page listens where the board stands and asks this first: `true` when it was
  * for the hand alone. `change` sends the person's change as it is; `goOn` lets the stopped AI go on, as the page's own way to continue does.
  */
@@ -104,7 +114,11 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
     delete hand.said;
     try {
       const { told } = await does.change(change);
-      if (field instanceof HTMLFormElement) field.querySelector("textarea")!.value = "";
+      if (field instanceof HTMLFormElement) {
+        const area = field.querySelector("textarea")!;
+        area.value = "";
+        globalThis.window?.molisFit?.(area);
+      }
       // A step whose order or hand changed stays open for the next change; the line for a new step stays for the next one.
       if (change.kind !== "add" && change.kind !== "order" && change.kind !== "assign") delete hand.at;
       delete hand.words;

@@ -37,7 +37,7 @@ async function bench(t: TestContext) {
   t.after(() => leave());
   const started = () => { const handed = new ExecutorHandedWorks({ homeDirectory: home, project: async id => molisWorkHostProjectReference({ databasePath: `/tmp/${id}.db`, projectId: id }), person: (_project, starts) => { if (starts) world.starts.push(starts); return client; },
     standing: (_project, by, id) => by === GIT ? world.standing.get(id) ?? null : null,
-    conversation: async () => world.held ? { ...world.held, wait: "wait-1", latest: (world.runs.at(-1)?.ref as { run_id: string } | undefined)?.run_id, busy: false, came: async run_id => !world.theirs.includes(run_id), wrote: async () => [], end: async rounds => { world.ended.push(rounds.map(({ run_id }) => run_id)); world.held = { ...world.held!, next: null }; world.runs = world.runs.map(run => run.phase === "running" ? { ...run, phase: "stopped" } : run); } } : undefined, awake: async (_project, pluginId) => { awake.push(`+${pluginId}`); return { release: () => { awake.push(`-${pluginId}`); } }; }, takenBack: (_project, id, ended) => { watched.push(id); ended.addEventListener("abort", () => { watched.splice(watched.indexOf(id), 1); }); return works.get(id)!.signal; } });
+    conversation: async () => world.held ? { ...world.held, latest: (world.runs.at(-1)?.ref as { run_id: string } | undefined)?.run_id, busy: false, came: async run_id => !world.theirs.includes(run_id), wrote: async () => [], end: async rounds => { world.ended.push(rounds.map(({ run_id }) => run_id)); world.held = { ...world.held!, next: null }; world.runs = world.runs.map(run => run.phase === "running" ? { ...run, phase: "stopped" } : run); } } : undefined, awake: async (_project, pluginId) => { awake.push(`+${pluginId}`); return { release: () => { awake.push(`-${pluginId}`); } }; }, takenBack: (_project, id, ended) => { watched.push(id); ended.addEventListener("abort", () => { watched.splice(watched.indexOf(id), 1); }); return works.get(id)!.signal; } });
     leave(); leave = handedWorksOf.bind(home, handed);
     return executorHandedRegistration(handed).handlers; };
   let handlers = started();
@@ -165,7 +165,6 @@ test("C-09 S-executor-handed S-continuation-start work that waits to go on by it
   assert.equal(await first.state(), "running", "still at it, not done");
   b.world.held = { next: "waiting", started: first.id };
   assert.equal(await first.state(), "waiting", "the person is to say whether it goes on");
-  assert.equal((await b.read(caller, `check:${first.id}`)).held, "wait-1", "and nobody else tells them");
   assert.deepEqual(b.watched, ["w"], "held on to until it has come to its end");
   back(); await untied();
   assert.deepEqual([b.world.ended, await first.state()], [[[first.id]], "failed"], "what it waits for goes too, and it was not done");
@@ -175,7 +174,7 @@ test("C-09 S-executor-handed S-continuation-start work that waits to go on by it
   let_run();
   const asked = await parked();
   b.world.held = { next: null, started: asked.id }; b.world.recovery = { message: "check" };
-  for (const [phase, state] of [["awaiting-input", "waiting"], ["reconcile-required", "failed"]] as const) { b.world.runs = [round(asked.id, phase)]; assert.deepEqual([await asked.state(), (await b.read(caller, `check:${asked.id}`)).held], [state, undefined]); }
+  for (const [phase, state] of [["awaiting-input", "waiting"], ["reconcile-required", "failed"]] as const) { b.world.runs = [round(asked.id, phase)]; assert.equal(await asked.state(), state); }
   b.world.runs = [round(asked.id, "awaiting-input")];
   await asked.stop();
   assert.equal(await asked.state(), "failed");
@@ -343,4 +342,23 @@ test("S-partition-wake-scope a round handed over is begun for the work it was ha
   await b.run({ request_id: "check:9002" }, { pieces_of_work: behind });
   await b.run({ request_id: "check:9003" }, { principal: { kind: "workflow", workflow_id: "w" }, pieces_of_work: behind } as never);
   assert.deepEqual(b.world.starts, [{ plugin_id: CODER }, { plugin_id: CODER, behind }, { plugin_id: CODER, alone: true, behind }]);
+});
+
+test("C-09 S-executor-handed of the rounds that are to end, one that runs is stopped whatever became of the others, and one a restart cut off is closed unless something is left to check", async () => {
+  const phases: Record<string, string> = { done: "completed", cut: "awaiting-input", unknown: "awaiting-input", live: "running" }, did: string[] = [];
+  let readable = true;
+  const runtime = {
+    collaboration: { read: async () => [{ session_id: "s" }], lastStarted: async () => ({ started: "done", latest: "live" }) },
+    readSession: async () => ({ owner: { plugin_id: "coder" }, runs: [] }),
+    read: async (run: { run_id: string }) => ({ ref: run, phase: phases[run.run_id], ended_at: null }), observe: () => () => {},
+    control: async ({ run_id }: { run_id: string }) => { if (run_id !== "live") throw Object.assign(new Error("no handle"), { code: "agent.capability_unavailable" }); did.push("stop live"); phases.live = "stopped"; },
+    recovery: { inspect: async () => { if (!readable) throw new Error("unreadable"); return { runs: [{ run_id: "cut", version: 3, live: false, can_close: true }, { run_id: "unknown", version: 1, live: false, can_close: false }] }; },
+      close: async (_session: unknown, run_id: string, version: number) => { did.push(`close ${run_id}@${version}`); } },
+  };
+  const end = async () => (await handedConversation(runtime as never, "p", "coder", "s", "done", "person", () => undefined))!.end(Object.keys(phases).map(run_id => ({ session_id: "s", run_id })));
+  await end();
+  assert.deepEqual(did.splice(0), ["close cut@3", "stop live"]);
+  readable = false; phases.live = "running";
+  await assert.rejects(end(), /unreadable/u);
+  assert.deepEqual(did, ["stop live"], "what cannot be read keeps nothing else going");
 });

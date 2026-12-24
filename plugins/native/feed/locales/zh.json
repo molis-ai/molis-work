@@ -57,7 +57,7 @@
     "feed.error.account-authorization": "请重新授权这个来源使用的账号。",
     "feed.error.attachment-missing": "没有找到这个附件。",
     "feed.error.attachment-no-text": "这个附件里没有读得出的文字。",
-    "feed.error.attachment-not-here": "这个附件还没下载到这台电脑。先在来信里点「打开」。",
+    "feed.error.attachment-not-here": "这个附件还没下载到这台电脑。在来信里点它的「问」或「打开」就会下载。",
     "feed.error.attachment-not-shown": "这种附件不能在旁边预览。",
     "feed.error.source-reauthorize": "「{name}」的账号授权已失效。请在来源设置里打开「管理账号连接」，重新授权。",
     "feed.error.source-connection-changed": "拉取期间账号连接变了，请确认来源使用的账号后再拉取。",

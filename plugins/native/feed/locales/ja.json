@@ -57,7 +57,7 @@
     "feed.error.account-authorization": "このソースで使用するアカウントのアクセスを再度許可してください。",
     "feed.error.attachment-missing": "この添付ファイルは見つかりません。",
     "feed.error.attachment-no-text": "この添付ファイルには読み取れる文字がありません。",
-    "feed.error.attachment-not-here": "この添付ファイルはまだこのパソコンにありません。先にメッセージで「開く」を選んでください。",
+    "feed.error.attachment-not-here": "この添付ファイルはまだこのパソコンにありません。メッセージでこのファイルの「質問」か「開く」を選ぶとダウンロードされます。",
     "feed.error.attachment-not-shown": "この添付ファイルはここでプレビューできません。",
     "feed.error.source-reauthorize": "「{name}」のアカウント連携が無効になりました。ソース設定で「アカウント連携を管理」を開き、もう一度アクセスを許可してください。",
     "feed.error.source-connection-changed": "取得中にアカウントの接続状況が変わりました。ソースで使用するアカウントを確認してから、もう一度取得してください。",

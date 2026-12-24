@@ -536,6 +536,7 @@
     "workbench.assistant.error.material-limit": "Send up to {limit} items at a time, excluding images. Remove some items and try again.",
     "workbench.assistant.error.material-missing": "This material isn’t part of this work.",
     "workbench.assistant.error.material-scope": "This work can’t access the selected material. Choose something else.",
+    "workbench.assistant.error.material-unread": "Can’t read “{title}”. {why}",
     "workbench.assistant.error.materials-unreadable": "Some materials can’t be read. Check each one before sending.",
     "workbench.assistant.error.memory-edit-denied": "The assistant doesn’t have permission to change this memory.",
     "workbench.assistant.error.memory-forgotten": "This source was forgotten, so saving to memory stopped.",

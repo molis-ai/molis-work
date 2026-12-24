@@ -57,7 +57,7 @@
     "feed.error.account-authorization": "Authorize the account for this source again.",
     "feed.error.attachment-missing": "Attachment not found.",
     "feed.error.attachment-no-text": "This attachment has no readable text.",
-    "feed.error.attachment-not-here": "This attachment is not on this computer yet. Choose Open in the message first.",
+    "feed.error.attachment-not-here": "This attachment is not on this computer yet. Choose Ask or Open next to it in the message, and it is downloaded.",
     "feed.error.attachment-not-shown": "This attachment cannot be previewed here.",
     "feed.error.source-reauthorize": "“{name}” needs access to your account again. Open “Manage account connection” in the source settings and authorize access.",
     "feed.error.source-connection-changed": "The account connection changed during the pull. Check which account this source uses, then pull again.",

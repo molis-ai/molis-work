@@ -6,7 +6,7 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginBackgroundClient, PluginJobControl, PluginJobDeclaration, PluginMaterialsClient, PluginOwnerFilesClient, PluginOwnerFilesDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectorSourceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
+import { MATERIAL_FILE_MAX_BYTES, materialFormatOf, type MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
 import type { FeedApplication } from "./application.js";
 import { FEED_PLUGIN_ID } from "./constants.js";
 import { feedErrors, type FeedAttachmentRecord } from "./contract/feed.js";
@@ -113,12 +113,26 @@ export interface FeedAttachmentPorts {
 }
 type Commit = <T>(body: () => T) => Promise<T>;
 
+/** The whole text. A long PDF comes a window of pages at a time; each begins again at the last page of the one before, which may have been cut. */
+async function wholeText(extract: NonNullable<PluginMaterialsClient["extract"]>, source: MaterialSource, signal: AbortSignal | undefined): Promise<{ text: string; truncated: boolean }> {
+  const windows = materialFormatOf(source.file_name)?.extractor === "pdf", before: string[] = [];
+  for (let startPage = 1; ;) {
+    const { text, pages, coverage } = await extract(source, { limits: { maxBytes: MATERIAL_FILE_MAX_BYTES }, startPage, ...(signal ? { signal } : {}) });
+    const last = pages.at(-1)?.number ?? startPage;
+    if (!windows || !coverage.truncated || last <= startPage) return { text: [...before, text].filter(Boolean).join("\n\n"), truncated: coverage.truncated === true };
+    before.push(...pages.slice(0, -1).map(page => page.text));
+    startPage = last;
+  }
+}
+
 export class FeedAttachments {
   /** Downloads under way, so that the person's press, the background and a question wait for the same one. */
   private readonly saving = new Map<string, Promise<void>>();
   private wakeJob: (() => void) | undefined;
   private asked = false;
   private untidy = true;
+  /** The text last asked for: a question about a long file comes back for it part by part. A saved file never changes. */
+  private lastRead: { file: string; text: string; truncated: boolean } | null = null;
 
   constructor(private readonly ports: FeedAttachmentPorts) {}
 
@@ -230,9 +244,10 @@ export class FeedAttachments {
         const { item, attachment, file, files } = await here(input.subject_id, caller.signal);
         const blob = files.open(file);
         if (!blob || !materials?.extract) throw feedErrors.attachment_not_here("Attachment cannot be read", { key: "feed.error.attachment-not-here" });
-        const read = await materials.extract({ file_name: attachment.name, blob }, caller.signal ? { signal: caller.signal } : undefined);
+        const read = this.lastRead?.file === file ? this.lastRead : { file, ...await wholeText(materials.extract, { file_name: attachment.name, blob }, caller.signal) };
         if (!read.text.trim()) throw feedErrors.attachment_no_text("Attachment has no readable text", { key: "feed.error.attachment-no-text" });
-        return subjectContextPage({ subject: { kind: FEED_ATTACHMENT_KIND, id: input.subject_id }, revision: String(blob.info.size), title: attachment.name, content: read.text,
+        this.lastRead = read;
+        return subjectContextPage({ subject: { kind: FEED_ATTACHMENT_KIND, id: input.subject_id }, revision: String(blob.info.size), title: attachment.name, content: read.text, truncated: read.truncated,
           attached_to: [{ kind: "feed_item", id: item.item_id }], open: { surface: FEED_PLUGIN_ID, id: item.item_id } }, input, caller);
       }),
       bindActionHandler(feedAttachmentActions.entries, input => {

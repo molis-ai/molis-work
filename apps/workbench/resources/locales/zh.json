@@ -506,6 +506,7 @@
     "workbench.assistant.error.material-limit": "除图片外，每次最多带 {limit} 份材料。请减少材料后再发。",
     "workbench.assistant.error.material-missing": "这项工作里没有这份材料。",
     "workbench.assistant.error.material-scope": "这项工作无权读取所选资料，请选择其他资料。",
+    "workbench.assistant.error.material-unread": "读不到「{title}」：{why}",
     "workbench.assistant.error.materials-unreadable": "有些资料读不到，请逐项检查后再发送。",
     "workbench.assistant.error.memory-edit-denied": "助理没有权限修改这条记忆。",
     "workbench.assistant.error.memory-forgotten": "这份来源已被遗忘，已停止保存记忆。",

@@ -259,7 +259,9 @@ test("PMAT-39 every listed piece has a short ref, the same one wherever it is gi
   const grep = await f.knowledge.grep(asked, { pattern: "MW-0042", subjects: [ref], context_lines: 0 });
   assert.deepEqual(grep.matches.map(match => [match.ref, match.line]), [[ref, 8]], "grep takes refs and gives them back");
   assert.equal((await f.knowledge.outline(asked, { subject: ref })).subject.id, "p1");
-  assert.ok((await f.knowledge.read(asked, { subject: ref.toUpperCase(), line: 8, max_lines: 1 })).text.includes("MW-0042"), "a ref is read without regard to case");
+  const byRef = await f.knowledge.read(asked, { subject: ref.toUpperCase(), line: 8, max_lines: 1 });
+  assert.ok(byRef.text.includes("MW-0042"), "a ref is read without regard to case");
+  assert.equal(byRef.ref, ref, "a read names the piece's ref, to go on reading it with");
   const located = await locateSections({ question: "通行证编号", subjects: f.knowledge.named(asked, [ref]) }, subject => f.knowledge.outline(asked, { subject }),
     async () => ({ sections: [{ piece: 1, anchor: "h3", reason: "编号" }] }));
   assert.deepEqual(located.sections.map(section => [section.ref, section.anchor]), [[ref, "h3"]]);

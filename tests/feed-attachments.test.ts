@@ -50,7 +50,7 @@ function rig(t: TestContext) {
   const box = folder(), asked: SourceAttachmentSave[] = [], reads: string[] = [];
   let fetch: (request: SourceAttachmentSave) => Promise<void> = async () => {};
   const connector = { async saveAttachment(request: SourceAttachmentSave) { asked.push(request); await fetch(request); box.kept.set(request.file, Buffer.from(`bytes of ${request.attachment_id}`)); return { byte_length: 1 }; } } as unknown as PluginConnectorSourceClient;
-  const materials = { async extract({ file_name }: { file_name: string }) { reads.push(file_name); return { text: `text of ${file_name}` }; } } as unknown as PluginMaterialsClient;
+  const materials = { async extract({ file_name }: { file_name: string }) { reads.push(file_name); return { text: `text of ${file_name}`, pages: [], coverage: {} }; } } as unknown as PluginMaterialsClient;
   const attachments = new FeedAttachments({ feed, projectId: DEMO_PROJECT_ID, sql, files: box.client, connector, materials });
   const commit = async <T>(body: () => T) => sql.transaction(body);
   const message = (external: string, list: readonly SourceAttachment[] = files, revision = 1) => feed.ingestItem({ source, externalId: `${source.source_id}:${external}`, title: "布景清单，请查收", summary: "请确认", body: "附件里是布景。",

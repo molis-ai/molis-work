@@ -506,6 +506,7 @@
     "workbench.assistant.error.material-limit": "画像以外の資料は一度に {limit} 件までです。数を減らしてから送信してください。",
     "workbench.assistant.error.material-missing": "この作業にはその資料がありません。",
     "workbench.assistant.error.material-scope": "この作業では選んだ資料を読み取れません。別の資料を選んでください。",
+    "workbench.assistant.error.material-unread": "「{title}」を読み取れません。{why}",
     "workbench.assistant.error.materials-unreadable": "読み取れない資料があります。一つずつ確認してから送信してください。",
     "workbench.assistant.error.memory-edit-denied": "アシスタントにはこの記憶を変更する権限がありません。",
     "workbench.assistant.error.memory-forgotten": "この情報源は忘れるよう指定されたため、記憶の保存を中止しました。",

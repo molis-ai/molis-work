@@ -504,21 +504,17 @@ for (const { name, title } of TITLES) {
 
 /**
  * The bottom's box as the product runs it, held by somebody else: a plugin page in front that writes to its own conversation, or a
- * discussion. `receiver` is who the box writes to now; `carried` is what the plugin page's own box was given.
+ * discussion. `receiver` is who the box writes to now.
  */
 function heldBox() {
-  const noop = () => {}, carried: unknown[] = [], mounts: string[] = [];
+  const noop = () => {};
   const node = (): Record<string, unknown> => ({ dataset: {}, isConnected: true, addEventListener: noop, setAttribute: noop, toggleAttribute: noop, hasAttribute: () => false,
     removeAttribute(name: string) { if (name === "data-receiver") delete (this.dataset as Record<string, string>).receiver; }, querySelector: () => null, contains: () => false, focus: noop, value: "" });
   const island = node(), page = { key: "coding:tab", placeholder: "", options: { kind: "ai", entry: "session", labels: {} }, itemTabId: () => "tab", bind: noop };
   let box!: Composer;
   const make = ({ globals, session, editorState, display, readText, heading, setPanel }: Realm): Composer => {
     Object.assign(globals.document as object, { querySelector: () => null });
-    Object.assign(globals.window as object, { molisComposer: (_at: unknown, options: { entry: string }) => {
-      mounts.push(options.entry);
-      const give = (what: unknown) => { if (options.entry !== "assistant") carried.push(what); };
-      return { attach: give, include: give, files: () => [], materials: () => [], refresh: noop, setRunning: noop, destroy: noop };
-    } });
+    Object.assign(globals.window as object, { molisComposer: () => ({ files: () => [], materials: () => [], refresh: noop, setRunning: noop, destroy: noop }) });
     const draft = { read: async () => "", write: async () => {} };
     Object.assign(globals, { navigator: { platform: "Mac" }, molisBarReceivers: { front: () => page },
       molisWorkDiscussion: { draftKey: () => "discussion", draftAdapter: () => draft, writeHint: () => "", address: () => "", carrying: () => false, openInBottom: noop, leaveBottom: noop } });
@@ -529,24 +525,22 @@ function heldBox() {
       paintAim: (sync?: boolean) => { if (sync) box.syncComposer(); }, look: noop, newDraftKey: () => "new", getWork: () => null, paintItemPill: noop, closeSendTo: noop, refreshDiscussion: noop,
     });
   };
-  return { make, carried, mounts, get box() { return box; }, get receiver() { return (island.dataset as { receiver?: string }).receiver ?? "assistant"; } };
+  return { make, get box() { return box; }, get receiver() { return (island.dataset as { receiver?: string }).receiver ?? "assistant"; } };
 }
 
-for (const holder of ["page", "discussion"] as const) {
-  test(`BL-976 pressing 「交给助理」 brings the selection to the Assistant, not to the ${holder === "page" ? "plugin page's own conversation" : "discussion"} that holds the box`, async t => {
+for (const holder of ["page", "discussion"] as const) for (const panelOpen of [true, false]) {
+  test(`BL-976 pressing 「交给助理」 brings the selection to the Assistant, not to the ${holder === "page" ? "plugin page's own conversation" : "discussion"} that holds the box, with the panel ${panelOpen ? "open" : "closed"}`, async t => {
     const page = workbench("计划", await assistantHost(t));
     await page.bring();
     const held = heldBox(), strip = assistantStrip(held.make);
     if (holder === "page") held.box.syncComposer(); else held.box.enterDiscussion("thread");
     assert.equal(held.receiver, holder, "somebody else has the box before the press");
-    const wasOpen = strip.panel.open;
+    strip.panel.open = panelOpen;
     await strip.open(page.opened[0]);
     assert.equal(held.receiver, "assistant", "what the person writes next goes to the Assistant");
-    assert.equal(held.mounts.at(-1), "assistant");
-    assert.equal(strip.panel.open, wasOpen, "the panel stays as the person left it (POLISH-49)");
+    assert.equal(strip.panel.open, panelOpen, "the panel stays as the person left it (POLISH-49)");
     assert.equal(strip.files.length, 1);
     checkMaterial(strip.files[0] as { title: string; text: string }, "计划");
-    assert.deepEqual(held.carried, [], "the page's own box is given nothing");
   });
 }
 

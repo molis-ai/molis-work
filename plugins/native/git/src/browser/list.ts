@@ -210,7 +210,7 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
     page.landed = new Set();
     page.hooks.readPulls();
     const next = page.afterRead; page.afterRead = null;
-    if (next) { page.reopen = null; next(); }
+    if (next) next();
     else settlePlace(page);
   } catch (error) {
     if (active(page, epoch)) {
@@ -226,7 +226,7 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
   }
 }
 
-function settlePlace(page: GitPage): void {
+export function settlePlace(page: GitPage): void {
   if (page.directoryItem) return;
   const { reopen, resultSelection: selection } = page;
   page.reopen = null;

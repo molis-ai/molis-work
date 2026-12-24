@@ -6,7 +6,7 @@ import { changeId, readChangeId } from "../changes.js";
 import { openConflict, paintIndexAction, paintResolve } from "./diff.js";
 import { forgetUnsentOperation, loadForm, reconcileEdits, rememberForm, rememberOperation } from "./form-drafts.js";
 import { drawHistory, recordTitle, recordWords } from "./history.js";
-import { followingOf, home, openNext, openPlace, openRowItem, paint, paintPicks, refresh, rowOf } from "./list.js";
+import { followingOf, home, openNext, openPlace, openRowItem, paint, paintPicks, refresh, rowOf, settlePlace } from "./list.js";
 import { active, begin, bindPopover, currentResult, inFolder, inItem, linked, noteFailure, placeOf, readHistory, request, reviewAsked, sayFailure, sayRefusal, selectResult, showReviews, tell, unsettledOutcome, wasRefused, type GitPage, type Place, type Prepared } from "./page.js";
 import { hasPull } from "./pulls.js";
 import type { OperationRecord, SummaryAnswer } from "./types.js";
@@ -190,6 +190,8 @@ export function clearOutcome(page: GitPage): void {
 export function remember(page: GitPage, prepared: Prepared, workspace: string): boolean {
   if (page.workspace !== workspace || !page.lifetime.alive) return false;
   page.lastPrepared = prepared;
+  // What an earlier one still had to say is over: this one is on its way.
+  page.afterRead = null;
   page.waiting = { reviewId: prepared.reviewId, title: prepared.title, outcome: "pending" };
   tell(page, uiText.text("git.op.review", { op: prepared.title }), true);
   return true;
@@ -284,9 +286,14 @@ export async function refreshPrepared(page: GitPage): Promise<void> {
 
 /** What the page says and where it goes once the folder is read again after an operation. */
 function arrival(page: GitPage, prepared: Prepared, record: OperationRecord): () => void {
-  const here = page.resultSelection.kind === "review";
   if (record.outcome === "succeeded") page.landed = new Set(prepared.rows?.map(otherSide));
-  return () => arrive(page, prepared, record, here);
+  return () => {
+    // Where the person is by then, or is on the way to: a file they picked while the folder was read stays theirs.
+    const here = page.resultSelection.kind === "review" && !page.directoryItem, place = page.reopen;
+    page.reopen = null;
+    arrive(page, prepared, record, here);
+    if (!here) { page.reopen = place; settlePlace(page); }
+  };
 }
 
 const otherSide = (key: string): string => {
@@ -299,7 +306,7 @@ export async function afterDecision(page: GitPage, workspaceId: string): Promise
   if (page.lastPrepared) return refreshPrepared(page);
   const selection = page.resultSelection;
   // An operation that is just being read again says how it ended by itself.
-  await refresh(page, page.afterRead ? undefined : selection.kind === "review" ? () => { if (page.waiting) void openReview(page, undefined, selection.back); else void openPlace(page, selection.back); } : undefined);
+  await refresh(page, page.afterRead ? undefined : selection.kind === "review" ? () => { if (page.directoryItem) settlePlace(page); else if (page.waiting) void openReview(page, undefined, selection.back); else void openPlace(page, selection.back); } : undefined);
 }
 
 function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here: boolean): void {

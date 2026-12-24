@@ -1,3 +1,4 @@
+import "./fixtures/own-home.js";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";

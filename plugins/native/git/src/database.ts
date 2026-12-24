@@ -3,7 +3,8 @@ import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-co
 /**
  * What the person is sending to GitHub from here, one row for each place it goes (a thread, a line, a review, the merge). A row says what the
  * page asked for (`asked`), what goes out with the person's own changes to it (`input`), and what is known of it; GitHub's own record is read
- * from GitHub. And the plain comments the person is done with.
+ * from GitHub. The plain comments the person is done with. And what they had another plugin fix, one row for each check, thread or comment: the request it
+ * was handed over by, and the files that held changes before it began (`before`); how it goes is read from the one who does it.
  */
 const SCHEMA = `
   CREATE TABLE git_pull_sends (
@@ -13,6 +14,11 @@ const SCHEMA = `
   );
   CREATE INDEX git_pull_sends_pull ON git_pull_sends (repository, number);
   CREATE TABLE git_pull_handled (comment_id TEXT PRIMARY KEY);
+  CREATE TABLE git_pull_fixes (
+    fix_id TEXT PRIMARY KEY, request_id TEXT NOT NULL, repository TEXT NOT NULL, number INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('check', 'thread', 'comment')), target TEXT NOT NULL,
+    head_sha TEXT NOT NULL, executor TEXT NOT NULL, began TEXT NOT NULL, earlier TEXT NOT NULL, started_at TEXT NOT NULL
+  );
+  CREATE INDEX git_pull_fixes_pull ON git_pull_fixes (repository, number);
 `;
 
 export const GIT_DATABASE: PartitionPluginDatabaseDeclaration = {

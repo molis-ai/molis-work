@@ -10,6 +10,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { homePrompts, LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, composeAgentHost, hostDependencyCheck,
   molisWorkHostProjectReference, observeReviewSettlements } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import "./own-home.ts";
 import { runsOutsideSupervisors } from "./outside-supervisors.ts";
 
 /** Same as `ISOLATED_OWNERS` in isolated-host.ts: a direct Runtime fixture whose Host owns no plugin. */

@@ -1,4 +1,5 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { PullFixes } from "../pull-fix-schemas.js";
 import type { PullDetail, PullTalk } from "../pull-schemas.js";
 import type { PullSend, SendAsk } from "../pull-send-schemas.js";
 import { inFolder, request, type GitPage } from "./page.js";
@@ -7,7 +8,7 @@ import { canPost, folded, lineTarget, NO_REVIEW, notKnown, placeOf, reviewOut, t
 /** What the writing needs of the page that reads: the open pull request, and drawing or reading it again. */
 export interface WritingPage {
   readonly page: GitPage;
-  readonly state: WritesState & { readonly workspace: string; readonly open: number | null; readonly detail: PullDetail | null; talk: PullTalk | null; readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null } };
+  readonly state: WritesState & { readonly fixes: PullFixes | null; readonly workspace: string; readonly open: number | null; readonly detail: PullDetail | null; talk: PullTalk | null; readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null } };
   current(): boolean;
   /** `atOnce`: also while a pointer is down, for the platform's card to have its place. */
   draw(atOnce?: boolean): void;
@@ -168,7 +169,12 @@ export function writing(on: WritingPage, name: string, value: string, inFile: bo
   if (OF_THE_REVIEW.has(name) && reviewOut(state)) return true;
   const { number, head_sha } = pull, thread = state.talk?.threads.find(one => one.id === value);
   switch (name) {
-    case "reply": if (thread?.comment_id) void put(on, { kind: "reply", number, thread_id: thread.id, comment_id: thread.comment_id }, thread.id, inFile); return true;
+    case "reply": {
+      // Fixed and pushed: the reply says so to begin with, and where.
+      const done = state.fixes?.fixes.find(fix => fix.kind === "thread" && fix.target === value)?.commit;
+      if (thread?.comment_id) void put(on, { kind: "reply", number, thread_id: thread.id, comment_id: thread.comment_id, ...(done?.pushed ? { text: globalThis.t.text("git.fix.reply", { commit: done.id.slice(0, 8) }) } : {}) }, thread.id, inFile);
+      return true;
+    }
     case "settle": if (thread) void put(on, { kind: "settle", number, thread_id: thread.id, resolved: !thread.resolved }, thread.id, inFile); return true;
     case "comment": void put(on, { kind: "comment", number }); return true;
     case "handle": void handle(on, value); return true;

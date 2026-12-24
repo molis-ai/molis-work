@@ -1,6 +1,6 @@
 {
-  "revision": "c63919bdeaeabe25f5880fe09eaf6d86f7ba1c89",
-  "generatedAt": "2026-12-24T04:33:34Z",
+  "revision": "b1796d4dac3a623eb73b5ea363d8661a51011a02",
+  "generatedAt": "2026-12-24T04:36:11Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -6575,12 +6575,13 @@
       "group": "ready",
       "prs": [
         "3830",
-        "3873"
+        "3873",
+        "3882"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "2A-1「不停」做完：装满了同一轮接着做、当场整理、读回旧结果、九成才整理、删掉 Coding 旧摘要。剩余 2A-2 一份备料一份循环、2A-3 派活、2A-4 以后的插件。；2A-2 ① 做完：平台给插件 AI 的网关补齐（角色范围、建议卡、要问的先问人、等外部结果）。剩余 2A-2 的 Coding 接入、续跑收成一处、助理改用、Coding 的浏览器和桌面；2A-3；2A-4。",
+      "note": "2A-1「不停」做完：装满了同一轮接着做、当场整理、读回旧结果、九成才整理、删掉 Coding 旧摘要。剩余 2A-2 一份备料一份循环、2A-3 派活、2A-4 以后的插件。；2A-2 ① 做完：平台给插件 AI 的网关补齐（角色范围、建议卡、要问的先问人、等外部结果）。剩余 2A-2 的 Coding 接入、续跑收成一处、助理改用、Coding 的浏览器和桌面；2A-3；2A-4。；2A-2 ② 做完：Coding 换用平台的能力入口，不用逐个勾，不限轮次。剩余 2A-2 的接着做收成一处、没做完接着做、助理换用、浏览器和桌面；2A-3；2A-4。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8949,7 +8950,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c63919bdeaeabe25f5880fe09eaf6d86f7ba1c89/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/b1796d4dac3a623eb73b5ea363d8661a51011a02/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10089,10 +10090,6 @@
       "title": "124-8 · ④ 一变就跑：盯住一件东西，别人改了它，工作流就自己开始"
     },
     {
-      "number": 3882,
-      "title": "115-2A · 2A-2 ②：Coding 不用逐个勾能力，空间里开着的都能自己找、自己用"
-    },
-    {
       "number": 3888,
       "title": "115-9 同类修复 · 插件页上平台画的卡，被提示条盖住时按了不算"
     },
@@ -10123,6 +10120,10 @@
     {
       "number": 3920,
       "title": "132 审查补修 · 讨论没读完不说没有，已保存会说，刷新不把人拽走"
+    },
+    {
+      "number": 3922,
+      "title": "Feed 新来信 · 来源自动拉到新消息时告诉你，同一来源一条，读完就撤"
     }
   ]
 }

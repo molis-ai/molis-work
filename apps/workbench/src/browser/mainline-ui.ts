@@ -1,5 +1,5 @@
 import type { ActionSubject, OpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { Mainline, MainlineCounts, MainlineItemSource } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { BackgroundTaskRow, Mainline, MainlineCounts, MainlineItemSource } from "@molis-ai/molis-work-contracts/services/mainline";
 import { itemDisplayTitle } from "./mainline-names.js";
 import type * as sdk from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -94,6 +94,20 @@ export function otherItemsWaitingCount(view: MainlineViewResponse, currentId: st
     }
   }
   return total;
+}
+
+/** The matters as they are counted for the person: a question they put off does not wait for them until its day, here as in the bar and on the page of matters. */
+export function withoutPutOff(view: MainlineViewResponse, quiet: readonly Pick<BackgroundTaskRow, "subject" | "waiting">[]): MainlineViewResponse {
+  const off = new Map<string, number>();
+  for (const { subject, waiting } of quiet) {
+    const id = waiting && view.task_items[`${subject.kind}:${subject.id}`]?.item_id;
+    if (id) off.set(id, (off.get(id) ?? 0) + 1);
+  }
+  if (!off.size) return view;
+  const less = (count: { waiting: number; running: number } | undefined, by: number) => ({ waiting: Math.max(0, (count?.waiting ?? 0) - by), running: count?.running ?? 0 });
+  return { ...view, counts: { ...view.counts,
+    items: { ...view.counts.items, ...Object.fromEntries([...off].map(([id, by]) => [id, less(view.counts.items[id], by)])) },
+    groups: Object.fromEntries(view.mainline.groups.map(group => [group.group_id, less(view.counts.groups[group.group_id], group.items.reduce((sum, entry) => sum + (off.get(entry.item_id) ?? 0), 0))])) } };
 }
 
 export function buildWorkItemSummaries(view: MainlineViewResponse): WorkItemSummary[] {

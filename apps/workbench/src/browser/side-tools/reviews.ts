@@ -25,7 +25,7 @@ export type SideShown<T = never> = CustomEvent<{
 export type SurfaceReview = AgentReviewRow & { request: { document: AgentToolOperationReviewDocument } };
 
 /** Browser reviews identify the site. Computer reviews identify the app and are scoped to the holding round. */
-export function surfaceReviews(rows: AgentReviewRow[], field: "site" | "app"): SurfaceReview[] {
+export function surfaceReviews(rows: readonly AgentReviewRow[], field: "site" | "app"): SurfaceReview[] {
   return rows.filter((row): row is SurfaceReview => {
     const doc = row.request?.document;
     return (

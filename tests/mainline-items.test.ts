@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, defineSubjectContextAction, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions, type Mainline, type MainlineResult,
+import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_CONTROL_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions, type Mainline, type MainlineResult,
   type WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
 import { MAINLINE_HOME_TABLES, createMainlineService } from "@molis-ai/molis-work-service-mainline";
 import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
@@ -227,8 +227,10 @@ test("MLC-06 putting in and taking out change only the relation; removing an ite
   const at = { kind: WORK_ITEM_KIND, id: light.item_id };
   const before = (await me.invoke(mainlineItemActions.read, {})).mainline.revision;
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: at }), { targets: [at] });
+  const held = (await me.invoke(mainlineItemActions.read, {})).mainline.revision;
+  assert.notEqual(held, before, "a page that shows what it holds learns that it changed");
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: at }), { targets: [at] }, "twice is once");
-  assert.equal((await me.invoke(mainlineItemActions.read, {})).mainline.revision, before, "what an item holds is not its arrangement");
+  assert.equal((await me.invoke(mainlineItemActions.read, {})).mainline.revision, held, "and the second time nothing changed");
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsList, { subject: N1 }), { targets: [at] });
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsRelease, { subject: N1, target: at }), { targets: [] });
   assert.ok(notes.state.notes.has("n1"), "taken out, not deleted");
@@ -706,8 +708,10 @@ test("122-2 what the person wants to do first is kept with their mainline until 
 });
 
 test("122-2 marking done goes to the owner that declares it, as the caller; a kind that declares none is refused and nothing is said to be done", { timeout: 60_000 }, async t => {
-  const { me, notes } = await rigged(t);
+  const { me: without, as, projectId, notes } = await rigged(t), me = as(person(projectId, { permissions: [...person(projectId).permissions, MAINLINE_CONTROL_PERMISSION] }));
   notes.state.notes.set("n1", { id: "n1", title: "笔记一", status: "open" });
-  await assert.rejects(me.invoke(mainlineItemActions.completeObject, { subject: { kind: "note", id: "n1" }, completed: true }), code("mainline.source_unavailable"));
+  const done = { subject: { kind: "note", id: "n1" }, completed: true };
+  await assert.rejects(without.invoke(mainlineItemActions.completeObject, done), code("actions.forbidden"), "arranging matters is not yet control of what is in them");
+  await assert.rejects(me.invoke(mainlineItemActions.completeObject, done), code("mainline.source_unavailable"));
   assert.equal(notes.state.notes.get("n1")!.status, "open");
 });

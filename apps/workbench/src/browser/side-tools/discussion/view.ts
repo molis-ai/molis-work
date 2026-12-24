@@ -75,28 +75,23 @@ function renderMessageRow(
     button.dataset.discussionAct = name;
     acts.append(button);
   };
+  const glyph = (name: string, icon: "flag" | "bookmark", label: string) => {
+    acts.insertAdjacentHTML(
+      "beforeend",
+      renderButton({ variant: "ghost", size: "sm", icon, iconOnly: true, label, attrs: { "data-discussion-act": name } }),
+    );
+    return acts.lastElementChild as HTMLElement;
+  };
   act("quote", globalThis.t.text("workbench.discussion.reply-quote"), onQuote);
   if (!msg.thread_id) act("topic", globalThis.t.text("workbench.discussion.start-topic"), onTopic);
   // A conclusion is shared from below its words, beside the way to revise it.
   else if (!msg.conclusion) act("share", globalThis.t.text("workbench.discussion.share-main"), onShare);
   if (onNote && canCite(msg)) {
-    acts.insertAdjacentHTML(
-      "beforeend",
-      renderButton({
-        variant: "ghost",
-        size: "sm",
-        icon: "flag",
-        iconOnly: true,
-        label: globalThis.t.text("workbench.discussion.record-conclusion"),
-        attrs: { "data-discussion-act": "note" },
-      }),
-    );
-    acts.lastElementChild!.addEventListener("click", () => onNote(msg));
+    glyph("note", "flag", globalThis.t.text("workbench.discussion.record-conclusion")).addEventListener("click", () => onNote(msg));
   }
   if (globalThis.molisWorkMatters) {
-    act("matter", globalThis.t.text("workbench.discussion.put-in-matter"), () =>
-      globalThis.molisWorkMatters?.choose({ kind: DISCUSSION_MESSAGE_KIND, id: msg.id }, acts.querySelector<HTMLElement>("[data-discussion-act=matter]")!),
-    );
+    const button = glyph("matter", "bookmark", globalThis.t.text("workbench.discussion.put-in-matter"));
+    button.addEventListener("click", () => globalThis.molisWorkMatters?.choose({ kind: DISCUSSION_MESSAGE_KIND, id: msg.id }, button));
   }
   head.append(acts);
   row.append(head);

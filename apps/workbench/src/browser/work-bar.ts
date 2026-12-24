@@ -475,6 +475,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const waitingStep = (step: Parameters<MattersLine["passOver"]>[0]) => waitingOf(step.subject, step.title, tasks.asking(step.subject), step.event && eventSaid(step.event));
   const matters: MattersLine = {
     read: () => ({ events: [...events.values(), ...passed], tasks: tasks.all(), putOffs: putOffs.all(), ready: tasksReady }),
+    quiet: () => [...askingEvents().filter(event => putOffs.has(eventWaiting(event, tasks))).flatMap(event => tasks.asking(event.subject)), ...tasks.loose().filter(task => putOffs.has(taskWaiting(task, tasks)))],
     // Matters are looked at as a whole: the line goes back to the one in hand when their page is closed.
     whole(on) { if (on === wholeForMatters) return; if (on ? itemScope() : wholeForMatters && activeItemId) scopeTo(on); wholeForMatters = on; },
     changed(run) { mattersListeners.add(run); return () => { mattersListeners.delete(run); }; },

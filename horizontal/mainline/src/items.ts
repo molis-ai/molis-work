@@ -52,7 +52,7 @@ interface Arrangement {
 }
 interface RemovedItem { row: ItemRow & { pending_conversions: string | null; revision: number }; group_id: string; index: number; pinned: boolean; completed: boolean; held: Array<ActionSubject & { added_at: string }>; at: string }
 const REMOVED_KEPT_MS = 30 * 24 * 3_600_000;
-interface StoreScope { db: DatabaseSync; actorId: string; projectId: string; now: () => string }
+interface StoreScope { db: DatabaseSync; actorId: string; projectId: string; now: () => string; changed?: (projectId: string) => void }
 interface ConversionRequest extends WorkItemCreateInput { kind: string; provider_id: string }
 interface ItemRow extends Record<string, SQLOutputValue> { item_id: string; name: string | null; source_kind: string | null; source_id: string | null; created_at: string }
 
@@ -87,6 +87,7 @@ function saveArrangement(scope: StoreScope, revision: string, arrangement: Arran
   scope.db.prepare(`INSERT INTO mainline_arrangements (owner_actor_id, project_id, revision, arrangement, updated_at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT (owner_actor_id, project_id) DO UPDATE SET revision = excluded.revision, arrangement = excluded.arrangement, updated_at = excluded.updated_at`)
     .run(scope.actorId, scope.projectId, next, JSON.stringify(arrangement), at);
+  scope.changed?.(scope.projectId);
 }
 function writeArrangement<T>(scope: StoreScope, change: (arrangement: Arrangement) => HomeDatabaseResult<T>): T {
   return homeTransaction(scope.db, () => {
@@ -105,20 +106,20 @@ function checkConversionIdle(store: MainlineStore, scope: StoreScope, itemId: st
   if (conversionsInFlight.has(key)) throw mainlineErrors.conflict("Item conversion in progress", { key: "workbench.mainline.error.converting" }, { current: store.read() });
   return key;
 }
-function insertHoldRow(store: MainlineStore, scope: StoreScope, itemId: string, subject: ActionSubject): void {
+function insertHoldRow(store: MainlineStore, scope: StoreScope, itemId: string, subject: ActionSubject): boolean {
   store.checkHold(itemId, subject);
-  scope.db.prepare(`INSERT INTO mainline_holds (owner_actor_id, project_id, item_id, subject_kind, subject_id, added_at) VALUES (?, ?, ?, ?, ?, ?)
+  return scope.db.prepare(`INSERT INTO mainline_holds (owner_actor_id, project_id, item_id, subject_kind, subject_id, added_at) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT (owner_actor_id, project_id, item_id, subject_kind, subject_id) DO NOTHING`)
-    .run(scope.actorId, scope.projectId, itemId, subject.kind, subject.id, scope.now());
+    .run(scope.actorId, scope.projectId, itemId, subject.kind, subject.id, scope.now()).changes > 0;
 }
 
 /** One person's mainline in one project. */
 class MainlineStore {
   private readonly scope: StoreScope;
   constructor(private readonly db: DatabaseSync, private readonly actorId: string, private readonly projectId: string,
-    private readonly now: () => string = () => new Date().toISOString()) {
+    private readonly now: () => string = () => new Date().toISOString(), changed?: (projectId: string) => void) {
     if (!actorId || !projectId) throw new ActionError("actions.scope_mismatch", "Mainline access requires a person in a project", { text_key: "common.error.forbidden" });
-    this.scope = { db, actorId, projectId, now };
+    this.scope = { db, actorId, projectId, now, ...(changed ? { changed } : {}) };
   }
 
   item(itemId: string): WorkItem | null { return this.itemWithRevision(itemId)?.item ?? null; }
@@ -346,29 +347,32 @@ class MainlineStore {
       arrangement.current = itemId;
     });
   }
-  hold(itemId: string, subject: ActionSubject): void { homeTransaction(this.db, () => insertHoldRow(this, this.scope, itemId, subject)); }
+  hold(itemId: string, subject: ActionSubject): void { homeTransaction(this.db, () => { if (insertHoldRow(this, this.scope, itemId, subject)) this.moved(); }); }
+  /** What an item holds is part of what a page shows of the matters: a change of it moves their revision too. */
+  private moved(): void { const { revision, arrangement } = loadArrangement(this.scope); saveArrangement(this.scope, revision, arrangement); }
   checkHold(itemId: string, subject: ActionSubject): void {
     if (subject.kind === WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "Cannot nest work items", { text_key: "workbench.mainline.error.nested-item-forbidden" });
     if (!this.item(itemId)) throw missing();
   }
   placeOnly(itemId: string | null, subject: ActionSubject): ActionSubject[] {
     return homeTransaction(this.db, () => {
-      if (itemId !== null) insertHoldRow(this, this.scope, itemId, subject);
+      const added = itemId !== null && insertHoldRow(this, this.scope, itemId, subject);
       // Its one place is chosen now: an item removed before does not take it back when the removal is undone.
       const { revision, arrangement } = loadArrangement(this.scope), same = (held: ActionSubject) => held.kind === subject.kind && held.id === subject.id;
       const removed = arrangement.removed?.filter(entry => entry.held.some(same)) ?? [];
       for (const entry of removed) entry.held = entry.held.filter(held => !same(held));
-      if (removed.length) saveArrangement(this.scope, revision, arrangement);
-      this.db.prepare("DELETE FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? AND (? IS NULL OR item_id != ?)")
-        .run(this.actorId, this.projectId, subject.kind, subject.id, itemId, itemId);
+      const taken = this.db.prepare("DELETE FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? AND (? IS NULL OR item_id != ?)")
+        .run(this.actorId, this.projectId, subject.kind, subject.id, itemId, itemId).changes;
+      if (removed.length || added || taken) saveArrangement(this.scope, revision, arrangement);
       return this.holding(subject).map(id => ({ kind: WORK_ITEM_KIND, id }));
     });
   }
   release(itemId: string, subject: ActionSubject): void {
     homeTransaction(this.db, () => {
       if (!this.item(itemId)) throw missing();
-      this.db.prepare("DELETE FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? AND item_id = ?")
+      const { changes } = this.db.prepare("DELETE FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? AND item_id = ?")
         .run(this.actorId, this.projectId, subject.kind, subject.id, itemId);
+      if (changes) this.moved();
     });
   }
 }
@@ -380,12 +384,14 @@ export interface MainlineItemPorts {
   readonly homeDirectory: string;
   declarations(caller: ActionCallContext): Promise<readonly ItemDeclaration[]>;
   readonly now?: () => string;
+  /** The arrangement of this project was written, whoever wrote it: pages that show it read it again. Said inside the write, so the listener waits for its commit. */
+  changed?(projectId: string): void;
 }
 
 function withMainlineStore<T>(ports: MainlineItemPorts, caller: ActionCallContext, work: (store: MainlineStore) => HomeDatabaseResult<T>): T {
   const projectId = caller.project_id;
   if (!projectId) throw new ActionError("actions.project_required", "Mainline needs a project", { text_key: "workbench.mainline.error.project-required" });
-  return withHomeDatabase(ports.homeDirectory, MAINLINE_HOME_TABLES, library => work(new MainlineStore(library.writer, caller.actor_id, projectId, ports.now)));
+  return withHomeDatabase(ports.homeDirectory, MAINLINE_HOME_TABLES, library => work(new MainlineStore(library.writer, caller.actor_id, projectId, ports.now, ports.changed)));
 }
 export type ItemDeclaration = OwnedPresentationObject & { readonly provider_id: string };
 

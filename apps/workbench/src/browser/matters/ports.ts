@@ -6,6 +6,8 @@ import type { MainlineViewResponse } from "../mainline-ui.js";
 /** What waits on the person and what is under way, as this window last read it: the bar at the bottom, its cards and this page show the one state. */
 export interface MattersLine {
   read(): { readonly events: readonly WorkLineEvent[]; readonly tasks: readonly BackgroundTaskRow[]; readonly putOffs: readonly NotificationPutOff[]; readonly ready: boolean };
+  /** The tasks that ask the person something they put off: they do not count as waiting for them now. */
+  quiet(): readonly BackgroundTaskRow[];
   /** While the matters show, the line is the whole project's and not only that of the matter in hand. */
   whole(on: boolean): void;
   changed(run: () => void): () => void;

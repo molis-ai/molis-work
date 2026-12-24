@@ -6,7 +6,7 @@ import { installMatters, openMatters } from "./matters/loader.js";
 import type { MattersHost } from "./matters/ports.js";
 import {
   buildWorkItemSummaries, escapeHtml as e, icon, otherItemsWaitingCount,
-  renderButton, t as uiText, type MainlineResolvedItem, type MainlineViewResponse, type WorkItemChangedDetail,
+  renderButton, t as uiText, type MainlineResolvedItem, type MainlineViewResponse, type WorkItemChangedDetail, withoutPutOff,
 } from "./mainline-ui.js";
 import { groupDisplayName, itemDisplayTitle, showUndoOrToast } from "./mainline-names.js";
 
@@ -311,7 +311,7 @@ function bindSwitcherCreateForm(
 function bindSwitcherGlobalEvents(
   host: MainlineSwitcherHost, openAll: () => void,
   getView: () => MainlineViewResponse, isHydrated: () => boolean,
-  refresh: (emit?: boolean) => Promise<MainlineViewResponse | null>,
+  refresh: (emit?: boolean, follow?: boolean) => Promise<MainlineViewResponse | null>,
   switchTo: (id: string | null) => Promise<void>,
 ): void {
   host.menus.on("projects", { opened: () => void refresh(false) });
@@ -338,9 +338,11 @@ function bindSwitcherGlobalEvents(
   // N53: ride the page's single `/api/attention` read on boot so projects with zero work items send zero extra HTTP requests until the person opens the switcher.
   let bootChecked = false;
   document.addEventListener("molis-work:attention", (event) => {
-    if (bootChecked || isHydrated()) return;
+    const summary = (event as CustomEvent<{ mainline_summary?: { revision?: string; has_items?: boolean; current?: string | null } | null }>).detail?.mainline_summary;
+    // Changed since this page read it: by the Assistant, another window or an outside tool.
+    if (isHydrated()) { if (summary?.revision && summary.revision !== getView().mainline.revision) void refresh(true, true); return; }
+    if (bootChecked) return;
     bootChecked = true;
-    const summary = (event as CustomEvent<{ mainline_summary?: { has_items?: boolean; current?: string | null } }>).detail?.mainline_summary;
     if (!summary || summary.has_items || summary.current) void refresh(true);
   });
 }
@@ -353,7 +355,8 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
 
   const GROUPS_KEY = `molis.mainline.groups:${host.projectId}`;
   const VISITED_KEY = `molis.mainline.visited:${host.projectId}`;
-  let view: MainlineViewResponse = EMPTY_VIEW, hydrated = false, loadState: "idle" | "loading" | "error" | "ready" = "idle", loadError: unknown = null;
+  // `read` is what the Host answered; `view` is what shows, without what the person put off.
+  let read: MainlineViewResponse = EMPTY_VIEW, view: MainlineViewResponse = EMPTY_VIEW, hydrated = false, loadState: "idle" | "loading" | "error" | "ready" = "idle", loadError: unknown = null;
   let lastBodyHtml = "", lastChipsHtml = "", query = "", selectedKind = "", completedExpanded = false, lastCurrent: string | null | undefined;
   const collapsedGroups = readStoredSet(GROUPS_KEY), visited = readStoredSet(VISITED_KEY);
   let needsGroupDefaults = true;
@@ -392,20 +395,31 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     paintSwitcherCircle(view);
   };
 
+  const take = (next: MainlineViewResponse) => { read = next; view = withoutPutOff(next, host.matters?.line.quiet() ?? []); };
+  // What was put off counts again on its day, and the other way round, with no new read of the matters.
+  host.matters?.line.changed(() => {
+    if (!hydrated) return;
+    const before = view.counts, elsewhere = otherItemsWaitingCount(view, view.mainline.current); take(read);
+    if (JSON.stringify(before) === JSON.stringify(view.counts)) return;
+    paint();
+    if (elsewhere !== otherItemsWaitingCount(view, view.mainline.current)) announceWorkItemChange(view, view.mainline.current, false);
+  });
   let readGeneration = 0, switchGeneration = 0;
-  const refresh = async (emit = true): Promise<MainlineViewResponse | null> => {
+  /** `follow`: something else changed the matters. This window stays with the matter in hand, so nothing moves away from under the person. */
+  const refresh = async (emit = true, follow = false): Promise<MainlineViewResponse | null> => {
     const generation = ++readGeneration;
     if (!hydrated) { loadState = "loading"; loadError = null; paintLoad(); }
     try {
-      const next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
+      let next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
       if (generation !== readGeneration) return view;
+      if (follow && lastCurrent !== undefined && (lastCurrent === null || next.mainline.groups.some(group => group.items.some(entry => entry.item_id === lastCurrent)))) next = { ...next, mainline: { ...next.mainline, current: lastCurrent } };
       const prev = lastCurrent === undefined ? null : lastCurrent, changed = prev !== next.mainline.current;
       if (needsGroupDefaults) { for (const group of next.mainline.groups) collapsedGroups.add(group.group_id); needsGroupDefaults = false; }
-      view = next; hydrated = true; loadState = "ready"; loadError = null;
+      take(next); hydrated = true; loadState = "ready"; loadError = null;
       if (selectedKind && !next.sources.some((s) => s.kind === selectedKind && s.create)) selectedKind = "";
       lastCurrent = next.mainline.current;
       paint(); for (const run of viewListeners) run();
-      if (emit || changed) announceWorkItemChange(next, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current)));
+      if (emit || changed) announceWorkItemChange(view, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current)));
       return next;
     } catch (error) {
       if (generation !== readGeneration) return null;
@@ -425,8 +439,8 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       if (token !== readGeneration || switchToken !== switchGeneration) return;
       const next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
       if (token !== readGeneration || switchToken !== switchGeneration) return;
-      view = next; hydrated = true; loadState = "ready"; loadError = null; lastCurrent = next.mainline.current;
-      announceWorkItemChange(next, prev, firstEntry && next.mainline.current === itemId);
+      take(next); hydrated = true; loadState = "ready"; loadError = null; lastCurrent = next.mainline.current;
+      announceWorkItemChange(view, prev, firstEntry && next.mainline.current === itemId);
       if (itemId && next.mainline.current === itemId) { visited.add(itemId); writeStoredSet(VISITED_KEY, visited); }
       const craft = globals.molisCraft;
       const applyVisual = () => {

@@ -44,12 +44,14 @@ export function createMatters(host: MattersHost) {
   const completes = (step: WorkPathNow) => view().sources.some(source => source.complete && source.kind === step.subject.kind);
   const isHere = (step: WorkPathNow | undefined) => { const at = step && placeOf(step), front = host.front(); return Boolean(at && front && at.surface === front.surface && (!at.id || at.id === front.id)); };
   const thingViews = (id: string): MatterThingView[] | undefined => things.get(id)?.map(entry => ({ key: subjectId(entry.subject), title: entry.state === "ok" ? entry.title : t.text(entry.state === "denied" ? "workbench.mainline.item-denied" : "workbench.mainline.item-missing"),
-    plugin: entry.subject.kind === "assistant_work" ? t.text("workbench.assistant-line.assistant") : entry.open && host.pluginTitle(entry.open.surface) || entry.plugin_title || "", gone: entry.state !== "ok", removable: entry.removable }));
+    plugin: placeName(entry.open?.surface) || entry.plugin_title || "", gone: entry.state !== "ok", removable: entry.removable }));
+  /** The two places that are the platform's own are named by it, a plugin's page by the plugin. */
+  const placeName = (surface: string | undefined) => surface === undefined ? "" : surface === "assistant" ? t.text("workbench.assistant-line.assistant") : surface === "discussion" ? t.text("workbench.provider.discussion") : host.pluginTitle(surface);
   const inside = (id: string) => renderMatterThings(id, thingViews(id));
 
   /* ---- what the line says ---- */
   const nowView = (step: WorkPathNow): PathNowView => {
-    const questions = step.asks.some(task => task.decisions.length) ? host.line.questions(step.asks) : "", source = sourceOf(step, host.pluginTitle), can = completes(step);
+    const questions = step.asks.some(task => task.decisions.length) ? host.line.questions(step.asks) : "", source = sourceOf(step, placeName), can = completes(step);
     const go = source ? renderButton({ variant: questions ? "ghost" : "primary", size: "sm", label: t.text(can ? "workbench.matters.go-on" : "workbench.matters.go-look"), attrs: { "data-mt-go": step.key } }) : "";
     const pass = questions ? "" : can ? renderButton({ variant: go ? "secondary" : "primary", size: "sm", label: t.text("workbench.matters.is-done"), attrs: { "data-mt-finish": step.key } })
       : renderButton({ variant: "secondary", size: "sm", label: t.text("workbench.matters.next-one"), attrs: { "data-mt-pass": step.key } });

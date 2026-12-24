@@ -59,6 +59,19 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await shot("1-line");
   });
 
+  await t.test("what was put off waits nowhere until its day: not first on the line, not in the numbers of the menu; taken back, it is there again", async () => {
+    const waits = `document.querySelector('[data-ml-pick="${guide.item_id}"]')?.closest('[data-ml-scroll]') && !!document.querySelector('[data-ml-pick="${guide.item_id}"]').parentElement.querySelector('.ml-badge-wait')`;
+    await waitFor(`${waits} === true`);
+    await atRest();
+    await click(".mt-face [data-stop=now] [data-mt-off]");
+    await waitFor("!!document.querySelector('[data-choice]')");
+    await evaluate("document.querySelector('[data-choice]').click()");
+    await waitFor(`${title("now")} === 'Download two packages?' && ${waits} === false`);
+    await evaluate("[...document.querySelectorAll('.mt-face [data-mt-ahead]')].find(one => one.textContent.includes('Update the guide')).click()");
+    await waitFor(`${title("now")} === 'Open at the east gate?' && ${waits} === true`);
+    await atRest();
+  });
+
   await t.test("Return answers it, the next one comes up under the same keys, and what a plugin does not call done is not called done", async () => {
     await evaluate("document.querySelector('.mt-face [data-stop=now] .mw-btn--primary').focus()");
     await key("Enter");
@@ -157,6 +170,17 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await waitFor(`document.querySelector('[data-mt-item="${reminder.item_id}"] .mt-thing')?.textContent.includes('Finish the reminder')`);
     assert.equal((await web.post<{ mainline: { items: { item_id: string; source?: unknown }[] } }>(api("items/view"), {})).mainline.items.find(one => one.item_id === reminder.item_id)!.source, undefined);
     await shot("7-light");
+  });
+
+  await t.test("what the Assistant, an outside tool or another window changes shows here by itself, and nobody else's switch takes this window to another matter", async () => {
+    const shown = (name: string) => `[...document.querySelectorAll('.mt-group .mt-item-name > span:first-child')].some(one => one.textContent === ${JSON.stringify(name)})`;
+    const elsewhere = await item({ name: "Print the badges" });
+    await waitFor(shown("Print the badges"));
+    await web.post(api("switch"), { item_id: elsewhere.item_id });
+    await item({ name: "Order the chairs" });
+    await waitFor(shown("Order the chairs"));
+    assert.equal(await evaluate("document.querySelector('[data-bar-menu=\"projects\"]').hasAttribute('data-matter')"), false, "this window stays where the person is");
+    await web.post(api("switch"), { item_id: null });
   });
 
   await t.test("a message of the discussion goes into a matter, leads there, and is found again from it; taking it out leaves the message", async () => {

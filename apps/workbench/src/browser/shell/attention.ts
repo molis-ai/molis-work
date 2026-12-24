@@ -11,6 +11,7 @@ import {
   WORK_LINE_UNDER_WAY_STATES,
   workLineTasksBySubject,
 } from "@molis-ai/molis-work-contracts/services/work-line";
+import { attentionStore } from "../attention-store.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 import type { OpenItem, Route } from "./ports.js";
 
@@ -502,6 +503,7 @@ function createLinePatcher(s: AttentionState) {
           sources: rows.map(({ provider_id, capability_id }) => ({ provider_id, capability_id })),
         };
         s.last = updated;
+        attentionStore().keep(updated);
         document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: updated }));
       }
     } catch {
@@ -548,6 +550,7 @@ async function runAttentionRead(s: AttentionState, immediate = false) {
     if (s.req !== cur || addr !== attentionAddress(s)) return;
     s.last = data;
     s.patcher.dirty.clear();
+    attentionStore().keep(data);
     s.tasks.showTasks(data.background_tasks, sequence);
     s.again ||= data.background_tasks?.updating === true;
     document.dispatchEvent(

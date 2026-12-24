@@ -292,6 +292,9 @@ const workbenchLineWindow = (now = Date.now()) => ({
   from: new Date(now - 30 * DAY).toISOString(), to: new Date(now + 14 * DAY).toISOString(), now: new Date(now).toISOString(),
 });
 
+/** Enough for a page to know whether what it shows of the matters is still so. */
+export interface MainlineSummary { readonly revision: string; readonly has_items: boolean; readonly current: string | null; readonly source_kinds: readonly string[] }
+
 export function mainlineAttention(
   request: IncomingMessage,
   host: HostPersonEntry,
@@ -300,7 +303,7 @@ export function mainlineAttention(
 ): {
   line(item?: string | null, slice?: { plugin: string; partition: string | null; now: string }): Promise<WorkLineReadResult & { read_at: string }>;
   contains(subject: ActionSubject, signal: AbortSignal): Promise<{ on_line: boolean }>;
-  summary(): Promise<{ has_items: boolean; current: string | null; source_kinds: string[] }>;
+  summary(): Promise<MainlineSummary>;
 } | null {
   if (pluginPageRequest(request)) return null;
   return {
@@ -316,7 +319,7 @@ export function mainlineAttention(
       .invoke(mainlineActions.contains, { subject, window: workbenchLineWindow() }),
     summary: async () => {
       const state = await bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS).invoke(mainlineItemActions.read, {});
-      return { has_items: state.mainline.items.length > 0, current: state.mainline.current, source_kinds: state.sources.map(source => source.kind) };
+      return { revision: state.mainline.revision, has_items: state.mainline.items.length > 0, current: state.mainline.current, source_kinds: state.sources.map(source => source.kind) };
     },
   };
 }

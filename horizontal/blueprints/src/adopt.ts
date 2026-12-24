@@ -37,9 +37,9 @@ const OWNERS: { readonly [K in Kind]: (scope: PartScope, caller: Guard) => unkno
   setting: (scope, caller) => settingOwner(scope, () => assertCurrent(caller)),
 };
 /** A step's plan was made by the same entry, so each owner only ever sees its own plans. */
-const ownerOf = async (kind: Kind, scope: PartScope, caller: Guard) => await OWNERS[kind](scope, caller) as PartOwner;
+export const ownerOf = async (kind: Kind, scope: PartScope, caller: Guard) => await OWNERS[kind](scope, caller) as PartOwner;
 
-function scopeOf(access: AdoptionAccess, preview: Pick<BlueprintAdoptionPreviewResult, "source" | "target">, rest: Partial<Pick<PartScope, "unmade" | "opening" | "choices">> = {}): PartScope {
+export function scopeOf(access: AdoptionAccess, preview: Pick<BlueprintAdoptionPreviewResult, "source" | "target">, rest: Partial<Pick<PartScope, "unmade" | "opening" | "choices">> = {}): PartScope {
   return { access, personal: preview.target.kind === "personal", unmade: false, opening: new Set(), choices: new Map(), ...rest,
     origin: part_id => ({ source: preview.source, part_id }) };
 }

@@ -103,7 +103,7 @@ function planText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): stri
     : sentence(say("workbench.arrange.plan.called", { name: FIRST, where: SECOND }), editable("ob-title-word", host.title(), say("workbench.arrange.plan.name")), place);
   return `<div class="ob-plan"${host.adopting().state === "idle" ? "" : " inert"}><p>${where}</p><p>${plugins.length ? `${esc(say("workbench.arrange.plan.plugins", { n: plugins.length }))} ${plugins.map(part => chip({ label: named(host, part, part.proposal.name) })).join(" ")} ${
     token(say("workbench.arrange.plan.what"), opens("ob-what", "dialog"))}` : esc(say("workbench.arrange.plan.no-plugins"))}</p>${roles.length ? `<p>${esc(say("workbench.arrange.plan.roles", { roles: list(roles.map(part => named(host, part, part.proposal.template.title))) }))}</p>` : ""}${
-    others.length ? `<p>${esc(say("workbench.arrange.plan.others", { items: list(others.map(part => named(host, part, undefined))) }))}</p>` : ""}${materialsLine(host)}${codeLine(host)}<p>${sentence(say("workbench.arrange.plan.first", { task: FIRST }), editable("ob-first-word", host.firstTask(), say("workbench.arrange.plan.first-name")))}</p>${
+    others.length ? `<p>${esc(say("workbench.arrange.plan.others", { items: list(others.map(part => named(host, part, undefined))) }))}</p>` : ""}${materialsLine(host)}${codeLine(host)}${savedPick(host) ? leftBehind(preview) : `<p>${sentence(say("workbench.arrange.plan.first", { task: FIRST }), editable("ob-first-word", host.firstTask(), say("workbench.arrange.plan.first-name")))}</p>`}${
     accounts.length || missing.length || absent("owner_disabled").length || gaps.length ? `<p class="ob-quiet">${[...accounts,
       ...missing.map(part => say("workbench.arrange.plan.missing", { name: named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : undefined) })), ...absent("owner_disabled").map(part => say("workbench.arrange.plan.switched-off", { name: named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : undefined) })), ...gaps].map(esc).join("<br>")}</p>` : ""}</div>`;
 }
@@ -138,6 +138,9 @@ function ticksOf(host: PlanHost, preview: BlueprintAdoptionPreviewResult): Tick[
   return rows;
 }
 
+/** The saved setup the plan is of: it brought no first task, so none is asked for, and what its content was set to work on stayed behind. */
+const savedPick = ({ packs, selection }: AskHost) => packs().some(pack => pack.source.kind === "saved" && pack.source.setup_id === selection.journey!.pick?.scene_id);
+const leftBehind = (preview: BlueprintAdoptionPreviewResult) => partsOf(preview, "content").some(possible) ? `<p class="ob-quiet">${esc(say("workbench.setups.left-behind"))}</p>` : "";
 const nameOf = (host: PlanHost, part: BlueprintPreviewPart) => named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : part.proposal.kind === "role" ? part.proposal.template.title : part.proposal.kind === "connection" ? part.proposal.purpose : undefined);
 /** What did not come out, in the owner's words, and what can be done about it from here. An account still to be connected did not fail. */
 function shortfalls(host: PlanHost, preview: BlueprintAdoptionPreviewResult): string[] {

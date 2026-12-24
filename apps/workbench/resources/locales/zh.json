@@ -6396,6 +6396,69 @@
     "workbench.arrange.source.chat-note": "导出的文件",
     "workbench.arrange.source.sessions": "这个项目的外部会话",
     "workbench.arrange.source.sessions-note": "先允许项目 AI 读",
+    "workbench.setups.plugins": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 个插件"
+      }
+    },
+    "workbench.setups.roles": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 个角色"
+      }
+    },
+    "workbench.setups.skills": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 项技能"
+      }
+    },
+    "workbench.setups.settings": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 项设置"
+      }
+    },
+    "workbench.setups.content": "{n} 个{kind}",
+    "workbench.setups.kind.plugin": "插件",
+    "workbench.setups.kind.role": "角色",
+    "workbench.setups.kind.skill": "技能",
+    "workbench.setups.kind.setting": "设置",
+    "workbench.setups.skill-off": "{name}（关掉）",
+    "workbench.setups.skill-manual": "{name}（点名才用）",
+    "workbench.setups.opening.home": "首页",
+    "workbench.setups.opening.row": "左右两栏",
+    "workbench.setups.opening.column": "上下两栏",
+    "workbench.setups.opening.one": "开场的页签",
+    "workbench.setups.opening.panes": "分成 {n} 格",
+    "workbench.setups.opening.row-with": "左边 {first}，右边 {second}。",
+    "workbench.setups.opening.column-with": "上面 {first}，下面 {second}。",
+    "workbench.setups.opening.with": "停在{names}。",
+    "workbench.setups.opening.note": "不记打开的是哪一篇。",
+    "workbench.setups.include": "带上 {name}",
+    "workbench.setups.missed": "{name}没读到，其余照存。",
+    "workbench.setups.left-behind": "原来选好的对象和账号没带过来，用的时候再选。",
+    "workbench.setups.open": "把这套摆法存下来",
+    "workbench.setups.save-title": "把这套摆法存下来",
+    "workbench.setups.save-as": "把这套摆法存下来，叫它",
+    "workbench.setups.stays": "文稿、选好的对象、账号和密钥留在这里。",
+    "workbench.setups.keep": "存下来",
+    "workbench.setups.not-now": "先不存",
+    "workbench.setups.reading": "正在看这个项目现在是怎么摆的…",
+    "workbench.setups.saved": "存好了「{name}」，新建项目时能挑",
+    "workbench.setups.mine": "我存的",
+    "workbench.setups.ready": "我备好的",
+    "workbench.setups.sort": "整理",
+    "workbench.setups.sorted": "好了",
+    "workbench.setups.name": "名字",
+    "workbench.setups.trim": "去掉几样",
+    "workbench.setups.copy": "复制",
+    "workbench.setups.delete": "删除",
+    "workbench.setups.copy-name": "{name} 2",
+    "workbench.setups.deleted": "删掉了「{name}」，用它建的项目不受影响",
+    "workbench.setups.renamed": "改名为「{name}」",
+    "workbench.arrange.or-folder": "或者打开一个文件夹",
     "workbench.arrange.packs": "或者挑一套我备好的",
     "workbench.arrange.open-folder": "打开一个文件夹",
     "workbench.arrange.open-folder-note": "里面有什么就连什么",

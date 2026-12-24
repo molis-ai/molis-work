@@ -3,12 +3,13 @@ import { characterRoleActions, CHARACTER_PLUGIN_ID, type CharacterRoleContent, t
 import { partitionPluginActions, PROJECT_WORKSPACE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, type ActionDefinition, type ActionSubject, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AdoptionOutcome, BlueprintPart, BlueprintPartOrigin, BlueprintProposal, ContentAdoptionCurrent, ContentAdoptionInput, ContentAdoptionReadInput,
-  ContentAdoptionReadOutput, ContentAdoptionResult, ContentAdoptionRevertInput, ContentAdoptionRevertResult, ContentAdoptionSelection } from "@molis-ai/molis-work-contracts/platform/blueprints";
+  ContentAdoptionReadOutput, ContentAdoptionResult, ContentOfferOutput, ContentAdoptionRevertInput, ContentAdoptionRevertResult, ContentAdoptionSelection } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { JsonSchema, JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
-import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { blueprintsErrors, type BlueprintApplyStep, type BlueprintCurrentValue, type BlueprintOwnerReceipt, type BlueprintPreviewPart, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { skillCatalogActions, SKILLS_PROVIDER_ID, type SkillCatalogEntry, type SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import { assertJsonMatches, canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SettingPlan, StepRecord } from "./store.js";
 import type { SettingsAccess } from "./settings-owner.js";
 
@@ -31,7 +32,8 @@ export interface SkillPlan {
   /** The Skill's settings as this plan found them: a scene that found it on writes nothing, so its receipt cannot say which setting it uses. */
   found_revision: number;
 }
-export interface RolePlan { kind: "role"; layer: BlueprintPart["layer"]; origin: BlueprintPartOrigin; template: ProposalOf<"role">["template"]; role?: PersonalCharacterRef | ProjectCharacterMemberRef }
+/** `original`: the person has this very role already, in another project or put aside, so it joins this one instead of a second copy being made. */
+export interface RolePlan { kind: "role"; layer: BlueprintPart["layer"]; origin: BlueprintPartOrigin; template: ProposalOf<"role">["template"]; role?: PersonalCharacterRef | ProjectCharacterMemberRef; original?: string }
 export interface ContentPlan { kind: "content"; type: string; body: JsonValue; origin: BlueprintPartOrigin; owner: ContentBinding; selection: ContentAdoptionSelection; subject?: ActionSubject }
 export type StepPlan = SettingPlan | PluginPlan | SkillPlan | RolePlan | ContentPlan;
 
@@ -46,7 +48,7 @@ export interface ContentBinding {
   readonly read: ExactActionReference;
   readonly revert?: ExactActionReference;
 }
-export interface ContentOwner { readonly binding: ContentBinding; readonly title: OwnedTextRef; readonly schema: JsonSchema; readonly unavailable?: "owner_disabled" | "owner_unavailable" }
+export interface ContentOwner { readonly type: string; readonly binding: ContentBinding; readonly title: OwnedTextRef; readonly schema: JsonSchema; readonly offer?: ExactActionReference; readonly unavailable?: "owner_disabled" | "owner_unavailable" }
 
 /** What the Host lets one adoption reach, as the person who confirmed it and in the space it is adopted into. */
 export interface AdoptionAccess extends SettingsAccess {
@@ -55,6 +57,8 @@ export interface AdoptionAccess extends SettingsAccess {
   /** The plugins on this computer that a space can open, by `plugin_uuid`; `switched_off` when the person turned that one off in this space. */
   installedPlugins(): ReadonlyMap<string, { readonly title: OwnedTextRef; readonly summary?: OwnedTextRef; readonly switched_off: boolean }>;
   contentOwners(type: string): readonly ContentOwner[];
+  /** The owners open in this space that say what of theirs another space could take. */
+  offeringOwners(): readonly ContentOwner[];
   /** Whether an account that can stand in for this category is connected. */
   connected(category: string): Promise<boolean>;
 }
@@ -92,7 +96,12 @@ export interface UndoContext<Plan> {
   checkpoint(): Promise<void>;
 }
 
+/** What a space has of one kind, as another space could adopt it, and the owners that could not say. */
+export interface Offered { readonly proposals: readonly BlueprintProposal[]; readonly missed?: readonly OwnedTextRef[] }
+
 export interface PartOwner<Plan = StepPlan, Observed = unknown> {
+  /** Reads this space only (118-4). Absent for a kind that never goes along: a connection is the person's own, and so is what they keep across projects. */
+  offer?(): Promise<Offered>;
   plan(parts: readonly PlannablePart[]): Promise<ReadonlyMap<string, PlannedPart>>;
   /** Set when the person reviewed the very state the plan was made on: the preview keeps the plan and the write is checked against it. */
   readonly reviewed?: true;
@@ -118,6 +127,8 @@ export interface PartOwner<Plan = StepPlan, Observed = unknown> {
 /** The order parts are adopted in: what a plugin brings can only be set up once it is open. Undo runs the other way. */
 export const PART_ORDER = ["plugin", "connection", "skill", "role", "setting", "content"] as const satisfies readonly Kind[];
 
+/** A name in the reader's words, to keep: what is saved is read later without its owner's dictionary. */
+export const wordsOf = (ref: OwnedTextRef | TextRef): string => "literal" in ref ? ref.literal : "owner" in ref ? say.text(ref) : ref.fallback ?? ref.key;
 const MISSING: BlueprintCurrentValue = { state: "missing" };
 const present = (value: JsonValue, origin: BlueprintPartOrigin | null = null): BlueprintCurrentValue => ({ state: "present", value, origin });
 const from = <Input, Output>(action: ActionDefinition<Input, Output>, provider_id: string) => ({ ...action, provider_id });
@@ -143,6 +154,14 @@ export function pluginOwner({ access, personal, unmade }: PartScope): PartOwner<
   const open = async () => (await access.invoke(members.get, {})).plugins;
   const subject = (plan: PluginPlan): ActionSubject => ({ kind: "plugin", id: plan.plugin_uuid });
   return {
+    async offer() {
+      const installed = access.installedPlugins();
+      // One the person turned off here is still in the directory, but it is not how the space stands.
+      return { proposals: (await open()).flatMap(plugin_uuid => {
+        const plugin = installed.get(plugin_uuid);
+        return plugin && !plugin.switched_off ? [{ kind: "plugin", plugin_uuid, name: { literal: wordsOf(plugin.title) || plugin_uuid } }] : [];
+      }) };
+    },
     async plan(parts) {
       const installed = access.installedPlugins(), now = personal || unmade ? [] : await open();
       const uuids = (away: boolean) => parts.flatMap(({ proposal }) => proposal.kind === "plugin" && !!proposal.put_away === away ? [proposal.plugin_uuid] : []);
@@ -212,9 +231,12 @@ export function skillOwner({ access, unmade, opening }: PartScope): PartOwner<Sk
   const set = (plan: SkillPlan, state: SkillPlan["previous"]) =>
     access.invoke(skills.set, { scope: plan.layer === "personal" ? "home" : "project", install_id: plan.install_id, skill_id: plan.skill_id, state });
   return {
-    plan: parts => planEach(parts, "skill", async ({ layer }, { skill, state }) => {
+    // Only what was changed for this very space. What the person's own layer says goes with them wherever they work.
+    offer: async () => ({ proposals: (await catalog("project")).flatMap(({ local_state: state, pack, ref, name }) =>
+      state ? [{ kind: "skill", skill: { pack: pack.plugin_id, skill_id: ref.skill_id }, state, name: { literal: name } }] : []) }),
+    plan: parts => planEach(parts, "skill", async ({ layer }, { skill, state, name }) => {
       const row = (await catalog(layer)).find(entry => entry.pack.plugin_id === skill.pack && entry.ref.skill_id === skill.skill_id);
-      const title = { literal: row?.name ?? skill.skill_id };
+      const title = { literal: row?.name ?? (name ? wordsOf(name) : skill.skill_id) };
       if (opening.has(skill.pack)) return { decision: "update", title };
       if (!row) return { decision: "skip", title, reason: access.installedPlugins().has(skill.pack) ? "owner_disabled" : "not_installed" };
       if (!row.availability.available && row.availability.reason === "plugin_disabled") return { decision: "skip", title, reason: "owner_disabled" };
@@ -243,6 +265,7 @@ export function skillOwner({ access, unmade, opening }: PartScope): PartOwner<Sk
 const roles = {
   list: from(characterRoleActions.list, CHARACTER_PLUGIN_ID), content: from(characterRoleActions.content, CHARACTER_PLUGIN_ID),
   adopt: from(characterRoleActions.fromTemplate, CHARACTER_PLUGIN_ID), revert: from(characterRoleActions.revertTemplate, CHARACTER_PLUGIN_ID),
+  add: from(characterRoleActions.memberAdd, CHARACTER_PLUGIN_ID), state: from(characterRoleActions.memberState, CHARACTER_PLUGIN_ID),
 };
 const roleId = (role: PersonalCharacterRef | ProjectCharacterMemberRef) => role.kind === "personal" ? role.character_id : role.member_id;
 const roleRef = (role: PersonalCharacterRef | ProjectCharacterMemberRef): NonNullable<RolePlan["role"]> =>
@@ -250,7 +273,7 @@ const roleRef = (role: PersonalCharacterRef | ProjectCharacterMemberRef): NonNul
 const roleText = ({ instructions, host_tools, action_tools, skills }: Pick<CharacterRoleContent, "instructions" | "action_tools" | "skills"> & { host_tools?: string[] | null }) =>
   canonicalJsonText({ instructions, host_tools: host_tools ?? null, action_tools: action_tools ?? null, skills: skills ?? [] }, "null");
 
-/** A role is made from the scene's own template, or the one that says the same in this space is used as it is. */
+/** A role is made from the scene's own template; the one that says the same in this space, or among the person's own, is used as it is. */
 export function roleOwner({ access, personal, unmade, origin }: PartScope): PartOwner<RolePlan, CharacterRoleContent> {
   const action = exact(roles.adopt);
   const read = async (role: NonNullable<RolePlan["role"]>) => {
@@ -259,7 +282,16 @@ export function roleOwner({ access, personal, unmade, origin }: PartScope): Part
   };
   const revisionOf = (content: CharacterRoleContent) => createHash("sha256").update(content.title + "\n" + roleText(content)).digest("hex");
   const subject = (role: NonNullable<RolePlan["role"]>): ActionSubject => ({ kind: "character", id: roleId(role) });
+  const saysThis = async (role: NonNullable<RolePlan["role"]>, template: RolePlan["template"]) => { const content = await read(role); return content && roleText(content) === roleText(template); };
+  /** The member this original stands as here, if it does. */
+  const memberOf = async (character_id: string) => (await access.invoke(roles.list, {})).members.find(({ role }) => role.current.original.character_id === character_id)?.role;
   return {
+    async offer() {
+      const { members } = await access.invoke(roles.list, {}), here = members.filter(({ role }) => role.state === "active");
+      const contents = await Promise.all(here.map(({ role }) => read(roleRef(role.current))));
+      return { proposals: contents.flatMap(content => content ? [{ kind: "role", template: { title: { literal: content.title }, instructions: content.instructions, host_tools: content.host_tools,
+        ...(content.action_tools !== undefined && { action_tools: content.action_tools }), ...(content.skills && { skills: content.skills }) } }] : []) };
+    },
     async plan(parts) {
       // Roles are kept from inside a space, the person's own ones too: without one there is nobody to ask.
       const catalog = personal || unmade ? undefined : await access.invoke(roles.list, {});
@@ -270,15 +302,25 @@ export function roleOwner({ access, personal, unmade, origin }: PartScope): Part
         const known = !catalog ? [] : layer === "personal" ? catalog.originals.map(({ ref, title }) => ({ ref: roleRef(ref), title }))
           : catalog.members.map(({ role, title }) => ({ ref: roleRef(role.current), title }));
         for (const { ref } of known.filter(entry => entry.title === name)) {
-          const content = await read(ref);
-          if (content && roleText(content) === roleText(template)) {
-            return { decision: "reuse", title, candidates: [candidate(action, present(name), subject(ref))], plan: { ...plan, role: ref } };
+          if (await saysThis(ref, template)) return { decision: "reuse", title, candidates: [candidate(action, present(name), subject(ref))], plan: { ...plan, role: ref } };
+        }
+        // Using the same scene twice must not leave the person with two copies of one role.
+        if (layer === "project") for (const { ref, title: known } of catalog?.originals.filter(entry => entry.state === "active") ?? []) {
+          if (known === name && !catalog!.members.some(({ role }) => role.current.original.character_id === ref.character_id) && await saysThis(ref, template)) {
+            return { decision: "create", title, candidates: [candidate(exact(roles.add), MISSING, subject(ref))], plan: { ...plan, original: ref.character_id } };
           }
         }
         return { decision: "create", title, candidates: [candidate(action, MISSING)], ...(!unmade && { plan }) };
       });
     },
     async write(plan, request_id) {
+      if (plan.original !== undefined) {
+        // It was in no project role when this was planned, so one that is here now came from this same request.
+        const role = await memberOf(plan.original) ?? (await access.invoke(roles.add, { character_id: plan.original })).role;
+        plan.role = roleRef(role.current);
+        const content = await read(plan.role);
+        return content && { receipt: { action: exact(roles.add), subject: subject(plan.role), revision: revisionOf(content) }, outcome: "created" };
+      }
       const adopted = await access.invoke(roles.adopt, { request_id, origin: plan.origin, layer: plan.layer, selection: { kind: "create" }, template: plan.template });
       plan.role = roleRef(adopted.role.current);
       const content = await read(plan.role);
@@ -290,8 +332,19 @@ export function roleOwner({ access, personal, unmade, origin }: PartScope): Part
     },
     lost: (plan, content) => content && roleText(content) === roleText(plan.template) ? undefined : "revision_changed",
     since: (plan, content, receipt) => content && (receipt ? revisionOf(content) === receipt.revision : roleText(content) === roleText(plan.template)) ? undefined : "changed",
-    async undo({ plan, step, adoption_id, shared, checkpoint }) {
+    async undo({ plan, step, adoption_id, receipt, shared, checkpoint }) {
       if (plan.role && shared()) return skipped(step.part_id, "shared");
+      if (plan.original !== undefined) {
+        const { defaults } = await access.invoke(roles.list, {}), member = await memberOf(plan.original);
+        if (!member) return { part_id: step.part_id, state: "detached" };
+        const now = roleRef(member.current), content = await read(now);
+        // The person changed it here, or made it the one this project works with: it is theirs by now.
+        if (member.state !== "active" || defaults.project?.kind === "project" && defaults.project.member_id === member.current.member_id
+          || receipt && (!content || revisionOf(content) !== receipt.revision)) return skipped(step.part_id, "revision_changed");
+        await checkpoint();
+        await access.invoke(roles.state, { member_id: member.current.member_id, state: "removed" });
+        return { part_id: step.part_id, state: "restored", receipt: { action: exact(roles.state), subject: subject(now), revision: "removed" } };
+      }
       await checkpoint();
       // The owner alone knows whether the person changed the role or uses it elsewhere, and removes it in the same transaction.
       const { outcome, role } = await access.invoke(roles.revert, { adopt_request_id: `${adoption_id}:${step.part_id}`, layer: plan.layer });
@@ -323,14 +376,24 @@ export function contentOwner({ access, origin, opening, choices }: PartScope, as
     return result?.kind === "subject" && result.current.state !== "unavailable" ? result.current : undefined;
   };
   return {
-    plan: parts => planEach(parts, "content", async ({ part_id }, { type, body }) => {
+    async offer() {
+      const said = await Promise.all(access.offeringOwners().map(async ({ type, title, schema, offer, unavailable }) => {
+        const answer = unavailable ? undefined : await answered(call<Record<string, never>, ContentOfferOutput>(offer!, {}));
+        try { for (const { body } of answer?.items ?? []) assertJsonMatches(schema, body, () => { throw blueprintsErrors.part_unsupported("Offered content does not match its schema", { key: "common.error.invalid" }); }); }
+        catch { return { missed: title }; }
+        const kind_name = { literal: wordsOf(title) };
+        return answer ? { proposals: answer.items.map(({ name, lines, body }) => ({ kind: "content" as const, type, body, kind_name, name: { literal: name }, lines })) } : { missed: title };
+      }));
+      return { proposals: said.flatMap(one => one.proposals ?? []), missed: said.flatMap(one => one.missed ? [one.missed] : []) };
+    },
+    plan: parts => planEach(parts, "content", async ({ part_id }, { type, body, name }) => {
       const declared = access.contentOwners(type), chosen = choices.get(part_id), picked = declared.filter(({ binding }) => chosen && same(binding.adopt, chosen));
       const owners = picked.length ? picked : declared;
       if (!owners.length) return { decision: "skip", reason: "undeclared" };
       const reachable = owners.filter(owner => !owner.unavailable || opening.has(owner.binding.text_owner));
       if (!reachable.length) return { decision: "skip", title: owners[0]!.title, reason: owners[0]!.unavailable! };
       if (reachable.length > 1) return { decision: "needs_choice", candidates: reachable.map(({ binding }) => candidate(binding.adopt, MISSING)) };
-      const { binding, title, schema, unavailable } = reachable[0]!;
+      const { binding, title: kind, schema, unavailable } = reachable[0]!, title = name && "literal" in name ? name : kind;
       try { assertJsonMatches(schema, body, () => { throw blueprintsErrors.part_unsupported("Proposal does not match the content schema", { key: "common.error.invalid" }); }); }
       catch { return { decision: "skip", title, reason: "invalid_proposal" }; }
       // It answers once this adoption has opened the plugin.

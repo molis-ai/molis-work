@@ -61,7 +61,7 @@ function validateCaller(caller: ActionExecutionContext) {
 function contentOwner(declared: AdoptsDeclaration, provider_id: string, project_scoped: boolean, plugin_id: string | undefined,
   install: { install_id: string; installation_generation: string } | null | undefined, unavailable: ContentOwner["unavailable"]): ContentOwner {
   const owner = plugin_id ?? "workbench", exact = ({ capability_id }: { capability_id: string }) => ({ capability_id, provider_id });
-  return { title: "literal" in declared.title ? declared.title : { ...declared.title, owner }, schema: declared.schema, ...(unavailable && { unavailable }),
+  return { type: declared.type, ...(declared.offer && { offer: exact(declared.offer) }), title: "literal" in declared.title ? declared.title : { ...declared.title, owner }, schema: declared.schema, ...(unavailable && { unavailable }),
     binding: { provider_id, project_scoped, text_owner: owner, adopt: exact(declared.adopt), read: exact(declared.read), ...(declared.revert && { revert: exact(declared.revert) }),
       ...(install && { install_id: install.install_id, generation: install.installation_generation }) } };
 }
@@ -183,14 +183,17 @@ export function hostBlueprints(home: string, host: HostPersonEntry, catalog: () 
       assertOwner(candidate);
       return result;
     };
-    const contentOwners = (type: string): ContentOwner[] => {
-      const open = directory.flatMap((view): ContentOwner[] => {
-        const { provider } = view, declared = provider.adopts?.find(entry => entry.type === type);
-        if (!declared || provider.project_id && provider.project_id !== project) return [];
+    /** What the owners here take, one entry for each kind of content. */
+    const openOwners = (wanted: (entry: AdoptsDeclaration) => boolean): ContentOwner[] => directory.flatMap((view): ContentOwner[] => {
+      const { provider } = view;
+      if (provider.project_id && provider.project_id !== project) return [];
+      return (provider.adopts ?? []).filter(wanted).map(declared => {
         const install = provider.plugin_install_id ? provider.project_id ? state?.get(provider.plugin_install_id) : host.shelf?.installation(provider.plugin_install_id) : undefined;
-        return [contentOwner(declared, provider.provider_id, Boolean(provider.project_id), provider.plugin_id, install, view.availability.available ? undefined : "owner_unavailable")];
+        return contentOwner(declared, provider.provider_id, Boolean(provider.project_id), provider.plugin_id, install, view.availability.available ? undefined : "owner_unavailable");
       });
-      return [...open, ...closed.flatMap(({ record, manifest }) => (manifest.adopts ?? []).filter(entry => entry.type === type)
+    });
+    const contentOwners = (type: string): ContentOwner[] => {
+      return [...openOwners(entry => entry.type === type), ...closed.flatMap(({ record, manifest }) => (manifest.adopts ?? []).filter(entry => entry.type === type)
         .map(entry => contentOwner(entry, resolveActionProviderId(record), true, manifest.plugin_uuid, record, "owner_disabled")))];
     };
     return {
@@ -199,6 +202,7 @@ export function hostBlueprints(home: string, host: HostPersonEntry, catalog: () 
         return [manifest.plugin_uuid, { title: { literal: pluginDisplayName(manifest, null) }, ...(summary && { summary: { literal: summary } }), switched_off: switchedOff.has(manifest.plugin_uuid) }];
       })),
       contentOwners,
+      offeringOwners: () => openOwners(entry => entry.offer !== undefined),
       connected: async category => Boolean((await homeCategoryAccounts(home)).get(category)?.length),
       async invoke<Input, Output>(action: ActionDefinition<Input, Output> & { provider_id: string }, input: Input, at?: "home") {
         validateCaller(caller);
@@ -313,13 +317,14 @@ export async function handleBlueprintHttp(request: IncomingMessage, response: Se
         const page = { drafts_cursor: url.searchParams.get("drafts_cursor"), adoptions_cursor: url.searchParams.get("adoptions_cursor") };
         sendLocalWebJson(response, 200, await client.invoke(a.library, id ? { adoption_id: id } : previewId ? { preview_id: previewId } : page));
       }
+      else if (path === "setup") sendLocalWebJson(response, 200, id ? await client.invoke(a.setupRead, { setup_id: id }) : await client.invoke(a.setupCapture, {}));
       else if (path === "draft" && id) sendLocalWebJson(response, 200, await client.invoke(a.draftRead, { draft_id: id }));
       else if (path === "events" && id) await progress(host, client, response, id, reference?.project_id ?? null, assertCurrent, url.searchParams.get("open"));
       else sendLocalWebJson(response, 404, {});
     } else if (request.method === "POST") {
       const input = await readLocalWebBody(request);
-      const actions: readonly ActionDefinition[] = [a.preview, a.apply, a.revert, a.remove];
-      const action = actions.find(item => item.capability_id === "blueprints.adoption." + path);
+      const actions: readonly ActionDefinition[] = [a.preview, a.apply, a.revert, a.remove, a.setupSave, a.setupDelete];
+      const action = actions.find(({ capability_id }) => capability_id === "blueprints.adoption." + path || capability_id === "blueprints.setups." + path);
       if (!action) sendLocalWebJson(response, 404, {});
       else {
         const result = await client.invoke(action, input);

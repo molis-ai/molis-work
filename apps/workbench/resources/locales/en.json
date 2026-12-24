@@ -6785,6 +6785,73 @@
     "workbench.arrange.source.chat-note": "An exported file",
     "workbench.arrange.source.sessions": "This project's outside sessions",
     "workbench.arrange.source.sessions-note": "Allow the project's AI first",
+    "workbench.setups.plugins": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} plugin",
+        "other": "{n} plugins"
+      }
+    },
+    "workbench.setups.roles": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} role",
+        "other": "{n} roles"
+      }
+    },
+    "workbench.setups.skills": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} skill",
+        "other": "{n} skills"
+      }
+    },
+    "workbench.setups.settings": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} setting",
+        "other": "{n} settings"
+      }
+    },
+    "workbench.setups.content": "{kind}: {n}",
+    "workbench.setups.kind.plugin": "Plugins",
+    "workbench.setups.kind.role": "Roles",
+    "workbench.setups.kind.skill": "Skills",
+    "workbench.setups.kind.setting": "Settings",
+    "workbench.setups.skill-off": "{name} (off)",
+    "workbench.setups.skill-manual": "{name} (only when asked)",
+    "workbench.setups.opening.home": "Home",
+    "workbench.setups.opening.row": "Two panes, side by side",
+    "workbench.setups.opening.column": "Two panes, one above the other",
+    "workbench.setups.opening.one": "Tabs it opens with",
+    "workbench.setups.opening.panes": "Split into {n} panes",
+    "workbench.setups.opening.row-with": "{first} on the left, {second} on the right. ",
+    "workbench.setups.opening.column-with": "{first} above, {second} below. ",
+    "workbench.setups.opening.with": "Opens at {names}. ",
+    "workbench.setups.opening.note": "Which document was open is not kept.",
+    "workbench.setups.include": "Include {name}",
+    "workbench.setups.missed": "{name} could not be read. The rest can still be saved.",
+    "workbench.setups.left-behind": "The objects and accounts chosen before did not come along. Choose them when you need them.",
+    "workbench.setups.open": "Save this setup",
+    "workbench.setups.save-title": "Save this setup",
+    "workbench.setups.save-as": "Save this setup as",
+    "workbench.setups.stays": "Documents, chosen items, accounts and keys stay here.",
+    "workbench.setups.keep": "Save",
+    "workbench.setups.not-now": "Not now",
+    "workbench.setups.reading": "Looking at how this project is set up…",
+    "workbench.setups.saved": "Saved “{name}”. Pick it when starting a project",
+    "workbench.setups.mine": "Saved by me",
+    "workbench.setups.ready": "Prepared for you",
+    "workbench.setups.sort": "Manage",
+    "workbench.setups.sorted": "Done",
+    "workbench.setups.name": "Name",
+    "workbench.setups.trim": "Trim",
+    "workbench.setups.copy": "Duplicate",
+    "workbench.setups.delete": "Delete",
+    "workbench.setups.copy-name": "{name} 2",
+    "workbench.setups.deleted": "Deleted “{name}”. Projects made with it stay as they are",
+    "workbench.setups.renamed": "Renamed to “{name}”",
+    "workbench.arrange.or-folder": "Or open a folder",
     "workbench.arrange.packs": "Or pick one I've prepared",
     "workbench.arrange.open-folder": "Open a folder",
     "workbench.arrange.open-folder-note": "Start from what is inside",

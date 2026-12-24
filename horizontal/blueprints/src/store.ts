@@ -4,7 +4,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import type { Blueprint, BlueprintPart, BlueprintSource } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { EffectiveSetting, SettingEntryDeclaration, SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
-import { blueprintsErrors, type BlueprintAdoptionPreviewResult, type BlueprintApplyStep, type BlueprintDraftResult,
+import { blueprintsErrors, type BlueprintSetup, type BlueprintSetupSaveInput, type BlueprintSetupSaveResult, type BlueprintAdoptionPreviewResult, type BlueprintApplyStep, type BlueprintDraftResult,
   type BlueprintDraftSaveInput, type BlueprintDraftSnapshot, type BlueprintLibraryInput, type BlueprintLibraryPageInput, type BlueprintLibraryResult, type BlueprintOwnerReceipt, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { canonicalJsonText, inspectBlueprint, readFields } from "@molis-ai/molis-work-plugin-sdk";
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -12,13 +12,17 @@ import { openHomeBlockDatabase, readKeysetPage, homeTransaction, type HomeTables
 import { personalConfigJournal, personalConfigReplica, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import type { StepPlan } from "./owners.js";
 
-/** What a preview is made from: a draft at one revision, or a package's scene in the reader's language. */
+/** What a preview is made from: a draft at one revision, what the person saved, or a package's scene in the reader's language. */
 export interface SceneSnapshot { source: BlueprintSource; blueprint: Blueprint; locale: string }
 /** The plugins a scene opens, by `plugin_uuid`. */
 export const pluginsOpened = (blueprint: Blueprint) => blueprint.parts.flatMap(({ proposal }) => proposal.kind === "plugin" && !proposal.put_away ? [proposal.plugin_uuid] : []);
 
 const namespace = "personal_blueprints";
 const blueprintConfigJournal = personalConfigJournal(namespace, "blueprint_drafts", row => `${row}.draft_id`, row => `${row}.project_id IS NULL`);
+/** Saved setups travel with the drafts, as one thing the person turns on or off; the prefix tells whose table a key is of. */
+const SETUP_KEY = "setup:";
+const setupConfigJournal = personalConfigJournal(namespace, "blueprint_setups", row => `'${SETUP_KEY}' || ${row}.setup_id`, undefined, "personal_blueprint_setups");
+const setupIdOf = (key: string) => key.startsWith(SETUP_KEY) ? key.slice(SETUP_KEY.length) : null;
 const invalidSynced = () => new ActionError("actions.input_invalid", "Invalid synced personal blueprint", { text_key: "common.error.invalid" });
 const refuseSynced = (): never => { throw invalidSynced(); };
 const validId = (id: string) => /^[a-zA-Z0-9_.-]{1,200}$/u.test(id);
@@ -32,13 +36,25 @@ function portable(value: unknown) {
 
 export function blueprintConfigReplica(db: ReplicaDatabase, actor: string, spaceId: string, authorize: () => void) {
   return personalConfigReplica(db, namespace, { spaceId, authorize }, {
-    key(id) { if (!validId(id)) throw invalidSynced(); },
+    key(key) { if (!validId(setupIdOf(key) ?? key)) throw invalidSynced(); },
     read(id) {
+      const setup = setupIdOf(id);
+      if (setup !== null) {
+        const row = db.prepare("SELECT locale,blueprint_json FROM blueprint_setups WHERE setup_id=? AND actor_id=?").get(setup, actor);
+        return row ? portable({ locale: row.locale, blueprint: JSON.parse(String(row.blueprint_json)) }) : null;
+      }
       const row = db.prepare("SELECT locale,blueprint_json FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS NULL").get(id, actor);
       return row ? portable({ locale: row.locale, blueprint: JSON.parse(String(row.blueprint_json)) }) : null;
     },
     readReceived: (_id, data) => portable(data),
     apply(id, data) {
+      const setup = setupIdOf(id);
+      if (setup !== null) {
+        if (data === null) { db.prepare("DELETE FROM blueprint_setups WHERE setup_id=? AND actor_id=?").run(setup, actor); return; }
+        const { locale, blueprint } = portable(data);
+        if (!putSetup(db, actor, setup, locale, JSON.stringify(blueprint))) throw new ActionError("actions.forbidden", "Setup belongs to a different person", { text_key: "common.error.forbidden" });
+        return;
+      }
       const existing = db.prepare("SELECT actor_id,project_id,revision FROM blueprint_drafts WHERE draft_id=?").get(id);
       if (existing && (existing.actor_id !== actor || existing.project_id !== null)) throw new ActionError("actions.forbidden", "Blueprint belongs to a different scope", { text_key: "common.error.forbidden" });
       if (data === null) {
@@ -55,11 +71,21 @@ export function blueprintConfigReplica(db: ReplicaDatabase, actor: string, space
   });
 }
 
+/** False when the id is another person's, whose setup then stays as it was. */
+function putSetup(db: Pick<ReplicaDatabase, "prepare">, actor: string, id: string, locale: string, body: string): boolean {
+  db.prepare(`INSERT INTO blueprint_setups(setup_id,actor_id,locale,blueprint_json) VALUES(?,?,?,?)
+    ON CONFLICT(setup_id) DO UPDATE SET locale=excluded.locale,blueprint_json=excluded.blueprint_json WHERE actor_id=excluded.actor_id`).run(id, actor, locale, body);
+  return Boolean(db.prepare("SELECT 1 FROM blueprint_setups WHERE setup_id=? AND actor_id=?").get(id, actor));
+}
+
 export const BLUEPRINTS_STORE = "home";
 const BLUEPRINTS_SCHEMA = `
     CREATE TABLE IF NOT EXISTS blueprint_drafts (
       draft_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, project_id TEXT, revision INTEGER NOT NULL,
       locale TEXT NOT NULL, blueprint_json TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS blueprint_setups (
+      setup_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, locale TEXT NOT NULL, blueprint_json TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS adoptions (
       preview_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, origin_project TEXT, origin_detached INTEGER NOT NULL DEFAULT 0, project_id TEXT,
@@ -74,7 +100,7 @@ const BLUEPRINTS_SCHEMA = `
       apply_json TEXT NOT NULL, undo_json TEXT, revision INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (preview_id, part_id)
     );
-  ` + blueprintConfigJournal.schema;
+  ` + blueprintConfigJournal.schema + "\n" + setupConfigJournal.schema;
 
 function forgetBlueprintsProject(db: Pick<ReturnType<typeof openHomeBlockDatabase>, "prepare">, projectId: string): void {
   db.prepare("DELETE FROM adoptions WHERE project_id=? OR (adoption_id IS NULL AND origin_project=?)").run(projectId, projectId);
@@ -135,6 +161,11 @@ function draftTitle(json: SQLOutputValue): Blueprint["title"] {
   if (typeof title === "string") return { literal: title };
   return textRefProblems(title).length ? { literal: "" } : title;
 }
+
+/** Later ones sort after earlier ones, on every computer, also when a deleted one is put back. */
+const newSetupId = () => `${Date.now().toString(36).padStart(9, "0")}-${randomUUID()}`;
+const setupOf = (row: Record<string, SQLOutputValue>): BlueprintSetup =>
+  ({ source: { kind: "saved", setup_id: String(row.setup_id) }, locale: String(row.locale), blueprint: JSON.parse(String(row.blueprint_json)) as Blueprint });
 
 type Scope = Pick<ActionCallContext, "actor_id" | "project_id">;
 type SavedPreview = BlueprintAdoptionPreviewResult;
@@ -231,6 +262,29 @@ export class AdoptionStore {
       const row = draftRow(db, scope, draftId);
       return { source: { kind: "draft", draft_id: draftId, revision: row.revision }, locale: row.locale, blueprint: JSON.parse(row.blueprint_json) as Blueprint };
     });
+  }
+
+  /** The person's own setups, latest saved first. They belong to the person, not to the space they were read from. */
+  setups({ actor_id }: Pick<Scope, "actor_id">): BlueprintSetup[] {
+    return this.access(db => db.prepare("SELECT setup_id, locale, blueprint_json FROM blueprint_setups WHERE actor_id=? ORDER BY setup_id DESC").all(actor_id).map(setupOf));
+  }
+  setup({ actor_id }: Pick<Scope, "actor_id">, id: string): BlueprintSetup {
+    const row = this.access(db => db.prepare("SELECT setup_id, locale, blueprint_json FROM blueprint_setups WHERE setup_id=? AND actor_id=?").get(id, actor_id));
+    if (!row) throw missing();
+    return setupOf(row);
+  }
+  /** The last save wins and hands back what stood before. One that was deleted meanwhile is there again. */
+  saveSetup({ actor_id }: Pick<Scope, "actor_id">, { setup_id = newSetupId(), blueprint }: BlueprintSetupSaveInput, locale: string): BlueprintSetupSaveResult {
+    return this.transaction(db => {
+      const before = db.prepare("SELECT setup_id, locale, blueprint_json FROM blueprint_setups WHERE setup_id=? AND actor_id=?").get(setup_id, actor_id);
+      if (!putSetup(db, actor_id, setup_id, locale, JSON.stringify(blueprint))) throw missing();
+      return { setup: { source: { kind: "saved", setup_id }, blueprint, locale }, previous: before ? setupOf(before) : null };
+    });
+  }
+  deleteSetup(scope: Pick<Scope, "actor_id">, id: string): BlueprintSetup {
+    const setup = this.setup(scope, id);
+    this.access(db => db.prepare("DELETE FROM blueprint_setups WHERE setup_id=? AND actor_id=?").run(id, scope.actor_id));
+    return setup;
   }
 
   /** Drafts and adoptions newest first, a page of each (P1-10); a handle reads the one record it names. */
@@ -333,12 +387,12 @@ export class AdoptionStore {
       .get(actor_id, project_id, skill.install_id, skill.skill_id, String(skill.revision)) !== undefined);
   }
 
-  /** The packages whose scenes this space still holds something of. Outside every project there is no space to hold anything. */
+  /** The packages and saved setups this space still holds something of, by id. Outside every project there is no space to hold anything. */
   scenesInUse({ actor_id, project_id }: Scope): ReadonlySet<string> {
     if (project_id === null) return new Set();
-    return this.access(db => new Set(db.prepare(`SELECT DISTINCT json_extract(a.preview_json,'$.source.plugin_id') AS plugin_id FROM adoption_steps s JOIN adoptions a USING (preview_id)
-      WHERE a.actor_id=? AND a.project_id=? AND a.adoption_id IS NOT NULL AND json_extract(a.preview_json,'$.source.kind')='package' AND ${STILL_HELD}`)
-      .all(actor_id, project_id).map(row => String(row.plugin_id))));
+    return this.access(db => new Set(db.prepare(`SELECT DISTINCT COALESCE(json_extract(a.preview_json,'$.source.plugin_id'),json_extract(a.preview_json,'$.source.setup_id')) AS scene_id FROM adoption_steps s JOIN adoptions a USING (preview_id)
+      WHERE a.actor_id=? AND a.project_id=? AND a.adoption_id IS NOT NULL AND json_extract(a.preview_json,'$.source.kind') IN ('package','saved') AND ${STILL_HELD}`)
+      .all(actor_id, project_id).map(row => String(row.scene_id))));
   }
 
   /** A second scene may have adopted the same explicit layer without writing a new owner revision. */

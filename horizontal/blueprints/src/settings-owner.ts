@@ -3,7 +3,8 @@ import type { BlueprintPart, BlueprintProposal } from "@molis-ai/molis-work-cont
 import type { EffectiveSetting, SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
 import { blueprintsErrors, type BlueprintCurrentValue, type BlueprintOwnerReceipt } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { assertJsonMatches, canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import type { PartOwner, PartScope, PendingOwnerStatus, PlannedPart } from "./owners.js";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { wordsOf, type PartOwner, type PartScope, type PendingOwnerStatus, type PlannedPart } from "./owners.js";
 import type { DiscoveredSetting, SettingBinding, SettingPlan } from "./store.js";
 
 export interface SettingsAccess {
@@ -104,6 +105,19 @@ export async function settingOwner({ access, personal, opening }: PartScope, ass
   }
 
   return {
+    async offer() {
+      const own = declared.filter(({ entry, unavailable }) => entry.layers.includes("project") && !entry.device_only && !unavailable);
+      const values = await readValues(access, own.map(({ entry, binding }) => ({ key: entry.key, binding })), assertCurrent);
+      const proposals: BlueprintProposal[] = [], missed: OwnedTextRef[] = [];
+      for (const { entry, text_owner } of own) {
+        const current = values.get(entry.key), title = "literal" in entry.title ? entry.title : { ...entry.title, owner: text_owner };
+        if (current?.state !== "ok" || current.value_unavailable) { missed.push(title); continue; }
+        // Only what this very space was set to: an inherited value is the person's own, or the owner's default.
+        const set = current.layers ? current.layers.project : current.source === "project" ? current.value : undefined;
+        if (set !== undefined) proposals.push({ kind: "setting", key: entry.key, value: set, name: { literal: wordsOf(title) } });
+      }
+      return { proposals, missed };
+    },
     reviewed: true,
     problem,
     // Decision 97: only the setting's discovered binding identifies its dictionary. Its title can be literal.

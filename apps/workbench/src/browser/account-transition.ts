@@ -2,7 +2,7 @@ import { accountCachePrefix, pageSessionScope } from "../account-cache-key.js";
 import { accountCacheOwner, missingAccountCacheScope, pageDraftScope, type AccountCacheOwner } from "../account-cache-key.js";
 import { composerDraftInner, declaredUnsaved } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import { flushTypedDrafts } from "./browser-utils.js";
-import { FIRST_TASK_KEY, ONBOARDING_ADOPTING_PREFIX } from "./first-task.js";
+import { FIRST_TASK_KEY, ONBOARDING_ADOPTING_PREFIX, OPENING_KEY } from "./first-task.js";
 
 const PLUGIN_PAGE_PREFIX = "molis-plugin-page:";
 export const ONBOARDING_UPLOADS_DB = "molis-onboarding-uploads";
@@ -26,7 +26,7 @@ const scopedNameEntry = (kind: "draft" | "state", base: string): AccountStorageE
 const exactStateKeys = /* @__PURE__ */ new Set([
   "molis-work:return-trips", "molis-work:return-window", "molis-work:return-window-handoff",
   "molis-work-decision-receipt", "molis-work:search-scope", "molis-work:search-landing",
-  "molis-work:onboarding-intro", "molis-work:arrived", "molis-work:kit-package", FIRST_TASK_KEY,
+  "molis-work:onboarding-intro", "molis-work:arrived", "molis-work:kit-package", FIRST_TASK_KEY, OPENING_KEY,
 ]);
 
 /**

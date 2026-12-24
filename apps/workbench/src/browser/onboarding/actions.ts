@@ -2,6 +2,7 @@ import type { AskHost } from "./ask.js";
 import type { Flow } from "./flow.js";
 import { setPaths, toggleGroup } from "./materials.js";
 import type { Render } from "./parts.js";
+import { carryName } from "./setups.js";
 import { folderTaker, keptDrafts, partOpening, type PlanHost } from "./plan.js";
 import { directory, invalidateSource, invalidateSourceForEdit, type Sessions } from "./selection.js";
 import { keepFailure, native, pickedFile, type Saves, type SourceKind, type UploadFile } from "./state.js";
@@ -92,6 +93,7 @@ export function bindActions(host: ActionHost) {
     "empty-project": () => run(() => flow.skip()),
     "no-folder": () => run(() => flow.withoutFolder()),
     back: () => welcome.at === "appearance" ? (welcome.go("language"), render()) : page.at === "ask" ? (welcome.go("appearance"), render()) : run(() => flow.back()),
+    "setups-sort": () => flow.setups.sort(),
     "to-packs": () => run(async () => { page.at = "ask"; }),
     "page-done": () => run(async () => { page.adding = null; source("browser").selected = Boolean(source("browser").text?.trim()); await saves.save(); }, "ob-wish"),
     "sessions-permit": () => run(async () => { await host.sessions.allow(); source("sessions").selected = Boolean(selection.sessions?.allowed); await saves.save(); }),
@@ -129,7 +131,12 @@ export function bindActions(host: ActionHost) {
     if (data.choose) { opening = "openFolder" in data; document.getElementById("ob-pick-" + data.choose)?.click(); }
     else if (data.bring) void run(() => bringing(data.bring as SourceKind, "openFolder" in data), data.bring === "browser" ? "ob-page-text" : "ob-wish");
     else if (data.remove) void run(() => change(() => removeSource(data.remove as SourceKind)), "ob-wish");
-    else if (data.pack) void run(() => flow.choosePack(data.pack!));
+    else if (data.pack) { const settle = carryName(button); void run(() => flow.choosePack(data.pack!)).then(settle, settle); }
+    else if (data.setupOpen !== undefined) flow.setups.open(data.setupOpen);
+    else if (data.setupTick !== undefined) flow.setups.tick(data.setupTick.split(" "), button.getAttribute("aria-checked") === "true");
+    else if (data.setupTrim) void run(() => flow.setups.trim(data.setupTrim!));
+    else if (data.setupCopy) void run(() => flow.setups.copy(data.setupCopy!));
+    else if (data.setupDelete) void run(() => flow.setups.remove(data.setupDelete!));
     else if (data.wish) { selection.journey!.wish = data.wish; void run(() => flow.begin()); }
     else if (data.group) { toggleGroup(host, data.group); void run(() => saves.save()); }
     else if (data.secret) void run(() => flow.decideSecret(data.secret!, data.decision as "strip" | "exclude"));
@@ -195,6 +202,11 @@ export function bindActions(host: ActionHost) {
     else if (field.id === "ob-first-word") choices.firstTask = field.textContent;
   });
   // Drawn again only once the words are done, so the caret never moves under the person's fingers.
+  host.frame.addEventListener("focusin", event => { const { setupName } = (event.target as HTMLElement).dataset; if (setupName) flow.setups.point(setupName); });
+  host.frame.addEventListener("focusout", event => {
+    const field = event.target as HTMLInputElement, id = field.dataset?.setupName;
+    if (id && field.value.trim() !== field.defaultValue) void run(() => flow.setups.rename(id, field.value));
+  });
   host.frame.addEventListener("focusout", event => { if ((event.target as Element).matches?.(".ob-token.is-editable")) render(); });
   host.frame.addEventListener("change", event => {
     const field = event.target as HTMLInputElement;
@@ -218,6 +230,14 @@ export function bindActions(host: ActionHost) {
     if (event.key === "Tab") pointed = false;
     // keyCode 229 is the Enter that confirms an input-method candidate in WebKit, where isComposing is already false.
     if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+    // In the list being put in order, Enter keeps a name, and Escape leaves it as it was and then the list.
+    if (page.sorting && (event.key === "Escape" || event.key === "Enter" && target.dataset.setupName)) {
+      event.preventDefault();
+      if (!target.dataset.setupName) { flow.setups.sort(); return; }
+      if (event.key === "Escape") (target as HTMLInputElement).value = (target as HTMLInputElement).defaultValue;
+      target.blur();
+      return;
+    }
     if (event.key === "Escape" && !document.querySelector(".ob-layer:popover-open")) {
       const back = document.querySelector<HTMLButtonElement>('[data-action="back"]');
       if (back && !target.matches("input, textarea, [contenteditable]")) { event.preventDefault(); back.click(); }

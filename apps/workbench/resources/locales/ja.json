@@ -6346,6 +6346,69 @@
     "workbench.arrange.source.chat-note": "書き出したファイル",
     "workbench.arrange.source.sessions": "このプロジェクトの外部セッション",
     "workbench.arrange.source.sessions-note": "先にプロジェクトの AI の閲覧を許可",
+    "workbench.setups.plugins": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "プラグイン {n} 個"
+      }
+    },
+    "workbench.setups.roles": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "役割 {n} 個"
+      }
+    },
+    "workbench.setups.skills": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "スキル {n} 個"
+      }
+    },
+    "workbench.setups.settings": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "設定 {n} 件"
+      }
+    },
+    "workbench.setups.content": "{kind} {n} 個",
+    "workbench.setups.kind.plugin": "プラグイン",
+    "workbench.setups.kind.role": "役割",
+    "workbench.setups.kind.skill": "スキル",
+    "workbench.setups.kind.setting": "設定",
+    "workbench.setups.skill-off": "{name}（オフ）",
+    "workbench.setups.skill-manual": "{name}（指名したときだけ）",
+    "workbench.setups.opening.home": "ホーム",
+    "workbench.setups.opening.row": "左右 2 画面",
+    "workbench.setups.opening.column": "上下 2 画面",
+    "workbench.setups.opening.one": "開いたときのタブ",
+    "workbench.setups.opening.panes": "{n} 分割",
+    "workbench.setups.opening.row-with": "左に {first}、右に {second}。",
+    "workbench.setups.opening.column-with": "上に {first}、下に {second}。",
+    "workbench.setups.opening.with": "{names} を開きます。",
+    "workbench.setups.opening.note": "開いていた文書は記録しません。",
+    "workbench.setups.include": "{name} を含める",
+    "workbench.setups.missed": "{name} を読み取れませんでした。ほかは保存できます。",
+    "workbench.setups.left-behind": "以前に選んだ対象やアカウントは引き継がれません。使うときに選んでください。",
+    "workbench.setups.open": "この配置を保存",
+    "workbench.setups.save-title": "この配置を保存",
+    "workbench.setups.save-as": "この配置を保存。名前は",
+    "workbench.setups.stays": "文書・選んだ項目・アカウント・キーは、ここに残ります。",
+    "workbench.setups.keep": "保存",
+    "workbench.setups.not-now": "やめる",
+    "workbench.setups.reading": "このプロジェクトの配置を確認しています…",
+    "workbench.setups.saved": "「{name}」を保存しました。新規プロジェクトで選べます",
+    "workbench.setups.mine": "自分で保存したもの",
+    "workbench.setups.ready": "用意したもの",
+    "workbench.setups.sort": "整理",
+    "workbench.setups.sorted": "完了",
+    "workbench.setups.name": "名前",
+    "workbench.setups.trim": "減らす",
+    "workbench.setups.copy": "複製",
+    "workbench.setups.delete": "削除",
+    "workbench.setups.copy-name": "{name} 2",
+    "workbench.setups.deleted": "「{name}」を削除しました。作成済みのプロジェクトはそのままです",
+    "workbench.setups.renamed": "「{name}」に変更しました",
+    "workbench.arrange.or-folder": "またはフォルダーを開く",
     "workbench.arrange.packs": "または用意したセットから",
     "workbench.arrange.open-folder": "フォルダーを開く",
     "workbench.arrange.open-folder-note": "中身から始める",

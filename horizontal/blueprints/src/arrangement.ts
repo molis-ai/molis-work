@@ -2,7 +2,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { randomUUID } from "node:crypto";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { Blueprint, BlueprintPart } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { sceneIdOf, type Blueprint, type BlueprintPart } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import {
   ARRANGEMENT_PROVIDER_ID, arrangementActions as a, arrangementErrors, type ArrangementMaterial, type ArrangementPlugin, type ArrangementProposal,
   type ArrangementProposeInput, type ArrangementScene, type ArrangementState, type ArrangementTargetKind,
@@ -47,9 +47,9 @@ const words = (ref: Blueprint["title"]) => "literal" in ref ? ref.literal : ref.
 function sceneRow({ source, blueprint }: SceneSnapshot, used: ReadonlySet<string>): ArrangementScene {
   const of = <K extends BlueprintPart["proposal"]["kind"]>(kind: K) => blueprint.parts.flatMap(({ proposal }) =>
     proposal.kind === kind && !("put_away" in proposal) ? [proposal as Extract<BlueprintPart["proposal"], { kind: K }>] : []);
-  return { source, title: words(blueprint.title), work: words(blueprint.purpose.work), plugins: of("plugin").map(part => words(part.name)),
-    roles: of("role").map(part => words(part.template.title)), first_task: words(blueprint.example_task.input),
-    ...(source.kind === "package" && used.has(source.plugin_id) && { in_use: true }) };
+  return { source, title: words(blueprint.title), ...(blueprint.purpose && { work: words(blueprint.purpose.work) }), plugins: of("plugin").map(part => words(part.name)),
+    roles: of("role").map(part => words(part.template.title)), ...(blueprint.example_task && { first_task: words(blueprint.example_task.input) }),
+    ...(used.has(sceneIdOf(source)) && { in_use: true }) };
 }
 
 /**
@@ -82,6 +82,8 @@ function sceneOf(input: ArrangementProposeInput, plugins: ReadonlyMap<string, Ar
 /** The tools of an arranging conversation (118-2). Every one asks first which arrangement its round belongs to; none opens or makes anything. */
 export function arrangementProvider(host: ArrangementHostPorts): ActionProviderRegistration {
   const store = new AdoptionStore(host.home);
+  /** The person's own saved setups, then the ready-made scenes. */
+  const scenes = (caller: ActionExecutionContext): SceneSnapshot[] => [...store.setups(caller), ...host.packs(caller)];
   const handlers = [
     bindActionHandler(a.state, async (_input, caller) => {
       const record = host.current(caller), [space, materials] = await Promise.all([host.space(caller, record), host.readable(record)]);
@@ -91,7 +93,7 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
     bindActionHandler(a.scenes, (_input, caller) => {
       const { project_id } = host.current(caller), used = store.scenesInUse({ actor_id: caller.actor_id, project_id });
       assertCurrent(caller);
-      return { scenes: host.packs(caller).map(scene => sceneRow(scene, used)) };
+      return { scenes: scenes(caller).map(scene => sceneRow(scene, used)) };
     }),
     bindActionHandler(a.material, async (input, caller) => {
       const record = host.current(caller), text = await host.material(record, input.label);
@@ -110,13 +112,13 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
     bindActionHandler(a.propose, async (input, caller) => {
       const { understanding, title, first_task, gaps = [] } = input;
       if (input.scene !== undefined) {
-        const scene = host.packs(caller).find(({ source }) => source.kind === "package" && source.plugin_id === input.scene);
-        if (!scene) throw new ActionError("actions.input_invalid", "No ready-made scene has this id. Use a source.plugin_id from arrangement.scenes.list.", { text_key: "common.error.invalid" });
+        const scene = scenes(caller).find(({ source }) => sceneIdOf(source) === input.scene);
+        if (!scene) throw new ActionError("actions.input_invalid", "No scene has this id. Use a source.plugin_id or source.setup_id from arrangement.scenes.list.", { text_key: "common.error.invalid" });
         if (input.plugins?.length || input.put_away?.length || input.roles?.length) throw new ActionError("actions.input_invalid",
           "A ready-made scene is proposed as it is: leave out plugins, put_away and roles, or leave out scene and list your own.", { text_key: "common.error.invalid" });
         await caller.beforeEffect(); assertCurrent(caller);
         const record = host.current(caller), change_id = randomUUID();
-        // The package itself is what is previewed and adopted, so its Skills and connections come along and the space knows which scene it holds.
+        // The scene itself is what is previewed and adopted, so its Skills and connections come along and the space knows which one it holds.
         const proposal: ArrangementProposal = { source: scene.source, understanding, title, first_task, plugins: pluginsOpened(scene.blueprint), put_away: [], unknown_plugins: [], gaps };
         host.keepProposal(record, proposal, { change_id, proposal: record.proposal, blueprint: null });
         return { change_id, unknown_plugins: [], proposal };
@@ -150,6 +152,11 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
       host.keepProposal(record, proposal);
       return { proposal };
     }),
+    bindActionHandler(a.setup, (_input, caller) => {
+      assertCurrent(caller);
+      if (!caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID) throw new ActionError("actions.project_required", "Only a project can be saved as a setup", { text_key: "common.error.project-required" });
+      return { opened: true as const };
+    }),
     bindActionHandler(a.tidy, (_input, caller) => {
       assertCurrent(caller);
       if (!caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID) throw new ActionError("actions.project_required", "Only a project can be tidied up", { text_key: "common.error.project-required" });
@@ -157,5 +164,5 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
     }),
   ];
   return { provider: { provider_id: ARRANGEMENT_PROVIDER_ID, kind: "system", title: "Arranging a space", title_text: { owner: "workbench", key: "workbench.provider.arrangement" } },
-    definitions: [a.state, a.scenes, a.material, a.propose, a.undo, a.tidy], handlers };
+    definitions: [a.state, a.scenes, a.material, a.propose, a.undo, a.tidy, a.setup], handlers };
 }

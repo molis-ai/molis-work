@@ -12,6 +12,7 @@ import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/test
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { pullShop } from "./fixtures/git-pull-shop.js";
+import { NEXT } from "./fixtures/github-pulls.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
@@ -54,11 +55,18 @@ test("another page in the folder is told of its branch's pull request as Git's p
   assert.deepEqual(await here(s.folder), ["failed", 1, false, 1, false], "not pushed, it changes nothing about what GitHub has");
   run("push", "-q", "origin", "feature/pickup");
   assert.equal((await here(s.folder))?.at(-1), true, "what was read is of an older commit");
+  // GitHub is ahead of this folder: what was read is the newest there is, and nobody looks here for a commit that is not here.
+  mine.headRefOid = NEXT;
+  await s.actions.invoke(gitActions.pullsList, {});
+  assert.equal((await here(s.folder))?.at(-1), false);
 
   // What is done on Git's page is read there in the one that is open, and told from then on.
   mine.headRefOid = run("rev-parse", "HEAD"); mine.checks = mine.checks.map(check => ({ ...check, conclusion: "SUCCESS" })); mine.threads = mine.threads.map(thread => ({ ...thread, isResolved: true })); mine.reviewDecision = "CHANGES_REQUESTED";
   await s.actions.invoke(gitActions.pullsRead, { number: 18 });
   assert.deepEqual(await here(s.folder), ["changes", 0, false, 0, false], "every check passed, and it is not done all the same");
+  const at = async () => (await s.actions.invoke(gitActions.pullsHere, {})).pull!.read_at, read_at = await at();
+  await s.actions.invoke(gitActions.pullsRead, { number: 16 });
+  assert.equal(await at(), read_at, "another one read since is no news of this one");
 
   // Git's page opens on the project's default folder: from any other one, the same number may be another repository's.
   const id = s.project.project_id, other = join(s.s.home, "other");

@@ -19,7 +19,7 @@ const strips = new WeakMap<Page, Shown>();
 /** Reading it takes a look at the folder's branch, not at GitHub; within one round it is not looked at more often. */
 const FRESH_MS = 15_000;
 /** Git is off, or not there: what it said last is not said any more. */
-const GONE = new Set(["actions.unavailable", "actions.missing", "actions.forbidden", "actions.plugin_disabled", "actions.plugin_unavailable", "actions.provider_stopped"]);
+const GONE = new Set(["actions.unavailable", "actions.missing", "actions.forbidden", "actions.plugin_disabled", "actions.plugin_unavailable", "actions.plugin_permission", "actions.provider_stopped", "git.workspace_unavailable"]);
 
 const STATES: Readonly<Record<string, readonly [StateRingState, () => string]>> = {
   changes: ["answer", () => uiText("coding.pull.changes")],
@@ -49,8 +49,10 @@ export function pullStripHtml(pull: PullHere): string {
 function draw({ element, pull }: Shown): void {
   element.hidden = pull === null;
   if (!pull) return;
-  element.innerHTML = pullStripHtml(pull);
-  element.title = uiText.text("coding.pull.open", { number: pull.number, title: pull.title, time: format.date(pull.read_at, "time") });
+  // Read again and again: what says the same is left as it is, its ring turning and a press on it under way.
+  const html = pullStripHtml(pull);
+  if (element.dataset.drawn !== html) { element.dataset.drawn = html; element.innerHTML = html; }
+  element.title = uiText.text("coding.pull.open", { number: pull.number, title: pull.title, time: format.date(pull.read_at, "month-day-time") });
 }
 
 /** Reads it again when the conversation, its folder, the branch or its round is another one. A worktree of its own is on a branch of its own. */

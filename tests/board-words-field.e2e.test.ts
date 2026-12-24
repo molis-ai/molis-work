@@ -20,7 +20,7 @@ import { renderMolisWorkWorkbenchStylesheet } from "../apps/workbench/dist/page-
 const directory = await mkdtemp(join(tmpdir(), "board-words-e2e-"));
 const harness = await ChromeHarness.start(directory);
 const client = harness && (await build({
-  stdin: { contents: `export { paintBoard as coding } from "./plugins/native/coding/src/browser/task-lines.ts"; export { patchBoard as assistant } from "./apps/workbench/src/browser/assistant/work-objects.ts";`, resolveDir: process.cwd(), loader: "ts" },
+  stdin: { contents: `export { paintBoard as coding } from "./plugins/native/coding/src/browser/task-lines.ts"; export { patchBoard as assistant } from "./apps/workbench/src/browser/assistant/work-objects.ts"; export { boardHand } from "@molis-ai/molis-work-plugin-sdk/ui";`, resolveDir: process.cwd(), loader: "ts" },
   bundle: true, format: "iife", globalName: "boards", platform: "browser", write: false,
 })).outputFiles[0]!.text;
 after(async () => { await harness?.close(); await rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); });
@@ -70,5 +70,15 @@ for (const end of ["coding", "assistant"] as const) for (const measured of [fals
     assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     // A new step's field starts on one line again, whatever was in the one before.
     await draw(board({ at: "+" }));
+    assert.deepEqual(await look(), { height: 30, scrolls: false });
+    // Sent, the same field is there for the next step, empty and on one line.
+    await page.evaluate(`globalThis.sent = []; globalThis.kept = ${field}; kept.focus();
+      globalThis.hand = boards.boardHand(place, { at: "+" }, { change: async change => { sent.push(change.title); return { told: true }; }, goOn() {}, redraw() {}, explain: String });
+      place.addEventListener("submit", event => hand.submit(event))`);
+    await type("第一行\n第二行\n第三行");
+    assert.ok((await look()).height > 30);
+    await page.evaluate("kept.form.requestSubmit()");
+    await page.wait("sent.length === 1 && kept.value === ''");
+    assert.equal(await page.evaluate(`${field} === kept`), true);
     assert.deepEqual(await look(), { height: 30, scrolls: false });
   });

@@ -6,7 +6,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { gitEditor } from "./fixtures/git-edit-drafts.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
-import { cardStands } from "./fixtures/review-card.js";
+import { cardBroke, cardStands } from "./fixtures/review-card.js";
 
 const chrome = sharedGoalChrome();
 const APPROVE = "[data-host-review-slot] [data-agent-review-approve]", ASKED = "[data-page-dialog=confirm][open]";
@@ -31,7 +31,8 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   await browser.waitFor(`document.querySelector('${APPROVE}')?.checkVisibility({ visibilityProperty: true })`, 30_000);
   // Decisions are counted and answered here, so the same card is pressed again and again.
   await browser.evaluate(`(() => { const send = window.fetch; window.decided = 0; window.fetch = (...given) => String(given[0]?.url ?? given[0]).includes("/api/agent/reviews/decide")
-    ? (window.decided++, Promise.resolve(new Response(JSON.stringify({ error: "not now", code: "stub" }), { status: 409, headers: { "content-type": "application/json" } }))) : send(...given); })()`);
+    ? (window.decided++, Promise.resolve(new Response(JSON.stringify({ error: "not now", code: "stub" }), { status: 409, headers: { "content-type": "application/json" } })))
+    : window.older && String(given[0]?.url ?? given[0]).includes("/api/agent/reviews?") ? send(...given).then(async answer => { await window.older; const body = await answer.json(); setTimeout(() => window.reread++, 100); return new Response(JSON.stringify({ ...body, omitted: 1 }), { headers: { "content-type": "application/json" } }); }) : send(...given); })()`);
   const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)), page = (name: string, value: string) => frame.evaluate(`void document.querySelector('[data-git-reviews]').style.setProperty('${name}', '${value}')`);
   /** Long enough for the card to be read, as it stands now. */
   const still = () => cardStands(browser, APPROVE);
@@ -45,6 +46,7 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
     await browser.waitFor(`window.decided > 0 || document.querySelector('${ASKED}')`, 10_000);
     const asked = await browser.evaluate<boolean>(`document.querySelector('${ASKED}') !== null`), decided = await browser.evaluate<number>("window.decided");
     assert.equal(decided, asked ? 0 : 1);
+    if (asked) t.diagnostic(`asked: ${await cardBroke(browser)}`);
     if (asked) { await browser.click(`${ASKED} [type=button]`); await browser.waitFor(`!document.querySelector('${ASKED}')`); }
     await browser.waitFor(`document.querySelector('${APPROVE}')?.disabled === false`);
     await still();
@@ -96,6 +98,14 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   await toast("Gone", 1); await browser.waitFor(`!${TOAST}`, 10_000); await still();
   assert.equal(await pressed(), "decided", "the same window without it");
   await browser.setViewport(900, 900); await still();
+
+  // Something older is under the card, and the list is read again with nothing new in it: nothing the person has read is another.
+  const asksBack = async () => { await over(line); await still(); assert.equal(await pressed(), "asked"); await bare(); };
+  await browser.evaluate("void (window.reread = 0, window.older = Promise.resolve())"); await asksBack();
+  await browser.waitFor("document.querySelector('[data-host-review-slot] [data-review-more]')");
+  await browser.evaluate("void (window.older = new Promise(resolve => { window.answer = resolve; }))"); await asksBack(); await still();
+  await browser.evaluate("void (window.reread = 0, window.answer())"); await browser.waitFor("window.reread > 0");
+  assert.equal(await pressed(), "decided", "read again, with nothing new in it");
 
   await browser.evaluate(`void (document.querySelector('${APPROVE}').closest('[data-agent-review-item]').querySelector('.agent-review-doc p').append(" and more"))`); await wait(100);
   assert.equal(await pressed(), "asked", "it says something else than a moment ago");

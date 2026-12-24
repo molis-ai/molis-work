@@ -1,4 +1,4 @@
-import path from "node:path";
+import { dropHomeTable, existingHomeTable, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import { isRecord, type SettingsWriteReceipt, type SyncDocumentStorage } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { readTextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -191,23 +191,54 @@ export function shelfDocumentStorage(storage: SyncDocumentStorage, validate: (va
   };
 }
 
+export interface ActiveShelfJob {
+  readonly controller: AbortController;
+  readonly item_ids: readonly string[];
+  paths: readonly string[];
+}
+
 /**
  * The runs this process has under way, with the copies each is reading: every opening of one shelf (the panel, an Agent's action, the sync
- * replica) sees the same ones, and a job the process never finished stops blocking once it cannot still be alive.
+ * replica) sees the same ones via `homeSlot` (keyed canonically by realpath/case), and a job the process never finished stops blocking
+ * once it cannot still be alive or when its shelf Host closes.
  */
-export const activeJobs = new Map<string, { readonly controller: AbortController; readonly item_ids: readonly string[]; readonly paths: readonly string[] }>();
-export const jobKey = (root: string, jobId: string) => JSON.stringify([path.resolve(root), jobId]);
+const activeJobTables = homeSlot(
+  "shelf-active-jobs",
+  () => new Map<string, ActiveShelfJob>(),
+  {
+    release: runs => {
+      for (const run of runs.values()) run.controller.abort(shelfErrors.cancelled("Shelf job cancelled", { key: "shelf.error.job-cancelled" }));
+      runs.clear();
+    },
+  },
+);
 
-const runsUnderWay = (root: string) => {
-  const home = path.resolve(root);
-  return [...activeJobs].flatMap(([key, run]) => (JSON.parse(key) as [string, string])[0] === home ? [run] : []);
-};
+export function registerActiveJob(root: string, jobId: string, run: ActiveShelfJob): void {
+  homeTable(root, activeJobTables).set(jobId, run);
+}
+
+export function unregisterActiveJob(root: string, jobId: string, run: ActiveShelfJob): void {
+  const runs = existingHomeTable(root, activeJobTables);
+  if (!runs || runs.get(jobId) !== run) return;
+  runs.delete(jobId);
+  if (runs.size === 0) dropHomeTable(root, activeJobTables, runs);
+}
+
+export function activeJob(root: string, jobId: string): ActiveShelfJob | undefined {
+  return existingHomeTable(root, activeJobTables)?.get(jobId);
+}
+
+export function releaseActiveJobs(root: string): void {
+  dropHomeTable(root, activeJobTables);
+}
+
+const runsUnderWay = (root: string): ActiveShelfJob[] => [...(existingHomeTable(root, activeJobTables)?.values() ?? [])];
 
 /** The copies the runs of this shelf are reading: an edit meanwhile leaves them in place until those runs end. */
 export const pathsInUse = (root: string): string[] => runsUnderWay(root).flatMap(run => run.paths);
 
 export function isStaleJob(job: ShelfJobRecord, root: string): boolean {
-  return !activeJobs.has(jobKey(root, job.job_id));
+  return !existingHomeTable(root, activeJobTables)?.has(job.job_id);
 }
 
 /** Whether a run is reading this material, with a job row or as a trial only (`tryShelfRecipe`). */

@@ -102,7 +102,7 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     let reason;
     try{
       if(text){
-        if(given({materials:[{title:text.split("\\n",1)[0].slice(0,80),text}]}))return;
+        if(given({ask:true,materials:[{title:text.split("\\n",1)[0].slice(0,80),text}]}))return;
         await request(shelf+"/items",{method:"POST",body:{text}});
         reason=word("workbench.desktop-shelf.no-message-box");
       }else{
@@ -123,7 +123,7 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
           files.push(new File([blob],name?decodeURIComponent(name):entry.name,{type:blob.type==="application/octet-stream"?(entry.words?"text/plain":""):blob.type}));
           read.push(id);
         }
-        if(files.length&&!given({files}))reason=word("workbench.desktop-shelf.no-message-box");
+        if(files.length&&!given({ask:true,files}))reason=word("workbench.desktop-shelf.no-message-box");
         else if(transit)await Promise.allSettled(read.map(id=>request(item(id)+"/delete",{method:"POST",body:{}})));
       }
     }catch(error){reason=request.text(error);}

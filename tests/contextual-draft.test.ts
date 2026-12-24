@@ -3,7 +3,7 @@ import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -14,7 +14,8 @@ import type { ContextualDraft, SurfaceFocus, SurfaceLanding } from "@molis-ai/mo
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { contextualCandidates } from "../apps/local-host/dist/contextual/ranking.js";
 import { screenModelMaterial, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
-import { draftIntake, draftRequest, draftSeveral, handleContextualHttp, type DraftModel, type DraftPorts, type DraftTarget } from "@molis-ai/molis-work-app-local-host";
+import { draftIntake, draftRequest, draftSeveral, handleContextualHttp, pluginPagesFor, type DraftModel, type DraftPorts, type DraftTarget } from "@molis-ai/molis-work-app-local-host";
+import { releaseHomeTables } from "@molis-ai/molis-work-host-base";
 /** Drafting sets no clock of its own (SUP-06): every draft is given the signal that ends it; nothing here cancels it. */
 const live = new AbortController().signal;
 
@@ -503,5 +504,104 @@ test("PR-07 / P0-10: draftData redacts secrets before cutting neighbourhood boun
     assert.ok(!data.source.title.includes(prefix), `${name}: title leaked raw prefix`);
     assert.ok(!data.source.heading_path[0]!.includes(prefix), `${name}: heading_path leaked raw prefix`);
     assert.ok(draft.notes.length > 0, `${name}: redaction notes should be recorded`);
+  }
+});
+
+test("P2-7a: ContextualDraft reports multiple from intake.multiple rather than guessing from newlines", async () => {
+  const views: ActionView[] = [
+    view(todo, "todo.items.create", { intake: intake("todo", { multiple: true, prepare: { capability_id: "todo.fragment.offers" } }), input_schema: SCHEMA, subject_kinds: ["todo_item"] }),
+    view(todo, "todo.fragment.offers", { ...defineFragmentOffersAction("todo.fragment.offers", [FRAGMENT_ANY_OBJECT], "t", [], [
+      { offer_id: "todo", title: "记成待办", intent: "advance", apply: "record", hint: "h", action: { capability_id: "todo.items.create" } }]).action }, "query"),
+    view(pages, "lingguang.create", { intake: intake("idea", { material_field: "body" }), input_schema: IDEA_SCHEMA, subject_kinds: ["idea_item"] }),
+  ];
+  const { actions } = recorder(views);
+  const singleLineTodo = await draftRequest(
+    { request_id: "r-mult-1", action: { capability_id: "todo.items.create" }, intake_id: "todo", said: "发海报并确认工期" },
+    views,
+    { actions, ports: ports(), signal: live },
+  );
+  assert.equal(singleLineTodo.multiple, true, "single-line sentence for multiple-capable intake reports multiple: true");
+
+  const focusTodo = await draftRequest(
+    { request_id: "r-mult-2", key: keyOf(views, "todo"), focus: hand() },
+    views,
+    { actions, ports: ports(), signal: live },
+  );
+  assert.equal(focusTodo.multiple, true, "focus draft for multiple-capable intake reports multiple: true");
+
+  const multiLineIdea = await draftRequest(
+    { request_id: "r-mult-3", action: { capability_id: "lingguang.create" }, intake_id: "idea", said: "第一行\n第二行" },
+    views,
+    { actions, ports: ports(), signal: live },
+  );
+  assert.equal(multiLineIdea.multiple, undefined, "multiline sentence for non-multiple intake never reports multiple");
+});
+
+test("P2-8b: contextual directory cache lives in homeSlot, normalizes Home spellings, and clears on directory change or Home close", async t => {
+  const root = mkdtempSync(join(tmpdir(), "contextual-home-slot-"));
+  const home = join(root, "real-home");
+  const alias = join(root, "link-home");
+  mkdtempSync(join(root, "probe-"));
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(home, { recursive: true });
+  symlinkSync(home, alias);
+  t.after(() => {
+    releaseHomeTables(home);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const views = directory();
+  let discovers = 0;
+  let currentHome = home;
+  const server = createServer((request, response) => {
+    void handleContextualHttp(request, response, new URL(request.url!, "http://local"), {
+      homeDirectory: currentHome,
+      scope: "slot-project",
+      actor_id: "user",
+      actions: () => ({
+        discover: async () => { discovers += 1; return views; },
+        invoke: async () => ({ offers: [] }),
+      }),
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const askCandidates = async () => {
+    const response = await fetch(`${base}/api/contextual/candidates`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ pane_id: "main", focus: hand() }),
+    });
+    assert.equal(response.status, 200);
+  };
+  try {
+    await askCandidates();
+    assert.equal(discovers, 1);
+
+    // Symlink spelling of the same Home hits the canonical homeSlot cache within TTL.
+    currentHome = alias;
+    await askCandidates();
+    assert.equal(discovers, 1, "symlink spelling shares the canonical homeSlot directory cache");
+
+    // Plugin directory change immediately invalidates the Home's directory cache.
+    pluginPagesFor(home).events.directory("slot-project");
+    await askCandidates();
+    assert.equal(discovers, 2, "directory event clears the cached directory without waiting for TTL");
+
+    // Closing the Home's ShellEvents before releaseHomeTables drops the slot so it rebinds rather than staying pinned.
+    pluginPagesFor(home).events.close();
+    await askCandidates();
+    assert.equal(discovers, 3, "closing ShellEvents drops the contextual directory slot");
+
+    // Closing the Home releases the homeSlot cleanly and a fresh PluginPageAuthority invalidates again.
+    releaseHomeTables(home);
+    currentHome = home;
+    await askCandidates();
+    assert.equal(discovers, 4, "releaseHomeTables drops the contextual directory slot");
+    pluginPagesFor(home).events.directory("slot-project");
+    await askCandidates();
+    assert.equal(discovers, 5, "reopened PluginPageAuthority directory events invalidate the fresh slot");
+  } finally {
+    server.close();
   }
 });

@@ -127,14 +127,16 @@ export function createPageMessages(options: Options) {
   document.addEventListener("molis:assistant-open", async (event) => {
     const raw = (event as CustomEvent<Open>).detail, detail: Partial<Open> = raw && typeof raw === "object" ? raw : {}, before = document.activeElement;
     const named = typeof detail.work_id === "string" && detail.work_id ? detail.work_id : "";
+    const files = Array.isArray(detail.files) ? detail.files : [];
+    const hasMaterials = Array.isArray(detail.materials) && detail.materials.length > 0;
     if (named) { if (!listed(named) && !await findWork(named)) return; composer.toAssistant(); composer.askAssistant(); if (named === session.curId) void reload().then(poll); else void switchTo(named); }
-    else { composer.toAssistant(); if (detail.ask) composer.askAssistant(); if (detail.new === true) void heading.startNew(); }
+    else { composer.toAssistant(); if (detail.ask || files.length > 0 || hasMaterials) composer.askAssistant(); if (detail.new === true) void heading.startNew(); }
     const source = tidySource(detail.source);
     const held = tray.files.length, count = appendOpenMaterials(tray, detail, source, tidyMessage);
     const put = tray.files.slice(held);
     if (count) tray.sel = null; materials.paintMats();
     // The message box reads files like any given to it; only this window itself can hand one over. Cancelling says it has what came.
-    const files = Array.isArray(detail.files) ? detail.files : [], placed = typeof detail.placed === "function" ? detail.placed : null;
+    const placed = typeof detail.placed === "function" ? detail.placed : null;
     const brought = placed && files.length ? composer.bringFiles(files) : null, attached = placed ? !!brought?.added : files.length > 0 && composer.addFiles(files);
     if (count || attached) event.preventDefault();
     // Said also when nothing of it was new: what was let go is in the message already.

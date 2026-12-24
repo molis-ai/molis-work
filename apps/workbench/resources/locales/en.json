@@ -4111,9 +4111,9 @@
     "workbench.agent-review.hand-once": "This time",
     "workbench.agent-review.hand-once-desc": "Only this part. It can still be asked to improve it afterwards",
     "workbench.agent-review.hand-always": "Always",
-    "workbench.agent-review.hand-always-desc": "In this project, work goes to it without asking you again. Take it back any time in Settings › Permissions",
+    "workbench.agent-review.hand-always-desc": "In this project, work goes to it without asking you again, except for which folder when there are several. Take it back any time in Settings › Permissions",
     "workbench.agent-review.hand-no": "No",
-    "workbench.agent-review.hand-no-desc": "This part does not go to it, and the AI is told",
+    "workbench.agent-review.hand-no-desc": "This part does not go to it. The AI is told, and does not ask to hand it anything again in this turn",
     "workbench.agent-review.deck-fix-desc": {
       "plural_arg": "n",
       "forms": {
@@ -5123,7 +5123,7 @@
     "workbench.assistant-review.decision-hint": "Allow runs this once. If you decline, the action stays unrun and the assistant is told.",
     "workbench.assistant-review.hand-over": "Hand “{title}” to {plugin}",
     "workbench.assistant-review.hand-over-kind": "Hand to another plugin",
-    "workbench.assistant-review.hand-over-hint": "“Always” covers this project only. Take it back any time in Settings › Permissions.",
+    "workbench.assistant-review.hand-over-hint": "“Always” covers this project only; which folder is still asked when there are several. Take it back any time in Settings › Permissions. With “No”, it is not asked for again in this turn.",
     "workbench.assistant-review.hand-over-folder-hint": "Choose the folder it works in, then decide.",
     "workbench.assistant-review.edit-file": "Edit a file",
     "workbench.assistant-review.exact-arguments-capability": "Exact arguments and capability",

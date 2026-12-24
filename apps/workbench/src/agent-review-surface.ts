@@ -80,7 +80,8 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-doc dt { color:var(--muted); }
 .agent-review-doc dd { margin:0; }
 .agent-review-fields dd { white-space:pre-wrap; max-height:220px; overflow:auto; }
-.agent-review-text > summary { cursor:pointer; }
+.agent-review-doc .agent-review-text { margin-top:0; }
+.agent-review-doc .agent-review-text > summary { color:inherit; font-size:inherit; }
 .agent-review-text__body { margin-top:4px; max-height:320px; overflow:auto; white-space:pre-wrap; }
 .agent-review-target { color:var(--ink); }
 .agent-review-meta { color:var(--muted); margin:4px 0 0; }
@@ -480,7 +481,7 @@ function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, 
     document.kind === "command" && readable && leakedMarkup([document.command, ...document.args].join(" ")) ? `<p class="agent-review-warning" role="note">${word("workbench.agent-review.leaked-markup", { example: "</arg…>, <item>" })}</p>` : "",
   ].join("");
   // What the round asked in full, folded away; a card that cannot be read already says so above and has nothing to open.
-  const details = readable || document.kind === "text-edit" ? renderAgentReviewDocument(document, p, change, { checks: Boolean(checks) }) : "";
+  const details = readable || document.kind === "text-edit" ? renderAgentReviewDocument(document, p, change, { checks: Boolean(checks), headed: true }) : "";
   // What goes to another plugin, as whom and into which folder is what the yes is about: it stands on the card, not behind it.
   const open = readable && handsOver(document), folders = open ? document.folders : undefined;
   const more = open ? "" : details ? renderButton({ variant: "ghost", icon: "chevron-down", label: uiText.text(document.kind === "text-edit" ? "workbench.agent-review.deck-more-diff" : "workbench.agent-review.deck-more-detail"),
@@ -665,7 +666,8 @@ function renderFileChange(document: FileChangesDocument, file: FileChangesDocume
 }
 
 export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick<AgentReviewPrimitives, "escape" | "icon">, prepared?: ReviewTextChange | null,
-  shown: { readonly checks?: boolean } = {}): string {
+  /** `checks`: they stand apart. `headed`: what it is stands above already, as the card's question. */
+  shown: { readonly checks?: boolean; readonly headed?: boolean } = {}): string {
   if (document.kind !== "text-edit" && !isReviewDocumentReadable(document)) {
     return `<div class="agent-review-doc" data-agent-review-kind="${p.escape(document.kind)}"><p>${p.escape(uiText.text("workbench.agent-review.unreadable"))}</p></div>`;
   }
@@ -713,7 +715,9 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
       // Which field holds the exact arguments is its key, set by the Host; its label is only for reading.
       const isExact = (field: { key?: string }) => field.key === "exact-arguments";
       const exact = document.fields.filter(isExact), readable = document.fields.filter(field => !isExact(field));
-      return `<div class="agent-review-doc" data-agent-review-kind="tool-operation">${ownerCard}<p class="agent-review-meta">${wordsHtml(document.summary_text, p.escape)}</p>${readable.length ? `<dl class="agent-review-fields">${readable.map(field => `<dt>${wordsHtml(field.label_text, p.escape)}</dt>${field.value_text
+      const said = shown.headed === true && !registered?.title;
+      if (said && !ownerCard && !document.fields.length) return "";
+      return `<div class="agent-review-doc" data-agent-review-kind="tool-operation">${ownerCard}${said ? "" : `<p class="agent-review-meta">${wordsHtml(document.summary_text, p.escape)}</p>`}${readable.length ? `<dl class="agent-review-fields">${readable.map(field => `<dt>${wordsHtml(field.label_text, p.escape)}</dt>${field.value_text
         ? `<dd>${wordsHtml(field.value_text, p.escape)}</dd>` : `<dd translate="no">${field.opens === undefined ? p.escape(field.value) : renderOpens(field.opens, field.value ?? "", p.escape)}</dd>`}`).join("")}</dl>` : ""}${exact.map(field => `<details class="agent-review-bounds" data-review-detail="arguments"><summary>${p.escape(uiText.text("workbench.agent-review.arguments"))}</summary><pre>${p.escape(field.value ?? "")}</pre></details>`).join("")}</div>`;
     }
     case "mcp": return `<div class="agent-review-doc" data-agent-review-kind="mcp"><p>${p.escape(document.server + " · " + document.tool)}</p><pre translate="no">${p.escape(document.arguments_json)}</pre></div>`;

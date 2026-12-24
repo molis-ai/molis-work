@@ -532,11 +532,21 @@ test("105-1b: one submission sends only the answered cards, a lasting allow alon
   assert.doesNotThrow(() => new Function(`return ${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}`), "the page program, planner included, parses");
 });
 
+test("a card whose heading is what the operation says does not say it again below, and one a plugin titled itself keeps both", () => {
+  const review = row(), summary = [{ owner: "workbench", key: "workbench.assistant-review.hand-over", args: textArgs({ title: "按钮", plugin: "Coding" }) }];
+  const deck = (more: object) => { review.request.document = { kind: "tool-operation", tool: "publish", summary_text: summary, fields: [], ...more } as never; return renderAgentReviewSurface({ rows: [review], primitives: p }); };
+  const times = (card: string, text: string) => card.split(text).length - 1;
+  const bare = deck({}), listed = deck({ fields: [{ key: "address", label_text: ["地址"], value: "example.com" }] }), titled = deck({ plugin_review: { kind: "send", title: "发布这一版", fields: [] } });
+  assert.deepEqual([times(bare, "把「按钮」交给 Coding 做"), /data-deck-more=/u.test(bare)], [1, false], "there is nothing more to open");
+  assert.deepEqual([times(listed, "把「按钮」交给 Coding 做"), times(listed, "example.com"), /data-deck-more=/u.test(listed)], [1, 1, true]);
+  assert.ok(times(titled, "把「按钮」交给 Coding 做") === 1 && titled.includes("发布这一版"));
+});
+
 test("a part that may go to another plugin is asked in the words for it on both cards: once, for good, or no, with the folder to pick where several could be meant", () => {
   const review = row(), words = (key: string, literal: string) => ({ key, label_text: [{ owner: "workbench", key: `workbench.assistant-review.field.${key}` }], value: literal });
   review.request.remember_tool = true;
   review.request.document = { kind: "tool-operation", tool: "delegate-work", summary_text: [{ owner: "workbench", key: "workbench.assistant-review.hand-over", args: textArgs({ title: "按钮", plugin: "Coding" }) }],
-    fields: [words("hand-way", "执行"), words("hand-task", "把按钮改成蓝色"), { ...words("hand-material", "先看这句\n<b>再看这句</b>"), opens: "备注" }, { ...words("hand-material", "就一句"), opens: "补充" }], folders: { chosen: "main", items: [{ workspace_id: "main", name: "官网" }, { workspace_id: "docs", name: "<文档>" }] } } as never;
+    fields: [words("hand-way", "执行"), words("hand-task", "把按钮改成蓝色"), words("hand-done", "按钮是蓝色的\n- 字号不变\n- 只改这一个"), { ...words("hand-material", "先看这句\n<b>再看这句</b>"), opens: "备注" }, { ...words("hand-material", "就一句"), opens: "补充" }], folders: { chosen: "main", items: [{ workspace_id: "main", name: "官网" }, { workspace_id: "docs", name: "<文档>" }] } } as never;
   const pending = projectAssistantReview(review.request, () => null, review.decisions);
   pending.remember_tool = true;
   assert.equal(pending.fields.at(-1)!.value, "官网", "where nothing can be picked, the card says which folder a yes means");
@@ -548,6 +558,8 @@ test("a part that may go to another plugin is asked in the words for it on both 
     assert.doesNotMatch(card, /跳过这次|允许执行|这个工具以后/u);
     assert.match(card, /<details[^>]*><summary[^>]*>备注 · 先看这句<\/summary><div[^>]*>先看这句\n&lt;b&gt;再看这句&lt;\/b&gt;<\/div><\/details>/u, "a long text says its title and how it begins, and opens in full where it stands");
     assert.match(card, /<span[^>]*>补充 · 就一句<\/span>/u);
+    assert.deepEqual([card.split("把「按钮」交给 Coding 做").length - 1, card.split("做到什么算完").length - 1], [1, 1], "what it is stands once, and what counts as done has one label, each requirement a line under it");
+    assert.match(card, />按钮是蓝色的\n- 字号不变\n- 只改这一个</u);
   }
   assert.doesNotMatch(deck, /data-deck-more-body/u, "what goes there stands on the card, not behind it");
   assert.deepEqual(agentReviewDeckDecisions([{ review_id: "a", version: "1", choice: "always", folder: "docs" }, { review_id: "b", version: "1", choice: "skip", folder: "docs" }], true).items,

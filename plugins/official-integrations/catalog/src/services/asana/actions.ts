@@ -34,7 +34,9 @@ const search = serviceAction("asana.task.search", {
   // that moment cannot be asked for, and the next page starts before it.
   const times = found.map(({ created_at }) => Date.parse(created_at)), newest = times[0]!, oldest = times.at(-1)!;
   const from = [Math.floor(oldest / 1000) * 1000 + 1000, oldest + 1].find(time => time <= newest) ?? oldest;
-  const again = found.filter((_, index) => times[index]! <= from).map(({ gid }) => gid);
+  // A task given before that this page had no room for can still come with a later one.
+  const waiting = lost ? [] : given.filter(gid => !found.some(task => task.gid === gid));
+  const again = [...waiting, ...found.filter((_, index) => times[index]! <= from).map(({ gid }) => gid)];
   const next = new Date(from).toISOString();
   // Asking from the same time again would give the same page for ever.
   return { items, next_cursor: !before || next < before ? position.next([next, ...again].join(" "), position.cut || lost || oldest === newest) : null, more: true };

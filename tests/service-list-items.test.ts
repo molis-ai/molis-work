@@ -134,14 +134,20 @@ test("an Asana search gives each task once where many were created at the same m
   const seconds = (created: number, before: number) => created < Math.floor(before / 1000) * 1000;
   // Tasks 95 to 104 share a moment across the end of the first page, and 190 to 219 across the end of the next.
   const shared = made(250, index => index >= 95 && index < 105 ? 95 : index >= 190 && index < 220 ? 190 : index);
-  for (const comes of [undefined, seconds]) assert.deepEqual(await all(asana(shared, comes)), { gids: sorted(shared), more: false });
+  // In the second list each second holds two or three tasks, not one moment.
+  for (const comes of [undefined, seconds]) for (const tasks of [shared, made(150, index => index * 0.4)]) {
+    assert.deepEqual(await all(asana(tasks, comes)), { gids: sorted(tasks), more: false });
+  }
   // Within one second it goes by the millisecond. Where Asana does not, that shows.
   const close = made(150, index => 0.1 + index * 0.004);
   assert.deepEqual(await all(asana(close)), { gids: sorted(close), more: false });
   assert.deepEqual(await counted(asana(close, seconds)), [100, 100, true]);
+  // The end of the first page falls among four tasks of one moment, and the next page has no room for all of them: the one given waits a page more.
+  const crowded = made(150, index => index < 99 ? index * 0.001 : index < 103 ? 0.1 : index);
+  assert.deepEqual(await all(asana(crowded)), { gids: sorted(crowded), more: false });
   // More of one moment than a page holds: nothing asks for the rest of them. The older ones are still read, and the last page says so.
-  const imported = [...made(150, () => 0), ...made(130, index => index + 1, "older")];
-  assert.deepEqual(await counted(asana(imported)), [230, 230, true]);
+  const imported = [...made(150, () => 0), ...made(230, index => index + 1, "older")];
+  assert.deepEqual(await counted(asana(imported)), [330, 330, true]);
   // It ends even if Asana took "before" to hold the time itself.
   const { more } = await all(asana(imported, (created, before) => created <= before));
   assert.equal(more, true);

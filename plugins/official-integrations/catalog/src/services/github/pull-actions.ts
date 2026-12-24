@@ -183,6 +183,8 @@ export const pullFile = serviceAction("github.pull.file", {
 
 const message = {
   id: str, body: text, url: optional, at: str, author: optional, bot: flag, mine: flag, association: str, edited_at: optional, edited_by: optional, hidden: flag,
+  /** In a review its author has not sent yet: GitHub gives it to them alone. */
+  draft: flag,
 } as const;
 const thread = objectSchema({ id: str,
   /** The number of its first comment, which a reply names. */
@@ -195,12 +197,12 @@ const TALK = `query PullTalk($owner:String!,$repository:String!,$number:Int!,$th
  reviewThreads(first:30,after:$threadsAfter)@include(if:$threads){pageInfo{hasNextPage endCursor} nodes{id isResolved isOutdated path line originalLine startLine diffSide viewerCanReply viewerCanResolve comments(first:50){totalCount nodes{...Said diffHunk databaseId}}}}
  comments(first:50,after:$commentsAfter)@include(if:$comments){pageInfo{hasNextPage endCursor} nodes{...Said}}
  reviews(last:50)@include(if:$comments){totalCount nodes{id state body submittedAt url author{login __typename} authorAssociation viewerDidAuthor lastEditedAt editor{login} isMinimized}}}}}
-fragment Said on Comment{id body createdAt lastEditedAt viewerDidAuthor author{login __typename} authorAssociation editor{login} ...on PullRequestReviewComment{url isMinimized} ...on IssueComment{url isMinimized}}`;
+fragment Said on Comment{id body createdAt lastEditedAt viewerDidAuthor author{login __typename} authorAssociation editor{login} ...on PullRequestReviewComment{url isMinimized state} ...on IssueComment{url isMinimized}}`;
 
 const messaged = (row: Json) => ({
   id: said(row, "id") ?? "?", body: said(row, "body") ?? "", url: said(row, "url"), at: said(row, "createdAt") ?? said(row, "submittedAt") ?? "?", author: said(row, "author", "login"),
   bot: said(row, "author", "__typename") === "Bot", mine: yes(row, "viewerDidAuthor"), association: lower(row, "authorAssociation"),
-  edited_at: said(row, "lastEditedAt"), edited_by: said(row, "editor", "login"), hidden: yes(row, "isMinimized"),
+  edited_at: said(row, "lastEditedAt"), edited_by: said(row, "editor", "login"), hidden: yes(row, "isMinimized"), draft: said(row, "state") === "PENDING",
 });
 
 /** Where both lists stand, as one page position: null once a list has been read to its end. */

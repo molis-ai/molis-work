@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addLocalDays, clockInstant, nextRecurrenceDates, nextRecurrenceTimes, recurrenceDates, recurrenceIncludes, recurrenceProblem, type RecurrenceRule } from "@molis-ai/molis-work-plugin-sdk";
+import { RECURRENCE_MAX_COUNT, recurrenceRuleSchema, addLocalDays, clockInstant, nextRecurrenceDates, nextRecurrenceTimes, recurrenceDates, recurrenceIncludes, recurrenceProblem, type RecurrenceRule } from "@molis-ai/molis-work-plugin-sdk";
+import { mountRecurrenceEditor, type RecurrenceDraft } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
+import { shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 const next = (rule: RecurrenceRule, start: string, from = start, limit = 3) => nextRecurrenceDates(rule, start, from, limit).map(item => item.date);
 const lastDay = { on: "last" } as const;
@@ -90,4 +92,116 @@ test("the next time is strictly after the moment asked about, and there is none 
   assert.equal(nextRecurrenceTimes(timing, first - 1)[0]?.at, "2026-12-17T01:00:00.000Z");
   assert.equal(nextRecurrenceTimes(timing, first)[0]?.at, "2026-12-18T01:00:00.000Z");
   assert.deepEqual(nextRecurrenceTimes(timing, first + 86_400_000), []);
+});
+
+test("count is bounded in schema and recurrenceProblem, and counted day/week rules fast-forward in O(1) without skew", () => {
+  assert.equal(recurrenceRuleSchema.properties.count.maximum, RECURRENCE_MAX_COUNT);
+  assert.equal(recurrenceProblem({ unit: "day", every: 1, count: RECURRENCE_MAX_COUNT }, "2026-12-17"), null);
+  assert.equal(recurrenceProblem({ unit: "day", every: 1, count: RECURRENCE_MAX_COUNT + 1 }, "2026-12-17"), "count");
+  assert.equal(recurrenceProblem({ unit: "day", every: 1, count: 0 }, "2026-12-17"), "count");
+  assert.equal(recurrenceProblem({ unit: "day", every: 1, count: 1.5 }, "2026-12-17"), "count");
+
+  // Counted day and week rules read from any later day match a full scan from start across all start weekdays and subsets.
+  for (let offset = 0; offset < 7; offset += 1) {
+    const start = addLocalDays("2026-12-14", offset); // Monday .. Sunday
+    const rules: RecurrenceRule[] = [
+      { unit: "day", every: 1, count: 15 },
+      { unit: "day", every: 3, count: 12 },
+      { unit: "week", every: 1, weekdays: [1, 3], count: 10 },
+      { unit: "week", every: 2, weekdays: [2, 5, 7], count: 11 },
+      { unit: "week", every: 3, weekdays: [6, 7], count: 8 },
+    ];
+    for (const rule of rules) {
+      const whole = recurrenceDates(rule, start, start, "2030-12-31");
+      assert.equal(whole.length, rule.count, JSON.stringify([start, rule]));
+      for (const delta of [-5, 0, 1, 4, 7, 13, 25, 60, 400]) {
+        const from = addLocalDays(start, delta);
+        assert.deepEqual(recurrenceDates(rule, start, from, "2030-12-31"), whole.filter(date => date >= from), JSON.stringify([start, rule, from]));
+      }
+    }
+  }
+
+  // Far-future lookups on counted day/week rules jump directly to the end without scanning millions of periods.
+  assert.deepEqual(nextRecurrenceDates({ unit: "day", every: 1, count: RECURRENCE_MAX_COUNT }, "2000-01-01", "2027-05-15", 5).map(item => item.date),
+    ["2027-05-15", "2027-05-16", "2027-05-17", "2027-05-18"]);
+  assert.deepEqual(nextRecurrenceDates({ unit: "day", every: 1, count: RECURRENCE_MAX_COUNT }, "1970-01-01", "9000-01-01", 3), []);
+  assert.deepEqual(nextRecurrenceDates({ unit: "week", every: 1, weekdays: [1, 3, 5], count: RECURRENCE_MAX_COUNT }, "1970-01-01", "9000-01-01", 3), []);
+});
+
+function mountEditorMarkup(draft: RecurrenceDraft): { rows: string; next: string } {
+  const parts = new Map<string, { innerHTML: string; textContent: string }>();
+  const part = (name: string) => {
+    let slot = parts.get(name);
+    if (!slot) parts.set(name, slot = { innerHTML: "", textContent: "" });
+    return slot;
+  };
+  const root = {
+    classList: { add() {} },
+    innerHTML: "",
+    contains: () => false,
+    addEventListener() {},
+    querySelector: (selector: string) => {
+      const match = /^\[data-rec-(\w+)\]$/u.exec(selector);
+      return match ? part(match[1]!) : null;
+    },
+  };
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "document", { value: { activeElement: null }, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "window", { value: {}, configurable: true, writable: true });
+  const controller = new AbortController();
+  try {
+    mountRecurrenceEditor(root as unknown as HTMLElement, { value: draft, signal: controller.signal });
+    return { rows: part("rows").innerHTML, next: part("next").innerHTML };
+  } finally {
+    controller.abort();
+    if (savedDocument) Object.defineProperty(globalThis, "document", savedDocument);
+    else Reflect.deleteProperty(globalThis, "document");
+    if (savedWindow) Object.defineProperty(globalThis, "window", savedWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+}
+
+test("recurrence editor orders weekday buttons and nth-weekday options by the active locale's first day of week", () => {
+  const weekdayButtons = (html: string) => [...html.matchAll(/data-rec="weekdays" data-value="(\d)"/gu)].map(match => Number(match[1]));
+  const nthWeekdayOptions = (html: string) => {
+    const select = /data-rec="weekday"[^>]*>([\s\S]*?)<\/select>/u.exec(html)?.[1] ?? "";
+    return [...select.matchAll(/<option value="(\d)"/gu)].map(match => Number(match[1]));
+  };
+  const weekDraft: RecurrenceDraft = { rule: { unit: "week", every: 1, weekdays: [1] }, start: "2026-12-14", time: "09:00", time_zone: "UTC" };
+  const monthDraft: RecurrenceDraft = { rule: { unit: "month", every: 1, day: { on: "weekday", nth: 1, weekday: 1 } }, start: "2026-12-14", time: "09:00", time_zone: "UTC" };
+
+  const enWeek = withPagePacks("en-US", [shippedPagePack("workbench", "en")], () => mountEditorMarkup(weekDraft));
+  const enMonth = withPagePacks("en-US", [shippedPagePack("workbench", "en")], () => mountEditorMarkup(monthDraft));
+  assert.deepEqual(weekdayButtons(enWeek.rows), [7, 1, 2, 3, 4, 5, 6], "en-US starts week on Sunday");
+  assert.deepEqual(nthWeekdayOptions(enMonth.rows), [7, 1, 2, 3, 4, 5, 6], "en-US nth-weekday select starts on Sunday");
+
+  const zhWeek = withPagePacks("zh-CN", [shippedPagePack("workbench", "zh")], () => mountEditorMarkup(weekDraft));
+  const zhMonth = withPagePacks("zh-CN", [shippedPagePack("workbench", "zh")], () => mountEditorMarkup(monthDraft));
+  assert.deepEqual(weekdayButtons(zhWeek.rows), [1, 2, 3, 4, 5, 6, 7], "zh-CN starts week on Monday");
+  assert.deepEqual(nthWeekdayOptions(zhMonth.rows), [1, 2, 3, 4, 5, 6, 7], "zh-CN nth-weekday select starts on Monday");
+
+  const countDraft: RecurrenceDraft = { rule: { unit: "day", every: 1, count: 5 }, start: "2026-12-14", time: "09:00", time_zone: "UTC" };
+  const countMarkup = withPagePacks("en-US", [shippedPagePack("workbench", "en")], () => mountEditorMarkup(countDraft));
+  assert.match(countMarkup.rows, new RegExp(`data-rec="count"[^>]*max="${RECURRENCE_MAX_COUNT}"`, "u"));
+});
+
+test("recurrence editor previews next occurrences using fields.zone rather than the host timezone", t => {
+  const keptTz = process.env.TZ;
+  t.after(() => { if (keptTz === undefined) delete process.env.TZ; else process.env.TZ = keptTz; });
+  const nextDates = (html: string) => [...html.matchAll(/<time datetime="(\d{4}-\d{2}-\d{2})">/gu)].map(match => match[1]);
+
+  // Host is Tokyo (2026-12-18 01:00 JST), while the rule runs in Los Angeles (2026-12-17 08:00 PST, before 09:00 PST).
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-17T16:00:00.000Z") });
+  process.env.TZ = "Asia/Tokyo";
+  const laPreview = withPagePacks("en-US", [shippedPagePack("workbench", "en")], () =>
+    mountEditorMarkup({ rule: { unit: "day", every: 1 }, start: "2026-12-01", time: "09:00", time_zone: "America/Los_Angeles" }));
+  assert.deepEqual(nextDates(laPreview.next), ["2026-12-17", "2026-12-18", "2026-12-19"]);
+
+  // Reverse: host is Los Angeles (2026-12-17 20:00 PST), while Tokyo is already 2026-12-18 13:00 JST (past 09:00 JST).
+  t.mock.timers.setTime(Date.parse("2026-12-18T04:00:00.000Z"));
+  process.env.TZ = "America/Los_Angeles";
+  const tokyoPreview = withPagePacks("en-US", [shippedPagePack("workbench", "en")], () =>
+    mountEditorMarkup({ rule: { unit: "day", every: 1 }, start: "2026-12-01", time: "09:00", time_zone: "Asia/Tokyo" }));
+  assert.deepEqual(nextDates(tokyoPreview.next), ["2026-12-19", "2026-12-20", "2026-12-21"]);
 });

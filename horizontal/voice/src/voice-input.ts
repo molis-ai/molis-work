@@ -10,6 +10,8 @@ export interface VoiceTranscriptionService {
   readonly host: string;
   /** The largest recording one request can carry. */
   readonly max_bytes: number;
+  /** Whether the agreement this recording was made under still stands. */
+  stillAgreed?(): boolean;
   transcribe(recording: Uint8Array, language: string, signal: AbortSignal): Promise<string>;
 }
 /** `unavailable`: a service was chosen and cannot be used now. It is said, never replaced by this computer or by another service. */
@@ -76,6 +78,7 @@ export class VoiceInput {
     return {
       start: language => {
         if (current()?.phase === "kept") this.release(mine!);
+        if (this.take?.phase === "kept" && this.take.service?.stillAgreed?.() === false) this.release(this.take);
         if (this.take) { if (this.take !== mine) tell({ type: "failed", error: voiceError("busy"), retry: false }); return; }
         const availability = this.availability(), choice = this.ports.choice();
         if (!availability.available) { tell({ type: "failed", error: voiceProblem(availability.problem), retry: false }); return; }
@@ -92,13 +95,13 @@ export class VoiceInput {
   close(): void { if (this.take) this.release(this.take); this.off(); }
 
   private async record(take: Take): Promise<void> {
-    const { helper } = this.ports, { signal } = take.ended;
+    const { helper } = this.ports, { signal } = take.ended, current = () => signal.throwIfAborted();
     take.tell({ type: "preparing", route: take.route, fetching_language: false });
     try {
       // The person may take their time over the system's question, and a language over its download: only letting go ends the wait.
-      await helper.call("prepare", { language: take.language, device: take.service === null }, MAX_TIMER_MS);
+      await helper.call("prepare", { language: take.language, device: take.service === null }, MAX_TIMER_MS, current);
       if (signal.aborted) return;
-      await helper.call("start", { compressed: take.service !== null });
+      await helper.call("start", { compressed: take.service !== null }, undefined, current);
       if (signal.aborted) return;
       take.phase = "recording";
       take.tell({ type: "recording", route: take.route, seconds: 0, level: 0 });
@@ -107,15 +110,15 @@ export class VoiceInput {
   }
 
   private async transcribe(take: Take): Promise<void> {
-    const { helper } = this.ports, { signal } = take.ended;
+    const { helper } = this.ports, { signal } = take.ended, current = () => signal.throwIfAborted();
     take.phase = "transcribing";
     take.tell({ type: "transcribing", route: take.route });
     try {
-      await helper.call("stop");
+      await helper.call("stop", {}, undefined, current);
       signal.throwIfAborted();
       const text = take.service
         ? await take.service.transcribe(await this.recording(signal), take.language, signal)
-        : (await helper.call<{ text: string }>("recognize", { language: take.language }, MAX_TIMER_MS)).text;
+        : (await helper.call<{ text: string }>("recognize", { language: take.language }, MAX_TIMER_MS, current)).text;
       if (signal.aborted) return;
       if (!text.trim()) { this.failed(take, voiceError("nothing_heard"), false); return; }
       this.release(take);
@@ -124,9 +127,9 @@ export class VoiceInput {
   }
 
   private async recording(signal: AbortSignal): Promise<Uint8Array> {
-    const pieces: Buffer[] = [];
+    const current = () => signal.throwIfAborted(), pieces: Buffer[] = [];
     for (let offset = 0, total = Infinity; offset < total;) {
-      const piece = await this.ports.helper.call<{ total: number; bytes: string }>("read", { offset, length: PIECE_BYTES });
+      const piece = await this.ports.helper.call<{ total: number; bytes: string }>("read", { offset, length: PIECE_BYTES }, undefined, current);
       signal.throwIfAborted();
       const bytes = Buffer.from(piece.bytes, "base64");
       if (!bytes.length) throw voiceError("nothing_heard");
@@ -153,7 +156,8 @@ export class VoiceInput {
   private failed(take: Take, error: unknown, kept: boolean): void {
     if (take.ended.signal.aborted || this.take !== take) return;
     const known = error instanceof ActionError ? error : voiceError("not_transcribed");
-    const retry = kept && known.code !== "voice.nothing_heard" && known.code !== "voice.recorder_failed";
+    const unavailable = known.code === "voice.service_unavailable" && !(take.service?.stillAgreed?.() ?? false);
+    const retry = kept && known.code !== "voice.nothing_heard" && known.code !== "voice.recorder_failed" && !unavailable;
     if (retry) take.phase = "kept"; else this.release(take);
     take.tell({ type: "failed", error: known, retry });
   }

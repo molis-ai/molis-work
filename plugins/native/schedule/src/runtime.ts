@@ -38,9 +38,9 @@ export function problemOf(error: unknown): ScheduleProblem | undefined {
 const why = (problem?: ScheduleProblem): { body?: TextRef } => problem ? { body: { key: problem.text_key, ...(problem.text_args ? { args: textArgs(problem.text_args) } : {}) } } : {};
 /** The Assistant tells how a conversation ended; one that never opened is for Schedule to tell. */
 const notOpened = (task: ScheduleTask, dueAt: string, problem?: ScheduleProblem): PluginNotificationPost => ({ channel_id: "failed", key: `${task.task_id}:${dueAt}`,
-  title: { key: "schedule.notification.task-failed", args: textArgs({ title: task.title }) }, ...why(problem), open: { surface: SCHEDULE_PLUGIN_ID, id: task.task_id } });
+  title: { key: "schedule.notification.task-failed", args: textArgs({ title: task.title }) }, ...why(problem), open: { surface: SCHEDULE_PLUGIN_ID, id: task.task_id, title: task.title } });
 function operationEnded(operation: ScheduleOperation, dueAt: string, end: { state: string; result?: string; problem?: ScheduleProblem }): PluginNotificationPost {
-  const args = textArgs({ plugin: operation.plugin_title, title: operation.title }), common = { key: `${operation.operation_id}:${dueAt}`, open: { surface: SCHEDULE_PLUGIN_ID, id: operation.operation_id } };
+  const args = textArgs({ plugin: operation.plugin_title, title: operation.title }), common = { key: `${operation.operation_id}:${dueAt}`, open: { surface: SCHEDULE_PLUGIN_ID, id: operation.operation_id, title: operation.title } };
   return end.state === "succeeded"
     ? { ...common, channel_id: "done", title: { key: "schedule.notification.operation-succeeded", args }, body: end.result?.trim() ? end.result : { key: "schedule.notification.operation-ended" } }
     : { ...common, channel_id: "failed", title: { key: "schedule.notification.operation-failed", args }, ...why(end.problem) };
@@ -389,7 +389,7 @@ export class ScheduleRuntime {
     return [...times].flatMap(([id, all]) => {
       const item = getTask(this.db, id) ?? getOperation(this.db, id), ran = latestRuns(this.db, [id], 1).get(id)?.[0]?.due_at ?? "", since = all.filter(at => at > ran).sort();
       return item?.enabled && since.length ? [{ channel_id: "failed", key: `missed:${id}:${since[0]}`, title: { key: "schedule.notification.missed", args: textArgs({ title: item.title }) },
-        body: { key: "schedule.notification.missed-last", args: textArgs({ count: since.length, at: dateArg(since.at(-1)!, "month-day-time") }) }, open: { surface: SCHEDULE_PLUGIN_ID, id } }] : [];
+        body: { key: "schedule.notification.missed-last", args: textArgs({ count: since.length, at: dateArg(since.at(-1)!, "month-day-time") }) }, open: { surface: SCHEDULE_PLUGIN_ID, id, title: item.title } }] : [];
     });
   }
 }

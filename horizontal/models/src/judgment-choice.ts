@@ -3,6 +3,7 @@ import type { JudgmentModelSelection } from "@molis-ai/molis-work-contracts/serv
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { configuredModelChoices, configuredTypeSafeModels, openConfiguredModels, selectConfiguredTextModel, type ConfiguredTypeSafe } from "./configured-models.js";
 import { environmentTextModelId } from "./host-complete-text.js";
+import { managedPreferences } from "./managed-models.js";
 import { savedJudgmentModel } from "./model-settings.js";
 
 /**
@@ -53,8 +54,9 @@ export function readJudgmentTargets(home: string): JudgmentTargets {
       gone = provider?.models.find(model => model.model_id === pick.model_id)?.display_name ?? (provider?.api_format === "typesafe" ? provider.display_name : pick.model_id);
     }
     const unavailable = gone === undefined ? {} : { unavailable: { label: gone } };
-    // No text model at all, but a judging service is connected: it is the only one there is.
-    const only = typesafe[0], target = fallback ?? (only ? typeSafeTarget(only) : null);
+    // No text model at all, but a judging service is connected: it is the only one there is. While the platform's models are in use and cannot
+    // be, it is not taken by itself: it is the person's own key.
+    const only = opened && managedPreferences(opened.store).active_track === "managed" ? undefined : typesafe[0], target = fallback ?? (only ? typeSafeTarget(only) : null);
     return { target, status: { current: target?.option ?? null, follows_default: target === fallback, default_label, ...unavailable } };
   } finally { opened?.storage.close(); }
 }

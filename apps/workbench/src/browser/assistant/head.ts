@@ -302,8 +302,7 @@ function createHeadBar(options: Pick<Options, "display" | "side" | "island" | "r
   const drawHead = () => {
     display.presentation?.paint();
     if (display.discussionMode) {
-      const disc = globalThis.molisWorkDiscussion, title = disc?.activeTitle?.() || readText("workbench.discussion.main-title"), count = disc?.memberCount?.() || 0;
-      const note = count ? readText("workbench.discussion.member-count", { count }) : (session.project?.title || readText("workbench.assistant-island.project"));
+      const disc = globalThis.molisWorkDiscussion, { title, note } = disc?.head() ?? { title: readText("workbench.discussion.main-title"), note: session.project?.title || readText("workbench.assistant-island.project") };
       const next = JSON.stringify({ disc: true, title, note });
       if (headTitle) headTitle.parentElement!.dataset.about = "discussion:" + (display.discussionThreadId || "main");
       if (headTitle && next !== headShown) { headShown = next; if (headMark) headMark.innerHTML = messageGlyph || sparkle; headTitle.textContent = title; headTitle.title = title; headNote.textContent = note; headNote.title = note; }
@@ -312,6 +311,7 @@ function createHeadBar(options: Pick<Options, "display" | "side" | "island" | "r
       if (discBottomEl) discBottomEl.hidden = false; if (discSideEl) discSideEl.hidden = false; if (discDockRightBtn) discDockRightBtn.hidden = !document.querySelector("[data-discussion-dock]");
       if (infoTabsEl) infoTabsEl.hidden = true; if (infoPaneEl) infoPaneEl.hidden = true; if (infoListsEl) infoListsEl.hidden = true;
       disc?.syncPrimaryYield?.();
+      host.lineConversation?.({ discussion: Boolean(disc?.unread()[display.discussionThreadId]) });
       return;
     }
     if (thread) thread.hidden = false;
@@ -336,7 +336,7 @@ function createHeadBar(options: Pick<Options, "display" | "side" | "island" | "r
     if (pageTakes) pageTakes.hidden = !page;
     island.querySelector<HTMLElement>(".assistant-main")?.toggleAttribute("data-page-takes", page);
     host.lineFocus?.(session.curEvent ? eventOf()?.subject || null : session.curId ? { kind: WORK_KIND, id: session.curId! } : null);
-    host.lineConversation?.({ unread: false });
+    host.lineConversation?.({ discussion: null });
   };
   return { drawHead, discDockRightBtn };
 }

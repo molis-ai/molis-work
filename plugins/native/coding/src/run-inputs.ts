@@ -186,8 +186,11 @@ export function questionAnswer(body: Record<string, unknown>): Extract<AgentRunC
 }
 
 /** The model chosen for a round, which must be able to run now; none when nobody chose one, and the Host goes by the person's default. */
-export const chosenModel = (models: CodingExecution["models"], body: Record<string, unknown>): CodingModelChoice | null =>
-  body.provider_id === "" && body.model_id === "" ? null : models.requireChoice(body.provider_id, body.model_id);
+export function chosenModel(models: CodingExecution["models"], body: Record<string, unknown>): CodingModelChoice | null {
+  if (body.provider_id !== "" || body.model_id !== "") return models.requireChoice(body.provider_id, body.model_id);
+  models.requireDefault();
+  return null;
+}
 
 /** The reasoning effort a round is started with: one of the three, and only for a model marked as taking one. */
 export function chosenEffort(body: Record<string, unknown>, model: CodingModelChoice | null): AgentReasoningEffort | undefined {

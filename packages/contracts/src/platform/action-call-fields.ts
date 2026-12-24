@@ -31,7 +31,7 @@ const ACTION_CALL_FIELDS = {
   validate_authority: CALL, assert_authority_current: CALL, validate_permissions: CALL, signal: CALL,
 
   delegated_from_person: HOST, host_plugin: HOST, artifact_read_callers: HOST, selected_files: HOST, context_reader: HOST,
-  reviewed_account: HOST, account_visible: HOST, plugin_round_report: HOST,
+  reviewed_account: HOST, account_visible: HOST, plugin_round_report: HOST, pieces_of_work: HOST,
 
   assistant_reply: HANDLER, original_file: HANDLER, original_input: HANDLER, delegated_action: HANDLER,
 

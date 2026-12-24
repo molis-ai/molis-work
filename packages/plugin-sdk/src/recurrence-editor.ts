@@ -4,14 +4,14 @@
  * in a sentence, each part of it under that, and the next three dates. The page gives it a box and a value and reads the value back; where
  * the box sits and what "Done" does stay the page's. Its styles are `RECURRENCE_EDITOR_STYLES` (`/ui`), sent with the page that uses it.
  */
-import type { RecurrenceDay, RecurrenceReading, RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
+import { RECURRENCE_MAX_COUNT, type RecurrenceDay, type RecurrenceReading, type RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { composing } from "./browser.js";
-import { localDate } from "./local-date.js";
+import { firstDayOfWeek, localDate } from "./local-date.js";
 import { clockInstant, nextRecurrenceDates, recurrenceProblem, type RecurrenceDate } from "./recurrence.js";
 import { renderInput, renderSelect } from "./ui/field.js";
 import { escapeHtml } from "./ui/html.js";
 import { icon } from "./ui/state-ring.js";
-import { t } from "./ui/text.js";
+import { activeUiIntlLocale, t } from "./ui/text.js";
 import { dateArg, listArg } from "./ui/text-lookup.js";
 import { recurrenceMonth, recurrenceNth, recurrenceTimingText, recurrenceWeekday, zoneName } from "./ui/recurrence-text.js";
 
@@ -49,6 +49,10 @@ const ON = { date: "common.recurrence.day-date", last: "common.recurrence.day-la
 const END = { never: "common.recurrence.end-never", until: "common.recurrence.end-until", count: "common.recurrence.end-count" } as const;
 const NTHS = [1, 2, 3, 4, 5, -1] as const;
 const homeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
+const weekDaysInOrder = (): number[] => {
+  const first = firstDayOfWeek(activeUiIntlLocale());
+  return Array.from({ length: 7 }, (_, index) => ((first - 1 + index) % 7) + 1);
+};
 
 /** Every part the form can show, filled from the start date where the rule leaves one out, so changing the unit begins on that day. */
 function fieldsOf({ rule, start, time, time_zone }: RecurrenceDraft): Fields {
@@ -100,7 +104,7 @@ function occurrenceNote({ date, moved, skipped }: RecurrenceDate, fields: Fields
 }
 
 function nextHtml(fields: Fields, rule: RecurrenceRule, usable: boolean): string {
-  const today = localDate(), { time } = fields, ahead = ({ date }: RecurrenceDate) => time === null || Date.parse(clockInstant(date, time, fields.zone)) > Date.now();
+  const today = localDate(new Date(), fields.zone ?? undefined), { time } = fields, ahead = ({ date }: RecurrenceDate) => time === null || Date.parse(clockInstant(date, time, fields.zone)) > Date.now();
   // Today's is still ahead only until its time.
   const next = usable ? nextRecurrenceDates(rule, fields.start, today > fields.start ? today : fields.start, 4).filter(ahead).slice(0, 3) : [];
   if (!next.length) return `<p class="mw-rec-none">${t("common.recurrence.next-none")}</p>`;
@@ -124,12 +128,13 @@ function saidHtml(said: Said): string {
 function controlsHtml(fields: Fields, timeElsewhere: boolean): string {
   const text = (key: Parameters<typeof t.text>[0]) => t.text(key);
   const everyMost = Math.max(12, fields.every), month = fields.unit === "quarter" ? (fields.month - 1) % 3 + 1 : fields.month;
+  const weekdays = weekDaysInOrder();
   const rows = [
     row(text("common.recurrence.field-often"), choices("unit", text("common.recurrence.field-often"), (Object.keys(UNITS) as Unit[]).map(unit => [unit, text(UNITS[unit]), unit === fields.unit]))),
     row(text("common.recurrence.field-every"), select("every", text("common.recurrence.field-every"), fields.every, Array.from({ length: everyMost }, (_, index) => [index + 1, t.text(EVERY[fields.unit], { count: index + 1 })]))),
   ];
   if (fields.unit === "week") {
-    rows.push(row(text("common.recurrence.field-weekdays"), `<span class="mw-rec-week" role="group" aria-label="${t("common.recurrence.field-weekdays")}">${[1, 2, 3, 4, 5, 6, 7].map(day =>
+    rows.push(row(text("common.recurrence.field-weekdays"), `<span class="mw-rec-week" role="group" aria-label="${t("common.recurrence.field-weekdays")}">${weekdays.map(day =>
       `<button type="button" class="mw-rec-day" aria-pressed="${fields.weekdays.includes(day)}" data-rec="weekdays" data-value="${day}" aria-label="${escapeHtml(recurrenceWeekday(day))}">${t("common.generated.formatted", { value: dateArg(`2024-01-0${day}`, "weekday-narrow") })}</button>`).join("")}</span>`));
   }
   if (monthly(fields.unit)) {
@@ -140,7 +145,7 @@ function controlsHtml(fields: Fields, timeElsewhere: boolean): string {
     rows.push(row(text("common.recurrence.field-day"), select("on", text("common.recurrence.field-day"), fields.on, (Object.keys(ON) as RecurrenceDay["on"][]).map(on => [on, text(ON[on])]))
       + (fields.on === "date" ? select("date", text("common.recurrence.field-date"), fields.date, Array.from({ length: most }, (_, index) => [index + 1, String(index + 1)])) : "")
       + (fields.on === "weekday" ? select("nth", text("common.recurrence.field-nth"), fields.nth, NTHS.map(nth => [nth, recurrenceNth(nth)]))
-        + select("weekday", text("common.recurrence.field-weekday"), fields.weekday, [1, 2, 3, 4, 5, 6, 7].map(day => [day, recurrenceWeekday(day)])) : "")));
+        + select("weekday", text("common.recurrence.field-weekday"), fields.weekday, weekdays.map(day => [day, recurrenceWeekday(day)])) : "")));
     if (mayMiss(fields)) {
       rows.push(row(text("common.recurrence.field-missing"), select("missing", text("common.recurrence.field-missing"), fields.missing, [
         ["last", text(fields.on === "weekday" ? "common.recurrence.missing-last-weekday" : "common.recurrence.missing-last")],
@@ -155,7 +160,7 @@ function controlsHtml(fields: Fields, timeElsewhere: boolean): string {
   }
   rows.push(row(text("common.recurrence.field-end"), select("end", text("common.recurrence.field-end"), fields.end, (Object.keys(END) as End[]).map(end => [end, text(END[end])]))
     + (fields.end === "until" ? renderInput({ type: "date", size: "sm", value: fields.until, attrs: { "data-rec": "until", "data-mw-date": true, min: fields.start, "aria-label": text("common.recurrence.end-date") } }) : "")
-    + (fields.end === "count" ? renderInput({ type: "number", size: "sm", value: String(fields.count), className: "mw-rec-count", attrs: { "data-rec": "count", min: 1, step: 1, "aria-label": text("common.recurrence.end-times") } }) : "")));
+    + (fields.end === "count" ? renderInput({ type: "number", size: "sm", value: String(fields.count), className: "mw-rec-count", attrs: { "data-rec": "count", min: 1, max: RECURRENCE_MAX_COUNT, step: 1, "aria-label": text("common.recurrence.end-times") } }) : "")));
   return rows.join("");
 }
 
@@ -227,7 +232,7 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
   root.addEventListener("change", event => {
     const control = event.target as HTMLInputElement | HTMLSelectElement, name = control.dataset.rec, value = control.value;
     if (name === "every" || name === "date" || name === "nth" || name === "weekday" || name === "month") change({ [name]: Number(value) });
-    else if (name === "count") change({ count: Math.max(1, Math.trunc(Number(value)) || 1) });
+    else if (name === "count") change({ count: Math.min(RECURRENCE_MAX_COUNT, Math.max(1, Math.trunc(Number(value)) || 1)) });
     else if (name === "on") change({ on: value as RecurrenceDay["on"] });
     else if (name === "missing") change({ missing: value as Fields["missing"] });
     else if (name === "end") change({ end: value as End });

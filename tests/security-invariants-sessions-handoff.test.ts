@@ -26,12 +26,25 @@ async function setup(t: TestContext, options: { codex?: boolean; prepare?: Sessi
   await writeSessionTools(bin);
   const record = (type: string, content: string, minute: number) => JSON.stringify({ type, uuid: randomUUID(), sessionId: id, cwd: folder, timestamp: `2026-12-21T06:0${minute}:00Z`, message: { role: type, content } });
   await writeFile(path.join(user, ".claude/projects/p", `${id}.jsonl`), `${[record("user", "The signup button wraps", 0), record("assistant", "Padding is 12 now", 1), record("user", "Keep the icon", 2)].join("\n")}\n`);
+  const controlCalls = { ready: 0, create: 0, failNextCreate: false };
   const open = () => {
     const ports = createHostSessionsPorts(path.join(root, "home"), () => undefined, () => {}, {
       homeRoot: user, env: { PATH: bin, HOME: user }, ports: { projects: { read: async op => op({ projects: [], directories: [], bindings: [] }) } },
     });
-    const handoff = ports.handoff!();
-    return new SessionsService(path.join(root, "home"), { ...ports, handoff: () => ({ ...handoff, prepare: options.prepare ?? null }) });
+    const handoff = ports.handoff!(), control = ports.control!;
+    return new SessionsService(path.join(root, "home"), {
+      ...ports,
+      control: {
+        ...control,
+        ready: (...args) => { controlCalls.ready++; return control.ready(...args); },
+        create: (...args) => {
+          controlCalls.create++;
+          if (controlCalls.failNextCreate) { controlCalls.failNextCreate = false; return Promise.resolve("tool_failed"); }
+          return control.create(...args);
+        },
+      },
+      handoff: () => ({ ...handoff, prepare: options.prepare ?? null }),
+    });
   };
   const s = { service: open(), folder, key: "" };
   const lines = async (name: string) => (await readFile(path.join(user, name), "utf8").catch(() => "")).split("\n").filter(Boolean);
@@ -41,7 +54,7 @@ async function setup(t: TestContext, options: { codex?: boolean; prepare?: Sessi
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   /** The scope is set whole: what is left out is not allowed. */
-  const allow = (claude: boolean) => s.service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: claude, directories: { mode: "all" } },
+  const allow = (claude: boolean, claudeMode: "all" | "linked_projects" = "all") => s.service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: claude, directories: { mode: claudeMode } },
     ...(options.codex === false ? [] : [{ entry_id: "codex" as const, allowed: true, directories: { mode: "all" as const } }])] }, PERSON);
   await allow(true);
   await s.service.waitForDiscoveryIdle();
@@ -54,7 +67,7 @@ async function setup(t: TestContext, options: { codex?: boolean; prepare?: Sessi
   };
   const say = (text: string) => s.service.control.send({ session_key: s.key, message_id: randomUUID(), text }, PERSON);
   const starts = async () => (await lines("starts")).map(line => JSON.parse(line) as { argv: string[]; cwd: string }).filter(run => run.argv.includes("app-server") && run.cwd === folder).length;
-  return { s, id, allow, begin, latest, until, say, starts, user, reopen: async () => { await s.service.close(); s.service = open(); } };
+  return { s, id, allow, begin, latest, until, say, starts, user, controlCalls, reopen: async () => { await s.service.close(); s.service = open(); } };
 }
 
 test("another tool goes on in a session of its own, told the person's words, what they kept and where the conversation is", async t => {
@@ -209,4 +222,68 @@ test("S-sessions-control-person: only the person, directly, can hand a session o
     await assert.rejects(s.service.handoffs.prepare({ session_key: s.key }, caller as ActionCallContext), { code: "actions.forbidden" });
   }
   assert.deepEqual((await s.service.handoffs.read({ session_key: s.key }, PERSON)), { handoff: null, tools: [] }, "a tool the person does not let Molis read is not offered");
+});
+
+test("S-sessions-control-person: narrowing the source read scope before make never spawns a receiver tool", async t => {
+  const { s, allow, begin, latest, say, starts, controlCalls } = await setup(t);
+  await say("deaf");
+  const stopping = await begin({ original: "stop" });
+  assert.equal(stopping.stage, "stopping");
+  // Ignore the original tool's own `ready` check from `say("deaf")` above; assert zero calls after narrowing.
+  controlCalls.ready = 0;
+  controlCalls.create = 0;
+  // Narrow source scope to linked_projects (source remains allowed=true, target codex stays mode=all, session folder is unlinked).
+  await allow(true, "linked_projects");
+  while (s.service.control.isLive(s.key)) await new Promise(resolve => setTimeout(resolve, 20));
+  // Calling retry serializes behind the onEnded/stopped turn on this session and confirms the handoff landed in failed without spawning.
+  await assert.rejects(s.service.handoffs.retry({ handoff_id: stopping.handoff_id }, PERSON), { code: "sessions.not_found" });
+  assert.deepEqual([controlCalls.ready, controlCalls.create, await starts()], [0, 0, 0], "narrowed source scope must not probe or spawn the receiver");
+  // Direct control.create under narrowed source scope also returns without calling port.ready or port.create.
+  let madeCalled = 0;
+  const created = await s.service.control.create({ from: s.key, entry_id: "codex", message_id: randomUUID(), text: "continue", title: "continue", made: () => { madeCalled++; } });
+  assert.deepEqual(created, { failure: null });
+  assert.deepEqual([madeCalled, controlCalls.ready, controlCalls.create, await starts()], [0, 0, 0, 0]);
+  await allow(true);
+  await s.service.waitForDiscoveryIdle();
+  const after = await latest();
+  assert.deepEqual([after?.stage, after?.target], ["failed", null]);
+});
+
+test("S-sessions-control-person: retrying a parallel handoff without a conversation file refuses when scope is narrowed or revoked", async t => {
+  const { s, allow, begin, latest, starts, controlCalls } = await setup(t);
+  let beforeEffectCalls = 0;
+  const trackedPerson = { ...PERSON, beforeEffect: async () => { beforeEffectCalls++; } };
+
+  // Case 1: parallel + whole:false handoff to Assistant (previously bypassed both isOpen and conversation checks).
+  const assistantReady = await begin({ to: { kind: "assistant" }, original: "parallel", whole: false });
+  const assistantFailed = await s.service.handoffs.settle({ handoff_id: assistantReady.handoff_id, request_id: assistantReady.request_id, work_id: null }, PERSON);
+  assert.equal(assistantFailed.stage, "failed");
+
+  await allow(true, "linked_projects");
+  await assert.rejects(s.service.handoffs.retry({ handoff_id: assistantFailed.handoff_id }, trackedPerson), { code: "sessions.not_found" });
+  assert.equal(beforeEffectCalls, 0, "narrowed scope must refuse before beforeEffect");
+
+  await allow(false);
+  await assert.rejects(s.service.handoffs.retry({ handoff_id: assistantFailed.handoff_id }, trackedPerson), { code: "sessions.not_allowed" });
+  assert.equal(beforeEffectCalls, 0, "revoked scope must refuse before beforeEffect");
+
+  await allow(true);
+  await s.service.waitForDiscoveryIdle();
+  assert.equal((await latest())?.stage, "failed", "refused retry must not mutate handoff stage to ready");
+
+  // Case 2: parallel + whole:false handoff to another external tool.
+  controlCalls.failNextCreate = true;
+  const toolFailed = await begin({ to: { kind: "tool", entry_id: "codex" }, original: "parallel", whole: false });
+  assert.equal(toolFailed.stage, "failed");
+  const createsBeforeRetry = controlCalls.create;
+
+  await allow(true, "linked_projects");
+  await assert.rejects(s.service.handoffs.retry({ handoff_id: toolFailed.handoff_id }, trackedPerson), { code: "sessions.not_found" });
+  await allow(false);
+  await assert.rejects(s.service.handoffs.retry({ handoff_id: toolFailed.handoff_id }, trackedPerson), { code: "sessions.not_allowed" });
+  assert.deepEqual([beforeEffectCalls, controlCalls.create, await starts()], [0, createsBeforeRetry, 0]);
+
+  await allow(true);
+  await s.service.waitForDiscoveryIdle();
+  assert.equal((await latest())?.stage, "failed", "refused tool retry must keep handoff stage failed");
 });

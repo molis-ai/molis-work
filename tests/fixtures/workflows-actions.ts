@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { PluginExecutionControl, PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginExecutionControl, PluginNotificationClient, PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type BoundActionClient, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
@@ -25,7 +25,7 @@ export interface WorkflowsPortOptions {
 }
 
 /** The person's grants, the times and the notices, as the platform keeps them for one project; the Host's own have their own tests. */
-export interface AutoPlatform { /** The platform would not have it done just now. */ refuses?: true; readonly grants: Map<string, { version: string; since: string }>; readonly times: Map<string, unknown>; readonly missed: { entry_key: string; due_at: string }[]; readonly notices: PluginNotificationPost[]; /** The workflows whose notices were taken down, each time. */ readonly settled: string[] }
+export interface AutoPlatform { /** The platform would not have it done just now. */ refuses?: true; readonly grants: Map<string, { version: string; since: string }>; readonly times: Map<string, unknown>; readonly missed: { entry_key: string; due_at: string }[]; readonly notices: PluginNotificationPost[]; /** The workflows whose notices were taken down, each time. */ readonly settled: string[]; /** Says and takes down in place of the two lists above. */ notifications?: PluginNotificationClient }
 export const autoPlatform = (): AutoPlatform => ({ grants: new Map(), times: new Map(), missed: [], notices: [], settled: [] });
 
 /** A store over a library of its own, as the Runtime opens one for a partition. */
@@ -41,10 +41,11 @@ export function memoryWorkflowsStore(db = new DatabaseSync(":memory:")): Workflo
  * from the background carries no proof that the person pressed anything, as the Runtime's background scope does not (`source`).
  */
 export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient, caller: () => ActionCallContext, options: WorkflowsPortOptions = {}) {
-  const running = new Set<Promise<unknown>>(), background = new WeakSet<PluginExecutionControl>();
-  const itself = new WeakMap<PluginExecutionControl, ActionCallContext>();
-  const nested = (control: PluginExecutionControl): ActionCallContext => ({ ...(itself.get(control) ?? caller()), ...(control.signal ? { signal: control.signal } : {}), audience: "workflow",
-    delegated_by: workflowsManifest.plugin_uuid, delegated_audience: (itself.get(control) ?? caller()).audience, ...(background.has(control) || itself.has(control) ? {} : { delegated_from_person: true as const }) });
+  const running = new Set<Promise<unknown>>(), background = new WeakSet<object>();
+  // By what a control checks with, which stays the same on a copy that also says which work it is for.
+  const itself = new WeakMap<object, ActionCallContext>();
+  const nested = (control: PluginExecutionControl): ActionCallContext => ({ ...(itself.get(control.beforeEffect) ?? caller()), ...(control.signal ? { signal: control.signal } : {}), audience: "workflow",
+    delegated_by: workflowsManifest.plugin_uuid, delegated_audience: (itself.get(control.beforeEffect) ?? caller()).audience, ...(background.has(control.beforeEffect) || itself.has(control.beforeEffect) ? {} : { delegated_from_person: true as const }) });
   /** Set while the platform calls a command as a workflow the person turned on: what it starts goes on as that workflow. */
   let acting: ActionCallContext | undefined;
   const { auto } = options;
@@ -55,16 +56,16 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
         acting = { actor_id: `workflow:${id}`, project_id: caller().project_id, audience: "workflow", principal: { kind: "workflow", workflow_id: id }, permissions: caller().permissions } as ActionCallContext;
         try { return await service.invoke(acting, command, input) as never; } finally { acting = undefined; }
       } },
-    due: { register: entry => { auto.times.set(entry.entry_key, entry.due_at); return entry; }, repeat: (entry_key, timing) => { auto.times.set(entry_key, timing); return { entry_key, due_at: "" }; }, cancel: key => auto.times.delete(key),
+    due: { register: entry => { auto.times.set(entry.entry_key, entry.due_at); return entry; }, repeat: (entry_key, timing) => { auto.times.set(entry_key, timing); return { entry_key, due_at: "" }; }, watch: (entry_key, watch) => { auto.times.set(entry_key, watch); }, cancel: key => auto.times.delete(key),
       list: () => ({ items: [], next_cursor: null }), missed: page => ({ items: auto.missed.filter(one => one.entry_key === page?.entry_key), next_cursor: null }) },
-    notifications: { send: async input => { auto.notices.push(input); return { notification_id: input.key, outcome: "new" }; }, settle: async ({ id }) => { auto.settled.push(id); } },
+    notifications: auto.notifications ?? { send: async input => { auto.notices.push(input); return { notification_id: input.key, outcome: "new" }; }, settle: async ({ id }) => { auto.settled.push(id); } },
   };
   const own = ownPartitionStores<WorkflowsStore>(run => run(store)), { heard } = options;
   const ports: WorkflowsActionPorts = { ...platform, ...own, ...(heard ? { write: async (run, more) => { const made = await own.write(run, more); await heard(); return made; } } : {}), fixedVersions: noFixedVersions,
     background: { async start(work, { signal } = {}) {
       const control: PluginExecutionControl = { ...(signal ? { signal } : {}), beforeEffect: async () => { signal?.throwIfAborted(); }, assert_authority_current: () => signal?.throwIfAborted() };
-      background.add(control);
-      if (acting) itself.set(control, acting);
+      background.add(control.beforeEffect);
+      if (acting) itself.set(control.beforeEffect, acting);
       const result = Promise.resolve().then(() => work(control));
       running.add(result); void result.finally(() => running.delete(result)).catch(() => undefined);
       return { result, cancel: () => undefined };

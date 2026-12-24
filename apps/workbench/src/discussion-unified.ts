@@ -29,7 +29,7 @@ export function renderDiscussionBottomStream(): string {
     </div>
     <p class="mw-disc-status" data-discussion-status role="alert" hidden></p>
     <div class="mw-disc-scroll" data-discussion-messages tabindex="-1" aria-busy="true" data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
-      <p class="mw-disc-empty" data-discussion-empty hidden>${uiText("workbench.discussion.empty")}</p>
+      <p class="mw-disc-empty" data-discussion-empty hidden></p>
     </div>
     <div class="mw-disc-step" data-discussion-step hidden></div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
@@ -119,7 +119,7 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
       <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-discussion-dock-jump-source data-discussion-act="source">${uiText("workbench.discussion.jump-source")}</button>
     </div>
     <div class="mw-disc-scroll" data-discussion-dock-messages tabindex="-1" aria-busy="true" data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
-      <p class="mw-disc-empty" data-discussion-dock-empty hidden>${uiText("workbench.discussion.empty")}</p>
+      <p class="mw-disc-empty" data-discussion-dock-empty hidden></p>
     </div>
     <div class="mw-disc-step" data-discussion-step hidden></div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-dock-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
@@ -133,7 +133,7 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
       <div class="mw-disc-excerpts" data-discussion-excerpts hidden></div>
       <div class="mw-disc-subjects-bar" data-im-draft-objects hidden></div>
       <div class="mw-disc-dock-input-row">
-        <textarea class="mw-textarea mw-disc-dock-input" rows="1" data-fit data-discussion-dock-input placeholder="${uiText("workbench.discussion.write-placeholder")}" aria-label="${uiText("workbench.discussion.write-placeholder")}"></textarea>
+        <textarea class="mw-textarea mw-disc-dock-input" rows="1" data-fit data-discussion-dock-input></textarea>
       </div>
       <div class="mw-disc-dock-foot">
         <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-im-add-object>${glyph("plus")}${uiText("workbench.discussion.add-object")}</button>
@@ -251,6 +251,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-dock-status>.mw-btn{margin-inline-end:8px}
 .mw-disc-status{margin:0;padding:6px 12px;font-size:var(--type-note-size,12px);color:var(--red);background:var(--surface);border-bottom:1px solid var(--line)}
 .mw-disc-status[hidden]{display:none}
+.mw-disc-status[data-im-object-error]{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
 .mw-disc-side{display:flex;flex-direction:column;gap:14px;padding:10px 12px;overflow:auto;min-height:0;flex:1 1 auto}
 .mw-disc-side[hidden]{display:none}
 .mw-disc-side-search{display:flex;flex-direction:column;gap:6px}
@@ -279,7 +280,7 @@ html body.immersive-workbench[data-assistant-max]:has([data-assistant-island][da
 .mw-disc-unread-badge{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:var(--r-tag,6px);background:var(--accent-soft);color:var(--accent);font-size:var(--type-note-size,12px);font-variant-numeric:tabular-nums;font-weight:600}
 /* A step (a topic's name, a reply about to be shared) takes the place of the messages and, on the right, of the box. The bottom's
    box stays in use, so what goes with its next message and what became of the last stay in view there. */
-[data-stepping]>:is(.mw-disc-back,.mw-disc-source-bar,.mw-disc-scroll,.mw-disc-latest,.mw-disc-dock-composer,.discussion-display-defaults){display:none}
+[data-stepping]>:is(.mw-disc-back,.mw-disc-source-bar,[data-im-object-error],.mw-disc-scroll,.mw-disc-latest,.mw-disc-dock-composer,.discussion-display-defaults){display:none}
 /* A conclusion is written under the messages, which stay and are ticked where they stand. It takes the place of the box. */
 .mw-disc-note-host:empty{display:none}
 .mw-disc-note-host{flex:none;max-height:64%;overflow:auto;padding:10px 12px;border-top:1px solid var(--line);background:var(--paper)}

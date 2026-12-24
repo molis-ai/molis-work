@@ -260,11 +260,12 @@ test("many values are drawn by size and the rest stand together, exactly added u
 test("a document hands out the pictures kept in it and only counts the ones on the web", async t => {
   const { client, deck, slide_id } = await project(t);
   const image = (src: string, alt: string) => ({ type: "image", attrs: { src, alt } });
-  const { document } = await client.invoke(pagesActions.create, { title: "观影指南", body: { type: "doc", content: [image(`data:image/png;base64,${PNG}`, "河岸月色"), image("https://example.com/map.png", "地图")] } } as never) as { document: { id: string } };
+  const missingRef = "picture:" + "a".repeat(64);
+  const { document } = await client.invoke(pagesActions.create, { title: "观影指南", body: { type: "doc", content: [image(`data:image/png;base64,${PNG}`, "河岸月色"), image(missingRef, "尚未到达"), image("https://example.com/map.png", "地图")] } } as never) as { document: { id: string } };
   const { items: [source] } = await client.invoke(pptActions.imageSources, {});
   assert.equal(source!.id, document.id);
   const { title, pictures, linked } = await client.invoke(pptActions.imagesIn, { page_id: document.id, page_source: source!.page_source as { provider_id: string; capability_id: string } });
-  assert.deepEqual([title, pictures, linked], ["观影指南", [{ alt: "河岸月色", media_type: "image/png", data: PNG }], 1]);
+  assert.deepEqual([title, pictures, linked], ["观影指南", [{ alt: "河岸月色", media_type: "image/png", data: PNG }], 2]);
   const { presentation } = await client.invoke(pptActions.addImage, { id: deck.id, slide_id, data_base64: pictures[0]!.data, alt: pictures[0]!.alt });
   await client.invoke(pagesActions.delete, { id: document.id });
   assert.deepEqual(await client.invoke(pptActions.readImage, { id: deck.id, image_id: presentation.slides[0]!.image!.id }), { media_type: "image/png", data_base64: PNG }, "the slide's picture is its own");

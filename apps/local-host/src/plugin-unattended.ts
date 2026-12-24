@@ -1,9 +1,9 @@
 import { ActionError, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionScopeKey, subjectKeyOf, type PermissionGrantRecord, type PermissionScope, type PermissionSubject } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginManifest, PluginStartContext, PluginUnattendedClient, UnattendedCoverage } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import { runBackgroundWorkIn } from "./product-home.js";
 
 // Work with nobody there (decision 119, S-unattended-work): what a person let run by itself is one grant under `workflow:<id>`, written from the
 // platform's own card (`plugin-grant-card-http.ts`) and by nothing else. The Host then calls the plugin's own command as that work. Everything it
@@ -24,7 +24,13 @@ export function unattendedGrant(service: Pick<LocalPermissionService, "listGrant
   return found && coverage?.plugin_uuid === pluginUuid ? { ...found, coverage: coverage as never } : undefined;
 }
 
+/** Aborts once what the person let run under this id here is taken back, whoever does its work by then (C-09); `ended` lets go of the watch. */
+export const unattendedTakenBack = (service: Pick<LocalPermissionService, "revocationSignal">, projectId: string, id: string, ended: AbortSignal): AbortSignal =>
+  service.revocationSignal({ scopeKey: permissionScopeKey(scopeOf(projectId)), subjectKey: subjectKeyOf(unattendedSubject(id)), capability: capability.runsByItself }, ended);
+
 export interface UnattendedOptions {
+  /** The Home, whose language last used is the one such work speaks: nobody has a page open. */
+  readonly home: string;
   readonly client: ActionClient;
   readonly project_id: string;
   readonly permissions: () => LocalPermissionService | undefined;
@@ -54,7 +60,7 @@ export function pluginUnattendedFor(manifest: PluginManifest, context: PluginSta
       // Its own instance stays up for as long as the call runs, and whatever work the call accepted.
       const held = await options.startPeer?.(manifest.plugin_uuid);
       caller.hold(held);
-      try { return await outsidePluginAction(() => options.client.invoke(caller.context, reference, input)) as Output; }
+      try { return await outsidePluginAction(() => runBackgroundWorkIn(options.home, locale => options.client.invoke({ ...caller.context, locale }, reference, input))) as Output; }
       finally { caller.answered(); }
     },
     withdraw: async id => {
@@ -113,7 +119,7 @@ function unattendedCaller(call: UnattendedCall) {
   };
   const context: ActionCallContext = {
     actor_id: subjectKeyOf(unattendedSubject(call.id)), project_id: call.project_id, audience: "workflow", principal: { kind: "workflow", workflow_id: call.id },
-    permissions, allowed_actions, locale: activeLocale() ?? undefined,
+    permissions, allowed_actions,
     // The accounts the card named, and no other the person has connected since.
     account_visible: account => uses.some(use => use.account === account),
     validate_authority: async reference => { standing(); await asAgreed(reference); standing(); },

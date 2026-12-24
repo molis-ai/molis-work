@@ -44,6 +44,7 @@ export interface GitRunOptions {
   readonly scratch_index?: PluginVcsScratchIndex;
   readonly stdout_to?: PluginVcsRunInput["stdout_to"];
   readonly program?: PluginVcsRunInput["program"];
+  readonly timeout_ms?: number;
 }
 
 /** One run's standard output; a non-zero exit throws `git.run_failed` (`gitRunFailed`), a platform refusal its own `ActionError`. */
@@ -54,6 +55,7 @@ export async function runGit(vcs: PluginVcsClient, directory: PluginVcsDirectory
     ...(options.presets ? { presets: options.presets } : {}),
     ...(options.scratch_index ? { scratch_index: options.scratch_index } : {}),
     ...(options.stdout_to ? { stdout_to: options.stdout_to } : {}),
+    ...(options.timeout_ms ? { timeout_ms: options.timeout_ms } : {}),
   });
   if (result.exit_code !== 0) throw gitRunFailed(result);
   return result.stdout;
@@ -67,6 +69,9 @@ export async function optionalGit(vcs: PluginVcsClient, directory: PluginVcsDire
     throw error;
   }
 }
+
+/** The same, when it ended by itself and so did what it was doing: one that something killed left no exit code, and may have stopped half way. */
+export const endedByItself = (error: unknown): GitRunFailure | undefined => { const run = runFailure(error); return run && run.exit_code >= 0 ? run : undefined; };
 
 /** Whether a failure says the folder is no repository (or the executor does not run here): the calm "not a repository" answer. */
 export function notRepository(error: unknown): boolean {
@@ -107,6 +112,11 @@ export const wasNotDispatched = (error: unknown) => {
 export const wasUncertainRun = (error: unknown) => {
   const code = (error as { code?: unknown } | null)?.code;
   return code === "vcs.uncertain" || code === "vcs.timeout";
+};
+
+/** A write that was stopped on its way, by the platform or by something that killed it, said as what it is: only the review protocol's own signal keeps an outcome open. */
+export const orUncertain = async <T>(write: Promise<T>, message: string, text: ActionErrorText): Promise<T> => {
+  try { return await write; } catch (error) { throw wasUncertainRun(error) || runFailure(error) && !endedByItself(error) ? uncertainGitResult(message, text, error) : error; }
 };
 
 /** The project folder a run happens in, as the platform resolves it. */
@@ -252,6 +262,23 @@ export async function apartFrom(vcs: PluginVcsClient, workspaceId: string, head:
 /** What a branch on a remote is at, as this folder noted it when it last pushed or fetched; `null` when it noted nothing. */
 export async function remoteBranch(vcs: PluginVcsClient, workspaceId: string, remote: string, branch: string): Promise<string | null> {
   return (await optionalGit(vcs, folder(workspaceId), ["rev-parse", "-q", "--verify", "--end-of-options", `refs/remotes/${remote}/${branch}`], 1))?.trim() || null;
+}
+/** The person waits for the answer, and one that does not come must not keep them from the rest of the card. */
+const REMOTE_ANSWERS = 15_000;
+/**
+ * What a branch on a remote is at now, asked of the remote itself at the address a push goes to: its commit, `null` where there is no such branch,
+ * `undefined` when the remote did not answer or the platform does not ask it. Only in the check of an uncertain operation (S-git-plugin-command-scope 7).
+ */
+export async function askRemoteBranch(vcs: PluginVcsClient, workspaceId: string, remote: string, branch: string): Promise<string | null | undefined> {
+  const name = `refs/heads/${branch}`;
+  try {
+    const listed = await runGit(vcs, folder(workspaceId), ["ls-remote", "--refs", "--end-of-options", remote, name], { presets: [{ pinned_push_remote: remote }], timeout_ms: REMOTE_ANSWERS });
+    // Asked for by its last part, so `x/refs/heads/<branch>` would be told too.
+    return listed.split("\n").map(line => line.split("\t")).find(([, ref]) => ref === name)?.[0] ?? null;
+  } catch (error) {
+    if (runFailure(error) || ["vcs.remote_refused", "vcs.timeout"].includes(String((error as { code?: unknown } | null)?.code))) return undefined;
+    throw error;
+  }
 }
 /** The ref HEAD points at, or "detached": a write that read it compares again before committing, so a switched branch refuses. */
 export async function currentBranch(vcs: PluginVcsClient, workspaceId: string): Promise<string> {

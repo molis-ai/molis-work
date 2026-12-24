@@ -179,10 +179,11 @@ export class PluginDispatches {
     return this.dispatches.endOpen(part, "This subtask was stopped", person, control);
   }
 
-  /** The person puts a conversation away: what it handed out and is not done ends first, and nothing of that starts a turn of it. */
-  async end(session: string, control: AgentActionReviewControl): Promise<void> {
+  /** The person puts a conversation away: what it handed out (`rounds`: in these alone) and is not done ends first, and nothing of that starts a turn of it. */
+  async end(session: string, control: AgentActionReviewControl, rounds?: readonly AgentRunRef[]): Promise<void> {
     await this.#boards.handouts.load(session);
-    const of = this.#conversation(session), parts = of?.board && !of.handed_on ? this.dispatches.returns.parts(this.#boards, of) : [];
+    const of = this.#conversation(session), parts = (of?.board && !of.handed_on ? this.dispatches.returns.parts(this.#boards, of) : [])
+      .filter(({ handout }) => !rounds || rounds.some(round => round.run_id === handout.instruction_run));
     if (!parts.length) return;
     await inHandoutEffect(this.#adapter, control, () => this.#boards.hold({ taskboard_id: of!.board!, note: "The user put this conversation away" }));
     for (const { part } of parts) await this.stop(part, control);

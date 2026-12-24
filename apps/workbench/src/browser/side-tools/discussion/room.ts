@@ -1,4 +1,4 @@
-import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   ImConclusionHead,
   ImExcerptOrigin,
@@ -200,6 +200,32 @@ export const titleOf = ({ threads }: DiscussionState, threadId: string) =>
   threadId
     ? threads.find(({ id }) => id === threadId)?.title || globalThis.t.text("workbench.discussion.topic-untitled")
     : globalThis.t.text("workbench.discussion.main-title");
+/** The project whose discussion this is, by the name the page has it under; the personal space is one too. */
+export const spaceName = () => document.body?.dataset.projectTitle || "";
+/** The personal space's discussion is read by nobody else, ever. */
+const alone = () => projectId() === PERSONAL_SPACE_PROJECT_ID;
+/** Who can read it; nothing until its members have been read. */
+function readers({ members, member }: DiscussionState): string {
+  if (alone()) return globalThis.t.text("workbench.discussion.only-you");
+  if (members.length === 1 && members[0]!.id === member?.id) return globalThis.t.text("workbench.discussion.just-you-now");
+  return members.length ? globalThis.t.text("workbench.discussion.member-count", { count: members.length }) : "";
+}
+/** What the open conversation is headed with, on the right and at the bottom: its name, then the space it is in and who can read it. */
+export const headOf = (state: DiscussionState) => ({
+  title: titleOf(state, state.target.threadId),
+  note: [spaceName(), readers(state)].filter(Boolean).join(" · "),
+});
+/** What an empty box says: where the words will be. */
+export function writeHint(state: DiscussionState): string {
+  const { threadId } = state.target;
+  if (alone() && !threadId) return globalThis.t.text("workbench.discussion.write-self");
+  return globalThis.t.text("workbench.discussion.write-in", { name: threadId ? titleOf(state, threadId) : spaceName() });
+}
+/** Before the first message: who will read it. */
+export const emptyWords = () =>
+  alone()
+    ? globalThis.t.text("workbench.discussion.empty-self")
+    : globalThis.t.text("workbench.discussion.empty-in", { space: spaceName() });
 export const errorText = (error: unknown) =>
   molisWorkRequest.text(error, globalThis.t.text("workbench.discussion.request-failed"));
 /** Says what went wrong. A failed request also brings its own next step and the number to report it by. */
@@ -444,6 +470,8 @@ async function bootRoom(
     state.projectId = pid;
     // Typing starts before the room answers, so the saved words and objects are in place first.
     loadDraft();
+    // So does whose space it is, and what the box is called.
+    view.paintPlace();
     view.paintDraft();
   }
   if (state.booted && state.room) return true;

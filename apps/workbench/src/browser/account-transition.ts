@@ -44,9 +44,9 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
   { ...prefixEntry("draft", "molis.discussion.draft:"), lasting: true },
   prefixEntry("draft", "molis-connectors-draft:"),
   { ...prefixEntry("draft", "molis.work-line.parked:"), emptyValue: "[]" },
-  scopedNameEntry("draft", "molis.assistant.new-draft"),
-  prefixEntry("draft", "molis.assistant.event-draft:"),
-  prefixEntry("draft", "molis.assistant.talk-draft:"),
+  scopedNameEntry("draft", "molis.assistant.new-drafts"),
+  prefixEntry("draft", "molis.assistant.event-drafts:"),
+  prefixEntry("draft", "molis.assistant.talk-drafts:"),
   prefixEntry("draft", "molis.assistant.unsent:"),
   scopedNameEntry("draft", "molis.jot-draft"),
   // What is typed into any shared input and not sent yet, the page's own or a framed plugin's.

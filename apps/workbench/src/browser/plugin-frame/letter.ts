@@ -24,7 +24,7 @@ function maybeSent(error: unknown): boolean {
 interface Entry {
   readonly id: number; readonly area: FramedArea; readonly heights: { narrow: number; wide: number };
   draft: UiLetterDraft; stage: LetterStage; note: string; failure?: unknown; accounts: readonly Mailbox[]; chosen: number;
-  services: readonly { service_id: string; title: string }[]; repair?: string; recipients: readonly string[]; written: boolean; changedAt: number;
+  services: readonly { service_id: string; title: string }[]; repair?: string; recipients: readonly string[]; written: boolean; changedAt: number; pressedAt: number;
 }
 
 /**
@@ -105,7 +105,8 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
     if (name === "copy") void navigator.clipboard.writeText(own.draft.text).then(() => say(own, own.stage, t("workbench.letter-card.copied")), () => say(own, own.stage, t("workbench.letter-card.not-copied")));
     else if (name.startsWith("connect:")) trip(name.slice("connect:".length), null, () => { if (entry === own) void read(own); });
     else if (name === "send") {
-      if (performance.now() - own.changedAt < FRAMED_AREA_STEADY_MS) { say(own, own.stage, t("workbench.letter-card.just-changed")); return; }
+      // By when the press was made: a busy shell can get to it long after, or the button is held down while the page changes the words, and the person had not read them.
+      if ((event.detail === 0 ? event.timeStamp : own.pressedAt) - own.changedAt < FRAMED_AREA_STEADY_MS) { say(own, own.stage, t("workbench.letter-card.just-changed")); return; }
       void deliver(own);
     }
   };
@@ -119,6 +120,7 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
       surface.className = "mw-platform-area letter-area";
       surface.dataset.letterArea = "";
       surface.setAttribute("aria-label", t("workbench.letter-card.label", { owner }));
+      surface.addEventListener("pointerdown", event => { own.pressedAt = event.timeStamp; });
       surface.addEventListener("click", event => press(own, event));
       surface.addEventListener("change", event => { const picked = (event.target as Element).closest<HTMLSelectElement>("[data-letter-account]"); if (picked) own.chosen = Number(picked.value); });
       surface.addEventListener("input", event => {
@@ -136,7 +138,7 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
       fill(own);
       foot(own);
     } });
-    const own: Entry = entry = { id: message.id, area, heights, draft, stage: "asking", note: "", accounts: [], chosen: 0, services: [], recipients: letterRecipients(draft.to), written: false, changedAt: performance.now() };
+    const own: Entry = entry = { id: message.id, area, heights, draft, stage: "asking", note: "", accounts: [], chosen: 0, services: [], recipients: letterRecipients(draft.to), written: false, changedAt: performance.now(), pressedAt: -Infinity };
     send("shown", own.id);
     void read(own);
   };

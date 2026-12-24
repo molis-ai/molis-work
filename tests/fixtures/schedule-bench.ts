@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
-import { ActionError, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginContribution, PluginNotificationPost, PluginSqlValue, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
@@ -96,11 +96,12 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
   const call = async <O>(definition: Pick<ActionDefinition, "capability_id">, input: unknown, caller: Partial<ActionExecutionContext> = {}): Promise<O> => {
     const handler = (instance.actions as ActionHandlerBinding[]).find(entry => entry.capability_id === definition.capability_id)!;
     const permissions = scheduleManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.permissions;
-    return await declared.run(permissions, async () => await handler.handle({ actor_id: "person", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["schedule:read", "schedule:write"], beforeEffect: async () => { world.authority(); }, ...caller } as ActionExecutionContext, input)) as O;
+    return await declared.run(permissions, async () => await handler.handle({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["schedule:read", "schedule:write"], beforeEffect: async () => { world.authority(); }, ...caller } as ActionExecutionContext, input)) as O;
   };
   const asOwner = { audience: "plugin", plugin_install_id: "owner-install" } as Partial<ActionExecutionContext>;
   return {
     db, due, works, world, told, invalidated, failures, timer, start, call,
+    handlers: () => instance.actions as ActionHandlerBinding[],
     list: () => call<{ items: ScheduleItem[]; next_cursor: string | null; model_ready: boolean }>(scheduleActions.list, {}),
     item: async (id: string) => (await call<{ item: ScheduleItem }>(scheduleActions.get, { id })).item,
     create: async (input: object) => (await call<{ item: ScheduleItem }>(scheduleActions.create, { title: "周一简报", instructions: "把这周的进展写成三句话的简报。", ...input })).item,

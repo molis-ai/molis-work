@@ -524,8 +524,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:discussion-state", kind: "announcement", owner: "discussion", on: "document",
-    detail: "{ room, threads, unread, unreadCount, showUnreadDot, target: { threadId }, dockedRight, bottomActive }",
-    summary: "The discussion's room, topics, unread counts, open topic or placement changed; the bottom input follows the open topic and shows the unread dot.",
+    detail: "{ room, threads, unread, unreadCount, target: { threadId }, dockedRight, bottomActive }",
+    summary: "The discussion's room, topics, unread counts, open topic or placement changed; the bottom input follows the open topic.",
   },
   {
     name: "molis:help-retry", kind: "announcement", owner: "on-demand-help", on: "document",

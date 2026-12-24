@@ -15,7 +15,7 @@ import { currentSelection, failedMaterialWhy, failedMaterialsOf, selectionMateri
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
 import { goForModel } from "./configuration.js";
-import { api, sessionPath, status } from "./helpers.js";
+import { api, openRoundSettings, sessionPath, status } from "./helpers.js";
 import { select, surfaceChanged } from "./select.js";
 import { startFromComposer } from "./mount-submit.js";
 import type { RoundSelection } from "./shapes.js";
@@ -137,7 +137,10 @@ function missing(page: Page): string | ComposerRequirement | null {
   // Before the project's models and folders are first read there is nothing to say about them: a send waits for them (`newRound`).
   if (roundActive(page) || !s.stateLoaded) return null;
   if (!s.state.models.some(model => JSON.stringify([model.provider_id, model.model_id]) === refs.composerModels.value())) {
-    return { text: readText("coding.model.choose-first"), label: readText("coding.model.open-settings"), run: () => void goForModel(page) };
+    // There is one to pick: it is picked in this round's settings. Only with none is it set up first.
+    return { text: readText("coding.model.choose-first"), ...(s.state.models.length
+      ? { label: readText("coding.round-settings.title"), run: () => openRoundSettings(page, "model") }
+      : { label: readText("coding.model.open-settings"), run: () => void goForModel(page) }) };
   }
   if (!s.state.workspaces?.some(workspace => workspace.workspace_id === s.workspaceId)) return readText("coding.workspace.choose-first");
   return null;

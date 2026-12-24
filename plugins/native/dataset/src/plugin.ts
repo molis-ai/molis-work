@@ -22,7 +22,7 @@ export function createDatasetPlugin(): PluginDefinition {
     // One instance per partition (the personal space or a project), each with that partition's own library.
     const partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "Dataset needs a personal or project partition", { text_key: "common.error.invalid" });
-    const stores: DatasetStores = createPartitionStores(database, db => new DatasetStore(db, partition), { label: "Dataset" });
+    const stores: DatasetStores = createPartitionStores(database, db => new DatasetStore(db, partition), { label: "Dataset", afterWrite: store => store.changes.tell(context.services?.ui) });
     const model = context.services?.model;
     const ports: DatasetActionPorts = { ...stores, fixed,
       modelAvailability: () => modelAvailabilityOf(model, "AI column naming requires a text model"),

@@ -131,3 +131,66 @@ test("a picture stands in the document by its reference from the edit that adds 
   act(insertImage(state, src)!); await setImmediate(); assert.deepEqual(arrived, [ref]);
   stop();
 });
+
+test("spoofed or corrupted room picture chunks are rejected without poisoning completion or read-only peers", async t => {
+  Object.assign(globalThis, { document: new EventTarget() });
+  const realBytes = noisePng(24, "real"), realSrc = dataUrl(realBytes), ref = refOf(realBytes);
+  const fakeSrc = dataUrl(noisePng(24, "spoofed")), mid = Math.floor(fakeSrc.length / 2);
+  const shown = [ref], log: { id: string; value: JsonValue }[] = [];
+  const open: ReturnType<typeof createRoomPictures>[] = [];
+  const arrivedEvents: string[] = [];
+  const stopArrived = onPictureArrived(found => { arrivedEvents.push(found); });
+  t.after(() => { stopArrived(); open.forEach(room => room.close()); Reflect.deleteProperty(globalThis, "document"); });
+  const settle = async () => { for (let turn = 0; turn < 20; turn += 1) await setImmediate(); };
+  const join = (pictures: PagesPictures) => {
+    const room = createRoomPictures({ submit(value) {
+      const id = randomUUID();
+      queueMicrotask(() => { log.push({ id, value }); for (const each of open) each.receive(id, picturePart(value)!); });
+      return id;
+    } }, pictures, () => shown);
+    for (const { id, value } of log) room.receive(id, picturePart(value)!);
+    open.push(room);
+    return room;
+  };
+  const readOnlyPeer = () => {
+    const arrived: Array<readonly [string, string]> = [];
+    const base = member();
+    const pictures: PagesPictures = {
+      ...base.pictures,
+      add: async () => { throw new Error("read-only"); },
+      arrived: (givenRef, src) => { arrived.push([givenRef, src]); },
+    };
+    return { arrived, pictures };
+  };
+  const writable = member(), liveReader = readOnlyPeer(), earlyReader = readOnlyPeer();
+  join(writable.pictures).opened(true);
+  join(liveReader.pictures).opened(false);
+  const preReadyRoom = join(earlyReader.pictures);
+
+  // Deliver both single-part and multi-part spoofed payloads claiming ref.
+  const spoofOps: Array<{ id: string; value: JsonValue }> = [
+    { id: "spoof-1", value: { picture: { ref, part: 0, parts: 1, data: fakeSrc } } },
+    { id: "spoof-2a", value: { picture: { ref, part: 0, parts: 2, data: fakeSrc.slice(0, mid) } } },
+    { id: "spoof-2b", value: { picture: { ref, part: 1, parts: 2, data: fakeSrc.slice(mid) } } },
+  ];
+  for (const op of spoofOps) {
+    log.push(op);
+    for (const each of open) each.receive(op.id, picturePart(op.value)!);
+  }
+  preReadyRoom.opened(false);
+  await settle();
+  assert.equal(writable.library.has(ref), false, "writable peer rejects wrong-hash chunks");
+  assert.equal(liveReader.arrived.length, 0, "live read-only peer never renders spoofed chunks");
+  assert.equal(earlyReader.arrived.length, 0, "pre-ready read-only peer never keeps spoofed early chunks");
+  assert.equal(arrivedEvents.length, 0, "no arrival event fires for rejected chunks");
+
+  // An honest peer joining after the spoofed ops still sends the genuine bytes, and every peer accepts them.
+  const honest = member([realSrc]);
+  join(honest.pictures).opened(true);
+  await settle();
+  assert.equal(writable.library.get(ref), realSrc);
+  assert.deepEqual(liveReader.arrived, [[ref, realSrc]]);
+  assert.deepEqual(earlyReader.arrived, [[ref, realSrc]]);
+  assert.ok(arrivedEvents.includes(ref));
+  open.forEach(room => room.close());
+});

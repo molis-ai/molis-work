@@ -115,7 +115,7 @@ test("SYS-15-D1/N1: a plugin's own timed action survives reopening, runs once, a
   assert.deepEqual([await f.tick(at), (await f.tick(at)).invoked, f.calls()], [{ invoked: 1, failed: 0, skipped: 0 }, 0, 1]);
   const [notice, ...more] = f.told();
   assert.deepEqual([notice!.channel_id, notice!.level, notice!.content.detail, notice!.content.open, more.length],
-    ["done", "gentle", { literal: "今天的汇总" }, { surface: SCHEDULE_PLUGIN_ID, id: scheduleId, project_id: f.project.project_id }, 0]);
+    ["done", "gentle", { literal: "今天的汇总" }, { surface: SCHEDULE_PLUGIN_ID, id: scheduleId, title: "汇总", project_id: f.project.project_id }, 0]);
   assert.deepEqual([(await f.item(scheduleId)).state, (await f.item(scheduleId)).runs[0]!.state], ["ended", "succeeded"]);
 });
 

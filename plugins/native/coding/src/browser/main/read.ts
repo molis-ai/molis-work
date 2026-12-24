@@ -55,6 +55,7 @@ function adoptHeader(page: Page, id: string, data: SessionData) {
   root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: host.pluginId, surface_title: "Coding", object: { kind: "coding_session", id, title: sessionTitle(data.session) || uiText.text("coding.session.untitled"), version: String(data.run_count ?? data.runs.length) } }));
   q("[data-coding-goal-label]").textContent = data.session.goal_id ? uiText.text("coding.goal.next", { title: data.session.goal_title || data.session.goal_id }) : uiText.text("coding.goal.none-next-label");
   const beforeRecord = s.state.sessions.find(record => record.session_id === id);
+  s.read = { id, title: sessionTitle(data.session) };
   page.refs.hooks.retitle(page, id, beforeRecord ? sessionTitle(beforeRecord) : undefined, sessionTitle(data.session));
   // The same current state response owns SDK lifecycle; a detail's business record cannot replace that field.
   s.state.sessions = s.state.sessions.map(record => record.session_id === id ? { ...data.session, execution_state: record.execution_state } : record);
@@ -82,7 +83,7 @@ function adoptChoices(page: Page, id: string, data: SessionData, fresh: boolean,
     return;
   }
   if (!s.configurations.get(id)) {
-    const first = s.state.models[0];
+    const first = s.state.starting_model;
     s.intent = "discuss";
     page.refs.composerModels.choose(first ? JSON.stringify([first.provider_id, first.model_id]) : "");
     s.workspaceId = s.state.workspace?.workspace_id || (s.state.workspaces?.length === 1 ? s.state.workspaces[0]!.workspace_id : "");

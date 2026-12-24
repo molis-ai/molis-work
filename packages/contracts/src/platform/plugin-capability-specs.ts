@@ -126,7 +126,7 @@ export interface PluginBackgroundClient {
   /**
    * A job declared in the Manifest's `background.jobs`, kept for as long as this activation runs (PG-038). It is kept only from three
    * places: this installation's command once its last authority check passed (`beforeEffect()` returned), the activation's `start()`
-   * before it returns, and another job of this activation. It reaches actions only as this installation, never as the caller. It stops
+   * before it returns (it begins once the project has the plugin on, so `start()` must not wait for it), and another job of this activation. It reaches actions only as this installation, never as the caller. It stops
    * when the call that registered it is cancelled or revoked (C-09), the plugin stops, the installation is revoked or replaced, its
    * project is closed or deleted, or the Home closes; from then on every write through the platform is refused. Record what is
    * unfinished before registering, so the next `start()` can pick it up.
@@ -218,6 +218,18 @@ export interface PluginDueEntry {
   readonly due_at: string;
 }
 
+/** What an entry waits for. `quiet_ms` is two minutes and `most_ms` half an hour unless said otherwise. */
+export interface PluginDueWatch {
+  readonly subject: { readonly plugin_uuid: string; readonly kind: string; readonly id: string };
+  readonly quiet_ms?: number;
+  readonly most_ms?: number;
+}
+/**
+ * Who changed the object since the last wake: this plugin's own pieces of work, by the name their calls carried (`PluginExecutionControl.work`), and
+ * whether anyone else did. `gone`: the last thing done to it was deleting it.
+ */
+export interface PluginDueChange { readonly works: readonly string[]; readonly others: boolean; readonly gone?: true }
+
 /** `services.due`: a per-partition instance's own entries. The owner (installation, plugin, partition) is the platform's stamp, never the plugin's word. */
 export interface PluginDueClient {
   /** Registers or moves one entry; the same key again moves it. */
@@ -228,7 +240,15 @@ export interface PluginDueClient {
    * The same rule or interval again changes nothing.
    */
   repeat(entryKey: string, timing: DueRepeat): PluginDueEntry | null;
+  /**
+   * Keeps one entry that falls due once an object changed: `quiet_ms` after its last change, and `most_ms` after the first at the latest while it
+   * goes on changing. It stays and waits for the next change after each wake; the same watch again changes nothing. What counts is a change made in
+   * this partition on this computer by an action whose result names that object; one that another device synced here does not. An object of
+   * another plugin needs `actions:delegate`.
+   */
+  watch(entryKey: string, watch: PluginDueWatch): void;
   cancel(entryKey: string): boolean;
+  /** The entries with a time: one that watches is here once its object changed. */
   list(page?: PageRequest): Page<PluginDueEntry>;
   /** The times this instance's own entries missed in the last 30 days (the Host was off or asleep past the grace); none of them was run. Oldest first. */
   missed(page?: PageRequest & { readonly entry_key?: string }): Page<PluginDueEntry>;
@@ -239,6 +259,8 @@ export interface PluginDueDelivery extends PluginDueEntry {
   readonly source: "plugin" | "overview";
   readonly late: boolean;
   readonly delivered_at?: string;
+  /** Set for an entry that watches an object (`services.due.watch`). */
+  readonly change?: PluginDueChange;
 }
 
 /** What `onDue` is given: the partition it runs in and the delivery's own authority, as an event handler is. */
@@ -441,6 +463,11 @@ export type PluginExecutionControl = import("./action-errors-and-client.js").Act
   readonly project_id?: string;
   /** Display name read from the Host catalog; grants no authority. */
   readonly project_title?: string;
+  /**
+   * On a call through `services.actions.directory`: the piece of this plugin's own work the call belongs to, by the plugin's own name for it. What
+   * the call changes, and whatever it causes changes, is then known as made by that work (`PluginDueChange.works`). It grants nothing.
+   */
+  readonly work?: string;
 };
 
 export interface PluginRouteResponse {

@@ -5,7 +5,7 @@ import { assistantHandedActions, type AssistantHandedRunInput, type AssistantHan
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { hostedOutcome, openHostedWork, type HoldFolder, type HostedPorts } from "./assistant-hosted.js";
 import { workPartition } from "./assistant-service-shared.js";
-import type { StoredWork } from "./assistant-store.js";
+import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
 export interface HandedPorts extends HostedPorts {
   /** The conversation as the role it was handed to, checked against the roles the person may choose there now; none named, the default for new work. */
@@ -24,7 +24,7 @@ export class AssistantHandedWorks {
 
   async run(input: AssistantHandedRunInput, project: LocalHostProjectReference, caller: ActionExecutionContext, holdFolder: HoldFolder): Promise<{ work_id: string }> {
     const surface = handingPlugin(caller), held = holdFolder(project.project_id), title = input.title.trim();
-    return openHostedWork(this.ports, { kind: "handed", surface, request_id: input.request_id, title, text: input.text, project, mark: { handed_by: surface }, context: null,
+    return openHostedWork(this.ports, { kind: "handed", surface, request_id: input.request_id, title, text: input.text, project, mark: { handed_by: surface, handed_for: caller.pieces_of_work }, context: null,
       materials: (input.materials ?? []).map((item, index) => ({ material_id: `handed-${index}`, kind: "text" as const, title: item.title, text: item.text, explicit: false })),
       intent: { byHost: true, ...(held ? { folder: held } : { no_folder: { default: true } }) },
       prepare: work => this.ports.asRole(work, input.character, () => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); }) }, caller);
@@ -48,12 +48,21 @@ export class AssistantHandedWorks {
   }
 }
 
+/** The work as a round of it acts: for whoever handed it over in the round that does that, and as nobody's but the person's once they go on there. */
+export function asHanded(store: Pick<AssistantStore, "rounds">, work: StoredWork, hostStarted: boolean): StoredWork {
+  if (!work.handed_for) return work;
+  const [first, ...later] = store.rounds(work.work_id);
+  // The Host goes on with it by itself, after an answer or a part handed back, for as long as nobody wrote there.
+  if (!first || hostStarted && later.every(round => round.written_by === "host")) return work;
+  const { handed_for: _theirs, ...own } = work;
+  return own;
+}
+
 /**
  * The plugin that hands the work over, on behalf of the person. The Assistant's call, an external tool's, or one the Host makes for a time or a
  * scene, would reach through it everything the person's Assistant may do (C-11), so it is refused.
  */
-export function handingPlugin(caller: ActionExecutionContext): string {
-  const { availability } = handing;
+export function handingPlugin(caller: ActionExecutionContext, { availability }: { availability(caller: ActionCallContext): ActionAvailability } = handing): string {
   const answer = availability(caller);
   if (!answer.available) throw actionErrorFromAvailability(answer);
   return caller.delegated_by!;

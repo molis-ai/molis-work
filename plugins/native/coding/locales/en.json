@@ -2142,7 +2142,7 @@
     "coding.images.too-large": "{name} is {size}, over the 5 MB limit",
     "coding.images.shrink": "Shrink under 5 MB",
     "coding.images.no-vision": "{model} can’t see images; it would get the text only",
-    "coding.images.use-sighted": "Use a model that sees images",
+    "coding.images.use-sighted": "Use {model}",
     "coding.images.text-only": "Send without images",
     "coding.images.unmarked": "Model settings don’t say whether {model} sees images; they go anyway, and it may not see them",
     "coding.images.shrink-first": "Shrink or remove the image over 5 MB first",

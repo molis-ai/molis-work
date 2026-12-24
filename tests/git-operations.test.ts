@@ -196,7 +196,7 @@ test("115-9 commit-push commits only the named files as the card shows them, lea
   await write("fix.txt", "five\n"); await write("notes.txt", "private\n");
   await writeFile(path.join(hooks, "pre-commit"), "#!/bin/sh\ngit add -A\n", { mode: 0o755 });
   await assert.rejects((await ask(["fix.txt"])).execute(), (error: unknown) => {
-    assert.ok(uncertain("git.error.commit-files.more")(error));
+    assert.ok(refused("git.error.commit-files.more", "git.run_failed")(error), "nothing was pushed, which is known");
     assert.deepEqual((error as { text_args: { count: number } }).text_args.count, 3, "what was staged, what was not, and the new file");
     return true;
   });
@@ -563,16 +563,19 @@ test("QEA-40 QEA-162 S-53: resolution refresh preserves other staged blobs and r
   await assert.rejects(readFile(hookRan), { code: "ENOENT" }, "publishing the reviewed index invokes no repository hook");
 });
 
-test("F-hc2-21: a failure after a commit was dispatched surfaces EFFECT_RECONCILE_REQUIRED", { timeout: 60_000 }, async t => {
+test("F-hc2-21: a commit a hook refused has failed, whatever the hook did to the files; one cut off on the way surfaces EFFECT_RECONCILE_REQUIRED", { timeout: 60_000 }, async t => {
   const f = await isolatedRepository(t);
   const hooks = path.join(f.directory, "failing-hooks");
   await mkdir(hooks);
-  await writeFile(path.join(hooks, "pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const hook = (script: string) => writeFile(path.join(hooks, "pre-commit"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
   await f.git("config", "core.hooksPath", hooks);
   await writeFile(path.join(f.root, "nested", "a.txt"), "changed\n");
   await f.git("add", "nested/a.txt");
-  const commit = await prepareGitOperation(f.workspace, (await readGitSummary(f.workspace)).revision, { action: "commit", message: "Hook fails after dispatch" });
-  await assert.rejects(commit.execute(), uncertain("git.error.uncertain-commit"));
+  const commit = async () => prepareGitOperation(f.workspace, (await readGitSummary(f.workspace)).revision, { action: "commit", message: "Hook fails after dispatch" });
+  await hook("echo tidied > nested/a.txt; git add nested/a.txt; echo not like this >&2; exit 1");
+  await assert.rejects((await commit()).execute(), { code: "git.run_failed", text_key: "git.error.commit-refused", text_args: { why: "not like this" } });
+  await hook("kill -9 $PPID");
+  await assert.rejects((await commit()).execute(), uncertain("git.error.uncertain-commit"));
 });
 
 test("PR-09 / P0-09: readStatusOrDiff refuses credential files on both index and worktree sides", async t => {

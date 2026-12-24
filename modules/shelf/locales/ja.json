@@ -271,7 +271,7 @@
     "shelf.settings-ui.bring-safari-chrome-edge-front-capture-steel-blue": "Safari・Chrome・Edge を前面に出し、ウェブ資料として取り込みます。ブラウザー拡張は不要です。",
     "shelf.settings-ui.browsers-page-capture-supports-safari-chrome-edge-best": "対応ブラウザー：ページ取り込みは Safari と Chrome に対応し、Edge はベストエフォートで動作します。",
     "shelf.settings-ui.capture-current-page": "現在のページを取り込む",
-    "shelf.settings-ui.choose-available-model-automatically": "利用可能なモデルを自動で選ぶ",
+    "shelf.settings-ui.choose-available-model-automatically": "既定のモデルを使う",
     "shelf.settings-ui.click-key-right-then-press-new-one-panel": "右側のキーをクリックしてから新しいキーを押してください。パネル内ショートカットは修飾キーなしでも設定できます。",
     "shelf.settings-ui.clipboard-copying-anywhere-else-records-entry-here": "クリップボード：他の場所でコピーすると自動的に履歴へ記録されます。",
     "shelf.settings-ui.configure-ai-models": "AI モデルを設定",

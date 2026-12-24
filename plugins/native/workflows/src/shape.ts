@@ -69,9 +69,14 @@ export interface EachStep extends StepBase { readonly type: "each"; readonly use
 export type WorkflowStep = AbilityStep | AiStep | JudgeStep | ReviewStep | EachStep;
 
 /** When a workflow starts besides the person's own press. Anyone who edits it may write this down; only the person turns it on (`workflows.auto.open`). */
-export interface WorkflowStart { readonly time?: RecurrenceTiming }
-/** What started a run that nobody pressed for. */
-export interface StartedBy { readonly kind: "time"; readonly at: string; /** The person took it up once the workflow was off: from then on it goes on as them, and no longer as the workflow. */ readonly taken?: true }
+export interface WorkflowStart { readonly time?: RecurrenceTiming; readonly watch?: WatchedObject }
+/** An object of a plugin that a workflow starts for when it changes; `title` is what it was called when it was chosen. */
+export interface WatchedObject { readonly owner: string; readonly kind: string; readonly id: string; readonly title: string }
+/**
+ * What started a run that nobody pressed for. A change made by runs of other workflows names them: that is how two that set each other off are told.
+ * `taken`: the person took it up once the workflow was off; from then on it goes on as them, and no longer as the workflow.
+ */
+export type StartedBy = ({ readonly kind: "time"; readonly at: string } | { readonly kind: "change"; readonly at: string; readonly from?: readonly string[] }) & { readonly taken?: true };
 
 export const isStepValue = (source: ValueSource | string): source is StepValue => typeof source === "object" && "step" in source;
 

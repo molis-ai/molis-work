@@ -1,6 +1,6 @@
 {
-  "revision": "efb1aefb854219b83745d1a8318e1949098bb8b0",
-  "generatedAt": "2026-12-24T04:06:06Z",
+  "revision": "ea92d65a2995ace2eb38077b3255188a841f4be2",
+  "generatedAt": "2026-12-24T04:10:28Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -6794,12 +6794,10 @@
         "3863",
         "3915"
       ],
-      "openPrs": [
-        "3915"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "118-3 整批评审后的修补：助理接着做、停下等人、派子任务时，默认文件夹的规则都一致。 另有对应的开放 PR。",
+      "note": "118-3 整批评审完成，结果和遗留写进第 118 批记录与待办。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8949,7 +8947,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/efb1aefb854219b83745d1a8318e1949098bb8b0/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/ea92d65a2995ace2eb38077b3255188a841f4be2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10101,16 +10099,8 @@
       "title": "115-9 同类修复 · 插件页上平台画的卡，被提示条盖住时按了不算"
     },
     {
-      "number": 3893,
-      "title": "132-4 后续 · 别处有新消息时列表按钮有圆点，讨论移到右侧收起空面板"
-    },
-    {
       "number": 3899,
       "title": "134-3 补 · 官方插件的动作说清哪些是「已更新」"
-    },
-    {
-      "number": 3907,
-      "title": "fix(assistant): 终端里还有后台程序时，结束前也先问"
     },
     {
       "number": 3908,

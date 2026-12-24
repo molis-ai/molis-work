@@ -18,11 +18,12 @@ export function madeRecorder() {
   return {
     round(...steps: readonly MadeStep[]): StoredRoundResult[] {
       const run_id = `run-${++rounds}`;
-      store.addRound(work.work_id, { run_id, text: "", materials: [], context: null, started_at: "2026-01-01T00:00:00.000Z" } as never);
-      for (const [definition, input, output] of steps) {
+      steps.forEach(([definition, input, output], index) => {
         const view = { ...definition, provider: { provider_id: "owner", kind: "plugin", title: "Owner" }, availability: { available: true } } as unknown as ActionView;
         outcomes.recordResult(work, view, input, output, false, { run_id, call_id: `call-${++calls}` });
-      }
+        // The first step succeeds a moment before its round is recorded, as it can.
+        if (index === 0) store.addRound(work.work_id, { run_id, text: "", materials: [], context: null, started_at: "2026-01-01T00:00:00.000Z" } as never);
+      });
       return store.round(work.work_id, run_id)!.made ?? [];
     },
     recorded: (id: string) => store.relations.forWork({ work_id: work.work_id, project_id }).find(row => row.relation === "result" && row.object.id === id)?.object.revision,

@@ -190,7 +190,8 @@ export const datasetActions = {
 /** A table is a workflow content station: it hands its CSV on, and makes a new table from CSV it receives (a form's responses). */
 const contentActions = defineWorkflowContentActions({ id: "dataset", title: "数据表", icon: "database", create: { title: "数据表", title_text: { key: "dataset.create.kind-title" } }, subject_kind: "dataset", append: true, summary: true,
   read_permissions: ["dataset:read"], write_permissions: ["dataset:read", "dataset:write"] });
-export const datasetContentActions = { ...contentActions, create: tableChange(contentActions.create!, "subject.id"), receive: tableChange(contentActions.receive, "subject.id"), append: tableChange(contentActions.append!, "subject.id") };
+// An append changes the table and its shared answer has no place for the new version, so it declares no result of its own.
+export const datasetContentActions = { ...contentActions, create: tableChange(contentActions.create!, "subject.id"), receive: tableChange(contentActions.receive, "subject.id"), append: tableChange(contentActions.append!) };
 export const DATASET_ACTION_PERMISSIONS = [...new Set(Object.values(datasetActions).flatMap(d => d.action.permissions))];
 export interface DatasetActionPorts extends DatasetStores {
   modelAvailability(): ActionAvailability;

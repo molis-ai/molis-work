@@ -273,8 +273,11 @@ export class AssistantOutcomes {
     const result = actionResultSubject(view.action, input, output);
     if (!result) return;
     const { kind, id } = result.subject;
-    // A step that names no new version left the object as the work last recorded it. That version is what tells a later edit by the person apart.
-    const revision = result.revision ?? this.store.relations.forWork(identity(work)).find(({ relation, object }) => relation === "result" && object.kind === kind && object.id === id)?.object.revision ?? null;
+    // An action that declares its result and tells no version left the object as the work last recorded it: that version tells a later edit by the
+    // person apart. One that declares nothing may have changed it, and an old version would show that change as somebody else's.
+    const kept = result.revision === null && view.action.result_subject
+      ? this.store.relations.forWork(identity(work)).find(({ relation, object }) => relation === "result" && object.kind === kind && object.id === id)?.object.revision : undefined;
+    const revision = result.revision ?? kept ?? null;
     this.store.relations.link(identity(work), "result", { kind, id, revision },
       `${view.provider.title} · ${view.action.title}`);
     const title = titleIn(output, id);

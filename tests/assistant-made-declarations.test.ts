@@ -110,7 +110,8 @@ test("134-3 steps of one round on one object: an edit is said whatever stands ar
   const round = rounds(datasetManifest.actions!, (definition, input) => actions.invoke(definition, input));
   const created = await round("dataset.create", { title: "Supplies" }), id = created.output.dataset.id as string;
   const columns = await round("dataset.update", { id, columns: [{ id: "name", name: "Name", type: "text" }] });
-  const snapshot = await round("dataset.snapshot", { id }), edit = await round("dataset.edit", { id, read_version: 2, title: "Office supplies" }), later = await round("dataset.snapshot", { id }), removed = await round("dataset.delete", { id });
+  const snapshot = await round("dataset.snapshot", { id }), edit = await round("dataset.edit", { id, read_version: 2, title: "Office supplies" }), later = await round("dataset.snapshot", { id });
+  const handed = await round("dataset.content.append", { item_id: id, columns: [{ key: "name", title: "Name" }], rows: [{ key: "glue", cells: ["Glue"] }] }), removed = await round("dataset.delete", { id });
   const { round: keep, recorded } = madeRecorder();
   /** What the entry says, at which version, and which of the given steps it speaks for. */
   let calls = 0;
@@ -125,6 +126,8 @@ test("134-3 steps of one round on one object: an edit is said whatever stands ar
   assert.deepEqual(kept(snapshot.step, edit.step, removed.step), ["updated", "3", [1]], "the snapshot and the deletion speak for themselves");
   keep(later.step);
   assert.equal(recorded(id), "3", "a later round that leaves the table as it was keeps the version a person's edit is told by");
+  keep(handed.step);
+  assert.equal(recorded(id), null, "rows handed over changed the table and told no version: an old one would show them as somebody else's");
 });
 
 test("134-3 a to-do is created and updated, and stays as it was when its reminder is put away or it is deleted", async t => {
@@ -152,7 +155,7 @@ test("134-3 a document and a folder are said to be updated by an edit, not by a 
   assert.deepEqual((await round("pages.folders.update", { id: folder, title: "Old plans" })).made, ["updated", folder]);
   const removed = await round("pages.folders.delete", { id: folder });
   assert.deepEqual(removed.made, [null, folder]);
-  assert.deepEqual((await round("pages.folders.restore", { folder: removed.output.removed })).made, [null, folder]);
+  assert.deepEqual((await round("pages.folders.restore", { folder: removed.output.removed })).made, [null, folder], "put back, neither new nor changed");
 });
 
 test("134-3 a risk is said to be updated by an edit, a link or a note, at the version its readers see", async t => {

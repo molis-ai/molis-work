@@ -445,8 +445,9 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
         if (!sameFigures(now, chart)) fresh.set(id, { chart: titled(now, chart.title), expected: chart });
       }
       return fresh.size ? changedWrite(store => {
-        const presentation = store.setCharts(deckId, fresh);
-        return { presentation, revision: presentation.version };
+        // A chart changed while its figures were read keeps that change, so nothing may be written.
+        const before = store.get(deckId).version, presentation = store.setCharts(deckId, fresh);
+        return { presentation, ...(presentation.version === before ? {} : { revision: presentation.version }) };
       }) : { presentation: deck };
     }),
     withAuthority(pptActions.outline, async (input, caller) => {

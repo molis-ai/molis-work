@@ -5264,7 +5264,7 @@
     "workbench.assistant-terminal.kept-from": "The Assistant cannot see the terminal",
     "workbench.assistant-terminal.let-see": "Let it look",
     "workbench.assistant-terminal.paste": "Paste into terminal",
-    "workbench.assistant-terminal.running": "Something is still running and will stop.",
+    "workbench.assistant-terminal.running": "Something here has not finished. Ending the terminal may stop it.",
     "workbench.assistant-terminal.see": "The Assistant can see the terminal",
     "workbench.assistant-terminal.see-hint": "It reads only when you send a message. Secrets it can recognize are hidden first.",
     "workbench.assistant-terminal.split": "Move to a split",
@@ -14418,6 +14418,7 @@
     "workbench.discussion.object-search-more": "More objects match. Type more words to narrow them down.",
     "workbench.discussion.remove-quote": "Remove quote",
     "workbench.discussion.lists": "Topics and search",
+    "workbench.discussion.unread-elsewhere": "Unread messages in another topic or the main discussion",
     "workbench.discussion.reading": "Loading messages…",
     "workbench.discussion.searching": "Searching…",
     "workbench.discussion.search-found": {

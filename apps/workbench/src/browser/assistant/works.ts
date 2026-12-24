@@ -444,7 +444,7 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
     if (on) { attention.before(attentionHome); infoPane.prepend(attention); } else attentionHome.replaceWith(attention);
     if (on) { (pane ?? workspace).append(directory.nav); if (left === fallback) header?.prepend(fallback, ...chooserHistory); if (dismiss === shade) workspace.append(shade); header?.insertBefore(tab, header.querySelector(".desktop-titlebar-drag, .arrival-spacer")); header?.append(right); }
     else { directory.reset(); directory.nav.remove(); tab.remove(); right.remove(); fallback.remove(); shade.remove(); chooserHistory.forEach(button => button.remove()); }
-    place(); talk.set(on); if (signal.aborted) return; layout.paintLayout(); placeReferences(on ? panel.querySelector("[data-info-context]") : null); reading.show(); if (on) { directory.paint(); refresh(); }
+    place(); talk.set(on); if (signal.aborted) return; layout.paintLayout(); globalThis.molisWorkDiscussion?.markLists(); placeReferences(on ? panel.querySelector("[data-info-context]") : null); reading.show(); if (on) { directory.paint(); refresh(); }
   };
   const restore = () => { set(false); (layout.spacious() ? expand : island.querySelector<HTMLElement>("[data-assistant-more]"))?.focus({ preventScroll: true }); };
   const maximize = () => { set(true); (talk.start ? input : retract).focus({ preventScroll: true }); };

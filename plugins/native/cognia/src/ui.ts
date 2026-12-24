@@ -53,8 +53,11 @@ export const COGNIA_STYLES = `
 .cognia-changes {
   max-height: 320px; margin: 4px 0 8px; padding: 12px 16px; overflow: auto; overscroll-behavior: contain; border-radius: 10px; background: var(--surface-soft); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere;
   h3 { margin: 0 0 8px; font-size: 12px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--muted); }
+  section { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; > * { grid-column: 1 / -1; } }
   section + section { margin-top: 16px; }
-  p { display: flex; gap: 12px; margin: 0; > b { flex: none; font-weight: 400; color: var(--muted); } }
+  .cognia-change, .cognia-change > p { display: grid; grid-template-columns: subgrid; }
+  p { margin: 0; > b { font-weight: 400; color: var(--muted); } }
+  .cognia-change > p { grid-column: 1 / -1; }
   del { color: var(--muted); text-decoration: none; }
   ins { color: var(--ink); text-decoration: none; }
   mark { border-radius: 4px; background: var(--amber-soft); color: inherit; }

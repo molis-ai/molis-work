@@ -143,8 +143,8 @@ test("124-6 what changed in a source shows only the changed lines, with the chan
   const word = pageText("zh", "cognia");
   const { renderChange } = pageModule<{ renderChange: (before: string, after: string) => string }>('export { renderChange } from "./recheck.ts";', { t: Object.assign((key: string) => word(key), { text: word }) });
   const html = renderChange("# 场地\n\n露台能坐 120 人。\n南门进。\n旧的一行", "# 场地\n\n露台能坐 100 人。\n南门进。\n<b>新</b>\n再一行");
-  assert.match(html, /<b>原来<\/b><del>露台能坐 1<mark>2<\/mark>0 人。<\/del>/u);
-  assert.match(html, /<b>现在<\/b><ins>露台能坐 1<mark>0<\/mark>0 人。<\/ins>/u);
+  assert.match(html, /<b>原来<\/b><del>露台能坐 <mark>120<\/mark> 人。<\/del>/u);
+  assert.match(html, /<b>现在<\/b><ins>露台能坐 <mark>100<\/mark> 人。<\/ins>/u);
   assert.doesNotMatch(html, /南门进|# 场地/u);
   assert.match(html, /<b>新加<\/b><ins>再一行<\/ins>/u);
   assert.match(html, /&lt;b&gt;新&lt;\/b&gt;/u);

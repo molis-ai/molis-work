@@ -74,9 +74,12 @@ export function settleRecheck(page: CogniaPage, row: HTMLElement): (settled: boo
   return settled => page.api(`/rechecks/${encodeURIComponent(id)}/settle`, { seen, settled });
 }
 
+/** A number and a word written in letters stay whole: 120 against 100 is not the same from its first digit on. */
+const PIECES = /\p{N}+(?:[.,]\p{N}+)*|[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]+|./gsu;
+const pieces = (line: string): string[] => line.match(PIECES) ?? [];
 /** The words of a line that are not in the other one, set apart. */
 function against(text: string, other: string): string {
-  const own = [...text], than = [...other];
+  const own = pieces(text), than = pieces(other);
   let start = 0, end = 0;
   while (start < own.length && start < than.length && own[start] === than[start]) start++;
   while (end < own.length - start && end < than.length - start && own[own.length - 1 - end] === than[than.length - 1 - end]) end++;

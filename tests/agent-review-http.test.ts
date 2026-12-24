@@ -21,6 +21,7 @@ import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/ass
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { reviewDocuments } from "./fixtures/agent-review-row.js";
 
 /** 宿主的审查队列走 HTTP：只有宿主能决定，而且批准不等于已发生。 */
 
@@ -165,6 +166,33 @@ test("C6: an incomplete edit explains the refusal on its card and cannot be appr
     assert.deepEqual(delivered, []);
     assert.equal((await respond("reject")).status, 200);
     assert.deepEqual(delivered, ["reject"]);
+  } finally {
+    item.server.close();
+  }
+});
+
+test("C-08: the decision door refuses to approve an unreadable card of any kind, still takes a rejection, and approves a readable one", async () => {
+  const item = await fixture();
+  try {
+    const delivered: string[] = [];
+    const ask = (id: string, document: AgentReviewRequest["document"]) => {
+      item.agentHost.reviews.request({ ...pending(id), kind: document.kind, document });
+      item.agentHost.reviews.registerDecisionHandler(id, async (input, commit) => { const receipt = await commit(); delivered.push(`${id}:${input.decision}`); return receipt; });
+    };
+    const headers = { "accept-language": "en", "content-type": "application/json" };
+    const respond = (review_id: string, decision: string) => fetch(item.base + "/api/agent/reviews/decide", { method: "POST", headers,
+      body: JSON.stringify({ review_id, version: "proposal-1", decision }) });
+    for (const [kind, { readable, unreadable }] of Object.entries(reviewDocuments)) {
+      const whole = `whole-${kind}`, broken = `broken-${kind}`;
+      ask(whole, readable); ask(broken, unreadable[0]!);
+      const refused = await respond(broken, "approve");
+      assert.equal(refused.status, 403, kind);
+      assert.equal((await refused.json() as { code: string }).code, "agent.review_not_permitted", kind);
+      assert.equal(item.agentHost.reviews.receipt(broken)?.status, "pending", kind);
+      assert.equal((await respond(broken, "reject")).status, 200, kind);
+      assert.equal((await respond(whole, "approve")).status, 200, kind);
+      assert.deepEqual(delivered.splice(0), [`${broken}:reject`, `${whole}:approve`]);
+    }
   } finally {
     item.server.close();
   }

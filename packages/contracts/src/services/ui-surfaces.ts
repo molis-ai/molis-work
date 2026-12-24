@@ -101,8 +101,9 @@ export interface HostSurfaceDriver {
   scope(context: HostSurfaceContext): Promise<string>;
   /** Looks at the page under the original round's control; that round is shown as the one using the page. */
   observe(kind: HostSurfaceObservationKind, context: HostSurfaceContext, expected: HostSurfaceExpectedTarget): Promise<Uint8Array>;
-  /** Read a reference issued by this browser. Return undefined for unrelated round text IDs.
-   * A stale observation or revoked access still fails at the original reader. */
+  /** Whether the id is one this driver gives its observations: any other is someone else's to read, whatever this surface's switches say. */
+  holdsObservationText?(id: string): boolean;
+  /** Read a reference issued by this browser. A stale observation or revoked access still fails at the original reader. */
   readObservationText?(id: string, offset: number, length: number | undefined, context: HostSurfaceContext): Promise<TextRange | undefined>;
   /**
    * Performs one action. Refuses while the person has taken the page over.

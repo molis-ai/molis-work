@@ -10,9 +10,10 @@ import { characterMatchesSelection, parseCharacterChoiceRef } from "@molis-ai/mo
 import { type AgentManifest, type AgentPromptText, type AgentRoleDeclaration, type AgentRoleExecution, SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { AgentActionClient, AgentActionOffer, AgentFrozenCharacter, AgentFrozenRole, AgentFrozenSubagentRole, AgentMcpLibrary, AgentRunHandle, AgentRuntimeAdapter, AgentRoundSkill, AgentSessionView, AgentSkillOwner, AgentStartRequest, AgentSubagentWorkspace, AgentWorkingDirectory, AgentStartExecution, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
+import { declaredCompactionLine, effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
 import { SUGGEST_HOST_TOOL } from "./adapters/prologue-action-tools.js";
 import type { AgentHost, AgentRoundCalls, AgentStartAuthority } from "./index.js";
+import { withinCharacter } from "./rounds/character-scope.js";
 import { randomUUID } from "node:crypto";
 
 /**
@@ -159,6 +160,7 @@ function frozenActionClient(source: AgentActionClient, validateCharacter: (() =>
       },
     } : {}),
     ...(source.check ? { check: async (ref: ExactActionReference, input: unknown) => { validateCharacter?.(); return source.check!(ref, input); } } : {}),
+    ...(source.skillHandles ? { skillHandles: true as const } : {}),
     ...(source.prepareReview ? { prepareReview: async (view: ActionView, input: unknown, automaticPolicy?: "reversible") => {
       validateCharacter?.(); const held = await source.prepareReview!(view, input, automaticPolicy);
       return { accountSelection: held.accountSelection, reviewedAccount: held.reviewedAccount,
@@ -361,19 +363,20 @@ export async function frozenActions(source: ActionSource, actionRefs: readonly E
 
 /**
  * The capability gateway, the round's other way to the actions in scope (D-23): found, read and changed at each call, never frozen here,
- * so installing, upgrading or switching an action off takes effect at once. Any role may use it; only one that may operate requests changes.
+ * so installing, upgrading or switching an action off takes effect at once. Any role may use it, within its Character's actions; only one
+ * that may operate requests changes.
  */
-export async function frozenGateway(source: ActionSource): Promise<FrozenRole["action_gateway"]> {
+export async function frozenGateway(source: ActionSource, character: AgentFrozenCharacter | undefined): Promise<FrozenRole["action_gateway"]> {
   const { validateCharacter } = source;
   assertActionsSupported(source);
-  const granted = await grantedActions(source);
+  const granted = withinCharacter(await grantedActions(source), character);
   if (granted.bindRoundReport && source.execution !== "read-only") {
     throw agentErrors.role_execution_exceeded("Report action requires a read-only role", { key: "common.error.invalid" });
   }
   return { operate: source.execution === "operate",
     ...(granted.bindRoundReport ? { report: await granted.bindRoundReport() } : {}), client: {
     ...frozenActionClient(granted, validateCharacter),
-    ...(granted.offer ? { offer: (offer: AgentActionOffer) => { validateCharacter?.(); return granted.offer!(offer); } } : {}),
+    ...(granted.offer ? { offer: (offer: AgentActionOffer, signal?: AbortSignal) => { validateCharacter?.(); return granted.offer!(offer, signal); } } : {}),
     ...(granted.delegate ? { delegate: granted.delegate } : {}),
     ...(granted.deliver ? { deliver: granted.deliver } : {}),
     ...(granted.memory ? { memory: granted.memory } : {}), ...(granted.reader ? { reader: granted.reader } : {}),
@@ -513,17 +516,16 @@ function compactionMatches(
   if (!compaction) return actual === undefined;
   if (!actual || actual.prompt_id !== compaction.prompt.prompt_id || actual.hash !== compaction.prompt.hash
     || !Number.isSafeInteger(actual.above_tokens) || actual.above_tokens < 1) return false;
-  if (modelContext?.compact_at_percent === undefined) {
-    return actual.above_tokens === effectiveCompactionAboveTokens(compaction, modelContext);
-  }
+  if (!modelContext) return actual.above_tokens === effectiveCompactionAboveTokens(compaction, undefined);
   const window = modelContext.window_tokens;
-  const percentCap = Math.max(1, Math.floor(window * modelContext.compact_at_percent / 100));
+  const line = Math.max(1, declaredCompactionLine(compaction, modelContext));
   const halfWindow = Math.floor(window / 2);
   if (budget?.max_output_tokens !== undefined) {
-    return actual.above_tokens === Math.max(1, Math.min(percentCap, window - Math.min(budget.max_output_tokens, halfWindow)));
+    return actual.above_tokens === Math.max(1, Math.min(line, window - Math.min(budget.max_output_tokens, halfWindow)));
   }
-  const minAllowed = Math.max(1, Math.min(percentCap, window - halfWindow));
-  return actual.above_tokens >= minAllowed && actual.above_tokens <= percentCap;
+  // The reply's room depends on the model's own limits, which only the runtime's side knows: never more than half the window.
+  const minAllowed = Math.max(1, Math.min(line, window - halfWindow));
+  return actual.above_tokens >= minAllowed && actual.above_tokens <= line;
 }
 
 /**
@@ -637,7 +639,7 @@ export function subagentExecution(authority: AgentStartAuthority, runtimeId: str
       if (!["read-only", "operate"].includes(role.execution) || !authority.actions) {
         throw agentErrors.role_execution_exceeded("Child role or tool permission is no longer available", { key: "workbench.agent-host.error.child-unavailable" });
       }
-      const granted = await authority.actions(runtimeId, { session, skillRound: { consumer: "agent", named: structuredClone(authority.skillCatalog?.named ?? []), round: randomUUID() }, context });
+      const granted = withinCharacter(await authority.actions(runtimeId, { session, skillRound: { consumer: "agent", named: structuredClone(authority.skillCatalog?.named ?? []), round: randomUUID() }, context }), parent.character);
       // The child has its own session context and may use ordinary authorized actions/reviews. The parent's delegation,
       // delivery and memory tools are bound to its Work and cannot become a child's authority by object inheritance.
       // `budgetSkills` stays: the child's round gets its own text budget for Skills it picks (D-15), set by the adapter that binds it.

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ComposerReference } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { putReferences, type EditorSnapshot, type Item, type Kept } from "../packages/design-system/src/browser/composer-state.js";
+import { putReferences, takeOff, type EditorSnapshot, type Item, type Kept } from "../packages/design-system/src/browser/composer-state.js";
 
 // `ComposerHandle.put` (119-5): what comes onto the strip from elsewhere in the workbench, and the way back.
 const reference = (id: string, over: Partial<ComposerReference> = {}): ComposerReference => ({ kind: "material", title: "资料 " + id,
@@ -60,4 +60,22 @@ test("nothing is taken out of a message on its way; it can be again once that on
   state.items = []; state.heldDrafts = [held];
   again.undo();
   assert.deepEqual(held.items, []);
+});
+
+test("files are taken off the draft they were given to, also while the box is another's and after that message came back unsent", () => {
+  const released: string[] = [], file = new File(["png"], "平面图.png", { type: "image/png", lastModified: 1 });
+  const row = (key: string, given = file): Item => ({ key, title: given.name, state: "attached", file: given, release: () => { released.push(key); }, material: { kind: "attachment", ref: key, title: given.name } });
+  const { state, painted, titles } = draft([row("a"), row("own", new File(["x"], "合同.pdf"))]);
+  // On its way, the message keeps it.
+  state.submitted = { items: state.items.slice() } as Kept["submitted"];
+  takeOff(state, [file]);
+  assert.deepEqual([titles(), released, painted()], [["平面图.png", "合同.pdf"], [], 0]);
+  state.submitted = undefined; state.current = undefined;
+  takeOff(state, [file]);
+  assert.deepEqual([titles(), released, state.requestId], [["合同.pdf"], ["a"], ""]);
+
+  const held = { text: "没送到的那条", items: [row("b"), row("again", new File(["png"], "平面图.png", { type: "image/png", lastModified: 1 }))] } as unknown as EditorSnapshot;
+  state.heldDrafts = [held];
+  takeOff(state, [file]);
+  assert.deepEqual([held.items.map(item => item.key), released], [["again"], ["a", "b"]], "the one that was given, not another reading of it");
 });

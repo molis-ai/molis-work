@@ -26,7 +26,7 @@ import {
   FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, openHomeBlockDatabase, openHomeSqliteFile, registerHomeTables,
   homeTransaction, type FixedVersionsDatabase,
 } from "@molis-ai/molis-work-storage";
-import { raisePublishedNotices } from "./assistant/assistant-connection-notices.js";
+import { raisePublishedNotices } from "./notifications/platform-notices.js";
 import { ledgerDatabase } from "./context-onboarding-store.js";
 import { sameReference } from "./contextual/contextual-service.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";

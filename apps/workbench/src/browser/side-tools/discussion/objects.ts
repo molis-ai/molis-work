@@ -1,6 +1,6 @@
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { el, searchFailure, smallButton, type DiscussionState, type Room } from "./room.js";
-import { focusBox } from "./steps.js";
+import { askName, focusBox } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 
 /** The one place to look for something of the project to send along, opened from the right and from the bottom's box. */
@@ -13,7 +13,8 @@ export function createObjectPicker(
   const open = async () => {
     const dialog = document.querySelector<HTMLDialogElement>("[data-discussion-object-dialog]"),
       query = document.querySelector<HTMLInputElement>("[data-discussion-object-query]");
-    if (!dialog || !query || !(await ensureReady()) || !state.room) return;
+    if (!dialog || !query) return;
+    if (!(await ensureReady()) || !state.room) return void (await askName(state, view.setError));
     // It is drawn in the right side, which can be folded away while the bottom is in use.
     if (dialog.parentElement !== document.body) document.body.append(dialog);
     query.value = "";
@@ -54,10 +55,14 @@ function bindPicker(state: DiscussionState, saveAttached: () => void, view: Disc
       if (controller.signal.aborted) return;
       const items = res?.items || [];
       show(
-        ...(items.length
+        ...(items.length || res?.more
           ? items.map((item) => {
-              const btn = el("button", "mw-disc-topic-item", item.label || item.id);
+              const btn = el("button", "mw-disc-topic-item mw-disc-result"),
+                from = [item.owner, item.updated_at && globalThis.format.date(item.updated_at, "datetime")].filter(Boolean).join(" · ");
               btn.type = "button";
+              btn.append(el("span", "mw-disc-result-text", item.label || item.id));
+              // Two can go by the same name: where each is from and when it last changed tell them apart.
+              if (from) btn.append(el("span", "mw-disc-msg-time", from));
               btn.addEventListener("click", () => {
                 state.checked.set(item.kind + ":" + item.id, item.label || item.id);
                 if (!state.subjects.some((s) => s.kind === item.kind && s.id === item.id)) {
@@ -72,6 +77,7 @@ function bindPicker(state: DiscussionState, saveAttached: () => void, view: Disc
               return btn;
             })
           : [el("p", "mw-disc-empty", globalThis.t.text("workbench.discussion.object-search-empty"))]),
+        ...(res?.more ? [el("p", "mw-disc-empty", globalThis.t.text("workbench.discussion.object-search-more"))] : []),
       );
     } catch {
       if (controller.signal.aborted) return;

@@ -465,7 +465,7 @@ export async function projectReviewDecisions(
   claims: ReadonlyMap<string, DecisionClaim>,
   deciders: ReadonlyMap<string, DecisionOwner>,
   authorities: ReadonlyMap<string, ReviewAuthority>,
-  canProduceTextChange: (request: AgentReviewRequest) => boolean,
+  canReadDocument: (request: AgentReviewRequest) => boolean,
 ): Promise<() => AgentReviewDecisions> {
   const unavailable = (code: string, key: string): AgentReviewDecisions => {
     const decision = { available: false as const, code, reason: { owner: "workbench", key } };
@@ -490,15 +490,19 @@ export async function projectReviewDecisions(
     if (!current) return unavailable("agent.pending_not_open", "workbench.agent-review.no-waiter");
     const allowed = { available: true as const };
     if (row.request.kind === "text-edit" || row.request.document.kind === "text-edit") {
-      if (row.request.kind !== row.request.document.kind || !canProduceTextChange(row.request)) {
+      if (row.request.kind !== row.request.document.kind || !canReadDocument(row.request)) {
         return { reject: allowed, approve: { available: false, code: "agent.review_not_permitted",
           reason: { owner: "workbench", key: "workbench.agent-review.change-unavailable" } } };
       }
     }
     try { requireSynchronous(handler.assertApprovalCurrent?.()); }
     catch { return { reject: allowed, approve: { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.authority-ended" } } }; }
-    return { reject: allowed, approve: pluginOperation(row.request) && !authorities.get(reviewId)?.holds()
-      ? { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.authority-ended" } } : allowed };
+    if (pluginOperation(row.request) && !authorities.get(reviewId)?.holds()) {
+      return { reject: allowed, approve: { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.authority-ended" } } };
+    }
+    // C-08: nobody can approve what cannot be read; the queue still takes a rejection.
+    return { reject: allowed, approve: canReadDocument(row.request) ? allowed
+      : { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.unreadable" } } };
   };
 }
 

@@ -20,13 +20,13 @@ async function find(kind: string, query: string, { request, cursor }: ServiceCal
 const models = serviceAction("huggingface.model.search", {
   title: "Hugging Face · Search models", description: "Find matching Hugging Face models.",
   title_text: { key: "huggingface.model.search" }, description_text: { key: "huggingface.model.search.help" },
-  account: { ...account, cursor: { link: "cursor" } }, effect: "read", finds: true, input, output,
+  account: { ...account, cursor: { link: "cursor" } }, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "id" }, input, output,
 }, ({ query }, call) => find("models", query, call));
 
 const datasets = serviceAction("huggingface.dataset.search", {
   title: "Hugging Face · Search datasets", description: "Find matching Hugging Face datasets.",
   title_text: { key: "huggingface.dataset.search" }, description_text: { key: "huggingface.dataset.search.help" },
-  account: { ...account, cursor: { link: "cursor" } }, effect: "read", finds: true, input, output,
+  account: { ...account, cursor: { link: "cursor" } }, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "id" }, input, output,
 }, ({ query }, call) => find("datasets", query, call));
 
 const readme = serviceAction("huggingface.readme.read", {

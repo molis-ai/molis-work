@@ -200,7 +200,7 @@ test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, can
   const cancelled = read1.body as { status: string; error_status: number; error_body: { code: string; text_key: string } };
   assert.equal(cancelled.status, "cancelled");
   assert.deepEqual([cancelled.error_status, cancelled.error_body.code, cancelled.error_body.text_key],
-    [409, "shelf.cancelled", "workbench.shelf.error.job-cancelled"]);
+    [409, "shelf.cancelled", "shelf.error.job-cancelled"]);
 
   const read2Mid = await handlers["shelf.job.read"]!({
     params: { job_id: job2Id },

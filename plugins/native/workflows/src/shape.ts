@@ -59,7 +59,13 @@ export interface JudgeStep extends StepBase {
 }
 /** Stops for the person to read, and change, what a step wrote. Its result is `{ text }`, as the person left it. */
 export interface ReviewStep extends StepBase { readonly type: "review"; readonly uses: readonly StepValue[] }
-export type WorkflowStep = AbilityStep | AiStep | JudgeStep | ReviewStep;
+/**
+ * Does its own steps once for each thing in a list an earlier step handed on (`uses`, one value), one thing after another. Inside,
+ * `{ step: <this one>, path: "item.…" }` reads the thing at hand; after it, `done` and `skipped` say how many went which way. What an earlier run
+ * did is left out, told by the id the list's action declares (`result_items`), unless `all`. It stands only in the workflow's own list.
+ */
+export interface EachStep extends StepBase { readonly type: "each"; readonly uses: readonly StepValue[]; readonly all?: true; readonly steps: readonly WorkflowStep[] }
+export type WorkflowStep = AbilityStep | AiStep | JudgeStep | ReviewStep | EachStep;
 
 export const isStepValue = (source: ValueSource | string): source is StepValue => typeof source === "object" && "step" in source;
 
@@ -81,6 +87,7 @@ export const OWN_VALUES: Record<Exclude<WorkflowStep["type"], "ability">, readon
   ai: [{ path: "text", key: "workflows.value.text", type: "text" }],
   review: [{ path: "text", key: "workflows.value.text", type: "text" }],
   judge: [{ path: "choice", key: "workflows.value.choice", type: "text" }],
+  each: [{ path: "done", key: "workflows.value.done", type: "number" }, { path: "skipped", key: "workflows.value.skipped", type: "number" }],
 };
 
 /**

@@ -3,7 +3,7 @@ import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { zonedTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import type { AssistantAttachmentPort } from "./assistant-attachments.js";
-import { isExternalSessionMaterial, type ReadMaterial } from "./assistant-external-sessions.js";
+import { isExternalSessionMaterial, isMaterialExcerpt, type ReadMaterial } from "./assistant-external-sessions.js";
 import type { AssistantStore } from "./assistant-store.js";
 
 /** Reads one listed attachment as it is kept now; undefined when it is no longer there to read. Any other failure is thrown: it can be tried again. */
@@ -37,7 +37,7 @@ export function earlierAttachments(store: Pick<AssistantStore, "get" | "rounds">
   const places = new Map(listed.map(({ id, round, index }) => [id, { run_id: round.run_id, index }]));
   return {
     material: { material_id: "earlier-attachments", title: "Earlier attachments", text: JSON.stringify({ tool: ROUND_TEXT_READER,
-      attachments: listed.map(({ id, material, at, round }) => ({ id, title: material.title, round: at + 1, sent_at: zonedTimestamp(Date.parse(round.started_at), zone) })) }) },
+      attachments: listed.map(({ id, material, at, round }) => ({ id, title: material.title, ...(isMaterialExcerpt(material) ? { clipped: true } : {}), round: at + 1, sent_at: zonedTimestamp(Date.parse(round.started_at), zone) })) }) },
     async read(id, signal) {
       const place = places.get(id);
       if (!place) return;

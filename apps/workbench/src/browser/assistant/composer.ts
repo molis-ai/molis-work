@@ -3,6 +3,7 @@ import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assi
 import { createImeGuard, stepOf, type ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ComposerControl, ComposerDelivery, ComposerDraftAdapter, ComposerHandle, ComposerOptions, ComposerOutcome, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { assistantComposerLabels } from "../../assistant-composer-labels.js";
+import { sameFile } from "../browser-utils.js";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
 import { markNoFiles, refuseFiles } from "../no-files.js";
 import { createAttachments } from "./attachments.js";
@@ -248,13 +249,25 @@ export function createComposer(options: Options) {
   };
   const hasMaterials = () => Boolean(composer?.files().length || composer?.materials().length || materials.includedSelection() || materials.sendMaterials().length);
   const say = (text: string, extra: Extra) => { const mount = editorState.mountedEditor; editorState.sending += 1; return sender.post(text, extra).catch(error => { if (mount !== editorState.mountedEditor || session.signal.aborted) return; if (!extra.written_by && !input.value.trim()) starters.setWords(text); showError(error); }).finally(() => { editorState.sending -= 1; syncComposer(); if (!session.signal.aborted && mount === editorState.mountedEditor) composer?.refresh("lines"); }); };
+  /** False when nothing took them. */
+  const addFiles = (chosen: File[]): boolean => { toAssistant(); if (island.dataset.receiver === "discussion") return false; if (editorState.boundPage) { host.showToast?.(readText("workbench.side-panel-browser.files-were-not-given-page"), true); return false; } composer?.attach(chosen); return !!composer; };
   globalThis.molisBarReceiverChanged = syncComposer; session.signal.addEventListener("abort", () => { if (globalThis.molisBarReceiverChanged === syncComposer) globalThis.molisBarReceiverChanged = undefined; }, { once: true });
   bindComposerEvents(options, createImeGuard(), openConversation);
   return { syncComposer, askAssistant, stripPending: () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? attachments.get(draftHere!)?.material(one.ref)?.kind || "file" : "object", title: one.title })),
     hasPending: (id: string) => { const draft = drafts.draftAdapters.get(id); return !!draft && (materials.hasPicks(draft) || (draft === draftHere ? Boolean(composer?.files().length || composer?.materials().length) : withFiles.has(draft))); },
     hasMaterials, leaveDiscussion, externalMentions: () => (composer && !editorState.boundPage ? composer.materials() : []).flatMap(one => one.kind === "material" && one.ref?.subject?.kind === "external_session" ? [{ id: one.ref.subject.id, title: one.title }] : []),
-    /** False when nothing took them. */
-    addFiles: (chosen: File[]): boolean => { toAssistant(); if (island.dataset.receiver === "discussion") return false; if (editorState.boundPage) { host.showToast?.(readText("workbench.side-panel-browser.files-were-not-given-page"), true); return false; } composer?.attach(chosen); return !!composer; },
+    addFiles,
+    /** Files off the Shelf: one that waits in this message already is not put there twice. Null when nothing took them. */
+    bringFiles: (chosen: File[]): { added: number; undo(): void } | null => {
+      toAssistant();
+      const held = composer && !editorState.boundPage ? composer.files() : [], fresh = chosen.filter(file => !held.some(one => sameFile(one, file)));
+      if (!fresh.length) return { added: 0, undo: () => {} };
+      const into = addFiles(fresh) ? composer : null, draft = draftHere;
+      return into && { added: fresh.length, undo: () => {
+        into.attach([], fresh);
+        if (draft && draft !== draftHere && !into.files().length && !into.materials().length) withFiles.delete(draft);
+      } };
+    },
     pickFile: () => compose.querySelector<HTMLElement>("[data-composer-add]")?.click(),
     getDraft: () => draftHere, toAssistant, unsent, enterDiscussion, openConversation, say, checkingReceipt: sender.checkingReceipt, destroyComposer: () => composer?.destroy() };
 }

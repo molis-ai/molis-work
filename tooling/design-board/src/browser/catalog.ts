@@ -5,6 +5,7 @@ import { RING_STATE_KEY } from "../status-ring-catalog.js";
 import { wireCatalogKeepEdits, wireCatalogPresentation, wireCatalogSplit, wireCatalogCapabilityPacks, wireCatalogDisplay, wireCatalogStage, wireCatalogBudget, wireCatalogWorkspace } from "./catalog-workspace.js";
 import { wireCatalogAppearance, wireCatalogPatterns, wireCatalogLanguage, wireCatalogTransfer } from "./catalog-language.js";
 import { wireGallery, wireCatalogStudio } from "./catalog-studio.js";
+import { wireCatalogReading } from "./catalog-reading.js";
 import { catalogBrowserSay as say } from "./catalog-say.js";
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
 
@@ -516,3 +517,5 @@ document.addEventListener("keydown", (event) => {
 for (const box of all<HTMLElement>("[data-catalog-recurrence]")) {
   mountRecurrenceEditor(box, { value: { rule: { unit: "month", every: 1, day: { on: "date", date: 31 } }, start: localDate(), time: "09:00", time_zone: null }, signal: new AbortController().signal });
 }
+
+wireCatalogReading();

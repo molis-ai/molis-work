@@ -16,7 +16,7 @@ import { pageFramedAreas } from "./framed-area.js";
 import { createFrameInteractionGate } from "./interaction-credential.js";
 import { downloadFrameFile, downloadPageBlob, printPageDocument } from "./links.js";
 import { pageMessages, pagePresentation, pageReturns } from "./messaging.js";
-import { copyFromPage, handoffPageFiles, nativeFileInvoke, pageFilePicker } from "./native-files.js";
+import { copyFromPage, dragOutLeave, handoffPageFiles, nativeFileInvoke, pageFilePicker } from "./native-files.js";
 import { pageVoice } from "./voice.js";
 import { frameContext, pageCharacterRun, pageNavigation } from "./navigation.js";
 import { embeddedView, pageEmbeds, pageModal } from "./over-frame.js";
@@ -129,7 +129,7 @@ interface MessageRouterDeps {
     contextMessage: ReturnType<typeof frameContext>; characterRun: ReturnType<typeof pageCharacterRun>;
     toolbar: ReturnType<typeof pageToolbarActions>; drafts: ReturnType<typeof pageDrafts>;
     navigation: ReturnType<typeof pageNavigation>; pageMessage: ReturnType<typeof pageMessages>;
-    interactionGate: ReturnType<typeof createFrameInteractionGate>; makeIntake: ReturnType<typeof pageIntake>; makeNew: ReturnType<typeof pageNew>;
+    interactionGate: ReturnType<typeof createFrameInteractionGate>; dragOut: ReturnType<typeof dragOutLeave>; makeIntake: ReturnType<typeof pageIntake>; makeNew: ReturnType<typeof pageNew>;
     placement: ReturnType<typeof pagePlacement>; presentation: ReturnType<typeof pagePresentation>;
     embed: ReturnType<typeof pageEmbeds>; workspaces: ReturnType<typeof pageWorkspaces>;
     modal: ReturnType<typeof pageModal>; reviews: ReturnType<typeof pageReviews>; network: ReturnType<typeof pageNetwork>;
@@ -247,7 +247,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     if (message.type === "shortcut" || message.type === "close-side") { if (scope.visible && message.type === "shortcut") focusPaneOf(host, root); h.navigation.receive(message); return; }
     if (message.type === "terminal") { void h.terminal(message); return; }
     if (message.type === "character-run-target") { h.characterRun(message.active); return; }
-    if (message.type === "context-key" || message.type === "context-report" || message.type === "context-taken" || message.type === "context-call" || message.type === "context-unreadable" || message.type === "context-landing-answer" || message.type === "context-carry" || message.type === "context-files" || message.type === "context-placement-flushed") {
+    if (message.type === "context-key" || message.type === "context-report" || message.type === "context-taken" || message.type === "context-call" || message.type === "context-unreadable" || message.type === "context-landing-answer" || message.type === "context-carry" || message.type === "context-put" || message.type === "context-files" || message.type === "context-placement-flushed") {
       if (scope.visible && message.type === "context-key") focusPaneOf(host, root);
       void h.contextMessage(message); return;
     }
@@ -262,7 +262,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
       })();
       return;
     }
-    if (message.type === "native-files") { void handoffPageFiles(port, scope, grant.page_id, route, message, h.interactionGate.consume); return; }
+    if (message.type === "native-files") { void handoffPageFiles(port, scope, grant.page_id, route, message, h.interactionGate.consume, h.dragOut); return; }
     if (message.type === "native-file-pick") { void h.pickFile(message); return; }
     if (message.type === "voice-open" || message.type === "voice-box" || message.type === "voice-inserted" || message.type === "voice-close") { h.voice(message); return; }
     if (message.type === "composer-picker-open" || message.type === "composer-picker-close") { h.composerSourcePicker(message); return; }
@@ -351,8 +351,9 @@ function createFrameHandlers(ctx: {
   const requests = frameRequests(port, grant.page_id, businessScope, { root, pluginId: pack.plugin_id, actionPath: new URL(route("/api/host/plugin-page-actions"), location.origin).pathname },
     value => { if (!businessScope.visible || !value || value !== ctx.getPasted()) return false; ctx.setPasted(null); return true; });
   const terminal = frameTerminal(port, scope, grant.page_id);
-  const interactionGate = createFrameInteractionGate({ frame, port, scope });
-  const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id, { canFlushPlacement: () => !staticFrame && ctx.childReady(), consumeGesture: interactionGate.consume });
+  const interactionGate = createFrameInteractionGate({ frame, port, scope }), dragOut = dragOutLeave();
+  const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id, { canFlushPlacement: () => !staticFrame && ctx.childReady(), consumeGesture: interactionGate.consume,
+    mayLeave: dragOut.give });
   const characterRun = pageCharacterRun(port, scope, root, !staticFrame && !slot && !host.side && !settingsSlot);
   const toolbar = pageToolbarActions({ root, port, scope, pack: effectivePack, pageId: grant.page_id, route, ready: ctx.childReady });
   const drafts = pageDrafts(port, scope, storagePrefix, grant.team_drafts ? body => molisWorkRequest(route("/api/host/plugin-page-drafts"), { body, scope, headers: { "x-molis-context-page": grant.page_id } }) : undefined);
@@ -398,7 +399,7 @@ function createFrameHandlers(ctx: {
   return {
     setChildSubscribed(active: boolean) { childSubscribed = active; updateSubscription(); },
     handlers: {
-      contextMessage, characterRun, toolbar, drafts, navigation, pageMessage, interactionGate, makeIntake, makeNew, placement,
+      contextMessage, characterRun, toolbar, drafts, navigation, pageMessage, interactionGate, dragOut, makeIntake, makeNew, placement,
       presentation, embed, workspaces, modal, reviews, network, surfaceSlot, returns, connectionNeed, letter, sendCard, packageInstall, refresh,
       connectionSlot, pickFile, voice, pickMaterials, pickSkill, composerSourcePicker, composer, openRecord, assets,
       frameAssetsConsumer, projectReview, tasks, transfer, terminal, requests, pasteDialog,

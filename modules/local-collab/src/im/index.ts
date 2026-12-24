@@ -122,14 +122,16 @@ function listRooms(db: ImDatabase, memberId: string): ImRoom[] {
     .all(memberId, memberId).map(row => readRoom(db, String(row.id)));
 }
 
+const threadOf = (row: Row): ImThread => ({
+  id: String(row.id), room_id: String(row.room_id), title: String(row.title),
+  source_message_id: row.source_message_id === null ? null : String(row.source_message_id), created_by: String(row.created_by),
+  created_at: String(row.created_at), updated_at: String(row.updated_at),
+});
+
 function readThread(db: ImDatabase, roomId: string, threadId: string): ImThread {
   const row = db.prepare("SELECT * FROM im_threads WHERE id = ? AND room_id = ?").get(threadId, roomId) as unknown as Row | undefined;
   if (!row) throw new ImError("im.thread_not_found", "Thread not found in this room", 404, { text_key: "workbench.local-collab.error.thread-missing" });
-  return {
-    id: String(row.id), room_id: String(row.room_id), title: String(row.title),
-    source_message_id: row.source_message_id === null ? null : String(row.source_message_id), created_by: String(row.created_by),
-    created_at: String(row.created_at), updated_at: String(row.updated_at),
-  };
+  return threadOf(row);
 }
 
 const conclusionVersion = (id: Row[string], version: Row[string], open: Row[string]): ImConclusionVersion | null =>
@@ -180,8 +182,7 @@ function readRoomState(db: ImDatabase, roomId: string): ImRoomState {
   const members = room.project_id
     ? db.prepare("SELECT m.id, m.display_name FROM mw_members m JOIN mw_access a ON a.member_id=m.id WHERE a.project_id=? ORDER BY a.rowid").all(room.project_id) as unknown as ImMember[]
     : db.prepare("SELECT p.id, p.display_name FROM mw_members p JOIN im_members m ON m.member_id = p.id WHERE m.room_id = ? ORDER BY m.joined_at, p.id").all(roomId) as unknown as ImMember[];
-  const threads = db.prepare<unknown[], { id: string }>("SELECT id FROM im_threads WHERE room_id = ? ORDER BY created_at, id")
-    .all(roomId).map(row => readThread(db, roomId, String(row.id)));
+  const threads = (db.prepare("SELECT * FROM im_threads WHERE room_id = ? ORDER BY created_at, id").all(roomId) as unknown as Row[]).map(threadOf);
   return { room, members, threads, conclusions: conclusionHeads(db, roomId) };
 }
 

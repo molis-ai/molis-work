@@ -188,7 +188,7 @@ test("IM reading a discussion never walks every message of it once for each topi
     assert.deepEqual(state.threads.map(({ title }) => title), ["入口", "海报"]);
     const plans = [...asked].filter(sql => sql.includes("im_messages")).map(sql => ({ sql, steps: prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array.from(sql.matchAll(/\?/gu), () => null)) as { detail: string }[] }));
     assert.ok(plans.length);
-    for (const { sql, steps } of plans) assert.deepEqual(steps.filter(({ detail }) => /^SCAN (?:im_messages|m)\b/u.test(detail)), [], sql);
+    for (const { sql, steps } of plans) assert.deepEqual(steps.filter(({ detail }) => /^SCAN (?!c\b)/u.test(detail)), [], sql); // `c`: the few conclusions there are
   } finally { await f.close(); }
 });
 

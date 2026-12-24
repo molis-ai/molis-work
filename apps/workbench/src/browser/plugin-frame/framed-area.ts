@@ -198,18 +198,19 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
   };
   /**
    * What lies over an area comes and goes without the area moving, so each that shows whole is looked at while it stands there: the steady time starts
-   * when nothing is over it any more, and a press begun before that is not one on what it says.
+   * when nothing is over it any more, and a press begun before that is not one on what it says. How long the looking itself takes, as on a slow computer, is
+   * no time unlooked at.
    */
   const lookOver = () => {
-    const now = performance.now(), unseen = now - looked > UNSEEN_MS, { clip } = geom.measureFrame();
+    const unseen = performance.now() - looked > UNSEEN_MS, { clip } = geom.measureFrame();
     let again = false;
-    looked = now;
     for (const entry of areas) {
       if (!entry.dom || entry.crossed || entry.cramped) continue;
       const { holder, surface } = entry.dom, shown = rect(surface.getBoundingClientRect());
       if (!within(shown, clip) || !unseen && !covered(holder, surface, shown, false)) continue;
-      entry.movedAt = now; entry.press = null; again = true;
+      entry.movedAt = performance.now(); entry.press = null; again = true;
     }
+    looked = performance.now();
     if (again) readiness();
   };
   const check = (entry: AreaEntry, control: Element): FramedAreaRefusal | Rect => {
@@ -226,8 +227,10 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     if (entry.crossed || holder.hidden || holder.inert || !scope.visible || !visible() || !surface.checkVisibility({ visibilityProperty: true })
       || !frame.checkVisibility({ visibilityProperty: true }) || !within(shown, geometry.clip)) return { reason: "partial", reveal: true };
     if (!geom.controlInView(surface, control)) return { reason: "partial", reveal: false };
-    if (![control, surface.querySelector("[data-framed-area-head]"), surface.querySelector("[data-framed-area-foot]")].every(part => geom.onTop(surface, part))
-      || covered(holder, surface, shown, true)) { entry.movedAt = now; readiness(); return { reason: "covered" }; }
+    const over = ![control, surface.querySelector("[data-framed-area-head]"), surface.querySelector("[data-framed-area-foot]")].every(part => geom.onTop(surface, part)) || covered(holder, surface, shown, true);
+    // The close look is the longest: it has only ended now.
+    looked = performance.now();
+    if (over) { entry.movedAt = looked; readiness(); return { reason: "covered" }; }
     if (!same(shown, entry.shown) || !same(rect(geometry.owner), lastOwner)) { entry.movedAt = now; schedule(); return { reason: "moved" }; }
     return moving || unplaced || entry.box?.pending ? { reason: "moved" } : shown;
   };

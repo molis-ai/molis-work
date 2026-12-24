@@ -122,9 +122,9 @@ export function watchCover(page: Document, parts: () => Iterable<Element>, { sig
   const view = page.defaultView!;
   let looked = performance.now(), coveredAt = fresh ? looked : -Infinity, begun = -Infinity;
   const look = (closely: boolean): boolean => {
-    const now = performance.now(), over = [...parts()].some(part => covered(part, part, rect(part.getBoundingClientRect()), closely));
-    if (over || now - looked > UNSEEN_MS) coveredAt = now;
-    looked = now;
+    const unseen = performance.now() - looked > UNSEEN_MS, over = [...parts()].some(part => covered(part, part, rect(part.getBoundingClientRect()), closely));
+    looked = performance.now();
+    if (over || unseen) coveredAt = looked;
     return over;
   };
   const timer = view.setInterval(() => look(false), LOOK_MS), options = { capture: true, signal };

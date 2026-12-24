@@ -129,15 +129,23 @@ export class PluginDispatches {
     }) ?? { refused: { code: "agent.continuation_stopped" } };
   }
 
-  /** The round a part works for: the one that handed it out, or that last called it back. */
-  #worksFor(handout: AgentHandout | undefined): AgentRunRef | undefined {
-    return handout?.called_by ?? (handout?.instruction_run && handout.instruction_session ? { session_id: handout.instruction_session, run_id: handout.instruction_run } : undefined);
+  /** The round a part works for: the one that handed it out, or that last called it back. None once the person went on with it in their own words. */
+  #worksFor(part: DispatchConversation, handout: AgentHandout): AgentRunRef | undefined {
+    if (!handout.pending && this.#boards.handouts.session(part.id)?.rounds.filter(round => round.given).at(-1)?.given?.person) return undefined;
+    return handout.called_by ?? (handout.instruction_run && handout.instruction_session ? { session_id: handout.instruction_session, run_id: handout.instruction_run } : undefined);
   }
   /** Each round of a part but one the person starts themselves. */
   #onward<T>(part: DispatchConversation, start: () => Promise<T>): Promise<T | undefined> {
-    const round = this.#worksFor(handoutOf(this.#boards, this.dispatches.scene.parentOf(part), part));
-    if (!round) throw handoutChanged();
-    return this.ports.onward(round, start);
+    const handout = handoutOf(this.#boards, this.dispatches.scene.parentOf(part), part);
+    if (!handout) throw handoutChanged();
+    const round = this.#worksFor(part, handout);
+    return round ? this.ports.onward(round, start) : start();
+  }
+  /** The same for a helper of `round`, be that one of a part or of the conversation itself. */
+  async onward<T>(round: AgentRunRef, start: () => Promise<T>): Promise<T | undefined> {
+    await this.#boards.handouts.load(round.session_id);
+    const of = this.#conversation(round.session_id);
+    return of?.handed_on ? this.#onward(of, start) : this.ports.onward(round, start);
   }
 
   /** The person answered what a part asks, or the conversation that handed it out did. A question kept over a restart has no round left to take the answer: the next one does. */
@@ -161,15 +169,14 @@ export class PluginDispatches {
     return ref;
   }
 
-  /** What a round of this session handed out, each as it stands now. `works_for`: the round it is at work for; none once the person went on with it in their own words. */
+  /** What a round of this session handed out, each as it stands now. `works_for`: the round it is at work for, if not for the person. */
   async parts(session: string) {
     await this.#boards.handouts.load(session);
     const parent = this.#conversation(session);
     if (!parent) return [];
     return Promise.all(this.dispatches.returns.parts(this.#boards, parent).map(async ({ part, handout }) => {
       await this.#boards.handouts.load(part.id);
-      const at = this.#boards.handouts.session(part.id), theirs = !handout.pending && at?.rounds.filter(round => round.given).at(-1)?.given?.person;
-      return { part, handout, title: at?.handed_from?.as?.title, state: await this.dispatches.scene.state(part), works_for: theirs ? undefined : this.#worksFor(handout)?.run_id };
+      return { part, handout, title: this.#boards.handouts.session(part.id)?.handed_from?.as?.title, state: await this.dispatches.scene.state(part), works_for: this.#worksFor(part, handout)?.run_id };
     }));
   }
 

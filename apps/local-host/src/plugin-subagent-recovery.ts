@@ -58,10 +58,12 @@ export function recoverPluginSubagents(caller: HostPluginCaller, host: AgentHost
         // Verify the sealed attempt here. The SDK conditionally replaces it under its board lock.
         // The following fences must keep checking the installation, permission and slot through that replacement.
         port.assertCurrent!(parent_run, subagent_id, child_run);
-        await port.resumeQueued!(parent_run, subagent_id, child_run, { actor_id, execution: {
+        // One that works for what another plugin handed over begins only while that may still go on (S-executor-handed).
+        const begun = await host.dispatches(owner)?.onward(parent_run, async () => { await port.resumeQueued!(parent_run, subagent_id, child_run, { actor_id, execution: {
           ...execution, childSlot: async () => slot,
           assertBeforeStart: () => { execution.assertBeforeStart?.(); check(); fence(); },
-        } });
+        } }); return true; });
+        if (!begun) throw new Error("The work this sub-task is for was stopped or taken back");
         recovery.worked(key);
       };
       // A stopped sealed attempt has no live Run to release its place. Never remove a retry of the same session.

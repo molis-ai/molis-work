@@ -620,7 +620,8 @@ test("S-agent-handout S-executor-handed C-09 no round of a part starts by itself
   const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out."], part: [() => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES: find the sources", idempotencyKey: "sources", background: true } } }),
     ...Array.from({ length: 4 }, () => async (body: Body) => {
       if (!body.tools!.some(tool => tool.name === "delegate-work")) { working = true; await held.promise; return "Sources listed."; }
-      return said(body).includes("Just March") ? "March is right." : "The helper is looking.";
+      if (!said(body).includes("Just March")) return "The helper is looking.";
+      return said(body).includes("CHECK_THE_FIGURES of March") ? "March is right." : { name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES of March", idempotencyKey: "march", background: true } } };
     })] });
   const { ref: from } = await w.start("WRITE_THE_REPORT");
   await w.ended(from);
@@ -633,8 +634,8 @@ test("S-agent-handout S-executor-handed C-09 no round of a part starts by itself
   assert.equal((await w.rounds(id)).length, 1);
   const shown = (await w.subtasks().list(from)).find(one => one.subagent_id === id)!;
   assert.equal((await w.subtasks().command!(from, id, { kind: "continue", child_run: shown.child_run!, request_id: "go-on", text: "Just March." }, { actor_id: OWNER.actor_id, original_text: "Just March.", execution: {} })).state, "applied");
-  await until(async () => (await w.rounds(id))[1]?.ended_at);
-  assert.equal(w.worked.length, 2, "what they start themselves is theirs");
+  await until(async () => (await w.rounds(id))[2]?.ended_at);
+  assert.equal(w.worked.length, 2, "what they start themselves is theirs, and goes on by itself when its helper is back");
   assert.equal((await w.dispatches.parts(w.session.session_id))[0]!.works_for, undefined);
 });
 

@@ -15035,7 +15035,7 @@
     "workbench.matters.select-some": "複数選んで移動",
     "workbench.matters.group-menu": "このグループ",
     "workbench.matters.group-kept": "中の事項は隣のグループに移ります",
-    "workbench.matters.group-empty": "空です。ここへドラッグ",
+    "workbench.matters.group-empty": "空です",
     "workbench.matters.move-to": "「{name}」へ移動",
     "workbench.matters.back-to-light": "軽い事項に戻す",
     "workbench.matters.source-stays": "{kind} のものは残ります",

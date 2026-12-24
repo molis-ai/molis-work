@@ -55,7 +55,7 @@ const PROVIDER = "system.assistant.rules";
 export const ASSISTANT_WORK_KIND = "assistant_work";
 
 /** Who registered the Assistant's events and tasks, named in the reader's language. */
-const sourceNamed = () => ({ surface: "assistant", title: uiText.text("workbench.assistant-line.assistant"), icon: "assistant" }) as const;
+const sourceNamed = () => ({ surface: "assistant", title: uiText.text("workbench.assistant-line.assistant"), icon: "sparkles" }) as const;
 
 const own = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, provider_id: PROVIDER });
 

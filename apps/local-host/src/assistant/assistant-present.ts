@@ -375,7 +375,7 @@ export function describeReview(document: Document): RawReview {
   if (unreadable(document)) return { summary: say.text(UNREADABLE), fields: document.kind === "tool-operation" ? [] : [wholeDocument(document)] };
   switch (document.kind) {
     case "tool-operation": return drawReviewDocument(document, () => ({ summary: reviewWordsText(document.summary_text),
-      fields: document.fields.map(field => ({ label: reviewWordsText(field.label_text), value: field.value ?? reviewWordsText(field.value_text) })) }));
+      fields: document.fields.map(field => ({ label: reviewWordsText(field.label_text), value: field.value ?? reviewWordsText(field.value_text), ...(field.format === "exact" ? { format: field.format } : {}) })) }));
     case "text-edit": {
       const change = reviewTextChange(document);
       return { summary: `${say.text(reviewText(document.exists ? "workbench.assistant-review.edit-file" : "workbench.assistant-review.create-file"))} ${document.target_path}`,

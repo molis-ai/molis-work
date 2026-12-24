@@ -111,6 +111,10 @@ test("MLN-16 a conversation opened in a work item is listed there by the Assista
   const f = await rigged(t), item_id = (await f.person.invoke(mainlineItemActions.create, { name: "订场地" }) as { item: { item_id: string } }).item.item_id, work = f.work("问问场地", { work_item_id: item_id });
   const read = await f.held(item_id);
   assert.deepEqual([read.held, read.related.flatMap(group => group.subjects)], [[], [conversation(work)]]);
+  const other = (await f.person.invoke(mainlineItemActions.create, { name: "别的事" }) as { item: { item_id: string } }).item.item_id;
+  const { counts } = await f.person.invoke(mainlineItemActions.read, { counts: true }) as { counts: { subject_items?: Array<{ subject: ActionSubject; item_id: string }> } };
+  assert.deepEqual(counts.subject_items, [{ subject: conversation(work), item_id }], "the line says whose it is too, and nothing of it is the other's");
+  assert.deepEqual((await f.held(other)).related, []);
   const seen = await f.person.invoke(ASSISTANT_CONVERSATION_ACTIONS.subject, { subject_id: work.work_id }) as { title: string; content: string; open: unknown };
   assert.deepEqual([seen.title, seen.content, seen.open], ["问问场地", "", { surface: "assistant", id: work.work_id }]);
   for (const audience of ["agent", "plugin", "mcp", "workflow"] as const) assert.equal(ASSISTANT_CONVERSATION_ACTIONS.subject.action.audiences.includes(audience as never), false, audience);

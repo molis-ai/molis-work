@@ -33,7 +33,8 @@ export function whyOf(step: WorkPathNow, matter: string | undefined): string {
   const { reason } = step, said = reason.code === "asked" ? t.text("workbench.matters.why-asked", { who: reason.who })
     : reason.code === "stuck" ? t.text("workbench.matters.why-stuck", { who: reason.who }) : reason.code === "overdue" ? t.text("workbench.matters.why-overdue", { day: dayWords(reason.at) })
     : reason.code === "due" ? t.text("workbench.matters.why-due") : reason.code === "arrived" ? step.event?.summary || t.text("workbench.matters.why-arrived") : "";
-  return matter && matter !== step.title ? [t.text("workbench.matters.of-matter", { name: matter }), said].filter(Boolean).join(" · ") : said;
+  // Said unless the step itself reads the same: a conversation carries the name of the matter it was begun with.
+  return matter && matter !== titleOf(step) ? [t.text("workbench.matters.of-matter", { name: matter }), said].filter(Boolean).join(" · ") : said;
 }
 /** One question is the step itself; several are listed under the name of what asks them. */
 export const titleOf = (step: WorkPathNow) => {
@@ -50,7 +51,7 @@ export function aheadRow(step: WorkPathAhead, view: MainlineViewResponse): PathR
   const { way } = step, matter = step.item_id && itemName(view, step.item_id);
   return { key: step.key, title: matter || step.title, ...(way.code === "running" ? { running: true } : {}),
     when: way.code === "running" ? t.text("workbench.matters.when-done") : way.code === "paused" ? t.text("workbench.matters.when-you-say") : way.at === null ? t.text("workbench.matters.when-changed") : dayWords(way.at),
-    note: way.code === "running" ? t.text("workbench.matters.is-on-it", { who: way.who }) : way.code === "put_off" ? t.text("workbench.matters.you-put-off") : matter && matter !== step.title ? step.title : step.event?.summary ?? "" };
+    note: way.code === "running" ? t.text("workbench.matters.is-on-it", { who: way.who }) : way.code === "put_off" ? t.text("workbench.matters.you-put-off") : matter && matter !== step.title ? step.title : way.code === "dated" ? step.event?.origin.title ?? "" : step.event?.summary ?? "" };
 }
 /** What comes next once nothing is left for the person: whoever is still on something, then the nearest day. */
 export function clearWords(path: WorkPath, view: MainlineViewResponse): string {
@@ -66,9 +67,10 @@ function standing(path: WorkPath): Map<string, Pick<MatterRowView, "state" | "no
   const found = new Map<string, Pick<MatterRowView, "state" | "note" | "meta"> & { who: string }>();
   const put = (id: string | undefined, value: Pick<MatterRowView, "state" | "note" | "meta"> & { who: string }) => { if (id && !found.has(id)) found.set(id, value); };
   for (const step of path.now) put(step.item_id, { state: "you", note: titleOf(step), meta: "at" in step.reason ? dayWords(step.reason.at) : "", who: "who" in step.reason ? step.reason.who : "" });
+  // A dated one stands with its day; what its owner says of it is that day once more.
   for (const step of path.ahead) {
     if (step.way.code === "running") put(step.item_id, { state: "running", note: step.title, meta: step.way.who, who: step.way.who });
-    else put(step.item_id, { state: "", note: step.event?.summary ?? "", meta: "at" in step.way && step.way.at ? dayWords(step.way.at) : "", who: "" });
+    else put(step.item_id, { state: "", note: step.way.code === "dated" ? "" : step.event?.summary ?? "", meta: "at" in step.way && step.way.at ? dayWords(step.way.at) : "", who: "" });
   }
   return found;
 }

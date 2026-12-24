@@ -153,8 +153,11 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     return open(conversationBoardKey(saved.conversation ?? session), CONVERSATION_KEEP_FINISHED, { kind: "conversation", session, project: saved.owner.project_id });
   };
   const projectBoard = (project: string) => open(projectBoardKey(project), 0, { kind: "project", project });
-  /** A session of another tool ends no work of the conversation's: whoever waits for the conversation does not wait for it. */
-  const unfinished = (board: Board) => board.nodes.some(node => !ENDED_CELL.includes(node.state) && !followedOf(node));
+  /**
+   * A session of another tool ends no work of the conversation's: whoever waits for the conversation does not wait for it. Nor is the cell that
+   * holds a work's rounds together (`isWorkRoot`) a step of it: it stays as long as the conversation does, with nothing left to do.
+   */
+  const unfinished = (board: Board) => board.nodes.some(node => !ENDED_CELL.includes(node.state) && !followedOf(node) && !isWorkRoot(node, node.assignee?.id ?? ""));
   /** The project's board has a cell of its own for each followed session, for as long as a conversation there follows it. */
   const mirror = async (ref: ExactRef<"task-board">, board: Board) => {
     for (const node of board.nodes) {

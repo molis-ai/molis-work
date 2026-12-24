@@ -257,7 +257,7 @@ export interface AssistantPendingReview {
   kind: AgentReviewDocument["kind"];
   run_id: string | null;
   summary: string;
-  fields: Array<{ label: string; value: string; format?: "diff" }>;
+  fields: Array<{ label: string; value: string; format?: "diff" | "exact" }>;
   requested_at: string;
 }
 

@@ -15175,7 +15175,7 @@
     "workbench.matters.select-some": "选几件一起移",
     "workbench.matters.group-menu": "这一组",
     "workbench.matters.group-kept": "里面的事项并到相邻的组",
-    "workbench.matters.group-empty": "还空着，拖一件过来",
+    "workbench.matters.group-empty": "还空着",
     "workbench.matters.move-to": "移到「{name}」",
     "workbench.matters.back-to-light": "变回轻事项",
     "workbench.matters.source-stays": "{kind}里的那条还在",

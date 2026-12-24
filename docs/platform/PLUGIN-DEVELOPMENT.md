@@ -524,7 +524,7 @@ An event's day decides how the person meets it. One with `scheduled_at` in the c
 | `related` | `defineItemRelatedAction` | What else of yours belongs with that object |
 | `next` | `defineItemNextAction` | The next step, offered first |
 
-The word on the button is the title of your own `create` action. A plugin whose objects belong to a matter from the start, such as a conversation opened in it, declares `defineItemRelatedAction` for the kind `work_item` and answers with them, so nobody has to put them in again. To do (`plugins/native/todo/src/presentation.ts`) declares an optional day and `complete`; Calendar (`plugins/native/jelly/src/presentation.ts`) requires a day and has no `complete`.
+The word on the button is the title of your own `create` action. A plugin whose objects belong to a matter from the start, such as a conversation opened in it, declares one query with `defineItemBelongingAction`. It is asked once for many matters and answers which of your objects belong to each, so nobody has to put them in again. To do (`plugins/native/todo/src/presentation.ts`) declares an optional day and `complete`; Calendar (`plugins/native/jelly/src/presentation.ts`) requires a day and has no `complete`.
 
 ## Startup, jobs and stopping must all finish
 

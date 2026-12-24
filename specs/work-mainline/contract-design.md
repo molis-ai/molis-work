@@ -121,7 +121,8 @@ interface PresentationObject {
 - 动作形状（`platform/work-items.ts`，SDK 转出）：
   - `create`：`{ name, request_id }` → `{ subject }`；同一 `request_id` 返回同一个对象。少了日子就建不了的（日历），在声明里写明要 `date`，页面先问哪天再建，动作多收一个 `date`。
   - `complete`：`{ subject, completed }` → `{ subject }`。
-  - `related`：`{ subject }` → `{ subjects: ActionSubject[] }`，最多 200 个。对 `work_item` 这一种声明它，说的是「哪些东西本来就属于这件事项」，不用再放一次：助理用它给出在事项里开的对话（MLN-16）。
+  - `related`：`{ subject }` → `{ subjects: ActionSubject[] }`，最多 200 个。
+  - 「本来就属于这件事项」（`defineItemBelongingAction`）：`{ item_ids }` → `{ items: [{ item_id, subjects }] }`。主人自己记着这层关系时声明它，按形状发现，不写进呈现声明；一次问清所有事项，列在事项里、计入等你的件数。助理用它给出在事项里开的对话（MLN-16、MLN-17）。
   - `next`：`{ subjects: ActionSubject[] }` → `{ items: [{ subject, next: null | { text: string; waiting_on?: string; start?: { action: ExactActionReference; input: Record<string, unknown> } } }] }`：一次批量；`text` 是动词开头的短句，`waiting_on` 是「还差什么、在等谁」（本批文件设计语言建议）；`start` 只能是来源自己的动作。
 - 主线服务读声明：宿主从同一份可信目录交给它（同组合服务的 `SurfacePlugin`），插件不能自报别家的种类。
 

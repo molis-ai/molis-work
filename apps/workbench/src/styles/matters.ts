@@ -3,7 +3,7 @@ const DASH = "repeating-linear-gradient(var(--line-strong) 0 3px,transparent 3px
 export const MATTERS_STYLES = `
 .system-work-surface[data-system-owner="matters"]{container:matters/inline-size;display:flex;flex-direction:column;min-height:0;height:100%;overflow:hidden;background:var(--paper);color:var(--ink)}
 .mt-head{flex:none;display:flex;align-items:center;gap:8px;width:100%;max-width:760px;box-sizing:border-box;margin:0 auto;padding:30px 40px 8px}
-.mt-head h1{margin:0;font-size:15px;font-weight:600}.mt-head h1 span{margin-left:10px;color:var(--muted);font-weight:400}.mt-gap{flex:1}
+.mt-head h1{flex:none;margin:0;font-size:15px;font-weight:600}.mt-head .mw-toggle-group{flex:none;white-space:nowrap}.mt-head h1 span{margin-left:10px;color:var(--muted);font-weight:400}.mt-gap{flex:1}
 .mt-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 .mt-face{width:100%;max-width:760px;box-sizing:border-box;margin:0 auto;padding:14px 40px 140px}
 .mt-stop{--at:20px;--rail:var(--line-strong);position:relative;display:grid;grid-template-columns:38px minmax(0,1fr)}
@@ -55,7 +55,7 @@ export const MATTERS_STYLES = `
 body[data-writing] .mt-rail .mt-stop:not([data-stop=now]){opacity:.45;transition:opacity .2s}body[data-writing] [data-matters-rail]:hover .mt-stop{opacity:1}
 [data-tab-workspace]:has(>[data-matters-strip]){flex-direction:column}.mt-strip{display:flex;align-items:center;gap:8px;min-height:44px;margin:6px 12px 2px;padding:4px 6px 4px 14px;border-radius:12px;background:var(--surface-soft)}.mt-strip>i{display:grid;flex:none;place-items:center;width:9px;height:9px;border-radius:50%;background:var(--amber)}.mt-strip:not([data-stop=now])>i{width:16px;height:16px;background:var(--ink);color:var(--paper)}.mt-strip>i svg{width:10px;height:10px}.mt-strip .mt-title{flex:1;min-width:0;margin:0;display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 @container matters (max-width:640px){.mt-head{padding:14px 16px 6px}.mt-face{padding-inline:16px}.mt-group{display:block;padding-bottom:18px}.mt-group>h2{position:static;min-height:34px;font-size:13px}.mt-empty,.mt-wait{padding-inline:16px}}
-@container matters (max-width:460px){.mt-head h1 span{display:none}.mt-stop{grid-template-columns:30px minmax(0,1fr)}.mt-title{font-size:22px}.mt-lead{flex-wrap:wrap}.mt-lead span{flex:0 0 100%;order:3}.mt-after{display:block}.mt-row{flex-wrap:wrap;gap:0 10px;padding-block:6px}.mt-row>span{white-space:normal}.mt-row small{flex:0 0 100%;margin:0}:is([data-stop=next],[data-stop=far],[data-stop=idle]) .mt-row small{display:none}.mt-item-name{flex-wrap:wrap;align-content:center;gap:0 10px;padding-block:8px}.mt-item-name>span{flex:0 0 100%;white-space:normal}}
+@container matters (max-width:460px){.mt-head h1 span{display:none}.mt-stop{grid-template-columns:30px minmax(0,1fr)}.mt-title{font-size:22px}.mt-head{flex-wrap:wrap}.mt-head [data-mt-arrange]{order:1}.mt-lead{flex-wrap:wrap}.mt-lead>span{flex:0 0 100%;order:3}.mt-after{display:block}.mt-row{flex-wrap:wrap;gap:0 10px;padding-block:6px}.mt-row>span{white-space:normal}.mt-row small{flex:0 0 100%;margin:0}:is([data-stop=next],[data-stop=far],[data-stop=idle]) .mt-row small{display:none}.mt-item-name{flex-wrap:wrap;align-content:center;gap:0 10px;padding-block:8px}.mt-item-name>span{flex:0 0 100%;white-space:normal}.mt-item-name small:empty{display:none}}
 @media (hover:none){.mt-group>h2 .mw-btn,.mt-item-head>.mw-btn{opacity:1}}
 @media (prefers-reduced-motion:reduce){[data-stop=just] .mt-after li{animation:none}}
 `;

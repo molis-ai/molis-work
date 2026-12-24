@@ -396,9 +396,13 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   };
 
   const take = (next: MainlineViewResponse) => { read = next; view = withoutPutOff(next, host.matters?.line.quiet() ?? []); };
+  // Which matter something belongs to comes with the read of the matters, so something new on the line (a conversation just opened in one) asks for it once.
+  const asked = new Set<string>(), unknown = () => { const { events, tasks } = host.matters?.line.read() ?? { events: [], tasks: [] };
+    const fresh = [...events, ...tasks].map(({ subject }) => `${subject.kind}:${subject.id}`).filter(key => !asked.has(key)); for (const key of fresh) asked.add(key); return fresh.length > 0; };
   // What was put off counts again on its day, and the other way round, with no new read of the matters.
   host.matters?.line.changed(() => {
     if (!hydrated) return;
+    if (unknown()) { void refresh(true, true); return; }
     const before = view.counts, elsewhere = otherItemsWaitingCount(view, view.mainline.current); take(read);
     if (JSON.stringify(before) === JSON.stringify(view.counts)) return;
     paint();
@@ -409,6 +413,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   const refresh = async (emit = true, follow = false): Promise<MainlineViewResponse | null> => {
     const generation = ++readGeneration;
     if (!hydrated) { loadState = "loading"; loadError = null; paintLoad(); }
+    unknown();
     try {
       let next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
       if (generation !== readGeneration) return view;

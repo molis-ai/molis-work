@@ -87,7 +87,7 @@ function decisionOf(value: unknown, source: Required<ActionReference>): Backgrou
   const reference = value.reference === undefined ? undefined : reviewRefOf(value.reference);
   if (value.reference !== undefined && !reference) return null;
   const changes = value.changes.map(line => record(line) && text(line.label) && typeof line.value === "string"
-    && (line.format === undefined || line.format === "diff") ? { label: line.label, value: line.value, ...(line.format ? { format: line.format } : {}) } : null);
+    && (line.format === undefined || line.format === "diff" || line.format === "exact") ? { label: line.label, value: line.value, ...(line.format ? { format: line.format } : {}) } : null);
   const answers = value.answers.map(answer => commandOf<BackgroundTaskAnswer["role"]>(answer, source, ["approve", "revise", "reject"]));
   if (changes.includes(null) || answers.includes(null) || new Set(answers.map(answer => answer!.role)).size !== answers.length) return null;
   return { id: value.id, ...(reference ? { reference } : {}), ask: value.ask, ...(value.why === undefined ? {} : { why: value.why as string }), changes: changes as BackgroundTaskDecision["changes"], answers: answers as BackgroundTaskAnswer[] };

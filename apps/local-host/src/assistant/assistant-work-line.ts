@@ -1,4 +1,4 @@
-import { ActionError, defineItemRelatedAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, requireSynchronous, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineItemBelongingAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, requireSynchronous, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AgentPendingQuestion, type AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineReadResult, type WorkItem, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { eventSaid, waitingMark, workPathOf, type WorkPath, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
@@ -110,7 +110,7 @@ const conversationSubject = defineSubjectContextAction("assistant.conversation.r
  */
 export const ASSISTANT_CONVERSATION_ACTIONS = {
   subject: own({ ...conversationSubject, action: { ...conversationSubject.action, audiences: ["user"] as ("user")[], description: "Read the name of one of the person’s conversations and where it opens. Its content is not returned." } }),
-  ofItem: own(defineItemRelatedAction("assistant.work-item.conversations", { kind: WORK_ITEM_KIND, title: "Conversations of a work item", description: "List the conversations opened in this work item.", permissions: [], audiences: ["user"] })),
+  ofItems: own(defineItemBelongingAction("assistant.work-item.conversations", { title: "Conversations of work items", description: "List the conversations opened in each of these work items.", permissions: [], audiences: ["user"] })),
 };
 
 export interface JoinedItem { work_id: string; item_id: string; name: string; created: boolean }
@@ -170,8 +170,11 @@ export function assistantWorkLineRegistration(source: () => AssistantWorkLineSou
       const work = mine(caller, subject_id);
       return subjectContext({ subject: conversation(work), revision: String(work.revision), title: work.title || uiText.text("workbench.assistant-line.untitled"), content: "", open: { surface: "assistant", id: work.work_id } });
     }),
-    bindActionHandler(C.ofItem, ({ subject }, caller) => ({ subjects: source().store.list(source().actorId)
-      .filter(work => work.work_item_id === subject.id && workPartition(work) === caller.project_id && !work.delegated_by && !work.reply_target).map(conversation) })),
+    bindActionHandler(C.ofItems, ({ item_ids }, caller) => {
+      const asked = new Map(item_ids.map(item_id => [item_id, [] as ActionSubject[]]));
+      for (const work of source().store.list(source().actorId)) if (workPartition(work) === caller.project_id && !work.delegated_by && !work.reply_target) asked.get(work.work_item_id ?? "")?.push(conversation(work));
+      return { items: [...asked].flatMap(([item_id, subjects]) => subjects.length ? [{ item_id, subjects }] : []) };
+    }),
     bindActionHandler(A.join, async ({ item_id, name }, caller) => {
       if ((item_id === undefined) === (name === undefined || !name.trim())) throw assistantErrors.invalid("Give either item_id or name", { key: "common.error.invalid" });
       const work = calling(caller), client = await source().person(work, caller.signal), subject = conversation(work);

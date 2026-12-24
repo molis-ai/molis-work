@@ -130,8 +130,8 @@ export interface BackgroundTaskDecision {
   ask: string;
   /** Why it is asked. */
   why?: string;
-  /** What agreeing would change, one place a line. */
-  changes: Array<{ label: string; value: string; format?: "diff" }>;
+  /** What agreeing would change, one place a line. `exact`: the call as it will be sent, for whoever wants to check it; it is folded under the rest. */
+  changes: Array<{ label: string; value: string; format?: "diff" | "exact" }>;
   answers: BackgroundTaskAnswer[];
 }
 
@@ -192,7 +192,7 @@ const phrase = { type: "object", properties: { text: nonemptyText }, required: [
 const command = (roles: readonly string[]) => ({ type: "object", properties: { role: { enum: roles }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: bgText },
   required: ["role", "action", "input", "summary"] });
 export const BACKGROUND_TASK_DECISION_SCHEMA = { type: "object", properties: { id: bgId, reference: REVIEW_REFERENCE_SCHEMA, ask: nonemptyText, why: nonemptyText,
-  changes: { type: "array", items: { type: "object", properties: { label: nonemptyText, value: bgText, format: { const: "diff" } }, required: ["label", "value"] } },
+  changes: { type: "array", items: { type: "object", properties: { label: nonemptyText, value: bgText, format: { enum: ["diff", "exact"] } }, required: ["label", "value"] } },
   answers: { type: "array", items: command(["approve", "revise", "reject"]) } }, required: ["id", "ask", "changes", "answers"] };
 const BACKGROUND_TASK_STATES: readonly StateRingState[] = /* @__PURE__ */ STATE_RING_FAMILIES.flatMap(family => [...family.states]);
 export const BACKGROUND_TASK_SCHEMA = { type: "object", properties: {
@@ -607,6 +607,12 @@ export interface WorkItemCompleteResult { subject: ActionSubject }
 export interface WorkItemRelatedInput { subject: ActionSubject }
 export interface WorkItemRelatedResult { subjects: ActionSubject[] }
 /**
+ * What belongs to a work item itself, whoever made the item, because its owner keeps that relation (a conversation opened in it). Asked once
+ * for many items; an item nothing of the owner's belongs to may be left out of the answer.
+ */
+export interface WorkItemBelongingInput { item_ids: string[] }
+export interface WorkItemBelongingResult { items: Array<{ item_id: string; subjects: ActionSubject[] }> }
+/**
  * The next step for each object, asked once for many. `text` starts with a verb; `waiting_on` says what is missing or whom it waits on;
  * `start` is one of the owner's own actions with its input, and the mainline service refuses one naming another provider.
  */
@@ -625,6 +631,9 @@ export const WORK_ITEM_CREATE_OUTPUT_SCHEMA = { type: "object", properties: { su
 export const WORK_ITEM_RELATED_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
 export const WORK_ITEM_RELATED_OUTPUT_SCHEMA = { type: "object", properties: { subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA } },
   required: ["subjects"] } as const;
+const WORK_ITEM_BELONGING_INPUT_SCHEMA = { type: "object", properties: { item_ids: { type: "array", minItems: 1, items: workItemText } }, required: ["item_ids"] } as const;
+const WORK_ITEM_BELONGING_OUTPUT_SCHEMA = { type: "object", properties: { items: { type: "array", items: { type: "object",
+  properties: { item_id: workItemText, subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA } }, required: ["item_id", "subjects"] } } }, required: ["items"] } as const;
 export const WORK_ITEM_NEXT_INPUT_SCHEMA = { type: "object", properties: { subjects: { type: "array", minItems: 1, items: ACTION_SUBJECT_SCHEMA } },
   required: ["subjects"] } as const;
 export const WORK_ITEM_NEXT_STEP_SCHEMA = { type: "object", properties: { text: { type: "string", minLength: 1 },
@@ -661,14 +670,18 @@ export function defineItemCompleteAction(capabilityId: string, options: WorkItem
     input_schema: inputSchemaFor<WorkItemCompleteInput>()(WORK_ITEM_COMPLETE_INPUT_SCHEMA), output_schema: WORK_ITEM_COMPLETE_OUTPUT_SCHEMA } };
 }
 
-/**
- * The owner's own relation, read-only. With `work_item` as its kind it says which of the owner's objects belong to a work item itself, whoever
- * made the item: the mainline lists them in it beside what the person put there.
- */
+/** The owner's own relation, read-only. */
 export function defineItemRelatedAction(capabilityId: string, options: WorkItemActionOptions): ActionDefinition<WorkItemRelatedInput, WorkItemRelatedResult> {
   return { capability_id: capabilityId, operation: "query", action: { title: options.title, description: options.description, kind: "query", scope: "project",
     scheduling: "concurrent", effect: "read", audiences: options.audiences ?? ["user", "agent", "workflow", "mcp"], permissions: options.permissions, subject_kinds: [options.kind],
     input_schema: inputSchemaFor<WorkItemRelatedInput>()(WORK_ITEM_RELATED_INPUT_SCHEMA), output_schema: WORK_ITEM_RELATED_OUTPUT_SCHEMA } };
+}
+
+/** Which of the owner's objects belong to a work item itself, read-only: the mainline lists and counts them in it beside what the person put there. It is found by its shape; no declaration names it. */
+export function defineItemBelongingAction(capabilityId: string, options: Omit<WorkItemActionOptions, "kind">): ActionDefinition<WorkItemBelongingInput, WorkItemBelongingResult> {
+  return { capability_id: capabilityId, operation: "query", action: { title: options.title, description: options.description, kind: "query", scope: "project",
+    scheduling: "concurrent", effect: "read", audiences: options.audiences ?? ["user", "agent", "workflow", "mcp"], permissions: options.permissions, subject_kinds: ["work_item"],
+    input_schema: inputSchemaFor<WorkItemBelongingInput>()(WORK_ITEM_BELONGING_INPUT_SCHEMA), output_schema: WORK_ITEM_BELONGING_OUTPUT_SCHEMA } };
 }
 
 /** The next step of many objects in one call, read-only. */
@@ -683,15 +696,19 @@ export function parseItemPartReference(value: unknown): { capability_id: string 
   return typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(value) ? { capability_id: value } : null;
 }
 
+type SourceAction = { readonly operation?: unknown; readonly action?: { readonly subject_kinds?: readonly string[]; readonly input_schema?: unknown; readonly output_schema?: unknown } };
+const fits = ({ operation, action }: SourceAction, kind: string, shape: { readonly operation: string; readonly input_schema: Record<string, unknown>; readonly output_schema: Record<string, unknown> }): boolean =>
+  operation === shape.operation && !!action && Array.isArray(action.subject_kinds) && action.subject_kinds.includes(kind)
+    && protocolSchemaFits(action.input_schema, shape.input_schema, true) && protocolSchemaFits(action.output_schema, shape.output_schema, false);
 /**
  * An action is a part of an item source when its operation is the platform's for that part and its schemas keep that part's shape
  * (`protocolSchemaFits`: read for meaning, so key order and added descriptions do not matter), for this kind: the one check the SDK runs
  * on a Manifest and the mainline service runs on the directory, so every source is called alike. `date` is what the declaration says of
  * the day 「建成」 takes: its action has to take it the same way.
  */
-export function isItemPartAction(action: { readonly operation?: unknown; readonly action?: { readonly subject_kinds?: readonly string[]; readonly input_schema?: unknown; readonly output_schema?: unknown } },
-  part: WorkItemPart, kind: string, date?: WorkItemDate): boolean {
-  const shape = WORK_ITEM_PARTS[part], metadata = action.action, input = part === "create" && date ? workItemDated(date) : shape.input_schema;
-  return action.operation === shape.operation && !!metadata && Array.isArray(metadata.subject_kinds) && metadata.subject_kinds.includes(kind)
-    && protocolSchemaFits(metadata.input_schema, input, true) && protocolSchemaFits(metadata.output_schema, shape.output_schema, false);
+export function isItemPartAction(action: SourceAction, part: WorkItemPart, kind: string, date?: WorkItemDate): boolean {
+  const shape = WORK_ITEM_PARTS[part];
+  return fits(action, kind, part === "create" && date ? { ...shape, input_schema: workItemDated(date) } : shape);
 }
+export const isItemBelongingAction = (action: SourceAction): boolean =>
+  fits(action, "work_item", { operation: "query", input_schema: WORK_ITEM_BELONGING_INPUT_SCHEMA, output_schema: WORK_ITEM_BELONGING_OUTPUT_SCHEMA });

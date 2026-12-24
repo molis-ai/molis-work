@@ -326,6 +326,7 @@ const WL_SHEET_2 = /* @__PURE__ */ (() => `.work-req-head,.work-req-why{align-it
 .work-decision-changes>li>svg{flex:none;width:12px;height:12px;margin-top:3px;color:var(--amber)}
 .work-decision-changes>li>span{min-width:0;overflow-wrap:anywhere}
 .work-decision-changes>li b{font-weight:500}
+.work-decision-exact{margin:6px 0 0;color:var(--muted);font-size:12px}.work-decision-exact>summary{width:fit-content;min-height:24px;cursor:pointer}.work-decision-exact>p{margin:6px 0 2px}.work-decision-exact>pre{max-height:220px;margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 var(--font-mono)}
 .work-decision-why{display:block;margin-top:7px;${WL_ELLIPSIS};color:var(--muted);font-size:12px}
 .work-decision-note{width:100%;min-height:44px;margin-top:8px;box-sizing:border-box;padding:6px 8px;border:1px solid var(--line-strong);border-radius:var(--r-control,6px);background:var(--paper);color:var(--ink);font:inherit;font-size:13px;resize:vertical}
 .work-decision-note[aria-invalid="true"]{border-color:var(--red)}

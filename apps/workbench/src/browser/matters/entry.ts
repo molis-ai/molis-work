@@ -29,6 +29,9 @@ interface Beside { side: "line" | "directory" }
 /** The step that was just answered: kept as it stood, since the line no longer has it. */
 interface Just { readonly step: WorkPathNow; readonly title: string; readonly undo?: () => void }
 
+/** The platform's own places that open beside a page, not in it. */
+const STANDS_BESIDE: ReadonlySet<string> = new Set(["assistant", "discussion"]);
+
 export function createMatters(host: MattersHost) {
   addStyles();
   const RIDE = `molis.matters.beside:${host.projectId}`;
@@ -162,6 +165,8 @@ export function createMatters(host: MattersHost) {
   const keep = () => { try { if (beside) sessionStorage.setItem(RIDE, JSON.stringify(beside)); else sessionStorage.removeItem(RIDE); } catch { /* this window only */ } };
   const goTo = (step: WorkPathNow) => {
     const place = placeOf(step), from: Marks = marksOf(rail ?? page);
+    // A conversation or a message opens beside the page and covers none of it: the line stays where it is.
+    if (place && STANDS_BESIDE.has(place.surface)) { host.openPlace(place); return; }
     if (!beside) { beside = { side: "line" }; keep(); host.column.lend(true); }
     if (place) host.openPlace(place); else void host.openObject(step.subject);
     if (path().now[0]?.key !== step.key) void change("/api/mainline/first", { subject: step.subject });

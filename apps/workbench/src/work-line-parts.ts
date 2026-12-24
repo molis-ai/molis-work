@@ -330,7 +330,7 @@ export interface TaskDecisionView {
   readonly reviewHtml?: string;
   /** The asking task's name, where the card is not that task's own. */
   readonly from?: string;
-  readonly changes: readonly { readonly label: string; readonly value: string; readonly format?: "diff" }[];
+  readonly changes: readonly { readonly label: string; readonly value: string; readonly format?: "diff" | "exact" }[];
   /** The answers the owner offers; none: the person decides where the task opens. */
   readonly answers: readonly ("approve" | "revise" | "reject")[];
   /** The first decision a card lists carries its one primary button. */
@@ -347,8 +347,8 @@ export interface TaskDecisionView {
 export function renderTaskDecision(view: TaskDecisionView): string {
   const button = (role: keyof typeof DECISION_WORD, variant: "primary" | "secondary", attrs: Record<string, string>) => renderButton({ variant, size: "sm", label: uiText.text(DECISION_WORD[role]), attrs: { ...attrs, ...(view.busy ? { disabled: "" } : {}) } });
   const why = [view.from ? uiText.text("workbench.work-line.decision-from", { task: view.from }) : "", view.why ? uiText.text("workbench.work-line.decision-why", { why: view.why }) : ""].filter(Boolean).join(" · ");
-  const pages = view.changes.filter(line => line.format === "diff");
-  const changes = view.changes.filter(line => line.format !== "diff").map(line => {
+  const pages = view.changes.filter(line => line.format === "diff"), exact = view.changes.filter(line => line.format === "exact");
+  const changes = view.changes.filter(line => !line.format).map(line => {
     const words = [line.label, line.value].filter(Boolean).join(" ");
     return `<li title="${escapeHtml(words)}">${icon("edit")}<span><b>${escapeHtml(line.label)}</b> ${escapeHtml(line.value)}</span></li>`;
   }).join("");
@@ -362,6 +362,7 @@ export function renderTaskDecision(view: TaskDecisionView): string {
     + (view.reviewHtml ? "" : `<p class="work-decision-ask" title="${escapeHtml(plainLine(view.ask))}">${escapeHtml(plainLine(view.ask))}</p>`)
     + (changes ? `<ul class="work-decision-changes" aria-label="${escapeHtml(uiText.text("workbench.work-line.decision-changes"))}">${changes}</ul>` : "")
     + (pages.length ? renderFullChange(pages, "full-change", escapeHtml) : "")
+    + (exact.length ? `<details class="work-decision-exact"><summary>${escapeHtml(uiText.text("workbench.assistant-review.exact-arguments-capability"))}</summary>${exact.map(line => `<p>${escapeHtml(line.label)}</p><pre translate="no">${escapeHtml(line.value)}</pre>`).join("")}</details>` : "")
     + (view.reviewHtml ? `<div class="work-decision-changes">${view.reviewHtml}</div>` : "")
     + (why ? `<small class="work-decision-why" title="${escapeHtml(why)}">${escapeHtml(why)}</small>` : "") + answers + `</section>`;
 }

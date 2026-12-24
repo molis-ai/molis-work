@@ -16241,7 +16241,7 @@
     "workbench.matters.select-some": "Select several to move",
     "workbench.matters.group-menu": "This group",
     "workbench.matters.group-kept": "Its matters join the group beside it",
-    "workbench.matters.group-empty": "Empty. Drag one here",
+    "workbench.matters.group-empty": "Empty",
     "workbench.matters.move-to": "Move to “{name}”",
     "workbench.matters.back-to-light": "Back to a light matter",
     "workbench.matters.source-stays": "The one in {kind} stays",

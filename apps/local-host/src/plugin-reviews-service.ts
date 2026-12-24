@@ -213,7 +213,7 @@ async function resolveReviewPlace(
     const root = where.workspace.canonical_path;
     const files = params.document.kind === "file-changes" ? params.document.files.map(file => path.resolve(root, file.path)) : [];
     for (const resourcePath of [root, ...files]) {
-      const refused = refusedPluginWorkspacePath(home, { pluginUuid: manifest.plugin_uuid, projectId, workspaceId: params.workspaceId, resourcePath, callId: params.callId });
+      const refused = refusedPluginWorkspacePath(home, { pluginUuid: manifest.plugin_uuid, projectId, workspaceId: params.workspaceId, resourcePath, writing: params.writesWorkspace, callId: params.callId });
       if (refused) throw workspacePathForbidden(refused, refused.verdict === "deny" && refused.floorId === "C-03" ? "common.error.path-protected" : undefined);
     }
   }

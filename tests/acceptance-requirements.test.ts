@@ -12,6 +12,7 @@ import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderRequirementColumn } from "../apps/workbench/dist/work-acceptance-parts.js";
 import { openAcceptance, type AcceptanceCaller, type AcceptanceEvidencePorts, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
+import { openHomeSqliteFile, type SqliteBaselineDatabase } from "@molis-ai/molis-work-storage";
 
 /*
  * Requirements, evidence and acceptance as a platform capability (specs/proactive-assistant §7.3.1, PWA-144～146; the shared review
@@ -533,4 +534,81 @@ test("P1-26 acceptance overturned guard: actor checks cannot erase human rejecti
   const freshHuman = service.decide(me(), { subject: SUBJECT, version: "v3", accepts: [{ id: "r2", version: 1 }], returns: [] });
   assert.deepEqual([item(freshHuman, "r2").person, item(freshHuman, "r2").satisfied], ["accepted", true]);
   assert.deepEqual([item(freshHuman, "r1").person, item(freshHuman, "r1").satisfied], ["returned", false]);
+});
+
+test("P2-1d AcceptanceStore.write preserves root-cause error and restores savepoint depth when bare SQLite rollback fails or auto-rolled back", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "acceptance-rollback-"));
+  const dbPath = join(dir, "p1.db");
+  const seeded = new LocalProjectDatabase(dbPath);
+  writeProjectRoot(seeded.db, "p1", "2026-11-15T08:00:00.000Z");
+  seeded.close();
+  const rawDb = openHomeSqliteFile(dbPath);
+  t.after(() => { rawDb.close(); rmSync(dir, { recursive: true, force: true }); });
+
+  const ports = platform({}).ports(agent());
+  // 1. Bare DatabaseSync (no `.transaction()`): SQLite auto-rolls back the transaction before work() throws.
+  const bareService = openAcceptance(rawDb, "p1");
+  bareService.set(agent(), { subject: SUBJECT, requirements: [SIX[0]!] });
+  await bareService.deliver(agent(), { subject: SUBJECT, version: "v1" }, ports);
+
+  const autoRollbackRoot = new Error("simulated SQLITE_FULL after auto-rollback");
+  assert.throws(
+    () => bareService.decide(me(), { subject: SUBJECT, version: "v1", accepts: [{ id: "r1", version: 1 }], returns: [] }, randomUUID(), () => {
+      rawDb.exec("ROLLBACK");
+      throw autoRollbackRoot;
+    }),
+    error => error === autoRollbackRoot,
+    "root cause must not be replaced by 'no such savepoint' after auto-rollback",
+  );
+  assert.equal(item(bareService.read(me(), { subjects: [SUBJECT] }).views[0]!, "r1").decision, null);
+
+  // 2. Minimal bare SqliteBaselineDatabase (no isTransaction/isOpen): rollback itself throws during catch.
+  const executedSql: string[] = [];
+  let failRollbackWith: Error | undefined;
+  let failReleaseWith: Error | undefined;
+  const wrappedDb: SqliteBaselineDatabase = {
+    exec(sql: string) {
+      executedSql.push(sql);
+      if (failRollbackWith && sql.startsWith("ROLLBACK TO")) throw failRollbackWith;
+      if (failReleaseWith && sql.startsWith("RELEASE ")) {
+        const err = failReleaseWith;
+        failReleaseWith = undefined;
+        throw err;
+      }
+      return rawDb.exec(sql);
+    },
+    prepare: sql => rawDb.prepare(sql),
+  };
+  const wrappedService = openAcceptance(wrappedDb, "p1");
+
+  const rootFailure = new Error("root failure before commit");
+  const rollbackFailure = new Error("SQLITE_IOERR during rollback");
+  failRollbackWith = rollbackFailure;
+  assert.throws(
+    () => wrappedService.decide(me(), { subject: SUBJECT, version: "v1", accepts: [{ id: "r1", version: 1 }], returns: [] }, randomUUID(), () => {
+      throw rootFailure;
+    }),
+    error => error === rootFailure && (error as { rollbackError?: unknown }).rollbackError === rollbackFailure,
+    "root failure is preserved and rollback failure is attached as diagnostic rollbackError",
+  );
+  // Clean up the active savepoint left by the mocked failing rollback before continuing.
+  failRollbackWith = undefined;
+  rawDb.exec("ROLLBACK TO acceptance_write_0; RELEASE acceptance_write_0");
+
+  // 3. Failure during RELEASE must also preserve the error and decrement depth exactly once (never negative).
+  const releaseFailure = new Error("SQLITE_BUSY during release");
+  failReleaseWith = releaseFailure;
+  failRollbackWith = rollbackFailure;
+  assert.throws(
+    () => wrappedService.decide(me(), { subject: SUBJECT, version: "v1", accepts: [{ id: "r1", version: 1 }], returns: [] }, randomUUID()),
+    error => error === releaseFailure && (error as { rollbackError?: unknown }).rollbackError === rollbackFailure,
+  );
+  failRollbackWith = undefined;
+  rawDb.exec("ROLLBACK TO acceptance_write_0; RELEASE acceptance_write_0");
+
+  // Subsequent write starts cleanly at depth 0 (`SAVEPOINT acceptance_write_0`) and commits.
+  executedSql.length = 0;
+  const accepted = wrappedService.decide(me(), { subject: SUBJECT, version: "v1", accepts: [{ id: "r1", version: 1 }], returns: [] });
+  assert.equal(executedSql[0], "SAVEPOINT acceptance_write_0");
+  assert.equal(item(accepted, "r1").person, "accepted");
 });

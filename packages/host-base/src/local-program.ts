@@ -9,8 +9,13 @@ import { spawn, type ChildProcess } from "node:child_process";
 
 const GROUPS = process.platform !== "win32";
 const POLL_MS = 50;
+const KILL_SETTLE_MS = 500;
 /** How long a program has after SIGTERM before SIGKILL. */
 export const PROGRAM_STOP_GRACE_MS = 2_000;
+
+/** Dead handles whose process group is already empty: never probe or signal their recycled PID again. */
+const drained = new WeakSet<ChildProcess>();
+const poll = () => new Promise<void>(resolve => { setTimeout(resolve, POLL_MS).unref(); });
 
 /** The spawn options that make the program the leader of a process group of its own, so stopping it reaches what it started. */
 export const OWN_PROCESS_GROUP = Object.freeze({ shell: false, detached: GROUPS, windowsHide: true } as const);
@@ -29,11 +34,17 @@ export function signalProcessGroup(pid: number, signal: NodeJS.Signals): boolean
 }
 
 /** Whether the program, or anything it started, still runs. */
-export const programRunning = (child: ChildProcess): boolean => child.pid !== undefined
-  && (processGroupRunning(child.pid) || (child.exitCode === null && child.signalCode === null));
+export function programRunning(child: ChildProcess): boolean {
+  if (drained.has(child) || child.pid === undefined) return false;
+  if (child.exitCode === null && child.signalCode === null) return true;
+  if (processGroupRunning(child.pid)) return true;
+  drained.add(child);
+  return false;
+}
 
 /** Signals the program and what it started. A program that leads no group (one the caller did not start here) is signalled alone. */
 export function signalProgram(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (!programRunning(child)) return;
   if (child.pid !== undefined && signalProcessGroup(child.pid, signal)) return;
   try { child.kill(signal); } catch { /* already gone */ }
 }
@@ -43,8 +54,12 @@ export async function endProgram(child: ChildProcess, graceMs = PROGRAM_STOP_GRA
   if (!programRunning(child)) return;
   signalProgram(child, "SIGTERM");
   const deadline = Date.now() + graceMs;
-  while (Date.now() < deadline && programRunning(child)) await new Promise(resolve => setTimeout(resolve, POLL_MS));
-  if (programRunning(child)) signalProgram(child, "SIGKILL");
+  while (Date.now() < deadline && programRunning(child)) await poll();
+  if (programRunning(child)) {
+    signalProgram(child, "SIGKILL");
+    const killDeadline = Date.now() + KILL_SETTLE_MS;
+    while (Date.now() < killDeadline && programRunning(child)) await poll();
+  }
 }
 
 export interface ProgramRun {
@@ -71,24 +86,34 @@ export class ProgramStopped extends Error {
 
 /** Runs one program to its end, without a shell. A run the Host stops takes what the program started with it, then rejects. */
 export function runProgram(request: ProgramRun): Promise<ProgramResult> {
+  if (request.signal?.aborted) return Promise.reject(new ProgramStopped("cancelled"));
   return new Promise((resolve, reject) => {
     const child = spawn(request.program, [...request.argv], {
       ...OWN_PROCESS_GROUP, cwd: request.cwd, env: { ...request.env }, stdio: ["pipe", request.stdout_fd ?? "pipe", "pipe"],
     });
     let stopped: ProgramStopped | undefined;
+    let stopping: Promise<void> | undefined;
+    let settled = false;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = () => stop("cancelled");
+    const cleanup = () => {
+      clearTimeout(deadline);
+      request.signal?.removeEventListener("abort", onAbort);
+    };
     const stop = (reason: ProgramStopped["reason"]) => {
       if (stopped) return;
       stopped = new ProgramStopped(reason);
-      void endProgram(child);
+      cleanup();
+      stopping = endProgram(child);
     };
-    const deadline = request.timeout_ms === undefined ? undefined : setTimeout(() => stop("timeout"), request.timeout_ms);
+    deadline = request.timeout_ms === undefined ? undefined : setTimeout(() => stop("timeout"), request.timeout_ms);
     deadline?.unref();
-    const onAbort = () => stop("cancelled");
     request.signal?.addEventListener("abort", onAbort, { once: true });
     if (request.signal?.aborted) onAbort();
     const settle = (done: () => void) => {
-      clearTimeout(deadline);
-      request.signal?.removeEventListener("abort", onAbort);
+      if (settled) return;
+      settled = true;
+      cleanup();
       done();
     };
     const out: Buffer[] = [], err: Buffer[] = [];
@@ -101,7 +126,14 @@ export function runProgram(request: ProgramRun): Promise<ProgramResult> {
     child.stderr!.on("data", collect(err));
     child.stdin!.on("error", () => undefined);
     child.on("error", error => settle(() => reject(error)));
-    child.on("close", code => settle(() => stopped ? reject(stopped) : resolve({ exit_code: code ?? -1, stdout: Buffer.concat(out), stderr: Buffer.concat(err) })));
+    child.on("close", code => {
+      const finish = () => {
+        programRunning(child);
+        settle(() => stopped ? reject(stopped) : resolve({ exit_code: code ?? -1, stdout: Buffer.concat(out), stderr: Buffer.concat(err) }));
+      };
+      if (stopping) void stopping.finally(finish);
+      else finish();
+    });
     child.stdin!.end(request.stdin ?? "");
   });
 }

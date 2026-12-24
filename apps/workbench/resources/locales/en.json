@@ -14399,6 +14399,7 @@
     "workbench.discussion.object-search-more": "More objects match. Type more words to narrow them down.",
     "workbench.discussion.remove-quote": "Remove quote",
     "workbench.discussion.lists": "Topics and search",
+    "workbench.discussion.unread-elsewhere": "Unread messages in another conversation",
     "workbench.discussion.reading": "Loading messages…",
     "workbench.discussion.searching": "Searching…",
     "workbench.discussion.search-found": {

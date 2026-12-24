@@ -272,6 +272,14 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
   };
   // On the list of projects another one can be chosen while the last one's room is still held: none of that is said of this one.
   const held = () => state.projectId === projectId();
+  /** The bottom hears this and goes back to the assistant with its own draft. */
+  const goRight = () => {
+    bindDom();
+    state.dockedRight = true;
+    if (!state.bottomActive) return;
+    state.bottomActive = false;
+    emitState();
+  };
   const api = {
     bind: () => {
       bindDom();
@@ -291,9 +299,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       emitState();
     },
     dockRight: async () => {
-      bindDom();
-      state.bottomActive = false;
-      state.dockedRight = true;
+      goRight();
       document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion" } }));
       // What was being written has moved here, and so has whoever writes it. A conclusion takes the place of the box.
       if (onPhone()) setDrawer(false);
@@ -304,13 +310,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       await show();
     },
     openInSide: async () => {
-      bindDom();
-      state.dockedRight = true;
-      if (state.bottomActive) {
-        // The bottom hears this and goes back to the assistant with its own draft.
-        state.bottomActive = false;
-        emitState();
-      }
+      goRight();
       await show();
     },
     closeEvents,

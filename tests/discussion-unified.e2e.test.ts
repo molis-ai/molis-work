@@ -3744,3 +3744,74 @@ test("IM-08 a topic is found by its name before anyone has written in it, and le
   await press(page, "Escape");
   await page.wait(`!molisWorkDiscussion.target().threadId && ${backTo(rail)}.hidden`);
 });
+
+test("IM-03 while the lists are folded their button says that another conversation has something new, and no longer once it is read", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const topic = await page.evaluate<string>("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Retest',body:'mine'}}).then(r => r.thread.id)");
+  await reload(page);
+  // What is drawn on the button, and what it is said to be.
+  const mark = (button: string) => page.evaluate<[string, string | null]>(`(node => [getComputedStyle(node, '::after').content, document.getElementById(node.getAttribute('aria-describedby') ?? '')?.textContent ?? null])(document.querySelector('${button}'))`);
+  const right = "[data-discussion-dock-topics-toggle]", under = "[data-assistant-side-toggle]", marked = (button: string) => `document.querySelector('${button}').hasAttribute('data-discussion-elsewhere')`;
+  const words = await page.evaluate<string>("t.text('workbench.discussion.unread-elsewhere')"), none = ["none", null];
+  assert.deepEqual(await mark(right), none);
+  // Something new where the person is, is said among the messages.
+  kim.say(numbered("here", 30));
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait("molisWorkDiscussion.unread()[''] > 0");
+  assert.deepEqual(await mark(right), none);
+  kim.say(["there"], topic);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(marked(right));
+  assert.deepEqual(await mark(right), ['""', words]);
+  // Open, the lists say themselves which one it is.
+  await page.click(right);
+  assert.equal((await mark(right))[0], "none");
+  assert.ok(await page.evaluate(`document.querySelector('[data-discussion-dock-topics] [data-discussion-topic="${topic}"] [data-discussion-unread-dot]').checkVisibility()`));
+  await page.click(right);
+  assert.equal((await mark(right))[0], '""');
+
+  await page.viewport(390, 844);
+  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))");
+  await page.wait(`document.querySelector('${under}').checkVisibility() && ${marked(under)} && !${marked(right)}`);
+  assert.deepEqual(await mark(under), ['""', words]);
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}')`);
+  await page.wait(`document.querySelector('${bottom}').textContent.includes('there')`);
+  await page.wait(`!molisWorkDiscussion.unread()['${topic}']`);
+  // From the topic, the main discussion is the other one.
+  assert.deepEqual(await mark(under), ['""', words]);
+  await page.evaluate("molisWorkDiscussion.openInBottom('')");
+  await page.wait(`!${marked(under)}`);
+  assert.deepEqual(await mark(under), none);
+  // Turned to the assistant, the button is the assistant's.
+  kim.say(["there again"], topic);
+  await page.evaluate("molisWorkDiscussion.openInBottom('')");
+  await page.wait(marked(under));
+  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { ask: true } }))");
+  await page.wait(`!${marked(under)}`);
+});
+
+test("IM-02 moved to the right, the discussion takes the empty panel along, and leaves one that shows a conversation of the assistant's", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), panel = "document.querySelector('[data-assistant-panel]').checkVisibility()";
+  await page.viewport(1440, 900);
+  const below = () => page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))").then(() => page.wait(`document.querySelector('${bottom}').checkVisibility()`));
+  await below();
+  await page.fill(bottomInput, "half a sentence");
+  await page.click("[data-discussion-dock-right]");
+  await page.wait(`!${panel} && ${dockOpen} && document.activeElement.matches('${railInput}') && document.querySelector('${railInput}').value === 'half a sentence'`);
+  assert.notEqual(await page.evaluate("document.querySelector('[data-assistant-island]').dataset.receiver"), "discussion");
+  // The same from the tool on the right.
+  await below();
+  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'discussion' } }))");
+  await page.wait(`!${panel} && ${dockOpen}`);
+
+  const work = await page.evaluate<string>(`fetch('/projects/' + document.body.dataset.projectId + '/api/assistant/send', {
+    method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({ text: 'compare the two dates', request_id: crypto.randomUUID(), scope: document.body.dataset.projectId })
+  }).then(r => r.json()).then(r => (r.work ?? r.details.work).work_id)`);
+  await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { work_id: '${work}' } }))`);
+  await page.wait(`document.querySelector('[data-assistant-head]')?.dataset.about === '${work}'`);
+  await below();
+  await page.click("[data-discussion-dock-right]");
+  await page.wait(`${dockOpen} && document.querySelector('[data-assistant-head]').dataset.about === '${work}'`);
+  assert.equal(await page.evaluate(panel), true);
+});

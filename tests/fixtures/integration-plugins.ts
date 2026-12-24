@@ -9,6 +9,7 @@ import {
 import { homeConnectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import "./test-mode.js";
 import { ownersOf } from "./isolated-host.js";
 import { testPluginUuid } from "./plugin-uuids.js";
 import { preinstalled } from "./preinstalled-fixture.js";

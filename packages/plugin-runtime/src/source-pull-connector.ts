@@ -19,8 +19,7 @@ import {
   type SourcePullKind,
   type SourcePullOptions,
   type SourcePullRequest,
-  type SourcePullResult,
-} from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+  type SourcePullResult, type SourceAttachmentSave } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { checkedSourcePresentation, checkedSourcePresentationInput } from "@molis-ai/molis-work-plugin-sdk";
 import {
@@ -89,7 +88,15 @@ export interface PluginSourcePullGate extends PluginInstance {
    * an enabled plugin and the person's refusal refuses (总规范 §5.9 统筹口径二十四). Absent, `requireGrant` answers.
    */
   requireRead?(permission: string): void;
+  /** The instance's declared files, when its Manifest declares any (`owner_files`): where `saveAttachment` puts a file. */
+  readonly files?: {
+    readonly write_permission: string;
+    receive(relative: string, body: AsyncIterable<Uint8Array>, commit: () => Promise<void>): Promise<{ byte_length: number }>;
+  };
 }
+
+/** Takes a file as it arrives and keeps it only once `commit`, asked after the last byte, lets it. Called again from the start when a download is resent. */
+export type AttachmentReceiver = (body: AsyncIterable<Uint8Array>, commit: () => Promise<void>) => Promise<{ byte_length: number }>;
 
 /** The Host's side of a connector pull: the registry's integrations and the person's binding. No plugin code chooses either. */
 export interface PluginConnectorPort {
@@ -106,6 +113,8 @@ export interface PluginConnectorPort {
       /** Trusted Host producer check, retained for every subsequent commit by this invocation. Never plugin input. */
       retainProvider(validate: () => void): void;
     }): Promise<ConnectorPullReceipt>;
+  saveAttachment(target: PluginConnectionTarget, request: { readonly integration_id: string; readonly item_id: string; readonly attachment_id: string;
+    readonly settings?: Readonly<Record<string, string>> }, run: Parameters<PluginConnectorPort["pull"]>[2], receive: AttachmentReceiver): Promise<{ byte_length: number }>;
   adapt(target: PluginConnectionTarget, integration_id: string, event: ConnectorRawEvent): Promise<ConnectorSignalDraft>;
   accounts(service_ids: readonly string[]): Promise<Readonly<Record<string, PluginConnectorAccountState>>>;
 }
@@ -199,6 +208,23 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
       const { receipt_id, driver_id, started_at, completed_at, result } = structuredClone(receipt);
       return { receipt_id, driver_id, started_at, completed_at, result };
     },
+    ...(gate.files ? { async saveAttachment(request: SourceAttachmentSave, options?: { readonly signal?: AbortSignal }) {
+      const files = gate.files!, value = closed(request, ["slot_id", "integration_id", "record_key", "item_id", "attachment_id", "file", "settings"], "Attachment request");
+      for (const key of ["item_id", "attachment_id", "file"]) {
+        const text = value[key];
+        if (typeof text !== "string" || !text || text.length > 2_048) throw errors.source_pull_connector_request_invalid("Invalid attachment request", { key: "common.error.invalid" });
+      }
+      const permissions = [...both, files.write_permission], slot = slotOf(value.slot_id), scope = enter(permissions, true);
+      const target = slotTarget(manifest, gate, slot, value.record_key, scope.caller.project_id);
+      const signal = AbortSignal.any([scope.signal, options?.signal].filter((item): item is AbortSignal => item !== undefined));
+      const current = currentFor(scope, [...permissions, "storage:private"], signal);
+      const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
+      await beforeEffect();
+      const { byte_length } = await port.saveAttachment(target, { integration_id: integration(value.integration_id), item_id: value.item_id as string, attachment_id: value.attachment_id as string,
+        ...(value.settings === undefined ? {} : { settings: checkedSettings(value.settings) }) }, { signal, current, beforeEffect, retainProvider: validate => holdPluginResult(scope, validate) },
+        (body, commit) => files.receive(value.file as string, body, async () => { await commit(); await beforeEffect(); }));
+      return { byte_length };
+    } } : {}),
     async adapt(request) {
       const checked = checkedAdapt(request), slot = slotOf(checked.slot_id), scope = enter(both, false);
       const target = slotTarget(manifest, gate, slot, checked.record_key, scope.caller.project_id);

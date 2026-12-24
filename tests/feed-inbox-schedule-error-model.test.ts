@@ -50,6 +50,9 @@ const FEED: OwnerCodes = { prefix: "feed", status: {
   source_not_syncable: 400, source_invalid_state: 400, source_query_invalid: 400, source_invalid_configuration: 400, source_definition_unavailable: 400,
   source_configuration_changed: 400, source_changed: 400, source_wrong_sync_kind: 400,
   connector_wrong_sync_kind: 400, connector_needs_auth: 400, connector_failed: 400,
+  // 124-5: the files a message came with. New codes, so nothing on the merge-base answered them.
+  attachment_not_found: 404, attachment_gone: 404, attachment_no_space: 503, attachment_account: 409, attachment_failed: 502,
+  attachment_not_here: 409, attachment_not_shown: 400, attachment_no_text: 400,
 } };
 const INBOX: OwnerCodes = { prefix: "inbox", status: { entry_not_found: 404, invalid: 400 } };
 const SCHEDULE: OwnerCodes = { prefix: "schedule", status: { invalid: 400, not_found: 404, plugin_unavailable: 503 } };

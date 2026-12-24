@@ -64,7 +64,7 @@ export const executorHandedActions = {
     output_schema: closed({ state: { enum: ["running", "waiting", "succeeded", "failed", "gone"] }, held: text, doing: nullable(closed({ kind: { enum: ["read", "change", "command", "other"] }, file: nullable(text) }, ["kind", "file"])),
       files: { type: "array", items: closed({ path: text, digest: text }, ["path", "digest"]) }, session: nullable(closed({ kind: text, id: text }, ["kind", "id"])) }, ["state", "doing", "files", "session"]) }),
   stop: defined<{ request_id: string }, { stopped: true }>("stop", "command", {
-    title: "Stop handed work", description: "Stop the round that is doing work this plugin handed over. The conversation and what it changed stay.",
+    title: "Stop handed work", description: "Stop what the conversation this plugin handed work to is doing now, a round the person went on in there included. The conversation and what it changed stay.",
     title_text: { key: "workbench.capability-library.system-assistant-rules--executors-handed-stop.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--executors-handed-stop.description" }, effect: "local_write",
     input_schema: closed({ request_id: id }, ["request_id"]), output_schema: closed({ stopped: { const: true } }, ["stopped"]) }),
 };

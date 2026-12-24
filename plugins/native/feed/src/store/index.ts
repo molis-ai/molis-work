@@ -6,3 +6,4 @@ export * from "./signals.js";
 export * from "./listener.js";
 export * from "./sql.js";
 export { FEED_UNASSIGNED_BODY_HOLDER, type ProjectBodyRefRow } from "./history-reads.js";
+export { askForAttachments, listFeedAttachments, nextAskedAttachment } from "./attachments.js";

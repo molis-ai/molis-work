@@ -3,7 +3,7 @@ import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/servic
 import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { catalogAction } from "../../fallback-text.js";
 import { decideGmailScopeChangeRecovery, decideGmailSyncFromCursor } from "./history-cursor.js";
-import { GMAIL_HOST, PROFILE_PATH, runFullSync, runIncremental, type GmailFetchContext } from "./provider-sync.js";
+import { GMAIL_HOST, locateAttachment, PROFILE_PATH, runFullSync, runIncremental, type GmailFetchContext } from "./provider-sync.js";
 import { classifyGmailHttpBoundaryFailure, invalidCursorFailure, liveFailure, normalizeGmailScope, safeFetchUnavailableFailure, type GmailScope } from "./scope.js";
 
 export { classifyGmailForbiddenPayload, type GmailForbiddenDisposition } from "./scope.js";
@@ -122,6 +122,14 @@ export function createGmailProvider(opts?: {
     type: "gmail",
     health: checkGmailHealth.bind(undefined, operations),
     sync: syncGmail.bind(undefined, operations),
+    async attachment(input, control) {
+      const request = operations.fetchForCall?.(control) ?? operations.fetchImpl;
+      const usable = await operations.resolveUsable(control);
+      await control.beforeEffect(); control.current();
+      if (!usable.ok) return { refused: "needs_auth" };
+      if (!request) throw new Error("Gmail request is unavailable");
+      return locateAttachment({ fetchImpl: controlledConnectorFetch(request, control), token: usable.accessToken }, input);
+    },
   };
 }
 
@@ -178,9 +186,11 @@ async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: 
   const decision = baseDecision.decision === "incremental" && baseDecision.cursor.scope !== operations.scope
     ? decideGmailScopeChangeRecovery()
     : baseDecision;
+  // A full sync of another range is not gone on with either.
+  const from = decision.decision === "full_sync" && decision.from?.scope === operations.scope ? decision.from : undefined;
   const ctx: GmailFetchContext = { fetchImpl, token: usable.accessToken, scope: operations.scope, nowMs: operations.getNowMs?.() };
   try {
-    const result = decision.decision === "full_sync" ? await runFullSync(ctx)
+    const result = decision.decision === "full_sync" ? await runFullSync(ctx, from)
       : decision.decision === "incremental" ? await runIncremental(ctx, decision.cursor) : invalidCursorFailure(decision.message);
     await control.beforeEffect(); control.current();
     return result;

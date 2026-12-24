@@ -152,3 +152,69 @@ test("S-character-role-scope G-10 the role follows its plugin: a new version cha
   assert.equal(await role(), undefined);
   await assert.rejects(resolve(), { code: "characters.disabled", text_key: "common.error.character-removed" });
 });
+
+test("P2-2b projectPluginRoles ranks running > asleep > stopped deterministically and flags dual asleep installations as duplicate", sandboxTimeout, async (t: TestContext) => {
+  const f = await serveHomeRuntime(t), projectA = await f.project("A"), a = space(f, projectA);
+  await a.install(roleBundle("主体审阅规则。"));
+  const definitions = homeAgentDefinitions(f.home);
+  const existing = definitions.offeredRoles(undefined, true).find(entry => entry.owner_id === PACKAGE_PLUGIN_ID && entry.role_id === "reviewer")!;
+  assert.ok(existing, "installed plugin role must be registered");
+  const baseRegistration = definitions.installation(PACKAGE_PLUGIN_ID, existing.install_id)!;
+  assert.ok(baseRegistration, "base registration must exist");
+
+  // Register a second installation offering the exact same (plugin_id, role_id) with distinct prompt words.
+  const firstId = "install-rank-a", secondId = "install-rank-b";
+  definitions.unregister(PACKAGE_PLUGIN_ID, existing.install_id);
+  const makeReg = (body: string) => ({
+    ...baseRegistration,
+    prompts: baseRegistration.prompts.map(prompt => ({ ...prompt, body })),
+  });
+  definitions.register(makeReg("第一安装规则。"), firstId);
+  definitions.register(makeReg("第二安装规则。"), secondId);
+
+  const rowOf = (install_id: string, state: "running" | "installed" | "disabled"): { install_id: string; plugin_id: string; plugin_version: string; state: "running" | "installed" | "disabled"; installed_at: string; updated_at: string } => ({
+    install_id, plugin_id: PACKAGE_PLUGIN_ID, plugin_version: "1.0.0", state,
+    installed_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z",
+  });
+  const sourceWith = (firstState: "running" | "installed" | "disabled", secondState: "running" | "installed" | "disabled") => {
+    const records = [rowOf(firstId, firstState), rowOf(secondId, secondState)];
+    const repo = { list: () => records, get: (id: string) => records.find(row => row.install_id === id) ?? null } as never;
+    return projectPluginRoles(f.home, projectA.project_id, repo, () => []);
+  };
+
+  // 1. Dual "asleep" (both installed & reachable): read() must refuse as duplicate conflict instead of silently picking one
+  const dualAsleep = sourceWith("installed", "installed");
+  assert.throws(() => dualAsleep.read(REVIEWER), { code: "characters.conflict", text_key: "workbench.plugin-role-offers.error.duplicate" });
+  assert.equal(dualAsleep.list().find(entry => entry.ref.plugin_id === PACKAGE_PLUGIN_ID)?.unavailable, "plugin_stopped");
+
+  // 2. "asleep" + "stopped" in BOTH iteration orders: "asleep" always wins (never overwritten by "stopped")
+  for (const [firstState, secondState, expectedBody] of [
+    ["installed", "disabled", "第一安装规则。"],
+    ["disabled", "installed", "第二安装规则。"],
+  ] as const) {
+    const mixed = sourceWith(firstState, secondState);
+    assert.equal(mixed.read(REVIEWER)?.instructions, expectedBody, `order [${firstState}, ${secondState}] keeps asleep role`);
+  }
+
+  // 3. "running" + "asleep" / "stopped" in BOTH iteration orders: "running" always wins and is available
+  for (const [firstState, secondState, expectedBody] of [
+    ["running", "installed", "第一安装规则。"],
+    ["installed", "running", "第二安装规则。"],
+    ["running", "disabled", "第一安装规则。"],
+    ["disabled", "running", "第二安装规则。"],
+  ] as const) {
+    const mixed = sourceWith(firstState, secondState);
+    assert.equal(mixed.read(REVIEWER)?.instructions, expectedBody, `order [${firstState}, ${secondState}] keeps running role`);
+    assert.equal(mixed.list().find(entry => entry.ref.plugin_id === PACKAGE_PLUGIN_ID)?.unavailable, undefined);
+  }
+
+  // 4. Dual "running": read() throws conflict and list() reports plugin_duplicate
+  const dualRunning = sourceWith("running", "running");
+  assert.throws(() => dualRunning.read(REVIEWER), { code: "characters.conflict", text_key: "workbench.plugin-role-offers.error.duplicate" });
+  assert.equal(dualRunning.list().find(entry => entry.ref.plugin_id === PACKAGE_PLUGIN_ID)?.unavailable, "plugin_duplicate");
+
+  // 5. Dual "stopped": read() returns null and list() reports plugin_stopped (not duplicate)
+  const dualStopped = sourceWith("disabled", "disabled");
+  assert.equal(dualStopped.read(REVIEWER), null);
+  assert.equal(dualStopped.list().find(entry => entry.ref.plugin_id === PACKAGE_PLUGIN_ID)?.unavailable, "plugin_stopped");
+});

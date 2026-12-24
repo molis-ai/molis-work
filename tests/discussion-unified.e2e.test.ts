@@ -2368,7 +2368,7 @@ test("the first words of a new space wait while the input's own draft cannot be 
     await page.command("Page.navigate", { url: await page.evaluate<string>("location.href") });
     await page.wait("globalThis.molisWorkDiscussion && window.molisComposerProgram && document.readyState === 'complete'");
   };
-  const draftKey = "'molis.assistant.new-draft:' + document.body.dataset.projectId", kept = "sessionStorage.getItem('molis-work:first-task')";
+  const draftKey = "'molis.assistant.new-drafts:' + document.body.dataset.projectId", kept = "sessionStorage.getItem('molis-work:first-task')";
   await page.evaluate(`localStorage.setItem(${draftKey}, '{damaged'), sessionStorage.setItem('molis-work:first-task', JSON.stringify({project_id: document.body.dataset.projectId, text: 'plan the launch'}))`);
   await open();
   await page.wait("document.body.textContent.includes(t.text('workbench.assistant-send.draft-unread'))");

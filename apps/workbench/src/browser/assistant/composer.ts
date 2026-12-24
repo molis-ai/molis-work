@@ -207,7 +207,7 @@ export function createComposer(options: Options) {
     materials.bindDraft(draftHere); painted = shown();
     if (display.discussionMode) takesNoFiles(readText("workbench.discussion.no-files"));
     composer = window.molisComposer!(compose, { kind: "ai", entry: "assistant", labels: display.discussionMode ? { ...words, unsupported: readText("workbench.discussion.no-next-turn") } : assistantWords, draft: { adapter: draftHere as ComposerDraftAdapter },
-      notice: display.discussionMode ? undefined : sender.previousReceipt(() => composer?.refresh("lines"), (edit, id) => { if (session.signal.aborted || editorState.boundPage || display.discussionMode || draftHere?.savedEdit !== edit || hasMaterials()) return; void draftHere.sent?.(); void switchTo(id); }, id => composer?.landed?.(id)),
+      notice: display.discussionMode ? undefined : sender.previousReceipt(() => composer?.refresh("lines"), (edit, id) => { composer?.landed?.(edit); if (session.signal.aborted || editorState.boundPage || display.discussionMode || draftHere?.savedEdit !== edit || hasMaterials()) return; void draftHere.sent?.(); void switchTo(id); }, id => composer?.landed?.(id)),
       sendContext: display.discussionMode ? undefined : () => JSON.stringify([sender.sendContext(), folders.current()?.workspace_id]),
       newDraftOnSend: display.discussionMode ? undefined : { checking: readText("workbench.assistant-send.checking"), restore: readText("workbench.assistant-send.recover"), returnToDraft: readText("workbench.assistant-send.return-to-draft") },
       // The discussion sends words and its own objects. It takes no files or materials, so it offers no way to add them.

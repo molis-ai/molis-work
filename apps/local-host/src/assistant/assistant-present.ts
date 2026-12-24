@@ -188,7 +188,7 @@ function memoryActivityResult(item: AgentToolActivity): Partial<Pick<AssistantAc
   }
   const candidate = "candidate_id" in result && typeof result.candidate_id === "string" && result.candidate_id.length > 0;
   if (item.name === "suggest-memory") return candidate ? { verb: "memory-suggest", target: "" } : { state: "unknown" };
-  if (!("memory_id" in result)) return { state: "unknown" };
+  if (!("applies" in result) || typeof result.applies !== "string" || !("memory_id" in result)) return { state: "unknown" };
   if (result.memory_id === "" && candidate) return { verb: "memory-suggest", target: "" };
   return typeof result.memory_id === "string" && result.memory_id.length > 0 && !candidate ? {} : { state: "unknown" };
 }

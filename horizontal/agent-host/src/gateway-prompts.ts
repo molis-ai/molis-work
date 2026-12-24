@@ -154,7 +154,7 @@ export const GATEWAY_GUIDES = {
     said: internalPrompt("system:agent-host", "tool.remember.said",
       "The person's exact message this rests on (pointer only; verified against the Host's saved copy)."),
     kind: internalPrompt("system:agent-host", "tool.remember.kind",
-      "preference | convention (reference practice, not a project rule) | fact | experience. Default: preference."),
+      "preference | convention (reference practice, not a project rule) | fact | experience. Default: convention in a project, preference in the personal space."),
     replaces: internalPrompt("system:agent-host", "tool.remember.replaces",
       "Existing memory id to supersede, from list-memories or memory Context."),
     expires: internalPrompt("system:agent-host", "tool.remember.expires",

@@ -71,7 +71,7 @@ export type DatasetEdit = DeepReadonly<InferActionInput<typeof editInput>>;
 const appendInput = object({ id, rows: { ...array(object({ cells, key: { ...id, maxLength: 200 } }, ["cells"])), minItems: 1 } });
 export type DatasetAppend = DeepReadonly<InferActionInput<typeof appendInput>>;
 
-const searchKinds = [{ kind: "dataset", title: "Table", surface: DATASET_PLUGIN_ID, glyph: "database" }];
+const searchKinds = [{ kind: "dataset", title: "Table", surface: DATASET_PLUGIN_ID, glyph: "database", watchable: true } as const];
 const fileKinds = [{ kind: "dataset", title: "Table", surface: DATASET_PLUGIN_ID }];
 const searchEntriesAction = defineSearchEntriesAction("dataset.search.entries", searchKinds, "tables", ["dataset:read"]);
 const subjectReaderAction = defineSubjectContextAction("dataset.subject.read", "dataset", "table", ["dataset:read"]);
@@ -141,7 +141,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
     ...(operation !== "query" ? { invalidates: name === "snapshot" ? ["view:directory"] : tableTopics,
       // A snapshot is kept beside the table and leaves its version as it was, so it names the table without a new one. Rows that were all there
       // before leave it too: appending says a new version only when it wrote one.
-      ...(name === "delete" ? {} : { result_subject: name === "snapshot" ? { id: "version.dataset_id" } : { id: "dataset.id", revision: name === "rows.append" ? "revision" : "dataset.version" } }) } : {}),
+      ...(name === "delete" ? { removes_subject: true as const } : { result_subject: name === "snapshot" ? { id: "version.dataset_id" } : { id: "dataset.id", revision: name === "rows.append" ? "revision" : "dataset.version" } }) } : {}),
     ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["dataset"], input_schema: input, output_schema: output, permissions, ...(name === "columns.ai" ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("dataset.artifacts.pin", "dataset", "数据表", [...write, "artifact:write"]);
 

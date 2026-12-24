@@ -41,7 +41,7 @@ export function createWorkflowsPlugin(): PluginDefinition {
     return {
       // The time is taken inside an action of this plugin's own, so that it is recorded and may reach the platform's services.
       onDue: async (entry, delivery) => {
-        if (entry.source === "plugin") await services.actions!.invoke(workflowsActions.autoWake, { entry_key: entry.entry_key, due_at: entry.due_at },
+        if (entry.source === "plugin") await services.actions!.invoke(workflowsActions.autoWake, { entry_key: entry.entry_key, due_at: entry.due_at, ...(entry.change ? { change: { ...entry.change, works: [...entry.change.works] } } : {}) },
           { signal: delivery.signal, beforeEffect: async () => { delivery.beforeEffect(); }, assert_authority_current: delivery.beforeEffect });
         return {};
       },

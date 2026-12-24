@@ -37,7 +37,7 @@ const composerPick: ActionDefinition<InferActionInput<typeof COMPOSER_PICK_INPUT
     subject_kinds: [TODO_SUBJECT_KIND], input_type: COMPOSER_PICK_INPUT_TYPE, output_type: COMPOSER_PICK_OUTPUT_TYPE,
     input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA, composer_source: { title: "To-dos", title_text: { key: "todo.directory.name" }, layers: ["ai", "plain"] } },
 };
-const searchEntries = defineSearchEntriesAction("todo.search.entries", [{ kind: TODO_SUBJECT_KIND, title: "To-do", surface: TODO_PLUGIN_ID, glyph: "check" }], "tasks", ["todo:read"]);
+const searchEntries = defineSearchEntriesAction("todo.search.entries", [{ kind: TODO_SUBJECT_KIND, title: "To-do", surface: TODO_PLUGIN_ID, glyph: "check", watchable: true }], "tasks", ["todo:read"]);
 
 export const todoSearchActions = {
   entries: { ...searchEntries, action: { ...searchEntries.action, description: "Lists the to-dos here in batches for search indexing. Read-only and doesn’t modify data.", search_source: { kinds: searchEntries.action.search_source!.kinds, refresh: { revalidate_on_visible: true } } } },
@@ -201,7 +201,7 @@ export const todoActions = {
   archive: define<{ item: TodoItem; change_id: string | null }>()("items.archive", "归档或取回待办", "Archives a completed or canceled to-do, or brings an archived one back without changing its status.", "local_write",
     object({ id, archived: { type: "boolean", title: "Archived", title_text: { key: "todo.field.archived" } } }, ["id", "archived"]), changedSchema, { invalidates: [], result_subject: resultSubject, undo: undoChange }),
   remove: define<{ deleted: true; id: string }>()("items.delete", "删除待办", "Permanently deletes a to-do and its change history. This can’t be undone.", "destructive",
-    object({ id }, ["id"]), object({ deleted: { const: true }, id }), { invalidates: deleteTopics }),
+    object({ id }, ["id"]), object({ deleted: { const: true }, id }), { invalidates: deleteTopics, removes_subject: true }),
   batch: define<{ items: TodoItem[]; changed_count: number; batch_id: string | null }>()("items.batch", "批量处理待办", "Apply one change to selected to-dos atomically. Change status, planned date or deadline, defer by days, or archive. Count only actual changes. A batch_id for undo is returned only if something changed.", "local_write",
     object({ ids: idsInput, change: batchChange }, ["ids", "change"]),
     object({ items: array(itemSchema), changed_count: { type: "integer", minimum: 0 }, batch_id: nullable(id) }), { invalidates: [], undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } } }),

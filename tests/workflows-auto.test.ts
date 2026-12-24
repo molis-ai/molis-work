@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineSearchEntriesAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
@@ -29,7 +30,10 @@ function world(options: { add?: (name: string) => void | Promise<void>; send?: (
   const { service, settled } = workflowsTestService(store, PROJECT, () => person, { textModel: { available: true }, auto: platform, complete: async () => ({ text: "", validateResult() {}, value: { title: "回信", text: "你好" } }) });
   const answers = withResultItems(define<{ group?: string }, { items: typeof people }>("form.answers", "query", object({ group: text }, []), object({ items: { type: "array", items: object({ id: text, name: text }) } })), { list: "items", id: "id", title: "name" });
   const add = define<{ name: string; note?: string; row_id?: string; folder?: string }, { row: { id: string } }>("list.add", "local_write", object({ name: text, note: text, row_id: text, folder: text }, ["name"]), object({ row: object({ id: text }) }));
-  const come = () => { leave = service.registerProvider({ provider: { provider_id: FORM, plugin_id: FORM, title: "报名表", kind: "plugin", project_id: PROJECT }, definitions: [answers, add], handlers: [
+  // What it keeps, and that it says which form changed; of its drafts it does not.
+  const forms = defineSearchEntriesAction("form.search.entries", [{ kind: "form", title: "问卷", surface: FORM, watchable: true }, { kind: "draft", title: "草稿", surface: FORM }], "forms", []);
+  const come = () => { leave = service.registerProvider({ provider: { provider_id: FORM, plugin_id: FORM, title: "报名表", kind: "plugin", project_id: PROJECT }, definitions: [answers, add, forms], handlers: [
+    bindActionHandler(forms, async () => ({ entries: [], next_cursor: null })),
     bindActionHandler(answers, async () => ({ items: people })), bindActionHandler(add, async ({ name }, caller) => { await options.add?.(name); added.push(name); as.push(caller.principal!.kind); return { row: { id: `row-${added.length}` } }; })] }); };
   come();
   const letter = define<{ to: string }, { id: string }>("letters.send", "external_send", object({ to: text }), object({ id: text }));
@@ -210,6 +214,7 @@ test("what counts as doing more: a step like one that is there, an answer let th
     ["another object, by its id", [given({ row_id: { value: "row-1" } })], [given({ row_id: { value: "row-2" } })], false],
     ["another result", [given({ note: { step: EACH, path: "item.name" } })], [given({ note: { step: EACH, path: "item.id" } })], false],
   ];
+  const told: Record<string, string[]> = { "the same step once more, only with other words": ["报名表 · 加一行"], "what the person was to read first, no longer shown": ["报名表 · 加一行，前面拦着它的那一步没有了"] };
   for (const [what, before, after, stays] of cases) {
     const { workflow_id: id } = await made(s, flow(...before)), { workflow } = await s.get(id);
     // Whether a rule that nobody offers here can run is another matter than what its answers let through.
@@ -222,6 +227,8 @@ test("what counts as doing more: a step like one that is there, an answer let th
     const now = (await s.get(id)).auto!;
     assert.equal(now.on, stays, what);
     if (!stays) assert.ok(now.added!.length, `${what}: it says what was added`);
+    // One more is told as such; one that was there and is no longer held back, as that.
+    if (what in told) assert.deepEqual(now.added!.map(one => one.title), told[what], what);
     await s.call(w.update, { id, steps: flow(...before) } as never);
     assert.equal((await s.get(id)).auto?.on, true, `${what}: put back`);
   }
@@ -291,6 +298,8 @@ test("taken back in Settings, what waited is there for the person's own run at o
     const press = s.decide(w.send as never, { id: run.run_id, step: LETTER, item: "1", version: send.version, action: send.action, input: send.input });
     await reached.promise;
     s.platform.grants.delete(id);
+    const meanwhile = await s.last(id);
+    assert.deepEqual([meanwhile.run.state, meanwhile.items[EACH]!.map(one => one.state)], ["waiting", next === "start" ? ["running", "stopped"] : ["running", "held"]], "it is still shown as under way");
     if (next === "start") {
       const own = await s.call(w.start, { id }); await s.settled();
       assert.deepEqual((await s.call(w.run, { id: own.run.run_id })).items[EACH]!.map(one => [one.id, one.state]), [["2", "waiting"]], "the one being sent is left alone, the other is taken");
@@ -359,7 +368,7 @@ test("S-unattended-work the commands a workflow starts and carries on with by it
   const s = world(); s.people("1");
   const { workflow_id: id } = await made(s); await s.open(id);
   const other = { ...base, actor_id: "workflow:x", principal: { kind: "workflow", workflow_id: "x" }, audience: "workflow" } as never as ActionCallContext;
-  for (const caller of [person, assistant, plugin, other]) await assert.rejects(s.call(w.begin, { id, at: new Date().toISOString() }, caller), (error: ActionError) => ["actions.forbidden", "actions.not_found", "actions.dependency_missing", "actions.unavailable"].includes(error.code), JSON.stringify(caller.principal));
+  for (const caller of [person, assistant, plugin, other]) await assert.rejects(s.call(w.begin, { id, by: { kind: "time", at: new Date().toISOString() } }, caller), (error: ActionError) => ["actions.forbidden", "actions.not_found", "actions.dependency_missing", "actions.unavailable"].includes(error.code), JSON.stringify(caller.principal));
   assert.deepEqual(await s.runs(id), []);
 });
 
@@ -382,4 +391,122 @@ test("a run that began by itself stops with another computer's change, and with 
     await s.open(id); s.people("1", "2"); await s.due(id);
     assert.deepEqual([(await s.runs(id)).length, (await s.last(id)).items[EACH]!.map(one => one.id)], [2, ["1", "2"]], `${how}: turned on again it begins anew`);
   }
+});
+
+/** How many times and objects it waits for, beside the platform's own entry that looks after a run under way. */
+const waits = (s: ReturnType<typeof world>) => [...s.platform.times.keys()].filter(key => key.startsWith("start:") || key.startsWith("watch:")).length;
+const SIGNUPS = { owner: FORM, kind: "form", id: "signups", title: "报名表" };
+/** The platform says that what a workflow watches changed: by which runs of this plugin, and whether by anyone else. */
+const changed = async (s: ReturnType<typeof world>, id: string, change: { works?: string[]; others?: boolean; gone?: true }, at = new Date().toISOString()) => {
+  await s.call(w.autoWake, { entry_key: `watch:${id}`, due_at: at, change: { works: change.works ?? [], others: change.others ?? false, ...(change.gone ? { gone: true } : {}) } } as never, plugin); await s.settled();
+};
+
+test("an object it watches changed: it starts once for that, never for what it changed itself, and is asked about again when it is to watch another", async () => {
+  const s = world(), { workflow_id: id } = await made(s, flow(), { watch: SIGNUPS });
+  await changed(s, id, { others: true });
+  assert.deepEqual([await s.runs(id), waits(s)], [[], 0], "not before it is turned on");
+  await s.open(id);
+  assert.deepEqual([...s.platform.times].filter(([key]) => key !== "overview:refresh"), [[`watch:${id}`, { subject: { plugin_uuid: FORM, kind: "form", id: "signups" } }]]);
+  s.people("1");
+  await changed(s, id, { others: true }, "2026-12-24T01:00:00.000Z");
+  const run = await s.last(id);
+  assert.deepEqual([run.run.by, run.run.state, s.added, s.as], [{ kind: "change", at: "2026-12-24T01:00:00.000Z" }, "done", ["人1"], ["workflow"]]);
+  await changed(s, id, { works: [run.run.run_id] });
+  assert.equal((await s.runs(id)).length, 1, "what it did itself is no change to start for");
+  await changed(s, id, { works: [run.run.run_id], others: true });
+  assert.equal((await s.runs(id)).length, 2, "the person changed it as well");
+  const update = (start: object | null) => s.call(w.update, { id, start } as never), auto = async () => (await s.get(id)).auto!;
+  await update({ watch: SIGNUPS, ...time });
+  assert.deepEqual([(await auto()).on, (await auto()).added?.map(one => one.title), waits(s)], [false, ["到点开始"], 0], "one more way to start");
+  await update({ watch: { ...SIGNUPS, id: "other", title: "候补表" } });
+  assert.deepEqual([(await auto()).on, (await auto()).added?.map(one => one.title)], [false, ["「候补表」一变就开始"]]);
+  await update({ watch: SIGNUPS });
+  assert.deepEqual([(await auto()).on, waits(s)], [true, 1]);
+});
+
+test("two workflows that set each other off stop at the second turn and say so; a change that came while a run was not over is taken up once after it", async () => {
+  const s = world(), { workflow_id: a } = await made(s, flow(), { watch: SIGNUPS }), { workflow_id: b } = await made(s, flow(), { watch: { ...SIGNUPS, id: "tidy" } });
+  await s.open(a); await s.open(b);
+  await changed(s, a, { others: true }); const first = (await s.last(a)).run.run_id;
+  await changed(s, b, { works: [first] }); const second = await s.last(b);
+  assert.deepEqual(second.run.by && "from" in second.run.by && second.run.by.from, [first]);
+  await changed(s, a, { works: [second.run.run_id] });
+  const stopped = (await s.get(a)).auto!;
+  assert.deepEqual([(await s.runs(a)).length, stopped.on, stopped.note?.kind, (stopped.note as { workflow_id?: string }).workflow_id], [1, false, "loop", b]);
+
+  const own = world(), { workflow_id: id } = await made(own, flow(letter), { watch: SIGNUPS });
+  await own.open(id); own.people("1");
+  await changed(own, id, { others: true }); const stands = await own.last(id);
+  own.people("1", "2");
+  await changed(own, id, { others: true }); await changed(own, id, { others: true });
+  assert.deepEqual([(await own.runs(id)).length, (await own.get(id)).auto?.owes], [1, true]);
+  await own.call(w.answer, { id: stands.run.run_id, step: LETTER, item: "1", answer: "skip" }); await own.settled();
+  const next = await own.last(id);
+  assert.deepEqual([(await own.runs(id)).length, next.items[EACH]?.map(one => one.id), (await own.get(id)).auto?.owes], [2, ["2"], undefined], "one more run, for all that changed");
+});
+
+test("a change that came while the last step waited for the person is taken up once they sent it, read it, or had the work with tools done", async () => {
+  const looks = { step_id: "step-look1", type: "review", uses: [{ step: READ, path: "items" }] }, sends = { ...letter, input: { to: { value: "小林" } } };
+  const works = { step_id: "step-work1", type: "ai", how: "work", instructions: "去问问", uses: [{ step: READ, path: "items" }] };
+  for (const last of [sends, looks, works]) {
+    const s = world();
+    helper(s, []); s.people("1");
+    const { workflow_id: id } = await made(s, [read, last] as never, { watch: SIGNUPS });
+    await s.open(id);
+    await changed(s, id, { others: true });
+    const { run } = await s.last(id), send = run.steps[1]!.send;
+    await changed(s, id, { others: true });
+    assert.deepEqual([run.steps[1]!.state, (await s.runs(id)).length, (await s.get(id)).auto?.owes], [last === works ? "failed" : "waiting", 1, true]);
+    if (send) await s.decide(w.send as never, { id: run.run_id, step: LETTER, version: send.version, action: send.action, input: send.input });
+    else await s.call(w.answer, { id: run.run_id, step: last.step_id, answer: last === works ? "again" : "read" });
+    await s.settled();
+    assert.deepEqual([(await s.call(w.run, { id: run.run_id })).run.state, (await s.runs(id)).length, (await s.last(id)).run.steps[1]!.state, (await s.get(id)).auto?.owes], ["done", 2, last === works ? "failed" : "waiting", undefined], last.step_id);
+  }
+});
+
+test("choosing another object, or none, ends what was said of the first and what was owed for it", async () => {
+  const s = world(), { workflow_id: id } = await made(s, flow(letter), { watch: SIGNUPS, ...time }), auto = async () => (await s.get(id)).auto!, update = (start: object) => s.call(w.update, { id, start } as never);
+  await s.open(id); s.people("1");
+  await changed(s, id, { others: true }); const stands = (await s.last(id)).run.run_id;
+  await changed(s, id, { works: ["none"], others: true });
+  assert.equal((await auto()).owes, true);
+  await update(time);
+  assert.deepEqual([(await auto()).on, (await auto()).owes], [true, undefined]);
+  await s.call(w.answer, { id: stands, step: LETTER, item: "1", answer: "skip" }); await s.settled();
+  assert.equal((await s.runs(id)).length, 1, "nothing is owed for what it no longer watches");
+  await update({ watch: SIGNUPS, ...time });
+  await s.open(id); await changed(s, id, { others: true, gone: true });
+  assert.equal((await auto()).note?.kind, "gone");
+  await s.call(w.update, { id, title: "改个名字" } as never);
+  assert.equal((await auto()).note?.kind, "gone", "a name says nothing about it");
+  await update({ watch: { ...SIGNUPS, id: "other", title: "候补表" }, ...time });
+  assert.deepEqual([(await auto()).on, (await auto()).note], [false, undefined]);
+});
+
+test("a run owed for several changes knows every run that made them, and that somebody else did when one was theirs", async () => {
+  for (const others of [false, true]) {
+    const s = world(), { workflow_id: a } = await made(s, flow(letter), { watch: SIGNUPS }), other = async () => { const { workflow_id } = await made(s, flow()); return (await s.call(w.start, { id: workflow_id })).run.run_id; };
+    await s.open(a); s.people("1"); await changed(s, a, { others: true });
+    const stands = (await s.last(a)).run.run_id, one = await other(), two = await other(); await s.settled();
+    await changed(s, a, { works: [one], others }); await changed(s, a, { works: [two] });
+    await s.call(w.answer, { id: stands, step: LETTER, item: "1", answer: "skip" }); await s.settled();
+    const { by } = (await s.last(a)).run;
+    assert.deepEqual([(await s.runs(a)).length, by && "from" in by ? by.from : undefined], [2, others ? undefined : [one, two]]);
+  }
+});
+
+test("what cannot say which one changed is not something to turn it on for, whoever wrote it down", async () => {
+  const s = world();
+  for (const watch of [{ ...SIGNUPS, kind: "draft" }, { ...SIGNUPS, owner: POST }]) {
+    const { workflow_id: id } = await made(s, flow(), { watch }, assistant);
+    await assert.rejects(s.open(id), { code: "workflows.not_ready", text_key: "workflows.auto.error.cannot-watch" });
+  }
+});
+
+test("what it watches was deleted: it is turned off and says why, and what it was doing by itself stops", async () => {
+  const s = world(), { workflow_id: id } = await made(s, flow(letter), { watch: SIGNUPS });
+  await s.open(id); s.people("1"); await changed(s, id, { others: true });
+  await changed(s, id, { others: true, gone: true });
+  const { on, note } = (await s.get(id)).auto!;
+  assert.deepEqual([on, note?.kind, (await s.last(id)).run.state, s.platform.grants.has(id), waits(s)], [false, "gone", "stopped", false, 0]);
 });

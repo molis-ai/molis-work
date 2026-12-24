@@ -122,7 +122,7 @@ export function createPptContentHandlers(stores: PptStores): ActionHandlerBindin
 }
 
 const subjectReader = defineSubjectContextAction("ppt.subject.read", PPT_SUBJECT_KIND, "presentation", read);
-const searchEntries = defineSearchEntriesAction("ppt.search.entries", [{ kind: PPT_SUBJECT_KIND, title: "演示稿", surface: PPT_PLUGIN_ID, glyph: "note" }], "presentations", read);
+const searchEntries = defineSearchEntriesAction("ppt.search.entries", [{ kind: PPT_SUBJECT_KIND, title: "演示稿", surface: PPT_PLUGIN_ID, glyph: "note", watchable: true }], "presentations", read);
 
 /** PPT's part in the system search: title, description and every slide's title, bullets and notes. */
 const pptSearchActions = {
@@ -200,7 +200,7 @@ const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "
 const CONCURRENT = new Set(["outline", "outline_ai", "charts.set", "charts.refresh"]);
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
   // An action that waits on a model or cross-plugin read discloses cost (when metered) and runs beside the serial queue.
-  createActionDefinition<InferActionInput<S>, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(CONCURRENT.has(name) ? { scheduling: "concurrent" as const } : {}) });
+  createActionDefinition<InferActionInput<S>, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(name === "delete" ? { removes_subject: true as const } : {}), ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(CONCURRENT.has(name) ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("ppt.artifacts.pin", PPT_SUBJECT_KIND, "演示稿", [...write, "artifact:write"]);
 /** The shared pin, plus the version the person saw: the figures they were shown are the ones kept, or nothing is. */
 const pinInput = { ...ARTIFACT_PIN_INPUT_SCHEMA, properties: { ...ARTIFACT_PIN_INPUT_SCHEMA.properties, read_version: version } } as const;

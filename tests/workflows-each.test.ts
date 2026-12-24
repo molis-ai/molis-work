@@ -232,11 +232,11 @@ test("a step done for each thing is refused where it cannot stand, and says what
 
 const add = (step_id: string, name: object) => ({ step_id, type: "ability", title: "加一行", group: "报名表", action: { capability_id: "list.add", provider_id: FORM }, input: { name } });
 const letter = (step_id: string, to: object) => ({ step_id, type: "ability", title: "发信", group: "信箱", action: { capability_id: "letters.send", provider_id: POST }, input: { to, text: { text: ["你好"] } } });
-/** Conversations handed to the Assistant: the first waits for the person, any other is done at once. */
-function assistant(s: ReturnType<typeof world>) {
+/** Conversations handed to the Assistant: the first, or the first few, wait for the person, any other is done at once. */
+function assistant(s: ReturnType<typeof world>, waiting = 1) {
   const works: { id: string; input: AssistantHandedRunInput; state: AssistantHandedWork["state"]; reply: string | null }[] = [], stopped: string[] = [];
   s.service.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "助理", kind: "system" }, definitions: Object.values(assistantHandedActions), handlers: [
-    bindActionHandler(assistantHandedActions.run, async input => { const first = !works.length; works.push({ id: `work-${works.length + 1}`, input, state: first ? "waiting" : "succeeded", reply: first ? null : "办好了" }); return { work_id: works.at(-1)!.id }; }),
+    bindActionHandler(assistantHandedActions.run, async input => { const first = works.length < waiting; works.push({ id: `work-${works.length + 1}`, input, state: first ? "waiting" : "succeeded", reply: first ? null : "办好了" }); return { work_id: works.at(-1)!.id }; }),
     bindActionHandler(assistantHandedActions.read, async input => { const { state, reply } = works.find(one => one.id === input.work_id)!; return { state, reply }; }),
     bindActionHandler(assistantHandedActions.stop, async ({ work_id }) => { stopped.push(work_id); return { stopped: true as const }; })] });
   return { works, stopped };
@@ -462,14 +462,13 @@ test("what is picked out right after a stop is done, though what was called befo
 });
 
 test("the run's own letter goes out while one thing done again waits for the person in a conversation", async () => {
-  const s = world(), { works } = assistant(s); s.people(who("1"));
+  const s = world(), { works } = assistant(s, 2); s.people(who("1"));
   const steps = [flow()[0]!, { step_id: EACH, type: "each", all: true, uses: [{ step: READ, path: "items" }], steps: [{ step_id: WRITE, type: "ai", how: "work", instructions: "去问问", uses: [item("name")] }] }, letter("step-tell-1", { text: ["组长"] })];
   const { workflow } = await s.call(w.create, { title: "", steps: steps as never }), id = (await s.call(w.start, { id: workflow.workflow_id })).run.run_id;
   await until(async () => works.length === 1); works[0]!.state = "succeeded"; await s.settled();
   const told = (await s.now(id)).run.steps[2]!;
   await s.call(w.answer, { id, step: EACH, item: "1", answer: "redo" } as never);
-  await until(async () => works.length === 2);
-  works[1]!.state = "waiting"; await until(async () => states(await s.now(id))[1] === "waiting" || (works[1]!.state = "waiting") === undefined);
+  await until(async () => states(await s.now(id))[1] === "waiting");
   await s.press({ id, step: told.step_id, version: told.send!.version, action: told.send!.action, input: told.send!.input });
   assert.deepEqual([s.sent, main(await s.now(id))], [["组长"], ["waiting", ["done", "waiting", "done"]]]);
   works[1]!.state = "succeeded"; await s.settled();

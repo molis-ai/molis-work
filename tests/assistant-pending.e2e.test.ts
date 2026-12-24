@@ -289,20 +289,31 @@ for (const later of ["", "later words"]) test(`CUI-18: a first message delivered
   assert.equal(await browser.evaluate(`${field}.value`), "", "nothing of it is left for the next new conversation");
 });
 
-test("CUI-18: right after a question from the search founds a conversation, the discussion takes the box and its words", { timeout: 90_000 }, async t => {
+const askFromSearch = async (browser: SendBrowser, words: string) => {
+  const asked = "[data-global-search-ask]";
+  await browser.evaluate(openGlobalSearch);
+  await browser.waitFor("document.querySelector('[data-global-search-dialog]').open");
+  await browser.evaluate(`(() => { const input = document.querySelector('[data-global-search]'); input.value = ${JSON.stringify(words)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await browser.waitFor(`document.querySelector('${asked}')`, 30_000);
+  await browser.click(asked);
+};
+const newConversation = async (browser: SendBrowser, text: string) => {
+  await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
+  await browser.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === 'new' && ${field}.value === ${JSON.stringify(text)}`);
+};
+
+test("CUI-18: right after a question from the search founds a conversation the box is that conversation's, and the discussion's on request", { timeout: 90_000 }, async t => {
   const browser = await projectPage(t); if (!browser) return;
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }, { urlPattern: "*/api/assistant/works/work-*", requestStage: "Request" }]);
-  const asked = "[data-global-search-ask]", words = "xyzzy plugh";
+  const words = "xyzzy plugh";
   try {
     await newWords(browser, "not sent yet");
-    await browser.evaluate(openGlobalSearch);
-    await browser.waitFor("document.querySelector('[data-global-search-dialog]').open");
-    await browser.evaluate(`(() => { const input = document.querySelector('[data-global-search]'); input.value = ${JSON.stringify(words)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await browser.waitFor(`document.querySelector('${asked}')`, 30_000);
-    await browser.click(asked);
+    await askFromSearch(browser, words);
     await barrier.release(await barrier.next());
-    // The new conversation is still being read, and stays so until the barrier goes.
+    // The new conversation is still being read, and stays so until the barrier goes: Send must not take older words into it.
     await barrier.next();
+    await browser.waitFor(`${field}.value === ""`, 3_000);
+    await newWords(browser, "and one more thing");
     await toDiscussion(browser);
     await browser.waitFor(`${field}.value === ""`, 3_000);
     await newWords(browser, "for the others");
@@ -310,11 +321,29 @@ test("CUI-18: right after a question from the search founds a conversation, the 
   await browser.waitFor(`${CURRENT_WORK} && ${idle}`);
   assert.equal(await browser.evaluate(`${field}.value`), "for the others");
   const id = await browser.evaluate<string>(CURRENT_WORK);
-  await waitWork(browser, id, one => one.work.state === "completed" && one.rounds[0]?.text === words && one.work.draft === "");
+  await waitWork(browser, id, one => one.work.state === "completed" && one.rounds[0]?.text === words && one.work.draft === "and one more thing");
   await toAssistant(browser);
-  await browser.waitFor(`${field}.value === ""`);
-  await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
-  await browser.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === 'new' && ${field}.value === "not sent yet"`);
+  await browser.waitFor(`${field}.value === "and one more thing"`);
+  await newConversation(browser, "not sent yet");
+});
+
+test("CUI-18: a question from the search that was refused after founding its conversation is put back there, with the reason", { timeout: 90_000 }, async t => {
+  const browser = await projectPage(t, false); if (!browser) return;
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
+  try {
+    await newWords(browser, "not sent yet");
+    await askFromSearch(browser, "xyzzy plugh");
+    const post = await barrier.next();
+    assert.equal(post.responseStatusCode, 503);
+    // The same refusal without a way on that the send itself would show: only the one who asked can tell the reason.
+    const { body, base64Encoded } = await browser.command<{ body: string; base64Encoded: boolean }>("Fetch.getResponseBody", { requestId: post.requestId }, browser.sessionId);
+    const { details: { work } } = JSON.parse(base64Encoded ? Buffer.from(body, "base64").toString() : body);
+    await browser.command("Fetch.fulfillRequest", { requestId: post.requestId, responseCode: 409, responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+      body: Buffer.from(JSON.stringify({ code: "assistant.stale", error: "原先的工作已变化", details: { work } })).toString("base64") }, browser.sessionId);
+  } finally { await barrier.close(); }
+  await browser.waitFor(`${CURRENT_WORK} && ${idle} && ${field}.value === "xyzzy plugh"`);
+  await browser.waitFor("document.querySelector('.assistant-problem')?.innerText.includes('原先的工作已变化')");
+  await newConversation(browser, "not sent yet");
 });
 
 for (const later of ["", "later words"]) test(`CUI-18: another window's new draft outlives a first message delivered here${later && ", whose later words stay its own"}`, { timeout: 120_000 }, async t => {

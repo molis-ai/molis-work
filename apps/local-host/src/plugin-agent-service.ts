@@ -17,6 +17,7 @@ import { assistantCardView } from "./assistant/assistant-view-html.js";
 import { outlivesCall } from "./extension-host/marshal.js";
 import { pluginAgentRuntime, type PluginPlatformHome } from "./home-side.js";
 import { hostLog, pageLocale, readText, runWithLocale } from "@molis-ai/molis-work-host-base";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { onHomePermissionRevoked, onPluginAuthorityChanged } from "./permission-host.js";
 import { AGENT_RUN_PERMISSION } from "./plugin-callers.js";
 import { runBackgroundWorkIn } from "./product-home.js";
@@ -267,6 +268,7 @@ export function pluginBackgroundFor(definition: PluginDefinition, context: Plugi
     ...(declarations.length ? { jobs: { declarations, activation: jobs.activation ?? context, actor_id: jobs.actor_id, plugin_uuid: definition.manifest.plugin_uuid, ...(jobs.project_id ? { project_id: jobs.project_id } : {}),
       assertInstallationCurrent: installationCheck(jobs.record),
       subscribe: subscribeGrantChanges,
+      enabling: () => jobs.project_id ? existingPartitionPluginHost(home)?.enabling(definition.manifest.plugin_uuid, jobs.project_id) : undefined,
       // Each job is an operation of its own: the call records name it, never the call that kept it.
       operation: run => withCallId(newCallId(), () => withLocale ? withLocale(run) : run()) } } : {}) });
   // A run and a kept job are the activation's, not the call's that made them: a plugin in the ExtensionHost cancels them from a later call.

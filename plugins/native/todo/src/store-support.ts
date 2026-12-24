@@ -1,7 +1,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type OverviewTaskRow, type PartitionPluginDatabaseDeclaration, type PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type OverviewTaskRow, type PartitionPluginDatabaseDeclaration, type PluginInvalidateTarget, type PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { OFFSET_TIMESTAMP_FORMAT, clockInstant, overviewRows, type OtherEditMark, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { ObjectChanges, OFFSET_TIMESTAMP_FORMAT, clockInstant, overviewRows, type OtherEditMark, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoDate, isTodoInstant, isTodoTime, todoErrors, type TodoCreateInput, type TodoFields, type TodoLinkInput } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoActorKind, type TodoChange, type TodoEditableField, type TodoItem, type TodoLink, type TodoRepeat, type TodoSource, type TodoStatus, type TodoWaiting } from "./contract.js";
@@ -281,22 +281,27 @@ export function removeTodoOverview(db: OverviewRowsWriter, id: string): void {
 
 /** Every deleted todo disappears from its page and search. Its prior state determines the other projections. */
 export const deleteTopics = ["self", "search"] as const;
-export type RecordChange = (subject: ActionSubject, topics: readonly InvalidateTopic[]) => void;
+/** `became`: that it is gone, or that only something beside it moved on (`PluginInvalidateTarget.objects`). */
+export type RecordChange = (subject: ActionSubject, topics: readonly InvalidateTopic[], became?: PluginInvalidateTarget["objects"]) => void;
 
 /** A batch may write several items, add a backlink, or only decide a suggestion. Notify once, after its transaction commits. */
 export function notifyingWrites(stores: TodoStores, ui?: Pick<PluginUiClient, "invalidate">, declared: readonly InvalidateTopic[] = []): TodoStores["write"] {
   if (!ui) return stores.write;
   return async run => {
     const topics = new Set<InvalidateTopic>();
-    const subjects = new Map<string, ActionSubject>();
-    const result = await stores.write(store => run(store.recordingChanges((subject, affected) => {
+    const subjects = new Map<string, ActionSubject>(), changes = new ObjectChanges();
+    const result = await stores.write(store => run(store.recordingChanges((subject, affected, became) => {
+      // A batch of suggestions is no thing of its own that anybody waits for.
+      if (subject.kind === TODO_SUBJECT_KIND && became !== "same") changes[became ?? "changed"](subject.kind, subject.id);
       const pending = subject.kind === TODO_SUBJECT_KIND ? affected.filter(topic => !declared.includes(topic)) : affected;
       if (!pending.length) return;
       subjects.set(JSON.stringify([subject.kind, subject.id]), subject);
       for (const topic of pending) topics.add(topic);
     })));
+    // The pages first, all in one; then what became of each, for whoever waits for one of them.
     // Once the caller's access has ended the Host refuses the notice, and the committed write and its result stand.
-    if (subjects.size) try { ui.invalidate({ topics: [...topics], subjects: [...subjects.values()] }); } catch { /* No notice for a caller whose access ended. */ }
+    if (subjects.size) try { ui.invalidate({ topics: [...topics], subjects: [...subjects.values()], objects: "same" }); } catch { /* No notice for a caller whose access ended. */ }
+    changes.tell(ui);
     return result;
   };
 }
@@ -311,11 +316,11 @@ export function itemWritten(record: RecordChange, before: TodoItem | null, after
   if (active.length && edited) topics.push("home");
   if (active.some(row => row.due_date || row.planned_date || (row.remind_at && !row.reminder_acknowledged_at) ||
     (row.status === "waiting" && row.waiting?.follow_up_on))) topics.push("mainline");
-  record({ kind: TODO_SUBJECT_KIND, id: item.id }, topics);
+  record({ kind: TODO_SUBJECT_KIND, id: item.id }, topics, !after ? "gone" : edited ? undefined : "same");
   if (before?.links === after?.links) return;
   const linked = (row: TodoItem | null) => new Set(row?.links.filter(link => link.kind === "todo").map(link => link.subject.id));
   const old = linked(before), next = linked(after);
   for (const id of new Set([...old, ...next])) {
-    if (old.has(id) !== next.has(id)) record({ kind: TODO_SUBJECT_KIND, id }, ["self"]);
+    if (old.has(id) !== next.has(id)) record({ kind: TODO_SUBJECT_KIND, id }, ["self"], "same");
   }
 }

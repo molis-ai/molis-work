@@ -1,5 +1,5 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, collectPagesSync, defineErrorCodes, finishMappedPage, isRecord, pageWindow, parseJson, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, collectPagesSync, defineErrorCodes, finishMappedPage, isRecord, ObjectChanges, pageWindow, parseJson, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -140,6 +140,8 @@ export interface LingguangStores {
 export class LingguangStore {
   constructor(private readonly db: LingguangSql, readonly partition: string, private readonly transaction: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}) {}
 
+  /** What this write did to the sparks, for whoever waits for one of them: a discarded one is no longer there to be read or worked on. */
+  readonly changes = new ObjectChanges();
   close(): void {
     this.release();
   }
@@ -310,6 +312,7 @@ export class LingguangStore {
       for (const current of records) {
         if (current.status === "discarded") continue;
         this.db.run("UPDATE sparks SET status = ?, updated_at = ? WHERE id = ?", ["discarded", nextTimestamp(current.updated_at), current.id]);
+        this.changes.gone("lingguang_spark", current.id);
       }
     });
   }

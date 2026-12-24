@@ -119,6 +119,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * Host never reads it back from there.
    */
   readonly principal: CallPrincipal;
+  /** The pieces of work of the plugins this call came through (`PluginExecutionControl.work`), each under the plugin the Host knows it from. It grants nothing. */
+  readonly pieces_of_work?: readonly { readonly plugin_uuid: string; readonly work: string }[];
   /** Memory read intent fixed by a protected Host entry; never copied from business/model input. Absent means task. */
   readonly memory_read_mode?: "explicit" | "task";
   /** Validated Memory HTTP command identity, separate from this request's call_id. Grants nothing; never a model argument. */
@@ -537,6 +539,11 @@ export interface ActionMetadata {
    * undeclared, `actionResultSubject` reads the result by the rule written in its comment.
    */
   readonly result_subject?: { readonly id: string; readonly revision?: string };
+  /**
+   * A command that deletes the very object it is asked to: the one its `input_subject` names, or `id` in its input. Whatever waits for that
+   * object (`services.due.watch`) is told that it is gone. One that deletes something of the object, such as a comment on it, leaves this out.
+   */
+  readonly removes_subject?: true;
   /**
    * On a query that answers with a list of things: `list` is the dot path to that list in this query's output, `id` and `title` the dot paths
    * inside one item to what tells it from every other (a text or a number) and to its name, which may be empty, e.g.

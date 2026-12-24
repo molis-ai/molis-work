@@ -4640,6 +4640,7 @@
     "workbench.assistant-notice.task-report-failed": "バックグラウンドタスク「{title}」は完了しませんでした（{from}）",
     "workbench.assistant-notice.folder-unused": "回答を受け取りました。今回は「{name}」を使いませんでした。必要なときにもう一度選んでください。",
     "workbench.assistant-notice.handoff-blocked": "「{title}」のサブタスクはすべて報告を終えましたが、自動で再開できませんでした：",
+    "workbench.assistant-notice.held": "「{title}」が、続けるかどうかの判断を待っています。",
     "workbench.assistant-notice.material": "{source}に、このワークが注目している「{goal}」に関連する新着「{item}」があります。",
     "workbench.assistant-notice.material-more": "{source}に、このワークが注目している「{goal}」に関連する新着「{item}」があります（ほか{count}件）。",
     "workbench.assistant-notice.material-untitled": "{source}に、このワークの関連対象に関する新着「{item}」があります。",

@@ -113,15 +113,15 @@ export function codingExecutor(a: CodingActivation): void {
   });
   action(codingExecutorActions["session.read"], async (input, call) => {
     const read = await call.routed("coding.read-session", { method: "GET", params: { sessionId: input.session_id }, query: { window: String(input.window ?? READ_WINDOW) }, body: {} }) as SessionRead;
-    const latest = read.runs.at(-1), news = latest ? newsForCaller(a.context, latest) : null;
-    // A round that waits, or whose next one begins, has not ended. What it waits for is looked at before the rounds are read, and once more here: it may have come to wait and ended in between.
-    const goesOn = news !== null && news.what !== "asks" && (read.recovery_required || read.session.queued || read.session.submitting
-      || await a.waits.openWaitOf(a.execution.sessions.get(a.projectId, input.session_id)).catch(() => undefined));
+    const latest = read.runs.at(-1), settled = !read.session.submitting && (!read.recovery_required || latest?.phase === "awaiting-input");
+    // The page's read looked at what it waits for before the rounds; looked at once more here, it may have come to wait and ended in between. One it named that is gone by now is where the next round begins.
+    const for_caller = latest && settled ? await newsForCaller(a.context, latest, () => a.waits.openWaitOf(a.execution.sessions.get(a.projectId, input.session_id)).catch(() => undefined)) : null;
+    const begins = read.session.queued && (for_caller?.what === "done" || for_caller?.what === "unfinished");
     return { session_id: read.session.session_id, title: read.session.title, mode: read.configuration?.intent ?? null, runs: read.runs,
       runtime_session_id: read.session.runtime_session_id ?? null,
       ...(read.session.queued_inputs ? { queued_inputs: read.session.queued_inputs } : {}),
       recovery: read.recovery_required ? { message: cutHead(read.error || t.text("coding.server.record-check-in-coding"), 2000) } : null,
-      for_caller: goesOn ? null : news, workspace_id: read.configuration?.workspace_id ?? null };
+      for_caller: begins ? null : for_caller, workspace_id: read.configuration?.workspace_id ?? null };
   });
   action(codingExecutorActions["session.update"], async (input, call) => {
     known(input.mode);

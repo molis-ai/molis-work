@@ -10,7 +10,7 @@ import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CODING_DATABASE, CodingSessionStore } from "@molis-ai/molis-work-plugin-coding";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { codingExecutorActions } from "../plugins/native/coding/dist/executor-actions.js";
-import { CODING_TELL_JOB, sessionNotices } from "../plugins/native/coding/dist/notices.js";
+import { CODING_TELL_JOB, newsForCaller, sessionNotices } from "../plugins/native/coding/dist/notices.js";
 import { readCodingSessions } from "../plugins/native/coding/dist/session-observation.js";
 import { continuedBody } from "../plugins/native/coding/dist/waits.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
@@ -195,6 +195,17 @@ test("of a turn handed over, what its caller said it tells is left to it and the
     return calls.filter(call => !call.startsWith("over")).map(call => call.split(" | ")[0]);
   };
   assert.deepEqual([await kinds([]), await kinds(["end"]), await kinds(["asks"]), await kinds(["asks", "end"])], [["asks", "round-done"], ["asks"], ["round-done"], []]);
+});
+
+test("a turn held until the person says that it goes on is its caller's to tell, once for each time, unless they stopped or queued it themselves", async () => {
+  const wait = (continuation: object | undefined, by = "agent") => async () => ({ session_id: "sdk", wait: { wait_id: "w1", by, state: "satisfied", mode: "all", conditions: [], reason: "" }, continuation }) as never;
+  const news = async (caller: string[], looked: Parameters<typeof newsForCaller>[2]) => { const { services, run } = recorded(true, caller); return newsForCaller({ services } as never, run("completed"), looked); };
+  const both = ["asks", "end"], held = { what: "held", key: "held:w1" };
+  assert.deepEqual(await news(both, wait({ state: "blocked", auto: true })), held);
+  assert.deepEqual(await news(both, wait({ state: "eligible", auto: true, reason: { code: "agent.auto_round_cap" } })), held);
+  for (const looked of [wait({ state: "armed", auto: true }), wait({ state: "eligible", auto: true }), wait({ state: "eligible", auto: true, reason: { code: "agent.stopped_by_person" } }), wait({ state: "blocked", auto: true }, "app")]) assert.equal(await news(both, looked), null);
+  assert.equal(await news(["end"], wait({ state: "blocked", auto: true })), null, "it is told like a question, by whoever tells those");
+  assert.deepEqual(await news(["end"], async () => undefined), { what: "done", key: "round-done:r1" });
 });
 
 test("the end of a turn handed over is its caller's to tell once nothing of it goes on: not while it waits for its command", { timeout: 180_000 }, async t => {

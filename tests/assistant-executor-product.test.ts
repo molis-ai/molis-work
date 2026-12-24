@@ -8,6 +8,7 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { ASSISTANT_PLUGIN_ID, type AssistantExecutorOffer, type AssistantSendResult, type AssistantWork, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { roundPointers } from "./fixtures/round-parts.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
@@ -88,6 +89,25 @@ test("125-3a a round of a work Coding carries is told once: by the Assistant wha
   const { ref } = begun.body.run, [pending] = (await f.call<{ runs: AgentRunView[] }>(project, page)).body.runs.at(-1)!.awaiting_input;
   assert.equal((await f.call(project, page + "/control", { run_id: ref.run_id, kind: "answer", pending_id: pending!.pending_id, pending_revision: pending!.pending_revision, answers: [{ question: 0, value: "标题" }] })).status, 200);
   await reaches("completed", ["round-done"]);
+});
+
+test("125-3a a question of work Coding was handed still stands on the page after a restart, and its end is told once it is answered", { timeout: 150_000 }, async t => {
+  const f = await codingProductHost(t, async (_request, turn) => turn === 1 ? cogniaScriptedResponse({ name: "ask-user", input: { why: "way", questions: [{ id: "way", type: "text", prompt: "哪一处？" }] } }) : cogniaModelResponse("改好了。"), { memoryExtractAside: true }), project = f.project.project_id;
+  const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { text: "把登录改到新接口", request_id: randomUUID(), scope: project, executor: { kind: "plugin", plugin_id: CODING }, mode: "execute" });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const page = `/api/plugins/${CODING}/sessions/${(sent.body.work.executor as { session_id: string }).session_id}`, title = sent.body.work.title;
+  const shown = async () => (await f.call<{ notifications: PersonNotifications }>(project, "/api/attention")).body.notifications.items.map(({ notification_id, text }) => [notification_id, (text as { literal?: string }).literal]);
+  const reaches = async (words: string) => {
+    let now: unknown;
+    for (const end = Date.now() + 30_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 25))) { const items = await shown(); now = items; if (items.length === 1 && items[0]![1] === words) return items; }
+    assert.fail(`not shown: ${words} ${JSON.stringify(now)}`);
+  };
+  const asked = await reaches(`「${title}」在等你回答一个问题`);
+  await f.restart();
+  assert.deepEqual(await shown(), asked);
+  const { ref, awaiting_input: [pending] } = (await f.call<{ runs: AgentRunView[] }>(project, page)).body.runs.at(-1)!;
+  assert.equal((await f.call(project, page + "/control", { run_id: ref.run_id, kind: "answer", pending_id: pending!.pending_id, pending_revision: pending!.pending_revision, answers: [{ question: 0, value: "标题" }] })).status, 200);
+  await reaches(`「${title}」做完了`);
 });
 
 test("a due request keeps its scheduled source on handover to a plugin executor", { timeout: 150_000 }, async t => {

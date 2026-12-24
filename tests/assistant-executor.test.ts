@@ -205,11 +205,16 @@ test("125-3a the Assistant tells of a plugin's round what the plugin leaves to i
   assert.deepEqual(await look("completed"), [], "it ended and waits to go on, or the person started it there");
   assert.deepEqual(await look("awaiting-input", asks), ["confirm"]);
   const [asked] = toldNow(store.notices);
-  await look("reconcile-required", asks);
-  assert.deepEqual(toldNow(store.notices), [asked], "to be checked after a restart, it still waits for its answer, and is not told anew");
+  for (const news of [asks, undefined, asks]) {
+    await look("reconcile-required", news);
+    assert.deepEqual(toldNow(store.notices), [asked], "to be checked after a restart, or not read yet, it still waits for its answer, and is not told anew");
+  }
   // The same state twice, with nothing seen of the round in between.
   assert.deepEqual(await look("completed"), []);
+  assert.deepEqual(await look("completed", { what: "held", key: "held:w1" }), ["confirm"]);
   assert.deepEqual(await look("completed", { what: "done", key: "round-done:run-2" }), ["done"]);
+  assert.deepEqual(await look("awaiting-input", { what: "asks", key: "asks:run-2:p:0" }), ["confirm"], "another round began: how the last one ended is old news");
+  assert.deepEqual(await look("completed", { what: "done", key: "round-done:run-2" }), [], "one end is told once");
   store.notices.settle({ work_id }, "seen");
   store.update("web-user", work_id, null, { title: "改名" });
   await look("running");

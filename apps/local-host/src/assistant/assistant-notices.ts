@@ -13,13 +13,15 @@ import type { AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { StoredNotice } from "../notifications/person-notices.js";
 import { LOOKBACK_DEFAULT, lookbackHours } from "./assistant-setting-records.js";
-import { findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionSubjectContext, type ActionView, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
+import { findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionSubjectContext, type ActionView, type WorkEventCollection, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonActions } from "./assistant-executor.js";
 
 const SUBTASK_RESULT = "workbench.assistant-notice.subtask-result";
-/** What is told of a round, by the platform's kind. */
-const NEWS = { confirm: "workbench.assistant-notice.waiting-input", stuck: "workbench.assistant-notice.failed", done: "workbench.assistant-notice.completed" } as const;
-type NewsKind = keyof typeof NEWS;
+/** What a round came to, as the person is told it, and the platform's kind for it. */
+const NEWS = { asks: ["confirm", "workbench.assistant-notice.waiting-input"], held: ["confirm", "workbench.assistant-notice.held"],
+  unfinished: ["stuck", "workbench.assistant-notice.failed"], done: ["done", "workbench.assistant-notice.completed"] } as const;
+/** Whether it waits for the person until they have done something about it. */
+export const newsWaits = (news: WorkExecutorNews | null): boolean => news !== null && NEWS[news.what][0] === "confirm";
 
 export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "news" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "asksParent"> };
 
@@ -54,16 +56,16 @@ export class AssistantNotices {
     if (state === "running") this.#goesOn(work);
     // One round may ask more than once: each time it comes to ask is told.
     const round = rounds.at(-1)?.run_id ?? "none", asks = assistantAsksPerson(state) ? `:${this.now().toISOString()}` : "";
-    const raise = (kind: NewsKind) => { this.#tell(work, kind, `${work.work_id}:${round}:${state}${asks}`); };
+    const raise = (what: WorkExecutorNews["what"]) => { this.#tell(work, what, `${work.work_id}:${round}:${state}${asks}`); };
     // A delegated work reports to the work that asked for it; only what the person must decide reaches them directly.
     if (work.delegated_by && !assistantAsksPerson(state)) return;
     if (work.delegated_by && state === "waiting-input") {
-      this.#unlessParentAnswers(work, () => this.store.observed.of(this.actorId, work.work_id) === state && this.store.rounds(work.work_id).at(-1)?.run_id === round, () => raise("confirm"));
+      this.#unlessParentAnswers(work, () => this.store.observed.of(this.actorId, work.work_id) === state && this.store.rounds(work.work_id).at(-1)?.run_id === round, () => raise("asks"));
       return;
     }
-    if (state === "failed") raise("stuck");
+    if (state === "failed") raise("unfinished");
     // An approval, the question before a next step included, is told from the platform's queue (`notifications/reviews.ts`).
-    else if (state === "waiting-input") raise("confirm");
+    else if (state === "waiting-input") raise("asks");
     else if (state === "completed" && assistantRoundOpen(before)) raise("done");
     // What the person said in this work may hold a standing wish worth keeping: the platform memory decides (a sub-task's
     // words are the delegating work's, not the person's, so it never learns from those).
@@ -84,14 +86,16 @@ export class AssistantNotices {
     this.#looked.set(id, look);
     const before = this.store.observed.of(this.actorId, id);
     if (before !== state) this.store.observed.set(this.actorId, id, state);
-    // What it asked before is answered, unless it is what it asks now: after a restart that still waits.
-    this.store.notices.over("confirm", `${id}:`, news?.what === "asks" && state !== "running" ? `${id}:${news.key}` : undefined);
-    if (state === "running") { if (before !== state) this.#goesOn(work); return; }
-    if (!news) return;
-    const kind = news.what === "asks" ? "confirm" : news.what === "done" ? "done" : "stuck", tell = () => this.#tell(work, kind, `${id}:${news.key}`);
-    if (work.delegated_by) { if (kind === "confirm") this.#unlessParentAnswers(work, () => this.link.news.get(id)?.key === news.key, tell); return; }
+    // What it asked before is answered, unless it is what it asks now: after a restart that still waits, also while its record cannot be read yet.
+    const waits = state !== "running" && newsWaits(news);
+    if (state !== "needs-check" || news) this.store.notices.over("confirm", `${id}:`, waits ? `${id}:${news!.key}` : undefined);
+    // Another round began, whether it was seen to run or had already stopped for the person.
+    if (before !== state && assistantRoundOpen(state) && (state === "running" || !assistantRoundOpen(before))) this.#goesOn(work);
+    if (state === "running" || !news) return;
+    const tell = () => this.#tell(work, news.what, `${id}:${news.key}`);
+    if (work.delegated_by) { if (waits) this.#unlessParentAnswers(work, () => this.link.news.get(id)?.key === news.key, tell); return; }
     const round = this.store.rounds(id).at(-1)?.run_id;
-    if (tell() && kind === "done" && round) this.#learn(work, round);
+    if (tell() && news.what === "done" && round) this.#learn(work, round);
   }
 
   /** Once another round starts, the last one's end is old news; what a job, a sub-task or a plugin handed back stays until the person sees it. */
@@ -102,9 +106,9 @@ export class AssistantNotices {
   }
 
   /** Whether it was told now: an end is told once, also when the work has another title since. */
-  #tell(work: StoredWork, kind: NewsKind, once: string): boolean {
+  #tell(work: StoredWork, what: WorkExecutorNews["what"], once: string): boolean {
     // The plugin whose time opened this conversation is who tells how that one round ended.
-    const { notices } = this.store, partition = workPartition(work), notice = { work_id: work.work_id, text: assistantWords(NEWS[kind], { title: work.title }) };
+    const { notices } = this.store, [kind, words] = NEWS[what], partition = workPartition(work), notice = { work_id: work.work_id, text: assistantWords(words, { title: work.title }) };
     if (kind === "confirm") return notices.raise(kind, partition, notice, once);
     const asked = this.store.rounds(work.work_id).length === 1 ? work.told_as : undefined;
     if (!asked) return !notices.told(partition, once) && notices.raise(kind, partition, notice, once);

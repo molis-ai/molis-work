@@ -442,14 +442,15 @@ export interface WorkExecutorSession {
   mcp_tools?: AgentMcpToolRef[];
 }
 export interface WorkExecutorSessionUpdate { session_id: string; mode: string }
-/** What there is to tell the person of a round: a question it stops on, and how it ends. Approvals are the platform's to tell. */
+/** What there is to tell the person of a round: that it stopped for them, with a question or until they say whether it goes on, and how it ends. Approvals are the platform's to tell. */
 export const WORK_EXECUTOR_TELLINGS = ["asks", "end"] as const;
 export type WorkExecutorTelling = (typeof WORK_EXECUTOR_TELLINGS)[number];
 /**
- * The question a round stopped on, or how it ended: `unfinished` when it failed or was cut off. One that waits to go on by itself has not ended, one
- * to be checked first neither, and one the person stopped is no news to them. `key`: another for each.
+ * What a round came to: it asks the person something, it is `held` until they say whether it goes on (both told by whoever tells `asks`), or it ended,
+ * `unfinished` when it failed or was cut off. One that waits to go on by itself has not ended, one to be checked first neither, and one the person
+ * stopped is no news to them. `key`: another for each.
  */
-export interface WorkExecutorNews { key: string; what: "asks" | "done" | "unfinished" }
+export interface WorkExecutorNews { key: string; what: "asks" | "held" | "done" | "unfinished" }
 /** A new round: the executor applies the session's own settings, else its defaults, and refuses in its own words when it cannot. */
 export interface WorkExecutorRunStart extends MaterialNotices {
   /** Full text carried with this request, exposed to this run alone through its range reader. */
@@ -528,7 +529,7 @@ export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecu
   // A run is an `AgentRunView` (services/agent-host); its own fields are the Agent Host's contract, not this protocol's.
   "session.read": role("session.read", "query", inputSchemaFor<WorkExecutorSessionReadInput>()(closed({ session_id: executorId, window: { type: "integer", minimum: 1 } }, ["session_id"])),
     closed({ session_id: executorId, title: { type: "string" }, mode: nullable(MODE), runs: list({ type: "object", required: ["ref", "phase", "turns"] }),
-      runtime_session_id: nullable(executorId), recovery: nullable(closed({ message: words })), for_caller: nullable(closed({ key: executorId, what: { enum: ["asks", "done", "unfinished"] } })), workspace_id: nullable(executorId),
+      runtime_session_id: nullable(executorId), recovery: nullable(closed({ message: words })), for_caller: nullable(closed({ key: executorId, what: { enum: ["asks", "held", "done", "unfinished"] } })), workspace_id: nullable(executorId),
       queued_inputs: list({ type: "object", required: ["input_id", "text", "source"] }),
       mcp_tools: list({ type: "object", required: ["server", "tool", "version", "configuration_version"] }) }, ["session_id", "title", "mode", "runs", "runtime_session_id", "recovery", "for_caller"])),
   "session.update": role("session.update", "command", inputSchemaFor<WorkExecutorSessionUpdate>()(closed({ session_id: executorId, mode: MODE })), closed({ session_id: executorId, mode: MODE })),

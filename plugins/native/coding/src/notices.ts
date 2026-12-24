@@ -6,6 +6,7 @@ import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CODING_PLUGIN_ID } from "./contract.js";
 import { readStart } from "./rounds.js";
 import type { CodingSessionRecord } from "./store.js";
+import { type CodingWaitView, holdReason } from "./waits.js";
 import { sessionTitleFor } from "./words.js";
 
 /** The job that tells the person. It alone holds `notifications:write`: a round is followed all the same once that is taken back. */
@@ -37,10 +38,18 @@ function newsOf(run: Run): WorkExecutorNews | undefined {
 const elsewhere = (context: Host, run: Run, what: WorkExecutorTelling): boolean =>
   (readStart(context.services?.storage, run.ref)?.caller_tells as readonly WorkExecutorTelling[] | undefined)?.includes(what) === true;
 
-/** What would be told here of a round as it stands, but is left to whoever handed it over. */
-export function newsForCaller(context: Host, run: Run): WorkExecutorNews | null {
+/**
+ * What there is to tell of the session's latest round and is left to whoever handed it over. `wait`: what it ended to wait for, looked at once it has
+ * ended. Held until the person decides, it is told like a question, but for one held as they stopped it themselves and for a round they queued.
+ */
+export async function newsForCaller(context: Host, run: Run, wait: () => Promise<CodingWaitView | undefined>): Promise<WorkExecutorNews | null> {
   const news = newsOf(run);
-  return news && elsewhere(context, run, news.what === "asks" ? "asks" : "end") ? news : null;
+  if (!news) return null;
+  if (news.what === "asks") return elsewhere(context, run, "asks") ? news : null;
+  const open = await wait();
+  if (!open) return elsewhere(context, run, "end") ? news : null;
+  const held = open.wait.by === "agent" && holdReason(open) !== undefined && open.continuation?.reason?.code !== "agent.stopped_by_person";
+  return held && elsewhere(context, run, "asks") ? { what: "held", key: `held:${open.wait.wait_id}` } : null;
 }
 
 /** The question a round is stopped on, while the session itself is marked as waiting for an answer. */

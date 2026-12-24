@@ -335,7 +335,7 @@ async function wholeEventText(host: HostPersonEntry, project: LocalHostProjectRe
   const actions = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal });
   const view = (await actions.discover()).find(one => isWorkEventSource(one) && one.availability.available && one.capability_id === source.capability_id && one.provider.provider_id === source.provider_id);
   if (!view) return undefined;
-  const { events } = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id } as unknown as ReturnType<typeof defineWorkEventsAction>, workbenchLineWindow());
+  const { events } = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id } as unknown as ReturnType<typeof defineWorkEventsAction>, workLineWindow());
   const found = events.find(one => one.event_id === event_id);
   return found && [title, found.content, typeof address === "string" ? address : ""].filter(Boolean).join("\n");
 }

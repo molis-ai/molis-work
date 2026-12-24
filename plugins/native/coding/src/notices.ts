@@ -3,6 +3,7 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CODING_PLUGIN_ID } from "./contract.js";
+import { readStart } from "./rounds.js";
 import type { CodingSessionRecord } from "./store.js";
 import { sessionTitleFor } from "./words.js";
 
@@ -11,13 +12,6 @@ export const CODING_TELL_JOB = "tell";
 
 type Run = Pick<AgentRunView, "ref" | "phase" | "awaiting_input" | "stop_reason_code">;
 type Host = Pick<PluginStartContext, "services">;
-
-const handedKey = (sessionId: string) => `handed:${sessionId}`;
-/**
- * The session does work another handed over through the executor protocol (the Assistant, or a plugin through it). Whoever handed it over follows
- * the whole session and says how it goes, the person's own turns in it included, so Coding says nothing of it.
- */
-export const keepHanded = (context: Host, sessionId: string): void => context.services!.storage!.set(handedKey(sessionId), "1");
 
 const about = (session: CodingSessionRecord, key: `coding.notice.${string}`) =>
   ({ title: { key, args: textArgs({ title: sessionTitleFor(session) }) }, open: { surface: CODING_PLUGIN_ID, id: session.session_id } });
@@ -32,10 +26,13 @@ function question(session: CodingSessionRecord, run: Run): PluginNotificationPos
     ...about(session, "coding.notice.asking"), ...(words.trim() ? { body: words } : {}) };
 }
 
-/** How a round ended. One the person stopped is no news to them, and one to be checked first has not ended. */
+/**
+ * How a round ended. One the person stopped is no news to them, and one to be checked first has not ended. `cancelled` is never the person's:
+ * the app closed or Coding was turned off while it went on.
+ */
 function result(session: CodingSessionRecord, run: Run): PluginNotificationPost | undefined {
   const done = run.phase === "completed";
-  if (!done && run.phase !== "failed" && !(run.phase === "stopped" && run.stop_reason_code === "host")) return undefined;
+  if (!done && run.phase !== "failed" && run.phase !== "cancelled" && !(run.phase === "stopped" && run.stop_reason_code === "host")) return undefined;
   return { channel_id: "round-done", key: `round-done:${run.ref.run_id}`, ...about(session, done ? "coding.notice.finished" : "coding.notice.unfinished") };
 }
 
@@ -49,14 +46,16 @@ export function sessionNotices(context: Host, sessionId: string, read: () => Cod
   const quietly = async (work: () => Promise<unknown> | undefined) => { try { await work(); return true; } catch { return false; } };
   const tell = (post: PluginNotificationPost) => quietly(() =>
     context.services!.background!.keep(CODING_TELL_JOB, async () => { await context.services!.notifications!.send(post); }).done);
-  const handed = () => Boolean(context.services?.storage?.get(handedKey(sessionId)));
+  // A round another handed over through the executor protocol (the Assistant, or a plugin through it), and what goes on from it, is told by
+  // whoever handed it over. A round the person starts in that session is theirs, and told here.
+  const handed = (run: Run) => readStart(context.services?.storage, run.ref)?.handed_over === true;
   /** What was said of the session is over: it was answered, stopped or put away, or another round began. */
   const over = async () => { asking = undefined; await quietly(() => context.services?.notifications?.settle({ id: sessionId })); };
   return {
     over,
     /** Asked again each time the round changes: a new question is told, an answered one taken down. */
     async asks(run: Run): Promise<void> {
-      if (handed()) return;
+      if (handed(run)) return;
       const post = question(read(), run);
       if (post?.key === asking) return;
       if (asking !== undefined) await over();
@@ -64,7 +63,7 @@ export function sessionNotices(context: Host, sessionId: string, read: () => Cod
     },
     /** The round ended and nothing of it goes on by itself. */
     async ended(run: Run): Promise<void> {
-      if (handed()) return;
+      if (handed(run)) return;
       const post = result(read(), run);
       if (post) await tell(post);
     },

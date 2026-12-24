@@ -26,7 +26,7 @@ import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation.js";
 import { checkRoundNotices, chosenEffort, text } from "./run-inputs.js";
 import { continuedBody } from "./waits.js";
-import { keepHanded, sessionNotices } from "./notices.js";
+import { sessionNotices } from "./notices.js";
 import { codingWriterAssignments } from "./writers.js";
 import english from "../locales/en.json" with { type: "json" };
 import { KNOWLEDGE_CATALOG_RELATED, KNOWLEDGE_CATALOG_WHOLE_PIECES, KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText, knowledgeCatalogWhole } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -367,7 +367,6 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     await beforeWrite(); beforeWrite.assert_current();
     if (codeRevision) context.services!.storage!.set(`code-revision:${record.session_id}:${run.ref.run_id}`, codeRevision);
     pinCharacter?.();
-    if (body.handed_over === true) keepHanded(context, record.session_id);
     const direct = !plan && !reask && !continued_from && !body.resumes && body.repeat_run_id === undefined;
     const cleared_input_revision = direct && savedInput.draft === body.task
       && await execution.sessions.inputs.clearIfUnchanged(beforeWrite, record.session_id, savedInput.revision) ? savedInput.revision + 1 : undefined;
@@ -384,6 +383,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       ...(chosenSkills.length ? { skills: chosenSkills } : {}),
       ...(chosenMcpSources.length ? { mcp_sources: chosenMcpSources } : {}),
       ...(body.auto_skills === false ? { auto_skills: false } : {}),
+      ...(body.handed_over === true ? { handed_over: true } : {}),
       ...savedOrigin, origin_run_id: run.ref.run_id });
     receipted = true;
     return { run, ...(cleared_input_revision===undefined?{}:{cleared_input_revision}) };

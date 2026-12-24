@@ -55,8 +55,9 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
     const active = status && !("error" in status) && status.latest_phase && !isTerminalAgentPhase(status.latest_phase);
     if (wait && !active) {
       if (record.state !== "queued") {
+        const was = record.state;
         record = persist ? await execution.sessions.setState(write, projectId, record.session_id, "queued", record.updated_at, guard) : { ...record, state: "queued" };
-        if (persist) await tellMoved(a, execution, record, actions);
+        if (persist) await tellMoved(a, execution, record, was, actions);
       }
       return { ...record, background_unreadable, checkpoint_busy: false, ...(steps ? { steps } : {}), queued: a.waits.waitView(wait),
         goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
@@ -69,8 +70,9 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
         if (JSON.stringify(read) !== JSON.stringify(steps)) { if (persist) await execution.sessions.setSteps(write, record.session_id, read); steps = read; }
         const next = stateFromStatus(status);
         if (next !== record.state) {
+          const was = record.state;
           record = persist ? await execution.sessions.setState(write, projectId, record.session_id, next, record.updated_at, guard) : { ...record, state: next };
-          if (persist) await tellMoved(a, execution, record, actions);
+          if (persist) await tellMoved(a, execution, record, was, actions);
         }
       } else {
         // A transient read-only status failure never rewrites persisted session state to reconcile-required.
@@ -89,13 +91,16 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
  * A session moved with nobody following its round: Coding was started again, or the app was closed, while the round went on or its question
  * waited. The person is told here what the round's follower (start-round.ts) would have told; the same occurrence is never told twice.
  */
-async function tellMoved(a: CodingActivation, execution: CodingExecution, record: CodingSessionRecord, actions: PluginActionClient): Promise<void> {
+async function tellMoved(a: CodingActivation, execution: CodingExecution, record: CodingSessionRecord, was: CodingSessionRecord["state"], actions: PluginActionClient): Promise<void> {
   const { session_id, runtime_id, runtime_session_id, state } = record, followed = () => a.following.has(session_id) || a.busy.has(session_id);
   // A round to be checked first says nothing yet: after a restart one that waits for an answer reads so until its record is read again.
   if (followed() || state === "reconcile-required") return;
   const notices = sessionNotices(a.context, session_id, () => execution.sessions.get(a.projectId, session_id));
-  if (state !== "waiting-answer") await notices.over();
-  if (!runtime_session_id || !["waiting-answer", "done", "failed", "stopped"].includes(state)) return;
+  // A question is over once it no longer waits (to be checked is how one reads after a restart), an end once another round goes on. An end its
+  // follower just told stands: taken down, it could not be told again.
+  const ended = ["done", "failed", "stopped", "cancelled"].includes(state);
+  if (was === "waiting-answer" || was === "reconcile-required" && ended || !ended && state !== "waiting-answer") await notices.over();
+  if (!runtime_session_id || !ended && state !== "waiting-answer") return;
   const run = await actions.invoke(agent.readSession, [{ runtime_id, session_id: runtime_session_id }]).then(view => view.latest_run, error => { rethrowIfCancelledOrDenied(error); return null; });
   if (!run || followed()) return;
   await notices.asks(run);

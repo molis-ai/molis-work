@@ -11,6 +11,7 @@ import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/
 import { projectDirectories, withoutRoles } from "./plugin-actions.js";
 import { parseArtifactSubjectId, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { SqlitePluginPrivateStorage, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
@@ -27,6 +28,10 @@ import { testPluginPlatformHome } from "./plugin-home.js";
 import { testPermissionService } from "./test-permissions.js";
 import { preinstalledEntry } from "./preinstalled-fixture.js";
 import { withBody } from "./artifacts.js";
+
+/** A space with no actions on: every Coding round opens its gateway, so its caller always has an action service (115-2A). */
+export const nothingOn = async (): Promise<AgentActionClient> => ({ discover: async () => [],
+  invoke: async () => { throw new ActionError("actions.missing", "No action is on in this fixture", { kind: "not_found", text_key: "common.error.not-found" }); } });
 
 /** The existing Coding effect fixture's real Plugin Runtime, Host and SDK composition, shared by recovery tests. */
 export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?: string; extraPlugins?: ReadonlyArray<{ definition: PluginDefinition; grants: string[] }>; wrapCoding?: (definition: PluginDefinition) => PluginDefinition;
@@ -62,7 +67,7 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   const materialReaders = { knowledge: async (asked: KnowledgeReadRequest) => readKnowledge(asked),
     materials: async (): Promise<never> => { throw new ActionError("actions.missing", "No project folder file is picked here", { kind: "not_found", text_key: "common.error.not-found" }); } };
   registerAgentHostCapabilities({ register: (definition, handler) => local.registerAction(definition, handler) }, {
-    agentHost: () => agentHost, projectId: () => DEMO_PROJECT_ID, authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home], mcp_owner: { project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, materialReaders }),
+    agentHost: () => agentHost, projectId: () => DEMO_PROJECT_ID, authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home], mcp_owner: { project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, materialReaders, actions: nothingOn }),
   });
   local.registerAction(projectDirectoryActions.get, () => projectDirectories(DEMO_PROJECT_ID, [{ workspace_id: "work", canonical_path: home, display_name: "Fixture" }]));
   const privateStorage = new SqlitePluginPrivateStorage(store.db), artifacts = new ArtifactsModule({ db: store.db, homeOwner: "web-user", appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });

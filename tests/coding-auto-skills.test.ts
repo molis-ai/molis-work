@@ -1,39 +1,34 @@
-import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { declaredPrompts, agentPrompt, instructionPrompt, allowedEditor } from "./fixtures/agent-prompts.js";
-import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { declaredPrompts, agentPrompt, instructionPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
-import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
-import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS, SkillCatalog, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionSkillRound, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentRunHandle, type AgentRuntimeAdapter, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentRunHandle, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { openCharacters } from "./fixtures/characters-store.js";
-import { codingProductHost } from "./fixtures/coding-product-host.js";
-import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { contentBundle } from "./fixtures/content-package.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-// SKP-10 (specs/skill-packs/spec.md §7, specs/capability-pack/contract-design.md §2.3/§3.1): a Coding round lists the Skills set to 「自动」 that
-// apply to Coding, the model reads one through that round's own `skills.body.read@1` tool — where the Host writes `skill_round` — and an
-// unnamed `manual` Skill stays `not_named`. SKP-03: a plugin that is no round lists only directory metadata, never a body.
+// SKP-10 (specs/skill-packs/spec.md §7, specs/capability-pack/contract-design.md §2.3/§3.1): the platform lists the Skills set to 「自动」 that
+// apply to Coding in the round's `methods` directory, each by a handle of that round; the model reads one through the gateway — where the Host
+// writes `skill_round` — and an unnamed `manual` Skill stays `not_named`. SKP-03: a plugin that is no round lists only directory metadata, never a body.
 
-const AUTO_SKILLS = "coding.auto-skill-catalog";
+/** An instruction prompt the installation declares, for the Host's own handling of `instruction_prompt_id`. */
+const CATALOG_PROMPT = "coding.fixture-catalog";
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const action = (value: { capability_id: string }) => ({ capability_id: value.capability_id });
-const READ_LABEL = `[${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id}]`;
 
 /** One Skill of the catalog as the projection builds it; only what a list/read test needs. */
 const catalogSkill = (id: string, appliesTo: "assistant" | "coding" | "both", body: string): CatalogSkill => ({
@@ -120,15 +115,25 @@ test("SKP-10: the round hands its consumer and frozen named list to the action c
   assert.notEqual(seen[0]?.round, round, "each round has its own number");
 });
 
-/** Tools offered to the model on a round. The fixture answers background title drafts separately. */
-const roundTools = (request: unknown): Array<{ name: string; description: string }> => ((request as { tools?: Array<{ name: string; description: string }> }).tools) ?? [];
+type ToolResult = { type: string; content?: string | Array<{ text?: string }> };
+/** What the model's last call came back with, without what the SDK adds after it. */
+function toolResult(request: CodingProviderRequest): string | undefined {
+  const parts = request.messages.at(-1)?.content, found = Array.isArray(parts) ? (parts as ToolResult[]).find(part => part.type === "tool_result") : undefined;
+  return found && (typeof found.content === "string" ? found.content : found.content?.[0]?.text ?? "").split("\n", 1)[0];
+}
+type Row = { handle: string; name: string };
+/** The round's `methods` directory as the model reads it: how to read one, then the rows. */
+const methodRows = (result: string): Row[] => JSON.parse((JSON.parse(result) as { text: string }).text.split("\n").at(-1)!) as Row[];
+const readBody = (ref: unknown) => ({ name: "read-capability", input: { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID, input: { refs: [ref] } } });
+const hasMethods = (run: AgentRunView) => run.frozen.text_materials.some(item => item.material_id === "methods");
 
-async function skillMenu(t: TestContext) {
-  const f = await codingProductHost(t, () => cogniaModelResponse("好的。"));
+test("SKP-10: a Coding round lists the automatic Skills by handle, reads the one it needs, and is refused an unnamed manual one", { timeout: 180_000 }, async t => {
+  let script: Array<(result: string | undefined) => { name: string; input: unknown } | undefined> = [];
+  const f = await codingProductHost(t, request => request.tools?.length ? cogniaScriptedResponse(script.shift()?.(toolResult(request)), "好的。") : cogniaScriptedResponse(undefined, "{}"), { memoryExtractAside: true });
   const projectId = f.project.project_id;
   const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId }));
   const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
-    user_action: { source: "management", conversation_ref: "coding-auto-skills", message_ref: "confirm" },
+    user_action: { source: "management", conversation_ref: "auto-skills", message_ref: "confirm" },
     permissions: ["artifact:read", "artifact:write", "storage:private", ...PLUGIN_INSTALL_PERMISSIONS, ...SKILLS_PERMISSIONS] };
   const preview = await client.invoke(person, action(pluginInstallActions.preview), { bundle: contentBundle(packageAuthor(), { skills: [
     { id: "auto-coding", name: "自动纪要", applies_to: "coding", body: "# 会议纪要自动\n\n先读模板，再整理。" },
@@ -140,171 +145,45 @@ async function skillMenu(t: TestContext) {
   await client.invoke(person, action(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const listed = await client.invoke(person, action(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] };
   const refOf = (id: string) => { const found = listed.skills.find(row => row.ref.skill_id === id); assert.ok(found, `${id} is listed`); return found.ref; };
-  const codingAuto = refOf("auto-coding"), codingManual = refOf("manual-coding"), bothAuto = refOf("auto-both");
   const setState = (ref: SkillSelection, state: "auto" | "manual" | "off") => client.invoke(person, action(skillCatalogActions.setState),
     { scope: "project", install_id: ref.install_id, skill_id: ref.skill_id, state });
-  await setState(codingAuto, "auto"); await setState(bothAuto, "auto");
-  await setState(codingManual, "manual"); await setState(refOf("auto-assistant"), "auto"); // off-coding stays off.
-
-  const startRound = async (task: string, locale?: "en" | "zh" | "ja", skills: SkillSelection[] = []) => {
-    const session = await f.call<{ session: { session_id: string } }>(projectId, `/api/plugins/${CODING}/sessions`, { title: task });
-    assert.equal(session.status, 200, JSON.stringify(session.body));
-    const started = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(projectId,
-      `/api/plugins/${CODING}/sessions/${session.body.session.session_id}/runs`,
-      { task, skills, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" }, locale);
+  const codingAuto = refOf("auto-coding"), codingManual = refOf("manual-coding"), bothAuto = refOf("auto-both");
+  for (const ref of [codingAuto, bothAuto, refOf("auto-assistant")]) await setState(ref, "auto");
+  await setState(codingManual, "manual");
+  const round = async (steps: typeof script, extra: object = {}, locale?: "en" | "zh" | "ja") => {
+    script = steps;
+    const session = await f.call<{ session: { session_id: string } }>(projectId, `/api/plugins/${CODING}/sessions`, {});
+    const started = await f.call<{ run: { ref: AgentRunRef } }>(projectId, `/api/plugins/${CODING}/sessions/${session.body.session.session_id}/runs`,
+      { task: "整理这次会议纪要", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", ...extra }, locale);
     assert.equal(started.status, 200, JSON.stringify(started.body));
     const run = await f.ended(started.body.run.ref);
     assert.equal(run.phase, "completed", run.stop_reason);
-    assert.equal(run.turns.filter(turn => turn.kind === "assistant").at(-1)?.text, "好的。");
     return run;
   };
-  const mark = () => f.requests.length;
-  const roundRequests = (from: number) => f.requests.slice(from).filter(request => roundTools(request).length);
+  const openMethods = () => ({ name: "read-round-text", input: { id: "methods", offset: 0 } });
 
-  const prompt = codingPrompts.find(item => item.prompt_id === AUTO_SKILLS);
-  assert.ok(prompt && "key" in prompt.title);
-  const dict = JSON.parse(await readFile(new URL("../plugins/native/coding/locales/en.json", import.meta.url), "utf8"));
-  const title = dict.messages[prompt.title.key];
-  assert.ok(title);
-  const definitions = homeAgentDefinitions(f.home), autoKey = `${CODING}/${AUTO_SKILLS}`;
-  const task = "整理这次会议纪要";
-  const override = "任意开头はタイトルではない\n\nKeep the author's wording.  最後の行";
-  return { f, projectId, codingAuto, codingManual, bothAuto, setState, startRound, mark, roundRequests,
-    prompt, dict, title, definitions, autoKey, task, override };
-}
-
-test("SKP-10: changing language or editing the catalog instructions preserves the title, scope and tools", { timeout: 120_000 }, async t => {
-  const { f, codingAuto, startRound, mark, roundRequests, prompt, title, definitions, autoKey, task, override } = await skillMenu(t);
-  // Allow both Skill readers but no project catalog, which would contribute its own material notice.
-  const characters = openCharacters(f.home, "web-user");
-  try {
-    const role = characters.service.create({ title: "Skill reader", instructions: "Use the meeting notes.", host_tools: null,
-      action_tools: [skillCatalogActions.readBodies, skillCatalogActions.readResource].map(tool => ({ capability_id: tool.capability_id, provider_id: SKILLS_PROVIDER_ID })) });
-    characters.service.roles.setDefault(null, { layer: "personal", selection: { kind: "personal", character_id: role.character_id } });
-  } finally { characters.close(); }
-  let baseline: unknown;
-  for (const locale of ["zh", "en", "ja"] as const) {
-    if (locale === "zh") {
-      const before = mark();
-      const first = await startRound(task, locale);
-      const messages = JSON.stringify(roundRequests(before)[0]!.messages);
-      assert.ok(messages.includes(prompt.body.split("\n")[0]!));
-      assert.equal(first.frozen.text_materials.find(m => m.material_id === "coding-auto-skills")?.title, title);
-      assert.equal(definitions.prompts.view(autoKey).last_used?.user_revision, null);
-      definitions.prompts.save(autoKey, override, allowedEditor("web-user"));
-    }
-    const from = mark();
-    const run = await startRound(task, locale);
-    assert.equal(run.frozen.text_materials.find(m => m.material_id === "coding-auto-skills")?.title, title);
-    assert.ok(run.frozen.action_tools?.some(tool => tool.capability_id === skillCatalogActions.readBodies.capability_id && tool.provider_id === SKILLS_PROVIDER_ID));
-    const requests = roundRequests(from);
-    assert.equal(requests.length, 1);
-    const wire = requests[0]!, messages = JSON.stringify(wire.messages);
-    const system = Array.isArray(wire.system) ? wire.system.map(block => block.text).join("\n") : wire.system ?? "";
-    const tail = replyLanguageLine(replyLanguage(locale).name);
-    assert.ok(system.endsWith(tail), locale);
-    assert.equal(system.split(tail).length, 2);
-    for (const id of ["coding-base", "coding-reader"]) {
-      const body = codingPrompts.find(p => p.prompt_id === id)!.body;
-      assert.equal(system.split(body).length, 2, `${id} is used once in ${locale}`);
-    }
-    assert.ok(messages.includes(title) && messages.includes(codingAuto.install_id));
-    assert.equal(messages.split(MATERIALS_NOTICE.body).length, 2, "only the automatic directory contributes a notice");
-    assert.ok(!run.frozen.text_materials.some(item => item.material_id === "knowledge-catalog"));
-    const autoUse = definitions.prompts.uses(autoKey)[0]!;
-    const noticeUses = definitions.prompts.uses(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id);
-    assert.equal(autoUse.caller, "agent:" + CODING);
-    assert.deepEqual(noticeUses.filter(use => use.call_id === autoUse.call_id).map(use => use.caller), [autoUse.caller]);
-    assert.ok(override.split("\n\n").every(line => messages.includes(line)));
-    assert.ok(!system.includes(override.split("\n")[0]!));
-    assert.ok(messages.includes("自动纪要") && messages.includes("通用纪要"));
-    assert.ok(!messages.includes("手动纪要") && !messages.includes("助理纪要") && !messages.includes("关着的纪要"));
-    const tools = roundTools(wire);
-    assert.ok(tools.some(tool => tool.description.includes(READ_LABEL)));
-    assert.ok(!tools.some(tool => tool.description.includes(`[${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readResource.capability_id}]`)),
-      "an automatic skill without any files needs no file reader");
-    const signature = { actions: run.frozen.action_tools, host: run.frozen.host_tools, tools: tools.map(({ name, description }) => ({ name, description })) };
-    baseline ??= signature;
-    assert.deepEqual(signature, baseline, "the locale does not change grants or tool declarations");
-    assert.equal(definitions.prompts.view(autoKey).last_used?.user_revision, 1);
+  let rows: Row[] = [], body = "", refused = "";
+  const read = await round([openMethods, result => { rows = methodRows(result!); return readBody(rows.find(row => row.name === "自动纪要")?.handle); },
+    result => { body = result!; return readBody(codingManual); }, result => { refused = result!; return undefined; }]);
+  assert.deepEqual(rows.map(row => row.name).sort(), ["自动纪要", "通用纪要"].sort(), "Auto Skills that apply to Coding, and no others");
+  assert.match(body, /先读模板，再整理。/);
+  assert.match(refused, /not_named/, "an unnamed manual Skill stays closed");
+  assert.deepEqual(read.skill_reads?.map(item => item.ref), [codingAuto]);
+  // The page's language changes the reply, never what a round may choose from.
+  for (const locale of ["en", "ja"] as const) {
+    let seen: Row[] = [];
+    await round([openMethods, result => { seen = methodRows(result!); return undefined; }], {}, locale);
+    assert.deepEqual(seen, rows, locale);
   }
-});
 
-test("SKP-10: a selected method and skill are available directly, while turning off automatic skills removes the directory and tool", { timeout: 120_000 }, async t => {
-  const { f, projectId, codingAuto, codingManual, bothAuto, setState, startRound, mark, roundRequests,
-    prompt, dict, definitions, autoKey, task, override } = await skillMenu(t);
-  // Pick an own method and an automatic skill from the actual menu. The manual skill of a different
-  // plugin can only be named by the Assistant. Selecting a method never confers that authority.
-  const state = await f.call<{ skills: Array<{ ref: SkillSelection; name: string; assistant_only: boolean }> }>(
-    projectId, `/api/plugins/${CODING}/state`, undefined, "ja");
-  assert.equal(state.status, 200);
-  const own = state.body.skills.find(skill => skill.ref.skill_id === "coding-review-change")!;
-  const ja = JSON.parse(await readFile(new URL("../plugins/native/coding/locales/ja.json", import.meta.url), "utf8"));
-  assert.equal(own.name, ja.messages["coding.skill.coding-review-change.name"]);
-  assert.equal(state.body.skills.find(skill => skill.ref.skill_id === codingManual.skill_id)?.assistant_only, true);
-  definitions.prompts.save(autoKey, override, allowedEditor("web-user"));
-  definitions.prompts.reset(autoKey, allowedEditor("web-user"));
-  const namedAt = mark();
-  const named = await startRound(task, "ja", [own.ref, codingAuto]);
-  const method = named.frozen.skills.find(skill => skill.ref.skill_id === own.ref.skill_id);
-  assert.equal(method?.origin, "own");
-  assert.equal(method?.name, dict.messages["coding.skill.coding-review-change.name"]);
-  assert.ok(named.frozen.skills.some(skill => skill.ref.skill_id === codingAuto.skill_id));
-  const selected = JSON.stringify(roundRequests(namedAt)[0]);
-  assert.ok(!selected.includes("只按点名使用。") && selected.includes("先读模板，再整理。"));
-  assert.ok(selected.includes(prompt.body.split("\n")[0]!));
-  assert.ok(!selected.includes(override.split("\n")[0]!));
-  assert.equal(definitions.prompts.view(autoKey).last_used?.user_revision, null);
-
+  // A Skill picked for the round travels with it whole, so it is not offered a second time.
+  let others: Row[] = [];
+  const picked = await round([openMethods, result => { others = methodRows(result!); return undefined; }], { skills: [codingAuto] });
+  assert.deepEqual(picked.frozen.skills.map(skill => skill.ref), [codingAuto]);
+  assert.deepEqual(others.map(row => row.name), ["通用纪要"]);
+  assert.equal(hasMethods(await round([], { auto_skills: false })), false, "「这次不用技能」 lists none");
   for (const ref of [codingAuto, bothAuto]) await setState(ref, "off");
-  const plain = await startRound("普通一轮");
-  assert.ok(!plain.frozen.text_materials.some(item => item.material_id === "coding-auto-skills"), "no automatic Skills, no material");
-  assert.equal(plain.frozen.action_tools?.some(tool => tool.capability_id === skillCatalogActions.readBodies.capability_id) ?? false,
-    plain.frozen.text_materials.some(item => item.material_id === "role-skills"), "a Skill read tool is left only for the role's own Skills");
-});
-
-test("SKP-10: the model reads an automatic Skill through the round's own tool; an unnamed manual Skill is refused", { timeout: 120_000 }, async t => {
-  const seen: { tool?: string } = {};
-  let autoRef: SkillSelection | undefined, manualRef: SkillSelection | undefined;
-  // The provider answers the round's first request with a tool_use for the round's own Skill read tool, then the tool result goes back to it.
-  const f = await codingProductHost(t, request => {
-    const body: typeof request & { tools?: Array<{ name: string; description?: string }> } = request;
-    const hasToolResult = JSON.stringify(body.messages ?? "").includes("tool_result");
-    const read = (body.tools ?? []).find(tool => (tool.description ?? "").includes(READ_LABEL));
-    if (!hasToolResult && read && autoRef && manualRef) {
-      seen.tool = read.name;
-      return cogniaScriptedResponse({ name: read.name, input: { refs: [autoRef, manualRef] } }, "好的。");
-    }
-    return cogniaModelResponse("好的。");
-  });
-  const projectId = f.project.project_id;
-  const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId }));
-  const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
-    user_action: { source: "management", conversation_ref: "coding-auto-read", message_ref: "confirm" },
-    permissions: ["artifact:read", "artifact:write", "storage:private", ...PLUGIN_INSTALL_PERMISSIONS, ...SKILLS_PERMISSIONS] };
-  const preview = await client.invoke(person, action(pluginInstallActions.preview), { bundle: contentBundle(packageAuthor(), { skills: [
-    { id: "auto-coding-read", name: "自动读取", applies_to: "coding", body: "# 自动读取\n\n先读模板，再整理。" },
-    { id: "manual-coding-read", name: "手动读取", applies_to: "coding", body: "# 手动读取\n\n只按点名使用。" },
-  ] }) }) as { preview_id: string };
-  await client.invoke(person, action(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
-  const listed = await client.invoke(person, action(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] };
-  const refOf = (id: string) => { const found = listed.skills.find(row => row.ref.skill_id === id); assert.ok(found, `${id} is listed`); return found.ref; };
-  autoRef = refOf("auto-coding-read"); manualRef = refOf("manual-coding-read");
-  await client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: autoRef.install_id, skill_id: autoRef.skill_id, state: "auto" });
-  await client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: manualRef.install_id, skill_id: manualRef.skill_id, state: "manual" });
-  const session = await f.call<{ session: { session_id: string } }>(projectId, `/api/plugins/${CODING}/sessions`, {});
-  assert.equal(session.status, 200, JSON.stringify(session.body));
-  const started = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(projectId,
-    `/api/plugins/${CODING}/sessions/${session.body.session.session_id}/runs`,
-    { task: "按自动技能整理这次会议纪要", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
-  assert.equal(started.status, 200, JSON.stringify(started.body));
-  await f.ended(started.body.run.ref);
-  assert.ok(seen.tool, "the model was offered and used the round's Skill read tool");
-  const withResult = f.requests.find(request => JSON.stringify(request.messages).includes("tool_result"));
-  assert.ok(withResult, "the tool result came back to the model in the same round");
-  const results = JSON.stringify(withResult!.messages);
-  assert.match(results, /先读模板/, "the automatic Skill body was read through the round's tool");
-  assert.match(results, /not_named/, "the unnamed manual Skill was refused, as in the Host's round");
+  assert.equal(hasMethods(await round([])), false, "nothing on Auto, no directory");
 });
 
 test("AgentHost.start sends the person's instruction_prompt_id override and the material whole, in whole-character parts past one material, and refuses a missing instruction resolver", async () => {
@@ -327,7 +206,7 @@ test("AgentHost.start sends the person's instruction_prompt_id override and the 
         prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: DIRECTORY, realpath_verified: true } } };
     },
   };
-  const authority: AgentStartAuthority = { manifest, authorizedDirectories: [DIRECTORY], prompts: [instructionPrompt(AUTO_SKILLS, "shipped"), agentPrompt("role-text", "a role's own prompt")] };
+  const authority: AgentStartAuthority = { manifest, authorizedDirectories: [DIRECTORY], prompts: [instructionPrompt(CATALOG_PROMPT, "shipped"), agentPrompt("role-text", "a role's own prompt")] };
   const bigCatalog = JSON.stringify(Array.from({ length: 40 }, (_, i) => ({ name: `skill-${i}`, description: "D".repeat(420) })));
   const baseRequest: AgentStartRequest = {
     session: { session_id: "s1", runtime_id: "fake" },
@@ -338,7 +217,7 @@ test("AgentHost.start sends the person's instruction_prompt_id override and the 
     role_id: "reader",
     directory: { canonical_path: DIRECTORY, realpath_verified: true },
     task: "hello",
-    text_materials: [{ material_id: "coding-auto-skills", title: "Auto skills", text: bigCatalog, instruction_prompt_id: AUTO_SKILLS }],
+    text_materials: [{ material_id: "fixture-catalog", title: "Auto skills", text: bigCatalog, instruction_prompt_id: CATALOG_PROMPT }],
   };
 
   // Without prompts.instruction resolver, instruction_prompt_id must fail closed rather than dropping safety instructions.
@@ -349,7 +228,7 @@ test("AgentHost.start sends the person's instruction_prompt_id override and the 
   let override = "", useRecorded = 0;
   const hostWithPrompts = new AgentHost({
     permissions: testPermissionService(), prompts: {
-      inForce: (owner, id) => ({ body: override, use: { key: `${owner}/${id}`, hash: "h", user_revision: id === AUTO_SKILLS ? 1 : null } }),
+      inForce: (owner, id) => ({ body: override, use: { key: `${owner}/${id}`, hash: "h", user_revision: id === CATALOG_PROMPT ? 1 : null } }),
       recordUse: use => { if (use.user_revision !== null) useRecorded++; },
     },
   });

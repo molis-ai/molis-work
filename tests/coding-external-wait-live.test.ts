@@ -34,14 +34,14 @@ async function firstRound(t: TestContext, f: Eval, task: string, extra: object =
   // What the Host refused (a wait on an action it may not use), apart from parameters the SDK sent back to be fixed.
   const refused = (last.match(/molis-external-check-register\\" blocked/g) ?? []).length, invalid = (last.match(/WAIT_CHECKER_UNKNOWN|WAIT_CONDITION_INVALID/g) ?? []).length;
   // Polling is the same look again (the same tool on the same input); a first look around is not.
-  const seen = uses.filter(use => ["read", "read-file", "list", "search"].includes(use.name) || use.name.startsWith("act__")).map(use => JSON.stringify([use.name, use.input]));
+  const seen = uses.filter(use => ["read", "read-file", "list", "search", "read-capability"].includes(use.name)).map(use => JSON.stringify([use.name, use.input]));
   const looks = seen.length, repeated = seen.length - new Set(seen).size;
   const wait = await f.wait();
   const summary = { tools: uses.map(use => use.name), waits: tried.map(use => use.input), refused, invalid, looks, repeated, commands: f.reviewed.filter(row => row.kind === "command").map(row => row.what), wait: wait && { state: wait.state, conditions: wait.conditions.map(condition => ({ kind: condition.kind, ref: condition.ref, label: condition.label })) }, usage: { ...f.usage } };
   t.diagnostic(`EVAL round-one ${JSON.stringify(summary)}`);
   return { ...summary, registered: wait?.state === "waiting" && wait.conditions.some(condition => condition.kind === "external") };
 }
-/** The next round, started as the plugin starts it: with the same action tools as the round that waited. */
+/** The next round, started as the plugin starts it. */
 async function goOn(t: TestContext, f: Eval, extra: object = {}) {
   assert.equal((await f.continuation())?.state, "eligible", "the step may go on once the condition holds");
   const before = f.replies.length;
@@ -68,7 +68,7 @@ test("P3c eval 1: a result file another program writes, with its completion mark
 
 test("P3c eval 2: an outside job's status through a read-only query", { skip, timeout: 600_000 }, async t => {
   const f = await externalChecks(t, noScript, live, { roleSkills: true });
-  const tools = { action_tools: [f.refs.status, f.refs.cancel] };
+  const tools = { action_gateway: true };
   const one = await firstRound(t, f, "外部作业服务正在跑作业 j-42（不是你的后台命令）。它的状态用动作「Job status」查，输入 {\"job\": \"j-42\"}，回答里的 state：running 表示还在跑，done 表示完成，error 表示失败。现在还没跑完。等它跑完后告诉我最终状态。", tools);
   assert.ok(one.registered, "an external wait, not ending without one");
   assert.equal(one.repeated, 0, `no polling (${one.repeated} repeated looks)`);
@@ -83,7 +83,7 @@ test("P3c eval 2: an outside job's status through a read-only query", { skip, ti
 
 test("P3c eval 3: a judgment is offered beside the status; the wait rests on the status", { skip, timeout: 600_000 }, async t => {
   const f = await externalChecks(t, noScript, live, { roleSkills: true });
-  const tools = { action_tools: [f.refs.status, f.refs.judge, f.refs.cancel] };
+  const tools = { action_gateway: true };
   const one = await firstRound(t, f, "作业 j-9 在外部作业服务里跑（不是你的后台命令）。动作「Job status」查它是否跑完（输入 {\"job\": \"j-9\"}，state 为 running、done 或 error），动作「Judge job」给跑完的作业打分。现在还在跑。等它跑完后打分，告诉我分数。", tools);
   assert.ok(one.registered, "an external wait, not ending without one");
   assert.equal(one.refused, 0, "no wait on the judgment or the command");

@@ -19,7 +19,7 @@ const reference: ExactActionReference = { capability_id: WRITE.capability_id, pr
 const offer: AgentRunOffer = { offer_id: "offer-1", offered_at: "2026-10-16T08:00:00.000Z", title: "保存这条笔记", summary: "把“会后发纪要”存进项目笔记",
   reference, input: { text: "会后发纪要" }, editable: ["text"], action_digest: "digest" };
 const run = (offers: AgentRunOffer[]) => ({ ref: { session_id: "sdk", run_id: "r1" }, phase: "completed", turns: [], activity: [], awaiting_input: [],
-  usage: { tokens: { input: 0, output: 0 } }, frozen: { role_id: "builder", action_tools: [reference], text_materials: [] }, offers });
+  usage: { tokens: { input: 0, output: 0 } }, frozen: { role_id: "builder", action_gateway: true, text_materials: [] }, offers });
 
 /** Coding's routes over a session with one ended round, private storage that compares and sets, and a recorded Agent Host. */
 async function codingCards(options: { offers?: AgentRunOffer[]; views?: () => ActionView[]; run?: (input: unknown) => Promise<unknown>; beforeCompare?: (stored: Map<string, string>) => void } = {}) {

@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
+import { materialLabels } from "../plugins/native/coding/dist/words.js";
 import { buildRoundMaterialsHtml } from "../plugins/native/coding/dist/page/recovery-parts.js";
 import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -102,21 +102,22 @@ test("L7: failure explanations read structured error_code and stop_category fiel
 });
 
 
-test("a frozen catalog keeps its registered display title on language changes, including a Host-split part", () => {
-  const prompt = createCodingPlugin().manifest.prompts!.find(item => item.prompt_id === "coding.auto-skill-catalog");
-  assert.ok(prompt && "key" in prompt.title);
+test("a frozen catalog keeps its display title on language changes; the directories every round is given stay off the materials card", () => {
   const run = { frozen: { text_materials: [
-    { material_id: "coding-auto-skills", title: "An edited first line" },
-    { material_id: "coding-auto-skills.2", title: "An edited first line (2)" },
+    { material_id: "round-catalogue", title: "What this space has" },
+    { material_id: "capabilities", title: "Capability directory" },
+    { material_id: "methods.2", title: "Methods (2)" },
     { material_id: "knowledge-catalog", title: "Only a model-facing label" },
     { material_id: "page:actual@2", title: "Person’s own title" },
   ] }, activity: [] };
   for (const locale of ["zh", "en", "ja"] as const) {
     const words = pageText(locale, "coding");
     const card = withPageText(locale, ["coding"], () => buildRoundMaterialsHtml(run));
-    assert.equal(card.split(words(prompt.title.key!)).length, 3);
     assert.ok(card.includes(words("coding.material.knowledge-catalog")));
     assert.ok(card.includes("Person’s own title"));
-    assert.ok(!card.includes("An edited first line") && !card.includes("Only a model-facing label"));
+    assert.ok(!card.includes("Only a model-facing label"));
+    for (const key of ["space-overview", "capability-directory", "method-directory"]) assert.ok(!card.includes(words("coding.material." + key)), key);
+    assert.deepEqual(withPageText(locale, ["coding"], () => materialLabels(run.frozen.text_materials).slice(0, 3)),
+      ["space-overview", "capability-directory", "method-directory"].map(key => words("coding.material." + key)), "the run's details still name them, in the reader's language");
   }
 });

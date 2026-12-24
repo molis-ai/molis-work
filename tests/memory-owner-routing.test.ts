@@ -1,4 +1,3 @@
-import { offeredAction } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
@@ -13,7 +12,6 @@ import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/p
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { offeredTools } from "./fixtures/external-checks.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { isKnowledgeOrganize } from "./fixtures/knowledge-organize.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
@@ -110,7 +108,7 @@ async function ownerFixture(t: TestContext) {
     const created = await web.post<{ session: { session_id: string } }>(prefix + coding + "/sessions", {});
     const started = await web.post<{ run: AgentRunView }>(`${prefix}${coding}/sessions/${created.session.session_id}/runs`, {
       task, intent: decisions.length ? "execute" : "discuss", workspace_id: f.workspaceId,
-      provider_id: "fixture", model_id: "fixture-model", action_tools: actions,
+      provider_id: "fixture", model_id: "fixture-model",
     });
     const system = ensureSystemAgentService(host, f.home), adapter = system.agentHost.adapter("prologue");
     const pending = [...decisions], decided = new Set<string>();
@@ -148,10 +146,9 @@ async function allowCodingFacts(f: Awaited<ReturnType<typeof ownerFixture>>) {
   assert.equal(PLUGIN_DEFAULT_KINDS.includes("fact"), false, "personal facts stay out of every plugin's default");
 }
 
-/** A declared action is selected from the actual request's granted tool list, never from a guessed tool name. */
-function actionTool(request: ModelRequest, capability: string, input: unknown) {
-  const tool = offeredAction(offeredTools(request.tools ?? []), guidanceProvider, capability);
-  assert.ok(tool, `${capability} is offered by the real Coding grant directory`); return { name: tool.name, input };
+/** A change of the project guidance as a Coding round makes it: through the gateway, which finds the action in the round's own grants. */
+function changeGuidance(capability_id: string, input: unknown) {
+  return { name: "change-capability", input: { capability_id, provider_id: guidanceProvider, input } };
 }
 
 async function assertConsumption(f: Awaited<ReturnType<typeof ownerFixture>>, wanted: string, absent?: string) {
@@ -189,9 +186,8 @@ async function assertConsumption(f: Awaited<ReturnType<typeof ownerFixture>>, wa
       return texts.flatMap(text => text.split("\n").filter(line => line.startsWith('{"source":"memory-recall"')).map(line => JSON.parse(line)));
     }).filter(item => item.text === wanted);
     assert.equal(recalled.length, 1, "one canonical reference supplies this background fact");
-    // This round has no Memory Action to address it with, so the value arrives without an identity (BL-1073); the receipts below
-    // tie it to the canonical ID and version.
-    assert.equal(recalled[0].memory, undefined, "a round that cannot address a memory is not sent its identity");
+    // A gateway round can address a memory (the Memory actions are in its directory), so the value arrives with its identity (BL-1073).
+    assert.ok(JSON.stringify(recalled[0].memory).includes(reference.memory_id), "the identity is the canonical one");
     return "已按长期说明核对记忆参考资料。";
   }], [], [], task);
   const receipt = codingRun.view.memory_recalled; assert.ok(receipt, "real Run retains a recall receipt");
@@ -253,7 +249,7 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
     const saved = await manager.invoke(projectGuidanceActions.read, {}); assert.equal(saved.entries.length, 1); assert.equal(saved.proposals.length, 0);
     // Coding has its own actor and cannot write the person's guidance either: it proposes, and the guidance in force stays as it was.
     const write = { capability_id: projectGuidanceActions.propose.capability_id, provider_id: guidanceProvider };
-    await f.codingRound([request => actionTool(request, projectGuidanceActions.propose.capability_id, proposeInput("coding-rule")), request => {
+    await f.codingRound([() => changeGuidance(projectGuidanceActions.propose.capability_id, proposeInput("coding-rule")), request => {
       assert.equal(typeof toolField(request.messages, "proposal_id"), "string");
       return "已提议同一条说明，等你确认。";
     }], [write], ["approve"]);

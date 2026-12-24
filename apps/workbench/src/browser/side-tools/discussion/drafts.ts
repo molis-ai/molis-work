@@ -328,10 +328,6 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     },
     true,
   );
-  document.addEventListener("molis-work:draft-flush", () => {
-    const dock = dockField();
-    if (state.dockedRight && !state.bottomActive && dock?.dataset.draftFor === draftKey()) writeText(dock.value);
-  });
 
   return {
     topicKey,

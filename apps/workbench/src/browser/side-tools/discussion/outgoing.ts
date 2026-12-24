@@ -4,7 +4,7 @@ import { DRAFTS, createStore, isExcerpt, isNote, type Draft, type Drafts, type N
 import type { Reading } from "./reading.js";
 import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { accessEnded, errorText, imApi, projectId, titleOf, type DiscussionState, type Room } from "./room.js";
-import { askName, inView, showMessages } from "./steps.js";
+import { askName, focusBox, inView, showMessages } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 
 /** What is asked of the service. A message of someone else is kept by identity only; words quoted from outside, and where from, are what is sent. */
@@ -152,6 +152,8 @@ export function createOutgoing(state: DiscussionState, changed: () => void) {
       else if (!store.onlyHere(key) && here.get(key) === entry) here.delete(key);
     },
     onlyHere: store.onlyHere,
+    /** One is kept there, whoever is known to be here now: while a room opens nobody is, and `get` tells nothing. */
+    taken: (key: string) => Boolean(here.get(key)?.asking || parse(store.read(key))),
     drop(key: string, entry: Outgoing) {
       if (here.get(key) === entry) {
         here.delete(key);
@@ -398,6 +400,19 @@ export function createSender(
     return { id: entry.id, topic: entry.ask.topic, cause: entry.cause };
   };
 
+  /** Says its copy is gone from here, with the way back: these may be the only words they have of it. */
+  const offerBack = (key: string, entry: Outgoing, said: string, duration: "long" | number = "long") =>
+    window.molisToast?.(said, {
+      duration,
+      undo: () => {
+        // The next one has its place meanwhile. Neither is given up for the other, and there is time to see to that one first.
+        if (outgoing.taken(key)) return offerBack(key, entry, globalThis.t.text("workbench.discussion.undo-later"), 30_000);
+        outgoing.put(key, entry);
+        view.paintNotices();
+        if (key === keyOf(entry.ask.kind) && inView()) focusBox(state);
+      },
+    });
+
   const kinds = (): Kind[] => (state.target.threadId ? ["message", "topic", "share", "conclusion"] : ["message", "topic", "conclusion"]);
   /** What the page offers for what is not settled in the open conversation. */
   const settle = {
@@ -465,6 +480,9 @@ export function createSender(
       if (!entry.asking) outgoing.drop(key, entry);
       stopWaiting();
       view.paintNotices();
+      if (entry.asking || entry.state === "confirmed") return;
+      const { t } = globalThis;
+      offerBack(key, entry, entry.state === "refused" ? t.text("workbench.discussion.discarded") : t.text("workbench.discussion.stopped-checking"));
     },
   };
   /** Something may have become of one that another window sent, or that nobody has answered for. */

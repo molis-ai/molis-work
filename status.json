@@ -1,6 +1,6 @@
 {
   "revision": "c42a6f103bf3074f6008b5febd0f13ed8843bba0",
-  "generatedAt": "2026-12-24T00:14:06Z",
+  "generatedAt": "2026-12-24T00:18:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10117,6 +10117,14 @@
     {
       "number": 3877,
       "title": "115-9 ④ · 去修复，修好以后一张卡提交并推送"
+    },
+    {
+      "number": 3879,
+      "title": "边界检查的宿主目录名单加上 horizontal/sessions"
+    },
+    {
+      "number": 3880,
+      "title": "124-8 · ④ 一变就跑：盯住一件东西，别人改了它，工作流就自己开始"
     }
   ]
 }

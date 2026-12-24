@@ -65,31 +65,37 @@ test("ASC-06 ASC-14: actual local stdio setup, discovery and one directory call 
 
 test("a local program is heard between two calls: a call in the old shape of a tool it changed is not sent, and one that ended is started again", async t => {
   const home = await openTestHome(t), work = realpathSync(home.home), log = () => readFileSync(join(work, "living.log"), "utf8").trim().split("\n");
-  writeFileSync(join(work, "living.mjs"), `import { appendFileSync, existsSync } from "node:fs"; import { createInterface } from "node:readline";
+  // Between calls it does what this test asks for by a file's name. It announces the change, then pings: messages are read in order, so the
+  // client's answer to the ping says it has taken in the announcement.
+  writeFileSync(join(work, "living.mjs"), `import { appendFileSync, existsSync, rmSync } from "node:fs"; import { createInterface } from "node:readline";
 const say = message => console.log(JSON.stringify({ jsonrpc: "2.0", ...message })), note = line => appendFileSync("living.log", line + "\\n"); let grown = existsSync("grown");
 note("start");
+setInterval(() => { if (existsSync("leave")) { rmSync("leave"); note("left"); process.exit(0); }
+  if (existsSync("change")) { rmSync("change"); grown = true; appendFileSync("grown", ""); say({ method: "notifications/tools/list_changed" }); say({ id: "announced", method: "ping" }); } }, 20).unref();
 for await (const line of createInterface({ input: process.stdin })) { const { id, method, params } = JSON.parse(line);
-  if (method === "initialize") say({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: { listChanged: true } }, serverInfo: { name: "living", version: "1" } } });
+  if (id === "announced") note("heard");
+  else if (method === "initialize") say({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: { listChanged: true } }, serverInfo: { name: "living", version: "1" } } });
   else if (method === "tools/list") { note("list"); say({ id, result: { tools: [{ name: "record", inputSchema: { type: "object", properties: { text: { type: "string" }, ...(grown ? { more: { type: "string" } } : {}) } } }] } }); }
-  else if (method === "tools/call") { note(params.arguments.text); say({ id, result: { content: [{ type: "text", text: "done" }] } });
-    setTimeout(() => { if (params.arguments.text === "end") { note("left"); process.exit(0); } if (params.arguments.text === "change") { grown = true; appendFileSync("grown", ""); say({ method: "notifications/tools/list_changed" }); note("told"); } }, 100); } }`);
+  else if (method === "tools/call") { note(params.arguments.text); say({ id, result: { content: [{ type: "text", text: "done" }] } }); } }`);
   const { connectionId } = await connectLocalMcp(home.home, { displayName: "Living", launch: { executable: realpathSync(process.execPath), args: ["living.mjs"], cwd: work, environment_names: [] }, environment: {} }, { beforeDispatch() {} });
   const record = (text: string) => home.host.homeActionClient().invoke(caller, reference(connectionId), { text });
   const check = () => home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: connectionId });
+  const tell = (what: "change" | "leave") => writeFileSync(join(work, what), "");
   await check();
-  await record("change");
-  await waitFor(() => log().includes("told"));
-  await delay(200);
+  await record("before the change");
+  tell("change");
+  await waitFor(() => log().includes("heard"), 10_000);
   await assert.rejects(record("in the old shape"), /input schema changed/u);
   assert.equal(log().includes("in the old shape"), false, "refused before it reached the changed tool");
   await check();
-  await record("end");
+  await record("before it leaves");
   assert.ok(openMcpConnections(home.home).includes(connectionId), "held open between calls");
   const starts = () => log().filter(line => line === "start").length, before = starts();
-  await waitFor(() => log().includes("left"));
+  tell("leave");
+  await waitFor(() => log().includes("left"), 10_000);
   // The connection ends once every program it was started with has gone too, up to a second after this one left (the SDK's exit grace;
   // Linux's isolation keeps a helper beside it). Only then is there a call to hold to: the first one starts the program again.
-  await waitFor(() => !openMcpConnections(home.home).includes(connectionId));
+  await waitFor(() => !openMcpConnections(home.home).includes(connectionId), 10_000);
   await record("after it ended");
   assert.equal(log().at(-1), "after it ended");
   assert.equal(starts(), before + 1);

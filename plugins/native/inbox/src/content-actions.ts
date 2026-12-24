@@ -44,7 +44,7 @@ export function prepareInboxIntakeOffers(input: FragmentOffersInput): FragmentAc
 export const inboxDirectoryListAction = defineDirectoryListAction("inbox.directory.list", ["inbox:read"]);
 export const inboxSubjectAction = defineSubjectContextAction("inbox.subject.read", "inbox_entry", "Inbox item", ["inbox:read"]);
 /** System search: open entries by title, reason and source. The related material's body stays with its owner (Feed keeps it encrypted). */
-const searchEntries = defineSearchEntriesAction("inbox.search.entries", [{ kind: "inbox_entry", title: "Inbox item", surface: INBOX_PLUGIN_ID, glyph: "inbox", watchable: true }], "Inbox items", ["inbox:read"]);
+const searchEntries = defineSearchEntriesAction("inbox.search.entries", [{ kind: "inbox_entry", title: "Inbox item", surface: INBOX_PLUGIN_ID, glyph: "inbox" }], "Inbox items", ["inbox:read"]);
 /** The search source's refresh policy sits on the source action itself: re-list when the person comes back to the page. */
 export const inboxSearchEntriesAction = { ...searchEntries, action: { ...searchEntries.action, search_source: { ...searchEntries.action.search_source!, refresh: { revalidate_on_visible: true } } } };
 export const inboxWorkEventsAction = defineWorkEventsAction("inbox.events", ["inbox_entry"], "Inbox events", ["inbox:read", "feed:read"], ["attention-created"]);

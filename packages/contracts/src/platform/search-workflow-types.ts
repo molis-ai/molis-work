@@ -125,7 +125,7 @@ export interface SearchSourceKind {
   glyph?: string;
   /**
    * One of these can be waited for to change (`services.due.watch`): whenever one is created, changed or deleted here, its owner names it, by the
-   * `result_subject` of the command that did it or by `subjects` in `services.ui.invalidate`. Left out, a person is told it cannot be watched yet.
+   * new version its command answers with (`result_subject`), by `removes_subject`, or by `subjects` in `services.ui.invalidate`. Left out, a person is told it cannot be watched yet.
    */
   watchable?: true;
 }

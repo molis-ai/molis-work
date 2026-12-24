@@ -169,6 +169,23 @@ test("DRT-05 a go with a draft key and a step answers ready with its carry once 
   assert.match(await browser.evaluate<string>("document.querySelector('[data-toast]')?.textContent || ''"), /模型已连接/u);
 });
 
+test("DRT-05 with platform credits on and nobody signed in, saving a service of one's own is no model for the page that asked; turning the credits off is", { timeout: 150_000 }, async t => {
+  const at = await open(t, "single");
+  if (!at) return;
+  const { browser, standIn, source, go, went } = at;
+  await browser.evaluate(`fetch("/api/settings/models/managed", { method: "POST", headers: molisWorkControlHeaders(), body: JSON.stringify({ active_track: "managed" }) }).then(r => { if (!r.ok) throw new Error(String(r.status)); })`);
+  await go(source, { kind: "model" }, CARRY);
+  await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
+  await saveFirstModel(browser, standIn.baseUrl);
+  await browser.waitFor("[...document.querySelectorAll('[data-model-settings]')].some(node => node.textContent.includes('已保存。平台积分开着'))", 20_000);
+  assert.equal(await browser.evaluate("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState"), "waiting", "the page that asked is not told a model is there");
+  assert.equal(await source.evaluate("window.went === undefined"), true);
+  // The switch is the person's: once they turn it off their own is the default, and the settings close onto the page.
+  await browser.evaluate("(() => { const box = document.querySelector('[data-managed-enabled]'); box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); })()");
+  await source.waitFor("window.went !== undefined", 20_000);
+  assert.deepEqual(await went(source), { status: "ready", carry: CARRY });
+});
+
 test("DRT-22 a page that ended its go gets nothing, nor does its next arrived(); the saved model stays in the settings", { timeout: 150_000 }, async t => {
   const at = await open(t, "single");
   if (!at) return;

@@ -21,7 +21,7 @@ test("a link in a page goes by itself: to the message box with its address, into
   if (!b) return;
   const { left, right, goals, pages, id, projectId, homeDirectory, evaluate, waitFor, frameAt, mouse, carry, chip, undo, box, place } = b, address = "https://example.com/signup?day=1";
   // What a page of a plugin shows of somebody's writing: a link to the web, and one to an object of this project.
-  await left.evaluate(`document.querySelector('[data-assistant-context] h1').insertAdjacentHTML('afterend', '<p><a id="web" href="${address}">报名说明</a> · <a id="object" href="/projects/${projectId}/?openObject=pages_document&openItem=${id}">看指引</a> · <a id="settings" href="/settings/models">设置</a></p>')`);
+  await left.evaluate(`document.querySelector('[data-assistant-context] h1').insertAdjacentHTML('afterend', '<p><a id="web" href="${address}">报名说明</a> · <a id="object" href="/projects/${projectId}/?openObject=pages_document&openItem=${id}">看指引</a> · <a id="settings" href="/settings/models">设置</a> · <a id="badge" href="https://example.com/badge" style="display:inline-block"><img alt="报名状态" width="30" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a></p>')`);
   const at = async (link: string): Promise<Point> => {
     const [frame, inside] = [await frameAt(goals), await left.evaluate<Point>(`(() => { const r = document.getElementById('${link}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`)];
     return { x: frame.left + inside.x, y: frame.top + inside.y };
@@ -35,6 +35,27 @@ test("a link in a page goes by itself: to the message box with its address, into
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   assert.match((await evaluate<string[]>(strip))[0]!, /报名说明/);
+  await undo();
+
+  // One that is a picture is as much a link.
+  await lift("badge", box);
+  await chip("报名状态");
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${taken} === 1 && ${clean}`);
+  assert.match((await evaluate<string[]>(strip))[0]!, /报名状态/);
+  await undo();
+
+  // One of the workbench's own page stays in the hand when what it stood in is drawn again, as a reply still being written is.
+  const own = await evaluate<Point>("(() => { document.body.insertAdjacentHTML('beforeend', '<a id=\"own\" href=\"https://example.com/own\" style=\"position:fixed;left:45%;top:120px;z-index:99999;padding:8px;background:#fff\">回复里的链接</a>'); const r = document.getElementById('own').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+  await mouse("mousePressed", own.x, own.y);
+  await carry(own, box);
+  await chip("回复里的链接");
+  await evaluate("document.getElementById('own').remove()");
+  await new Promise(resolve => setTimeout(resolve, 400));
+  await mouse("mouseMoved", box.x + 1, box.y);
+  await chip("回复里的链接");
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${taken} === 1 && ${clean}`);
   await undo();
 
   // The document beside it: shown first, and what is written leads to the address.

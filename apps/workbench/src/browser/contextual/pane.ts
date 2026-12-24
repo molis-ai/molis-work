@@ -1,5 +1,5 @@
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
-import { CARRY_EDGE_EVENT, putAgain, type CarryDetail, type DroppedFiles } from "./carry-source.js";
+import { barAsking, CARRY_EDGE_EVENT, putAgain, type CarryDetail, type DroppedFiles } from "./carry-source.js";
 import { createContextApi, deliver, type PaneHost, type SelectionOnly } from "./api.js";
 import { anchorFor, coarse, listenToSelection, observeObjects, type MakeToolbar, type ToolbarView } from "./view.js";
 
@@ -18,7 +18,7 @@ export function mount(host: PaneHost | SelectionOnly, makeToolbar: MakeToolbar) 
   if (window.parent === window || !document.body.matches("[data-side-view]")) return;
   const api = createContextApi(host.route);
   let shown: SurfaceFocus | null = null;
-  const say = (message: { type: string; key?: string; pointed?: string[] }) => {
+  const say = (message: { type: string; key?: string; pointed?: string[]; x?: number; y?: number }) => {
     if (shown) parent.postMessage({ ...message, context_id: shown.context_id }, location.origin);
   };
   const toolbar = makeToolbar({
@@ -43,6 +43,11 @@ export function mount(host: PaneHost | SelectionOnly, makeToolbar: MakeToolbar) 
       event.preventDefault();
       say({ type: "workbench-context-summon" });
     }
+    const bar = barAsking(event);
+    if (!bar || !shown) return;
+    event.preventDefault();
+    const { left: x, bottom: y } = bar.getBoundingClientRect();
+    say({ type: "workbench-context-places", x, y });
   });
   // 「说一句就建」 in a side tool: its panel opens in the page around, which has the room and the result card.
   const asked = new Map<number, () => void>();

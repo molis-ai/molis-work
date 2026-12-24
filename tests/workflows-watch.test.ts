@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test, { type TestContext } from "node:test";
+import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { WORKFLOWS_PLUGIN_ID, workflowsActions as w, type AutoView, type RunSummary } from "@molis-ai/molis-work-plugin-workflows";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { openWorkflowsHome } from "./fixtures/workflows-home.js";
+
+// 124-8 ④ on a real Host: a workflow starts because one object of a plugin changed. The registry's own times are tests/scheduler.test.ts, and
+// what a workflow makes of a change tests/workflows-auto.test.ts; here is who is heard, and as whose change.
+const TODO = builtinPluginUuid("todo");
+const PAGES = builtinPluginUuid("pages"), RISK = builtinPluginUuid("risk"), COGNIA = builtinPluginUuid("cognia"), JELLY = builtinPluginUuid("jelly"), LINGGUANG = builtinPluginUuid("lingguang"), FEED = builtinPluginUuid("feed"), DATASET = builtinPluginUuid("dataset");
+interface Item { readonly id: string; readonly title: string; readonly notes: string }
+
+async function world(t: TestContext) {
+  const s = await openWorkflowsHome(t, { plugins: ["todo"] });
+  const todo = async <T = { item: Item }>(action: string, input: object) => await s.client.invoke(await s.host.localPersonContext(s.project.reference), { capability_id: `todo.items.${action}`, provider_id: TODO }, input) as T;
+  const make = async (title: string) => (await todo("create", { title })).item.id;
+  const step = (step_id: string, action: string, input: Record<string, string>) => ({ step_id, type: "ability", title: action, group: "Todo", action: { capability_id: `todo.items.${action}`, provider_id: TODO }, input: Object.fromEntries(Object.entries(input).map(([name, value]) => [name, { value }])) });
+  const services = () => runningPartitionPlatformServices(s.home)!, waits = () => services().due.entries({ partition_id: s.projectId }).items.filter(entry => entry.plugin_id === WORKFLOWS_PLUGIN_ID && entry.entry_key.startsWith("watch:"));
+  const runs = async (id: string) => (await s.ok<{ items: RunSummary[] }>("GET", `/workflows/${id}/runs`)).items, auto = async (id: string) => (await s.ok<{ auto: AutoView | null }>("GET", `/workflows/${id}`)).auto;
+  /** A workflow that watches one to-do, turned on from the platform's card. */
+  const watching = async (title: string, item: string, steps: readonly object[]) => {
+    const { workflow_id } = await s.save(title, steps, { watch: { owner: TODO, kind: "todo_item", id: item, title: "盯着的" } });
+    const asks = { action: w.autoOpen.capability_id, request_id: (await s.ok<{ request: string }>("GET", `/workflows/${workflow_id}/auto`)).request + ":skip:do" }, card = (await s.grantCard({ operation: "read", ...asks })).body;
+    assert.deepEqual((await s.grantCard({ operation: "allow", ...asks, shown: card.shown, request_key: randomUUID() })).body, { decided: true });
+    return workflow_id;
+  };
+  /** The quiet after the last change is over. */
+  const quiet = async () => { const [next] = waits(); assert.ok(next, "nothing waits"); await services().timer.fire(new Date(Date.parse(next.due_at) + 1000)); };
+  const settledRun = async (id: string, count: number) => {
+    for (const end = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 25))) { const found = await runs(id); if (found.length === count) return (await s.settled(found[0]!.run_id)).run; assert.ok(Date.now() < end, `run ${count} begins`); }
+  };
+  return { ...s, todo, make, step, waits, runs, auto, watching, quiet, settledRun };
+}
+
+test("124-8 a plugin whose objects can be watched says exactly which one was changed or deleted, also when one command does it to several, and nothing for what only stands beside it", { timeout: 160_000 }, async t => {
+  const s = await openWorkflowsHome(t, { plugins: ["pages", "risk", "cognia", "jelly", "lingguang", "feed", "dataset", "todo"] }), { due } = runningPartitionPlatformServices(s.home)!;
+  const call = async <T>(provider_id: string, capability_id: string, input: object) => await s.client.invoke(await s.host.localPersonContext(s.project.reference), { capability_id, provider_id }, input) as T;
+  const owner = { install_id: "probe", plugin_id: WORKFLOWS_PLUGIN_ID, partition_id: s.projectId }, far = new Date(Date.now() + 86_400_000);
+  /** What whoever waits for each of `ids` hears once `act` is done. */
+  const heard = async (plugin_uuid: string, kind: string, ids: readonly string[], act: () => Promise<unknown>) => {
+    for (const id of ids) due.watch(owner, id, { subject: { plugin_uuid, kind, id }, quiet_ms: 3_600_000, most_ms: 3_600_000 });
+    await act();
+    const told = ids.map(id => { const change = due.dueNow({}, far).due.find(entry => entry.install_id === "probe" && entry.entry_key === id)?.change; return change ? change.gone ? "gone" : "changed" : "nothing"; });
+    for (const id of ids) due.cancel(owner, id);
+    return told;
+  };
+  const day = { kind: "task", start_date: "2026-12-24", end_date: "2026-12-24" };
+
+  const { risk } = await call<{ risk: { risk_id: string } }>(RISK, "risk.create", { title: "延期", statement: "可能晚一周", impact: "high", likelihood: "low" });
+  assert.deepEqual(await heard(RISK, "risk", [risk.risk_id], () => call(RISK, "risk.review.cancel", { risk_id: risk.risk_id })), ["nothing"], "what was deleted is its review, not the risk");
+  assert.deepEqual(await heard(RISK, "risk", [risk.risk_id], () => call(RISK, "risk.update", { risk_id: risk.risk_id, statement: "可能晚两周" })), ["changed"]);
+
+  const folder = async (texts: Record<string, string>) => {
+    const { preview } = await call<{ preview: { id: string } }>(COGNIA, "cognia.import.preview", { kind: "markdown", name: "资料", locator: "local:/fixture", files: Object.entries(texts).map(([path, text]) => ({ path, data: Buffer.from(text).toString("base64") })) });
+    return (await call<{ receipt: { source_id: string; material_ids: string[] } }>(COGNIA, "cognia.import.commit", { preview_id: preview.id })).receipt;
+  };
+  const { source_id, material_ids } = await folder({ "一.md": "第一版", "二.md": "没变" });
+  assert.deepEqual(await heard(COGNIA, "cognia_material", material_ids, () => folder({ "一.md": "第二版", "二.md": "没变" })), ["changed", "nothing"]);
+  assert.deepEqual(await heard(COGNIA, "cognia_material", material_ids, () => call(COGNIA, "cognia.source.delete", { id: source_id })), ["gone", "gone"]);
+
+  const item = async (title: string) => (await call<{ item: { id: string } }>(JELLY, "jelly.item.create", { item: { title, ...day } })).item.id, items = [await item("甲"), await item("乙")], third = await item("丙");
+  assert.deepEqual(await heard(JELLY, "jelly_item", [...items, third], () => call(JELLY, "jelly.entries.change", { entries: items, change: "complete" })), ["changed", "changed", "nothing"]);
+  assert.deepEqual(await heard(JELLY, "jelly_item", items, () => call(JELLY, "jelly.entries.change", { entries: items, change: "delete" })), ["gone", "gone"]);
+  assert.deepEqual(await heard(JELLY, "jelly_item", [third], () => call(JELLY, "jelly.item.delete", { id: third })), ["gone"]);
+  const { note } = await call<{ note: { id: string } }>(JELLY, "jelly.note.save", { title: "随手", body: "一句" });
+  assert.deepEqual(await heard(JELLY, "jelly_note", [note.id], () => call(JELLY, "jelly.note.delete", { id: note.id })), ["gone"]);
+
+  const { spark } = await call<{ spark: { id: string } }>(LINGGUANG, "lingguang.create", { body: "一个念头" });
+  assert.deepEqual(await heard(LINGGUANG, "lingguang_spark", [spark.id], () => call(LINGGUANG, "lingguang.discard", { ids: [spark.id] })), ["gone"]);
+  const { document } = await call<{ document: { id: string } }>(PAGES, "pages.create", { title: "稿子" });
+  assert.deepEqual(await heard(PAGES, "pages_document", [document.id], () => call(PAGES, "pages.delete", { id: document.id })), ["gone"]);
+
+  // An answer that names the object without a new version left it as it was; a delivery that cannot name the version is told where the table is written.
+  const { dataset } = await call<{ dataset: { id: string } }>(DATASET, "dataset.create", { title: "名单" }), table = (capability_id: string, input: object) => heard(DATASET, "dataset", [dataset.id], () => call(DATASET, capability_id, input));
+  const row = { item_id: dataset.id, columns: [{ key: "name", title: "名字" }], rows: [{ key: "one", cells: ["小林"] }] };
+  assert.deepEqual([await table("dataset.content.append", row), await table("dataset.content.append", row), await table("dataset.snapshot", { id: dataset.id }), await table("dataset.delete", { id: dataset.id })], [["changed"], ["nothing"], ["nothing"], ["gone"]]);
+  const remind_at = new Date(Date.now() + 3_600_000).toISOString(), { item: todo } = await call<{ item: { id: string } }>(TODO, "todo.items.create", { title: "回信", remind_at });
+  assert.deepEqual(await heard(TODO, "todo_item", [todo.id], () => call(TODO, "todo.reminders.acknowledge", { id: todo.id, remind_at })), ["nothing"], "a reminder that was seen changes nothing");
+
+  const { source } = await call<{ source: { source_id: string } }>(FEED, "feed.sources.register", { kind: "address", url: "https://example.invalid/feed.xml", name: "取不到的" });
+  assert.deepEqual(await heard(FEED, "source", [source.source_id], () => call(FEED, "feed.sources.sync", { source_id: source.source_id }).catch(() => undefined)), ["nothing"], "it was only looked at, and nothing came");
+  assert.deepEqual(await heard(FEED, "source", [source.source_id], () => call(FEED, "feed.sources.update", { source_id: source.source_id, name: "换个名字" })), ["changed"]);
+  assert.deepEqual(await heard(FEED, "source", [source.source_id], () => call(FEED, "feed.sources.delete", { source_id: source.source_id, history_decision: "retain_history" })), ["gone"]);
+});
+
+test("124-8 the object it watches is changed: it runs once when that is quiet; what its own step then does to it, and another object, start nothing", { timeout: 120_000 }, async t => {
+  const s = await world(t), item = await s.make("周六的报名"), beside = await s.make("别的事");
+  const id = await s.watching("报名变了就记一笔", item, [s.step("step-note1", "update", { id: item, notes: "看过了" })]);
+  assert.deepEqual([(await s.auto(id))?.on, s.waits()], [true, []]);
+  await s.todo("update", { id: beside, notes: "x" });
+  assert.deepEqual(s.waits(), []);
+  await s.todo("update", { id: item, title: "周六的报名（改）" }); await s.todo("update", { id: item, title: "周六的报名（再改）" });
+  assert.equal(s.waits().length, 1);
+  await s.quiet();
+  const run = await s.settledRun(id, 1);
+  assert.deepEqual([run.state, run.by?.kind, (await s.todo("get", { id: item })).item.notes], ["done", "change", "看过了"]);
+  // Its own step changed that very to-do: it is asked about once more, and finds that nobody else did.
+  await s.quiet();
+  assert.deepEqual([(await s.runs(id)).length, s.waits()], [1, []]);
+  await s.todo("update", { id: item, title: "又改了" });
+  await s.quiet();
+  assert.equal((await s.settledRun(id, 2)).state, "done");
+});
+
+test("124-8 two workflows that change what the other watches stop at the second turn, and one whose object is deleted is turned off", { timeout: 120_000 }, async t => {
+  const s = await world(t), one = await s.make("甲"), two = await s.make("乙");
+  const first = await s.watching("改了甲就改乙", one, [s.step("step-two-1", "update", { id: two, notes: "跟着甲" })]), second = await s.watching("改了乙就改甲", two, [s.step("step-one-1", "update", { id: one, notes: "跟着乙" })]);
+  await s.todo("update", { id: one, title: "甲改了" });
+  await s.quiet(); await s.settledRun(first, 1);
+  await s.quiet(); await s.settledRun(second, 1);
+  await s.quiet();
+  assert.deepEqual([(await s.runs(first)).length, (await s.auto(first))?.on, (await s.auto(first))?.note?.kind, (await s.auto(second))?.on], [1, false, "loop", true]);
+  await s.todo("delete", { id: two });
+  await s.quiet();
+  assert.deepEqual([(await s.auto(second))?.on, (await s.auto(second))?.note?.kind, (await s.runs(second)).length, s.waits()], [false, "gone", 1, []]);
+});

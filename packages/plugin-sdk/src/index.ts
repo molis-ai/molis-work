@@ -356,6 +356,7 @@ export {
   type PartitionStores,
   type PartitionStoresOptions,
 } from "./partition-stores.js";
+export { ObjectChanges } from "./object-changes.js";
 
 export type { PluginSyncClient, SyncAggregateDefinition, SyncAggregateRecords, SyncPortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 

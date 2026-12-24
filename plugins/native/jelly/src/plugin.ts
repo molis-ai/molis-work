@@ -34,7 +34,7 @@ export function createJellyPlugin(): PluginDefinition {
       if (jellyWindowNeeded(database, localDate()) && (!due || !jellyWindowPending(due))) await roll();
       const stores: JellyStores = createPartitionStores(database, db => new JellyStore(db), {
         label: "Jelly",
-        afterWrite: () => armJellyWindow(database, due),
+        afterWrite: store => { armJellyWindow(database, due); store.changes.tell(ui); },
       });
       if (!services.fixedVersions) throw new ActionError("actions.unredeemed", "The host did not provide fixed versions for Jelly", { text_key: "common.error.unavailable" });
       return {

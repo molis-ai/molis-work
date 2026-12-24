@@ -8,7 +8,7 @@ import type { AgentStartAuthority, AgentHost } from "@molis-ai/molis-work-servic
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ASSISTANT_DUE_OWNER } from "./assistant-followups.js";
 import { attachPlatformDue, platformDueEntries } from "../partition-platform-services.js";
-import { assistantHandedRegistration } from "./assistant-handed.js";
+import { asHanded, assistantHandedRegistration } from "./assistant-handed.js";
 import { ExecutorHandedWorks, executorHandedRegistration } from "./executor-handed.js";
 import type { HoldFolder } from "./assistant-hosted.js";
 import { assistantScheduledRegistration } from "./assistant-scheduled.js";
@@ -226,7 +226,9 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         .catch(error => hostLog.warn("memory", "learning_not_queued", error));
     },
     defaultFolder, chosenFolder,
-    authority: async (work, origin, locale, namedSkills, autoSkills, categories, sent) => work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantRoundActions(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
+    authority: async (given, origin, locale, namedSkills, autoSkills, categories, sent) => {
+      const work = asHanded(store, given, origin?.source === "host");
+      return work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantRoundActions(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
       (view, input, output, step) => service.outcomes.recordResult(work, view, input, output, origin?.source !== "card", step), service.delegation(work),
       (view, call) => service.dispatcher.trackUnsettled(work, view, call), service.memory.memoryTools(work, origin?.source === "host"), () => store.confirmAlways(WEB_ACTOR),
       view => service.dispatcher.noteDispatched(work, view), sent && assistantTurnContext(work, sent), locale, namedSkills, service.delivery(work), autoSkills, (key, automatic) => store.policies.hold(WEB_ACTOR, key, automatic),
@@ -236,7 +238,8 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       // The platform memory, under the Assistant's switch: re-read and injected by the runtime as data.
       memory: task => service.memory.memoryForRound(work, task),
       // The person's role for the round: a new choice resolved now, or the session's pinned version (the Host checks it again at dispatch).
-      ...await roleResolvers(ports, workReference(work)) }),
+      ...await roleResolvers(ports, workReference(work)) });
+    },
     characters: project => assistantRoleCatalog(personClient(project)),
     resolveRole: project => assistantResolveRole(personClient(project)),
     projectTitle: ports.projectTitle,

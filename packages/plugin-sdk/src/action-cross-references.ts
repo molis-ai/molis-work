@@ -287,7 +287,10 @@ function handlesKinds(target: Declared, offered: readonly string[]): boolean {
  * Declared at all, it is an object: the shape check does not read it, so invalid shapes are reported here alongside `result_subject`.
  */
 function inputSubjectProblems(source: Declared): string[] {
-  const declared = source.action.input_subject;
+  const { input_subject: declared, removes_subject: removes } = source.action;
+  if (removes !== undefined && (removes !== true || source.operation !== "command" || (source.action.subject_kinds as readonly string[] | undefined)?.length !== 1 || !declared && !schemaPathExists(source.action.input_schema, "id"))) {
+    return [`能力 ${source.key} 写了删掉的就是输入里那一件（removes_subject），要是命令、只涉及一种对象，并能从输入里认出是哪一件`];
+  }
   if (declared === undefined || declared === null) return [];
   if (!isRecord(declared)) return [`能力 ${source.key} 的输入对象声明必须是对象，写明 id（可加 expected_revision）在输入里的路径`];
   const positions = declared.expected_revision === undefined ? [declared.id] : [declared.id, declared.expected_revision];

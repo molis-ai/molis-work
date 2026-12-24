@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PERSONAL_SPACE_PROJECT_ID, actionFieldOptions, isIrreversible, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { PluginInvalidateTarget } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest, ownPartitionStores, readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
 import { presentationFormFields, presentationOverviewProblems, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -33,7 +33,7 @@ const TODAY = "2026-09-28";
 function partition(t: { after(fn: () => void): void }, home: string, project_id: string, now: () => Date) {
   const store = openTodoStore(home, now, project_id);
   const service = new ActionService();
-  const notices: InvalidateTarget[] = [];
+  const notices: PluginInvalidateTarget[] = [];
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
     definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)), today: () => TODAY, now,
       ui: { invalidate: target => notices.push(target ?? {}) } }) });
@@ -91,7 +91,13 @@ test("113-B2 Todo publishes only committed changes, with their subjects and affe
   const create = { title: "回信", request_id: "follow-up", remind_at };
   const { item } = await f.me.invoke(actions.create, create);
   const subject = { kind: "todo_item", id: item.id };
-  const take = () => f.notices.splice(0).map(({ topics, subjects }) => ({ topics: [...topics!].sort(), subjects }));
+  // One notice for the pages; what became of each item goes beside it, for whoever waits for one (`services.due.watch`).
+  let became: unknown[] = [];
+  const take = () => {
+    const all = f.notices.splice(0);
+    became = all.filter(({ topics }) => !topics!.length).map(({ subjects, objects }) => [objects ?? "changed", subjects!.map(({ id }) => id)]);
+    return all.filter(({ topics }) => topics!.length).map(({ topics, subjects }) => ({ topics: [...topics!].sort(), subjects }));
+  };
   assert.deepEqual(take(), [{ topics: ["home", "mainline", "overview", "search", "self"], subjects: [subject] }]);
 
   await f.me.invoke(actions.create, create);
@@ -99,6 +105,7 @@ test("113-B2 Todo publishes only committed changes, with their subjects and affe
   assert.deepEqual(take(), []);
   await f.me.invoke(actions.acknowledgeReminder, { id: item.id, remind_at });
   assert.deepEqual(take(), [{ topics: ["mainline", "overview", "self"], subjects: [subject] }]);
+  assert.deepEqual(became, [], "seeing a reminder does not change the item");
   await f.me.invoke(actions.acknowledgeReminder, { id: item.id, remind_at });
   assert.deepEqual(take(), []);
 
@@ -110,6 +117,7 @@ test("113-B2 Todo publishes only committed changes, with their subjects and affe
   assert.deepEqual(take(), []);
   await f.me.invoke(actions.link, { id: item.id, add: { kind: "todo", subject: otherSubject, title: other.title, relation: "related", open: null, outcome: null } });
   assert.deepEqual(take(), [{ topics: ["home", "overview", "search", "self"], subjects: [subject, otherSubject] }]);
+  assert.deepEqual(became, [["changed", [item.id]]], "the one linked to is shown anew and did not change");
   await f.me.invoke(actions.batch, { ids: [item.id, other.id], change: { status: "done" } });
   assert.deepEqual(take(), [{ topics: ["home", "overview", "search", "self"], subjects: [subject, otherSubject] }]);
   await f.inA.invoke(actions.create, { title: "另一个分区" });
@@ -118,6 +126,7 @@ test("113-B2 Todo publishes only committed changes, with their subjects and affe
   take();
   await f.me.invoke(actions.remove, { id: dated.id });
   assert.deepEqual(take(), [{ topics: ["home", "mainline", "overview"], subjects: [{ kind: "todo_item", id: dated.id }] }]);
+  assert.deepEqual(became, [["gone", [dated.id]]]);
   await f.me.invoke(actions.remove, { id: other.id });
   assert.deepEqual(take(), [], "for a closed item the delete action's declared self and search topics suffice");
 });

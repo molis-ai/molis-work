@@ -14,7 +14,7 @@ import {
   type SourcesApi,
   type SourceSyncKind,
 } from "../contract/sources.js";
-import { sourceTopics } from "../application-support.js";
+import { sourceBecame, sourceTopics } from "../application-support.js";
 import { asText, optionalText, type Row } from "./items-model.js";
 import type { FeedSql } from "./sql.js";
 
@@ -130,7 +130,7 @@ export class SourcesModule implements SourcesApi {
       const eventType = forcedEventType ?? (current == null ? "source.created" : previous!.status !== source.status ? "source.status_changed" : "source.updated");
       this.appendEvent(source, eventType);
       const saved = this.get(source.project_id, source.source_id);
-      if (this.db.changed && !isDeepStrictEqual(previous, saved)) this.db.changed("source", source.source_id, sourceTopics(previous, saved));
+      if (this.db.changed && !isDeepStrictEqual(previous, saved)) this.db.changed("source", source.source_id, sourceTopics(previous, saved), sourceBecame(previous, saved));
       return saved;
     });
   }

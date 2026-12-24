@@ -29,7 +29,7 @@ export const sparkPublication = definePublishedKind<Pick<LingguangSpark, "title"
 });
 
 const read = ["lingguang:read"], write = ["lingguang:write"];
-const searchKinds = [{ kind: "lingguang_spark", title: "灵光", surface: LINGGUANG_PLUGIN_ID, glyph: "idea" }];
+const searchKinds = [{ kind: "lingguang_spark", title: "灵光", surface: LINGGUANG_PLUGIN_ID, glyph: "idea", watchable: true } as const];
 const subjectReader = defineSubjectContextAction("lingguang.subject.read", "lingguang_spark", "Lingguang idea", read);
 const searchEntriesDef = defineSearchEntriesAction("lingguang.search.entries", searchKinds, "Lingguang ideas", read);
 /** 灵光's part in the system search: sparks that are still kept. A discarded spark is no longer searchable or readable here. */
@@ -246,8 +246,8 @@ const content = defineWorkflowContentActions({ id: "lingguang", title: "灵光",
 
 // The delegated spark creation announces the one committed write.
 export const lingguangContentActions = { ...content,
-  create: { ...content.create!, action: { ...content.create!.action, invalidates: [] } },
-  receive: { ...content.receive, action: { ...content.receive.action, invalidates: [] } },
+  create: { ...content.create!, action: { ...content.create!.action, invalidates: [], result_subject: { id: "subject.id" } } },
+  receive: { ...content.receive, action: { ...content.receive.action, invalidates: [], result_subject: { id: "subject.id" } } },
 };
 
 /** The content protocol translates to the same business actions as HTTP and MCP. */

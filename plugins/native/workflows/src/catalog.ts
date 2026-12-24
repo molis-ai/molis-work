@@ -51,7 +51,7 @@ export interface Ability {
 }
 
 /** Objects a person can pick, by the plugin that lists them for the platform's search. */
-export interface ObjectSource { readonly action: ExactActionReference; readonly owner: string; readonly group: string; readonly kinds: readonly { readonly kind: string; readonly title: string; readonly glyph?: string }[] }
+export interface ObjectSource { readonly action: ExactActionReference; readonly owner: string; readonly group: string; readonly kinds: readonly { readonly kind: string; readonly title: string; readonly glyph?: string; /** Its owner says which one an action changed, so a workflow can start for that. */ readonly tells?: true }[] }
 
 type Schema = { readonly type?: unknown; readonly properties?: Record<string, Schema>; readonly items?: Schema; readonly required?: unknown; readonly enum?: readonly unknown[];
   readonly const?: unknown; readonly title?: string; readonly description?: string; readonly anyOf?: readonly Schema[]; readonly oneOf?: readonly Schema[]; readonly allOf?: readonly Schema[] };
@@ -175,7 +175,7 @@ export function abilitiesOf(directory: readonly ActionView[], views: readonly Ac
 
 export function objectSourcesOf(directory: readonly ActionView[]): ObjectSource[] {
   return directory.flatMap(view => view.action.search_source && ownerOf(view) !== WORKFLOWS_PLUGIN_ID && view.availability.available
-    ? [{ action: reference(view), owner: ownerOf(view), group: view.provider.title, kinds: view.action.search_source.kinds.map(({ kind, title, glyph }) => ({ kind, title, ...(glyph ? { glyph } : {}) })) }] : []);
+    ? [{ action: reference(view), owner: ownerOf(view), group: view.provider.title, kinds: view.action.search_source.kinds.map(({ kind, title, glyph, watchable }) => ({ kind, title, ...(glyph ? { glyph } : {}), ...(watchable && view.provider.kind === "plugin" ? { tells: true as const } : {}) })) }] : []);
 }
 
 /** A published rule a judge step can decide by, with the answers it can give. */

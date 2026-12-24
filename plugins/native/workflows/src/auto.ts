@@ -18,7 +18,11 @@ export type AbilityNow = (action: ActionReference) => Pick<Ability, "effect" | "
 export type AutoNote =
   | { readonly kind: "changed"; readonly by: "assistant" | "tool" | "computer"; readonly at: string }
   | { readonly kind: "busy"; readonly at: string }
-  | { readonly kind: "cut"; readonly at: string };
+  | { readonly kind: "cut"; readonly at: string }
+  /** What it watched was deleted. */
+  | { readonly kind: "gone"; readonly at: string }
+  /** It and the named workflow set each other off. */
+  | { readonly kind: "loop"; readonly at: string; readonly workflow_id: string; readonly title: string };
 
 /** One thing the person agreed to: what it is, and on which way it is done. `says` is for showing what was added since. */
 export interface Agreed { readonly line: string; readonly step_id?: string }
@@ -36,6 +40,8 @@ export interface AutoRecord {
   /** The steps and the start as they were when it was turned on, to go back to. */
   readonly was: { readonly steps: readonly WorkflowStep[]; readonly start?: WorkflowStart };
   readonly note?: AutoNote;
+  /** What it watches changed again while a run was not over: one more is due once that is. */
+  readonly owes?: { readonly at: string; readonly from?: readonly string[] };
 }
 
 const reference = ({ provider_id, capability_id }: ActionReference) => [provider_id, capability_id];
@@ -76,7 +82,8 @@ export function agreementOf(steps: readonly WorkflowStep[], start: WorkflowStart
     }
     return lines;
   };
-  return [...(start?.time ? [{ line: JSON.stringify([[], "", "start", "time"]) }] : []), ...walk(steps, [])];
+  // Another time adds nothing; a way to start, or another object to start for, does.
+  return [...(start?.time ? [{ line: JSON.stringify([[], "", "start", "time"]) }] : []), ...(start?.watch ? [{ line: JSON.stringify([[], "", "start", "watch", start.watch.owner, start.watch.kind, start.watch.id]) }] : []), ...walk(steps, [])];
 }
 const linesOf = (agreed: readonly Agreed[]): string[] => agreed.map(one => one.line).sort();
 export const agreedKeys = (steps: readonly WorkflowStep[], start: WorkflowStart | undefined, ability: AbilityNow): string[] => linesOf(agreementOf(steps, start, ability));

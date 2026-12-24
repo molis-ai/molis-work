@@ -123,6 +123,11 @@ export interface SearchSourceKind {
   kind: string; title: string; surface: string;
   /** The icon an object of this kind shows wherever the shell draws one (the SDK's `PLUGIN_ICON_NAMES`); none is a plain file (M8). */
   glyph?: string;
+  /**
+   * One of these can be waited for to change (`services.due.watch`): whenever one is created, changed or deleted here, its owner names it, by the
+   * `result_subject` of the command that did it or by `subjects` in `services.ui.invalidate`. Left out, a person is told it cannot be watched yet.
+   */
+  watchable?: true;
 }
 /**
  * An action's `search_source` role: the kinds it lists. `refresh` is this source's own policy; declaring one (or a command that

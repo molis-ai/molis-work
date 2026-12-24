@@ -1,6 +1,6 @@
 {
-  "revision": "597864784a611334a2cc2ba29adbd3f73c8b0f5a",
-  "generatedAt": "2026-12-24T07:55:25Z",
+  "revision": "9f538d5d0bbefd5d12a001a15c4a6a7c83e48274",
+  "generatedAt": "2026-12-24T08:02:24Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8954,7 +8954,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/597864784a611334a2cc2ba29adbd3f73c8b0f5a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/9f538d5d0bbefd5d12a001a15c4a6a7c83e48274/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10086,10 +10086,6 @@
       "title": "fix: 修复 2026-12-21 日评复核确认的 P1/P2 缺陷与文档/Skill 收口"
     },
     {
-      "number": 3880,
-      "title": "124-8 · ④ 一变就跑：盯住一件东西，别人改了它，工作流就自己开始"
-    },
-    {
       "number": 3910,
       "title": "打开平台积分后，点名的模型不再被换掉；分包收尾"
     },
@@ -10102,10 +10098,6 @@
       "title": "115-2A · 2A-3：任务板上的步骤本人能直接改"
     },
     {
-      "number": 3930,
-      "title": "「改一下再记」带了密钥时，直说没有记住"
-    },
-    {
       "number": 3933,
       "title": "保存自己的模型服务，不再关掉平台积分"
     },
@@ -10114,16 +10106,8 @@
       "title": "用例 · 盖卡用例在很挤的机器上不再误报"
     },
     {
-      "number": 3937,
-      "title": "132 审查补修 · 讨论的叫法和进度写成产品现在的样子，关掉一条不成立的待办"
-    },
-    {
       "number": 3938,
       "title": "132 审查补修 · 讨论里话题多时不再变慢"
-    },
-    {
-      "number": 3939,
-      "title": "从搜索提问后，框马上换成新对话的，旧草稿不会误发进去"
     },
     {
       "number": 3940,

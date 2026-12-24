@@ -73,10 +73,13 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     answer.catch(() => { if (lately === entry) lately = null; });
     return answer;
   };
-  /** As references to Git's words, so that a notification follows the person's language; `pull`: the one it opens. */
-  const tell = (channel_id: "note-done" | "note-stopped", key: string, title: GitReadText, body: GitReadText, pull?: Pick<Row, "repository" | "number">) => {
+  /**
+   * As references to Git's words, so that a notification follows the person's language; `number`: the pull request it opens, called by it: its title may change or not be read
+   * yet, and other words under the same key would make one they have seen new again. The page names its tab once it is open.
+   */
+  const tell = (channel_id: "note-done" | "note-stopped", key: string, title: GitReadText, body: GitReadText, number?: number) => {
     const said = (text: GitReadText): TextRef => ({ key: text.text_key, ...(text.text_args ? { args: textArgs(text.text_args) } : {}) });
-    return services.notifications?.send({ channel_id, key, title: said(title), body: said(body), ...(pull ? { open: { surface: GIT_PLUGIN_ID, id: pullId(pull.number), title: pulls.named(pull.repository, pull.number) } } : {}) });
+    return services.notifications?.send({ channel_id, key, title: said(title), body: said(body), ...(number === undefined ? {} : { open: { surface: GIT_PLUGIN_ID, id: pullId(number), title: `#${number}` } }) });
   };
 
   /** One round that cannot be read ends nothing else, unless the whole of it was taken back. */
@@ -91,16 +94,16 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       if (fix?.state === "running" || fix?.state === "waiting") {
         going = true;
         // It goes on only by their word, and holds up every later note until then. Said once each time it comes to that: the same words under the same key change nothing.
-        if (fix.held) await tell("note-stopped", `${comment_id}:held:${fix.held}`, { text_key: "git.notes.notice.held", text_args: { number } }, { text_key: "git.notes.notice.held-why", text_args: { executor: fix.executor } }, row);
+        if (fix.held) await tell("note-stopped", `${comment_id}:held:${fix.held}`, { text_key: "git.notes.notice.held", text_args: { number } }, { text_key: "git.notes.notice.held-why", text_args: { executor: fix.executor } }, number);
         continue;
       }
       // Nothing was begun: it was refused, or this computer stopped right then.
       const refused = row.refused ?? (fix ? null : { text_key: "git.notes.unbegun" } satisfies GitReadText);
-      if (refused) await tell("note-stopped", `${comment_id}:refused`, { text_key: "git.notes.notice.refused", text_args: { number } }, refused, row);
+      if (refused) await tell("note-stopped", `${comment_id}:refused`, { text_key: "git.notes.notice.refused", text_args: { number } }, refused, number);
       else if (fix && fix.state !== "gone") {
         const { executor, files } = fix, done = fix.state === "succeeded";
         await tell(done ? "note-done" : "note-stopped", `${comment_id}:${fix.state}`, { text_key: done ? "git.notes.notice.done" : "git.notes.notice.failed", text_args: { number } },
-          !done ? { text_key: "git.fix.failed", text_args: { executor } } : files.length ? { text_key: "git.notes.notice.done-files", text_args: { executor, count: files.length } } : { text_key: "git.fix.nothing", text_args: { executor } }, row);
+          !done ? { text_key: "git.fix.failed", text_args: { executor } } : files.length ? { text_key: "git.notes.notice.done-files", text_args: { executor, count: files.length } } : { text_key: "git.fix.nothing", text_args: { executor } }, number);
       }
       await stores().write(store => store.save({ ...row, told: true }));
     }
@@ -162,7 +165,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     // Another account than the one agreed to: whose word it would be is no longer the same.
     if (account !== watch.account) { await tell("note-stopped", `account:${watch.round}`, { text_key: "git.notes.notice.account" }, { text_key: "git.notes.notice.account-why", text_args: { account: watch.account } }); await close("account"); return; }
     for (const number of untoldLong(watch, found)) {
-      await tell("note-stopped", `long:${placeOf(repository, number)}:${watch.round}`, { text_key: "git.notes.notice.long", text_args: { number } }, { text_key: "git.notes.notice.long-why", text_args: { executor: watch.executor_title } }, { repository, number });
+      await tell("note-stopped", `long:${placeOf(repository, number)}:${watch.round}`, { text_key: "git.notes.notice.long", text_args: { number } }, { text_key: "git.notes.notice.long-why", text_args: { executor: watch.executor_title } }, number);
       await stores().write(store => { const now = store.watch(); if (now) store.keep({ ...now, long: [...now.long, placeOf(repository, number)] }); });
     }
     // One after another, in one folder: the next waits until this one has ended.

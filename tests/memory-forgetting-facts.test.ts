@@ -31,19 +31,19 @@ function storage(t: TestContext) {
 
 test("an accepted decision is a row that survives reopening, is answered again unchanged, and cannot take another selection", t => {
   const f = storage(t); let ledger = openMemoryLedger(f.input());
-  assert.deepEqual(ledger.forgetting.read(), { decisions: [] }, "a new Home has decided nothing");
+  assert.deepEqual(ledger.forgetting.read(), { decisions: [], leaving: [] }, "a new Home has decided nothing");
   const result = ledger.forgetting.accept(selection({ source_event_ids: ["original-b", "original-a"] }));
   assert.deepEqual({ ...result, accepted_at: accepted.accepted_at }, accepted);
   const first = ledger;
   ledger.close(); f.reopen(); ledger = openMemoryLedger(f.input());
   t.after(() => ledger.close());
-  assert.deepEqual(ledger.forgetting.read(), { decisions: [result] });
+  assert.deepEqual(ledger.forgetting.read(), { decisions: [result], leaving: [] });
   assert.deepEqual(ledger.forgetting.accept(selection()), result, "the order the sources are given in is not a different decision");
   for (const change of [
     { memories: [{ memory_id: "canonical", version: 5 }] }, { memories: [{ memory_id: "another", version: 4 }] },
     { candidates: [] }, { source_event_ids: ["original-a"] }, { selection_mode: "exact-identities" as const, source_event_ids: [] },
   ]) assert.throws(() => ledger.forgetting.accept(selection(change)), { code: "memory.conflict" });
-  assert.deepEqual(ledger.forgetting.read(), { decisions: [result] });
+  assert.deepEqual(ledger.forgetting.read(), { decisions: [result], leaving: [] });
   assert.throws(() => first.forgetting.read(), /memory ledger .*closed/i);
 });
 

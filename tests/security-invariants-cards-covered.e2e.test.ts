@@ -33,6 +33,14 @@ const KINDS = Object.keys(CARDS) as Kind[];
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 type Page = Awaited<ReturnType<typeof pluginFrameBrowser>>;
 
+/** Until no toast lies over this place of the window any more, a short one in place of the long: when that was, since the epoch. */
+async function cleared(browser: Browser, main: Page, place: { left: number; top: number; right: number; bottom: number }): Promise<number> {
+  await main.evaluate("pageHost.showToast('好了', { duration: 1200 })");
+  return browser.evaluate<number>(`new Promise(resolve => { const place = ${JSON.stringify(place)}, over = () => [...document.querySelectorAll("[data-toast], [data-molis-host-toast]")].some(toast => { const box = toast.getBoundingClientRect();
+    return toast.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && box.left < place.right && box.right > place.left && box.top < place.bottom && box.bottom > place.top; });
+    const look = () => over() ? requestAnimationFrame(look) : resolve(performance.timeOrigin + performance.now()); look(); })`);
+}
+
 /** `view`: the window the cards are drawn in, the workbench's own or a side view's. Each request that would write is counted in it, and turned down. */
 async function cards(browser: Browser, page: Page, main: Page, view: string, place: string) {
   const { command, sessionId } = browser, find = (kind: Kind, part = "") => `${view}.document.querySelector(${JSON.stringify(`${CARDS[kind].area} ${part}`.trim())})`, button = (kind: Kind) => find(kind, `[data-framed-control="${CARDS[kind].control}"]`);
@@ -78,7 +86,9 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
       return { box: over(document.querySelector("[data-work-bar]")), input: over(document.querySelector("[data-work-bar] .work-line-input")) }; })()`),
     /** The card, new, over a place at the foot of the page. */
     ask: async (kind: Kind, where = place, shows = true) => {
-      await page.evaluate(`void (() => { document.getElementById("card-place")?.remove(); const place = document.createElement("div"); place.id = "card-place"; place.style.cssText = ${JSON.stringify("position:fixed;z-index:9;" + where)};
+      // The card before it is gone first: two kinds are drawn alike.
+      await page.evaluate("document.getElementById('card-place')?.remove()"); await browser.waitFor(`!${view}.document.querySelector("[data-framed-area]")`);
+      await page.evaluate(`void (() => { const place = document.createElement("div"); place.id = "card-place"; place.style.cssText = ${JSON.stringify("position:fixed;z-index:9;" + where)};
         document.body.append(place); ${CARDS[kind].open}.catch(() => 0); })()`);
       await browser.waitFor(find(kind), 20_000);
       if (shows) await ready(kind); else await browser.waitFor(`${button(kind)} && !${button(kind)}.disabled`, 20_000);
@@ -91,14 +101,7 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
       assert.equal(await browser.evaluate(`(() => { const at = ${point}, frame = ${view}.frameElement, box = frame?.getBoundingClientRect() ?? { x: 0, y: 0 };
         return (!frame || document.elementFromPoint(at.x, at.y) === frame) && ${button(kind)}.contains(${view}.document.elementFromPoint(at.x - box.x, at.y - box.y)); })()`), true, `${kind}: the pointer goes through the toast to the button`);
     },
-    /** Until no toast lies over the card any more, a short one in place of the long: when that was, since the epoch. */
-    uncover: async (kind: Kind) => {
-      const card = await browser.evaluate(`(() => { const box = ${find(kind)}.getBoundingClientRect(), around = ${view}.frameElement?.getBoundingClientRect() ?? { x: 0, y: 0 }; return { left: around.x + box.left, top: around.y + box.top, right: around.x + box.right, bottom: around.y + box.bottom }; })()`);
-      await main.evaluate("pageHost.showToast('好了', { duration: 1200 })");
-      return browser.evaluate<number>(`new Promise(resolve => { const card = ${JSON.stringify(card)}, over = () => [...document.querySelectorAll("[data-toast], [data-molis-host-toast]")].some(toast => { const box = toast.getBoundingClientRect();
-        return toast.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && box.left < card.right && box.right > card.left && box.top < card.bottom && box.bottom > card.top; });
-        const look = () => over() ? requestAnimationFrame(look) : resolve(performance.timeOrigin + performance.now()); look(); })`);
-    },
+    uncover: async (kind: Kind) => cleared(browser, main, await browser.evaluate(`(() => { const box = ${find(kind)}.getBoundingClientRect(), around = ${view}.frameElement?.getBoundingClientRect() ?? { x: 0, y: 0 }; return { left: around.x + box.left, top: around.y + box.top, right: around.x + box.right, bottom: around.y + box.bottom }; })()`)),
     /** A layer of the workbench's that lets the pointer through, over one line of the card and not its button. */
     line: (kind: Kind) => browser.evaluate(`void (() => { const box = ${find(kind)}.getBoundingClientRect(), around = ${view}.frameElement?.getBoundingClientRect() ?? { x: 0, y: 0 }, over = document.body.appendChild(document.createElement("div"));
       over.id = "over-the-card"; over.style.cssText = "position:fixed;z-index:80;pointer-events:none;background:#222;width:120px;height:12px;left:" + (around.x + box.x + 40) + "px;top:" + (around.y + box.y + 60) + "px"; })()`),
@@ -218,18 +221,23 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
 
   /** One press on something else the platform asks in the side view: right under the toast, right after it, and once it has long been gone. */
   const inside = `document.querySelector(${JSON.stringify(frame)}).contentDocument`;
-  const pressedThere = async (control: string, said: string, name: string) => {
-    const there = () => browser.evaluate<{ x: number; y: number }>(`(() => { const outer = document.querySelector(${JSON.stringify(frame)}).getBoundingClientRect(), box = ${inside}.querySelector(${JSON.stringify(control)}).getBoundingClientRect(); return { x: outer.x + box.x + box.width / 2, y: outer.y + box.y + box.height / 2 }; })()`);
-    const words = () => browser.evaluate<string>(`${inside}.querySelector(${JSON.stringify(said)})?.textContent ?? ""`), press = async () => { const at = await there(); for (const type of ["mousePressed", "mouseReleased"]) await browser.command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, browser.sessionId); };
+  const pressedThere = async (whole: string, control: string, said: string, name: string) => {
+    const box = (selector: string) => browser.evaluate<{ left: number; top: number; right: number; bottom: number }>(`(() => { const outer = document.querySelector(${JSON.stringify(frame)}).getBoundingClientRect(), box = ${inside}.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { left: outer.x + box.left, top: outer.y + box.top, right: outer.x + box.right, bottom: outer.y + box.bottom }; })()`);
+    const words = () => browser.evaluate<string>(`${inside}.querySelector(${JSON.stringify(said)})?.textContent ?? ""`), middle = async () => { const at = await box(control); return { x: (at.left + at.right) / 2, y: (at.top + at.bottom) / 2 }; };
+    const press = async (when?: number) => { const at = await middle();
+      await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...at, button: "left", clickCount: 1, ...(when ? { timestamp: when / 1000 } : {}) }, browser.sessionId);
+      await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, button: "left", clickCount: 1 }, browser.sessionId); };
     await browser.evaluate("void (window.written = 0)");
     await stage.evaluate(`pageHost.showToast(${JSON.stringify(LONG)}, { duration: 30000 })`);
-    const at = await there();
+    const at = await middle();
     await browser.waitFor(`(() => { const toast = document.querySelector(".is-visible:is([data-toast], [data-molis-host-toast])")?.getBoundingClientRect(); return toast && toast.top < ${at.y} && toast.bottom > ${at.y} && toast.right > ${at.x}; })()`);
     await press();
     await until(words, text => text === SHOW_WHOLE, `${name}: under a toast`);
+    const gone = await cleared(browser, stage, await box(whole));
+    await press(gone + 50);
+    await until(words, text => text === JUST_MOVED, `${name}: the toast went just before the press`);
     assert.equal(await browser.evaluate("window.written"), 0, name);
-    await stage.evaluate("pageHost.showToast('好了', { duration: 1200 })");
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    await browser.waitFor(`performance.timeOrigin + performance.now() > ${gone} + 700`);
     await press();
     await browser.waitFor("window.written === 1");
   };
@@ -239,7 +247,7 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await browser.evaluate(`${inside}.querySelector("[data-agent-network-button] button").click()`);
   const project = "label:has([data-agent-network-switch=project])";
   await browser.waitFor(`${inside}.querySelector("[data-agent-network-switch=project]")?.checked && ${inside}.querySelector(${JSON.stringify(project)}).checkVisibility()`);
-  await pressedThere(project, "[data-agent-network-body] [role=alert]", "the network switch");
+  await pressedThere("[role=dialog]:popover-open", project, "[data-agent-network-body] [role=alert]", "the network switch");
 
   // A file of this computer's, found by words the page chose, leaves by a press on its name. Only the desktop shell can find one.
   await browser.evaluate(`void (window.__TAURI__ = { core: { invoke: async name => name === "shelf_find_files" ? [{ name: "计划.txt", path: "/计划.txt" }] : (window.written++, { name: "计划.txt", bytes_base64: "" }) } })`);
@@ -250,7 +258,7 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await browser.waitFor(`${inside}.querySelector("[data-native-file-choice]")?.checkVisibility()`, 20_000);
   // Lower, where the toast is.
   await browser.evaluate(`void (${inside}.querySelector("[data-native-file-picker]").style.top = "420px")`);
-  await pressedThere("[data-native-file-choice]", "[data-native-file-picker] [role=status]", "the file");
+  await pressedThere("[data-native-file-picker]", "[data-native-file-choice]", "[data-native-file-picker] [role=status]", "the file");
 
   // The personal space's own offer to turn a plugin on is a page of the platform's in the side view, and is pressed under the same toast.
   await browser.evaluate(`void (() => { const page = document.body.appendChild(document.createElement("iframe")); page.id = "offer"; page.src = "/projects/personal/side/${builtinPluginUuid("issues")}/capture";

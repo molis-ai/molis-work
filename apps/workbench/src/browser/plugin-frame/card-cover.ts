@@ -30,15 +30,19 @@ const CLEAR = "rgba(0, 0, 0, 0)";
 const blank = (layer: Element): boolean => {
   if (!layer.matches("div, span, section, main, nav, aside, header, footer, form") || [...layer.childNodes].some(node => node.nodeType === 3 && node.nodeValue!.trim())) return false;
   const style = getComputedStyle(layer);
-  return style.backgroundColor === CLEAR && style.backgroundImage === "none" && style.boxShadow === "none" && style.outlineStyle === "none" && style.filter === "none" && style.backdropFilter === "none"
+  return style.backgroundColor === CLEAR && style.backgroundImage === "none" && style.boxShadow === "none" && style.outlineStyle === "none" && style.filter === "none"
+    // An older WebKit knows this one by its prefix only.
+    && ["backdrop-filter", "-webkit-backdrop-filter"].every(name => ["", "none"].includes(style.getPropertyValue(name)))
     && ["top", "right", "bottom", "left"].every(side => style.getPropertyValue(`border-${side}-width`) === "0px")
-    && ["::before", "::after"].every(part => ["none", "normal"].includes(getComputedStyle(layer, part).content));
+    && ["::before", "::after"].every(part => ["", "none", "normal"].includes(getComputedStyle(layer, part).content));
 };
-/** A layer lies across the card, or, where the layer itself takes no room, is only a stage or is one of those `hollow` names, something in it does. */
-const lies = (layer: Element, card: Rect, hollow?: (layer: Element) => boolean): boolean => {
-  if (!drawn(layer)) return false;
+/** What of a layer lies across the card: the layer, or, where it takes no room itself, is only a stage or is one of those `hollow` names, the first thing in it that does. */
+const lies = (layer: Element, card: Rect, hollow?: (layer: Element) => boolean): Element | undefined => {
+  if (!drawn(layer)) return undefined;
   const box = rect(layer.getBoundingClientRect());
-  return box.right > box.left && box.bottom > box.top && !layer.matches(STAGE) && !hollow?.(layer) ? crosses(box, card) : [...layer.children].some(part => lies(part, card, hollow));
+  if (box.right > box.left && box.bottom > box.top && !layer.matches(STAGE) && !hollow?.(layer)) return crosses(box, card) ? layer : undefined;
+  for (const part of layer.children) { const found = lies(part, card, hollow); if (found) return found; }
+  return undefined;
 };
 type Every = { readonly x: number; readonly y: number };
 
@@ -53,7 +57,10 @@ export function cardCover(page: Document) {
   const crossing = (holder: Element, card: Rect, hollow?: (layer: Element) => boolean): Element[] => {
     const found: Element[] = [];
     for (let node = holder; node.parentElement && node !== page.body; node = node.parentElement)
-      for (const other of node.parentElement.children) if (other !== node && other.localName !== "iframe" && lies(other, card, hollow)) found.push(other);
+      for (const other of node.parentElement.children) {
+        const over = other !== node && other.localName !== "iframe" && lies(other, card, hollow);
+        if (over) found.push(over);
+      }
     return found;
   };
   const uncovered = (card: Element, box: Rect, every: Every, past?: (layer: Element) => boolean): boolean => {
@@ -94,7 +101,7 @@ export function covered(holder: Element, card: Element, shown: Rect, closely: bo
     const cover = cardCover(page), edge = { left: box.left + LOOK_INSET, top: box.top + LOOK_INSET, right: box.right - LOOK_INSET, bottom: box.bottom - LOOK_INSET };
     const across = cover.crossing(from, edge, blank).filter(layer => !layer.matches(TIP));
     // An inert layer is met by nothing, so where it is has to do: a page can have the toast made inert, with a dialog of its own.
-    if (across.some(layer => (layer as HTMLElement).inert)) return true;
+    if (across.some(layer => layer.closest("[inert]"))) return true;
     const every = closely ? LOOK_EVERY.press : LOOK_EVERY.waiting;
     if (!(closely || across.length ? cover.bare(part, box, every, past) : cover.uncovered(part, box, every, past))) return true;
     if (view.parent === view) return false;
@@ -108,11 +115,12 @@ export function covered(holder: Element, card: Element, shown: Rect, closely: bo
 
 /**
  * For what the platform asks outside a framed area, on a page that may itself stand in another window: whether a press is one on words that show. Nothing may lie
- * over `parts` at the press, nor have lain over them within the steady time before it began. It need not have stood there before: the person just opened it.
+ * over `parts` at the press, nor have lain over them within the steady time before it began. What the person opened need not have stood there before; what a page
+ * brings up when it likes does (`fresh`), or the last of a few presses it asked for would land on it.
  */
-export function watchCover(page: Document, parts: () => Iterable<Element>, signal?: AbortSignal): () => "covered" | "moved" | null {
+export function watchCover(page: Document, parts: () => Iterable<Element>, { signal, fresh }: { signal?: AbortSignal; fresh?: boolean } = {}): () => "covered" | "moved" | null {
   const view = page.defaultView!;
-  let coveredAt = -Infinity, looked = performance.now(), begun = -Infinity;
+  let looked = performance.now(), coveredAt = fresh ? looked : -Infinity, begun = -Infinity;
   const look = (closely: boolean): boolean => {
     const now = performance.now(), over = [...parts()].some(part => covered(part, part, rect(part.getBoundingClientRect()), closely));
     if (over || now - looked > UNSEEN_MS) coveredAt = now;

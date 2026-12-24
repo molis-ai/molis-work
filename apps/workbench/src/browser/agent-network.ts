@@ -85,7 +85,8 @@ export function mountAgentNetwork(place: HTMLElement, scope: FrameScope, options
   };
   const save = (change: Change) => {
     if (busy) return;
-    const reason = refused?.() ?? null;
+    // The menu tells that it opened a moment after it shows; nothing was looked at before that.
+    const reason = refused ? refused() : "moved";
     said = reason ? uiText.text(COVER_WORDS[reason]) : "";
     // Drawn again from what was read, so a switch pressed in vain goes back.
     if (reason) { draw(); return; }
@@ -108,7 +109,7 @@ export function mountAgentNetwork(place: HTMLElement, scope: FrameScope, options
   scope.listen(menu, "toggle", event => {
     watching?.abort(); watching = refused = undefined; said = "";
     if ((event as ToggleEvent).newState !== "open") return;
-    watching = new AbortController(); refused = watchCover(document, () => [menu], watching.signal);
+    watching = new AbortController(); refused = watchCover(document, () => [menu], { signal: watching.signal });
     rules = false; draw(); void ask();
   });
   scope.own(() => watching?.abort());

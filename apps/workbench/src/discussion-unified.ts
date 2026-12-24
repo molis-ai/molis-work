@@ -337,7 +337,9 @@ body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-reco
   [data-discussion-bottom] .mw-disc-note{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr) auto;gap:6px 12px;align-items:center}
   [data-discussion-bottom] .mw-disc-note>textarea{grid-area:1/1/2/3}
   [data-discussion-bottom] .mw-disc-note>.mw-disc-step-head{grid-area:1/3;align-self:start}
+  [data-discussion-bottom] .mw-disc-note>.mw-disc-conclusion-sources[open]{grid-column:1/-1}
   [data-discussion-bottom] .mw-disc-note>.mw-disc-note-foot{display:contents}
+  [data-discussion-bottom] .mw-disc-note-foot>.mw-disc-step-acts{grid-column:3}
   [data-discussion-bottom] .mw-disc-note>.mw-disc-step-status{grid-column:1/-1}
 }
 /* A notice passes over the foot of the bottom's panel. What is written there, or finishes it, is there too: then it passes above. So

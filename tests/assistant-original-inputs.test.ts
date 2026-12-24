@@ -231,7 +231,7 @@ test("a question asked again, a round done again and what the Host goes on with 
     [again({}), false],
   ];
   for (const [at, [body, kept]] of cases.entries()) {
-    const from = model.requests.length, folder = kept ? own : undefined;
+    const from = model.requests.length, folder: AssistantFolder | undefined = kept ? own : undefined;
     await send(body);
     const view = await settled(at + 2);
     assert.deepEqual([view.rounds.at(-1)!.folder, folderToolsOf(model.requests[from])], [folder, folder ? FOLDER_TOOLS : []]);

@@ -225,14 +225,15 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     updateCrampedState(entry, dom, shown, now);
     if (entry.cramped) return { reason: "cramped" };
     const geometry = geom.measureFrame();
+    // On its way in it hangs a little out of its own place, which cuts that edge off: that it does not show whole yet is because it moves.
+    const arriving = surface.getAnimations().some(({ playState }) => playState !== "finished");
     if (entry.crossed || holder.hidden || holder.inert || !scope.visible || !visible() || !surface.checkVisibility({ visibilityProperty: true })
-      || !frame.checkVisibility({ visibilityProperty: true }) || !within(shown, geometry.clip)) return { reason: "partial", reveal: true };
+      || !frame.checkVisibility({ visibilityProperty: true }) || !within(shown, geometry.clip)) return arriving ? { reason: "moved" } : { reason: "partial", reveal: true };
     if (!geom.controlInView(surface, control)) return { reason: "partial", reveal: false };
     const over = ![control, surface.querySelector("[data-framed-area-head]"), surface.querySelector("[data-framed-area-foot]")].every(part => geom.onTop(surface, part)) || covered(holder, surface, shown, true);
     // The close look is the longest: it has only ended now.
     entry.looked = performance.now();
-    // On its way in the area hangs out of its own place, which cuts that edge off: nothing lies over it, it has not come to stand yet.
-    if (over) { entry.movedAt = entry.looked; readiness(); return { reason: within(shown, rect(holder.getBoundingClientRect())) ? "covered" : "moved" }; }
+    if (over) { entry.movedAt = entry.looked; readiness(); return arriving ? { reason: "moved" } : { reason: "covered" }; }
     if (!same(shown, entry.shown) || !same(rect(geometry.owner), lastOwner)) { entry.movedAt = now; schedule(); return { reason: "moved" }; }
     return moving || unplaced || entry.box?.pending ? { reason: "moved" } : shown;
   };

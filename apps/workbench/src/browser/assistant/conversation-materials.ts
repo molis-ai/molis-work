@@ -28,6 +28,9 @@ const OPENING_WORD: Readonly<Record<OpeningChoice, string>> = { mix: "workbench.
  */
 export function createConversationMaterials({ island, thread, session, readText, when, kit, acts, conversation, beside, loadMore }: Options) {
   const key = island.querySelector<HTMLElement>("[data-assistant-library-key]")!, count = key.querySelector<HTMLElement>("[data-assistant-library-count]")!;
+  const item = island.querySelector<HTMLElement>("[data-assistant-library-item]")!, more = island.querySelector<HTMLElement>("[data-assistant-more]")!;
+  /** What the list hangs from, and where the focus goes back to. */
+  const holder = () => key.checkVisibility() ? key : more;
   const card = island.querySelector<HTMLElement>("[data-info-library]")!, cardList = card.querySelector<HTMLElement>("[data-info-library-list]")!;
   const pop = el("div", "mw-popover assistant-library"); pop.popover = "auto"; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", readText("workbench.assistant-reading.library"));
   const panel = key.closest<HTMLElement>(".assistant-panel")!;
@@ -96,7 +99,7 @@ export function createConversationMaterials({ island, thread, session, readText,
 
   const paint = () => {
     const { total, html } = listHtml(), side = beside();
-    key.hidden = !total || side; card.hidden = !total || !side;
+    key.hidden = item.hidden = !total || side; card.hidden = !total || !side;
     const label = readText("workbench.assistant-reading.library-count", { n: total }); if (key.getAttribute("aria-label") !== label) { key.setAttribute("aria-label", label); key.title = label; }
     if (count.textContent !== String(total)) count.textContent = String(total);
     const next = JSON.stringify([html, side]);
@@ -122,22 +125,23 @@ export function createConversationMaterials({ island, thread, session, readText,
       const hit = (event.target as Element).closest<HTMLElement>("[data-library-open],[data-library-turn],[data-library-settings],[data-library-reset],[data-more-objects]");
       if (!hit) return;
       if (hit.dataset.libraryTurn !== undefined) { toTurn(hit.dataset.libraryTurn); return; }
-      if (hit.dataset.libraryOpen !== undefined) { const press = presses.get(hit.dataset.libraryOpen), back = box === pop ? key : hit; if (box === pop) pop.hidePopover(); press?.(back); return; }
+      if (hit.dataset.libraryOpen !== undefined) { const press = presses.get(hit.dataset.libraryOpen), back = box === pop ? holder() : hit; if (box === pop) pop.hidePopover(); press?.(back); return; }
       if (hit.dataset.librarySettings !== undefined) { settings = !settings; paint(); return; }
       if (hit.dataset.libraryReset !== undefined) { acts.choose("mix"); paint(); return; }
       hit.setAttribute("aria-busy", "true"); void loadMore().finally(() => { if (hit.isConnected) hit.removeAttribute("aria-busy"); });
     });
     box.addEventListener("change", event => { const input = event.target as HTMLInputElement; if (input.name === "assistant-opening") { acts.choose(input.value as OpeningChoice); paint(); } });
   }
-  key.addEventListener("click", () => {
+  const open = () => {
     if (pop.matches(":popover-open")) { pop.hidePopover(); return; }
     settings = false; paint(); pop.showPopover();
-    const box = key.getBoundingClientRect();
+    const box = holder().getBoundingClientRect();
     pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, box.right - pop.offsetWidth)) + "px"; pop.style.top = box.bottom + 6 + "px";
     pop.style.maxHeight = Math.max(160, innerHeight - box.bottom - 18) + "px";
     (pop.querySelector<HTMLElement>("button") ?? pop).focus({ preventScroll: true });
-  }, { signal: session.signal });
-  pop.addEventListener("toggle", event => { const open = (event as ToggleEvent).newState === "open"; key.setAttribute("aria-expanded", String(open)); if (!open && (pop.contains(document.activeElement) || document.activeElement === document.body)) key.focus({ preventScroll: true }); });
+  };
+  for (const entry of [key, item]) entry.addEventListener("click", open, { signal: session.signal });
+  pop.addEventListener("toggle", event => { const open = (event as ToggleEvent).newState === "open"; key.setAttribute("aria-expanded", String(open)); if (!open && (pop.contains(document.activeElement) || document.activeElement === document.body)) holder().focus({ preventScroll: true }); });
   session.signal.addEventListener("abort", () => { column.disconnect(); pop.remove(); }, { once: true });
   return { paint, close: () => { if (pop.matches(":popover-open")) pop.hidePopover(); } };
 }

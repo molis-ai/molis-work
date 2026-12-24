@@ -121,6 +121,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
                 items: renderMenuItem({ label: uiText.text("workbench.assistant-dock.start-new-piece-work"), iconName: "plus", attrs: { "data-assistant-new": "" } })
                   + renderMenuItem({ label: uiText.text("workbench.assistant-dock.all-work"), iconName: "list", attrs: { "data-assistant-works-toggle": "", "aria-controls": "assistant-works" } })
                   + renderMenuItem({ label: uiText.text("workbench.assistant-dock.maximize"), iconName: "maximize", attrs: { "data-assistant-expand-menu": "", hidden: "" } })
+                  + renderMenuItem({ label: uiText.text("workbench.assistant-reading.library-short"), iconName: "paperclip", attrs: { "data-assistant-library-item": "", hidden: "" } })
                   + renderMenuItem({ label: uiText.text("workbench.handoff.open"), iconName: "arrow", attrs: { "data-assistant-handoff": "", hidden: "" } })
                   + renderMenuItem({ label: uiText.text("workbench.assistant-dock.pause"), iconName: "pause", attrs: { "data-assistant-control": "pause", hidden: "" } })
                   + renderMenuItem({ label: uiText.text("workbench.assistant-dock.details"), iconName: "info", attrs: { "data-info-details-open": "", "aria-controls": "info-details" } })

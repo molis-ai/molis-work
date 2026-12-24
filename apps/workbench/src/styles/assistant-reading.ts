@@ -19,6 +19,9 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
   ${ROUND}:focus { outline:none }
   ${PANEL} .assistant-head-actions > button.assistant-library-key { display:inline-flex; flex-flow:row nowrap; align-items:center; gap:5px; width:auto; padding-inline:8px; font-size:13px; white-space:nowrap }
   ${PANEL} .assistant-head-actions > button.assistant-library-key[hidden] { display:none }
+  /* The narrowest screens have no room for one more key beside the title: the same list is in the header's menu there. */
+  @media(max-width:380px) { ${PANEL} .assistant-head-actions > button.assistant-library-key { display:none } }
+  @media(min-width:380.02px) { ${PANEL} [data-assistant-library-item] { display:none } }
   ${PANEL} > .assistant-library { position:fixed; inset:auto; width:min(420px,calc(100vw - 16px)); margin:0; padding:10px; overflow:auto; overscroll-behavior:contain }
   ${PANEL} .assistant-library-card { padding:8px 4px 0 }
   ${PANEL} .assistant-library-card[hidden] { display:none }

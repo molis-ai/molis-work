@@ -326,7 +326,7 @@ export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTML
   /** A side view is a document of its own, and what the window outside it draws over it cannot be seen from in here: a card there is always asked about. */
   const aside = view.parent !== view;
   const { crossing, uncovered, bare } = cardCover(root.ownerDocument);
-  /** A toast that has gone and that nobody can see hides nothing (user decision, 2026-12-23). Anything else that lies there counts, seen or not. */
+  /** A toast that has gone and that nobody can see hides nothing (user decision, 2026-12-23). Any other layer that is only transparent still counts. */
   const gone = (layer: Element) => layer.closest(TOAST) !== null && !drawn(layer);
   return (holder: HTMLElement, content: HTMLElement, signal: AbortSignal) => {
     interface Seen { readonly at: Rect; readonly since: number; readonly looked: number }

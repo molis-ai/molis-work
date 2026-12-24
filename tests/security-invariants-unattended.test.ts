@@ -232,7 +232,7 @@ test("S-unattended-work a step written as one of the person's roles reads that r
   const card = await s.read((await s.save("早上写一段", [{ step_id: "step-write", type: "ai", how: "write", instructions: "写早报\n第二行也要让人看到", uses: [], role: { ref: { kind: "personal", character_id }, title: "别的名字" } }], start)).workflow_id);
   assert.deepEqual(card.lines.map((line: { group: string; role?: string; about?: string }) => [line.group, line.role, line.about]), [["reads", "编辑", undefined], ["model", undefined, "写早报\n第二行也要让人看到"]]);
   const again = openCharacters(s.home, LOCAL_PERSON_ACTOR_ID), other = again.service.create({ title: "私人", instructions: "只给我看", host_tools: null }).character_id; again.close();
-  const named = `personal:${character_id}`, work = { actor_id: `workflow:${WORKFLOWS_PLUGIN_ID}:${workflow_id}`, project_id: s.projectId, audience: "workflow" as const, principal: { kind: "workflow" as const, workflow_id }, permissions: characterRoleActions.content.action.permissions, role_visible: (role: string) => role === named };
+  const named = `personal:${character_id}`, work = { actor_id: `workflow:${WORKFLOWS_PLUGIN_ID}:${workflow_id}`, project_id: s.projectId, audience: "workflow" as const, principal: { kind: "workflow" as const, workflow_id: `${WORKFLOWS_PLUGIN_ID}:${workflow_id}` }, permissions: characterRoleActions.content.action.permissions, role_visible: (role: string) => role === named };
   const reads = (id: string, caller: ActionCallContext = work) => s.client.invoke(caller, characterRoleActions.content, { role: { kind: "personal", character_id: id } }) as Promise<{ instructions: string }>;
   assert.equal((await reads(character_id)).instructions, "说话短，不催人。");
   await assert.rejects(reads(other), { code: "actions.forbidden" });

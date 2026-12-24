@@ -9,7 +9,7 @@ import { pluginDueFor } from "../apps/local-host/dist/partition-platform-service
 import { WORKFLOWS_PLUGIN_ID, workflowsActions as w, type AutoView, type RunSummary } from "@molis-ai/molis-work-plugin-workflows";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
-import { openWorkflowsHome } from "./fixtures/workflows-home.js";
+import { deskAction, deskStep, openWorkflowsHome } from "./fixtures/workflows-home.js";
 
 // 124-8 ④ on a real Host: a workflow starts because one object of a plugin changed. The registry's own times are tests/scheduler.test.ts, and
 // what a workflow makes of a change tests/workflows-auto.test.ts; here is who is heard, and as whose change.
@@ -17,8 +17,8 @@ const TODO = builtinPluginUuid("todo");
 const PAGES = builtinPluginUuid("pages"), RISK = builtinPluginUuid("risk"), COGNIA = builtinPluginUuid("cognia"), JELLY = builtinPluginUuid("jelly"), LINGGUANG = builtinPluginUuid("lingguang"), FEED = builtinPluginUuid("feed"), DATASET = builtinPluginUuid("dataset"), FORM = builtinPluginUuid("form"), PPT = builtinPluginUuid("ppt"), BRIEF = builtinPluginUuid("work-brief");
 interface Item { readonly id: string; readonly title: string; readonly notes: string }
 
-async function world(t: TestContext, fixtures?: PluginDefinition[]) {
-  const s = await openWorkflowsHome(t, { plugins: ["todo"], ...(fixtures ? { fixtures } : {}) });
+async function world(t: TestContext, fixtures?: PluginDefinition[], more: Pick<Parameters<typeof openWorkflowsHome>[1], "targets" | "handle"> = {}) {
+  const s = await openWorkflowsHome(t, { plugins: ["todo"], ...(fixtures ? { fixtures } : {}), ...more });
   const todo = async <T = { item: Item }>(action: string, input: object) => await s.client.invoke(await s.host.localPersonContext(s.project.reference), { capability_id: `todo.items.${action}`, provider_id: TODO }, input) as T;
   const make = async (title: string) => (await todo("create", { title })).item.id;
   const step = (step_id: string, action: string, input: Record<string, string>) => ({ step_id, type: "ability", title: action, group: "Todo", action: { capability_id: `todo.items.${action}`, provider_id: TODO }, input: Object.fromEntries(Object.entries(input).map(([name, value]) => [name, { value }])) });
@@ -193,4 +193,22 @@ test("S-partition-wake-scope another plugin that changes what a workflow watches
   await s.allQuiet(); await s.settledRun(second, 1);
   await s.allQuiet();
   assert.deepEqual(heard.slice(1), [{ works: [], led: ["job-1"], others: false }]);
+});
+
+test("S-partition-wake-scope what the person changed while a workflow was busy is theirs in the run that takes it up, not the work of whoever had set the last one off", { timeout: 120_000 }, async t => {
+  const heard: PluginDueChange[] = [], held: (() => void)[] = [], SLOW = deskAction("slow", [], { scheduling: "concurrent" });
+  const s = await world(t, [relay(heard)], { targets: [SLOW], handle: async () => { await new Promise<void>(go => held.push(go)); return { note: `第 ${held.length} 次` }; } }), one = await s.make("甲"), two = await s.make("乙");
+  const relays = async (name: string, input: object) => s.client.invoke({ ...await s.host.localPersonContext(s.project.reference), permissions: ["storage:private", "actions:delegate", "todo:read", "todo:write"] }, { capability_id: `relay.${name}`, provider_id: testPluginUuid("relay") }, input);
+  const atWork = async (count: number) => { for (const end = Date.now() + 20_000; held.length < count; await new Promise(resolve => setTimeout(resolve, 25))) assert.ok(Date.now() < end, `run ${count} is at its slow step`); };
+  await relays("wait", { id: two });
+  const slow = deskStep(SLOW), id = await s.watching("改了甲就改乙", one, [slow, { ...s.step("step-two-1", "update", { id: two }), input: { id: { value: two }, notes: { step: slow.step_id, path: "note" } } }]);
+  await relays("pass", { id: one, title: "插件改的" });
+  await s.allQuiet(); await atWork(1);
+  await s.todo("update", { id: one, title: "本人改的" });
+  await s.allQuiet();
+  held[0]!(); await atWork(2);
+  await s.allQuiet();
+  held[1]!(); await s.settledRun(id, 2);
+  await s.allQuiet();
+  assert.deepEqual(heard, [{ works: [], led: ["job-1"], others: false }, { works: [], led: [], others: true }]);
 });

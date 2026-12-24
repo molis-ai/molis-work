@@ -52,13 +52,13 @@ export class AssistantHandedWorks {
  * The plugin that hands the work over, on behalf of the person. The Assistant's call, an external tool's, or one the Host makes for a time or a
  * scene, would reach through it everything the person's Assistant may do (C-11), so it is refused.
  */
-function handingPlugin(caller: ActionExecutionContext): string {
+export function handingPlugin(caller: ActionExecutionContext): string {
   const { availability } = handing;
   const answer = availability(caller);
   if (!answer.available) throw actionErrorFromAvailability(answer);
   return caller.delegated_by!;
 }
-const handing = { availability: (caller: ActionCallContext): ActionAvailability => caller.delegated_by && caller.principal.kind === "human" && !caller.judgment_use ? { available: true }
+export const handing = { availability: (caller: ActionCallContext): ActionAvailability => caller.delegated_by && caller.principal.kind === "human" && !caller.judgment_use ? { available: true }
   : { available: false, code: "actions.forbidden", reason: "Only what the person started hands work over, through a plugin", text_key: "common.error.forbidden" } };
 
 /** Whose handed work a stop is about: the plugin that calls for someone, or the plugin itself. */

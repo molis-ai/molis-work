@@ -8,7 +8,8 @@ const line = { path: id, line: number, side } as const;
 
 export const sendAskInput = objectSchema({ workspace_id, what: { oneOf: [
   objectSchema({ kind: { const: "comment" }, number }),
-  objectSchema({ kind: { const: "reply" }, number, thread_id: id, comment_id: number }),
+  // `text`: what stands on the card to begin with.
+  objectSchema({ kind: { const: "reply" }, number, thread_id: id, comment_id: number, text }, ["kind", "number", "thread_id", "comment_id"]),
   objectSchema({ kind: { const: "line" }, number, head_sha: id, ...line }),
   objectSchema({ kind: { const: "review" }, number, head_sha: id, verdict: { enum: ["comment", "approve", "changes"] }, summary: text, notes: arraySchema(objectSchema({ ...line, text: id })) }),
   objectSchema({ kind: { const: "settle" }, number, thread_id: id, resolved: { type: "boolean" } }),

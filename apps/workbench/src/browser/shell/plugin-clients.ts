@@ -4,7 +4,7 @@ import { pluginFrameDeclarations, readClientPluginDirectory } from "../../client
 import { toastFailure } from "../browser-utils.js";
 import type { FramePack, FrameScope } from "../plugin-frame/types.js";
 import { shelfSurfaceBridge } from "../shelf-bridge.js";
-import { setSurfaceState, slowSurface } from "./pane-messages.js";
+import { offerReload, setSurfaceState, slowSurface } from "./pane-messages.js";
 import type { DeferredHost, MarketHost, PrepareIntent, Route } from "./ports.js";
 
 type ScopedFrame = FrameScope & {
@@ -280,19 +280,7 @@ async function mountDeferredSurface(
     releaseRecord(root, false);
     if (!root.isConnected || scope.signal.aborted) return false;
     setSurfaceState(root, "failed");
-    const notice = document.createElement("div");
-    notice.style.cssText = "position:absolute;right:12px;top:12px;z-index:30";
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.className = "mw-btn mw-btn--ghost";
-    retry.textContent = globalThis.t.text("workbench.deferred-plugin-client.reload");
-    retry.dataset.uiClientRetry = "true";
-    retry.onclick = () => {
-      notice.remove();
-      void prepare(root, { intent: "open", mountObject });
-    };
-    notice.append(retry);
-    root.prepend(notice);
+    offerReload(root, () => prepare(root, { intent: "open", mountObject }));
     toastFailure(error, globalThis.t.text("workbench.tab-workspace-plugins.could-not-open-item-try-again-select-list"));
     return false;
   }

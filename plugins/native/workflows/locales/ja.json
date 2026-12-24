@@ -106,6 +106,7 @@
     "workflows.auto.start-time": "決めた時刻に開始",
     "workflows.auto.start-watch": "「{title}」が変わったら開始",
     "workflows.carried.step": "{number}. {step}",
+    "workflows.carried.step-left": "{step}（対象は使うときに選び直します）",
     "workflows.carried.step-says": "{number}. {step}：{words}",
     "workflows.carried.time": "{time}（オンにするまで自動では始まりません）",
     "workflows.check.done-hint": "途中で途切れました。自動ではやり直しません。まず元の場所を確認してください。",

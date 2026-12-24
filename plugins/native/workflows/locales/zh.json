@@ -106,6 +106,7 @@
     "workflows.auto.start-time": "到点开始",
     "workflows.auto.start-watch": "「{title}」一变就开始",
     "workflows.carried.step": "{number}. {step}",
+    "workflows.carried.step-left": "{step}（选好的对象到时重选）",
     "workflows.carried.step-says": "{number}. {step}：{words}",
     "workflows.carried.time": "{time}（打开后才会自己跑）",
     "workflows.check.done-hint": "做到一半断了。不会自己再做一遍，先去原处看一眼。",

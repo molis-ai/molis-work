@@ -99,10 +99,17 @@ export function createCarried({ projectId, titleOf, read, write }: CarriedPorts)
 
   return {
     offer: (named: NamedBlanks): ContentOfferOutput<CarriedWorkflow> => ({ items: read(store => store.list()).map(workflow => {
-      const body = carriedOf(workflow, named), written = (step: WorkflowStep) => writtenIn(step).join(" · "), number = (step: WorkflowStep) => numberOf(body.steps, step.step_id)!;
+      const body = carriedOf(workflow, named), before = flatSteps(workflow.steps);
+      const line = (step: WorkflowStep, at: number) => {
+        const was = before[at]!, words = writtenIn(step).join(" · "), said = { number: numberOf(body.steps, step.step_id)!, step: titleOf(step), words };
+        const text = uiText.text(words ? "workflows.carried.step-says" : "workflows.carried.step", said);
+        // That something was picked is said, never what: these lines are kept with the setup.
+        const left = step.type === "ability" && was.type === "ability" && (was.subject !== undefined || Object.keys(was.input).length > Object.keys(step.input).length);
+        return left ? uiText.text("workflows.carried.step-left", { step: text }) : text;
+      };
       return { name: workflow.title || uiText.text("workflows.flow.untitled"), body, lines: [
         ...(body.time ? [uiText.text("workflows.carried.time", { time: recurrenceTimingText(body.time) })] : []),
-        ...flatSteps(body.steps).map(step => uiText.text(written(step) ? "workflows.carried.step-says" : "workflows.carried.step", { number: number(step), step: titleOf(step), words: written(step) })),
+        ...flatSteps(body.steps).map(line),
       ] };
     }) }),
 

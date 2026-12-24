@@ -54,7 +54,7 @@ test("a workflow goes to another project: roles by name, one that is missing is 
   const mine = items.find(item => item.name === "排片")!, missing = items.find(item => item.name === "催场地")!;
   assert.equal(mine.lines.length, 5, "one line for when it starts, one for each step");
   assert.match(mine.lines.join("\n"), /周五发排片[\s\S]*编辑 · 用您，不用感叹号[\s\S]*3\.1/u);
-  assert.ok(!JSON.stringify(items).includes("member-"), "a role goes by its name");
+  assert.ok(["member-", "note-1", "报名表"].every(left => !JSON.stringify(items).includes(left)), "a role goes by its name, and what was picked is not even named");
 
   const adopt = (body: CarriedWorkflow, request_id: string, selection: ContentAdoptionInput["selection"] = { kind: "create" }) => there.invoke(workflowsActions.carriedAdopt, { request_id, blueprint: origin, selection, body } as never);
   const made = await adopt(mine.body, "adoption-1:content-1"), again = await adopt(mine.body, "adoption-1:content-1");

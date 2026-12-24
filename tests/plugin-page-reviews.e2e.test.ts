@@ -8,7 +8,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
-import { cardStandsUntilPressed } from "./fixtures/review-card.js";
+import { cardStands } from "./fixtures/review-card.js";
 
 // Installed before `startChild` calls `hardenFramePort(port)` (BLIND-22 / C-05) so the test can deterministically
 // hold and release `review-layout` or `review-*` messages without weakening production MessagePort hardening.
@@ -61,44 +61,37 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     assert.equal(await child.evaluate("document.body.hidden"), true, "closing only the directory keeps the Git page covered");
     await browser.click("[data-cover-close]");
   };
-  const ASKED = "[data-page-dialog=confirm]", asked = () => browser.evaluate<boolean>(`!!document.querySelector('${ASKED}')`);
-  const declines = async () => { await browser.click(`${ASKED} [type=button]`); await browser.waitFor(`!document.querySelector('${ASKED}')`); };
-  /**
-   * The person reads the card, which stands still, and presses once: the Host asks nothing more. Only where the page itself stalled right before the
-   * press, so that nobody could see the card, is it right to ask; the person says no there, reads the card and presses again. With `slowLooks` both
-   * looks the Host takes at the press last longer than a card may go unlooked at, as on a slow computer: that is no reason to ask.
-   */
-  const pressCard = async (button: string, slowLooks = false) => {
-    const at = `[data-host-review-slot] ${button}`, control = `document.querySelector('${at}')`;
-    for (let presses = 1; ; presses++) {
-      await browser.waitFor(`${control}?.checkVisibility({ visibilityProperty: true }) && !${control}.disabled`);
-      const pressed = await cardStandsUntilPressed(browser, at);
-      if (slowLooks) await browser.evaluate(`void (() => { const real = Document.prototype.elementFromPoint, sheets = document.adoptedStyleSheets.length, slow = window.slowLooks = { wide: 0, close: 0 };
-        window.addEventListener("pointerdown", () => { Document.prototype.elementFromPoint = function (...at) {
-          const look = this.adoptedStyleSheets.length > sheets ? "close" : "wide";
-          if (!slow[look]) { slow[look]++; for (const end = performance.now() + 700; performance.now() < end;); }
-          if (slow.close) Document.prototype.elementFromPoint = real;
-          return real.apply(this, at); }; }, { capture: true, once: true }); })()`);
-      await browser.click(at);
-      // A card that had to be read anew before the press is not looked at closely: then that press tried nothing.
-      const tried = slowLooks && await browser.evaluate<boolean>("window.slowLooks.wide === 1 && window.slowLooks.close === 1");
-      if (!await asked()) { assert.equal(tried, slowLooks, "both looks at the press were slow"); return; }
-      const { stalled, saw } = await pressed();
-      assert.equal(tried, false, `the Host's own looks are no time the card went unseen (${saw})`);
-      assert.ok(stalled, `one press on the whole card is the decision (${saw})`);
-      t.diagnostic(`the page stalled before press ${presses}, so the Host asked: ${saw}`);
-      assert.ok(presses < 5, "the page stalled before every one of five presses");
-      await declines();
-    }
+  /** The person reads the card, which stands still, and presses once: the Host asks nothing more. */
+  const pressCard = async (button: string) => {
+    const control = `document.querySelector('[data-host-review-slot] ${button}')`;
+    await browser.waitFor(`${control}?.checkVisibility({ visibilityProperty: true }) && !${control}.disabled`);
+    await cardStands(browser, `[data-host-review-slot] ${button}`);
+    await browser.click(`[data-host-review-slot] ${button}`);
+    assert.equal(await browser.evaluate("!!document.querySelector('[data-page-dialog=confirm]')"), false, "one press on the whole card is the decision");
   };
-  /** The page stands still for longer than a card may go unlooked at while the button is held down, and not in the Host's looks: it is asked about. */
-  const pressStalled = async (button: string) => {
-    const at = `[data-host-review-slot] ${button}`, pressed = await cardStandsUntilPressed(browser, at);
-    await browser.evaluate(`void document.querySelector('${at}').addEventListener("pointerdown", () => { for (const end = performance.now() + 700; performance.now() < end;); }, { once: true })`);
-    await browser.click(at);
-    const { stalled, saw } = await pressed();
-    assert.deepEqual([stalled, await asked()], [true, true], `a card nobody could see until the press is asked about (${saw})`);
-    await declines();
+  // How long a card may go unlooked at is counted between the Host's looks (S-47): a page that stands still while the button is down was seen by
+  // nobody and is asked about, and the looks themselves, which take that long on a slow computer, are no reason to ask.
+  const APPROVE = "[data-host-review-slot] [data-agent-review-approve]", asked = () => browser.evaluate<boolean>("!!document.querySelector('[data-page-dialog=confirm]')");
+  const pressStalled = async () => {
+    await cardStands(browser, APPROVE);
+    await browser.evaluate(`void document.querySelector('${APPROVE}').addEventListener("pointerdown", () => { for (const end = performance.now() + 700; performance.now() < end;); }, { once: true })`);
+    await browser.click(APPROVE);
+    assert.equal(await asked(), true, "a card nobody could see until the press is asked about");
+    await browser.click("[data-page-dialog=confirm] [type=button]");
+    await browser.waitFor("!document.querySelector('[data-page-dialog=confirm]')");
+  };
+  const pressLookedAtSlowly = async () => {
+    await browser.waitFor(`document.querySelector('${APPROVE}')?.disabled === false`);
+    await cardStands(browser, APPROVE);
+    // The wide look at the press, and the close one, which adds a sheet of its own.
+    await browser.evaluate(`void (() => { const real = Document.prototype.elementFromPoint, sheets = document.adoptedStyleSheets.length, slow = window.slowLooks = { wide: 0, close: 0 };
+      window.addEventListener("pointerdown", () => { Document.prototype.elementFromPoint = function (...at) {
+        const look = this.adoptedStyleSheets.length > sheets ? "close" : "wide";
+        if (!slow[look]) { slow[look]++; for (const end = performance.now() + 700; performance.now() < end;); }
+        if (slow.close) Document.prototype.elementFromPoint = real;
+        return real.apply(this, at); }; }, { capture: true, once: true }); })()`);
+    await browser.click(APPROVE);
+    assert.deepEqual([await asked(), await browser.evaluate("window.slowLooks")], [false, { wide: 1, close: 1 }], "the Host's own looks are no time the card went unseen");
   };
   let indexPreparations = 0, commitPreparations = 0;
   browser.server.on("request", request => {
@@ -166,9 +159,9 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await browser.waitFor("!document.querySelector('[data-page-dialog=confirm]')");
   await browser.evaluate("document.getElementById('over-the-card').remove()");
   assert.equal(git("diff", "--cached", "--name-only"), "", "taking the question back decides nothing");
-  await pressStalled("[data-agent-review-approve]");
+  await pressStalled();
   assert.equal(git("diff", "--cached", "--name-only"), "", "nor does a press the page slept through");
-  await pressCard("[data-agent-review-approve]", true);
+  await pressLookedAtSlowly();
   await child.waitFor("[...document.querySelectorAll('[data-git-path]')].some(node=>node.textContent.includes('note.md'))");
   await browser.waitFor("!document.querySelector('[data-host-review-slot] [data-agent-review-approve]')");
   // Batch 109-2: the review is Git's own kind, and Git publishes the index after the person's decision settles it, so the card can leave

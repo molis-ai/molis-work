@@ -1,6 +1,6 @@
 {
-  "revision": "fd8f8281d8f948f9940979a73c4281beea12b692",
-  "generatedAt": "2026-12-24T03:02:31Z",
+  "revision": "65834c2354910f47cb3e341e310a62c21973bc0d",
+  "generatedAt": "2026-12-24T03:09:43Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -8973,7 +8973,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/fd8f8281d8f948f9940979a73c4281beea12b692/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/65834c2354910f47cb3e341e310a62c21973bc0d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10118,10 +10118,6 @@
     {
       "number": 3894,
       "title": "工作台忙的时候，连接账号最多等 10 秒，不再 1 秒就说没登录"
-    },
-    {
-      "number": 3898,
-      "title": "项目讨论直接用登录的账号，不再另填名字"
     },
     {
       "number": 3899,

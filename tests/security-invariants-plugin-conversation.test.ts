@@ -475,7 +475,7 @@ const FIELDS: Record<Field, { says: AgentConversationDeclaration; role?: object;
       await at.round("Go on.");
       return JSON.stringify(at.requests.at(-1)).match(/Answer \d/g);
     };
-    assert.deepEqual([await kept(f), await kept(await plugin(t, { roles: [helper] }, long))], [["Answer 2", "Answer 3"], ["Answer 3"]]);
+    assert.deepEqual([await kept(f), await kept(await plugin(t, { roles: [helper] }, long))], [["Answer 3"], null], "half of what was said holds one of the three, the default share none");
   } },
   "done.done_action": { says: { done: { done_action: "notes.check" } }, async sees(f) {
     const answers = ["continue", "met"], calls: unknown[] = [];

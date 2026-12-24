@@ -725,6 +725,10 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   ...Object.fromEntries(["steer-applied", "steer-read", "steer-withdrawn"].map(type => [type, () => false])),
   // No round is offered the runtime's own list tool (tool-catalog.ts): steps are on the conversation's board.
   "todo-changed": () => false,
+  // Which opening texts and memories are said this time: the round's materials and its recall show them.
+  "opening-told": () => false,
+  // What the runtime itself says to the model (go on, say something) is not the conversation's: the page shows what it is about already.
+  "runtime-said": () => false,
 };
 
 /** What may still arrive of a round that has ended: its late accounting, and its recovery. */

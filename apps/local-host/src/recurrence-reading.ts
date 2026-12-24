@@ -6,7 +6,7 @@ import { recurrenceReadAction, type RecurrenceReading } from "@molis-ai/molis-wo
 import { assertJsonMatches, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { RECURRENCE_READ } from "./agent-definitions/system-prompts.js";
-import { hostTextGeneration, hostTextOrigin, observeHostTextUsage, textModelRequired, type HostTextGeneration } from "./host-complete-text.js";
+import { hostTextGeneration, hostTextOrigin, observeHostTextUsage, textModelRequired, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 
 const UNREAD: RecurrenceReading = { rule: null, time: null, unclear: null };
 

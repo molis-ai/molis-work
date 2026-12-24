@@ -8,7 +8,7 @@ import {
   providerHealth,
   type ModelProviderRecord,
   type ModelProviderStatus,
-} from "@molis-ai/molis-work-contracts/modules/model-providers";
+} from "@molis-ai/molis-work-contracts/services/models";
 import {
   formatContext,
   renderModelSettingsDocument as drawModelSettingsDocument,

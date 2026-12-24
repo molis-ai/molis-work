@@ -1,4 +1,4 @@
-import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonSettingDeclaration, PluginPersonSettingsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ImageConnection } from "./contract.js";

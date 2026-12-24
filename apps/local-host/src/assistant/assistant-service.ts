@@ -46,8 +46,7 @@ import { randomUUID } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ASSISTANT_WORK_TITLE } from "../agent-definitions/system-prompts.js";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
-import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
+import { hostTextGeneration, type HostTextGeneration, hostTextOrigin, observeHostTextUsage } from "@molis-ai/molis-work-service-models";
 
 export type { AssistantServicePorts, AssistantCaller } from "./assistant-service-shared.js";
 

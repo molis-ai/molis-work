@@ -734,3 +734,100 @@ test("IM-04 what was written for a project that is gone goes with it: the Host i
   assert.deepEqual(asked[1], { path: "/api/composer/drafts/sweep", keys: [about("kept"), about("gone")] }, "once for each, the open project not at all, and no topic is named");
   assert.deepEqual([...storage.keys()], mine.filter(key => !key.includes(":gone:")));
 });
+
+test("IM-12 direct fallback EventSource closes on revoked and 401/403 accessEnded while shared shell stream stays subscribed", async () => {
+  // 1. Direct fallback EventSource (no molisWorkSubscribeShellEvents): listens for revoked and closes on revoked / 401 / 403.
+  const openedSources: Array<{
+    url: string;
+    closed: number;
+    listeners: Map<string, Array<() => void>>;
+    emit(type: string): void;
+  }> = [];
+  class FakeEventSource {
+    closed = 0;
+    listeners = new Map<string, Array<() => void>>();
+    onmessage: (() => void) | null = null;
+    constructor(readonly url: string) {
+      openedSources.push(this);
+    }
+    addEventListener(type: string, fn: () => void) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    emit(type: string) {
+      for (const fn of this.listeners.get(type) ?? []) fn();
+    }
+    close() {
+      this.closed += 1;
+    }
+  }
+  const { page, project, api, status, dockStatus } = await openDiscussion("secret");
+  delete (page as Record<string, unknown>).molisWorkSubscribeShellEvents;
+  (page as Record<string, unknown>).EventSource = FakeEventSource;
+
+  let refusedStatus = 0;
+  const request = page.molisWorkRequest;
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    if (refusedStatus && path === "/im/api/rooms/room-1") {
+      throw Object.assign(new Error("access revoked"), { status: refusedStatus });
+    }
+    return request(path, options);
+  }, { show: request.show });
+
+  // Switch project so bootRoom subscribes on the direct EventSource fallback path.
+  project.projectId = "direct-fallback";
+  assert.equal(await api.ensureReady(), true);
+  assert.equal(openedSources.length, 1);
+  const firstSrc = openedSources[0]!;
+  assert.ok(firstSrc.listeners.has("revoked"), "direct EventSource listens for revoked");
+
+  // Emitting "revoked" closes the direct EventSource immediately and forgets room contents on 403.
+  refusedStatus = 403;
+  firstSrc.emit("revoked");
+  await settle();
+  assert.equal(firstSrc.closed, 1, "revoked closes the direct EventSource once");
+  assert.equal(status.hidden, false);
+  assert.equal(status.textContent, "access revoked");
+  assert.equal((api as typeof api & { intake: { state: { messages: unknown[]; booted: boolean } } }).intake.state.messages.length, 0);
+  assert.equal((api as typeof api & { intake: { state: { messages: unknown[]; booted: boolean } } }).intake.state.booted, false);
+
+  // Retrying after access returns opens a fresh direct EventSource.
+  refusedStatus = 0;
+  dockStatus.children[0]!.dispatch("click");
+  await settle();
+  assert.equal(openedSources.length, 2, "retry opens a new direct EventSource");
+  const secondSrc = openedSources[1]!;
+  assert.equal(secondSrc.closed, 0);
+
+  // A 401 accessEnded read failure (without a prior revoked event) also closes the direct EventSource.
+  refusedStatus = 401;
+  secondSrc.emit("change");
+  await settle();
+  assert.equal(secondSrc.closed, 1, "401 accessEnded closes direct EventSource to prevent reconnect loops");
+
+  // 2. Shared shell stream (molisWorkSubscribeShellEvents present) stays subscribed across 403 accessEnded.
+  let shellClosed = 0;
+  let pushShellEvent = () => {};
+  const shared = await arrive();
+  Object.assign(shared.page, {
+    molisWorkSubscribeShellEvents({ frame }: { frame(change: object): void }) {
+      pushShellEvent = () => frame({ kind: "platform", topic: "discussion" });
+      return { close() { shellClosed += 1; } };
+    },
+  });
+  let sharedRefused = false;
+  const sharedReq = shared.page.molisWorkRequest;
+  shared.page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    if (sharedRefused && path === "/im/api/rooms/room-1") throw Object.assign(new Error("forbidden"), { status: 403 });
+    return sharedReq(path, options);
+  }, { show: sharedReq.show });
+  shared.service.connect = async () => { shared.service.member = { id: "me" }; };
+  assert.equal(await shared.api.ensureReady(), true);
+  shellClosed = 0;
+  sharedRefused = true;
+  pushShellEvent();
+  await settle();
+  assert.equal(shared.status.textContent, "forbidden");
+  assert.equal(shellClosed, 0, "shared shell stream stays subscribed on accessEnded");
+});

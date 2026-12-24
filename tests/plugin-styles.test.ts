@@ -495,3 +495,39 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+test("plugin settings srcdoc iframe overrides --page to var(--paper) only when hosted over the immersive workbench", async () => {
+  const { browserModule } = await import("./fixtures/workbench-browser-module.js");
+  const makeDoc = (immersive: boolean, slot: string) => {
+    const frame = browserModule("plugin-frame/frame-io", {
+      location: { origin: "http://127.0.0.1:4173" },
+      URL,
+      document: {
+        documentElement: { lang: "en", dataset: { theme: "dark", resolvedTheme: "dark" }, hasAttribute: () => false },
+        body: { classList: { contains: (name: string) => immersive && name === "immersive-workbench" } },
+        querySelector: () => null,
+      },
+    }) as {
+      frameDocument: (root: unknown, pack: unknown, challenge: string, appearance: undefined, module: undefined, page: unknown) => string;
+    };
+    const root = {
+      dataset: { pluginSlot: slot },
+      querySelector: () => null,
+    };
+    return frame.frameDocument(root, { id: "settings", bundle: "settings", styleFeatures: [] }, "challenge", undefined, undefined, { styles: [] });
+  };
+
+  const workbenchSettings = makeDoc(true, "workbench.settings");
+  assert.match(workbenchSettings, /body\{[^}]*--page:var\(--paper\);[^}]*background:transparent/,
+    "dark-mode plugin settings iframe over immersive-workbench aligns --page with the workbench --paper ground so .mw-settings-section__rows::after leaves no 1px dark bar");
+  assert.match(workbenchSettings, /padding:36px 0 48px;/);
+
+  const standaloneSettings = makeDoc(false, "workbench.settings");
+  assert.doesNotMatch(standaloneSettings, /--page:var\(--paper\)/,
+    "standalone /settings window keeps its own --page ground");
+  assert.match(standaloneSettings, /padding:36px clamp\(24px,4vw,56px\) 48px;/);
+
+  const mainStage = makeDoc(true, "workbench.main");
+  assert.doesNotMatch(mainStage, /--page:var\(--paper\)/,
+    "non-settings plugin stages keep --page distinct from --paper for dark list-detail surfaces");
+});

@@ -21,6 +21,8 @@ export interface AgentSubagentReturn {
   parent_run: AgentRunRef;
   subagent_id: string;
   child_run: AgentRunRef;
+  /** What it still works on and asks that no round of the assigning session was started with (`AgentConversationBoardPort.returned`): the pending ids. */
+  asks?: string[];
 }
 
 export interface AgentCollaborationWait {
@@ -76,11 +78,19 @@ export interface AgentContinuationView {
   starting?: true;
 }
 
+/** One open wait on a session, with its continuation when it has one. */
+export interface AgentCollaborationOpenWait {
+  wait: AgentCollaborationWait;
+  continuation?: AgentContinuationView;
+}
+
 /** One session's wait (the open one, or the last one whose continuation was not taken up yet) and its continuation. */
 export interface AgentCollaborationSessionView {
   session_id: string;
   wait?: AgentCollaborationWait;
   continuation?: AgentContinuationView;
+  /** All open waits on this session (newest first) when more than one is open at once. */
+  waits?: AgentCollaborationOpenWait[];
 }
 
 /** What a session still waits for or is held at after its last round, when there is any: what it read last may be a wait that is over and gone on from. */
@@ -373,7 +383,10 @@ export interface AgentConversationBoardPort {
 
 const SESSION_VIEWS_OUTPUT = {
   type: "object", required: ["sessions"],
-  properties: { sessions: { type: "array", items: { type: "object", required: ["session_id"], properties: { session_id: { type: "string" }, wait: { type: "object" }, continuation: { type: "object" } } } } },
+  properties: { sessions: { type: "array", items: { type: "object", required: ["session_id"], properties: {
+    session_id: { type: "string" }, wait: { type: "object" }, continuation: { type: "object" },
+    waits: { type: "array", items: { type: "object", required: ["wait"], properties: { wait: { type: "object" }, continuation: { type: "object" } } } },
+  } } } },
 } as const;
 
 /** `wait_id` with a session: that session as this one of its waits stands (it may have another). */

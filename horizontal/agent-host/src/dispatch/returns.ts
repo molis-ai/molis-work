@@ -4,7 +4,7 @@ import { isTerminalAgentPhase, planTextMaterial, type AgentRunView, type AgentTe
 import { factualQuestion, questionInformation, verifiedAnswer } from "../delegation-facts.js";
 import { agentErrors } from "../errors.js";
 import { boardsOf, checked, handoutChanged, handoutOf, inHandoutEffect, lastEnded, NO_LONGER_HANDED, openSteps, partSteps, personsOwn, receiptOf, unstartedOf } from "./parts.js";
-import type { DispatchConversation, DispatchFacts, DispatchScene } from "./port.js";
+import type { DispatchConversation, DispatchFacts, DispatchScene, HandedBackNow } from "./port.js";
 import type { DispatchStarts } from "./starts.js";
 
 /** What a round keeps to say this question was handed to it, beside the endings. */
@@ -125,8 +125,9 @@ export class DispatchReturns {
   }
 
   /** What was handed back since its latest round began, as a material of the round that starts now. */
-  async material(parent: DispatchConversation, checks: Array<() => void>, told: AgentHandedBack): Promise<AgentTextMaterial[]> {
+  async material(parent: DispatchConversation, checks: Array<() => void>, told: HandedBackNow): Promise<AgentTextMaterial[]> {
     if (parent.handed_on || !parent.board) return [];
+    told.returned.push(...await (await boardsOf(this.scene)).boards.returned(parent.board));
     const latest = await this.latest(parent), back = await this.back(parent, true, latest);
     // What the round before read by itself is receipted with this round: from here on the receipts alone say what was handed back.
     told.delivered.push(...this.readItself(parent, latest));

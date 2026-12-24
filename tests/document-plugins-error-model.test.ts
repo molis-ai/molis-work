@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { actionMcpToolName, createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
-import { ActionError, bindActionClient, platformErrorRecovery, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, platformErrorRecovery, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { datasetActions } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -407,7 +407,7 @@ test("MCP action port preserves the Pages refusal code and the key for the missi
   service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: "a" }, definitions: pagesManifest.actions!,
     handlers: [...createPagesActionHandlers({ ...ownPartitionStores(run => run(store)), prepareImport: async () => { throw new Error("Import is not used by this fixture"); },
       modelAvailability: () => ({ available: false, code: "actions.model_required", reason: "No text model", text_key: "common.error.model-required" }) }),
-      ...createPagesContentHandlers(bindActionClient(service, () => ({ actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: PAGES_ACTION_PERMISSIONS })))] });
+      ...createPagesContentHandlers(ownPartitionStores(run => run(store)))] });
   const caller = (): ActionCallContext => ({ actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: PAGES_ACTION_PERMISSIONS });
   const ports = createActionMcpPorts({ service, context: caller, serverInfo: { name: "pages-edge", version: "1" } });
   const call = async (action: Parameters<typeof actionMcpToolName>[0], args: Record<string, unknown>) => {

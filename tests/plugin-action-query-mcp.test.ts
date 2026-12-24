@@ -9,7 +9,7 @@ import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { pagesActions, pagesContentActions } from "@molis-ai/molis-work-plugin-pages";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
-import { queryProbe } from "./fixtures/action-query.js";
+import { queryProbe, registerRelay, relay } from "./fixtures/action-query.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 
@@ -34,12 +34,21 @@ test("AQD-05 actual MCP parent-only and partial grants refuse, full exact grants
   await sdk.connect(transport);
   await s.grant(clientId, project.project_id, [probe.action]);
   // User 12-06 「每个空间一个开关（推荐）」 (BLIND-14): turning on the space switch opens reads by default;
-  // explicitly deny the nested Pages read actions to test parent-only and partial-grant refusal.
-  await s.revoke(clientId, project.project_id, [pagesContentActions.read, pagesActions.get]);
+  // explicitly deny the nested read actions to test parent-only and partial-grant refusal.
+  t.after(registerRelay(s.host, project));
+  await s.revoke(clientId, project.project_id, [relay, pagesContentActions.read, pagesActions.get]);
   const call = () => sdk.callTool({ name: molisWorkActionToolName(probe.action), arguments: { item_id: page.document.id } });
+  probe.target.current = relay;
+  assert.equal((await call()).isError, true);
+  await s.grant(clientId, project.project_id, [relay]);
+  assert.equal((await call()).isError, true, "the one it goes through is still off");
+  // Pages' own content reader goes through nothing else (decision 119 ⑦).
+  probe.target.current = pagesContentActions.read;
   assert.equal((await call()).isError, true);
   await s.grant(clientId, project.project_id, [pagesContentActions.read]);
-  assert.equal((await call()).isError, true);
+  assert.match(JSON.stringify(await call()), /Exact delegated content/);
+  probe.contexts.at(-1)!.services!.storage!.delete("delivered");
+  probe.target.current = relay;
   await s.grant(clientId, project.project_id, [pagesActions.get]);
   const result = await call(); assert.notEqual(result.isError, true, JSON.stringify(result)); assert.match(JSON.stringify(result), /Exact delegated content/);
   assert.equal(probe.seen.at(-1)!.audience, "mcp"); assert.equal(probe.seen.at(-1)!.actor_id, clientId);

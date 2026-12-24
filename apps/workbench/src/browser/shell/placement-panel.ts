@@ -121,6 +121,29 @@ export function createPlacementCards(readText: PlacementHost["translate"]) {
     if (!event.persisted) releaseCards(true);
   });
   window.addEventListener("resize", () => clearControls());
+  const watchedModals = new WeakSet<HTMLElement>();
+  const mountRegion = (closing?: HTMLElement) => {
+    // An open modal puts the rest of the page out of reach: the cards move into it, where their buttons can be pressed,
+    // and move back to the next open modal or document.body when it closes so live Undo toasts survive.
+    const home =
+      [...document.querySelectorAll<HTMLElement>("dialog:modal")].filter((node) => node !== closing).at(-1) ??
+      document.body;
+    if (region.parentElement !== home) home.append(region);
+    if (home !== document.body && !watchedModals.has(home)) {
+      watchedModals.add(home);
+      home.addEventListener(
+        "close",
+        () => {
+          watchedModals.delete(home);
+          if (region.parentElement === home) {
+            mountRegion(home);
+            clearControls();
+          }
+        },
+        { once: true },
+      );
+    }
+  };
   const card = (
     title: string,
     detail: unknown,
@@ -163,9 +186,7 @@ export function createPlacementCards(readText: PlacementHost["translate"]) {
     close.addEventListener("click", () => item.remove());
     item.append(close);
     if (onDismiss) dismissals.set(item, onDismiss);
-    // An open modal puts the rest of the page out of reach: the cards move into it, where their buttons can be pressed.
-    const home = [...document.querySelectorAll<HTMLElement>("dialog:modal")].at(-1) ?? document.body;
-    if (region.parentElement !== home) home.append(region);
+    mountRegion();
     region.append(item);
     while (region.children.length > 3) region.firstElementChild!.remove();
     const timer = setTimeout(() => item.remove(), actions && actions.length ? 14000 : 7000);

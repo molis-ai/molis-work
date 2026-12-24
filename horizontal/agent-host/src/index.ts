@@ -22,12 +22,13 @@ export { readSavedAgentHistory, savedAgentHistoryView, type PrologueSavedHistory
 import { trustedOriginalInput } from "./material-instructions.js";
 import { attachedImages } from "./material-instructions.js";
 import { withPickedMaterials, type AgentMaterialReaders } from "./start-materials.js";
-import { childInformation } from "./delegation-facts.js";
+import { type ChildInformation, childInformation } from "./delegation-facts.js";
 export { deliverSubagentAnswer, factualQuestion, questionInformation, verifiedAnswer } from "./delegation-facts.js";
 export * from "./dispatch/index.js";
 import { backgroundReturnGuard, handsOut, sessionBinding, subagentExecution } from "./run-start.js";
 import { roundOfPart } from "./dispatch/parts.js";
 import type { PluginDispatches } from "./dispatch/plugin-scene.js";
+import { askedNow } from "./dispatch/port.js";
 import { agentErrors } from "./errors.js";
 import { onDemandTextMaterial, planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { materialInstructions } from "./material-instructions.js";
@@ -178,6 +179,8 @@ export interface AgentStartAuthority {
   revocationSignal?: AbortSignal;
   /** Told as the round is handed to the runtime, after every check made before the hand-off (`AgentStartExecution.handing`). */
   handing?(): void;
+  /** Host-delivered child question pending IDs included in this round's opening materials, for durable delivery receipts. */
+  delivered_questions?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["delivered_questions"];
   /** Stable work identity resolved by the protected work owner. The request carries no such authority. */
   delegation?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["delegation"];
   /** The original activation, used only after the runtime verified the session and selected role. */
@@ -603,8 +606,10 @@ export class AgentHost implements AgentHostApi {
       .catch(() => [planTextMaterial({ material_id: "plugin-materials", title: "Materials from the plugin", text: JSON.stringify({ source: "plugin-materials", unavailable: true }) })]));
     const compaction = frozenCompaction(adapter, promptAuthority);
     const { subagents, childWorkspaces, hostTools } = frozenSubagents(adapter, role, execution, request, { ...promptAuthority, folder_for_round_only: authority.folder_for_round_only }, characterTools, worktrees);
-    const questions = checkReturn && subagents?.length && hostTools.includes("dispatch-subagent")
-      ? await childInformation(this, authority, session, checkReturn.parts) : undefined;
+    const back = new Map([...checkReturn?.parts ?? [], ...handing?.returned ?? []].map(part => [part.child_run.run_id, part]));
+    const questions: ChildInformation | undefined = back.size && subagents?.length && hostTools.includes("dispatch-subagent")
+      ? await childInformation(this, authority, session, [...back.values()]) : undefined;
+    const heard = [...authority.delivered_questions ?? [], ...(handing ? askedNow(handing) : [])];
     if (questions) resolvedTextMaterials.push(planTextMaterial({
       material_id: `subtask-questions-${randomUUID()}`, title: "Subtask information requests",
       text: JSON.stringify({ source: "subtask-questions", works: questions.works }),
@@ -694,6 +699,7 @@ export class AgentHost implements AgentHostApi {
       },
     }), assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(authority.readHeldText ? { readHeldText: authority.readHeldText } : {}),
+      ...(heard.length ? { delivered_questions: heard } : {}),
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request, context, memory).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),

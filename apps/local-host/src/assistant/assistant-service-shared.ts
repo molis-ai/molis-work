@@ -168,7 +168,7 @@ export function checkText(value: unknown, field: "message" | "title"): string {
 export interface RoundMaterials {
   deliveredJobs?: string[];
   /** What its sub-tasks handed back, by receipt: kept once the round has started. */
-  handedBack?: import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandedBack;
+  handedBack?: import("@molis-ai/molis-work-service-agent-host").HandedBackNow;
   assertResults?: () => void;
   /** Reads what this round lists of the text attached earlier. */
   earlierText?: import("./assistant-earlier-attachments.js").EarlierTextReader;

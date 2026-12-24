@@ -1,6 +1,6 @@
 import { requireSynchronous, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { AgentContinuationStartAnswer, AgentConversationBoardPort, AgentHandedBack } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentContinuationStartAnswer, AgentConversationBoardPort, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { isTerminalAgentPhase, planTextMaterial, type AgentActionReviewControl, type AgentDelegation, type AgentRunHandle, type AgentRunPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionOwner, type AgentSessionRef, type AgentStartRequest, type AgentSubagentRequestResult, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PluginContinuation } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -16,7 +16,7 @@ import { Dispatches } from "./dispatch.js";
 import { eachRound, openPart, openThere, replyIn, rolesFor, standingThere, stopThere, takenState } from "./hand-over.js";
 import { newsOfPart } from "./news.js";
 import { calledBy, checked, handoutChanged, handoutOf, inHandoutEffect, openSteps, partSteps, unstartedOf, worksFor } from "./parts.js";
-import { tellsOf, type DispatchConversation, type DispatchInput, type DispatchScene, type DispatchTaken, type DispatchTakers } from "./port.js";
+import { tellsOf, type DispatchConversation, type DispatchInput, type DispatchScene, type DispatchTaken, type DispatchTakers, type HandedBackNow } from "./port.js";
 import { dispatchRole } from "./roles.js";
 
 const RUNTIME = "prologue";
@@ -116,9 +116,10 @@ export class PluginDispatches {
    * What a round of `session` that starts now has of this: the tools it hands work to roles with (`hands`: it holds the hand-out tools), what
    * came back and was not told yet, and whether all of it still holds. A part's round has neither: it hands nothing on (`part`: it is one of a
    * conversation this plugin took, for what it was handed). `helpers`: what the
-   * helpers whose question woke this round ask, answered with the same tool as what a part asks.
+   * helpers whose question woke this round ask, answered with the same tool as what a part asks. `returned`: the
+   * helpers behind the Host's wait for its parts, whose questions no round of it was started with.
    */
-  async round(session: AgentSessionRef, part: boolean, hands: boolean, helpers: () => ChildInformation | undefined): Promise<{ delegate?: AgentDelegation; roles?(): ReturnType<typeof rolesFor>; materials: readonly AgentTextMaterial[]; check(): void; started(): Promise<void> } | undefined> {
+  async round(session: AgentSessionRef, part: boolean, hands: boolean, helpers: () => ChildInformation | undefined): Promise<{ delegate?: AgentDelegation; roles?(): ReturnType<typeof rolesFor>; materials: readonly AgentTextMaterial[]; returned: readonly AgentSubagentReturn[]; check(): void; started(): Promise<void> } | undefined> {
     await this.#attached;
     const { handouts } = this.#boards, id = session.session_id;
     await handouts.load(id);
@@ -126,13 +127,13 @@ export class PluginDispatches {
     if (!of || of.handed_on || part || !hands && !handouts.of(id).length) return undefined;
     // The person's words a part may be told again can be in the session this one went on from.
     for (const { instruction_session } of handouts.of(id)) if (instruction_session) await handouts.load(instruction_session);
-    const checks: Array<() => void> = [], told: AgentHandedBack = { delivered: [], unread: [] };
+    const checks: Array<() => void> = [], told: HandedBackNow = { delivered: [], unread: [], returned: [] };
     const materials = await this.dispatches.returns.material(of, checks, told), delegate = hands ? this.dispatches.tools(of) : undefined;
     const inform: AgentDelegation["inform"] = (work, ...answer) => {
       const asked = helpers();
       return asked?.works.some(one => one.work_id === work) ? asked.inform({ session_id: id, run_id: this.dispatches.scene.latestRun(of)! }, work, ...answer) : delegate!.inform!(work, ...answer);
     };
-    return { ...(delegate ? { delegate: { ...delegate, inform }, roles: () => rolesFor(this.dispatches.scene, of) } : {}), materials, check: () => { for (const check of checks) check(); }, started: async () => { await handouts.tell(id, told); this.#afterTurn(id, told); } };
+    return { ...(delegate ? { delegate: { ...delegate, inform }, roles: () => rolesFor(this.dispatches.scene, of) } : {}), materials, check: () => { for (const check of checks) check(); }, returned: told.returned, started: async () => { await handouts.tell(id, { delivered: told.delivered, unread: told.unread }); this.#afterTurn(id, told); } };
   }
 
   /** A wait of a part's own is over (a command of its, a helper, a reply): it goes on as any conversation of a plugin does (`rounds/going-on.ts`), under what it was handed. */

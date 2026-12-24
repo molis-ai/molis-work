@@ -60,7 +60,7 @@ test("a role Coding's AI chose works in a conversation of its own, asks the pers
   assert.ok(back.length, "what the role found opens the round that goes on");
 });
 
-test("a Coding conversation put away ends the part a role still works on first, and no round of it starts", { timeout: 180_000 }, async t => {
+test("a Coding conversation is not put away while a role still works for it; the part stopped, it is, and no round of it starts", { timeout: 180_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
   let member = "", turn = 0, working = false;
@@ -82,9 +82,12 @@ test("a Coding conversation put away ends the part a role still works on first, 
   assert.equal((await f.ended(body.run.ref)).phase, "completed");
   // The page shows it waiting for the part by now.
   await until(async () => working && (await f.call<{ items: Array<{ state: string }> }>(projectId, sessions + "?archived=false")).body.items[0]!.state === "queued");
-  const put = await f.call(projectId, at, { archive: true }, undefined, "PATCH");
-  assert.equal(put.status, 200, JSON.stringify(put.body));
+  const put = () => f.call<{ text_key?: string }>(projectId, at, { archive: true }, undefined, "PATCH");
+  const refused = await put();
+  assert.deepEqual([refused.status, refused.body.text_key], [409, "coding.server.stop-before-archive"], "it says so rather than ending what they may still want");
+  assert.equal((await f.call(projectId, `${at}/queued`, { action: "stop-subtasks" })).status, 200);
+  await until(async () => (await put()).status === 200);
   type View = { runs: AgentRunView[]; subagents: Array<{ children: Array<{ state: string }> }> };
   const { runs, subagents } = (await f.call<View>(projectId, `${at}/runs`)).body;
-  assert.deepEqual([runs.length, subagents.flatMap(group => group.children.map(child => child.state))], [1, ["cancelled"]], "over by the time it is away, and nothing goes on");
+  assert.deepEqual([runs.length, subagents.flatMap(group => group.children.map(child => child.state))], [1, ["cancelled"]], "nothing goes on");
 });

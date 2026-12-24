@@ -457,6 +457,22 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       const saved = await indexOf(session);
       return { conversation: (await conversation(session)).id, project: (await projectBoard(saved.owner.project_id)).id };
     },
+    /** Read-only board id this round stands on (its parent work's board when delegated, else its own conversation board). */
+    async boardFor(session: string, wait?: string): Promise<string> {
+      const saved = await indexOf(session), ref = await conversation(session);
+      const elsewhere = runtime.boards.assignedTo(saved.ref).filter(held => held.ref.id !== ref.id && owners.get(held.ref.id)?.kind === "conversation");
+      for (const board of [runtime.boards.get(ref), ...elsewhere.map(held => runtime.boards.get(held.ref))]) {
+        for (const node of board.nodes) {
+          const continuation = node.continuation;
+          const asked = continuation?.state === "claimed" && continuation.claim?.mode === "start" && hostStarting(runtime, continuation.requestKey);
+          if (!(continuation?.state === "eligible" || asked) || continuation!.target.session.id !== session || wait !== undefined && continuation!.wait.ref.id !== wait) continue;
+          if (!asked && await runtime.findAgentStart(continuation!.requestKey).then(found => found !== undefined, () => true)) continue;
+          return board.ref.id;
+        }
+      }
+      const handed = elsewhere.flatMap(held => held.nodes.filter(node => ["ready", "running", "waiting"].includes(node.state)).map(() => held.ref.id)).at(-1);
+      return handed ?? ref.id;
+    },
     /**
      * A conversation ends (its last tab closed, archived or deleted): the caller's `stopRound` stops its running round (the
      * board never stops a run), then every unfinished cell is cancelled and its project cell cancelled with them, so a round

@@ -1,6 +1,6 @@
 {
-  "revision": "9f538d5d0bbefd5d12a001a15c4a6a7c83e48274",
-  "generatedAt": "2026-12-24T08:15:11Z",
+  "revision": "b006ee646bb13e69a6b9cf4b151e4a9966825eef",
+  "generatedAt": "2026-12-24T08:28:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8954,7 +8954,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/9f538d5d0bbefd5d12a001a15c4a6a7c83e48274/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/b006ee646bb13e69a6b9cf4b151e4a9966825eef/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10104,14 +10104,6 @@
     {
       "number": 3935,
       "title": "平台的卡刚滑进来时，第一次按就算数"
-    },
-    {
-      "number": 3938,
-      "title": "132 审查补修 · 讨论里话题多时不再变慢"
-    },
-    {
-      "number": 3940,
-      "title": "132 审查补修 · 对象读得慢时说没读出来，不说成不能引用"
     },
     {
       "number": 3941,

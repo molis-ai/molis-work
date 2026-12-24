@@ -1,5 +1,6 @@
 import { assistantChildActivity, folderQuestion, type AssistantActivity, type AssistantMaterial, type AssistantSendResult, type AssistantWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
+import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-grow.js";
 import { createMaterialTitle } from "./attachments.js";
@@ -442,7 +443,9 @@ export function createConversation(options: Options) {
   const sidePreview = (target: object) => !document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "files", target, focus: false }, cancelable: true }));
   const openOnItsPage = (open: NonNullable<AssistantWorkObject["open"]>, title: string, where: string) => {
     const url = new URL("/projects/" + encodeURIComponent(where) + "/", location.origin);
-    url.searchParams.set("openPlugin", open.surface); url.searchParams.set("openItem", open.id); url.searchParams.set("openTitle", title);
+    url.searchParams.set("openPlugin", open.surface); url.searchParams.set("openItem", open.id);
+    // An address has a limit; without a name here the page gives its own.
+    if (title.length <= UI_ITEM_TITLE_LIMIT) url.searchParams.set("openTitle", title);
     location.assign(url.pathname + url.search);
   };
   let follow: ReturnType<NonNullable<typeof window.molisFollow>> | undefined;

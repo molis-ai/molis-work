@@ -308,6 +308,37 @@ export function slowSurface(root: HTMLElement, text: (key: string) => string, re
   return dismiss;
 }
 
+const RELOAD_OFFER = ":scope > div:has(> [data-ui-client-retry])";
+/** The surface is drawn again: an offer to do so, made before, is over. */
+export const clearReload = (root: HTMLElement): void => root.querySelector(RELOAD_OFFER)?.remove();
+
+/** 「重新加载」 in the corner of a surface that could not be drawn, or, with `why` beside it, of one the person draws again when they are ready. */
+export function offerReload(root: HTMLElement, reload: () => unknown, why?: string): void {
+  const notice = root.ownerDocument.createElement("div"), retry = root.ownerDocument.createElement("button");
+  notice.style.cssText = "position:absolute;right:12px;top:12px;z-index:30";
+  retry.type = "button";
+  retry.className = "mw-btn mw-btn--ghost";
+  retry.textContent = globalThis.t.text("workbench.deferred-plugin-client.reload");
+  retry.dataset.uiClientRetry = "true";
+  retry.onclick = () => {
+    notice.remove();
+    void reload();
+  };
+  if (why) {
+    const words = root.ownerDocument.createElement("span");
+    words.className = "mw-note";
+    words.textContent = why;
+    notice.setAttribute("role", "alert");
+    notice.style.cssText +=
+      ";display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px);padding:6px 6px 6px 12px;background:var(--popover,var(--paper));" +
+      "color:var(--ink);border:1px solid var(--control-border);border-radius:var(--r-card,12px);box-shadow:var(--lift-2)";
+    notice.append(words);
+  }
+  notice.append(retry);
+  clearReload(root);
+  root.prepend(notice);
+}
+
 function visibleElement(node: HTMLElement | null): node is HTMLElement {
   return !!node && !node.hidden && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden";
 }
@@ -438,8 +469,13 @@ function bindSideContextEvents(state: SideContextState) {
     const id = message.command?.request_id;
     if (!state.currentOwner() || typeof id !== "string" || !id || state.pending.has(id)) return;
     state.pending.set(id, { entry, source: event.source as Window });
-    if (event.data.focus === true && document.activeElement === state.frameOf(entry))
-      state.owner!.querySelector<HTMLElement>("iframe[data-plugin-frame]")?.focus();
+    // Whether the person is in the tool is its own document's to say: once the keyboard was handed over here, `activeElement` goes on
+    // naming the pane it went to, also after the person pressed in the tool again.
+    if (event.data.focus === true && state.frameOf(entry)?.contentDocument?.hasFocus()) {
+      const page = state.owner!.querySelector<HTMLIFrameElement>("iframe[data-plugin-frame]");
+      if (document.activeElement !== page) page?.focus();
+      page?.contentWindow?.focus();
+    }
     state.owner!.dispatchEvent(new CustomEvent("molis:side-context-command", { bubbles: true, detail: message }));
   });
 }

@@ -24,8 +24,15 @@ import {goalSyncSelection} from '../../tests/fixtures/runtime-goal-sync.ts';
 test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and isolation',{timeout:120000},async t=>{
   const {Miniflare,Response:RuntimeResponse,convertV4MiniflareOptions}=await import(process.env.MOLIS_SYNC_MINIFLARE_MODULE||'miniflare');
   const root=mkdtempSync(join(tmpdir(),'molis-rust-sync-'));
-  const mf=new Miniflare(convertV4MiniflareOptions({modulesRoot:fileURLToPath(new URL('./dist/',import.meta.url)),modules:[{type:'ESModule',path:fileURLToPath(new URL('./dist/rust-worker.js',import.meta.url))},{type:'CompiledWasm',path:fileURLToPath(new URL('./dist/index_bg.wasm',import.meta.url))}],compatibilityDate:'2026-09-19',d1Persist:false,r2Persist:false,ratelimits:{SYNC_RATE_LIMIT:{namespace_id:'471982706',simple:{limit:600,period:60}}},r2Buckets:{FILES:"isolated-blobs"},d1Databases:{DB:'rust-isolated-test'},bindings:{DEPLOYMENT_MODE:'local',AUTH_ORIGIN:'http://127.0.0.1:8787',APPLICATION_ID:'work'},outboundService:async request=>{
-    assert.equal(new URL(request.url).origin,'http://127.0.0.1:8787');
+  const mf=new Miniflare(convertV4MiniflareOptions({modulesRoot:fileURLToPath(new URL('./dist/',import.meta.url)),modules:[{type:'ESModule',path:fileURLToPath(new URL('./dist/rust-worker.js',import.meta.url))},{type:'CompiledWasm',path:fileURLToPath(new URL('./dist/index_bg.wasm',import.meta.url))}],compatibilityDate:'2026-09-19',d1Persist:false,r2Persist:false,ratelimits:{SYNC_RATE_LIMIT:{namespace_id:'471982706',simple:{limit:600,period:60}}},r2Buckets:{FILES:"isolated-blobs"},d1Databases:{DB:'rust-isolated-test'},bindings:{DEPLOYMENT_MODE:'local',AUTH_ORIGIN:'http://127.0.0.1:8787',BILLING_ORIGIN:'http://127.0.0.1:8788',APPLICATION_ID:'work'},outboundService:async request=>{
+    const url=new URL(request.url);
+    // The Worker reads the account's storage limit from Billing before each write (server/src/sync/access.rs); a local one asks it directly.
+    if(url.origin==='http://127.0.0.1:8788'){
+      assert.deepEqual([request.method,url.pathname,Object.fromEntries(url.searchParams)],['POST','/api/v1/entitlements/check',{product:'WORK',ownerKind:'USER',ownerId:'alice'}]);
+      assert.equal(request.headers.get('Authorization'),'Bearer alice');
+      return RuntimeResponse.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:100000000}}});
+    }
+    assert.equal(url.origin,'http://127.0.0.1:8787');
     const token=request.headers.get('Authorization')?.replace('Bearer ','');
     if(!['alice','bob','wrong-app'].includes(token))return RuntimeResponse.json({error:'UNAUTHORIZED'},{status:401});
     // Auth v1 identity shape: the Worker reads data.user.{userId,issuer} and data.session.applicationId.

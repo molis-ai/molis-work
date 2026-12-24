@@ -401,6 +401,8 @@ test("IM-06 IM-12 a refused topic keeps its words and says why, and a late answe
 
 test("IM-06 IM-12 an answer never takes the box, the caret or the project from someone who has gone on, and the bottom still says what its next message answers", { timeout: 90_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
+  // Tall enough for the box to stay beside a step: a low window gives its room to the step.
+  await page.viewport(1440, 900);
   const [asked] = kim.say(["Do we ship mobile too?", "And the poster?"]);
   await page.evaluate("molisWorkDiscussion.openInSide()");
   await returnToBottom(page);
@@ -1722,6 +1724,22 @@ test("IM-03 only messages the person could see count as read, from the first unr
   await readsTo(kim, later.at(-1)!, "back at the end, the last one is read");
   assert.equal(kim.position(thread), 0, "another topic keeps its own position");
   assert.ok(await page.evaluate(`molisWorkDiscussion.unread()['${thread}']`));
+
+  // How many are unread here is not said of a topic whose messages are still being read.
+  await reload(page);
+  await page.wait(`document.querySelector('${side}').dataset.follow === 'following'`);
+  const latest = "document.querySelector('[data-discussion-dock-latest]')";
+  await wheel(page, side, -900);
+  kim.say(["one more"]);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(`${latest}.checkVisibility() && ${latest}.textContent === t.text('workbench.discussion.unread-count', {count:1})`);
+  await page.evaluate(`globalThis.gate = Promise.withResolvers(); globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.includes('/threads/${thread}')) await gate.promise; return imRequest(path, options); }, imRequest)`);
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.click(`[data-discussion-dock-topics] [data-discussion-topic="${thread}"]`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${thread}' && !document.querySelector('${side} > [data-message]')`);
+  assert.equal(await page.evaluate(`${latest}.checkVisibility()`), false);
+  await page.evaluate("gate.resolve()");
+  await page.wait(`document.querySelector('${side}').textContent.includes('in the topic')`);
 });
 
 test("IM-02 the bottom and the right side are one conversation: same place, one place to write, and the assistant keeps its own draft", { timeout: 120_000 }, async t => {
@@ -3144,6 +3162,12 @@ test("IM-08 going on to the newest message ends the way back, after a quote as a
     await page.click(latest);
     await page.wait(`!${back}.checkVisibility() && document.querySelector('${latest}').hidden`);
   }
+  await page.evaluate(`document.querySelector('${last} [data-discussion-act=open-quote]').focus()`);
+  await press(page, "Enter");
+  await page.wait(`${highlighted(side)} === '${first}' && document.activeElement === ${back}`);
+  await press(page, "Enter");
+  await page.wait(`!${back}.checkVisibility()`);
+  await page.evaluate(`document.querySelector('${side}').scrollTop = 1e6`);
   await page.command("Input.dispatchMouseEvent", { type: "mouseMoved", ...await pointOf(page, last) });
   await page.command("Input.dispatchMouseEvent", { type: "mouseMoved", ...await pointOf(page, `${last} [data-discussion-act=quote]`) });
   await page.click(`${last} [data-discussion-act=quote]`);
@@ -3234,14 +3258,35 @@ test("IM-13 by touch on a phone a chosen topic shows its messages, what goes alo
   await tap(page, "[data-discussion-side] [data-discussion-new-topic]");
   await page.wait(`document.querySelector('${below} ${stepTitle}')?.checkVisibility()`);
   await pointOf(page, `${below} [data-discussion-step] button[type=submit]`);
+  // Turned sideways, or with a keyboard up: the field being written in stays in view, clear of the buttons.
+  await page.command("Emulation.setDeviceMetricsOverride", { width: 852, height: 393, mobile: true, deviceScaleFactor: 2 });
+  await pointOf(page, `${below} ${stepTitle}`);
+  await page.command("Input.insertText", { text: "Sideways" });
+  await pointOf(page, `${below} ${stepTitle}`);
+  await page.evaluate(`document.querySelector('${below} ${stepFirst}').focus()`);
+  await pointOf(page, `${below} ${stepFirst}`);
+  await page.evaluate(`document.querySelector('${below} [data-discussion-step] button[type=submit]').scrollIntoView({ block: 'nearest' })`);
+  await pointOf(page, `${below} [data-discussion-step] button[type=submit]`);
+  await page.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 780, mobile: true, deviceScaleFactor: 2 });
   // Refused, the reason is in view right where it was pressed.
   await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.endsWith('/threads') && options?.body) throw Object.assign(Error('not taken'), { status: 422, code: 'im.invalid' }); return imRequest(path, options); }, imRequest)`);
   await page.fill(`${below} ${stepTitle}`, "Retest again");
   await page.fill(`${below} ${stepFirst}`, "on another phone");
-  await page.evaluate(`document.querySelector('${below} [data-discussion-step]').scrollTop = 0`);
   await tap(page, `${below} [data-discussion-step] button[type=submit]`);
   await page.wait(`document.querySelector('${below} .mw-disc-step-status.is-error')?.textContent`);
   await pointOf(page, `${below} .mw-disc-step-status`);
+  // Also with little room, sent from the title.
+  await page.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 440, mobile: true, deviceScaleFactor: 2 });
+  await page.fill(`${below} ${stepTitle}`, "Retest once more");
+  await page.wait(`!document.querySelector('${below} .mw-disc-step-status').textContent`);
+  await press(page, "Enter");
+  await page.wait(`document.querySelector('${below} .mw-disc-step-status.is-error')?.textContent`);
+  await pointOf(page, `${below} .mw-disc-step-status`);
+  // The box and what goes along made room for it, and are back once it is left.
+  assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').checkVisibility()`), false);
+  await tap(page, `${below} .mw-disc-step-acts button:not([type=submit])`);
+  await pointOf(page, bottomInput);
+  assert.equal(await page.evaluate("[...document.querySelectorAll('[data-discussion-subjects] > *')].filter(one => one.checkVisibility()).length"), 6);
 });
 
 test("IM-13 by touch on a phone's right side the lists make way for the topic that was chosen", { timeout: 90_000 }, async t => {
@@ -3255,6 +3300,22 @@ test("IM-13 by touch on a phone's right side the lists make way for the topic th
   await tap(page, "[data-discussion-dock-topics] [data-discussion-topic=main]");
   await page.wait(`!molisWorkDiscussion.target().threadId && ${dockLists}.hidden && document.querySelector('${side} > [data-message]')?.textContent.includes('who has one?')`);
   await pointOf(page, `${side} > [data-message]`);
+  // Opened again after a message was found: Escape puts the lists away, not the discussion.
+  await tap(page, "[data-discussion-dock-topics-toggle]");
+  await page.fill("[data-discussion-dock-search]", "who has one?");
+  await tap(page, "[data-discussion-dock-search-results] [data-discussion-result]");
+  await page.wait(`${dockLists}.hidden && ${backTo(rail)}.checkVisibility()`);
+  await tap(page, "[data-discussion-dock-topics-toggle]");
+  await page.wait(`!${dockLists}.hidden`);
+  await press(page, "Escape");
+  await page.wait(`${dockLists}.hidden`);
+  assert.ok(await page.evaluate(dockOpen));
+  // Left open while the conversation is at the bottom, they do not stand in the way when it comes back.
+  await tap(page, "[data-discussion-dock-topics-toggle]");
+  await tap(page, "[data-discussion-return-bottom]");
+  await page.wait(`document.querySelector('${bottom}').checkVisibility()`);
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  await page.wait(`document.activeElement.matches('${railInput}')`);
 });
 
 test("IM-13 with the keyboard alone the lists at the bottom are opened, searched and left again", { timeout: 90_000 }, async t => {
@@ -3318,6 +3379,14 @@ test("IM-01 before there is a name whatever is tried leads to where it is asked 
   await page.click(`${rail} [data-discussion-new-topic]`);
   await page.wait(asked);
   await page.command("Input.insertText", { text: "Lee" });
+  // Given while the service is away, the name waits behind the way to try again, and that is where the keyboard is.
+  await page.evaluate("globalThis.imRequest = molisWorkRequest; globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path === '/im/api/session') throw Error('service away'); return imRequest(path, options); }, imRequest)");
+  await press(page, "Enter");
+  await page.wait("document.activeElement.closest('[data-discussion-dock-status]')");
+  await page.evaluate("globalThis.molisWorkRequest = imRequest");
+  await press(page, "Enter");
+  await page.wait(`document.querySelector('${name}').checkVisibility() && document.querySelector('${name}').value === 'Lee'`);
+  await page.click(name);
   await press(page, "Enter");
   await page.wait(`molisWorkDiscussion.memberCount() === 1 && document.activeElement.matches('${railInput}')`);
   assert.equal(await page.evaluate("document.querySelector('[data-discussion-dock-status]').textContent"), "");
@@ -3446,6 +3515,17 @@ test("IM-05 two windows say the same of one message, and one that this device co
   await page.wait(`${says("not-sent")} && document.querySelector('${railInput}').value === 'back in the box'`);
   await pause(other, 300);
   assert.equal(await other.evaluate(says("not-sent")), false);
+  // The same without a word of their own, answering a message.
+  await page.fill(railInput, "");
+  await saveDrafts(page);
+  const answered = `document.querySelector('${side} > [data-message]')`;
+  await page.evaluate(`${answered}.querySelector('[data-discussion-act=quote]').click()`);
+  await page.evaluate(`(() => { const key = molisWorkDiscussion.draftKey(), draft = JSON.parse(localStorage.getItem(key)); localStorage.setItem(key, JSON.stringify({ ...draft, sent: 'refused-before' })); })()`);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(says("not-sent"));
+  await pause(other, 300);
+  assert.equal(await other.evaluate(says("not-sent")), false);
+  await page.click("[data-discussion-dock-quote-clear]");
 
   await page.evaluate(`(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) { if (key.includes(':sent:')) throw new DOMException('full', 'QuotaExceededError'); return set.call(this, key, value); }; })(); ${hold("taken")}`);
   await other.evaluate(hold("lost"));
@@ -3487,8 +3567,10 @@ test("IM-01 a message says the day it was written unless that is today, and does
   assert.ok(await page.evaluate(`${shown(old!)} === format.date('${before.toISOString()}', 'datetime')`));
   // The page stays open into the next day.
   await page.evaluate("(() => { const Real = Date; globalThis.Date = class extends Real { constructor(...at) { super(...(at.length ? at : [Real.now() + 864e5])); } }; })()");
+  await page.evaluate(`document.querySelector('${side} > [data-message="${today}"] [data-discussion-act=quote]').focus()`);
   await page.evaluate("window.dispatchEvent(new Event('focus'))");
   await page.wait(`${shown(today!)} === format.date('${now.toISOString()}', 'datetime')`);
+  assert.ok(await page.evaluate(`document.activeElement.closest('[data-message]')?.dataset.message === '${today}'`), "and nothing moves from under the keyboard");
 });
 
 test("IM-09 things that go by one name are told apart in the picker, and it says when it does not list them all", { timeout: 150_000 }, async t => {
@@ -3586,4 +3668,79 @@ test("IM-08 IM-11 answering or going to the newest where a source is looked at s
   await page.wait(`[...document.querySelectorAll('${side} > [data-message]')].at(-1).textContent.includes('still deciding')`);
   await page.click(`${rail} [data-discussion-back]`);
   await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && document.querySelector('${rail} ${noteText}')?.value === 'Desktop ships Friday.' && ${backTo(rail)}.hidden`);
+});
+
+test("IM-12 on the list of projects another one chosen puts the discussion of the last away: what is written next goes to neither by mistake", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), f = homes.get(page)!, first = await page.evaluate<string>("document.body.dataset.projectId");
+  await page.evaluate("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'only for the first project'}})");
+  await page.evaluate("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'A topic of the first',body:'in it'}})");
+  const { project_id: second } = await f.project("Second");
+  const said = (project: string) => page.evaluate<string[]>(`(async () => { const { room } = await molisWorkRequest('/im/api/projects/${project}/room', {body:{}}); return (await molisWorkRequest('/im/api/rooms/' + room.id + '/messages?limit=50')).messages.map(m => m.body); })()`);
+  await page.viewport(1440, 900);
+  await page.command("Page.navigate", { url: f.origin + "/" });
+  await page.wait("document.querySelector('.chooser')?.dataset.selected && globalThis.molisWorkDiscussion && document.readyState === 'complete'");
+  const row = (project: string) => `.mw-dir-row[data-id="${project}"]`, chosen = (project: string) => page.wait(`document.body.dataset.projectId === '${project}'`);
+  await page.click(row(first));
+  await chosen(first);
+  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))");
+  await page.wait(`document.querySelector('${bottom} > [data-message]')?.textContent.includes('only for the first project')`);
+  await page.click(bottomInput);
+  await page.command("Input.insertText", { text: "half an answer" });
+  assert.equal(await page.evaluate("document.querySelector('[data-assistant-composer] [data-composer-add]')"), null, "nothing is offered that this page cannot open");
+  await page.click(row(second));
+  await chosen(second);
+  await page.wait(`document.querySelector('[data-assistant-island]').dataset.receiver !== 'discussion' && !document.querySelector('${bottom}').checkVisibility()`);
+  // Who it can be sent to is this project's too.
+  await page.click("[data-assistant-composer] [data-composer-add]");
+  await page.click("[data-assistant-composer] [data-composer-control=to]");
+  const places = "[data-assistant-send-to]:popover-open [data-discussion-target]";
+  await page.wait(`document.querySelector('${places}')`);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${places}')].map(one => one.dataset.discussionTarget)`), [""]);
+  await page.click(places);
+  await page.wait(`document.querySelector('${bottom}').checkVisibility() && document.querySelector('[data-discussion-empty]').checkVisibility()`);
+  assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "");
+  await page.click(bottomInput);
+  await page.command("Input.insertText", { text: "for the second" });
+  await page.click("[data-assistant-composer] [data-composer-send]");
+  await page.wait(`document.querySelector('${bottom} > [data-message]')?.textContent.includes('for the second')`);
+  assert.deepEqual([await said(first), await said(second)], [["only for the first project"], ["for the second"]]);
+  await page.click(row(first));
+  await chosen(first);
+  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))");
+  await page.wait(`document.querySelector('${bottomInput}').value === 'half an answer'`);
+});
+
+test("IM-06 a message that did not go out is said over the page once the box is the assistant's again, and leads back to it", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  await page.viewport(1440, 900);
+  await returnToBottom(page);
+  await page.evaluate(hold("refused"));
+  await page.click(bottomInput);
+  await page.command("Input.insertText", { text: "the date moved" });
+  await page.click("[data-assistant-composer] [data-composer-send]");
+  await page.wait(`document.querySelector('${bottomInput}').value === ''`);
+  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { ask: true } }))");
+  await page.wait("document.querySelector('[data-assistant-island]').dataset.receiver !== 'discussion'");
+  await page.evaluate("gate.resolve()");
+  await page.wait("[...document.querySelectorAll('.mw-toast')].some(one => one.textContent.includes(t.text('workbench.discussion.elsewhere-not-sent', { topic: molisWorkDiscussion.activeTitle() })))");
+  assert.notEqual(await page.evaluate("document.querySelector('[data-assistant-island]').dataset.receiver"), "discussion", "the box is not taken back");
+  await page.click(".mw-toast__action");
+  await page.wait(`document.querySelector('[data-assistant-island]').dataset.receiver === 'discussion' && document.querySelector('${bottomInput}').value === 'the date moved'`);
+});
+
+test("IM-08 a topic is found by its name before anyone has written in it, and leads back to what was found", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  await page.viewport(1440, 900);
+  const topic = await page.evaluate<string>("(async () => { const { message } = await imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'who has a phone?'}}); return (await imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Mobile retest',source_message_id:message.id}})).thread.id; })()");
+  await reload(page);
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.fill("[data-discussion-dock-search]", "mobile RETEST");
+  const found = `[data-discussion-dock-search-results] [data-discussion-topic-result="${topic}"]`;
+  await page.wait(`document.querySelector('${found}')?.checkVisibility() && !document.querySelector('[data-discussion-dock-search-results] .mw-disc-empty')`);
+  await page.click(found);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && ${backTo(rail)}.checkVisibility()`);
+  await page.click(`${rail} [data-discussion-back]`);
+  await page.wait(`document.activeElement.matches('${found}[aria-current=true]')`);
+  await press(page, "Escape");
+  await page.wait(`!molisWorkDiscussion.target().threadId && ${backTo(rail)}.hidden`);
 });

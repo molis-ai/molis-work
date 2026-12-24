@@ -2,12 +2,12 @@ import { workflowsCollection } from "./replication.js";
 import { createPartitionStores, createPluginRouteBinder, modelAvailabilityOf } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionReference, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
-import type { PluginActionDirectory, PluginDefinition, PluginExecutionControl, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginActionDirectory, type PluginDefinition, type PluginExecutionControl, type PluginRouteRequest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { createWorkflowsActionHandlers, stepTitle, workflowsActions, type WorkflowsActionPorts } from "./actions.js";
 import { WORKFLOWS_PLUGIN_ID } from "./errors.js";
 import type { ActionReach } from "./execute.js";
-import { workflowsManifest } from "./manifest.js";
+import { WORKFLOWS_RECHECK_JOB, workflowsManifest } from "./manifest.js";
 import { promptBodies } from "./native-markdown.js";
 import type { WorkflowRun } from "./run.js";
 import { definitionAt } from "./tree.js";
@@ -19,7 +19,7 @@ import { workflowsUiContribution } from "./ui.js";
  * (`actions:delegate`) as the person or client that started the run, so the authority of each step is theirs, never the plugin's own.
  */
 export function createWorkflowsPlugin(): PluginDefinition {
-  return { manifest: workflowsManifest, syncProjection: (_id, scope) => ({ records: workflowsCollection(scope.projectId) }), prompt_bodies: promptBodies, async start(context) {
+  return { manifest: workflowsManifest, syncProjection: (_id, scope) => ({ records: workflowsCollection(scope.projectId, scope.due) }), prompt_bodies: promptBodies, async start(context) {
     const projectId = context.project_id, services = context.services;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Workflows runs only inside a project", { text_key: "common.error.forbidden" });
     const database = services?.database, directory = services?.actions?.directory, background = services?.background, fixedVersions = services?.fixedVersions;
@@ -32,8 +32,20 @@ export function createWorkflowsPlugin(): PluginDefinition {
       moved: run => ui.invalidate({ topics: ["self"], subjects: [{ kind: "workflow", id: run.workflow_id }] }),
       release: work_id => services.actions!.invoke(assistantHandedActions.stop, { work_id }),
       report: stepReport(services.actions!),
+      ...(services.unattended ? { unattended: services.unattended } : {}), ...(services.due ? { due: services.due } : {}),
+      ...(services.notifications ? { notify: input => services.notifications!.send(input) } : {}),
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch(); return model.complete(prompt, options); } } : {}) };
-    return { views: [workflowsUiContribution], actions: createWorkflowsActionHandlers(projectId, ports), routes: workflowsRoutes(context) };
+    // Its times leave the registry while the plugin is turned off, a run may have been cut off, and another computer may have changed a workflow
+    // with nobody here to act on it: each start looks after what was ever turned on.
+    services.background.keep(WORKFLOWS_RECHECK_JOB, async control => { if (stores.read(store => store.autos().length)) await services.actions!.invoke(workflowsActions.autoWake, { entry_key: OVERVIEW_REFRESH_ENTRY_KEY, due_at: new Date().toISOString() }, control); });
+    return {
+      // The time is taken inside an action of this plugin's own, so that it is recorded and may reach the platform's services.
+      onDue: async (entry, delivery) => {
+        if (entry.source === "plugin") await services.actions!.invoke(workflowsActions.autoWake, { entry_key: entry.entry_key, due_at: entry.due_at },
+          { signal: delivery.signal, beforeEffect: async () => { delivery.beforeEffect(); }, assert_authority_current: delivery.beforeEffect });
+        return {};
+      },
+      views: [workflowsUiContribution], actions: createWorkflowsActionHandlers(projectId, ports), routes: workflowsRoutes(context) };
   } };
 }
 
@@ -72,7 +84,7 @@ function workflowsRoutes(context: PluginStartContext) {
   const from = <T>(value: unknown) => value as T;
   return [
     route(workflowsActions.list, "workflows.list", request => page(request)),
-    route(workflowsActions.create, "workflows.create", (_request, body) => from(own(["title", "steps"], body))),
+    route(workflowsActions.create, "workflows.create", (_request, body) => from(own(["title", "steps", "start"], body))),
     route(workflowsActions.abilities, "workflows.abilities", request => page(request)),
     route(workflowsActions.objects, "workflows.objects", (_request, body) => from(own(["source", "cursor"], body))),
     route(workflowsActions.judgments, "workflows.judgments", request => page(request)),
@@ -83,8 +95,10 @@ function workflowsRoutes(context: PluginStartContext) {
     route(workflowsActions.undoStep, "workflows.run_undo_step", (request, body) => from({ id: id(request), ...own(["step", "item", "again"], body) })),
     route(workflowsActions.get, "workflows.get", request => ({ id: id(request) })),
     route(workflowsActions.runs, "workflows.runs", request => ({ id: id(request), ...page(request) })),
-    route(workflowsActions.update, "workflows.update", (request, body) => from({ id: id(request), ...own(["revision", "title", "steps"], body) })),
+    route(workflowsActions.update, "workflows.update", (request, body) => from({ id: id(request), ...own(["revision", "title", "steps", "start"], body) })),
     route(workflowsActions.delete, "workflows.delete", request => ({ id: id(request) })),
+    route(workflowsActions.autoLook, "workflows.auto_look", request => ({ id: id(request) })),
+    route(workflowsActions.autoClose, "workflows.auto_close", request => ({ id: id(request) })),
     route(workflowsActions.start, "workflows.run_start", request => ({ id: id(request) })),
   ];
 }

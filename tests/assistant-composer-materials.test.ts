@@ -24,8 +24,7 @@ installHostUiText();
 
 const unusedPorts = {
   personalSpace,
-  pages: async () => ["home"],
-  host: async () => { throw new Error("unused"); },
+    host: async () => { throw new Error("unused"); },
   authority: async () => { throw new Error("unused"); },
 };
 

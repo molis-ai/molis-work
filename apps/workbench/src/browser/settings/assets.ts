@@ -12,6 +12,9 @@ export const settingsEntries = {
   sync: "sync/entry",
   storage: "storage/entry",
   usage: "usage/entry",
+  notifications: "notifications/entry",
+  // The list, the banner and 以后再说 of a workbench page (browser/notifications/loader.ts), served the same way.
+  notices: "../notifications/entry",
 } as const;
 export type SettingsEntry = keyof typeof settingsEntries;
 export const settingsPath = (entry: SettingsEntry) => "/assets/molis-work-settings-" + entry + ".js";

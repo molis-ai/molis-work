@@ -131,15 +131,16 @@ test("action field labels, booleans and lists localize via readText while preser
   assert.equal(actionCardView(baseCard).fields[0]?.label, "Title");
 });
 
-test("Assistant rule and repeat choices compile under strict validation and show localized labels without changing values", async () => {
-  const { ASSISTANT_RULE_ACTIONS, ASSISTANT_FOLLOW_UP_ACTIONS } = await import("../apps/local-host/dist/assistant/assistant-line-actions.js");
+test("Quiet time and repeat choices compile under strict validation and show localized labels without changing values", async () => {
+  const { ASSISTANT_FOLLOW_UP_ACTIONS } = await import("../apps/local-host/dist/assistant/assistant-line-actions.js");
+  const { QUIET_ACTIONS } = await import("../apps/local-host/dist/notifications/quiet.js");
   const { compileActionSchema } = await import("@molis-ai/molis-work-kernel");
   const { pageTextForPacks, shippedPagePack } = await import("./fixtures/page-text-packs.js");
-  const rule = ASSISTANT_RULE_ACTIONS.add.action.input_schema;
+  const rule = QUIET_ACTIONS.add.action.input_schema;
   const follow = ASSISTANT_FOLLOW_UP_ACTIONS.add.action.input_schema;
   const checkRule = compileActionSchema(rule);
   const checkFollow = compileActionSchema(follow);
-  const quiet = { kind: "quiet", surfaces: ["system.shelf"], except: ["failed"], label: "later" };
+  const quiet = { kind: "places", surfaces: ["system.shelf"], except: ["stuck"], label: "later" };
   const reminder = { text: "review", at: "2026-10-01T09:05:00Z", repeat: { unit: "week", every: 1, weekdays: [4] }, label: "review" };
   assert.ok(checkRule(quiet));
   assert.equal(checkRule({ ...quiet, except: ["unknown"] }), false);
@@ -148,9 +149,9 @@ test("Assistant rule and repeat choices compile under strict validation and show
   const { kind, except } = rule.properties as Record<string, unknown>;
   const { repeat } = follow.properties as Record<string, unknown>;
   for (const [locale, weekly, pause, failed] of [
-    ["zh", "每周四", "暂停提醒", "一轮失败"],
-    ["en", "Every Thursday", "Pause notifications", "A turn failed"],
-    ["ja", "毎週木曜日", "通知を一時停止", "実行が失敗したとき"],
+    ["zh", "每周四", "暂停一会儿", "没办成"],
+    ["en", "Every Thursday", "Pause for a while", "Did not succeed"],
+    ["ja", "毎週木曜日", "しばらく止める", "うまくいかなかった"],
   ] as const) {
     const read = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
     const restore = installTextForTest({ locale, packs: [shippedPagePack("workbench", locale)] });
@@ -166,7 +167,7 @@ test("Assistant rule and repeat choices compile under strict validation and show
     } finally { restore(); }
     assert.equal(recurrenceValueText(repeat, { unit: "week", every: 1, weekdays: [9] }), null, "one that cannot be used is shown as it came");
     assert.equal(actionFieldValue("kind", "pause", kind, read), pause);
-    assert.equal(actionFieldValue("except", ["failed"], except, read), failed);
+    assert.equal(actionFieldValue("except", ["stuck"], except, read), failed);
   }
   const other = { oneOf: [{ const: "one", title: "First", $comment: "implementation note" }] };
   assert.deepEqual(actionFieldOptions(other, () => assert.fail("ordinary comments are not translation keys")), [{ value: "one", label: "First" }]);
@@ -183,21 +184,21 @@ test("P2-2d: actionFieldChoiceKey and actionFieldChoiceTextRef resolve allowlist
   const anyOf = {
     type: "string",
     anyOf: [
-      { const: "quiet", title: "静音", $comment: "i18n:workbench.assistant-choice.quiet" },
-      { const: "pause", title: "暂停", $comment: "i18n:workbench.assistant-choice.pause" },
+      { const: "places", title: "静音", $comment: "i18n:workbench.notification.quiet-places" },
+      { const: "pause", title: "暂停", $comment: "i18n:workbench.notification.quiet-pause" },
     ],
   };
   const nullableNested = { anyOf: [oneOf, { type: "null" }] };
   const nullableDirect = { anyOf: [{ const: "none", title: "一次", $comment: "i18n:workbench.assistant-choice.once" }, { type: "null" }] };
-  const nullableArray = { anyOf: [{ type: "array", items: { type: "string", oneOf: [{ const: "failed", title: "一轮失败", $comment: "i18n:workbench.assistant-choice.failed" }] } }, { type: "null" }] };
+  const nullableArray = { anyOf: [{ type: "array", items: { type: "string", oneOf: [{ const: "stuck", title: "没办成", $comment: "i18n:workbench.notification.kind-stuck" }] } }, { type: "null" }] };
 
   assert.equal(actionFieldChoiceKey("weekly", oneOf), "workbench.assistant-choice.weekly");
   assert.deepEqual(actionFieldChoiceTextRef("weekly", oneOf), { owner: "workbench", key: "workbench.assistant-choice.weekly" });
-  assert.equal(actionFieldChoiceKey("pause", anyOf), "workbench.assistant-choice.pause");
+  assert.equal(actionFieldChoiceKey("pause", anyOf), "workbench.notification.quiet-pause");
   assert.deepEqual(actionFieldChoiceTextRef("daily", nullableNested), { owner: "workbench", key: "workbench.assistant-choice.daily" });
   assert.deepEqual(actionFieldChoiceTextRef("none", nullableDirect), { owner: "workbench", key: "workbench.assistant-choice.once" });
-  assert.equal(actionFieldChoiceKey("failed", actionFieldItemsSchema(nullableArray)), "workbench.assistant-choice.failed");
-  assert.equal(actionFieldValue("except", ["failed"], nullableArray, key => key === "workbench.assistant-choice.failed" ? "A turn failed" : undefined), "A turn failed");
+  assert.equal(actionFieldChoiceKey("stuck", actionFieldItemsSchema(nullableArray)), "workbench.notification.kind-stuck");
+  assert.equal(actionFieldValue("except", ["stuck"], nullableArray, key => key === "workbench.notification.kind-stuck" ? "A turn failed" : undefined), "A turn failed");
 
   // Unknown values, unannotated choices, plain enums, prototype names, and non-allowlisted $comment keys are refused.
   assert.equal(actionFieldChoiceKey("monthly", oneOf), undefined);

@@ -1,6 +1,7 @@
 import type { ArrangementState } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
+import { isAbsolute, relative } from "node:path";
 import type { Readable } from "node:stream";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
@@ -13,7 +14,7 @@ import { SESSIONS_ORGANIZE } from "./agent-definitions/system-prompts.js";
 import { sessionReviewModel, type TextModelPort } from "./configured-text-port.js";
 import { draftMaterials } from "./model-draft.js";
 import {
-  contextFailure, contextOnboardingErrors, diskFull, isStagedDigest, presentContextJourney, readStagedText,
+  contextFailure, contextOnboardingErrors, diskFull, isStagedDigest, presentContextJourney, proposalOf, readStagedText,
   removeJourneyStaging, secretDecision, stageContextUpload, stagedJourneyIds, withContextJourneys,
   type ContextJourney, type ContextReference, type ScenePick, type SecretDecision,
 } from "./context-onboarding-store.js";
@@ -44,6 +45,8 @@ export interface ContextOnboardingPorts {
    */
   converse?: (home: string, said: { readonly arrangement: string; readonly project_id: string; readonly work_id?: string; readonly text: string; readonly request_id: string;
     readonly beforeStart: () => Promise<void>; readonly assertBeforeStart: () => void }) => Promise<{ work_id: string; run_id?: string }>;
+  /** The person went on without the round's conversation: a question it still waits on is not asked any more. */
+  endConversation?: (home: string, work_id: string) => Promise<void>;
   /**
    * Where the person's own adoption of a scene landed (`blueprints.library.read`), as `projectId`'s space knows it, or as no project's when
    * the scene made its own; null when it made or changed none.
@@ -53,6 +56,8 @@ export interface ContextOnboardingPorts {
   folders?: (home: string, projectId: string) => Promise<BoundActionClient>;
   /** What a space the person has looks like now: what is open in it, its roles and what it is told. */
   space?: (home: string, projectId: string) => Promise<NonNullable<ArrangementState["space"]>>;
+  /** The system's own folder window on this computer: the folder the person chose, null when they closed it. */
+  pickFolder?: (signal?: AbortSignal) => Promise<string | null>;
   readSource?: typeof readContextSource;
   /**
    * The actions of an existing project's AI (not the person): the round reads the external sessions filed to that project through them,
@@ -205,12 +210,22 @@ async function passFolders(home: string, journey: ContextJourney, ports: Context
   const listed = async (client: BoundActionClient) => new Map((await client.invoke(projectDirectoryActions.get, {})).directories.map(folder => [folder.canonical_path, folder.workspace_id]));
   const [here, there] = [await listed(from), await listed(to)];
   for (const path of journey.folders) {
-    if (!there.has(path)) await to.invoke(projectDirectoryActions.add, { workspace_path: path, access: "read" });
+    // One that is gone from the disk has nothing to pass on: what was read of it is kept with the round already.
+    if (!there.has(path)) await to.invoke(projectDirectoryActions.add, { workspace_path: path, access: "read" })
+      .catch(error => { if (!(error instanceof ActionError && error.code === "projects.directory_missing")) throw error; });
     const workspace_id = here.get(path);
     if (workspace_id) await from.invoke(projectDirectoryActions.remove, { workspace_id });
   }
   journey.folders = undefined;
   withContextJourneys(home, store => store.save(journey));
+}
+
+/** The code folder, where this round itself had only opened it to be read, is worked in from here: the plan said it becomes the space's default one. */
+async function openCodeFolder(home: string, journey: ContextJourney, root: string, ports: ContextOnboardingPorts): Promise<void> {
+  const path = await realpath(root).catch(() => null);
+  if (!path || !journey.folders?.includes(path) || !ports.folders || journey.project_id !== PERSONAL_SPACE_PROJECT_ID) return;
+  const client = await ports.folders(home, journey.project_id), read = (await client.invoke(projectDirectoryActions.get, {})).directories.find(folder => folder.canonical_path === path && folder.access === "read");
+  if (read) await client.invoke(projectDirectoryActions.setAccess, { workspace_id: read.workspace_id, access: "read_write" });
 }
 
 /** The scene the page says was picked, with the answer as the person gave it: which option, or their own words. */
@@ -339,6 +354,31 @@ export async function contextReferenceText(home: string, id: string, sha256: str
   const ref = isStagedDigest(sha256) ? refs.find(r => r.text?.sha256 === sha256) : undefined;
   if (!ref) throw contextOnboardingErrors.invalid("Material reference missing", { key: "common.error.invalid" });
   return readStagedText(home, id, ref.text);
+}
+
+/**
+ * The folder for the code of what the round sets up, chosen in the system's own window; closing it answers null and changes nothing. It is
+ * not read as material, so any folder will do except one inside this Home, and the round stays where it is. A project the person has keeps its folders.
+ */
+export async function chooseCodeFolder(home: string, id: string, ports: Pick<ContextOnboardingPorts, "pickFolder">,
+  guard: { readonly signal?: AbortSignal; readonly beforeEffect: () => Promise<void>; readonly assertCurrent: () => void }): Promise<{ code_folder: string | null }> {
+  const changeable = () => {
+    const journey = loadContextJourney(home, id);
+    if (journey.existing || journey.session_keys || journey.adoption || journey.phase === "complete") throw contextOnboardingErrors.invalid("The code folder of this round cannot change", { key: "common.error.invalid" });
+    return journey;
+  };
+  changeable();
+  if (!ports.pickFolder) throw new ActionError("actions.service_unavailable", "No folder window", { text_key: "workbench.settings-skills.directory-unavailable" });
+  const path = await ports.pickFolder(guard.signal);
+  if (path === null) return { code_folder: null };
+  const inHome = relative(await realpath(home), await realpath(path));
+  if (!inHome.startsWith("..") && !isAbsolute(inHome)) throw contextOnboardingErrors.invalid("The folder is inside the Home", { key: "workbench.arrange.plan.folder-app-data" });
+  await guard.beforeEffect();
+  guard.assertCurrent();
+  const journey = changeable();
+  journey.code_folder = path;
+  withContextJourneys(home, store => store.save(journey));
+  return { code_folder: path };
 }
 
 /**
@@ -481,6 +521,9 @@ export function chosenTaker<K extends OnboardingMaterialKind>(ports: Pick<Contex
   return takers.length === 1 ? takers[0] : takers.find(one => one.plugin_id === chosen);
 }
 
+/** The refusals of Projects that say a folder cannot be a space's default one. */
+const NOT_DEFAULT: ReadonlySet<string> = new Set(["projects.directory_missing", "projects.directory_read_only", "projects.directory_duplicate"]);
+
 export async function adoptContextJourney(home: string, id: string, input: Record<string, unknown>, ports: ContextOnboardingPorts): Promise<ContextJourney> {
   const under = jobs.get(key(home, id));
   if (under && !under.stop) { await under.done; return readContextJourney(home, id); }
@@ -500,7 +543,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   const landed = arranged ? await ports.adopted?.(home, arranged, typeof input.space === "string" ? input.space : journey.existing ? journey.project_id : null) : undefined;
   if (arranged && (!landed || (journey.existing && landed.project_id !== journey.project_id))) throw contextOnboardingErrors.invalid("The adopted scene is not this round's", { key: "common.error.invalid" });
   const title = journey.adoption?.title ?? landed?.title ?? (typeof input.title === "string" ? input.title.trim() : "");
-  const body = journey.adoption?.body ?? (input.blank === true || landed ? journey.arrangement?.proposal?.understanding ?? "" : typeof input.body === "string" ? input.body.trim() : journey.summary?.body ?? "");
+  const body = journey.adoption?.body ?? (input.blank === true || landed ? proposalOf(journey)?.understanding ?? "" : typeof input.body === "string" ? input.body.trim() : journey.summary?.body ?? "");
   if (!title) throw contextOnboardingErrors.invalid("Project name is required", { key: "common.error.invalid" });
   // A round for an existing project only adds what it read: no blank start, and no folder handed on as a new project's.
   if (journey.existing && !journey.adoption && (input.blank === true || typeof input.take === "string")) throw contextOnboardingErrors.invalid("Existing project requires the organized result", { key: "common.error.invalid" });
@@ -546,6 +589,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
       // changes nothing).
       const adoption = journey.adoption!, made = !journey.existing;
       const plugins = [...new Set([adoption.documents?.plugin_id, ...(made && adoption.keep?.length ? [journey.drafts?.plugin_id] : [])])].filter((id): id is string => !!id);
+      if (made && adoption.take && !adoption.take.default_set && !journey.take_result) await openCodeFolder(home, journey, adoption.take.code_root, ports);
       await ports.withCatalog({ homeDirectory: home }, async catalog => {
         // A scene made its own project; only an empty start makes one here.
         if (made && !adoption.scene) await catalog.createProject({ display_name: adoption.title, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: journey.project_id });
@@ -557,10 +601,17 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
           catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id: take.plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
           // The person's code folder becomes the project's default directory: their choice, kept by Projects and written here, not by the
           // plugin (and, with it, the project is trusted: batch12-design §3, user 2026-11-13). Once: a retry does not undo a default the person changed since.
-          if (!take.default_set) {
-            await catalog.commit(() => catalog.changeDirectories({ project_id: journey.project_id, actor_id: LOCAL_PERSON_ACTOR_ID,
-              change: { kind: "set_default", target: { workspace_path: take.code_root } }, expected_revision: catalog.projectDirectories(journey.project_id).revision }));
-            take.default_set = true; withContextJourneys(home, store => store.save(journey));
+          if (!take.default_set && !journey.take_result) {
+            try {
+              await catalog.commit(() => catalog.changeDirectories({ project_id: journey.project_id, actor_id: LOCAL_PERSON_ACTOR_ID,
+                change: { kind: "set_default", target: { workspace_path: take.code_root } }, expected_revision: catalog.projectDirectories(journey.project_id).revision }));
+              take.default_set = true;
+            } catch (error) {
+              // Gone by now, or kept read-only in this space: the space and what was brought are set up all the same, and the person is told.
+              if (!(error instanceof ActionError && NOT_DEFAULT.has(error.code))) throw error;
+              journey.take_result = { open: null, materials: 0, of: 0, not_taken: "not_default" };
+            }
+            withContextJourneys(home, store => store.save(journey));
           }
         }
       });
@@ -591,6 +642,8 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
       if (!journey.existing) completeMolisWorkOnboarding(home, journey.project_id);
       journey.phase = "complete"; journey.failure = undefined;
       withContextJourneys(home, store => store.save(journey));
+      const { work_id } = journey.arrangement ?? {};
+      if (work_id) await ports.endConversation?.(home, work_id).catch(error => hostLog.warn("onboarding", "conversation_not_ended", error));
       // The project now holds the materials; what the round staged goes. The project is made either way: a staging that cannot be
       // removed now is only space, and must not turn a finished project back into a failure.
       await removeJourneyStaging(home, id).catch(error => hostLog.warn("onboarding", "staging_not_removed", error));
@@ -665,6 +718,10 @@ export const contextOnboardingActions = {
     title: "跟助理说想怎么摆", description: "整理会话：把本人说的话原样发给这一轮的助理；第一句话开出这一轮的对话。",
     input_schema: { type: "object", properties: { journey: journeySchema, body: { type: "object", properties: { text: { type: "string", minLength: 1 }, request_id: { type: "string", minLength: 1 } }, required: ["text", "request_id"] } }, required: ["journey", "body"] } },
   async (entry, input, caller) => sayToArrangement(entry.home, input.journey, input.body, entry.ports, { beforeEffect: () => caller.beforeEffect(), assertCurrent: () => assertCallerCurrent(caller) })),
+  codeFolder: contextOnboardingDoor.define({ capability_id: "onboarding.context.code_folder", scope: actionScope, effect: "local_write",
+    title: "选放代码的文件夹", description: "首次引导：打开系统的文件夹窗口，把本人选的文件夹定为放代码的地方。",
+    input_schema: { type: "object", properties: { journey: journeySchema }, required: ["journey"] } },
+  (entry, input, caller) => chooseCodeFolder(entry.home, input.journey, entry.ports, { signal: caller.signal, beforeEffect: () => caller.beforeEffect(), assertCurrent: () => assertCallerCurrent(caller) })),
   reopen: contextOnboardingDoor.define({ capability_id: "onboarding.context.reopen", scope: actionScope, effect: "local_write",
     title: "回到选择来源", description: "首次引导：这一轮回到选择阶段。",
     input_schema: { type: "object", properties: { journey: journeySchema }, required: ["journey"] } },

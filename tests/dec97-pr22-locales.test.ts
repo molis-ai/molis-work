@@ -13,7 +13,8 @@ import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/
 import { agentDisplayModel, agentSourceTitle } from "../apps/local-host/dist/agent-definitions/display-words.js";
 import { promptOverrideActions } from "../apps/local-host/dist/agent-definitions/kit-report.js";
 import { describeReview } from "../apps/local-host/dist/assistant/assistant-present.js";
-import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RULE_ACTIONS, ASSISTANT_RUNS_ACTIONS } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
+import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RUNS_ACTIONS } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
+import { QUIET_ACTIONS } from "../apps/local-host/dist/notifications/quiet.js";
 import { assistantSettingActions } from "../apps/local-host/dist/assistant/assistant-setting-records.js";
 import { tierOf } from "@molis-ai/molis-work-service-computer";
 import { SYSTEM_LIBRARY_WORDS } from "../apps/local-host/dist/system-action-words.js";
@@ -109,7 +110,7 @@ test("PR-22 Dec 97: account actions and assistant/prompt-override schemas use En
     assert.match(say.text({ owner: "workbench", ...entry.description }, { locale: "zh" }), HAN);
   }
   const assistantDefs = [
-    ...Object.values(ASSISTANT_RULE_ACTIONS),
+    ...Object.values(QUIET_ACTIONS),
     ...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS),
     ...Object.values(ASSISTANT_RUNS_ACTIONS),
     ...Object.values(assistantSettingActions),

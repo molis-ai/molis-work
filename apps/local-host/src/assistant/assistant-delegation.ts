@@ -10,6 +10,7 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { type AgentReportRange, isTerminalAgentPhase, planTextMaterial, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentDelivery, type AgentRunView, type AgentRuntimeAdapter, type AgentTextMaterial, type AgentDelegatedAcceptance } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { partSteps, takeBackAssistantWork, type BoundExecutor } from "./assistant-work-control.js";
 import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { NoticeContent } from "../notifications/person-notices.js";
 import { assistantErrors, delegationError, whenThere, handoffBlocked, roundLimit, savedFailure } from "./assistant-errors.js";
 import { eventBehind, acceptanceSubjectOf } from "./assistant-line-actions.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -17,7 +18,7 @@ import type { AgentConversationBoardPort, AgentBoardCell, AgentConversationReady
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { assistantStateUnknown, assistantWaitsOnPerson } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AssistantCharacter, AssistantCharacterRef, AssistantMaterial, AssistantSavedText, AssistantSubtaskBinding, AssistantWork, AssistantWorkState, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCharacter, AssistantCharacterRef, AssistantMaterial, AssistantSubtaskBinding, AssistantWork, AssistantWorkState, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { identity } from "./assistant-relations.js";
 import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect, stopOriginalRun } from "./assistant-work-permissions.js";
@@ -87,7 +88,7 @@ export interface DelegationPorts {
   dispatch(work: StoredWork, event: DelegationEvent, materials: AssistantMaterial[], writtenBy: "assistant" | "host", request?: string, stillCurrent?: () => boolean): Promise<unknown>;
   read(workId: string): Promise<AssistantWorkView>;
   /** Tell the person, once per key. */
-  notify(work: StoredWork, text: AssistantSavedText, key: string): void;
+  notify(work: StoredWork, text: NoticeContent["text"], key: string): void;
   subtaskReports?: { read: import("./assistant-work-subtasks.js").AssistantSubtaskReports["read"]; kick(workId: string): void; attach(): void };
 }
 

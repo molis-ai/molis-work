@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
@@ -142,6 +143,14 @@ const shared = createDirectoryPicker();
 /** One system folder window for this host process. */
 export function pickLocalDirectory(prompt?: string, signal?: AbortSignal): Promise<DirectoryPickResult> {
   return shared.pick(prompt, signal);
+}
+
+/** The folder that was picked, null when the person closed the window; one that could not be shown is refused with its reason. */
+export function pickedDirectory(picked: DirectoryPickResult): string | null {
+  if (picked.status === "picked") return picked.path;
+  if (picked.status === "cancelled") return null;
+  if (picked.status === "busy") throw new ActionError("actions.conflict", "Directory picker already open", { text_key: "workbench.project.error.picker-open" });
+  throw new ActionError("actions.service_unavailable", "Directory picker unavailable", { text_key: "workbench.settings-skills.directory-unavailable" });
 }
 
 /**

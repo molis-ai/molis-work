@@ -154,7 +154,10 @@ export function assistantBox(carried: Carried, ports: CarryPorts): MessageBox {
       // a page of the web: what is given is its words or its name, with where it is.
       const detail = url ? { source: given.source, materials: given.materials.map(one => ({ ...one, ...(linkedPage(carried) ? { title: title || id } : {}), url })) }
         : whole(carried) ? { source: given.source, materials: objectsOf(carried)!.map(({ kind, id, title }) => ({ title: title || id, subject: { kind, id } })) } : given;
-      open({ ...detail, placed: (undo: () => void) => said(name, undo, ports) });
+      let added: number | undefined;
+      open({ ...detail, placed: (undo: () => void, count: number) => { added = count; if (count) said(name, undo, ports); } });
+      // Only a thing is known again. Of words, nothing taken is nothing there: a picture picked in a document has none.
+      if (!added) ports.refused(globalThis.t.text(added === undefined ? "workbench.desktop-shelf.no-message-box" : whole(carried) ? "workbench.carry.already-there" : "workbench.context-bus.there-nothing-put"), "");
     } };
 }
 

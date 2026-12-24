@@ -13,10 +13,11 @@ export { ServerEvents } from "./events.js";
 export { ContinuityService, progressInput, CONTINUITY_BASE_ACTIONS } from "./continuity/service.js";
 export type { ActionFactory, ProjectScope, ProgressCommand } from "./continuity/service.js";
 export { ImError } from "./errors.js";
+export { forgetProjectDiscussion } from "./forget-project.js";
 export type { ServerOptions } from "./http.js";
 export { startServer, createServerRequestHandler } from "./http.js";
 
-export { createImDomain } from "./im/index.js";
+export { createImDomain, type ImUnread } from "./im/index.js";
 export type { DiscussionMessagePart, ImCarried, ImDomain, ImDomainOptions, ImIdentity, ImEvents, ImRequest, ImSession } from "./im/index.js";
 
 export interface LocalCollabServiceOptions {

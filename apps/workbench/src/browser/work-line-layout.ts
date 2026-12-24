@@ -369,17 +369,23 @@ function stackFocusTarget(active: Element | null, stack: HTMLElement): string | 
   if (!(active instanceof HTMLElement) || !stack.contains(active)) return null;
   if (active.hasAttribute("data-work-stack-next")) return "[data-work-stack-next]";
   if (active.dataset.decisionAnswer) return `[data-decision-answer="${CSS.escape(active.dataset.decisionAnswer)}"]`;
+  if (active.hasAttribute("data-work-stack-later")) return "[data-work-stack-later]";
   if (active.hasAttribute("data-work-stack-open")) return "[data-work-stack-open]";
   return "button";
 }
 
-export interface StackItem { readonly id: string; draw(more: number): string }
+export interface StackItem {
+  readonly id: string;
+  draw(more: number): string;
+  /** Opens when it should come back, from its button; it stays in front until that is closed. */
+  later?(from: HTMLElement, within: HTMLElement, closed: () => void): Promise<{ close(): void } | undefined>;
+}
 
-export function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: { settled(draw: () => void): void; waiting(): StackItem[]; counted(): void; checking(): string; running(): number; groups(): Parameters<typeof renderWorkOverview>[0]; issues(): string }) {
-  let front = "", all = false;
+export function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: { settled(draw: () => void): void; waiting(): StackItem[]; counted(): void; checking(): string; running(): number; groups(): Parameters<typeof renderWorkOverview>[0]; issues(): string; later?(): string }) {
+  let front = "", all = false, choosing: Promise<{ close(): void } | undefined> | undefined;
   const close = (give = false) => {
     if (pop.hidden) return;
-    pop.hidden = true; all = false;
+    pop.hidden = true; all = false; void choosing?.then(menu => menu?.close());
     state.setAttribute("aria-expanded", "false");
     if (give) state.focus();
   };
@@ -389,7 +395,9 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     if (state.dataset.state !== now.state) { state.dataset.state = now.state; state.innerHTML = icon(now.glyph); }
     if (state.title !== now.label) state.title = state.ariaLabel = now.label;
     stack.hidden = !waiting.length;
-    drawIfChanged(overview, pop.hidden ? "" : renderWorkOverview(read.groups(), { checking, issues: read.issues(), folded: waiting.length > 0 && !all }));
+    const inOverview = overview.contains(document.activeElement);
+    drawIfChanged(overview, pop.hidden ? "" : renderWorkOverview(read.groups(), { checking, issues: read.issues(), folded: waiting.length > 0 && !all, later: read.later?.() }));
+    if (inOverview && !pop.hidden && !overview.contains(document.activeElement)) (overview.querySelector<HTMLElement>("button") ?? state).focus({ preventScroll: true });
     if (!waiting.length) {
       const hadFocus = stack.contains(document.activeElement);
       front = ""; drawIfChanged(stack, "");
@@ -398,6 +406,8 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     }
     const held = stack.contains(document.activeElement) || stack.matches(":hover");
     const item = (!held && prefer ? waiting.find(one => one.id === prefer) : undefined) ?? waiting.find(one => one.id === front) ?? waiting[0]!;
+    // The menu of the card in front stands on its button.
+    if (choosing) return;
     front = item.id;
     const focusSelector = stackFocusTarget(document.activeElement, stack);
     drawIfChanged(stack, item.draw(waiting.length - 1));
@@ -410,15 +420,26 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     pop.hidden = false; state.setAttribute("aria-expanded", "true");
     schedulePaint(); (pop.querySelector<HTMLElement>("button") ?? pop).focus({ preventScroll: true });
   };
+  const chooseLater = () => {
+    const from = stack.querySelector<HTMLElement>("[data-work-stack-later]"), item = read.waiting().find(one => one.id === front);
+    if (!from || !item?.later || choosing) return;
+    const mine = choosing = item.later(from, pop, () => { choosing = undefined; schedulePaint(); });
+    void mine.then(menu => { if (!menu) choosing = undefined; else if (pop.hidden) menu.close(); });
+  };
   state.addEventListener("click", () => { if (pop.hidden) open(); else close(); });
   pop.addEventListener("click", event => {
     const target = event.target as Element;
     if (target.closest("[data-work-stack-next]")) {
       const waiting = read.waiting(), at = waiting.findIndex(one => one.id === front);
       front = waiting[(at + 1) % waiting.length]?.id ?? ""; schedulePaint(); stack.querySelector<HTMLElement>("[data-work-stack-next]")?.focus();
-    } else if (target.closest("[data-work-overview-open]")) {
+    } else if (target.closest("[data-work-stack-later]")) chooseLater();
+    else if (target.closest("[data-work-overview-open]")) {
       all = true; schedulePaint(); overview.querySelector<HTMLElement>("button")?.focus();
     }
+  });
+  pop.addEventListener("keydown", event => {
+    if (event.key.toLowerCase() !== "l" || event.metaKey || event.ctrlKey || event.altKey || event.isComposing || (event.target as Element).closest("input, textarea, [contenteditable]")) return;
+    event.preventDefault(); chooseLater();
   });
   overview.addEventListener("keydown", event => {
     if (event.metaKey || event.ctrlKey || event.altKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;

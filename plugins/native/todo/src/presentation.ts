@@ -14,14 +14,16 @@ export const todoPresentationActions = { presentation: values, overview };
 
 const DISPLAY_FIELDS = ["title", "status", "due_at"] as const;
 /**
- * How a to-do shows outside its own page, with the page's rings and the platform's words for them. When it last changed is not a field: a row draws that time
+ * How a to-do shows outside its own page, with the page's own rings and state words. When it last changed is not a field: a row draws that time
  * beside the title, where it would read as the time the to-do is due.
  */
 export const todoPresentation = {
   objects: [{
     kind: TODO_SUBJECT_KIND,
     fields: [{ key: "title", role: "title" }, { key: "status", role: "status" }, { key: "due_at", role: "due_at" }],
-    status: { field: "status", map: { open: { ring: "idle" }, doing: { ring: "running" }, waiting: { ring: "waiting" }, done: { ring: "done" }, cancelled: { ring: "cancelled" } } },
+    status: { field: "status", map: { open: { ring: "idle", label: { key: "todo.status.open" } }, doing: { ring: "running", label: { key: "todo.status.doing" } },
+      waiting: { ring: "waiting", label: { key: "todo.status.waiting" } }, done: { ring: "done", label: { key: "todo.status.done" } },
+      cancelled: { ring: "cancelled", label: { key: "todo.status.cancelled" } } } },
     forms: { chip: { fields: ["title"] }, row: { fields: DISPLAY_FIELDS }, card: { fields: DISPLAY_FIELDS } },
     text: { lines: DISPLAY_FIELDS },
   }],

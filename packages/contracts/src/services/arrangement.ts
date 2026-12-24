@@ -37,7 +37,7 @@ export interface ArrangementProposal {
   understanding: string;
   title: string;
   first_task: string;
-  /** The plugins it opens, those of a ready-made scene too: what they work with is asked for before the person says yes. */
+  /** The plugins it opens, those of a ready-made scene too: the plan says what they work with (a code folder) before the person says yes. */
   plugins: string[];
   /** The open plugins this proposal takes out of the space's directory; what they keep stays. Empty for a project not made yet. */
   put_away: string[];

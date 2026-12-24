@@ -1,4 +1,5 @@
-import { fixtureIntegrations, startFixture } from "./fixtures/integration-plugins.js";
+import { fixtureIntegrations, pageSource, startFixture } from "./fixtures/integration-plugins.js";
+import { createTestSourcePull } from "./fixtures/source-pull.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
@@ -102,6 +103,29 @@ async function fixture(t: TestContext, integrations?: IntegrationRegistry, optio
   return { reference, runtime, feeds, fetched, start, host, turnOff, catalog: listTestFeedSourceCatalog(), library, gitCalls, gitHooks };
 }
 const evidence = () => createEvidenceContentStore();
+
+test("a source that refuses an input is quoted only in its own words, never the platform's or another plugin's", async () => {
+  const registry = new IntegrationRegistry();
+  let thrown: Error;
+  await startFixture(registry, pageSource(() => { throw thrown; }));
+  const { connector } = createTestSourcePull({ integrations: async () => registry });
+  const said = async (error: Error) => {
+    thrown = error;
+    const refused: unknown = await connector.configure({ integration_id: "page-notes", values: { address: "https://notes.example/one" } }).then(() => assert.fail("refused"), reason => reason);
+    assert.ok(refused instanceof ActionError);
+    assert.deepEqual([refused.code, refused.kind, refused.details, refused.recovery], ["host.source.configuration", "invalid", undefined, undefined]);
+    return [refused.text_key, refused.text_args];
+  };
+  const refusal = (text_key: string, kind: "conflict" | "unavailable" = "conflict") => new ActionError("pagenotes.refused", "Refused", { kind, text_key, text_args: { limit: 3 }, details: { address: "typed" }, recovery: "reconnect" });
+  // A plugin that declares no words of its own is keyed by its UUID.
+  const own = `${testPluginUuid("page-notes")}.error.too-many`;
+  assert.deepEqual(await said(refusal(own)), [own, { limit: 3 }]);
+  // Nor does the sentence for its kind stand in: "try again later" is no answer to an input.
+  for (const key of ["workbench.connectors.error.source-failed", "rss.error.address-invalid", "common.error.unavailable"]) for (const kind of ["conflict", "unavailable"] as const) {
+    assert.deepEqual(await said(refusal(key, kind)), ["common.error.invalid", undefined]);
+  }
+  assert.deepEqual(await said(new Error("uncoded")), ["common.error.invalid", undefined]);
+});
 
 test("S-97 RAC-1016: every body's reference is told to the plugin, and the write waits for it", { timeout: 120_000 }, async t => {
   const f = await fixture(t);
@@ -212,7 +236,8 @@ test("S-97 RAC-1017: the source vocabulary is pure data, refused once the person
   const presentation = await probe.in(services => services.sourcePull!.vocabulary!.presentation("rss-http", { cursor: { rss_http: { schema: "molis-work-rss-http-v1", etag: '"one"', home_url: "https://example.com/" } } }));
   assert.deepEqual(presentation, { conditional_request: "etag", home_url: "https://example.com/" });
   const configure = (feed_url: string) => probe.in(services => services.sourcePull!.connector!.configure({ integration_id: "custom-rss", values: { feed_url } }));
-  for (const invalid of ["x".repeat(3000), 42 as never]) await assert.rejects(configure(invalid), code("plugin.source_pull_connector_request_invalid"));
+  await assert.rejects(configure("x".repeat(3000)), { code: "plugin.source_pull_connector_request_invalid", text_key: "common.error.too-large" });
+  await assert.rejects(configure(42 as never), { code: "plugin.source_pull_connector_request_invalid", text_key: "common.error.invalid" });
   await assert.rejects(configure("http://127.0.0.1/feed.xml"), code("host.source.configuration"));
   await assert.rejects(probe.in(services => services.sourcePull!.connector!.configure({ integration_id: "youtube-channel", values: { channel_id: "not a channel" } })), code("host.source.configuration"));
 

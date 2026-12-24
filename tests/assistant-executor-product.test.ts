@@ -68,7 +68,7 @@ test("a due request keeps its scheduled source on handover to a plugin executor"
   const runtime = ensureSystemAgentService(f.host, f.home);
   await runtime.ready;
   const { service } = assistantServiceFor({ localHost: f.host, homeDirectory: f.home, agentHost: runtime.agentHost,
-    agentReady: () => runtime.ready, projectTitle: async () => null, projectReference: testProjectReference(f.host, f.home), pages: async () => ["home"] });
+    agentReady: () => runtime.ready, projectTitle: async () => null, projectReference: testProjectReference(f.host, f.home), });
   const settled = async (rounds: number) => {
     let view: AssistantWorkView;
     for (const end = Date.now() + 60_000; Date.now() < end;) {

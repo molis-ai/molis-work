@@ -1,16 +1,18 @@
 import { createFailureToast, pluginRequest, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { icon, mountPluginStage, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CharacterRoleCatalog, CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page as Paged } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RunView, StepGaps } from "../actions.js";
+import type { AutoLook, AutoView } from "../auto-actions.js";
 import type { Ability, JudgeRule, ObjectSource } from "../catalog.js";
 import type { RunItem, Workflow } from "../run.js";
 import type { WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 
-export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "scope" | "onRefresh" | "showToast" | "openItem" | "recordSelected" | "sendCard" | "returns"> {}
+export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "scope" | "onRefresh" | "showToast" | "openItem" | "recordSelected" | "sendCard" | "grantCard" | "returns" | "invokeAction" | "actionAvailability"> {}
 
 /** One object a person can pick, with whose it is and what its owner calls that kind. */
 export interface PickedObject { readonly owner: string; readonly group: string; readonly kind: string; readonly id: string; readonly title: string }
@@ -22,7 +24,11 @@ export type Menu =
   | { readonly kind: "add"; readonly after: string | null; /** Inside a step: one of its paths, or the step done for each thing. */ readonly inside?: string }
   | { readonly kind: "answers"; readonly step: string; readonly path: string }
   | { readonly kind: "value"; readonly step: string; readonly field: string }
+  | { readonly kind: "start" }
   | { readonly kind: "swap" | "how" | "pass" | "otherwise" | "only" | "more" | "step" | "who" | "doing" | "out"; readonly step: string };
+
+/** Before it is turned on: what is there already (null while it is counted), and what the person says to do with it. */
+export interface Asking { readonly look: AutoLook | null; readonly old: "do" | "skip"; readonly left: "do" | "skip" }
 
 export interface Ui {
   list: readonly WorkflowSummary[];
@@ -30,6 +36,11 @@ export interface Ui {
   loaded: boolean;
   flow: Workflow | null;
   gaps: StepGaps;
+  /** Whether it starts by itself on this computer, and what there is to say about that. */
+  auto: AutoView | null;
+  asking: Asking | null;
+  /** The editor of the time it starts at is open. */
+  timing: boolean;
   ai: boolean;
   /** The run shown under the steps: the one under way, or the one just over. */
   run: RunView | null;
@@ -73,6 +84,10 @@ export interface WorkflowsPage {
   asks: string | null;
   /** The place the platform's send card stands over. */
   sending?: HTMLElement;
+  /** The place the platform's card for turning it on stands over. */
+  granting?: HTMLElement;
+  /** The repeat editor, for as long as its place is there. */
+  timing?: { readonly box: HTMLElement; readonly life: AbortController; readonly editor: Pick<RecurrenceEditor, "value" | "usable"> };
   /** Saves go out one after another, so the last thing typed is the last thing kept. */
   saving: Promise<unknown>;
   typed: { timer: ReturnType<typeof setTimeout>; run: () => void } | null;
@@ -84,7 +99,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
   const request = pluginRequest(host, { readRefusal: true, fallback: () => t.text("workflows.error.request") });
   return { host, root, listEl: required(root, "[data-wf-list]"), space: required(root, "[data-wf-workspace]"), view: required(root, "[data-wf-view]"), pop: required(root, "[data-wf-pop]"),
     api: (path, body) => request(body === undefined ? "GET" : "POST", "/workflows" + path, body), failure: createFailureToast(root, host.scope),
-    ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rules: null, roles: [],
+    ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, auto: null, asking: null, timing: false, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rules: null, roles: [],
       menu: null, query: "", within: null, undo: null, asked: false, folds: {}, opened: null, busy: false },
     nav: 0, asks: null, saving: Promise.resolve(), typed: null };
 }

@@ -233,8 +233,7 @@ function prepareSubjectStateResult(execution: ActionExecutionContext, definition
   const capture = prepareSubjectStateCapture(execution, definition, provider, input, ref => registry.descriptor(ref, execution.project_id, callerSees(execution)), active);
   Object.assign(execution, { subject_state_capture: undefined, provideSubjectState: capture.provideSubjectState });
   return value => {
-    // Only the delivery is gated. A query that keeps its own receipt (memory.recall writes a use row inside its handler, under its own
-    // beforeEffect and final checks) has already committed it; this check refuses to hand the value over, it does not roll that row back.
+    // Only the delivery is gated: what a query recorded of its own inside its handler, under its own checks, is not rolled back here.
     if (definition.operation === "query") assertCurrent();
     const result = validate(value);
     capture.accept(result);

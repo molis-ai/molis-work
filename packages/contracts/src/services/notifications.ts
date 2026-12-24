@@ -1,4 +1,5 @@
 import type { NotificationLevel } from "../platform/notifications.js";
+import type { OwnedTextRef } from "../platform/ui-surface-types.js";
 
 /**
  * The person's notifications (`horizontal/notifications`, 125-3a): one record per occurrence, whoever it came from. The owner is the
@@ -32,8 +33,60 @@ export interface NotificationRecord<Content extends object> extends Omit<Notific
   readonly state: NotificationState;
   /** How it is shown: the lower of the level it arrived at and the one the person has chosen since. */
   readonly level: NotificationLevel;
-  /** When it last arrived: first said, or said again in other words. */
+  /** When it last arrived: first said, said again in other words, or back after the person put it off. */
   readonly arrived_at: string;
+  /** It has just arrived at the strongest level and no window has shown its banner yet. */
+  readonly banner_due: boolean;
+}
+
+/** One kind of notification, by who says it. */
+export interface NotificationKindRef {
+  readonly owner_id: string;
+  readonly channel_id: string;
+}
+
+/** The level the person chose for a kind. */
+export interface NotificationChoice extends NotificationKindRef { readonly level: NotificationLevel }
+
+/**
+ * One of the person's quiet times. It holds back the banner alone: the list, the count and the marks go on as before. The platform
+ * applies it exactly as written; no model reads it.
+ */
+export interface NotificationQuietRule {
+  readonly rule_id: string;
+  /** `places`: while one of these pages is in front; `pause`: until a time; `hours`: between two times of every day. */
+  readonly kind: "places" | "pause" | "hours";
+  /** For `places`: page ids of the workbench rail; none means every page. */
+  readonly surfaces?: readonly string[];
+  /** When a `pause` ends; a `places` rule may have one. */
+  readonly until?: string;
+  /** For `hours`: `HH:MM` on this computer's clock. `to` may be the next morning. */
+  readonly from?: string;
+  readonly to?: string;
+  /** Kinds that show their banner all the same. */
+  readonly except: readonly NotificationKindRef[];
+  /** How the person put it, when they did; shown back to them, never read. */
+  readonly label?: string;
+  readonly enabled: boolean;
+  readonly created_at: string;
+}
+
+/** Until when something is put off: a time, or `changed`, when there is something new about it. */
+export type NotificationLater = string;
+export const NOTIFICATION_LATER_CHANGED = "changed";
+
+/** Something waiting for the person that they put off from where it waits. It stays put off while `mark`, which says how it stands, is the same. */
+export interface NotificationPutOff {
+  readonly partition_id: string | null;
+  readonly object_id: string;
+  readonly mark: string;
+  readonly until: NotificationLater;
+}
+
+/** A page of the person's earlier notifications. */
+export interface NotificationPage<Content extends object> {
+  readonly items: readonly NotificationRecord<Content>[];
+  readonly next_cursor: string | null;
 }
 
 /** `new`: first said; `changed`: said again in other words, so unseen again; `same`: said before, nothing changed. */
@@ -47,4 +100,61 @@ export type NotificationTarget =
   | { readonly notification_id: string }
   | { readonly work_id: string; readonly channels?: readonly string[] }
   | { readonly owner_id: string; readonly partition_id?: string | null; readonly object_id: string }
-  | { readonly owner_id: string; readonly partition_id?: string | null; readonly key_prefix: string; readonly keep_prefix?: string };
+  | { readonly owner_id: string; readonly partition_id?: string | null; readonly channel_id?: string; readonly key_prefix: string; readonly keep_prefix?: string };
+
+/** A notification as the person's own page shows it. `off` is shown nowhere, `silent` only marks the place it opens. */
+export interface PersonNotification extends NotificationKindRef {
+  readonly notification_id: string;
+  readonly partition_id: string | null;
+  readonly level: Exclude<NotificationLevel, "off">;
+  readonly unseen: boolean;
+  /** The person is asked for something: it counts until that is done, seen or not. */
+  readonly waits?: true;
+  readonly arrived_at: string;
+  /** Who says it and which kind it is, in the reader's language. */
+  readonly from: string;
+  readonly kind?: string;
+  readonly text: OwnedTextRef;
+  readonly detail?: OwnedTextRef;
+  /** Where it goes: the conversation, the object on a plugin's page (that page alone without an `id`), or a settings address. */
+  readonly work_id?: string;
+  readonly open?: { readonly surface: string; readonly id?: string; readonly title?: string; readonly project_id: string | null };
+  /** A same-origin path under `/settings/` or a project's settings, checked by the Host when it is written and by the page before it opens it. */
+  readonly settings_path?: string;
+  /** The approvals it is about that still wait, by their ids: the page finds the task that asks for them. */
+  readonly asks?: readonly string[];
+  /** This window may show its banner, once it has claimed it. */
+  readonly banner: boolean;
+}
+
+/** What the page's one read of what waits on the person carries of the notifications. */
+export interface PersonNotifications {
+  readonly items: readonly PersonNotification[];
+  /** What is put off where it waits. */
+  readonly put_off: readonly NotificationPutOff[];
+  /** The pause that is on now. */
+  readonly paused?: { readonly rule_id: string; readonly until: string };
+}
+
+/** The kinds one owner has, named in the reader's language. */
+export interface NotificationKindGroup {
+  readonly owner_id: string;
+  readonly name: string;
+  /** A plugin's kinds; the others are the platform's own. */
+  readonly plugin?: "on" | "off";
+  /** Installed by the person within the last day. */
+  readonly added?: true;
+  readonly kinds: readonly { readonly channel_id: string; readonly name: string; readonly description: string; readonly recommended: NotificationLevel }[];
+}
+
+/** Settings › Notifications. */
+export interface NotificationSettings {
+  readonly groups: readonly NotificationKindGroup[];
+  readonly choices: readonly NotificationChoice[];
+  readonly quiet: readonly NotificationQuietRule[];
+  /** The pages a quiet time can name. */
+  readonly pages: readonly { readonly page_id: string; readonly label: string }[];
+}
+
+/** A quiet time as the person asks for it. */
+export type NotificationQuietInput = Partial<Pick<NotificationQuietRule, "surfaces" | "until" | "from" | "to" | "except" | "label" | "enabled">> & Pick<NotificationQuietRule, "kind">;

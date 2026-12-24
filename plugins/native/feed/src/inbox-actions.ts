@@ -19,7 +19,10 @@ const ids = { type: "array", items: id, maxItems: 200 } as const;
 const READERS: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp"];
 
 export interface FeedAdmission { item_id: string; admissible: boolean; reason: "ignored" | null }
-export interface FeedMaterial { item_id: string; revision: number; title: string; body: string; url: string | null; source_label: string | null; provenance: unknown[] }
+export interface FeedMaterial { item_id: string; revision: number; title: string; body: string; url: string | null; source_label: string | null;
+  /** When the source says it was published (for an Atom entry that gives only an update time, that one). Null when no such date was kept, as
+   * for what an account brings: the item's own times may be when it was fetched or last changed, so they are never given as this. */
+  published_at: string | null; provenance: unknown[] }
 /** What a judgment of an Inbox entry reads of its item: the text the person would read, with the retained materials' own text. */
 export interface FeedContent { item_id: string; revision: number; title: string; summary: string | null; body: string | null; materials: Array<{ content: string | null; preview: string | null }> }
 export interface FeedBriefs {
@@ -44,10 +47,10 @@ export const feedInboxActions = {
     closed({ item_id: id }, ["item_id"]),
     closed({ item_id: { type: "string" }, admissible: { type: "boolean" }, reason: { type: ["string", "null"] } }, ["item_id", "admissible", "reason"])),
   material: read<FeedMaterial>()("feed.items.material", "Read item material",
-    "Read the current original text of an item that has a body and has not been ignored. The source must be valid and remain unchanged throughout the check.",
+    "Read the current original text of an item that has a body and has not been ignored, with the publication date kept from its source (the update time where a feed gives only that; null when none is kept, as for mail and other account items, which does not mean that the source gave none). The source must be valid and remain unchanged throughout the check.",
     closed({ item_id: id }, ["item_id"]),
     closed({ item_id: { type: "string" }, revision: { type: "integer" }, title: { type: "string" }, body: { type: "string" }, url: { type: ["string", "null"] },
-      source_label: { type: ["string", "null"] }, provenance: { type: "array" } }, ["item_id", "revision", "title", "body", "url", "source_label", "provenance"])),
+      source_label: { type: ["string", "null"] }, published_at: { type: ["string", "null"] }, provenance: { type: "array" } }, ["item_id", "revision", "title", "body", "url", "source_label", "published_at", "provenance"])),
   content: read<FeedContent>()("feed.items.content", "Read item content",
     "Read the title, summary, body and retained material for Inbox to decide the next step. A body is optional and source availability is not checked.",
     closed({ item_id: id }, ["item_id"]),
@@ -108,7 +111,7 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
       const body = feedItemBody(item);
       if (!body.trim()) throw new ActionError("actions.subject_unavailable", "Selected material has no readable body", { text_key: "feed.ui.message-has-no-displayable-body" });
       return { item_id: item.item_id, revision: item.revision, title: item.title, body, url: item.url ?? null, source_label: item.source_label ?? null,
-        provenance: item.materials.map(material => material.provenance) };
+        published_at: item.materials.find(material => material.published_at)?.published_at ?? null, provenance: item.materials.map(material => material.provenance) };
     }),
     bindActionHandler(feedInboxActions.content, async ({ item_id }) => {
       const item = await ports.hydrate(ports.readContentItem ? ports.readContentItem(item_id) : feed.getFeedItem(board, item_id));

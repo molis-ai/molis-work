@@ -8,7 +8,7 @@ import { activePermissionService, homePermissionServiceFor } from "../permission
 import { DelegationCapacity } from "./assistant-delegation-capacity.js";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
 import { AssistantActionPolicies, AssistantPermissionTransitions, AssistantRequests, AssistantObservedStates } from "./assistant-requests.js";
-import type { ActionCallContext, ActionResultPresentation, ActionView, EffectClass, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionResultPresentation, ActionView, DeclaredChangeView, EffectClass, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantThreadRound } from "./assistant-threads.js";
 import { randomUUID } from "node:crypto";
 import { AssistantFollowUpRecords } from "./assistant-followups.js";
@@ -147,7 +147,9 @@ export interface StoredRound {
  * A round's result as kept. `maybe_new`: the step that brought it in neither named it nor is a creation entry (`intake`), so it may have
  * been made then. A later edit in the round does not say it was there before. Never shown.
  */
-export type StoredRoundResult = AssistantRoundResult & { maybe_new?: true };
+export type StoredRoundResult = Omit<AssistantRoundResult, "changed"> & { maybe_new?: true;
+  /** How each edit is read back, as its action declares it (`change_view`), by the step that made it. */
+  views?: Array<DeclaredChangeView & { call_id: string }> };
 
 /** A card as stored: the public view's facts plus the exact reference and input it runs. */
 export interface StoredCard {
@@ -511,8 +513,9 @@ export class AssistantStore extends AssistantStoreEntries {
     // else to it (deleted it, published it) is not one the entry speaks for, and one that tells no revision does not unsay the last. An edit after
     // steps that left it as it was (a snapshot, a run) turns the entry into that edit's alone.
     const joined = (one: StoredRoundResult): StoredRoundResult => {
-      const { change, revision, call_ids, maybe_new: _new, ...named } = result, turned = !one.change && !one.maybe_new && change === "updated";
-      return { ...one, ...named, ...(turned ? { change } : {}), revision: revision ?? one.revision,
+      const { change, revision, call_ids, maybe_new: _new, views, ...named } = result, turned = !one.change && !one.maybe_new && change === "updated";
+      const seen = turned ? views : views ? [...one.views ?? [], ...views] : one.views;
+      return { ...one, ...named, ...(turned ? { change } : {}), ...(seen ? { views: seen } : {}), revision: revision ?? one.revision,
         call_ids: turned ? call_ids : one.change && !change ? one.call_ids : [...one.call_ids, ...call_ids] };
     };
     const next = same ? made.map(one => one === same ? joined(one) : one) : [...made, result];

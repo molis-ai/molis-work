@@ -342,6 +342,10 @@ async function handleWorkReadRoute(ctx: RouteContext, workId: string, partition:
   if (parts.length === 5 && parts[2] === "subtask" && parts[3] === "requests") {
     return { status: 200, body: await service.checkSubtaskRequest(workId, parts[4]!) };
   }
+  if (parts.length === 3 && parts[2] === "changes") {
+    const [run_id, kind, id] = ["run", "kind", "id"].map(name => url.searchParams.get(name) ?? "") as [string, string, string];
+    return { status: 200, body: await service.changes(workId, { run_id, kind, id }) };
+  }
   if (parts.length === 3 && parts[2] === "recovery") return { status: 200, body: await service.recovery(workId, url.searchParams.get("run") ?? undefined) };
   if (parts.length === 3 && parts[2] === "surroundings") {
     const size = url.searchParams.get("page_size");

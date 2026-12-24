@@ -587,6 +587,8 @@
     "pages.cap.artifacts-preview.title": "预览文档",
     "pages.cap.artifacts-referrers.description": "列出当前项目中链接到成果库里这个固定版本的文档；不修改内容。",
     "pages.cap.artifacts-referrers.title": "引用这一版的文档",
+    "pages.cap.changes.description": "读出助理或工作流对文档的一次修改：改前和改后的文字。和撤销一样只保留一段时间。",
+    "pages.cap.changes.title": "查看一次修改",
     "pages.cap.comments-append.description": "在指定文档段落添加一条新评论。",
     "pages.cap.comments-append.title": "发表评论",
     "pages.cap.comments-context.description": "读取评论对应的文档段落与已有回复，方便继续讨论；不修改内容。",

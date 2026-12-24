@@ -55,6 +55,7 @@ export const ACTION_TEXT = {
   "pages.discard": ["pages.cap.discard.title", "pages.cap.discard.description"],
   "pages.update": ["pages.cap.update.title", "pages.cap.update.description"],
   "pages.revert": ["pages.cap.revert.title", "pages.cap.revert.description"],
+  "pages.changes.read": ["pages.cap.changes.title", "pages.cap.changes.description"],
   "pages.delete": ["pages.cap.delete.title", "pages.cap.delete.description"],
   "pages.folders.create": ["pages.cap.folders-create.title", "pages.cap.folders-create.description"],
   "pages.folders.update": ["pages.cap.folders-update.title", "pages.cap.folders-update.description"],

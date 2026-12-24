@@ -33,7 +33,7 @@ import { DatabaseSync } from "node:sqlite";
 import { AGENT_TOOLS, AgentReviewQueue, agentActions, capabilityDirectory, createPrologueNodeAdapter, subjectReaderDirectory } from "@molis-ai/molis-work-service-agent-host";
 import { isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host/testing";
 import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { ActionError, actionErrorFromAvailability, defineSubjectContextAction, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, bindActionClient, defineSubjectContextAction, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionCallContext, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
@@ -582,6 +582,39 @@ test("a round says what it made: two rounds that touch one document each say so,
       [[["d1", "2", steps[0]], ["d4", "2", ["late"]]], [["d1", "3", [steps[1]![0]]], ["d2", "1", [steps[1]![1], "late"]]]],
       "created or updated speaks only for the steps that did it, at the revision they told; an entry that says neither keeps every step");
     assert.deepEqual(f.store.cards(work_id).map(card => card.run_id), [runs[0], null], "a receipt stands with the round that did it");
+  } finally { await f.close(); }
+});
+
+test("what a turn's edits did is read back from their owner, those in a row as one, and only for a turn that changed the object (134-4)", { timeout: 60_000 }, async t => {
+  const provider_id = "51356ef3-5972-4da7-acd6-9636384c01f1", at = { provider_id }, text = { type: "string" } as const;
+  const shared = { scope: "project", permissions: ["documents:write"], subject_kinds: ["fixture_document"] } as const;
+  const edit: ActionDefinition = { capability_id: "fixture.documents.edit", operation: "command", action: { ...shared, title: "Edit", description: "Edit", kind: "operation", effect: "local_write", audiences: ["agent"],
+    input_schema: { type: "object", properties: { id: text } }, output_schema: { type: "object", properties: { document: { type: "object", properties: { id: text, version: { type: "integer" } } }, change: text, places: { type: "integer" } } },
+    result_subject: { id: "document.id", revision: "document.version" }, change_view: { capability_id: "fixture.documents.change", input: { change: "change" }, places: "places" } } };
+  const change: ActionDefinition = { capability_id: "fixture.documents.change", operation: "query", action: { ...shared, title: "Change", description: "Change", kind: "query", effect: "read", audiences: ["user"], permissions: [],
+    input_schema: { type: "object", properties: { change: text }, required: ["change"] }, output_schema: { type: "object" } } };
+  const f = await fixture(t, [() => reply(undefined, "Done."), () => reply(undefined, "Done.")]);
+  const kept: Record<string, [string, string]> = { c1: ["one\n", "two\n"], c2: ["two\n", "three\n"], c3: ["elsewhere\n", "four\n"] };
+  f.local.actionRegistry(f.project).registerProvider({ provider: { ...at, kind: "plugin", title: "Documents" }, definitions: [edit, change], handlers: [
+    { ...edit, handle: () => ({}) }, { ...change, handle: (_context, input) => { const [before, after] = kept[(input as { change: string }).change]!; return { changes: [{ name: "Tomorrow", before, after }] }; } }] });
+  const person: ActionCallContext = { actor_id: "web-user", project_id: f.project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
+  f.ports.scopeActions = async () => bindActionClient(f.local.actionClient(f.project), () => person);
+  try {
+    const say = async (request_id: string, work_id?: string) => { const sent = await f.service.send({ text: "Go on", request_id, ...(work_id ? { work_id } : {}) }, { project_ref: f.project }); await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed" || undefined, "done"); return sent; };
+    const first = await say("req-change-0001"), work_id = first.work.work_id, second = await say("req-change-0002", work_id), work = f.store.get("web-user", work_id);
+    const record = (run_id: string, call_id: string, id: string, version: number, saved?: string, places?: number) => f.service.outcomes.recordResult(work, { ...edit, provider: { ...at, kind: "plugin", title: "Documents" }, availability: { available: true } }, { id },
+      { document: { id, version }, ...(saved ? { change: saved } : {}), ...(places ? { places } : {}) }, false, { run_id, call_id });
+    record(first.run_id!, "a", "d1", 2, "c1", 1); record(first.run_id!, "b", "d1", 3, "c2", 2); record(first.run_id!, "c", "d2", 2);
+    record(second.run_id!, "d", "d1", 4, "c1", 1); record(second.run_id!, "e", "d1", 5, "c3");
+    const view = await f.service.read(work_id);
+    assert.deepEqual(view.rounds.map(round => round.made!.map(item => [item.subject.id, item.change, item.changed ?? null])),
+      [[["d1", "updated", { places: 3 }], ["d2", "updated", null]], [["d1", "updated", {}]]], "how many places is said only when every edit told; an edit nobody can read back offers nothing");
+    assert.ok(!JSON.stringify(view.rounds).includes("fixture.documents.change"), "how it is read stays in the host");
+    const read = (run_id: string, id: string) => f.service.changes(work_id, { run_id, kind: "fixture_document", id });
+    assert.deepEqual((await read(first.run_id!, "d1")).changes, [{ name: "Tomorrow", before: "one\n", after: "three\n" }]);
+    assert.deepEqual((await read(second.run_id!, "d1")).changes.map(item => [item.before, item.after]), [["one\n", "two\n"], ["elsewhere\n", "four\n"]], "changed by someone else in between: two comparisons");
+    await assert.rejects(read(first.run_id!, "d2"), { code: "assistant.not_found" });
+    await assert.rejects(read("another-run", "d1"), { code: "assistant.not_found" });
   } finally { await f.close(); }
 });
 

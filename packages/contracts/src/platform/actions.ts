@@ -15,7 +15,7 @@ export { actionReachesNetwork } from "./action-network.js";
 export { EFFECT_CLASSES, READ_ONLY_EFFECTS, isReadOnlyEffects, narrowAllowedEffects, type EffectClass } from "./shared-helpers.js";
 export * from "./judgment-uses.js";
 export { ACTION_RESULT_SUMMARY_KEYS, type ActionResultPresentation, type ActionResultSummaryKey, type ActionResultSummaryRef, type ActionResultView, presentActionResult, validActionResultSummaryRef, validActionResultView } from "./action-types-meta.js";
-export { actionDotPathValue, declaredUndo, type DeclaredUndo } from "./action-types-meta.js";
+export { ACTION_CHANGE_TEXT_SCHEMA, actionDotPathValue, type ActionChangeText, declaredChangeView, type DeclaredChangeView, declaredUndo, type DeclaredUndo } from "./action-types-meta.js";
 export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionInput, inputSchemaFor } from "./action-types-meta.js";
 export { actionFieldChild, actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldChoiceWords, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader, type ActionFieldWords } from "./action-presentation.js";
 export { type ActionExecutionPolicy, validActionExecutionPolicy } from "./action-types-meta.js";
@@ -615,6 +615,16 @@ export interface ActionMetadata {
   readonly undo?: {
     readonly capability_id: string;
     readonly input: Readonly<Record<string, string | readonly [string]>>;
+  };
+  /**
+   * How a person sees what this change did, wherever it is listed (「查看改动」): a query declared in the same registration and scope that answers
+   * `ActionChangeText`, its input read from this command's output as `undo`'s is. `places` is where the output says how many places it changed.
+   * An output that names nothing to read has no change to show.
+   */
+  readonly change_view?: {
+    readonly capability_id: string;
+    readonly input: Readonly<Record<string, string>>;
+    readonly places?: string;
   };
 }
 

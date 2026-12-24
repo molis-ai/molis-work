@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { actionInputSubject, actionResultSubject, type ActionSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionInputSubject, actionResultSubject, declaredChangeView, type ActionSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { folderQuestion, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
 import { changeIdentity, type AssistantStore, type StoredRoundResult, type StoredWork } from "./assistant-store.js";
@@ -262,8 +262,10 @@ export class AssistantOutcomes {
     const title = titleIn(output, id, view.action.result_subject ? view.action.result_subject.id : undefined);
     if (title) this.store.rememberObjectTitle(this.actorId, workPartition(work), result.subject, title);
     // Only the runtime says which round it was. Without its word the object stays the work's, under no round.
-    if (step?.run_id) this.store.madeInRound(work.work_id, step.run_id, { subject: result.subject, revision: result.revision, call_ids: [step.call_id],
-      ...(title ? { title } : {}), ...changeOf(view.action, result, input) });
+    if (!step?.run_id) return;
+    const seen = declaredChangeView(view, output);
+    this.store.madeInRound(work.work_id, step.run_id, { subject: result.subject, revision: result.revision, call_ids: [step.call_id],
+      ...(title ? { title } : {}), ...changeOf(view.action, result, input), ...(seen ? { views: [{ ...seen, call_id: step.call_id }] } : {}) });
   }
 
   /**

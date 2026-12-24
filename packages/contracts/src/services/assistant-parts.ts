@@ -1,5 +1,5 @@
 import type { ActionErrorKind } from "../platform/action-errors-and-client.js";
-import type { ActionResultPresentation } from "../platform/action-types-meta.js";
+import type { ActionChangeText, ActionResultPresentation } from "../platform/action-types-meta.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
 import type { EffectClass } from "../platform/permissions.js";
 import type { MemoryScope } from "./memory.js";
@@ -69,11 +69,16 @@ export interface AssistantRoundResult {
   /** `created`: the action declares that it creates one (`intake`). `updated`: the call named this object and the action answers with its new
    * revision. Absent when neither is declared: a delete, a snapshot or a run started from it names the object too. */
   change?: "created" | "updated";
+  /** With `updated`: what those steps changed can be read back from its owner (`AssistantChanges`). `places`: in how many places, when each of them told. */
+  changed?: { places?: number };
   /** The steps this entry speaks for, in order (`AssistantActivity.call_id`); a subtask's step is named here too and is not among the round's own.
    * With `change`, only those that created or changed it: one that deleted, published or ran it as well is left out, so a page lets that step say
    * so itself (a subtask's cannot: it is not in this round). Without `change`, every step that answered with it, and none of them is said by this entry. */
   call_ids: string[];
 }
+
+/** What a round's edits did to one object, as text before and after, read from the owner when the person asks. Edits in a row are one comparison. */
+export interface AssistantChanges extends ActionChangeText {}
 
 /** Join a round's child steps to the authorised subtask list. A later continuation
  * or retry has its own receipt and cannot rewrite the first attempt's outcome. */

@@ -220,6 +220,13 @@ export function comparePagesFixedVersions(input: {
   };
 }
 
+/** In how many places an edit changed a document: each run of changed blocks, and the title, is one. */
+export function changedPlaces(before: Pick<PagesRecord, "id" | "title" | "body">, after: Pick<PagesRecord, "title" | "body">): number {
+  const at = (record: Pick<PagesRecord, "title" | "body">) => ({ title: record.title, body: record.body, ordinal: 0, fixed_at: "" });
+  const { paragraphs, title_changed } = comparePagesFixedVersions({ page_id: before.id, before_version: "before", after_version: "after", before: at(before), after: at(after) });
+  return Number(title_changed) + paragraphs.filter((entry, index) => entry.kind !== "equal" && paragraphs[index - 1]?.kind !== entry.kind && (index === 0 || paragraphs[index - 1]!.kind === "equal")).length;
+}
+
 type Reply = Pick<PluginModelResult, "text" | "value" | "json_invalid" | "truncated">;
 
 /**

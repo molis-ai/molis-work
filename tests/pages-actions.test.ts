@@ -206,9 +206,17 @@ test("an edit an agent made can be taken back while nothing changed since; the p
     // An agent's edit keeps what it replaced; taking it back restores the person's version.
     const edited = await client.invoke(agent, actions.update, { id: document.id, body: body("v3 by the assistant"), read_version: own.document.version }) as { document: { version: number }; change_id: string };
     assert.equal(typeof edited.change_id, "string");
+    // 134-4: what the edit did can be read back by the person, wherever it is listed, and says in how many places it was.
+    assert.deepEqual(actions.update.action.change_view, { capability_id: "pages.changes.read", input: { change_id: "change_id" }, places: "changed_places" });
+    assert.equal((edited as { changed_places?: number }).changed_places, 1);
+    const { changes: [change] } = await bound.invoke(actions.change, { change_id: edited.change_id });
+    assert.match(change!.after, /v3 by the assistant/); assert.doesNotMatch(change!.before, /v3 by the assistant/);
+    assert.equal(change!.before.split("\n")[0], change!.after.split("\n")[0], "the title stands first on both sides");
+    await assert.rejects(client.invoke(agent, actions.change, { change_id: edited.change_id }), { code: "actions.forbidden" }, "only the person looks at a change here");
     const back = await bound.invoke(actions.revert, { change_id: edited.change_id });
     assert.match(JSON.stringify(back.document.body), /v2 by the person/);
     await assert.rejects(bound.invoke(actions.revert, { change_id: edited.change_id }), { code: "pages.not_found" }, "taken back once");
+    await assert.rejects(bound.invoke(actions.change, { change_id: edited.change_id }), { code: "pages.not_found" }, "an edit taken back has nothing to show");
     // Edited again after the agent's change: the revert refuses and the newer text stays.
     const again = await client.invoke(agent, actions.update, { id: document.id, body: body("v5 by the assistant"), read_version: back.document.version }) as { document: { version: number }; change_id: string };
     await bound.invoke(actions.update, { id: document.id, body: body("v6 by the person"), read_version: again.document.version });

@@ -1,6 +1,6 @@
 {
-  "revision": "5e0e0fada9b867eb88849754d16a95080079d790",
-  "generatedAt": "2026-12-24T17:00:36Z",
+  "revision": "3c338d732011574aec19d73d0f549da5e3ad52dd",
+  "generatedAt": "2026-12-24T17:07:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -8984,7 +8984,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/5e0e0fada9b867eb88849754d16a95080079d790/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/3c338d732011574aec19d73d0f549da5e3ad52dd/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10125,10 +10125,6 @@
       "title": "任务板改步骤的输入框改用平台统一的长高方式，重画时不丢正在写的字"
     },
     {
-      "number": 3987,
-      "title": "退出登录后，桌面版的请求不再存进这台电脑共用的空间；补上两条没跟上的讨论用例"
-    },
-    {
       "number": 3989,
       "title": "115-9 小修 · AI 停下来等你决定时会通知你并说清原因；重启后「停下」不再报错"
     },
@@ -10147,6 +10143,10 @@
     {
       "number": 3995,
       "title": "装回来的插件，收回过的权限看得到、能在原处打开"
+    },
+    {
+      "number": 3996,
+      "title": "Git 页点刷新不再等上好几秒：读取时不再每一步都回头问 Git"
     }
   ]
 }

@@ -1,9 +1,9 @@
 {
-  "revision": "798dbd5a41bd2303079487df9a9c3af307ebc1ef",
-  "generatedAt": "2026-12-24T17:28:12Z",
+  "revision": "b7e8b1d97282ac125af085810fb77045da563220",
+  "generatedAt": "2026-12-24T17:41:34Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 7,
+    "active": 6,
     "next": 5,
     "ready": 5,
     "design": 0,
@@ -17,8 +17,7 @@
       "122-2",
       "123-6",
       "124-6",
-      "125-3",
-      "134-4"
+      "125-3"
     ],
     "next": [
       "115-3",
@@ -8034,19 +8033,17 @@
       "batch": "134",
       "title": "助理的回答与资料归属",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "3975"
       ],
-      "openPrs": [
-        "3975"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3975 lane/134-4-assistant-reading",
+      "who": "",
+      "note": "个人助理浮窗和最大化按轮读，产出、资料、查看改动、核对、显示设置与对话接续接好，补齐了归属记录；未验桌面版、真机触屏与本人验收",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8382,7 +8379,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 134-4、134-5",
+      "condition": "等 134-5",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8390,7 +8387,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "134-4",
         "134-5"
       ],
       "partial": [],
@@ -8990,7 +8986,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/798dbd5a41bd2303079487df9a9c3af307ebc1ef/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/b7e8b1d97282ac125af085810fb77045da563220/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

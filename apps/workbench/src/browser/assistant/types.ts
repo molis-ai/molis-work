@@ -55,7 +55,8 @@ export interface Host {
     cardChoice(work: string, card: string, revision: number, picks: string[]): void;
     watchCard(node: HTMLElement, work: string, card: string, revision: number): void;
   };
-  positions?: { mount(root: HTMLElement, read: (body: unknown, signal: AbortSignal) => Promise<unknown>, options: { source(): object; onNavigate?(): void }): PositionList };
+  positions?: { mount(root: HTMLElement, read: (body: unknown, signal: AbortSignal) => Promise<unknown>, options: { source(): object; onNavigate?(): void }): PositionList;
+    objects?(root: HTMLElement, read: (body: unknown, signal: AbortSignal) => Promise<unknown>, source: () => object): import("../project-position.js").PositionObjects };
   positionRead?(path: string, body: unknown, signal: AbortSignal): Promise<{ count: number; subjects?: Subject[]; can_restore?: boolean }>;
 }
 

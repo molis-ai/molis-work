@@ -248,7 +248,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
     const webService = serverOptions.webServiceManager ?? hostInstaller.webService({ homeDirectory: storageHome });
     const agents = ensureSystemAgentService(localHost, storageHome, withCatalog);
     const composition = createLocalWebComposition({ ...platform, withCatalog }, storageHome, serverOptions.accountRegistration ?? false,
-      serverOptions.installationDiagnostics, createWorkbenchAppearancePorts(appearance), serverOptions.localWorkbench);
+      serverOptions.installationDiagnostics, createWorkbenchAppearancePorts(appearance));
     const controlToken = resolveWebControlToken(serverOptions);
     const appearanceHttp = createAppearanceHttp(appearance, localHost, controlToken, storageHome, serverOptions.assertAccountCurrent);
     resources.push(["appearance-changes", () => appearanceHttp.close()]);

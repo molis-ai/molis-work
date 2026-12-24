@@ -999,7 +999,7 @@ test("R3-6c browser account script marks inline errors with data-error and shows
   // Empty methods in entry mode -> coded account.invalid_configuration + data-error + retry revealed.
   const empty = await mountAccount({ methods: [] });
   assert.equal(empty.message.hasAttribute("data-error"), true);
-  assert.equal(empty.message.textContent, pageText("en")("workbench.account.account-service-not-configured-local-features-remain-available"));
+  assert.equal(empty.message.textContent, pageText("en")("workbench.account.account-service-not-configured"));
   assert.equal(empty.retry.hidden, false);
 
   // Popup blocked -> data-error set + localized text; password mismatch -> data-error set; mode switch clears data-error.

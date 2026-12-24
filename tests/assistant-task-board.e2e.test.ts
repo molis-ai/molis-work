@@ -41,8 +41,7 @@ test("CUI-20–23: 30 tasks with three layers, local tabs, late snapshots and st
   await waitFor("row('c')?.offsetWidth");
   // The answer ended. The work it set in motion still has open tasks and a decision.
   assert.equal(await evaluate("sample.work.state"), "completed");
-  assert.equal(await evaluate("one('[data-assistant-head-note]').innerText"), await evaluate("t.text('workbench.subtask-conversation.phase.completed')"),
-    "the heading reports the turn ending without claiming the pending tasks are done");
+  assert.equal(await evaluate("one('[data-assistant-head-note]').innerText"), "", "the answer is there and says itself; the heading does not claim the pending tasks are done (decision 120)");
   const notes = await evaluate<string[]>("['build','group','c','d','e','f'].map(id=>row(id).querySelector('.mw-task-line__note')?.innerText)");
   assert.deepEqual(notes, ["4/8", "1/5", "1 分", "等你", "没成", "在核对"]);
   const counts = await evaluate<string>("one('.assistant-board-ring').getAttribute('aria-label')");

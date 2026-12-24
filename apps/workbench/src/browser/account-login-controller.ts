@@ -32,8 +32,8 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     retryAt = 0,
     timer: ReturnType<typeof setInterval> | undefined;
   let disposeManagement: (() => void) | undefined;
-  let confirmed = false;
-  let adopted = false;
+  let confirmed = false,
+    retried = false;
   let methods: LoginCapabilities["methods"] | null = null;
   let stopWatching: (() => void) | undefined,
     providerWindow: Window | null = null;
@@ -181,7 +181,8 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     submit.disabled = busy || !confirmed;
     form.append(submit);
 
-    if (!directEntry || challenge || document.activeElement !== document.body)
+    // The page itself does not take the focus as it opens; someone who pressed 重试 goes on in the form it brought back.
+    if (!directEntry || challenge || retried || document.activeElement !== document.body)
       form.querySelector("input")?.focus({ preventScroll: true });
   }
   const fail = (error: unknown) => {
@@ -234,14 +235,14 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     form.replaceChildren();
     form.hidden = false;
     if (client.nonce && account.state === "AUTHENTICATED") {
-      adopted = true;
-      if (client.installation) {
+      if (directEntry) {
         const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("molis-work-account") : null;
-        channel?.postMessage("changed");
+        // Workbench tabs read the account again on any message here; a sign-in page follows only this one.
+        channel?.postMessage("signed-in");
         channel?.close();
       }
       if (dialog instanceof HTMLDialogElement) dialog.close();
-      if (client.installation) {
+      if (directEntry) {
         const opening = node("p", readText("workbench.account.opening-workbench"), "account-opening");
         opening.setAttribute("role", "status");
         form.append(opening);
@@ -481,7 +482,6 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     clearInterval(timer);
     form.reset();
     dialog.remove();
-    if (!adopted) client.release();
     onClose();
     const back = trigger.closest("details:not([open])")?.querySelector<HTMLElement>(":scope > summary") || trigger;
     // Opened from the account menu, which has closed: the focus goes back to the avatar that opened that menu.
@@ -515,7 +515,7 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     if (submit) submit.disabled = !ready;
   }
   async function open() {
-    if (!client.installation) {
+    if (!directEntry) {
       const account = await request<AccountView>("/session");
       if (!isOpen()) return;
       if (account.state === "AUTHENTICATED" || account.state === "OFFLINE_CACHED") {
@@ -530,6 +530,9 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
       showMethods(["ACCOUNT_PASSWORD", "EMAIL_CODE", "PHONE_OTP", "GOOGLE", "GITHUB"], false);
     }
     const available = await client.methods();
+    // No way to sign in is offered: said as such, with 重试, instead of a page with nothing on it.
+    if (!available.length)
+      throw Object.assign(new Error("No sign-in method is offered"), { code: "account.invalid_configuration" });
     if (isOpen()) showMethods(available, true);
   }
   const initialize = () =>
@@ -541,10 +544,11 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
       modes.hidden = social.hidden = true;
       fail(error);
       button("common.control.retry", () => {
+        retried = true;
         message.textContent = "";
         form.replaceChildren();
         initialize();
-      });
+      }).focus({ preventScroll: true });
     });
   initialize();
   return dialog;

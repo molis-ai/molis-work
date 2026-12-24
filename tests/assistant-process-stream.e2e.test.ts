@@ -7,8 +7,7 @@ test("CUI-04/10/16: 15 sources, three Skills, 28 calls and two explanations stay
   const browser = await replayWork(t);
   if (!browser) return;
   const { evaluate, waitFor, click } = browser;
-  const fold = "[data-assistant-thread] .assistant-steps[data-state]";
-  const header = fold + " > summary";
+  const line = "[data-assistant-thread] .mw-process", header = line + " .mw-process__line";
   await evaluate(`(() => {
     const round = sample.rounds.at(-1);
     const user = round.turns[0];
@@ -18,6 +17,7 @@ test("CUI-04/10/16: 15 sources, three Skills, 28 calls and two explanations stay
       call_id: "c" + i, target: i < 15 ? "材料 " + (i+1) : i < 18 ? skills[i-15] : i === 27 ? "本周小结" : "记录 " + i,
       state: i === 3 ? "failed" : i === 7 ? "unknown" : i === 27 ? "started" : "completed",
       verb: i < 15 ? "read" : i < 18 ? "skill" : "lookup", sequence: (i+1)*10,
+      ...(i < 15 ? { read_material_id: "m" + i } : {}),
       ...(i === 3 ? { failure: {kind:"forbidden"}, detail:"source-refused" } : {}),
       ...(i === 7 ? { detail:"未得到回执" } : {}),
       ...(i >= 15 && i < 18 ? {skill:{name:skills[i-15],mode:"inline",source:"model",status:"succeeded",id:"s"+i,revision:3}} : {})
@@ -30,67 +30,59 @@ test("CUI-04/10/16: 15 sources, three Skills, 28 calls and two explanations stay
       round.activity = activity;
       roundFrame([{type:"turns",tail:{from:1,entries:round.turns.slice(1)}},{type:"activity-upsert",tail:{from:0,entries:activity}}]);
     };
+    window.steps = () => [...document.querySelectorAll('${line} .mw-process__step')];
   })()`);
   await waitFor(`document.querySelector('${header} .mw-state-ring')`);
-  await evaluate(`window.fold = document.querySelector('${fold}'); window.ring=fold.querySelector('.mw-state-ring'); batch()`);
-  await waitFor("fold.querySelectorAll('[data-mw-step]').length === 28");
+  await evaluate(`window.fold = document.querySelector('${line} details'); batch()`);
+  await waitFor("steps().length === 28");
   const replies = "[data-assistant-thread] [data-reply-id]";
-  assert.deepEqual(await evaluate(`(() => {
-    const head=fold.querySelector("summary"), slot=ring.parentElement;
-    return [document.querySelectorAll('${fold}').length,fold.open,ring===head.querySelector('.mw-state-ring'),slot.offsetWidth,slot.offsetHeight,
-      slot.dataset.mwState,head.querySelector(".assistant-step-count").innerText,head.querySelector(".assistant-step-failed").innerText,
-      head.querySelector(".assistant-step-unknown").innerText,head.innerText.includes("本周小结"),
-      Array.from(document.querySelectorAll('${replies}'),node=>node.textContent)];
-  })()`), [1,false,true,20,20,"running","28 步","1 项未读到","1 项待核对",true,["本周只统计了新用户。","两周的口径不同，不能计算整体增长。"]]);
+  assert.deepEqual(await evaluate(`[document.querySelectorAll('${line}').length, fold.isConnected, fold.open, fold.closest('.mw-process').dataset.state,
+    Array.from(document.querySelectorAll('${replies}'),node=>node.textContent)]`), [1, true, false, "live", ["本周只统计了新用户。","两周的口径不同，不能计算整体增长。"]]);
+  const text = () => evaluate<string>(`document.querySelector('${header}').innerText`);
+  assert.match(await text(), /本周小结/, "the line says what is being done now");
+  assert.doesNotMatch(await text(), /\d|失败|未/, "and neither counts calls nor calls a read that missed a failure");
   await browser.setViewport(320, 850, true);
   await browser.command("Emulation.setTouchEmulationEnabled", { enabled: true }, browser.sessionId);
   await waitFor("innerWidth === 320 && matchMedia('(hover:none)').matches && !fold.open");
-  const glance = await evaluate(`(() => {
-    const head = fold.querySelector("summary");
-    return [head.offsetHeight >= 44, ...["slot > span", "failed", "unknown", "count"].map(name => {
-      const node = head.querySelector(".assistant-step-" + name);
-      return node.offsetWidth > 0 && node.clientWidth >= node.scrollWidth && node.getBoundingClientRect().right <= innerWidth;
-    })];
-  })()`);
-  assert.deepEqual(glance, [true,true,true,true,true], "the active step, both exceptions and the count are visible before expanding");
+  assert.deepEqual(await evaluate(`(() => { const box = document.querySelector('${header}').getBoundingClientRect(); return [box.height >= 44, box.left >= 0, box.right <= innerWidth]; })()`), [true, true, true]);
   await click(header);
-  await waitFor("fold.querySelector('[data-check-step]')?.checkVisibility({ contentVisibilityAuto: true })");
-  assert.equal(await evaluate(`[...fold.querySelectorAll("[data-mw-step]")].every(row=>row.getClientRects().length>0)`), true);
-  assert.deepEqual(await evaluate(`["核对新用户","比对基期","整理周报"].map(name=>fold.querySelector(".assistant-round-skills").innerText.includes(name))`), [true,true,true]);
-  assert.equal(await evaluate(`fold.querySelector('[data-entry="a:40:c3"]').innerText.includes('材料 4') && fold.querySelector('[data-entry="a:40:c3"] .assistant-activity-label').checkVisibility()`), true);
-  assert.match(await evaluate<string>(`fold.querySelector('[data-entry="a:40:c3"]').innerText`), /没有读取权限.*可访问/);
-  await evaluate(`window.btn=fold.querySelector('[data-check-step]'); btn.focus(); btn.click()`);
-  await waitFor("btn.nextElementSibling.textContent && !btn.disabled");
-  assert.match(await evaluate<string>("btn.nextElementSibling.textContent"), /没有可核对/);
+  await waitFor("fold.open && steps().every(row => row.getClientRects().length > 0)");
+  assert.deepEqual(await evaluate(`["核对新用户","比对基期","整理周报"].map(name=>steps().some(row=>row.innerText.includes(name)))`), [true,true,true]);
+  const step = (key: string) => evaluate<string>(`steps().find(row => row.dataset.readingKey === ${JSON.stringify(key)}).innerText`);
+  assert.match(await step("40:c3"), /材料 4[\s\S]*没有读取权限/);
+  assert.doesNotMatch(await step("40:c3"), /source-refused/, "why, in words for a person");
+  // A repeat, a repaint and a step that ends leave the line, its open steps and the focus where they are.
   await evaluate(`(() => {
-    btn.focus();
+    window.summary = fold.querySelector("summary"); summary.focus();
     snapshot();
     roundFrame([{type:"activity-upsert",tail:{from:28,entries:[sample.rounds.at(-1).activity[7]]}}],0);
     const calls = sample.rounds.at(-1).activity;
-    const final = {...calls[27], state:"completed", at:new Date(Date.now()-21_000).toISOString()};
+    const final = {...calls[27], state:"completed", at:new Date(Date.now()-17_000).toISOString()};
     calls[27]=final;
     roundFrame([{type:"activity-upsert",tail:{from:27,entries:[final]}}]);
   })()`);
-  await waitFor("fold.querySelector('.assistant-step-time').textContent.includes('00:')");
-  assert.deepEqual(await evaluate(`[fold.open,document.activeElement===btn,fold.querySelectorAll("[data-mw-step]").length,ring===fold.querySelector(".mw-state-ring"),document.querySelectorAll('${fold}').length]`), [true,true,28,true,1]);
+  await waitFor(`!document.querySelector('${header}').innerText.includes("本周小结")`);
+  const status = "document.querySelector('[data-assistant-thread] .assistant-round-status')";
+  assert.equal(await evaluate(`${status}.checkVisibility()`), false, "nothing is said about waiting in the first 20 s");
+  await waitFor(`${status}.checkVisibility() && ${status}.innerText.includes('00:')`, 15_000);
+  assert.deepEqual(await evaluate(`[fold.isConnected,fold.open,document.activeElement===summary,steps().length,document.querySelectorAll('${line}').length]`), [true,true,true,28,1]);
   await evaluate(`(() => {
     const retry={...sample.rounds.at(-1).activity[3],call_id:"real-retry",sequence:290,state:"completed",failure:undefined,detail:undefined};
     roundFrame([{type:"activity-upsert",tail:{from:28,entries:[retry]}},{type:"phase",phase:"awaiting-review"}]);
   })()`);
-  await waitFor("ring.dataset.mwState==='approval'");
-  assert.equal(await evaluate("fold.querySelectorAll('[data-mw-step]').length"),29);
+  await waitFor(`document.querySelector('${line}').dataset.state === 'waiting' && steps().length === 29`);
   await evaluate(`(() => {
     const retry = {...sample.rounds.at(-1).activity[3], sequence:300, state:"completed", failure:undefined, detail:undefined};
     roundFrame([{type:"activity-upsert",tail:{from:29,entries:[retry]}}]);
     roundFrame([{type:"activity-upsert",tail:{from:30,entries:[retry]}}],0);
   })()`);
-  await waitFor("fold.querySelectorAll('[data-mw-step]').length===30");
-  assert.deepEqual(await evaluate(`['a:40:c3','a:300:c3'].map(key => fold.querySelector('[data-entry="'+key+'"]').dataset.state)`), ["failed", "completed"]);
-  await evaluate("roundFrame([{ type:'phase',phase:'completed' }]);fold.firstElementChild.click()");
-  await waitFor("!fold.open && ring.dataset.mwState==='failed' && fold.lastElementChild.hidden");
-  assert.equal(await evaluate("fold.querySelector('.assistant-step-unknown').checkVisibility()"),true);
-  await evaluate("fold.lastElementChild.dispatchEvent(new Event('beforematch',{bubbles:true}))");
-  await waitFor("fold.matches('[open][data-user-toggled]') && !fold.lastElementChild.hasAttribute('hidden')");
+  await waitFor("steps().length === 30");
+  assert.deepEqual(await evaluate(`["40:c3","300:c3"].map(key => steps().find(row => row.dataset.readingKey === key).dataset.state ?? "done")`), ["failed", "done"], "a call id used twice is two steps");
+  await evaluate("roundFrame([{ type:'phase',phase:'completed' }])");
+  await waitFor(`document.querySelector('${line}').dataset.state === 'ended'`);
+  assert.match(await text(), /看了 14 份资料.*2 项没/u, "what was read, and what could not be");
+  assert.equal(await evaluate("document.querySelector('[data-assistant-thread] :is(.mw-made,.mw-unsettled)')"), null, "a read that missed is the answer's to explain, not a task for the person");
+  assert.equal(await evaluate("fold.isConnected && fold.open"), true, "what the person opened stays open");
   assert.equal(await evaluate("window.connections"),1);
   await click(header);
   await waitFor("innerWidth === 320 && matchMedia('(hover:none)').matches && !fold.open");
@@ -140,7 +132,7 @@ test("CUI-01: a completed change invalidates its surfaces once per distinct atte
   })()`);
   await waitFor("receipts.length > 0");
   await evaluate("nextAttempt()");
-  await waitFor("receipts.length > 1 && document.querySelectorAll('[data-assistant-thread] [data-mw-step]').length === 2");
+  await waitFor("receipts.length > 1 && document.querySelectorAll('[data-assistant-thread] .mw-process__step').length === 2");
   assert.deepEqual(await evaluate("receipts"), ["draft.save", "draft.save"]);
 });
 
@@ -243,11 +235,11 @@ test("a delayed page reply cannot roll the streamed answer back; an executor han
   assert.equal(browser.model!.requests.length, 1);
 });
 
-test("CUI-10: a long target cannot hide a single missing receipt or drop its focused check when another step starts", { timeout: 90_000 }, async t => {
+test("CUI-26: a change nobody saw end is said outside the folded line with its own check, whatever its name is, and is settled in place", { timeout: 90_000 }, async t => {
   const browser = await replayWork(t); if (!browser) return;
   const { evaluate, waitFor, click } = browser;
   await browser.setViewport(320, 840);
-  const header = "[data-assistant-thread] .assistant-steps[data-state] > summary";
+  const open = "[data-assistant-thread] .mw-unsettled";
   await evaluate(`(() => {
     const round = sample.rounds.at(-1);
     const target = "需要核对的本周原始材料".repeat(12) + ".txt";
@@ -256,34 +248,30 @@ test("CUI-10: a long target cannot hide a single missing receipt or drop its foc
     Object.assign(round, { phase: "running", activity: [operation] });
     snapshot();
   })()`);
-  await waitFor(`document.querySelector('${header}')?.textContent.includes('结果未确认')`);
-  await evaluate(`window.groupHead = document.querySelector('${header}')`);
-  const visible = (kind: string) => evaluate(`(() => {
-    const status = groupHead.querySelector(${JSON.stringify(".assistant-step-" + kind)});
-    const bounds = status?.getBoundingClientRect();
-    return Boolean(status?.innerText && bounds.width && bounds.left >= 0 && bounds.right <= innerWidth && status.scrollWidth <= status.clientWidth);
-  })()`);
-  assert.equal(await visible("unknown"), true);
-  await click(header);
-  await waitFor("document.querySelector('[data-check-step]')?.checkVisibility({contentVisibilityAuto: true})");
-  await evaluate(`(() => {
-    window.receipt = document.querySelector('[data-check-step]');
-    receipt.focus(); receipt.click();
-    roundFrame([{type: 'activity-upsert', tail: {from: 1, entries: [{call_id: "compare", sequence: 4, verb: "read", target: "基期", state: "started"}]}}]);
-  })()`);
-  await waitFor("groupHead.querySelector('.assistant-step-count').innerText.includes('2')");
-  assert.equal(await evaluate("document.activeElement === receipt && receipt.isConnected"), true);
-  await waitFor("receipt.nextElementSibling?.textContent.includes('回执')");
-  assert.equal(await visible("unknown"), true);
-  await evaluate(`roundFrame([{type: "activity-upsert", tail: {from: 0, entries: [
-    {...operation, state: "failed", verb: "read", failure: {kind: "forbidden"}}
-  ]}}])`);
-  await waitFor("groupHead.parentElement.dataset.state === 'failed'");
-  assert.equal(await visible("failed"), true);
-  assert.equal(await evaluate("document.activeElement === groupHead"), true, "after the check control retires, focus returns to the process");
-  assert.equal(await evaluate("groupHead.parentElement.innerText.includes('没有读取权限')"), true);
-  assert.equal(await evaluate("groupHead.parentElement.lastElementChild.innerText.includes(operation.target)"), true);
+  await waitFor("document.querySelector('[data-assistant-thread] .mw-process[data-state=live]')");
+  assert.equal(await evaluate(`document.querySelector('${open}')`), null, "the round is still at it: nothing is left to the person yet");
+  await evaluate(`sample.work.state = "needs-check"; sample.rounds.at(-1).phase = "reconcile-required"; snapshot()`);
+  await waitFor(`document.querySelector('${open} [data-check-step]')?.checkVisibility()`);
+  assert.deepEqual(await evaluate(`(() => {
+    const row = document.querySelector('${open}'), box = row.getBoundingClientRect(), key = row.querySelector('[data-check-step]').getBoundingClientRect();
+    return [row.innerText.includes(operation.target), row.scrollWidth <= row.clientWidth, box.right <= innerWidth, key.left >= 0 && key.right <= innerWidth, !document.querySelector('[data-assistant-thread] .assistant-round-status').checkVisibility()];
+  })()`), [true, true, true, true, true], "the whole name and the button are read at 320 px, and the doubt is said once");
+  await evaluate(`document.querySelector('${open} [data-check-step]').focus()`);
+  await click(open + " [data-check-step]");
+  await waitFor(`document.querySelector('${open}').innerText.includes('还查不到结果') && document.querySelector('${open} [data-check-step]')`);
+  assert.equal(await evaluate(`document.querySelector('${open}').contains(document.activeElement)`), true, "asking again is one press away");
+  await evaluate(`roundFrame([{type: "activity-upsert", tail: {from: 0, entries: [{...operation, settled: "not-run"}]}}])`);
+  await waitFor(`document.querySelector('${open}') && !document.querySelector('${open} [data-check-step]')`);
+  assert.equal(await evaluate(`document.querySelector('${open}').innerText.includes(operation.target)`), true, "the answer stands where the doubt was");
+  assert.equal(await evaluate("document.activeElement !== document.body"), true, "the focus is still in the conversation");
   assert.equal(browser.model!.requests.length, 1, "reading the receipt never retries the original action");
+});
+
+test("CUI-26: a round in doubt whose record names no step still says so", { timeout: 90_000 }, async t => {
+  const browser = await replayWork(t); if (!browser) return;
+  const { evaluate, waitFor } = browser;
+  await evaluate(`sample.work.state = "needs-check"; Object.assign(sample.rounds.at(-1), { phase: "reconcile-required", activity: [{ call_id: "r", sequence: 3, verb: "read", target: "材料", state: "completed" }] }); snapshot()`);
+  await waitFor("document.querySelector('[data-assistant-thread] .assistant-round-status')?.innerText.includes('先核对')");
 });
 
 test("CUI-16: automatic handbacks keep reports, supplements and replies in place without another opening", { timeout: 90_000 }, async t => {

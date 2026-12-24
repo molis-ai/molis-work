@@ -24,8 +24,8 @@ function keptText(material: ReadMaterial): boolean {
 const GONE: ReadonlySet<unknown> = new Set(["material.attachment.not_found", "material.attachment.unreadable"]);
 
 /**
- * The text attachments of this conversation's earlier rounds, as a list the round chooses from, and the reader behind it. Only titles
- * go with the round. A read finds the material again in its round, so one withdrawn since the list was made is refused.
+ * The text attachments of this conversation's earlier rounds, as a list the round chooses from, and the reader behind it. The text itself
+ * stays in the conversation where it was given; the list is how it is read again once a compaction has taken it. A read finds the material again in its round, so one withdrawn since the list was made is refused.
  */
 export function earlierAttachments(store: Pick<AssistantStore, "get" | "rounds">, attachments: Pick<AssistantAttachmentPort, "holds" | "read"> | undefined,
   actorId: string, workId: string, zone: string): { material: AgentTextMaterial; read: EarlierTextReader } | undefined {

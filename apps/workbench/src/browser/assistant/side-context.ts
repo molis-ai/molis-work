@@ -239,5 +239,5 @@ export function answerSources(thread: HTMLElement, session: Session, host: Host,
     { cited: t("workbench.assistant-source.cited"), attached: t("workbench.assistant-source.attached"), jump: (name, count) => t("workbench.assistant-source.jump", { name, count }) });
     return box;
   }
-  return { bind, readBack, objectOrigin, markers, list, copy, reset, refresh, dispose() { reset(); previews.dispose(); } };
+  return { bind, readBack, objectOrigin, markers, list, copy, reset, refresh, location, dispose() { reset(); previews.dispose(); } };
 }

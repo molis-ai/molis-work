@@ -19,6 +19,7 @@ import { schemaMismatch, validateActionValue, type ActionValidator } from "./act
 export function captureActionRegistration(registry: CapabilityRegistry<ActionCallContext>, resolve: (reference: ActionReference) => HostCapabilityDescriptor | undefined,
   source: ActionReference, context: ActionCallContext, additionalPermissions: readonly string[] = []) {
   const definition = resolve(source);
+  if (definition?.action && context.kept_to_grant && !callerSees(context)(definition)) throw context.kept_to_grant.refusal();
   if (!definition?.action || !definition.action_provider || !visibleAction(definition as ActionDefinition, definition.action_provider, context)
     || source.provider_id && definition.action_provider.provider_id !== source.provider_id) throw new ActionError("actions.forbidden", "Cannot retain an unauthorized action", { text_key: "common.error.forbidden" });
   const reference = { capability_id: source.capability_id, provider_id: definition.action_provider.provider_id };

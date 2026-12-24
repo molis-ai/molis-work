@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile, readFile, rename, rm, access } from "node:fs/promises";
 import path from "node:path";
 import { homeAgentDefinitions, pluginAgentRegistration, PluginHostExecutor, type AgentHostComposition } from "@molis-ai/molis-work-app-local-host";
+import { holdCommandWorkspace } from "../apps/local-host/dist/agent-host-composition.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -291,4 +292,47 @@ test("C-03 after a restart a subtask goes on in the worktree Git made for it, an
  for(const deadline=Date.now()+60_000;await state()==="running";await new Promise(done=>setTimeout(done,20)))assert.ok(Date.now()<deadline,"the subtask must end");
  assert.equal(await state(),"completed");
  assert.match(read.at(-1)??"",/in the worktree/,"it works in its own worktree");
+});
+
+test("P2-1b holdCommandWorkspace handles missing permissions safely and maps vanished directories to ActionError(actions.conflict)", { timeout: 60_000 }, async t => {
+ const f = await gitHomeHost(t), root = f.repo;
+ await f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog).warm();
+ const conflict = { code: "actions.conflict", text_key: "workbench.agent-review.error.command-location-changed" };
+
+ // 1. Missing permissions or missing verdict fails closed (`undefined`) without throwing a TypeError.
+ const hostWithoutPermissions = Object.create(f.host, { permissions: { value: undefined } });
+ assert.equal(await holdCommandWorkspace(hostWithoutPermissions, f.projectId, f.workspaceId, root), undefined);
+ const hostWithUndefinedCheck = Object.create(f.host, {
+  permissions: { value: { service: { check: () => undefined } } },
+ });
+ assert.equal(await holdCommandWorkspace(hostWithUndefinedCheck, f.projectId, f.workspaceId, root), undefined);
+
+ // 2. When the directory vanishes after holding (or before initial check), assertCurrent/beforeEffect throw coded actions.conflict instead of raw ENOENT.
+ const held = await holdCommandWorkspace(f.host, f.projectId, f.workspaceId, root);
+ assert.ok(held, "existing authorized workspace is held");
+ const aside = path.join(f.root, "workspace-aside");
+ await rename(root, aside);
+ try {
+  assert.throws(() => held.assertCurrent(), conflict);
+  await assert.rejects(held.beforeEffect(), conflict);
+  await assert.rejects(holdCommandWorkspace(f.host, f.projectId, f.workspaceId, root), conflict);
+ } finally {
+  await rename(aside, root);
+ }
+ assert.doesNotThrow(() => held.assertCurrent());
+ await held.beforeEffect();
+
+ // 3. Explicit dir:read denial causes assertCurrent to throw coded actions.conflict and fresh holds to return undefined.
+ const service = f.host.permissions!.service, decider = { principal: f.person.principal, project_id: f.projectId };
+ const { grantId } = await service.recordGrant(decider, {
+  scope: { kind: "partition", partitionId: f.projectId },
+  subjectKey: subjectKeyOf({ kind: "assistant" }),
+  capability: capability.dirRead(f.workspaceId),
+  origin: "explicit_grant",
+  effect: "deny",
+ });
+ assert.throws(() => held.assertCurrent(), conflict);
+ assert.equal(await holdCommandWorkspace(f.host, f.projectId, f.workspaceId, root), undefined);
+ await service.revoke(decider, grantId);
+ assert.doesNotThrow(() => held.assertCurrent());
 });

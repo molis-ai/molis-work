@@ -34,6 +34,8 @@
     "form.collect.stopped": "収集を停止済み",
     "form.create.kind-title": "フォーム",
     "form.csv.source": "回答元",
+    "form.results.answer-line": "{question}：{answer}",
+    "form.results.answered": "回答",
     "form.csv.submitted-at": "送信日時",
     "form.dialog.cancel": "キャンセル",
     "form.dialog.delete-confirm": "「{title}」を削除しますか？集まった回答も一緒に削除され、元に戻せません。",

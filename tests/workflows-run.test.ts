@@ -25,7 +25,7 @@ function world(options: { complete?: WorkflowsActionPorts["complete"]; send?: (l
   const { service, settled } = workflowsTestService(store, PROJECT, () => person, { textModel: { available: true }, complete: options.complete
     ?? (async prompt => ({ text: "", validateResult() {}, value: { title: "周六提醒", text: `写好了：${JSON.stringify(prompt.materials).length > 10 ? "有材料" : "没材料"}` } })) });
   const query = define<{ session?: string }, { rows: typeof rows; left: number }>("table.rows.query", "query", "查场次", object({ session: text }, []),
-    object({ rows: { type: "array", items: object({ name: text, email: text, seats: { type: "integer" } }) }, left: { type: "integer" } }));
+    object({ rows: { type: "array", items: { ...object({ name: text, email: text, seats: { type: "integer" }, state: { enum: ["held", "paid"] } }), required: ["name", "email", "seats"] } }, left: { type: "integer" } }));
   const file = define<{ title: string; note?: string }, { row: { id: string } }>("table.rows.add", "local_write", "加一行", object({ title: text, note: text }, ["title"]), object({ row: object({ id: text }) }));
   service.registerProvider({ provider: { provider_id: TABLE, plugin_id: TABLE, title: "报名表", kind: "plugin", project_id: PROJECT }, definitions: [query, file], handlers: [
     bindActionHandler(query, async () => ({ rows, left: 12 })), bindActionHandler(file, async input => { filed.push(input.title); return { row: { id: `row-${filed.length}` } }; })] });
@@ -140,7 +140,8 @@ test("any plugin's open action is an ability, with its blanks and what it hands 
   const abilities = await workflowChoices(cursor => s.call(w.abilities, { cursor }));
   assert.deepEqual(abilities.map(one => one.action.capability_id).sort(), ["letters.send", "table.rows.add", "table.rows.query"]);
   const query = abilities.find(one => one.action.capability_id === "table.rows.query")!;
-  assert.deepEqual(query.gives.map(value => [value.path, value.type]), [["rows", "list"], ["rows[].name", "list"], ["rows[].email", "list"], ["rows[].seats", "list"], ["left", "number"]]);
+  assert.deepEqual(query.gives.map(value => [value.path, value.type]), [["rows", "list"], ["rows[].name", "list"], ["rows[].email", "list"], ["rows[].seats", "list"], ["rows[].state", "list"], ["left", "number"]]);
+  assert.deepEqual(query.lists[0]!.gives.filter(value => value.coded).map(value => value.path), ["item.state"], "a word only the plugin's code knows is told apart from what a person reads");
   assert.ok(abilities.every(one => one.available), "a send is offered: it asks at its own step");
 });
 

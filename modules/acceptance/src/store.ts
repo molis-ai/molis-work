@@ -10,7 +10,7 @@ import type {
   AcceptanceView,
 } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
-import type { SqliteBaselineDatabase } from "@molis-ai/molis-work-storage";
+import { rollbackPreservingError, type SqliteBaselineDatabase } from "@molis-ai/molis-work-storage";
 
 // ── state.ts ──
 
@@ -129,6 +129,8 @@ const text = (value: unknown) => (typeof value === "string" ? value : null);
 
 type TransactionalDatabase = SqliteBaselineDatabase & {
   transaction?<T>(operation: () => T): (() => T) & { immediate(): T };
+  readonly isOpen?: boolean;
+  readonly isTransaction?: boolean;
 };
 
 /** The acceptance tables of one project library. It appends and reads; what the rows mean is in `acceptanceView` and `index.ts`. */
@@ -146,10 +148,18 @@ export class AcceptanceStore {
     const name = `acceptance_write_${this.depth}`;
     this.db.exec(`SAVEPOINT ${name}`);
     this.depth += 1;
-    try { const result = work(); this.depth -= 1; this.db.exec(`RELEASE ${name}`); return result; } catch (error) {
-      this.depth -= 1;
-      this.db.exec(`ROLLBACK TO ${name}`); this.db.exec(`RELEASE ${name}`);
+    try {
+      const result = work();
+      this.db.exec(`RELEASE ${name}`);
+      return result;
+    } catch (error) {
+      rollbackPreservingError(error, () => {
+        if (transactional.isOpen === false || transactional.isTransaction === false) return;
+        this.db.exec(`ROLLBACK TO ${name}; RELEASE ${name}`);
+      });
       throw error;
+    } finally {
+      this.depth -= 1;
     }
   }
 

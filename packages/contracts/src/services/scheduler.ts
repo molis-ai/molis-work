@@ -20,7 +20,7 @@ export interface DueEntryRecord extends DueEntryOwner {
   /** The rule or interval of an entry that repeats. */
   readonly repeat?: DueRepeat;
   /** Set as it is handed over, on an entry that waited for an object to change; `upto` is the last change it hands over. */
-  readonly change?: PluginDueChange & { readonly upto: number };
+  readonly change?: PluginDueChange & { readonly of: string; readonly upto: number };
 }
 /** `PluginDueWatch` with every part said. */
 export interface DueWatch extends Required<PluginDueWatch> {}

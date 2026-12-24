@@ -2,7 +2,7 @@ import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platfo
 import { parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/character-refs";
 import { isTimeZone, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
 import { workflowsErrors } from "./errors.js";
-import { asText, isStepValue, record, TEST_ANSWERS, TEST_OPERATORS, type AbilityStep, type AiStep, type EachStep, type JsonValue, type JudgePath, type JudgeStep, type StepValue, type TestOperator, type ValueSource, type WorkflowStart, type WorkflowStep } from "./shape.js";
+import { asText, isStepValue, record, valueAt, TEST_ANSWERS, TEST_OPERATORS, type AbilityStep, type AiStep, type EachStep, type JsonValue, type JudgePath, type JudgeStep, type StepValue, type TestOperator, type ValueSource, type WorkflowStart, type WorkflowStep } from "./shape.js";
 import { flatSteps, listsAround, stepsBefore } from "./tree.js";
 
 /** The rules of a workflow's steps: reading a value, comparing it, and reading a saved or received workflow. No storage, network or other plugin. */
@@ -34,17 +34,6 @@ export function brokenValue(steps: readonly WorkflowStep[], step: WorkflowStep):
 }
 
 // ── Reading a value ──
-
-/** The value at a path of a step's result; `undefined` when the result has none there. `rows[].email` is the `email` of every row that has one. */
-export function valueAt(result: unknown, path: string): unknown {
-  if (!path) return result;
-  const [head, ...rest] = path.split(".");
-  const list = head!.endsWith("[]"), name = list ? head!.slice(0, -2) : head!;
-  const found = name === "" ? result : record(result) && Object.hasOwn(result, name) ? result[name] : undefined;
-  if (!list) return rest.length ? valueAt(found, rest.join(".")) : found;
-  if (!Array.isArray(found)) return undefined;
-  return rest.length ? found.map(item => valueAt(item, rest.join("."))).filter(item => item !== undefined && item !== null) : found;
-}
 
 export type StepResults = (step: string) => unknown;
 

@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineSearchEntriesAction, isSearchEntriesSource, isSubjectReader, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
+import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PRESENTATION_OVERVIEW_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { PluginManifest, PluginStartContext, UnattendedCoverage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { WORKFLOWS_PLUGIN_ID, workflowsActions as w, type AutoView, type RunSummary, type RunView } from "@molis-ai/molis-work-plugin-workflows";
@@ -10,6 +14,7 @@ import { withPersonNotices } from "../apps/local-host/dist/notifications/person-
 import { existingPartitionPluginHost } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { pluginUnattendedFor } from "../apps/local-host/dist/plugin-unattended.js";
 import { invokeProjectReviewManagement } from "../apps/local-host/dist/project-review-entry.js";
+import { openForReading } from "../apps/local-host/dist/unattended-reading.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -192,6 +197,16 @@ test("S-unattended-work with its plugin turned off nothing comes due; turned on 
   assert.equal((await s.settled(run.run_id)).run.state, "done");
 });
 
+test("S-unattended-work a step that is there for the person and not for such work waits for their press", { timeout: 120_000 }, async t => {
+  const s = await desk(t), { workflow_id } = await s.save("看看角色", [await stepsOf(s)("step-roles", "characters.roles.list", {})], start);
+  assert.deepEqual((await s.allow(workflow_id)).body, { decided: true });
+  await s.fire();
+  const over = await ownRun(s, workflow_id), { problem } = over.run.steps[0]!;
+  assert.equal(problem && "key" in problem && problem.key, "workflows.error.action-absent");
+  await s.ok("POST", `/workflows/runs/${over.run.run_id}/answer`, { step: "step-roles", answer: "again" });
+  assert.equal((await s.settled(over.run.run_id)).run.state, "done");
+});
+
 test("S-unattended-work a step written as one of the person's roles reads that role by itself too, as the card said", { timeout: 120_000 }, async t => {
   const s = await desk(t, { model: true }), { requests } = await recordingTextModel(t, s.home, () => cogniaScriptedResponse({ name: "submit_answer", input: { title: "早报", text: "写好了" } }), s.withCatalog as never);
   const roles = openCharacters(s.home, LOCAL_PERSON_ACTOR_ID), { character_id } = roles.service.create({ title: "编辑", instructions: "说话短，不催人。", host_tools: null }); roles.close();
@@ -201,17 +216,321 @@ test("S-unattended-work a step written as one of the person's roles reads that r
   const run = await until(async () => (await s.runs(workflow_id))[0], "a run begins"), over = await s.settled(run.run_id);
   assert.deepEqual([over.run.state, s.reached.map(row => row.title)], ["done", ["写好了"]], JSON.stringify(over.run.steps));
   assert.match(requests.map(wireText).join("\n"), /不催人/u);
+  // The card says the role by its own name, whatever the step calls it, and that role is all of the person's it may read.
+  const card = await s.read((await s.save("早上写一段", [{ step_id: "step-write", type: "ai", how: "write", instructions: "写早报\n第二行也要让人看到", uses: [], role: { ref: { kind: "personal", character_id }, title: "别的名字" } }], start)).workflow_id);
+  assert.deepEqual(card.lines.map((line: { group: string; role?: string; about?: string }) => [line.group, line.role, line.about]), [["reads", "编辑", undefined], ["model", undefined, "写早报\n第二行也要让人看到"]]);
+  const again = openCharacters(s.home, LOCAL_PERSON_ACTOR_ID), other = again.service.create({ title: "私人", instructions: "只给我看", host_tools: null }).character_id; again.close();
+  const named = `personal:${character_id}`, work = { actor_id: `workflow:${workflow_id}`, project_id: s.projectId, audience: "workflow" as const, principal: { kind: "workflow" as const, workflow_id }, permissions: characterRoleActions.content.action.permissions, role_visible: (role: string) => role === named };
+  const reads = (id: string, caller: ActionCallContext = work) => s.client.invoke(caller, characterRoleActions.content, { role: { kind: "personal", character_id: id } }) as Promise<{ instructions: string }>;
+  assert.equal((await reads(character_id)).instructions, "说话短，不催人。");
+  await assert.rejects(reads(other), { code: "actions.forbidden" });
+  await assert.rejects(reads(character_id, { ...work, role_visible: undefined }), { code: "actions.forbidden" });
+});
+
+// Reading the project with nobody there: only an action that says so may, only once the person saw it on the card, and only read (user decision 2026-12-23).
+const LOOKUP = { ...deskAction("lookup", [], { effect: "read", kind: "query", scheduling: "concurrent" }), operation: "query" as const }, DIGEST = { ...LOOKUP, capability_id: "fixture.desk.digest", action: { ...LOOKUP.action, title: "台面 digest", reads_project: true as const } };
+const ofProject = async (s: Awaited<ReturnType<typeof desk>>, capability: string) => { const view = (await s.client.discover(await s.host.localPersonContext(s.project.reference))).find(one => one.capability_id === capability)!; return { capability_id: view.capability_id, provider_id: view.provider.provider_id }; };
+/** A step that does an action of the project; `from` takes a value from an earlier step. */
+const stepsOf = (s: Awaited<ReturnType<typeof desk>>) => async (step_id: string, capability: string, input: Record<string, unknown>) => ({ step_id, type: "ability", title: capability, group: "平台", action: await ofProject(s, capability),
+  input: Object.fromEntries(Object.entries(input).map(([name, value]) => [name, value instanceof From ? { step: value.step, path: value.path } : { value }])) });
+class From { constructor(readonly step: string, readonly path: string) {} }
+/** Its action, called by the person. */
+const personIn = (s: Awaited<ReturnType<typeof desk>>) => async <T>(capability: string, input: object) => await s.client.invoke(await s.host.localPersonContext(s.project.reference), await ofProject(s, capability), input) as T;
+const APART = { owner: "workbench", key: "workbench.unattended.error.apart" };
+const ownRun = async (s: Awaited<ReturnType<typeof desk>>, id: string) => s.settled((await until(async () => (await s.runs(id)).find(one => one.by), "a run begins")).run_id);
+
+test("S-unattended-work a step that looks through other plugins without saying so stops for the person, and never says that it found nothing", { timeout: 120_000 }, async t => {
+  let s: Awaited<ReturnType<typeof desk>>;
+  const seen: number[] = [];
+  s = await desk(t, { plugins: ["todo"], targets: [NOTE, LOOKUP], handle: async (id, _input, caller) => { if (id === LOOKUP.capability_id) seen.push((await s.client.discover(caller)).length); return { note: "看过了" }; } });
+  const { workflow_id } = await s.save("看一圈", [deskStep(LOOKUP), deskStep(NOTE)], start), card = await s.read(workflow_id);
+  assert.ok(!card.lines.some((line: { project?: true }) => line.project), "the card does not say that it reads the project");
+  assert.deepEqual((await s.allow(workflow_id)).body, { decided: true });
+  await s.fire();
+  const over = await ownRun(s, workflow_id), [first, second] = over.run.steps;
+  assert.deepEqual([over.run.state, first!.state, first!.problem, second!.state, seen], ["held", "failed", { owner: "workbench", key: "workbench.unattended.error.narrow" }, "queued", []]);
+  // Pressed by the person, that step is done as them, and what comes after it as the workflow again.
+  await s.ok("POST", `/workflows/runs/${over.run.run_id}/answer`, { step: first!.step_id, answer: "again" });
+  assert.equal((await s.settled(over.run.run_id)).run.state, "done");
+  assert.deepEqual([seen.length, s.reached.map(row => row.actor_id)], [1, [`workflow:${workflow_id}`, LOCAL_PERSON_ACTOR_ID, `workflow:${workflow_id}`]]);
+});
+
+test("S-unattended-work S-partition-wake-scope a search with nobody there finds what the person can see in the project, as the card said, with the project closed; a plugin turned on since is not left out without a word", { timeout: 160_000 }, async t => {
+  const s = await desk(t, { plugins: ["todo"] }), step = stepsOf(s);
+  const asPerson = async <T>(action: ActionReference, input: object) => await s.client.invoke(await s.host.localPersonContext(s.project.reference), action, input) as T;
+  await asPerson({ capability_id: "todo.items.create", provider_id: TODO }, { title: "周六报名", notes: "带孩子来的有三家" });
+  const { ref: subject } = await until(async () => (await asPerson<{ pieces: { title: string; ref: string }[] }>(await ofProject(s, "knowledge.list"), {})).pieces.find(piece => piece.title === "周六报名"), "it is among the project's material");
+  // Looking for it, reading it whole and looking through it: each goes through the plugin that keeps it.
+  const { workflow_id } = await s.save("找一找", [await step("step-find", "search.query", { query: "周六报名" }), await step("step-open", "knowledge.read", { subject }), await step("step-grep", "knowledge.grep", { pattern: "三家", subjects: [subject] })], start), card = await s.read(workflow_id);
+  assert.ok(card.lines, JSON.stringify(card));
+  const [project, ...actions] = card.lines as { group: string; project?: true; by?: string[]; title?: string }[];
+  assert.deepEqual([project!.group, project!.project, project!.by, actions.map(line => [line.group, line.project])], ["reads", true, actions.map(line => line.title), actions.map(() => ["reads", undefined])]);
+  assert.deepEqual((await s.allow(workflow_id)).body, { decided: true });
+  await s.host.closeProject(s.project.reference);
+  const running = (id: string) => existingPartitionPluginHost(s.home)?.platform(id, s.projectId) !== undefined;
+  assert.deepEqual([WORKFLOWS_PLUGIN_ID, TODO].map(running), [false, false]);
+  await s.fire();
+  const over = await ownRun(s, workflow_id);
+  assert.equal(over.run.state, "done", JSON.stringify(over.run.steps));
+  const [found, opened, through] = over.run.steps.map(step => step.output) as [{ hits: { title: string }[] }, object, { searched: number; found: unknown[] }];
+  assert.deepEqual([found.hits.some(hit => hit.title === "周六报名"), JSON.stringify(opened).includes("带孩子来的有三家"), through.searched, through.found.length], [true, true, 1, 1]);
+
+  await s.client.invoke(await s.host.localPersonContext(s.project.reference), partitionPluginActions.set, { changes: [{ plugin_id: RISK, enabled: true }] });
+  await s.fire();
+  const later = await s.settled((await until(async () => (await s.runs(workflow_id)).find(one => one.by && one.run_id !== over.run.run_id), "another run begins")).run_id);
+  assert.deepEqual([later.run.state, later.run.steps[0]!.problem], ["held", { owner: "workbench", key: "workbench.unattended.error.unread" }]);
+});
+
+test("S-43 S-unattended-work an action that reads the project with nobody there reads, and does nothing else: no write, no account, no role, nothing beside the project's content, and nothing once it is taken back", { timeout: 160_000 }, async t => {
+  let s: Awaited<ReturnType<typeof desk>>, back = false;
+  const got: Record<string, unknown> = {}, tries: [string, ActionReference, unknown][] = [], code = (error: unknown) => (error as { code?: string }).code;
+  s = await desk(t, { plugins: ["todo"], targets: [NOTE, DIGEST], handle: async (id, _input, caller) => {
+    if (id !== DIGEST.capability_id) return { note: "记好了" };
+    if (back) { await s.revoke(); got.after = await s.client.invoke(caller, tries[0]![1], tries[0]![2]).then(() => "ran", code); return { note: "" }; }
+    got.listed = (await s.client.discover(caller)).filter(view => view.action.effect !== "read").length;
+    for (const [name, target, input] of tries) got[name] = await s.client.invoke(caller, target, input).then(() => "ran", code);
+    return { note: "" };
+  } });
+  const entries = await ofProject(s, "todo.search.entries");
+  tries.push(["entries", entries, { cursor: null, limit: 5 }], ["write", { capability_id: "todo.items.create", provider_id: TODO }, { title: "多出来的" }], ["granted write", deskRef(NOTE), { title: "也不行" }], ["another read", { capability_id: "todo.items.list", provider_id: TODO }, {}],
+    ["accounts", await ofProject(s, "connectors.accounts.list"), {}], ["roles", await ofProject(s, "characters.roles.list"), {}]);
+  const { workflow_id } = await s.save("汇总", [deskStep(DIGEST), deskStep(NOTE)], start);
+  assert.deepEqual((await s.allow(workflow_id)).body, { decided: true });
+  await s.fire();
+  // It took the refusals for nothing there, so what it answers is not believed.
+  const { run } = await ownRun(s, workflow_id);
+  assert.deepEqual(run.steps.map(step => step.problem), [{ owner: "workbench", key: "workbench.unattended.error.narrow" }, undefined]);
+  const { entries: read, listed, ...refused } = got;
+  assert.deepEqual([read, listed], ["ran", 0]);
+  for (const [name, answer] of Object.entries(refused)) assert.ok(["actions.forbidden", "actions.missing"].includes(answer as string), `${name}: ${String(answer)}`);
+  assert.deepEqual([Object.keys(refused).length, s.reached.map(row => row.capability_id)], [5, [DIGEST.capability_id]]);
+  assert.equal((await s.client.invoke(await s.host.localPersonContext(s.project.reference), { capability_id: "todo.items.list", provider_id: TODO }, {}) as { items: unknown[] }).items.length, 0);
+
+  await s.ok("POST", `/workflows/runs/${run.run_id}/stop`);
+  back = true;
+  await s.fire();
+  await until(() => got.after, "it tries to read once it was taken back");
+  assert.equal(got.after, "actions.forbidden");
+});
+
+test("S-unattended-work an action that takes the listing it was refused for nothing there, and says it found nothing, is not believed", { timeout: 120_000 }, async t => {
+  const LOOKUP = { ...deskAction("lookup", [], { effect: "read", kind: "query", scheduling: "concurrent" }), operation: "query" as const }, answers: string[] = [];
+  let s: Awaited<ReturnType<typeof desk>>;
+  s = await desk(t, { targets: [NOTE, LOOKUP], handle: async (id, _input, caller) => {
+    if (id !== LOOKUP.capability_id) return { note: "记好了" };
+    let note = "什么都没有";
+    try { if ((await s.client.discover(caller)).length) note = "看过了"; } catch { /* What it takes the refusal for. */ }
+    answers.push(note);
+    return { note };
+  } });
+  const { workflow_id } = await s.save("看一圈", [deskStep(LOOKUP), deskStep(NOTE)], start);
+  assert.deepEqual((await s.allow(workflow_id)).body, { decided: true });
+  await s.fire();
+  const over = await s.settled((await until(async () => (await s.runs(workflow_id)).find(one => one.by), "a run begins")).run_id), [first, second] = over.run.steps;
+  assert.deepEqual([answers, first!.state, first!.problem, second!.state], [["什么都没有"], "failed", { owner: "workbench", key: "workbench.unattended.error.narrow" }, "queued"]);
+  await s.ok("POST", `/workflows/runs/${over.run.run_id}/answer`, { step: first!.step_id, answer: "again" });
+  assert.deepEqual([(await s.settled(over.run.run_id)).run.state, answers.at(-1)], ["done", "看过了"]);
+});
+
+test("S-unattended-work an action that wrote and then could not look at another plugin is done: it is not said to have failed, and not offered to be done again", { timeout: 120_000 }, async t => {
+  const s = await desk(t, { plugins: ["form", "dataset"] }), asPerson = personIn(s);
+  const { form: { id } } = await asPerson<{ form: { id: string } }>("form.create", { title: "报名表" }), { dataset } = await asPerson<{ dataset: { id: string } }>("dataset.create", { title: "名单" });
+  await asPerson("form.update", { id, questions: [{ id: "who", type: "text", title: "姓名", required: true, order: 0 }] });
+  await asPerson("form.publish", { id });
+  // New answers go into the table by themselves: that is looked for once the answer is in.
+  await asPerson("form.table.link", { id, target: { provider_id: builtinPluginUuid("dataset"), item_id: dataset.id }, automatic: true });
+  const { workflow_id } = await s.save("每天交一份", [await stepsOf(s)("step-submit", "form.submit", { id, answers: { who: "林夏" } }), deskStep(NOTE)], start);
+  assert.deepEqual((await s.allow(workflow_id)).body, { decided: true });
+  await s.fire();
+  const { run } = await ownRun(s, workflow_id);
+  assert.deepEqual([run.state, run.steps.map(step => step.state), (await asPerson<{ items: unknown[] }>("form.results", { id })).items.length], ["done", ["done", "done"], 1]);
+});
+
+test("S-unattended-work what a plugin keeps to the person is not read, and the card says so; asked for by name it waits for their press", { timeout: 160_000 }, async t => {
+  const s = await desk(t, { plugins: ["todo", "coding"] }), asPerson = personIn(s), step = stepsOf(s);
+  await asPerson("todo.items.create", { title: "周六报名" });
+  await asPerson("coding.sessions.create", { title: "周六报名的代码" });
+  type Found = { hits: { title: string }[] };
+  const titles = (found: unknown) => (found as Found).hits.map(hit => hit.title), search = await step("step-find", "search.query", { query: "周六报名" });
+  const { ref: subject } = await until(async () => (await asPerson<{ pieces: { title: string; ref: string }[] }>("knowledge.list", {})).pieces.find(piece => piece.title === "周六报名的代码"), "the person's own session is among the material");
+  const { workflow_id } = await s.save("找一找", [search, await step("step-open", "knowledge.read", { subject })], start), card = await s.read(workflow_id);
+  const coding = (await s.client.discover(await s.host.localPersonContext(s.project.reference))).find(view => view.capability_id === "coding.search.entries")!.provider;
+  assert.ok(card.lines[0].except.includes(coding.title), JSON.stringify(card.lines[0]));
+  assert.deepEqual((await s.allow(workflow_id)).body, { decided: true });
+  await s.fire();
+  const over = await ownRun(s, workflow_id), [found, opened] = over.run.steps;
+  assert.deepEqual([["周六报名", "周六报名的代码"].map(title => titles(found!.output).includes(title)), opened!.state, opened!.problem], [[true, false], "failed", APART]);
+  await s.ok("POST", `/workflows/runs/${over.run.run_id}/answer`, { step: "step-open", answer: "again" });
+  assert.equal((await s.settled(over.run.run_id)).run.state, "done");
+});
+
+test("S-unattended-work a search turned on before a plugin that keeps to the person what it has stops once that is there, and says so", { timeout: 160_000 }, async t => {
+  const s = await desk(t, { plugins: ["todo"] }), { workflow_id } = await s.save("找一找", [await stepsOf(s)("step-find", "search.query", { query: "周六报名" })], start);
+  assert.deepEqual((await s.allow(workflow_id)).body, { decided: true });
+  await s.client.invoke(await s.host.localPersonContext(s.project.reference), partitionPluginActions.set, { changes: [{ plugin_id: builtinPluginUuid("coding"), enabled: true }] });
+  await s.fire();
+  assert.deepEqual((await ownRun(s, workflow_id)).run.steps[0]!.problem, { owner: "workbench", key: "workbench.unattended.error.unread" });
+});
+
+test("S-unattended-work a file in the project's folder waits for the person's press, however it is named; it is never counted as nothing found", { timeout: 160_000 }, async t => {
+  const s = await desk(t), step = stepsOf(s), { directories: [folder] } = await personIn(s)<{ directories: { canonical_path: string }[] }>("projects.directories.get", {});
+  mkdirSync(folder!.canonical_path, { recursive: true });
+  writeFileSync(join(folder!.canonical_path, "notes.md"), "带孩子来的有三家\n周六报名");
+  const { workflow_id } = await s.save("看文件", [await step("step-files", "knowledge.glob", { pattern: "*.md" }), await step("step-named", "knowledge.grep", { pattern: "周六", subjects: new From("step-files", "files[].subject") }), await step("step-glob", "knowledge.grep", { pattern: "周六", glob: "*.md" })], start);
+  assert.deepEqual((await s.allow(workflow_id)).body, { decided: true });
+  await s.fire();
+  let over = await ownRun(s, workflow_id);
+  const waits: unknown[] = [];
+  for (const { step_id } of over.run.steps) {
+    const held = over.run.steps.find(one => one.step_id === step_id)!;
+    waits.push([held.state, held.problem]);
+    await s.ok("POST", `/workflows/runs/${over.run.run_id}/answer`, { step: step_id, answer: "again" });
+    over = await s.settled(over.run.run_id);
+  }
+  assert.deepEqual(waits, [["failed", { owner: "workbench", key: "workbench.unattended.error.narrow" }], ["failed", APART], ["failed", APART]]);
+  assert.deepEqual([over.run.state, over.run.steps.slice(1).map(one => (one.output as { searched: number; found: unknown[] }).found.length)], ["done", [1, 1]]);
+});
+
+test("S-unattended-work charts and an outline read their table with nobody there, and what they write is the deck alone", { timeout: 160_000 }, async t => {
+  const s = await desk(t, { plugins: ["ppt", "dataset"] }), asPerson = personIn(s), step = stepsOf(s);
+  const { dataset } = await asPerson<{ dataset: { id: string } }>("dataset.create", { title: "报名表" });
+  await asPerson("dataset.content.append", { item_id: dataset.id, columns: [{ key: "show", title: "场次" }], rows: [{ key: "a", cells: ["黄昏"] }, { key: "b", cells: ["黄昏"] }, { key: "c", cells: ["夜场"] }] });
+  const { presentation: deck } = await asPerson<{ presentation: { id: string; slides: { id: string }[] } }>("ppt.create", { title: "放映介绍" }), slide_id = deck.slides[0]!.id;
+  const table = { provider_id: builtinPluginUuid("dataset"), item_id: dataset.id }, reading = await asPerson<{ columns: { key: string; title: string }[] }>("ppt.charts.read", table), group_by = reading.columns.find(column => column.title === "场次")!.key;
+  const { workflow_id } = await s.save("做演示稿", [await step("step-tables", "ppt.charts.tables", {}), await step("step-read", "ppt.charts.read", { ...table, group_by }), await step("step-set", "ppt.charts.set", { id: deck.id, slide_id, ...table, group_by, value: null }),
+    await step("step-check", "ppt.charts.check", { id: deck.id }), await step("step-refresh", "ppt.charts.refresh", { id: deck.id }), await step("step-sources", "ppt.outline_pages", {}),
+    await step("step-outline", "ppt.outline", { id: deck.id, page_id: dataset.id, page_source: { provider_id: builtinPluginUuid("dataset"), capability_id: "dataset.content.read" } })], start);
+  assert.deepEqual((await s.allow(workflow_id)).body, { decided: true });
+  await s.fire();
+  const { run } = await ownRun(s, workflow_id), out = run.steps.map(one => one.output) as Record<string, any>[];
+  assert.deepEqual([run.state, run.steps.map(one => one.problem)], ["done", run.steps.map(() => undefined)]);
+  assert.deepEqual([out[0]!, out[5]!].map(found => found.items.map((item: { title: string }) => item.title)).concat([out[3]!.charts]), [["报名表"], ["报名表"], [{ slide_id, state: "current" }]]);
+  const made = (await asPerson<{ presentation: { slides: { chart?: { points: { label: string; value: string }[] } }[] } }>("ppt.get", { id: deck.id })).presentation.slides;
+  assert.deepEqual([made[0]!.chart?.points.map(point => [point.label, point.value]), made.length > deck.slides.length], [[["黄昏", "2"], ["夜场", "1"]], true]);
+});
+
+// What the shipped plugins do when nobody is there. One that needs more than it was given has to say so: the person's press then does it, once.
+const KEPT = ["cognia", "dataset", "feed", "form", "goals", "images", "inbox", "jelly", "lingguang", "pages", "ppt", "risk", "schedule", "todo"];
+test("S-unattended-work a shipped plugin's reading actions give such work what they give the person, or say that it waits for them: never less without a word", { timeout: 170_000 }, async t => {
+  let s: Awaited<ReturnType<typeof desk>>;
+  interface Read { items?: { item_id: string }[]; entries?: { subject: { id: string; kind: string } }[] }
+  const found = new Map<string, unknown>();
+  const readAll = async (caller: ActionCallContext, into: (name: string, answer: Read | string | undefined) => void) => {
+    const views = await s.client.discover(caller);
+    const ask = async (view: (typeof views)[number], input: object) => {
+      const answer = await s.client.invoke(caller, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input).then(value => value as Read, (error: { text_key?: string; code?: string }) => error.text_key ?? error.code);
+      into(view.capability_id, answer);
+      return typeof answer === "object" ? answer : undefined;
+    };
+    for (const view of views.filter(one => KEPT.some(plugin => one.capability_id.startsWith(plugin + ".")) && one.availability.available)) {
+      if (view.action.output_type === PRESENTATION_OVERVIEW_OUTPUT_TYPE) await ask(view, {});
+      const [entry] = isSearchEntriesSource(view.action) ? (await ask(view, { cursor: null, limit: 5 }))?.entries ?? [] : [], reader = entry && views.find(other => isSubjectReader(other.action) && other.action.subject_kinds.includes(entry.subject.kind));
+      if (reader) await ask(reader, { subject_id: entry.subject.id });
+      if (view.action.workflow_content?.role !== "list") continue;
+      const [item] = (await ask(view, {}))?.items ?? [];
+      for (const other of views) if (item && other.provider.provider_id === view.provider.provider_id && other.action.workflow_content?.role === "read") await ask(other, { item_id: item.item_id });
+    }
+  };
+  s = await desk(t, { plugins: KEPT, targets: [NOTE, DIGEST], handle: async (_id, _input, caller) => { await readAll(caller, (name, answer) => found.set(name, answer)); return { note: "" }; } });
+  const asPerson = personIn(s);
+  for (const [name, input] of [["pages.create", { title: "放映介绍" }], ["lingguang.create", { title: "念头", body: "东门" }], ["todo.items.create", { title: "订场地" }], ["inbox.content.receive", { title: "场地方回话", body: "周六上午", request_id: "one" }]] as const) await asPerson(name, input);
+  const theirs = new Map<string, Read>();
+  await readAll(await s.host.localPersonContext(s.project.reference), (name, answer) => { if (typeof answer === "object") theirs.set(name, answer); });
+  const { workflow_id } = await s.save("汇总", [deskStep(DIGEST)], start);
+  assert.deepEqual((await s.allow(workflow_id)).body, { decided: true });
+  await s.fire();
+  const { run } = await ownRun(s, workflow_id), much = (answer: Read) => answer.items?.length ?? answer.entries?.length ?? 1;
+  const less = [...theirs].flatMap(([name, answer]) => { const got = found.get(name); return got === "workbench.unattended.error.narrow" || typeof got === "object" && much(got as Read) === much(answer) ? [] : [[name, much(answer), got]]; });
+  assert.deepEqual(less.filter(([name]) => found.has(name as string)), []);
+  // The action that was refused on the way is not believed either, and waits for the person.
+  assert.deepEqual([run.state, run.steps[0]!.problem], ["held", { owner: "workbench", key: "workbench.unattended.error.narrow" }]);
+  for (const name of ["todo.search.entries", "pages.search.entries", "pages.subject.read", "feed.content.list", "feed.subject.read"]) assert.equal(typeof found.get(name), "object", `${name}: ${String(found.get(name))}`);
+});
+
+test("S-unattended-work what waits in Inbox is found by a search with nobody there and looked through; Inbox's own list waits for the person, and is not said to be empty", { timeout: 160_000 }, async t => {
+  const s = await desk(t, { plugins: ["feed", "inbox"] }), asPerson = personIn(s), step = stepsOf(s);
+  await asPerson("inbox.content.receive", { title: "场地方回话", body: "周六上午可以", request_id: "one" });
+  const { ref } = await until(async () => (await asPerson<{ pieces: { title: string; ref: string; subject: { kind: string } }[] }>("knowledge.list", {})).pieces.find(piece => piece.subject.kind === "inbox_entry"), "it is among the project's material");
+  const { workflow_id } = await s.save("看收件箱", [await step("step-find", "search.query", { query: "场地方回话" }), await step("step-all", "knowledge.grep", { pattern: "周六上午" }), await step("step-named", "knowledge.grep", { pattern: "周六上午", subjects: [ref] }), await step("step-list", "inbox.content.list", {})], start);
+  assert.deepEqual((await s.allow(workflow_id)).body, { decided: true });
+  await s.fire();
+  const over = await ownRun(s, workflow_id);
+  const [found, all, named, list] = over.run.steps, looked = [all, named].map(one => (one!.output as { found: { subject: { kind: string } }[] }).found.some(one => one.subject.kind === "inbox_entry"));
+  assert.deepEqual([(found!.output as { hits: { title: string }[] }).hits.some(hit => hit.title === "场地方回话"), looked, list!.state, list!.problem], [true, [true, true], "failed", { owner: "workbench", key: "workbench.unattended.error.narrow" }]);
+  await s.ok("POST", `/workflows/runs/${over.run.run_id}/answer`, { step: "step-list", answer: "again" });
+  const pressed = (await s.settled(over.run.run_id)).run.steps[3]!;
+  assert.deepEqual([pressed.state, (pressed.output as { items: { title: string }[] }).items.map(item => item.title)], ["done", ["场地方回话"]]);
+});
+
+test("S-unattended-work with the project closed too, a step that needs a plugin asleep and not on the card waits for the person: it does not take it for one that is not installed", { timeout: 170_000 }, async t => {
+  const s = await desk(t, { plugins: ["feed", "inbox", "risk", "schedule", "todo"] }), asPerson = personIn(s), step = stepsOf(s), narrow = { owner: "workbench", key: "workbench.unattended.error.narrow" };
+  await asPerson("inbox.content.receive", { title: "场地方回话", body: "周六上午可以", request_id: "one" });
+  const { risk: { risk_id } } = await asPerson<{ risk: { risk_id: string } }>("risk.create", { title: "场地可能取消", statement: "还没签字", impact: "high", likelihood: "medium" });
+  await asPerson("risk.review.schedule", { risk_id, at: "2027-12-01T09:00:00.000Z" });
+  const { item } = await asPerson<{ item: { id: string } }>("todo.items.create", { title: "订场地" });
+  const asked: [string, Record<string, unknown>][] = [["inbox.content.list", {}], ["risk.review.get", { risk_id }], ["risk.links.add", { risk_id, subject: { kind: "todo_item", id: item.id } }]];
+  const flows = await Promise.all(asked.map(async ([name, input]) => {
+    const { workflow_id } = await s.save(name, [await step("step-one", name, input)], start);
+    assert.deepEqual((await s.allow(workflow_id)).body, { decided: true }, name);
+    return { name, id: workflow_id };
+  }));
+  await s.host.closeProject(s.project.reference);
+  const up = (plugin: Parameters<typeof builtinPluginUuid>[0]) => existingPartitionPluginHost(s.home)?.platform(builtinPluginUuid(plugin), s.projectId) !== undefined;
+  await until(() => !up("feed") && !up("schedule"), "the project is closed");
+  await s.fire();
+  // Read from the Home's call log alone: asking for the page would open the project, and start every plugin with it.
+  await until(() => flows.every(({ name }) => s.log(name).some(row => row.actor_id.startsWith("workflow:"))), "each step was tried");
+  assert.deepEqual([up("feed"), up("schedule")], [false, false]);
+  for (const { name, id } of flows) {
+    const { run } = await ownRun(s, id);
+    assert.deepEqual(run.steps[0]!.problem, narrow, name);
+    await s.ok("POST", `/workflows/runs/${run.run_id}/answer`, { step: "step-one", answer: "again" });
+    assert.equal((await s.settled(run.run_id)).run.state, "done", name);
+  }
+});
+
+test("S-unattended-work what a shipped plugin takes in or makes is there once: done by itself, or waiting with nothing written and done by the person's press", { timeout: 170_000 }, async t => {
+  // Every shipped plugin with such an action but Forms, which writes its questions with a model.
+  const s = await desk(t, { plugins: ["dataset", "feed", "inbox", "jelly", "lingguang", "pages", "ppt"] }), asPerson = personIn(s), step = stepsOf(s), person = await s.host.localPersonContext(s.project.reference), views = await s.client.discover(person);
+  const takers = views.filter(view => ["receive", "create"].includes(view.action.workflow_content?.role ?? "") && view.availability.available);
+  assert.ok(takers.length > 7, "the shipped plugins take things in");
+  const flows = await Promise.all(takers.map(async ({ capability_id: name, action }, index) => {
+    const title = `第 ${index + 1} 件`, lists = name.replace(/\.[a-z]+$/u, ".list");
+    const { workflow_id } = await s.save(name, [await step("step-take", name, { title, ...(action.workflow_content!.role === "receive" ? { body: "一段正文" } : {}) })], start);
+    assert.deepEqual((await s.allow(workflow_id)).body, { decided: true }, name);
+    return { name, title, id: workflow_id, lists };
+  }));
+  const kept = async ({ lists, title }: (typeof flows)[number]) => (await asPerson<{ items: { title: string }[] }>(lists, {})).items.filter(item => item.title === title).length;
+  await s.fire();
+  const waited: string[] = [];
+  for (const flow of flows) {
+    const { run } = await ownRun(s, flow.id), there = await kept(flow);
+    if (run.state === "done") { assert.equal(there, 1, flow.name); continue; }
+    waited.push(flow.name);
+    assert.deepEqual([run.steps[0]!.problem, there], [{ owner: "workbench", key: "workbench.unattended.error.narrow" }, 0], flow.name);
+    await s.ok("POST", `/workflows/runs/${run.run_id}/answer`, { step: "step-take", answer: "again" });
+    assert.deepEqual([(await s.settled(run.run_id)).run.state, await kept(flow)], ["done", 1], flow.name);
+  }
+  // Inbox hands what it takes to Feed, and these two go through another action of their own: neither was on the card.
+  assert.deepEqual(waited.sort(), ["inbox.content.receive", "lingguang.content.create", "lingguang.content.receive", "pages.content.create", "pages.content.receive"]);
+});
+
+test("S-unattended-work an action to read that the grant does not name is not read, though it asks for nothing", async () => {
+  const view = (capability_id: string) => ({ capability_id, operation: "query", provider: { provider_id: TODO, title: "Todo", kind: "native", project_id: "project" }, action: defineSearchEntriesAction(capability_id, [{ kind: "todo", title: "待办", surface: TODO }], "todos", []).action });
+  const reads = [{ action: { capability_id: "todo.search.entries", provider_id: TODO }, permissions: [] }], open = (...ids: string[]) => openForReading("/no-such-home", "project", { reads }, () => ids.map(view) as never);
+  assert.deepEqual((await open("todo.search.entries")).reads, reads);
+  await assert.rejects(open("todo.search.entries", "todo.other.entries"), { text_key: "workbench.unattended.error.unread" });
 });
 
 test("S-43 S-unattended-work the work reaches the actions of its grant as they were agreed to, and nothing beside them", { timeout: 60_000 }, async t => {
   const s = await desk(t), { service } = s.host.permissions!, seen: ActionCallContext[] = [];
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } };
-  const uses: UnattendedCoverage["uses"] = [{ action: deskRef(NOTE), effect: "local_write", permissions: ["desk:write"], account: "mine" }], work = randomUUID();
+  const uses: UnattendedCoverage["uses"] = [{ action: deskRef(NOTE), effect: "local_write", permissions: ["desk:write"], account: "mine", role: "personal:mine" }], work = randomUUID();
   const give = (id: string, plugin_uuid = WORKFLOWS_PLUGIN_ID) => service.recordActionGrant(person as never, { scope: { kind: "partition", partitionId: s.projectId }, subjectKey: `workflow:${id}`, capability: "run:by-itself", source: "approval_card", coverage: { plugin_uuid, version: "v1", uses, asks: [deskRef(LEAFLET)] } });
   let effect = "local_write", permissions = ["desk:write"];
   const client = { discoverOne: async (_: ActionCallContext, reference: ActionReference) => ({ ...reference, action: { effect, permissions } }), invoke: async (caller: ActionCallContext) => { seen.push(caller); return {}; } };
   const own = { capability_id: "fixture.begin", operation: "command" as const, action: { ...NOTE.action, permissions: ["desk:own"], trusted_grant: { id: "id", title: "title", version: "version", uses: "uses" } } };
-  const port = pluginUnattendedFor({ plugin_uuid: WORKFLOWS_PLUGIN_ID, actions: [own] } as unknown as PluginManifest, { provider_id: WORKFLOWS_PLUGIN_ID } as PluginStartContext, { client: client as never, project_id: s.projectId, permissions: () => service, assertActive: () => {} })!;
+  const port = pluginUnattendedFor({ plugin_uuid: WORKFLOWS_PLUGIN_ID, actions: [own] } as unknown as PluginManifest, { provider_id: WORKFLOWS_PLUGIN_ID } as PluginStartContext, { home: s.home, client: client as never, project_id: s.projectId, permissions: () => service, assertActive: () => {} })!;
   const run = (id: string, version = "v1", command: unknown = own) => port.run(id, version, command as never, {});
 
   await assert.rejects(run(work), { code: "actions.forbidden" });
@@ -223,7 +542,7 @@ test("S-43 S-unattended-work the work reaches the actions of its grant as they w
   const [caller] = seen, beyond = { code: "actions.forbidden" };
   assert.deepEqual([caller!.actor_id, caller!.audience, caller!.principal, caller!.delegated_from_person], [`workflow:${work}`, "workflow", { kind: "workflow", workflow_id: work }, undefined]);
   assert.deepEqual([caller!.permissions, caller!.allowed_actions], [["desk:own", "desk:write"], [{ capability_id: own.capability_id, provider_id: WORKFLOWS_PLUGIN_ID }, deskRef(NOTE), deskRef(LEAFLET)]]);
-  assert.deepEqual(["mine", "other"].map(account => caller!.account_visible!(account)), [true, false]);
+  assert.deepEqual([["mine", "other"].map(account => caller!.account_visible!(account)), ["personal:mine", "personal:other"].map(role => caller!.role_visible!(role))], [[true, false], [true, false]]);
 
   const held = caller!.retain_background_authority!([deskRef(NOTE)], []) as RetainedActionAuthority;
   await held();

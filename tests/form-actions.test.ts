@@ -115,7 +115,7 @@ test("Form actions share original data, six question types and snapshot-backed s
   try { foreign = elsewhere.create({}).id; assert.equal(store.listSubmissions(id).length, 1); } finally { store.close(); elsewhere.close(); }
   for (const definition of [actions.get, actions.results, actions.delete] as const) await assert.rejects(f.bound.invoke(definition as never, { id: foreign }), { code: "form.not_found", text_key: "form.error.not-found" });
   await f.host.closeProject(f.ref);
-  assert.deepEqual((await invoke("results", { id })).items[0], { ...first, title: "第一份回答" }, "a list calls it by its first answer");
+  assert.deepEqual((await invoke("results", { id })).items[0], { ...first, title: "第一份回答", answered: "原问题：第一份回答\nsingleChoice：是\nmultiChoice：是\n否\ndropdown：否\n评分：5\n日期：2026-09-25" }, "a list calls it by its first answer, and the whole of it can be read");
   assert.equal((await invoke("get", { id })).form.share_id, published.share_id);
   await invoke("delete", { id }); assert.deepEqual((await invoke("list")).items, []);
   const another = await fixture(t); assert.deepEqual((await another.bound.invoke(actions.list, {})).items, []);

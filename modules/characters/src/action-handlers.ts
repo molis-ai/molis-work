@@ -318,7 +318,12 @@ export function bindCharactersActions(actorId: string, handlersFor: (caller: Act
     own(a.subject, (h, input, _guard, caller) => h.subject(input, caller)),
     own(a.rolesList, h => h.rolesList()),
     own(a.resolve, (h, input) => h.resolve(input)),
-    own(a.content, (h, input) => h.content(input), readerAvailability(actorId)),
+    own(a.content, (h, input, _guard, caller) => {
+      if (caller.principal?.kind === "workflow" && !caller.role_visible?.(characterRefKey(input.role))) {
+        throw new ActionError("actions.forbidden", "This work was not turned on for that role", { text_key: "common.error.forbidden" });
+      }
+      return h.content(input);
+    }, readerAvailability(actorId)),
     own(a.rolesRead, (h, input) => h.rolesRead(input)),
     own(a.memberAdd, (h, input) => h.memberAdd(input)),
     own(a.memberSave, (h, input) => h.memberSave(input)),

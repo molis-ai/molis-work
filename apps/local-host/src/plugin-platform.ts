@@ -188,9 +188,10 @@ export interface PluginPlatform {
     control: import("@molis-ai/molis-work-contracts/platform/plugin").PluginExecutionControl): Promise<Output>;
   /**
    * Hands one due entry to the running plugin's `onDue` (batch 108), outside every action: what it does there is its own background work.
-   * Answers its outcome, or undefined when it gives no handler; refused when the plugin is not running here.
+   * Answers its outcome, or undefined when it gives no handler or no longer holds the permission this entry `needs`; refused when the plugin is not
+   * running here.
    */
-  deliverDue(pluginId: string, delivery: PluginDueDelivery): Promise<PluginDueOutcome | undefined>;
+  deliverDue(pluginId: string, delivery: PluginDueDelivery, needs?: string): Promise<PluginDueOutcome | undefined>;
   /**
    * Has the running installation start the next round of one of its sessions, as its job `continue`: with its own code
    * (`PluginContribution.onContinue`) when it brings any, else the way its last round was started (`goOn`).
@@ -300,6 +301,7 @@ async function deliverPlatformDue(
   isClosed: () => boolean,
   pluginId: string,
   delivery: PluginDueDelivery,
+  needs?: string,
 ): Promise<PluginDueOutcome | undefined> {
   const state = supervisor.state(pluginId), contribution = supervisor.contribution(pluginId);
   const installId = state?.install_id;
@@ -307,6 +309,7 @@ async function deliverPlatformDue(
   if (!installId || !contribution || !current()) throw new ActionError("actions.plugin_unavailable", "Plugin is not running in this partition", { text_key: "common.error.plugin-unavailable" });
   if (!contribution.onDue) return undefined;
   const source = supervisor.activeInstance(pluginId)?.source?.();
+  if (needs && !(source && pluginHoldsNow(source.activation, needs))) return undefined;
   const manifest = source?.manifest ?? supervisor.manifest(pluginId);
   const refusals = manifest ? pluginRefusalDoor(pluginTextOwner(manifest).prefix, source?.activation ?? contribution) : undefined;
   const handler = contribution.onDue, controller = new AbortController();
@@ -437,7 +440,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
       await wiring.close(); await events.close(); await hostEvents.close();
     },
     closeOwnedStores: () => { if (ownedInstalls?.isOpen) ownedInstalls.close(); },
-    deliverDue: (pluginId, delivery) => deliverPlatformDue(supervisor, options.project_id, activeDue, () => closed, pluginId, delivery),
+    deliverDue: (pluginId, delivery, needs) => deliverPlatformDue(supervisor, options.project_id, activeDue, () => closed, pluginId, delivery, needs),
     async continueRound({ plugin_id, install_id }, session) {
       const state = supervisor.state(plugin_id), contribution = supervisor.contribution(plugin_id);
       if (closed || state?.status !== "running" || state.install_id !== install_id) {

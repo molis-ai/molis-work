@@ -3,7 +3,7 @@ import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueClient, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { WORKFLOWS_PLUGIN_ID } from "./errors.js";
-import { RUN_STATES, type RunState } from "./run.js";
+import { goesByItself, ITEM_ID_CHARACTERS, RUN_STATES, type RunState } from "./run.js";
 import { WorkflowsStore } from "./store.js";
 import { laneSteps, parseStart, parseSteps, type WorkflowStep } from "./steps.js";
 
@@ -32,8 +32,6 @@ const KEPT: Record<Kind, { readonly table: string; readonly columns: readonly st
   item: { table: "workflow_run_items", columns: itemColumns, identity: ["run_id", "step_id", "item_id"] },
 };
 const whereOf = (kind: Kind) => " WHERE " + KEPT[kind].identity.map(column => column + "=?").join(" AND ");
-/** An id another plugin gave a thing can be an address, so it may be long; every other part is an id of the platform's own. */
-const ITEM_ID_CHARACTERS = 2_000;
 
 function isImportedRun(db: PluginSyncBusinessDatabase, id: string): boolean {
   return !!db.prepare("SELECT 1 FROM workflow_imported_runs WHERE run_id=?").get(id);
@@ -116,7 +114,7 @@ export function workflowsCollection(partition: string, due?: Pick<PluginDueClien
         const store = new WorkflowsStore({ get: (sql, values = []) => db.prepare(sql).get(...values), all: (sql, values = []) => db.prepare(sql).all(...values), run: (sql, values = []) => { db.prepare(sql).run(...values); return db.prepare("SELECT changes() AS changes").get() as { changes: number }; } }), turned = store.auto(id);
         if (turned?.on) {
           store.setAuto(id, { ...turned, on: false, note: { kind: "changed", by: "computer", at: new Date().toISOString() } });
-          for (const run of store.openRuns(id)) if (run.by) store.stopRun(run.run_id);
+          for (const run of store.openRuns(id)) if (goesByItself(run)) store.stopRun(run.run_id);
           // Its times and its permission are given back by the plugin itself, which this wakes.
           due?.register({ entry_key: OVERVIEW_REFRESH_ENTRY_KEY, due_at: new Date().toISOString() });
         }

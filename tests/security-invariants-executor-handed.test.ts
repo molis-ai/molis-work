@@ -21,7 +21,7 @@ async function bench(t: TestContext) {
   t.after(() => rm(home, { recursive: true, force: true }));
   const awake: string[] = [], watched: string[] = [], works = new Map<string, AbortController>(), called: { role: string; input: Record<string, any> }[] = [], world = { workspace_id: FOLDER as string | null, runs: [] as Record<string, unknown>[], refuse: null as Error | null, deleted: false, /** What happens as a round is accepted, before its answer is given. */ accepts: null as (() => void) | null, views: roleViews(CODER, "Coder", "coder_session"), gate: null as Promise<void> | null,
     begins: "run-1", /** The conversation as the platform holds it; none as for a plugin whose rounds are not the platform's. */
-    held: null as Pick<HandedConversation, "next" | "started"> | null, /** The conversation is to be checked after a restart. */ recovery: null as { message: string } | null, ended: [] as string[][], /** Since when each piece of work may run by itself. */ standing: new Map<string, string>() };
+    held: null as Pick<HandedConversation, "next" | "started"> | null, /** The conversation is to be checked after a restart. */ recovery: null as { message: string } | null, /** Rounds there that the person began. */ theirs: [] as string[], ended: [] as string[][], /** Since when each piece of work may run by itself. */ standing: new Map<string, string>() };
   const client = { discover: async () => world.views, discoverOne: async () => undefined, invoke: async ({ capability_id }: { capability_id: string }, input: Record<string, unknown>) => {
     const role = roleOfCapability(CODER, capability_id);
     called.push({ role, input });
@@ -37,7 +37,7 @@ async function bench(t: TestContext) {
   t.after(() => leave());
   const started = () => { const handed = new ExecutorHandedWorks({ homeDirectory: home, project: async id => molisWorkHostProjectReference({ databasePath: `/tmp/${id}.db`, projectId: id }), person: () => client,
     standing: (_project, by, id) => by === GIT ? world.standing.get(id) ?? null : null,
-    conversation: async () => world.held ? { ...world.held, wait: "wait-1", latest: (world.runs.at(-1)?.ref as { run_id: string } | undefined)?.run_id, busy: false, came: async () => true, wrote: async () => [], end: async rounds => { world.ended.push(rounds.map(({ run_id }) => run_id)); world.held = { ...world.held!, next: null }; world.runs = world.runs.map(run => run.phase === "running" ? { ...run, phase: "stopped" } : run); } } : undefined, awake: async (_project, pluginId) => { awake.push(`+${pluginId}`); return { release: () => { awake.push(`-${pluginId}`); } }; }, takenBack: (_project, id, ended) => { watched.push(id); ended.addEventListener("abort", () => { watched.splice(watched.indexOf(id), 1); }); return works.get(id)!.signal; } });
+    conversation: async () => world.held ? { ...world.held, wait: "wait-1", latest: (world.runs.at(-1)?.ref as { run_id: string } | undefined)?.run_id, busy: false, came: async run_id => !world.theirs.includes(run_id), wrote: async () => [], end: async rounds => { world.ended.push(rounds.map(({ run_id }) => run_id)); world.held = { ...world.held!, next: null }; world.runs = world.runs.map(run => run.phase === "running" ? { ...run, phase: "stopped" } : run); } } : undefined, awake: async (_project, pluginId) => { awake.push(`+${pluginId}`); return { release: () => { awake.push(`-${pluginId}`); } }; }, takenBack: (_project, id, ended) => { watched.push(id); ended.addEventListener("abort", () => { watched.splice(watched.indexOf(id), 1); }); return works.get(id)!.signal; } });
     leave(); leave = handedWorksOf.bind(home, handed);
     return executorHandedRegistration(handed).handlers; };
   let handlers = started();
@@ -125,6 +125,24 @@ test("C-09 S-unattended-work a round begun with nobody there stops when what the
   // The person deleted the conversation: there is nothing left to tell of it, and that is an answer.
   b.world.deleted = true;
   assert.deepEqual(await b.read({}, "check:9004"), GONE);
+});
+
+test("S-executor-handed the person's own Stop ends the round they went on in there, and taking the permission back never does", async t => {
+  const b = await bench(t), round = (run_id: string, phase: string) => ({ ref: { session_id: "r", run_id }, phase, turns: [], activity: [] }), stops = () => b.called.filter(one => one.role === "run.control").map(({ input }) => [input.kind, input.run_id]);
+  const taken = new AbortController(), work = { principal: { kind: "workflow", workflow_id: "w" } } as unknown as Partial<ActionExecutionContext>;
+  b.works.set("w", taken);
+  await b.run({}, work);
+  // What was handed over is done, and the person asked for more in that conversation: it is shown as going on.
+  b.world.runs = [round("run-1", "completed"), round("run-2", "running")]; b.world.held = { next: null, started: "run-2" }; b.world.theirs = ["run-2"];
+  taken.abort();
+  for (let turns = 0; b.watched.length && turns < 200; turns++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual([b.watched, b.world.ended, stops(), (await b.read()).state], [[], [], [], "running"], "taken back, theirs goes on");
+  await b.stop();
+  assert.deepEqual([b.world.ended.at(-1)!.at(-1), (await b.read()).state], ["run-2", "failed"], "their own press ends it");
+  // The same where that plugin's rounds are not the platform's.
+  b.world.held = null; b.world.runs = [round("run-1", "completed"), round("run-3", "running")];
+  await b.stop();
+  assert.deepEqual(stops(), [["stop", "run-3"]]);
 });
 
 test("C-09 S-executor-handed S-continuation-start work that waits to go on by itself is not done, and goes on no more once it was stopped or taken back", async t => {

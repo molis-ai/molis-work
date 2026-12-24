@@ -354,9 +354,11 @@ export class ListenerHost implements ListenerHostApi {
       // A provider that stops at its batch limit says `more`. The next batch is read in this run, after this one is committed with its
       // cursor, so a failure or a cancel between batches keeps what was read.
       let connectorReceipt: Awaited<ReturnType<ConnectorHostApi["invoke"]>>, cursorAfter: unknown, read = 0;
-      for (let intent = input.intent; ; intent = undefined) {
+      let first: boolean | undefined;
+      for (let intent = input.intent; ; intent = first ? { sync_mode: "first_read" } : input.intent?.sync_mode === "rebuild_cursor" ? { sync_mode: "catch_up" } : undefined) {
         await beforeEffect();
         const checkpoint = this.checkpoint(input.project_id, input.source_id);
+        first ??= !checkpoint.cursor || Object.keys(checkpoint.cursor).length === 0;
         connectorReceipt = await this.connector.invoke({
           connection_id: input.connection_id,
           cursor: checkpoint.cursor,
@@ -698,6 +700,15 @@ function optionalText(value: unknown): string | null {
 }
 
 
+/**
+ * An item's text is kept once, on the message. The signal, its revisions and the delivery that brought it keep its digest: enough to tell a
+ * changed text from the same one, and no further copy to store and to sync each time a label changes.
+ */
+function withoutText(payload: Record<string, unknown>): Record<string, unknown> {
+  const { body, ...rest } = payload;
+  return typeof body === "string" && body ? { ...rest, body_sha256: sha256(body) } : payload;
+}
+
 async function acceptListenerDelivery(
   dependencies: {
     db: FeedSql;
@@ -718,8 +729,10 @@ async function acceptListenerDelivery(
       project_id: delivery.project_id,
       source_id: delivery.source_id,
     });
+    const kept = withoutText(partial.payload);
     const submit = () => signals.submitDraft({
       ...partial,
+      payload: kept,
       project_id: delivery.project_id,
       source_id: delivery.source_id,
       provider_dedupe_id: delivery.event.provider_dedupe_id,
@@ -731,18 +744,19 @@ async function acceptListenerDelivery(
         raw_event_id: delivery.event.raw_event_id,
       },
     });
+    const read = { ...delivery.event, payload: withoutText(delivery.event.payload) };
     const accepted = (receipt: SignalReceipt) => {
       const at = now().toISOString();
       db.run(`
         UPDATE listener_deliveries
-        SET state = 'accepted', attempt = attempt + 1, signal_id = ?,
+        SET state = 'accepted', attempt = attempt + 1, signal_id = ?, raw_event_json = ?,
             last_error_code = NULL, updated_at = ?
         WHERE source_id = ? AND raw_event_id = ?
-      `, receipt.signal.signal_id, at, delivery.source_id, delivery.event.raw_event_id);
+      `, receipt.signal.signal_id, JSON.stringify(read), at, delivery.source_id, delivery.event.raw_event_id);
       if (delivery.event.cursor_after !== undefined) {
         advanceCursor(delivery.project_id, delivery.source_id, delivery.event.cursor_after);
       }
-      return { event: delivery.event, receipt };
+      return { event: read, receipt };
     };
     if (options.commit) {
       // The signal, what the Feed makes of it, the delivery's state and the cursor are one commit, so a signal without its item is not a state.

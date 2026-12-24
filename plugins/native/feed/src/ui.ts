@@ -1,3 +1,4 @@
+import type { FeedAttachmentView } from "./attachments.js";
 import type {
   AttentionEntryRecord,
 } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -137,6 +138,8 @@ export interface PersistedFeedDetailModel {
   readonly inbox_active: boolean;
   /** Whether the promotion can run for this caller now; absent means it can. Without it the reader has no 「升格为 Goal」 button. */
   readonly promote_available?: boolean;
+  /** The message's files as this computer has them. */
+  readonly attachments?: readonly FeedAttachmentView[];
   readonly primitives: FeedUiPrimitives;
 }
 

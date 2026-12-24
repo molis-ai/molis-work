@@ -147,6 +147,8 @@ function itemEntry(overrides: {
       source_id: overrides.source_id,
       signal_id: null,
       signal_revision: null,
+      body_omitted: false,
+      attachments: [],
       item_type: "feed",
       provider,
       kind: provider,
@@ -197,6 +199,8 @@ function persistedDetail(overrides: Partial<PersistedFeedDetailModel["item"]> = 
     item: {
       project_id: "project-test",
       item_id: "item-1",
+      body_omitted: false,
+      attachments: [],
       source_id: "source-a",
       signal_id: null,
       signal_revision: null,
@@ -894,7 +898,7 @@ test("RAC-2507 RAC-2512 Feed stage and reader keep instance data, current sugges
   const definitions = Object.values(feedQueryActions);
   const service = typedActionClient(new ActionService());
   const dispose = service.registerProvider({ provider: { provider_id: feedManifest.plugin_uuid, plugin_id: feedManifest.plugin_uuid, kind: "plugin", title: "Feed", project_id: projectId }, definitions,
-    handlers: createFeedQueryHandlers(feed, projectId, { hydrate: async value => value, authStatus: () => ({ github: { bound: true }, gmail: { bound: false } }), linkedContext: async () => null, pulling: () => false,
+    handlers: createFeedQueryHandlers(feed, projectId, { hydrate: async value => value, attachments: () => [], authStatus: () => ({ github: { bound: true }, gmail: { bound: false } }), linkedContext: async () => null, pulling: () => false,
       stage: { sourceCatalog: async () => { catalogReads++; return catalog; }, recommendations: async () => {
         if (recommendationsFailure) throw recommendationsFailure;
         return { recommendations: [{ item_id: item.item_id, suggested_behavior_ids: [FEED_SAVE_OPTION_ID] }] };

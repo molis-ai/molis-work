@@ -7,10 +7,11 @@ import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import {
   FEED_CONTENT_REPLICA_ID, FEED_ITEM_PROVIDERS, feedErrors,
   type FeedAttentionReason, type FeedItemDisposition, type FeedItemPage, type FeedItemProvider,
-  type FeedItemRecord, type FeedMaterialRecord,
+  type FeedAttachmentRecord, type FeedItemRecord, type FeedMaterialRecord,
 } from "../contract/feed.js";
 import { FEED_PLUGIN_ID, GOALS_PLUGIN_ID } from "../constants.js";
 import { cursorPair } from "../page-schema.js";
+import { FEED_ATTACHMENTS_SCHEMA_SQL } from "./attachments.js";
 
 export type Row = Record<string, unknown>;
 export type { FeedItemPage };
@@ -97,6 +98,7 @@ export const FEED_ITEMS_SCHEMA_SQL = `
       disposition TEXT NOT NULL CHECK (disposition IN ('inbox', 'saved', 'promoted', 'archived')),
       ignored_from TEXT CHECK (ignored_from IN ('inbox', 'saved', 'promoted')),
       ignored_attention_json TEXT NOT NULL DEFAULT '[]',
+      body_omitted INTEGER NOT NULL DEFAULT 0 CHECK (body_omitted IN (0, 1)),
       read_at TEXT,
       revision INTEGER NOT NULL DEFAULT 1,
       source_created_at TEXT,
@@ -146,7 +148,7 @@ export const FEED_ITEMS_SCHEMA_SQL = `
 
     CREATE UNIQUE INDEX IF NOT EXISTS feed_items_project_signal_idx
       ON feed_items(signal_id) WHERE signal_id IS NOT NULL;
-`;
+${FEED_ATTACHMENTS_SCHEMA_SQL}`;
 
 export function mapFeedMaterial(row: Row, projectId: string): FeedMaterialRecord {
   return {
@@ -170,7 +172,7 @@ export function mapFeedMaterial(row: Row, projectId: string): FeedMaterialRecord
   };
 }
 
-export function mapFeedItem(row: Row, projectId: string, materials: FeedMaterialRecord[], linkedGoalId: string | null = null): FeedItemRecord {
+export function mapFeedItem(row: Row, projectId: string, materials: FeedMaterialRecord[], linkedGoalId: string | null = null, attachments: FeedAttachmentRecord[] = []): FeedItemRecord {
   return {
     project_id: projectId,
     item_id: asText(row.item_id),
@@ -198,6 +200,8 @@ export function mapFeedItem(row: Row, projectId: string, materials: FeedMaterial
     source_updated_at: optionalText(row.source_updated_at),
     imported_at: asText(row.imported_at),
     updated_at: asText(row.updated_at),
+    body_omitted: Number(row.body_omitted ?? 0) === 1,
+    attachments,
     materials,
   };
 }
@@ -272,8 +276,9 @@ export type FeedGoalLinks = ReturnType<typeof createGoalLinks>;
 const REPLICA_DISPOSITIONS = ["inbox", "saved", "promoted", "archived"];
 const REPLICA_EVIDENCE = /^molis-work-evidence\/sha256\/[a-f0-9]{64}$/;
 const REPLICA_RESEARCH_REF = /^research:\S+$/;
-const ITEM_COLUMNS = "item_id source_id signal_id signal_revision kind title summary body source_kind source_label provider external_id url origin_status priority tags_json author disposition ignored_from ignored_attention_json read_at revision source_created_at source_updated_at imported_at updated_at".split(" ");
+const ITEM_COLUMNS = "item_id source_id signal_id signal_revision kind title summary body source_kind source_label provider external_id url origin_status priority tags_json author disposition ignored_from ignored_attention_json body_omitted read_at revision source_created_at source_updated_at imported_at updated_at".split(" ");
 const MATERIAL_COLUMNS = "material_id item_id canonical_url title source_name published_at preview content_hash content_ref content_available content_type character_count captured_at provenance_json imported_at updated_at".split(" ");
+const ATTACHMENT_COLUMNS = "item_id attachment_id position name media_type byte_length".split(" ");
 const isReplicaDate = (v: unknown) => typeof v === "string" && Number.isFinite(Date.parse(v));
 const isReplicaId = (v: unknown) => typeof v === "string" && !!v.trim();
 const isNullableText = (v: unknown) => v === null || typeof v === "string";
@@ -305,7 +310,7 @@ function validateFeedReplica(rows: ProjectReplicaRows): void {
     assertStringFields(row, ["kind", "title", "summary", "source_kind", "source_label", "origin_status", "priority"]);
     if (!FEED_ITEM_PROVIDERS.includes(row.provider as FeedItemProvider)) invalidReplica();
     if (!isReplicaId(row.item_id) || items.has(String(row.item_id)) || !REPLICA_DISPOSITIONS.includes(String(row.disposition)) || !Number.isSafeInteger(row.revision) || Number(row.revision) < 1
-      || ["source_id", "signal_id", "body", "external_id", "url", "author"].some(k => !isNullableText(row[k]))
+      || ![0, 1].includes(row.body_omitted as number) || ["source_id", "signal_id", "body", "external_id", "url", "author"].some(k => !isNullableText(row[k]))
       || ["source_created_at", "source_updated_at"].some(k => row[k] !== null && !isReplicaDate(row[k]))
       || ["imported_at", "updated_at"].some(k => !isReplicaDate(row[k])) || (row.read_at !== null && !isReplicaDate(row.read_at))) invalidReplica();
     if (row.signal_id === null ? row.signal_revision !== null : !Number.isSafeInteger(row.signal_revision) || Number(row.signal_revision) < 1) invalidReplica();
@@ -331,6 +336,10 @@ function validateFeedReplica(rows: ProjectReplicaRows): void {
     if ((row.content_ref !== null && !validContentRef(String(row.content_ref))) || (row.content_available === 1 && row.content_ref === null)) invalidReplica();
     assertJsonObject(row.provenance_json);
   }
+  for (const row of rows.feed_attachments!) {
+    if (!items.has(String(row.item_id)) || !isReplicaId(row.attachment_id) || !isReplicaId(row.name) || !isReplicaId(row.media_type) || !Number.isSafeInteger(row.position)
+      || (row.byte_length !== null && (!Number.isSafeInteger(row.byte_length) || Number(row.byte_length) < 0))) invalidReplica();
+  }
   const events = ["created", "updated", "read", "restored", "saved", "promoted", "archived", "inbox", "deleted"].map(v => `feed_item.${v}`);
   for (const row of rows.feed_item_events!) {
     if (!isReplicaId(row.event_id) || !isReplicaId(row.item_id) || !events.includes(String(row.type)) || !isReplicaDate(row.at)) invalidReplica();
@@ -346,6 +355,7 @@ export function feedContentReplicationDefinition(): ProjectReplicaDefinition {
     tables: [
       { name: "feed_items", columns: ITEM_COLUMNS, keys: ["item_id"] },
       { name: "feed_materials", columns: MATERIAL_COLUMNS, keys: ["material_id"] },
+      { name: "feed_attachments", columns: ATTACHMENT_COLUMNS, keys: ["item_id", "attachment_id"] },
       { name: "feed_item_events", columns: "event_id item_id type payload_json at".split(" "), keys: ["event_id"] },
     ],
     journalTypes: [],

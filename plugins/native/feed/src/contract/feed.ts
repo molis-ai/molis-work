@@ -1,3 +1,4 @@
+import type { SourceAttachment } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { AttentionApi } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -42,6 +43,14 @@ export interface FeedMaterialRecord {
   updated_at: string;
 }
 
+/** One file a message came with, as its source lists it (`SourceAttachment`). Whether it is on this computer is not known here. */
+export interface FeedAttachmentRecord {
+  attachment_id: string;
+  name: string;
+  media_type: string;
+  byte_length: number | null;
+}
+
 export const FEED_ITEM_PROVIDERS = ["github", "gmail", "subscription", "connector", "other"] as const;
 export type FeedItemProvider = typeof FEED_ITEM_PROVIDERS[number];
 
@@ -72,6 +81,10 @@ export interface FeedItemRecord {
   source_updated_at: string | null;
   imported_at: string;
   updated_at: string;
+  /** The source had a text too large for one read; `summary` is what there is. */
+  body_omitted: boolean;
+  /** Names and sizes only. A list of messages leaves it empty, as it does `materials`. */
+  attachments: FeedAttachmentRecord[];
   materials: FeedMaterialRecord[];
 }
 
@@ -105,6 +118,9 @@ export interface IngestFeedItemInput {
   source_created_at?: string | null;
   source_updated_at?: string | null;
   attention?: false | FeedAttentionRequest;
+  /** What the source lists now; left out by a source that lists none, and by one whose items carry no files. */
+  attachments?: readonly SourceAttachment[];
+  body_omitted?: boolean;
   material?: Omit<FeedMaterialRecord, "project_id" | "item_id" | "imported_at" | "updated_at">;
 }
 
@@ -185,6 +201,15 @@ export const feedErrors = defineErrorCodes("feed", {
   entry_not_found: "not_found",
   item_not_found: "not_found",
   source_not_found: "not_found",
+  attachment_not_found: "not_found",
+  /** The service no longer has the file; it cannot be fetched again. */
+  attachment_gone: "not_found",
+  attachment_no_space: "unavailable",
+  attachment_account: "conflict",
+  attachment_failed: "upstream",
+  attachment_not_here: "conflict",
+  attachment_not_shown: "invalid",
+  attachment_no_text: "invalid",
   out_rule_not_found: "not_found",
   /** The item, source or rule changed since the caller read it. */
   revision_conflict: "conflict",

@@ -1091,6 +1091,8 @@
       }
     },
     "git.notes.notice.failed": "Your comment on PR #{number} was not finished",
+    "git.notes.notice.held": "Your comment on PR #{number} is half done and waits for you",
+    "git.notes.notice.held-why": "What {executor} waited for did not succeed, or it went on by itself too many times. In that conversation, choose whether it goes on or stops. Later comments wait until then.",
     "git.notes.notice.refused": "Your comment on PR #{number} was not acted on",
     "git.notes.notice.long": "PR #{number} is too long to hear new comments",
     "git.notes.notice.long-why": "It has more comments or replies than are read at once, and the newest are not seen. Say what you want done in {executor} instead.",

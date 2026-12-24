@@ -128,6 +128,7 @@ test("a turn another handed over is told by whoever handed it over, and the pers
   assert.equal(everTold(f), 1);
   const claimed = await f.call(project, coding + `/sessions/${session_id}/runs`, { task: "看看", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", handed_over: true });
   assert.equal(claimed.status, 400);
+  assert.equal((await f.call(project, coding + `/sessions/${session_id}/runs`, { task: "看看", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", asks_person: true })).status, 400);
 });
 
 test("a round cut off as the app closed is told as not finished", { timeout: 90_000 }, async t => {
@@ -179,6 +180,19 @@ test("each question is told once, the next one after it is answered; only an end
   await notices.ended(run("cancelled"));
   await notices.ended(run("stopped", [], { stop_reason_code: "host" }));
   assert.deepEqual(calls, Array(3).fill("round-done | round-done:r1 | coding.notice.unfinished | "));
+});
+
+test("a question of a turn handed over by one who does not hear it is told here, and its end is not", { timeout: 90_000 }, async t => {
+  const f = await codingProductHost(t, (_request, turn) => turn === 1 ? ask() : cogniaModelResponse("改好了。"), { memoryExtractAside: true }), project = f.project.project_id;
+  const owner: ActionCallContext = { actor_id: "web-user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
+  const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project }));
+  const { session_id } = await client.invoke(owner, codingExecutorActions["session.open"], { title: "交来的活" }) as { session_id: string };
+  const { run_id } = await client.invoke(owner, codingExecutorActions["run.start"], { session_id, task: "把登录改了", asks_person: true }) as { run_id: string };
+  const asked = await toldAs(f, "asks");
+  assert.deepEqual([(asked.open as { id: string }).id, asked.detail], [session_id, { literal: "用密码还是验证码？" }]);
+  await answer(f, session_id, { session_id: (await f.call<{ session: { runtime_session_id: string } }>(project, coding + `/sessions/${session_id}`)).body.session.runtime_session_id, run_id });
+  await until(async () => await listed(f, session_id) === "done" || undefined, "done");
+  assert.deepEqual([said(f), everTold(f)], [[], 1], "the answered question is taken down, and nothing else was told");
 });
 
 test("what goes on from a handed turn is still handed, woken or answered after a restart", () => {

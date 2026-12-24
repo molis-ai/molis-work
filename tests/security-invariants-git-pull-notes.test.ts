@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
+import { handedWorksOf } from "../apps/local-host/dist/assistant/executor-handed.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { CODER } from "./fixtures/coder-plugin.js";
@@ -79,11 +80,16 @@ test("S-git-pull-notes the person's own words are handed over once, in their nam
   s.say(s.words("n2", "/molis 再把标题改短"));
   await s.look(); await s.look();
   assert.equal(s.coding.given.length, before + 1);
+  // What it waited for failed, and only the person can say whether it goes on: they are told of that once, and the next one waits still.
   s.end("completed");
+  const run_id = s.coding.runs[0]!.ref.run_id as string, stands = t.mock.method(handedWorksOf.get(s.home.home)!.ports, "conversation", async () => ({ next: "waiting" as const, started: run_id, latest: run_id, end: async () => {} }));
+  await s.look(); await s.look(); await s.look();
+  assert.deepEqual([s.told(), s.coding.given.length], [[["note-stopped", "git.notes.notice.held", "pull:18"]], before + 1]);
+  stands.mock.restore();
   // How a long one goes is asked less and less often.
-  await s.look(); await s.look();
+  for (let times = 0; times < 5 && s.coding.given.length === before + 1; times++) await s.look();
   assert.deepEqual([s.coding.given.length, s.coding.given.at(-1)!.task.includes("再把标题改短")], [before + 2, true]);
-  assert.deepEqual(s.told(), [["note-done", "git.notes.notice.done", "pull:18"]]);
+  assert.deepEqual(s.told().map(([, key]) => key).sort(), ["git.notes.notice.done", "git.notes.notice.held"]);
   assert.deepEqual(s.world.writes, [], "nothing was written to GitHub");
   assert.equal(s.run("log", "--format=%s", "-1"), "init", "and nothing committed");
 });

@@ -123,7 +123,7 @@ export class ExecutorHandedWorks {
       const session_id = left?.session_id ?? await executor.createSession(input.title.trim());
       this.#keep(request, { executor: input.plugin_id, session_id, run_id: null }, work);
       const { material } = input;
-      const run_id = await executor.start(session_id, { text: input.text }, [], undefined, material && { material_id: "handed-over", title: material.title, ...fencedMaterialText([material]) })
+      const run_id = await executor.start(session_id, { text: input.text }, [], undefined, material && { material_id: "handed-over", title: material.title, ...fencedMaterialText([material]) }, true)
         .catch((refused: unknown) => this.#begun(project, input.plugin_id, session_id, theirs, refused));
       const handed = { executor: input.plugin_id, session_id, run_id };
       this.#keep(request, handed);
@@ -182,7 +182,7 @@ export class ExecutorHandedWorks {
     if (!found || !latest) return NOTHING;
     const { executor, rounds, recovery, own, next } = found;
     return { state: recovery || !isTerminalAgentPhase(latest.phase) ? HOSTED_STATE[stateOf(latest.phase, recovery !== null)] : own && handed!.stopped ? "failed" : next ?? HOSTED_STATE[stateOf(latest.phase, false)],
-      doing: doingOf(latest), files: filesOf(rounds), session: { kind: executor.provider.session_kind, id: handed!.session_id } };
+      ...(next === "waiting" && !recovery ? { held: true as const } : {}), doing: doingOf(latest), files: filesOf(rounds), session: { kind: executor.provider.session_kind, id: handed!.session_id } };
   }
 
   async stop(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ stopped: true }> {

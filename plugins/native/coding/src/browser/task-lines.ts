@@ -1,5 +1,5 @@
 import type { AgentBoardHolder, AgentBoardTask, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { boardHand, keepHand, conversationTaskLines, foldTaskLines, format, renderBoardFoot, renderButton, renderTaskBoard, renderTaskGlance, t, taskIsLive, type BoardHand, type ConversationBoardState, type TaskLine, type TaskWorker } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { boardHand, carryFit, keepHand, conversationTaskLines, foldTaskLines, format, renderBoardFoot, renderButton, renderTaskBoard, renderTaskGlance, t, taskIsLive, type BoardHand, type ConversationBoardState, type TaskLine, type TaskWorker } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * The conversation's task board in Coding's words: the one the workbench's right column shows (side-board.ts) and the one a conversation
@@ -103,6 +103,7 @@ export function paintBoard(place: HTMLElement, html: string): void {
     for (const attr of source.attributes) if (node.getAttribute(attr.name) !== attr.value) node.setAttribute(attr.name, attr.value);
   };
   sync(drawn, next);
+  carryFit(drawn, next);
   const focused = (place.ownerDocument.activeElement as HTMLElement | null)?.dataset?.task;
   const held = new Map([...drawn.children].map(row => [row.getAttribute("data-task"), row]));
   let at = drawn.firstElementChild;

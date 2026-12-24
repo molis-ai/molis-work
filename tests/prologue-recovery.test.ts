@@ -495,7 +495,7 @@ for (const checkpointSource of ["prototype getter", "replaced own property"] as 
     const frozen = { role_id: "builder", execution: "operate" as const, model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/original", realpath_verified: true } };
     const report = { session_id: ref.session_id, blockers: [], runs: [{ run_id: ref.run_id, version: 1, live: false, waiting: 0, can_close: true, blockers: [], operations: [] }] };
     const runtime: PrologueRuntimePort = {
-      recovery: { inspect: async () => closed ? { ...report, runs: [] } : report, close: async (received, id, version) => {
+      recovery: { checkSteps: async () => [], inspect: async () => closed ? { ...report, runs: [] } : report, close: async (received, id, version) => {
         calls++; assert.deepEqual(received, session); assert.equal(id, ref.run_id); assert.equal(version, 1);
         closed = true; return { ...report, runs: [] };
       } },
@@ -544,7 +544,7 @@ test("R38-RECOVERY-LIVE-03: closing an inspected interruption refreshes the same
   const report = { session_id: ref.session_id, blockers: [], runs: [{ run_id: ref.run_id, version: 1, live: false, waiting: 0, can_close: true, blockers: [], operations: [] }] };
   const runtime: PrologueRuntimePort = {
     readPendingQuestion: async () => ({ pending_id: "question", pending_revision: 1, kind: "text", prompt: "是否执行测试？", options: [], allows_free_text: true, answerable: false, unavailable_reason: "原执行者已离线" }),
-    recovery: { inspect: async () => report, close: async (_session, id, version) => {
+    recovery: { checkSteps: async () => [], inspect: async () => report, close: async (_session, id, version) => {
       calls++; assert.equal(id, ref.run_id); assert.equal(version, 1); entered(); await held; closed = true;
       return { ...report, runs: [] };
     } },
@@ -651,6 +651,7 @@ for (const operation of ["recovery", "checkpoint"] as const) {
     const report = (id: string) => ({ session_id: id, blockers: [], runs: closed.has(id) ? [] : [{ run_id: `child-${id}`, version: 1,
       live: false, waiting: 0, can_close: true, blockers: [], operations: [], subagent: { subagent_id: `subtask-${id}` } }] });
     const recovery: NonNullable<PrologueRuntimePort["recovery"]> = {
+      checkSteps: async () => [],
       inspect: async session => report(session.session_id),
       close(session, runId, version) {
         assert.equal(this, recovery); assert.equal(runId, `child-${session.session_id}`); assert.equal(version, 1);

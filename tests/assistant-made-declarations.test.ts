@@ -6,12 +6,17 @@ import { join } from "node:path";
 import { bindActionClient, isSubjectReader, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { datasetManifest } from "@molis-ai/molis-work-plugin-dataset";
+import { cogniaActions } from "@molis-ai/molis-work-plugin-cognia";
 import { formActions, formManifest } from "@molis-ai/molis-work-plugin-form";
+import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
+import { lingguangActions } from "@molis-ai/molis-work-plugin-lingguang";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { pptManifest } from "@molis-ai/molis-work-plugin-ppt";
 import { createRiskPlugin, RISK_WRITE } from "@molis-ai/molis-work-plugin-risk";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createTodoActionHandlers, TODO_ACTION_PERMISSIONS, todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { createRiskActionHandlers, createRiskSearchHandlers } from "../plugins/native/risk/dist/actions.js";
 import { RiskStore } from "../plugins/native/risk/dist/store.js";
@@ -23,6 +28,9 @@ import { ownerSyncFixture } from "./fixtures/plugin-sync-stores.js";
 import { pptTestPorts } from "./fixtures/ppt-actions.js";
 import { madeRecorder, type MadeStep } from "./fixtures/round-made.js";
 import { scheduleBench, weekly } from "./fixtures/schedule-bench.js";
+import { chinesePagePacks } from "./fixtures/page-text-packs.js";
+
+test.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("schedule") }));
 
 /**
  * What a turn says it made comes from what the action declares (`changeOf`), so each plugin's own actions run here and the round keeps their
@@ -178,11 +186,39 @@ test("134-3 a risk is said to be updated by an edit, a link or a note, at the ve
 });
 
 test("134-3 a scheduled task is updated by an edit, and only run by a run", async t => {
-  const { subject: _reader, ...actions } = scheduleActions; // Its reader's version is a digest of the time these answer with, not the time itself.
-  const bench = await scheduleBench(t), round = rounds(Object.values(actions), (definition, input) => bench.call(definition, input));
+  const bench = await scheduleBench(t), round = rounds(Object.values(scheduleActions), (definition, input) => bench.call(definition, input));
   const id = (await round("schedule.tasks.create", { title: "Brief", instructions: "Three lines on the week.", repeat: weekly([1]) })).output.item.id as string;
   assert.deepEqual((await round("schedule.tasks.update", { task_id: id, title: "Weekly brief" })).made, ["updated", id]);
   assert.deepEqual((await round("schedule.tasks.enabled", { id, enabled: false })).made, ["updated", id]);
   assert.deepEqual((await round("schedule.tasks.run", { id })).made, [null, id]);
   assert.deepEqual((await round("schedule.tasks.delete", { id })).made, [null, id]);
+  // Another plugin's timed operation is a row of the same list: turned off here, it is read back by its own number, at the version that answered.
+  const { scheduleId } = await bench.schedule({ repeat: weekly([2]) });
+  assert.deepEqual((await round("schedule.tasks.enabled", { id: scheduleId, enabled: false })).made, ["updated", scheduleId]);
+});
+
+test("134-4 a goal is said to be created, with its name", () => {
+  const { round } = madeRecorder();
+  const [made] = round([goalsActions.create, { title: "Ship it" }, { goal: { goal_id: "g1", project_id: "a", title: "Ship it", outcome: "Shipped" }, replayed: false, observed_event_cursor: 1, recorded: true, completion_effect: false }]);
+  assert.deepEqual([made!.subject, made!.change, made!.title, made!.revision], [{ kind: "goal", id: "g1" }, "created", "Ship it", null]);
+});
+
+test("134-4 what an action answers with is not listed as its subject kind when it is something else", () => {
+  const { round } = madeRecorder(), none = (...step: MadeStep) => assert.deepEqual(round(step), [], step[0].capability_id);
+  none(cogniaActions.createDomain, { name: "Work" }, { domain: { id: "domain-1", name: "Work" } });
+  none(cogniaActions.updateDomain, { id: "domain-1", name: "Home" }, { domain: { id: "domain-1", name: "Home" } });
+  none(cogniaActions.updateSource, { id: "source-1", name: "Notes" }, { source: { id: "source-1", name: "Notes" } });
+  none(cogniaActions.preview, { locator: "a", files: [] }, { preview: { id: "preview-1" } });
+  none(cogniaActions.synthesize, { material_ids: ["m1"] }, { draft: { id: "draft-1", title: "Draft" } });
+  none(cogniaActions.archiveDraft, { id: "draft-1" }, { deleted: true });
+  none(inboxActions.generatePages, { entry_keys: ["e1"] }, { document: { id: "doc-1", version: 1, title: "Draft" }, replayed: false, request_id: "r", entry_keys: ["e1"] });
+  none(lingguangActions.openConversation, { spark_ids: ["s1"] }, { conversation: { id: "talk-1" }, sparks: [], messages: [] });
+  none(lingguangActions.message, { id: "talk-1", body: "More" }, { conversation: { id: "talk-1" }, sparks: [], messages: [] });
+});
+
+test("134-4 a material and a spark are recorded at the version their readers give", () => {
+  const { round } = madeRecorder();
+  const material = { id: "m1", title: "Notes", revision: 3, hash: "abc" };
+  assert.equal(round([cogniaActions.updateMaterial, { id: "m1" }, { material, previous: material, version: "3:abc" }])[0]!.revision, "3:abc");
+  assert.equal(round([lingguangActions.update, { id: "s1" }, { spark: { id: "s1", updated_at: "2026-12-24T01:00:00.000Z", status: "inbox" }, previous: {} }])[0]!.revision, "2026-12-24T01:00:00.000Z");
 });

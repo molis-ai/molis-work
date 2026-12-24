@@ -15,7 +15,7 @@ const back = "[data-cognia-action=back]";
 const edit = "[data-cognia-action=edit-material]";
 const body = "[data-cognia-editor] textarea[name=body]";
 const reading = "document.querySelector('[data-cognia-reading]').innerText";
-const shown = (item: Material) => `${visible(back)} && ${current}?.id === "${item.id}" && ${current}?.version === ${item.revision}`;
+const shown = (item: Material) => `${visible(back)} && ${current}?.id === "${item.id}" && ${current}?.version?.startsWith("${item.revision}:")`;
 
 async function libraryPage(t: TestContext, completion: Parameters<typeof openGoalBrowser>[3] = null) {
   requiredHeadlessTestBrowser();
@@ -47,7 +47,7 @@ test("Cognia opens a directory material beyond the loaded page or outside the fi
     await frame.waitFor(`${shown(item)} && ${visible("[data-cognia-heading]")}`);
     assert.equal(await frame.evaluate("document.querySelector('[data-cognia-heading]').textContent"), item.title);
     assert.ok((await frame.evaluate<string>(reading)).includes(item.body));
-    assert.deepEqual(await frame.evaluate(current), { kind: "cognia_material", id: item.id, version: item.revision, title: item.title });
+    assert.deepEqual(await frame.evaluate(current), { kind: "cognia_material", id: item.id, version: `${item.revision}:${item.hash}`, title: item.title });
   };
   const close = async () => {
     await frame.click(back);

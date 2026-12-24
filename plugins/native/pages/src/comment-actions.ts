@@ -10,6 +10,7 @@ import type { PagesStores } from "./store.js";
 import { appendCommentInput, appendInput, commentId, id, landingInput, linkInput, quoteInput, text } from "./action-schema.js";
 import type { PagesLanding, PagesQuote } from "./action-schema.js";
 import { nodesToMarkdown } from "./markdown.js";
+import { changedPlaces } from "./operations.js";
 import { nodeFromUnknown, pagesNodeJSON, pagesSchema } from "./schema.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields, pageOutput } from "./store-support.js";
@@ -123,15 +124,16 @@ export function landPagesText(body: unknown, write: PagesLanding): unknown {
  * the landing it reported. Each is its own action with its own `attach`, one handler between them; each is taken back by
  * `pages.revert`, the same as an agent's `update`. The person sees the preview at the landing and confirms first.
  */
-type LandingOutput = { document: PagesRecord; change_id?: string };
+type LandingOutput = { document: PagesRecord; change_id?: string; changed_places?: number };
 
 const defineLanding = <O>() => <const S extends ActionSchema>(document: ActionSchema, mode: PagesLanding["mode"] | "append", input: S, verb: string, verbKey: string, describe: string, positions?: readonly ItemAttachPosition[], takes: AttachMaterial["kind"] = "text") =>
   createActionDefinition<InferActionInput<S>, O>(`pages.landing.${mode}`, "local_write", { title: verb, description: describe,
     audiences: ["user", "workflow", "agent", "mcp"], permissions: ["pages:write"], subject_kinds: ["pages_document"],
-    input_schema: input, output_schema: object({ document, change_id: id }, ["document"]),
+    input_schema: input, output_schema: object({ document, change_id: id, changed_places: { type: "integer", minimum: 0 } }, ["document"]),
     invalidates: [], result_subject: { id: "document.id", revision: "document.version" },
     attach: { attach_id: mode, item_kind: "pages_document", ...(positions ? { positions } : { find: true as const }), title: "文档", verb, verb_text: { key: verbKey }, describe, ...(takes === "object" ? { accepts: [{ kind: "object" }] as const, material_field: "object" } : { material_field: "text" }) },
-    undo: { capability_id: "pages.revert", input: { change_id: "change_id" } } });
+    undo: { capability_id: "pages.revert", input: { change_id: "change_id" } },
+    change_view: { capability_id: "pages.changes.read", input: { change_id: "change_id" }, places: "changed_places" } });
 
 /** `document` is the schema of a Pages document, the same one every Pages action returns. */
 export const definePagesLandingActions = (document: ActionSchema) => ({
@@ -157,7 +159,7 @@ export function createPagesLandingHandlers(actions: ReturnType<typeof definePage
       }
       const body = landPagesText(before.body, landing) as PagesRecord["body"];
       const document = store.update(input.id, { body });
-      return before.version === document.version ? { document } : { document, change_id: store.keepChange(before, document) };
+      return before.version === document.version ? { document } : { document, change_id: store.keepChange(before, document), changed_places: changedPlaces(before, document) };
     });
   };
   return [
@@ -170,7 +172,7 @@ export function createPagesLandingHandlers(actions: ReturnType<typeof definePage
       return stores.write(store => {
         const before = store.get(id), end = documentEnd(before.body), at = { id, text, expected_version: before.version, anchor: end, head: end };
         const document = store.update(id, { body: landPagesText(before.body, source ? { ...at, source, mode: "quote" } : { ...at, mode: "insert" }) as PagesRecord["body"] });
-        return { document, change_id: store.keepChange(before, document) };
+        return { document, change_id: store.keepChange(before, document), changed_places: changedPlaces(before, document) };
       });
     }),
   ];

@@ -379,6 +379,7 @@
     "feed.run.not-rss-atom": "这个地址返回的内容读不成 RSS 或 Atom，已有消息都保留着。请换用网站提供的订阅地址。",
     "feed.run.unusable-response": "这个来源返回的内容暂时无法读取，已有消息都保留着。请检查来源设置。",
     "feed.run.source-unavailable": "来源暂时连不上，已有消息都保留着，请稍后再试。",
+    "feed.run.search-quota": "拉取时，自带搜索的免费额度已经用完；已有内容都保留着。请到「设置 › 外部连接」接上一个用自己密钥的搜索服务，或换一个搜索来源，再回来拉取。",
     "feed.factory.list-refresh-failed-input-kept": "列表暂时没能更新，你填的内容都保留着。",
     "feed.sources.pull-failed-reason": "拉取失败。{reason}",
     "feed.sources.source-added": "来源已添加。",

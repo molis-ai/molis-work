@@ -448,6 +448,9 @@ test("RAC-518 a Runtime Feed pulls a public source through the platform: one wri
   assert.deepEqual([...f.named()].sort(), f.holds().map(hold => hold.content_ref).sort(), "the run names exactly the bodies the ledger holds");
   const bodies = f.bodies();
   for (const hold of f.holds()) assert.ok(bodies.has(hold.content_ref), "the held body exists");
+  const { item_id } = f.feedDb.prepare("SELECT item_id FROM feed_items WHERE source_id = ? LIMIT 1").get(f.sourceId) as { item_id: string };
+  const material = await f.client.invoke(caller([...BODIES, "connections:use"]).context, feedInboxActions.material, { item_id }) as { published_at: string | null };
+  assert.equal(material.published_at, "2026-08-30T08:00:00.000Z", "the date the feed gave, not the time of this pull");
   // Pulling the same feed again finds the same items and holds nothing new.
   const second = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId }) as { created: number; deduped: number };
   assert.deepEqual([second.created, second.deduped, items(), f.holds().length], [0, 2, 2, 2]);

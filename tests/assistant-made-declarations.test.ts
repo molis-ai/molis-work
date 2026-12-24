@@ -124,6 +124,7 @@ test("134-3 steps of one round on one object: an edit is said whatever stands ar
   assert.deepEqual(kept(snapshot.step, edit.step), ["updated", "3", [1]]);
   assert.deepEqual(kept(edit.step, later.step), ["updated", "3", [0]]);
   assert.deepEqual(kept(snapshot.step, edit.step, removed.step), ["updated", "3", [1]], "the snapshot and the deletion speak for themselves");
+  keep(edit.step);
   keep(later.step);
   assert.equal(recorded(id), "3", "a later round that leaves the table as it was keeps the version a person's edit is told by");
   keep(handed.step);

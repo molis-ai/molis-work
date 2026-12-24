@@ -30,7 +30,7 @@ import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { lingguangActions } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { serveLingguang } from "./fixtures/lingguang-runtime.js";
-import type { HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import type { HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
 
 for (const mode of ["stop", "revoke", "restart", "caller-revoke"] as const) {
   test(`RAC-34 Lingguang ${mode} rejects late model text and the whole turn; recovery uses the same library`, { timeout: 60_000 }, async t => {

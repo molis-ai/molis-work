@@ -16,7 +16,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import {
   EvaluationCliUsageError,
   assertEnvEvaluationHomeSafe,

@@ -7866,6 +7866,7 @@
     "workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key": "プロジェクトの削除を確認し、有効な削除リクエストキーを指定してください。",
     "workbench.project-deletion.conversations": "このプロジェクトでの AI との会話、そのサブタスクと保存された出力",
     "workbench.project-deletion.data": "このプロジェクト内のプラグインデータ",
+    "workbench.project-deletion.discussion": "このプロジェクトのディスカッションにあるメッセージ、トピック、結論",
     "workbench.project-deletion.external-sessions": "このプロジェクトの外部セッションAI読み取り許可と帰属提案",
     "workbench.project-deletion.files-default-output-folder-can-only-be-kept": "既定の場所のフォルダー内のファイルは、残すか削除するかのみ選択できます。",
     "workbench.project-deletion.judgment-rules": "このプロジェクトで使う判定ルールの設定と判定記録",

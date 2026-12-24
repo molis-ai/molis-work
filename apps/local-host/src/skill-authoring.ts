@@ -23,7 +23,7 @@ import type { SkillCaseStore } from "./agent-definitions/skill-settings.js";
 import { SKILL_DRAFT } from "./agent-definitions/system-prompts.js";
 import { CharacterScan, createCharacterDiscovery } from "./character-import-discovery.js";
 import { pickLocalDirectory } from "./directory-picker.js";
-import { textModelRequired, type HostTextRequestOptions } from "./host-complete-text.js";
+import { textModelRequired, type HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
 import type { InstalledRelease } from "./installed-release.js";
 import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from "./plugin-scenes.js";
 import type { PluginInstallService } from "./plugin-install-service.js";

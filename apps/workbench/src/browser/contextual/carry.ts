@@ -174,6 +174,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, pic
       reached = mine;
       if (!landing) { settle({ refused: refused ?? globalThis.t.text("workbench.carry.nowhere") }); return; }
       const found: Answer = { landing: { ...landing, aimed: true } };
+      // From the work area nothing goes into the object it came from, also where that is open a second time beside itself.
+      if ((focus.place ?? "main") === "main" && landing.object.kind === focus.object.kind && landing.object.id === focus.object.id) { settle({ refused: globalThis.t.text("workbench.carry.nowhere") }); return; }
       if (!named(focus)) { settle(found); return; }
       if (several(focus)) { settle({ refused: globalThis.t.text("workbench.carry.one-only") }); return; }
       // A page with a place for words may take no objects: asked once for each page, and what fails is said when it is let go.

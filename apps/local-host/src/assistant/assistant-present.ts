@@ -9,14 +9,14 @@ import { directoryKey, roundMaterialId } from "./assistant-external-sessions.js"
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { AGENT_TOOLS, ROUND_TEXT_READER, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import { isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStopCategory, type AgentToolActivity, type AgentTurnView, readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/services/models";
 import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics, type AssistantActivityFailure, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import { drawReviewWords } from "../ui-text-provider.js";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantReviewDisplay, AssistantReviewField } from "@molis-ai/molis-work-ui-host";
 import { reviewDiffFields } from "@molis-ai/molis-work-app-workbench";
-import { isReviewDocumentReadable, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
+import { isReviewDocumentReadable, isReviewWords, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 
 /** How a work's state, rounds and activity read to the person and on the diagnostics page: pure functions, no Host. */
 export function stateOf(phase: AgentRunView["phase"] | null | undefined, recovery: boolean): AssistantWorkState {
@@ -380,21 +380,28 @@ const quoted = (value: string): OwnedTextRef => ({ owner: "workbench", key: "com
 /** The Host's words on a review, read in the current language: data pieces as they are. */
 export const reviewWordsText = (words: AgentReviewWords) => readReviewWords(words, text => say.text(text));
 
-/** A tool card of a shape this version no longer reads (stored before its fields changed) is named unreadable, never read as it is. */
+/** A card of a shape this version does not read (stored before its fields changed) is named unreadable, never read as it is. An edit names its file, and the queue says that its change is missing. */
 const UNREADABLE: OwnedTextRef = { owner: "workbench", key: "workbench.agent-review.unreadable" };
 
-const unreadableTool = (document: Document) => document.kind === "tool-operation" && !isReviewDocumentReadable(document);
+const unreadable = (document: Document) => document.kind !== "text-edit" && !isReviewDocumentReadable(document);
+
+/** The conversations under way on the same file, or none when the record of them cannot be read. */
+const concurrentSessions = ({ concurrent_text }: Extract<Document, { kind: "text-edit" }>): readonly AgentReviewWords[] =>
+  Array.isArray(concurrent_text) && concurrent_text.every(isReviewWords) ? concurrent_text : [];
+
+/** What was asked, whole and as recorded, where no card shape can word it. */
+const wholeDocument = (document: Document) => ({ label: say.text(reviewText("workbench.assistant-review.field.content")), value: JSON.stringify(document, null, 2) });
 
 /** The original review words and data, also carried by the work line's task decision. */
 export function describeReview(document: Document): RawReview {
-  if (unreadableTool(document)) return { summary: say.text(UNREADABLE), fields: [] };
+  if (unreadable(document)) return { summary: say.text(UNREADABLE), fields: document.kind === "tool-operation" ? [] : [wholeDocument(document)] };
   switch (document.kind) {
     case "tool-operation": return drawReviewWords(document.fields.map(field => field.label_text), () => ({ summary: reviewWordsText(document.summary_text),
       fields: document.fields.map(field => ({ label: reviewWordsText(field.label_text), value: field.value ?? reviewWordsText(field.value_text) })) }));
     case "text-edit": {
       const change = reviewTextChange(document);
       return { summary: `${say.text(reviewText(document.exists ? "workbench.assistant-review.edit-file" : "workbench.assistant-review.create-file"))} ${document.target_path}`,
-        fields: [...(change ? reviewDiffFields(change.proposed) : []), ...(document.concurrent_text?.length ? [{ label: say.text(reviewText("workbench.assistant-review.field.warning")), value: say.text({ owner: "workbench", key: "workbench.assistant-review.overlap-warning", args: textArgs({ sessions: listArg(document.concurrent_text.map(reviewWordsText)) }) }) }] : [])] };
+        fields: [...(change ? reviewDiffFields(change.proposed) : []), ...(concurrentSessions(document).length ? [{ label: say.text(reviewText("workbench.assistant-review.field.warning")), value: say.text({ owner: "workbench", key: "workbench.assistant-review.overlap-warning", args: textArgs({ sessions: listArg(concurrentSessions(document).map(reviewWordsText)) }) }) }] : [])] };
     }
     case "command": return { summary: say.text(reviewText(document.background ? "workbench.assistant-review.run-background" : "workbench.assistant-review.run-command")),
       fields: [{ label: say.text(reviewText("workbench.assistant-review.field.command")), value: [document.command, ...document.args].join(" ") }, { label: say.text(reviewText("workbench.assistant-review.field.directory")), value: document.cwd || "." }, ...(document.escalate ? [{ label: say.text(reviewText("workbench.assistant-review.field.warning")), value: say.text(reviewText("workbench.assistant-review.requires-elevation")) }] : []),
@@ -403,7 +410,7 @@ export function describeReview(document: Document): RawReview {
     case "rewind": return { summary: say.text(reviewText("workbench.assistant-review.rewind-checkpoint")), fields: document.files.map(file => ({ label: say.text(reviewText(REWIND_KEYS[file.change])), value: file.path })) };
     // The board's own titles: the next step is what the person lets start, the finished one is where it stands.
     case "step-continuation": return { summary: document.next.title, fields: document.finished ? [{ label: say.text(reviewText("workbench.assistant-review.field.finished-step")), value: document.finished.title }] : [] };
-    default: return { summary: say.text(reviewText("workbench.assistant-review.operation-needs-approval")), fields: [{ label: say.text(reviewText("workbench.assistant-review.field.content")), value: JSON.stringify(document, null, 2) }] };
+    default: return { summary: say.text(reviewText("workbench.assistant-review.operation-needs-approval")), fields: [wholeDocument(document)] };
   }
 }
 
@@ -426,7 +433,7 @@ function grantWords(grants: NonNullable<Extract<Document, { kind: "command" }>["
 }
 
 function displayReview(document: Document, raw: RawReview, titleOf: (value: string) => string | null): AssistantReviewDisplay {
-  if (unreadableTool(document)) return { summary: [UNREADABLE], fields: [] };
+  if (unreadable(document)) return { summary: [UNREADABLE], fields: raw.fields.map(field => plain("workbench.assistant-review.field.content", [field.value])) };
   switch (document.kind) {
     case "tool-operation": {
       const registered = document.plugin_review;
@@ -447,8 +454,8 @@ function displayReview(document: Document, raw: RawReview, titleOf: (value: stri
     case "text-edit": {
       const fields: AssistantReviewField[] = raw.fields.flatMap(field => field.format === "diff"
         ? [{ label: [field.label], value: field.value, format: field.format }] : []);
-      if (document.concurrent_text?.length) {
-        const sessions = document.concurrent_text.map(reviewWordsText);
+      const sessions = concurrentSessions(document).map(reviewWordsText);
+      if (sessions.length) {
         fields.push(plain("workbench.assistant-review.field.warning", [{ owner: "workbench", key: "workbench.assistant-review.overlap-warning", args: textArgs({ sessions: listArg(sessions) }) }]));
       }
       return { summary: [reviewText(document.exists ? "workbench.assistant-review.edit-file" : "workbench.assistant-review.create-file"), " ", document.target_path], fields };

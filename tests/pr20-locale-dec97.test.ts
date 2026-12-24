@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { JUDGMENT_RULE_AUTHORING_SUBJECTS } from "@molis-ai/molis-work-contracts/modules/functions";
-import { inspectPromptCacheChoice, inspectThinkingChoice, providerHealth, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { inspectPromptCacheChoice, inspectThinkingChoice, providerHealth, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/services/models";
 import { actionFieldLabel, actionFieldValue, defineArtifactContinueAction, defineTaskServesAction, defineWorkflowContentActions } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MATERIALS_PROVIDER_ID, SYSTEM_MATERIALS_SOURCE } from "@molis-ai/molis-work-contracts/platform/project-materials";

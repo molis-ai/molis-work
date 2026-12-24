@@ -8509,6 +8509,7 @@
     "workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key": "Confirm project deletion and provide a valid deletion request key.",
     "workbench.project-deletion.conversations": "AI conversations in this project, their sub-tasks and the outputs they kept",
     "workbench.project-deletion.data": "Plugin data in this project",
+    "workbench.project-deletion.discussion": "Messages, topics and conclusions in this project’s discussion",
     "workbench.project-deletion.external-sessions": "External session AI read permit and filing suggestions for this project",
     "workbench.project-deletion.files-default-output-folder-can-only-be-kept": "The files in the default location folder can only be kept or deleted.",
     "workbench.project-deletion.judgment-rules": "Which judgment rules this project uses, and the judgments made in it",

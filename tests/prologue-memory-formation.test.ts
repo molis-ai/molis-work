@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import test from "node:test";
 import type { AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryFormationInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { hostTextGeneration, type HostTextGeneration } from "@molis-ai/molis-work-app-local-host";
+import { hostTextGeneration, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { memoryServiceHome, originalMemorySources } from "./fixtures/memory-service-home.js";
 
 // MEM-12/21/34/35: one persistent formation path, exact originals, bounded targets and current-authority recovery.

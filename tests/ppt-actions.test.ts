@@ -21,7 +21,8 @@ import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
-import { installHostUiText, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
+import { installHostUiText, pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 
 /** The page's shared failure view, as the tests need it: it writes the failure's own words, as `show` does without an ID. */

@@ -239,7 +239,11 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
 
   function configuration(value: Record<string, unknown>): SourceConfiguration {
     const { values, preset_id } = value;
-    if (!values || typeof values !== "object" || Array.isArray(values) || Object.values(values).some(v => typeof v !== "string" || !v.trim() || v.length > 2048)
+    // L5: what one request line carries; no source is asked about a longer one.
+    if (values && typeof values === "object" && Object.values(values).some(v => typeof v === "string" && v.length > 2048)) {
+      throw errors.source_pull_connector_request_invalid("Source field exceeds 2048 characters", { key: "common.error.too-large" });
+    }
+    if (!values || typeof values !== "object" || Array.isArray(values) || Object.values(values).some(v => typeof v !== "string" || !v.trim())
       || preset_id !== undefined && typeof preset_id !== "string") throw errors.source_pull_connector_request_invalid("Invalid source fields or preset", { key: "common.error.invalid" });
     return { integration_id: integration(value.integration_id), values: structuredClone(values) as SourceConfiguration["values"], ...(preset_id === undefined ? {} : { preset_id }) };
   }

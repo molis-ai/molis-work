@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   TEXT_MODEL_API_FORMATS, promptCacheIsClientControlled,
   type ModelApiFormat,
-} from "@molis-ai/molis-work-contracts/modules/model-providers";
+} from "@molis-ai/molis-work-contracts/services/models";
 import { prologueModelConfiguration, prologueProtocolFor, promptIncludesCache, reportedPromptTotal } from "@molis-ai/molis-work-service-agent-host";
 import { prologueAcceptsProtocol, prologueProtocolFacts } from "@molis-ai/molis-work-service-agent-host/testing";
 

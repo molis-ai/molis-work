@@ -1,3 +1,4 @@
+import { judgmentAvailable } from "@molis-ai/molis-work-service-models";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
@@ -12,7 +13,6 @@ import { AGENT_MCP_DESTINATION_ID } from "@molis-ai/molis-work-contracts/modules
 import { imagesActions } from "@molis-ai/molis-work-plugin-images";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
-import { judgmentAvailable } from "../apps/local-host/dist/judgment-model.js";
 import { judgmentAnswer } from "./fixtures/judgment-provider.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pinImageAccountByCard } from "./fixtures/images-runtime.js";

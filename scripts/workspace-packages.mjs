@@ -159,6 +159,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-connectors",
       "@molis-ai/molis-work-service-installer",
       "@molis-ai/molis-work-service-materials",
+      "@molis-ai/molis-work-service-models",
       "@molis-ai/molis-work-service-voice",
       "@molis-ai/molis-work-module-sync-replication",
       "@molis-ai/molis-work-service-prompts",
@@ -438,6 +439,19 @@ export const WORKSPACE_PACKAGES = [
       // Implicitly resolved via createRequire in stdio-mcp-launch.ts for the Feishu/Lark catalog MCP connector (mcp-methods.ts).
       "@larksuiteoapi/lark-mcp": "0.5.1"
     }
+  }),
+  // The models the person set up; what they need of the Host is one port, handed over in apps/local-host/src/model-host.ts.
+  entry("horizontal/models", "@molis-ai/molis-work-contracts/services/models", {
+    maturity: "production",
+    extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-host-base",
+      "@molis-ai/molis-work-kernel",
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-service-agent-host",
+      "@molis-ai/molis-work-service-connectors",
+      "@molis-ai/molis-work-service-prompts",
+      "@molis-ai/molis-work-storage"
+    ]
   }),
   // 62-4B-2e: installing and refreshing a Home's program, connecting coding tools, the web entry's background service, uninstalling and the
   // distribution packages; what they need of the Host is one port, handed over in apps/local-host/src/host-installer.ts.

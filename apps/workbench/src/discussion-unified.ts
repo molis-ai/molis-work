@@ -19,7 +19,7 @@ export function renderDiscussionBottomStream(): string {
       <p>${uiText("workbench.discussion.name-prompt")}</p>
       <form class="mw-disc-name-form" data-discussion-name-form>
         <input class="mw-input" type="text" placeholder="${uiText("workbench.discussion.name-placeholder")}" aria-label="${uiText("workbench.discussion.name-placeholder")}" required>
-        ${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.discussion.name-save"), attrs: { type: "submit" } })}
+        ${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.discussion.name-save"), type: "submit" })}
       </form>
     </div>
     ${renderButton({ variant: "ghost", size: "sm", icon: "back", label: uiText.text("workbench.discussion.back-place"), className: "mw-disc-back", attrs: { "data-discussion-back": "", hidden: "" } })}

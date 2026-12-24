@@ -1,5 +1,5 @@
 import { inPluginChangeRound } from "../apps/local-host/dist/partition-plugin-scope.js";
-import { resolvePrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
+import { resolvePrologueInference, bindPrologueInference } from "@molis-ai/molis-work-service-models";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { MATERIALS_NOTICE, judgmentRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -49,7 +49,7 @@ import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegis
 import { bindAgentDisplayWords } from "../apps/local-host/dist/agent-definitions/display-words.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
-import { bindPrologueInference, HOST_METHOD_OWNERS, hostJudgmentRuleEditPermission } from "@molis-ai/molis-work-app-local-host";
+import { HOST_METHOD_OWNERS, hostJudgmentRuleEditPermission } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";

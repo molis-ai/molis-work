@@ -42,9 +42,11 @@ import { skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withObservationSource, withToolAttempt } from "@molis-ai/molis-work-service-observation";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
-import { hostTextForCommit, textModelAvailability, textModelRequired, type HostCompleteText, type HostTextCommitResult, type HostTextRequestOptions } from "../host-complete-text.js";
+import {
+  hostTextForCommit, textModelAvailability, textModelRequired, type HostCompleteText, type HostTextCommitResult, type HostTextRequestOptions,
+  observeHostTextUsage,
+} from "@molis-ai/molis-work-service-models";
 import { hostLog, activeLocale } from "@molis-ai/molis-work-host-base";
-import { observeHostTextUsage } from "../host-complete-text.js";
 import { exportablePackage, hasPackage } from "../installed-release.js";
 import { activeSkillScenePlugins, builtinActiveSkillScenes, skillAudienceActive, type ActiveSkillScene } from "../plugin-scenes.js";
 import { liveObservation } from "../observation-live.js";

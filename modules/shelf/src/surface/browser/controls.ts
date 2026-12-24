@@ -309,7 +309,7 @@ function typedInEditor(page: ShelfPage, event: Event): void {
   if (!editor || !page.editing) return;
   const text = editor.value;
   page.editDraft = text;
-  const itemId = page.selected?.item_id;
+  const itemId = page.editBase?.id;
   if (page.editTimer) page.lifetime.clearTimeout(page.editTimer);
   page.editTimer = page.lifetime.timeout(() => {
     page.editTimer = 0;

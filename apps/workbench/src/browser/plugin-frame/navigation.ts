@@ -1,5 +1,5 @@
 import { SURFACE_LANDING_AT_EVENT, SURFACE_PUT_EVENT, type ContextActionChosen, type SurfaceLanding, type SurfaceLandingAt, type SurfacePut } from "@molis-ai/molis-work-contracts/services/contextual";
-import { CARRY_EDGE_EVENT, filesFromOutside, filesOf, isCarryStep, isDroppedFiles, putIn, reportCarry, stepIn, type CarriedLink, type CarryDetail, type CarryStep } from "../contextual/carry-source.js";
+import { CARRY_EDGE_EVENT, fileField, filesFromOutside, filesOf, isCarryStep, isDroppedFiles, putIn, reportCarry, stepIn, type CarriedLink, type CarryDetail, type CarryStep } from "../contextual/carry-source.js";
 import { playToEditor } from "./editor-playback.js";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import { createPortRpc, errorMessage, plainRecord } from "./port-rpc.js";
@@ -321,7 +321,8 @@ export function frameContext(
   scope.own(() => { answer = undefined; });
   scope.listen(root, SURFACE_LANDING_AT_EVENT, event => {
     const at = (event as CustomEvent<SurfaceLandingAt>).detail;
-    if (!at || !scope.visible) return;
+    // A view embedded in this page has taken the question already: the place is in there.
+    if (!at || !scope.visible || at.point && event.defaultPrevented) return;
     const box = frame.getBoundingClientRect();
     if (at.point) event.preventDefault();
     answer = at.point ? at.answer : undefined;
@@ -485,8 +486,6 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
   });
   // Files from another app: a page that wants them takes them. Of the rest the workbench is told, a few times a second while they are over it.
   const files = filesFromOutside(scope.signal), outside = (event: DragEvent) => event.isTrusted && files(event);
-  // A file field takes what is let go on it by itself, a folder too, and nothing on the event says so.
-  const fileField = (target: EventTarget | null) => target instanceof HTMLInputElement && target.type === "file";
   let told = 0;
   scope.listen(window, "dragover", event => {
     const { dataTransfer, clientX: x, clientY: y } = event as DragEvent;

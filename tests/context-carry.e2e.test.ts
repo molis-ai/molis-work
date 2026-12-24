@@ -159,6 +159,69 @@ test("a whole document goes into the message box by its tab, or by its tab's men
   await waitFor("document.activeElement?.closest('.mw-carry-ways') && document.activeElement.textContent === '说给助理'");
   await evaluate("document.activeElement.click()");
   await waitFor(`${taken} === 1 && ${named}`);
+  // Once more: it is there already, which is said.
+  await evaluate(`document.querySelector('${tab}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${at.x}, clientY: ${at.y} }))`);
+  await waitFor("document.querySelector('[data-tab-menu-action=\"put\"]')?.getClientRects().length");
+  await evaluate("document.querySelector('[data-tab-menu-action=\"put\"]').click()");
+  await waitFor("document.activeElement?.closest('.mw-carry-ways') && document.activeElement.textContent === '说给助理'");
+  await evaluate("document.activeElement.click()");
+  await waitFor("[...document.querySelectorAll('.placement-toast')].some(card => card.innerText.includes('已经放过了'))");
+  assert.equal(await evaluate(taken), 1);
+
+  // Open a second time beside itself, a document takes none of its own words from the other half, and says so before they are let go.
+  await evaluate(`document.querySelector('${tab}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${at.x}, clientY: ${at.y} }))`);
+  await waitFor("document.querySelector('[data-tab-menu-action=\"beside\"]')?.getClientRects().length");
+  await evaluate("document.querySelector('[data-tab-menu-action=\"beside\"]').click()");
+  const halves = `[...document.querySelectorAll('[data-tab-pane] iframe[data-plugin-frame="${b.pages}"]')].filter(frame => frame.getClientRects().length)`;
+  await waitFor(`${halves}.length === 2`);
+  await evaluate(`${halves}.forEach((frame, index) => frame.dataset.half = index)`);
+  const first = await pluginFrameBrowser(t, b, b.pages, undefined, '[data-half="0"]'), second = await pluginFrameBrowser(t, b, b.pages, undefined, '[data-half="1"]');
+  for (const half of [first, second]) await half.waitFor("document.querySelectorAll('.ProseMirror p').length === 2 && document.querySelectorAll('.ProseMirror p')[1].getClientRects().length");
+  const corner = (half: number) => evaluate<{ left: number; top: number }>(`(() => { const { left, top } = document.querySelector('[data-half="${half}"]').getBoundingClientRect(); return { left, top }; })()`);
+  const picked = await first.evaluate<{ x: number; y: number }>("(() => { const editor = document.querySelector('.ProseMirror'), words = document.createTreeWalker(editor.querySelector('p'), NodeFilter.SHOW_TEXT).nextNode(); editor.focus(); getSelection().setBaseAndExtent(words, 0, words, 2); const box = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()", undefined, "person");
+  await waitFor(handy);
+  const line = await second.evaluate<{ x: number; y: number }>("(() => { const r = document.querySelectorAll('.ProseMirror p')[1].getBoundingClientRect(); return { x: r.left + 2, y: r.top + r.height / 2 }; })()");
+  const [near, far] = [await corner(0), await corner(1)], from = { x: near.left + picked.x, y: near.top + picked.y }, to = { x: far.left + line.x, y: far.top + line.y };
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, to);
+  await chip("这里放不了");
+  await mouse("mouseReleased", to.x, to.y);
+  await waitFor(`${clean} && !document.querySelector('.mw-carry-ways')`);
+});
+
+test("a drag that only passed over a document does not stand in the way of putting something there later", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { left, right, pages, id, projectId, homeDirectory, title, evaluate, waitFor, frameAt, mouse, carry, chip, take, command, sessionId } = b;
+  const line = await right.evaluate<{ x: number; y: number }>("(() => { const r = document.querySelectorAll('.ProseMirror p')[1].getBoundingClientRect(); return { x: r.left + 2, y: r.top + r.height / 2 }; })()"), frame = await frameAt(pages), to = { x: frame.left + line.x, y: frame.top + line.y };
+  await carry(await take(title), to);
+  await chip("放在这里");
+  await left.frameCommand("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await waitFor(clean);
+  await mouse("mouseReleased", to.x, to.y);
+
+  // The document is written on, and the cursor comes to stand where the drag had been.
+  await right.evaluate("(() => { const editor = document.querySelector('.ProseMirror'), words = document.createTreeWalker(editor.querySelectorAll('p')[1], NodeFilter.SHOW_TEXT).nextNode(); editor.focus(); getSelection().collapse(words, words.data.length); })()", undefined, "person");
+  await right.frameCommand("Input.insertText", { text: "带伞。" });
+  const written = () => { const store = openPagesStore(homeDirectory, projectId!); try { return JSON.stringify(store.get(id).body); } finally { store.close(); } };
+  for (let turn = 0; turn < 100 && !written().includes("带伞"); turn++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.ok(written().includes("带伞"), "saved");
+  await right.evaluate("(() => { const words = document.createTreeWalker(document.querySelectorAll('.ProseMirror p')[1], NodeFilter.SHOW_TEXT).nextNode(); getSelection().collapse(words, 0); })()", undefined, "person");
+
+  // By the keyboard: M on the bar beside what is in hand lists the places.
+  await left.evaluate("getSelection().removeAllRanges()");
+  await waitFor(`!${handy}`);
+  await left.evaluate("(() => { const heading = document.querySelector('[data-assistant-context] h1'), text = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT).nextNode(), from = text.data.search(/\\S/); getSelection().removeAllRanges(); getSelection().setBaseAndExtent(text, from, text, from + 2); })()");
+  await waitFor(handy);
+  await evaluate("document.querySelector('.mw-ctx:not([hidden]) button[data-key]').focus()");
+  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "m", code: "KeyM", windowsVirtualKeyCode: 77 }, sessionId);
+  const way = `[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent === '入场指引 · 插入到光标处')`;
+  await waitFor(way);
+  await evaluate(`${way}.click()`);
+  const confirm = `[...document.querySelectorAll('.pages-pop button')].find(button => !button.hidden && button.textContent === ${JSON.stringify(words("pages.landing.put-in"))})`;
+  await right.waitFor(confirm);
+  await right.evaluate(`${confirm}.click()`);
+  await right.waitFor(`document.querySelectorAll('.ProseMirror p')[1].textContent === ${JSON.stringify(title.slice(0, 2) + "雨天改走西门。带伞。")}`);
 });
 
 test("with a Coding session in front, what is let go over the message box is that session's material, and nobody else's", { timeout: 180_000 }, async t => {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 
-import type { HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import type { HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
 import { LocalMcpServer, MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";

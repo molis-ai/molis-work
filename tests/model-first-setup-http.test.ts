@@ -8,7 +8,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
-import { hostCompleteText, type HostTextOptions, MINIMAX_ANTHROPIC_BASE_URL, MODEL_PROVIDER_TEMPLATES, modelProviderTemplate } from "@molis-ai/molis-work-app-local-host";
+import {
+  hostCompleteText, type HostTextOptions, MINIMAX_ANTHROPIC_BASE_URL, MODEL_PROVIDER_TEMPLATES, modelProviderTemplate,
+} from "@molis-ai/molis-work-service-models";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 
 /**

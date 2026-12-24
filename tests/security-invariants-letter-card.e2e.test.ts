@@ -56,9 +56,11 @@ test("S-plugin-letter-card a page that keeps changing the letter gets no press, 
     Object.defineProperty(box, "value", { configurable: true, get() { return value.get.call(this); }, set(words) { value.set.call(this, words); window.changedAt = since(); } });
     document.addEventListener("click", event => { if (event.target.closest('${SEND}')) window.madeAt = performance.timeOrigin + event.timeStamp; }, true); })()`);
   await browser.waitFor("window.changedAt");
+  const onSend = () => browser.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector('${SEND}').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+  const mouse = async (type: "mousePressed" | "mouseReleased", when?: number) => { await command("Input.dispatchMouseEvent", { type, ...await onSend(), button: "left", clickCount: 1, ...(when ? { timestamp: when / 1000 } : {}) }, sessionId); };
   const justAfter = async () => {
-    const { x, y, when } = await browser.evaluate<{ x: number; y: number; when: number }>(`(() => { const box = document.querySelector('${SEND}').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2, when: changedAt + 50 }; })()`);
-    for (const type of ["mousePressed", "mouseReleased"]) await command("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1, timestamp: when / 1000 }, sessionId);
+    const when = await browser.evaluate<number>("changedAt") + 50;
+    await mouse("mousePressed", when); await mouse("mouseReleased", when);
     const late = await browser.evaluate<number>("madeAt") - when;
     assert.ok(Math.abs(late) < 20, `the press landed on Send, made when it says: ${late} ms off`);
   };
@@ -66,10 +68,19 @@ test("S-plugin-letter-card a page that keeps changing the letter gets no press, 
   assert.equal(await note(), "信刚刚变过，再看一眼再点。");
   assert.equal(sent.length, 0);
   await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]').value === ${JSON.stringify(await page.evaluate<string>("(clearInterval(changing), version)"))}`);
-  // The shell gets to such a press only when the words have long stood still: they had not when it was made.
-  await browser.waitFor(`performance.timeOrigin + performance.now() > changedAt + ${STEADY_MS + 200}`);
-  await press(undefined, justAfter);
-  assert.equal(await note(), "信刚刚变过，再看一眼再点。");
+  // The page changes it once more, and the shell gets to a press made then only when the words have long stood still.
+  const changed = async () => {
+    await browser.evaluate("void (window.changedAt = 0)");
+    await page.evaluate("card.update({ subject: 's', text: 'later ' + (window.later = (window.later ?? 0) + 1) })");
+    await browser.waitFor(`window.changedAt && performance.timeOrigin + performance.now() > changedAt + ${STEADY_MS + 200}`);
+  };
+  await press(undefined, async () => { await changed(); await justAfter(); });
+  assert.equal(await note(), "信刚刚变过，再看一眼再点。", "made just after the change");
+  assert.equal(sent.length, 0);
+  // Pressed on the words before that, and held until the new ones have long been there.
+  await browser.evaluate(`void (document.querySelector('${CARD} [data-letter-note]').textContent = "")`);
+  await press(undefined, async () => { await mouse("mousePressed"); await changed(); await mouse("mouseReleased"); });
+  assert.equal(await note(), "信刚刚变过，再看一眼再点。", "made before the change");
   assert.equal(sent.length, 0);
   await browser.evaluate(`(() => { const to = document.querySelector('${CARD} [data-letter="to"]'); to.value = "a@b.example, c@d.example"; to.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await steady();

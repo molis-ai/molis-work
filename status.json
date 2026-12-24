@@ -1,6 +1,6 @@
 {
   "revision": "2eb732330e1a11a73db466c6768f13446d673100",
-  "generatedAt": "2026-12-24T20:37:18Z",
+  "generatedAt": "2026-12-24T20:51:27Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -7027,8 +7027,8 @@
       "batch": "122",
       "title": "整理主线，把事项转成业务对象",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

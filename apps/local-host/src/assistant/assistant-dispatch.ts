@@ -333,7 +333,7 @@ export class AssistantDispatch {
       return this.result(work, outcome, latest.ref.run_id, stillCurrent, intent?.draftCurrent);
     }
     // Only a round that starts now takes it: words for a round under way go to that round as they always did.
-    intent = this.inDefaultFolder(work, intent, writtenBy);
+    intent = this.inFolder(work, intent, writtenBy);
     return startFreshAssistantRound({
       store: this.store, ports: this.ports, actorId: this.actorId, now: this.now,
       starting: this.starting, titles: this.titles, chosenMemory: this.chosenMemory,
@@ -355,18 +355,19 @@ export class AssistantDispatch {
   }
 
   /**
-   * A round the person starts in the workbench without naming a folder works in the default one (user decision 2026-12-23), and so does what
-   * the Host goes on with of a round that did, by itself or because the person had it asked or done again. It is held and checked like one they
-   * chose. A plugin page's words take none, and a folder the person chose stays with its own round (S-assistant-round-folder).
+   * The folder a round works in when its start named none (user decisions 2026-12-23). What the person says themselves in the workbench works
+   * in the default one. What the Host goes on with, by itself or because the person had it asked or done again, stays in the folder of the round
+   * it goes on with, one the person chose included, until they speak again. It is held and checked anew each time; one that cannot be used now
+   * is said, never swapped for another. A plugin page's words take none (S-assistant-round-folder).
    */
-  private inDefaultFolder(work: StoredWork, intent: SendIntent | undefined, writtenBy: StoredRound["written_by"]): SendIntent | undefined {
-    if (intent?.folder || intent?.report_only || assistantRoleOf(work) !== ASSISTANT_ROLE_ID) return intent;
+  private inFolder(work: StoredWork, intent: SendIntent | undefined, writtenBy: StoredRound["written_by"]): SendIntent | undefined {
+    if (intent?.folder || intent?.report_only || assistantRoleOf(work) !== ASSISTANT_ROLE_ID || !this.ports.defaultFolder) return intent;
     const from = intent?.default_folder ? undefined : intent?.goes_on_run ? this.store.rounds(work.work_id).find(round => round.run_id === intent.goes_on_run)
       : writtenBy === "host" ? this.store.rounds(work.work_id, 1)[0] : undefined;
-    if (!intent?.default_folder && !(from?.folder?.default && !from.report_only)) return intent;
-    if (!this.ports.defaultFolder) return intent;
-    const folder = this.ports.defaultFolder(ownerOf(work));
-    return { ...intent, ...(folder ? { folder } : { no_folder: true as const }) };
+    if (!intent?.default_folder && (!from?.folder || from.report_only)) return intent;
+    const chosen = from?.folder?.default ? undefined : from?.folder;
+    const folder = chosen ? this.ports.chosenFolder?.(ownerOf(work), chosen.workspace_id) : this.ports.defaultFolder(ownerOf(work));
+    return { ...intent, ...(folder ? { folder } : { no_folder: chosen?.name ?? "the default folder" }) };
   }
 
   /** Every action this scope offers to agents, by whether it can run now. The Host re-checks each one at start and at dispatch. */
@@ -565,7 +566,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     const { offered, unavailable } = await deps.actionTools(authority);
     if (!work.thread_round) materials = sourceMaterials(materials);
     const [ready, activityTitleMap]: [RoundMaterials, CapabilityTitles] = await Promise.all([
-      work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? "unavailable" : undefined)),
+      work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? { unavailable: intent.no_folder } : undefined)),
       activityTitles(ports, work, offered),
     ]);
     prepared = ready;

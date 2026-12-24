@@ -574,7 +574,7 @@ async function assistantJourney(t: import("node:test").TestContext, script: Arra
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const defaultFolder = (partition: string) => { const held = holdRoundFolder(() => [{ workspace_id: "own", name: "Own", access: "read_write", canonical_path: root }], partition, "own"); return { ...held, folder: { ...held.folder, default: true as const } }; };
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目",
-    ...(inDefault ? { defaultFolder } : {}) }, "web-user");
+    ...(inDefault ? { defaultFolder, chosenFolder: (partition: string, id: string) => holdRoundFolder(() => [{ workspace_id: id, name: "Venue", access: "read", canonical_path: root }], partition, id) } : {}) }, "web-user");
   const completed = (id: string) => until(async () => {
     const view = await service.read(id);
     if (view.work.state === "failed") throw new Error(JSON.stringify(view.problem ?? view.rounds.at(-1)?.stop_reason));
@@ -636,7 +636,7 @@ test("a person brings a project folder by Send or by answering ask-user, for tha
   await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller), { code: "assistant.stale" });
 });
 
-test("the default folder is for what the person sends and what the Host goes on with of it; a page's words, a chosen folder's next step and a report take none", { timeout: 60_000 }, async t => {
+test("the default folder is for what the person sends, and what the Host goes on with stays where it was, a chosen folder included, until they speak again; a page's words and a report take none", { timeout: 60_000 }, async t => {
   const gate = Promise.withResolvers<void>();
   t.after(() => gate.resolve());
   const { service, store, root, project, completed } = await assistantJourney(t, [async () => { await gate.promise; return reply(undefined, "好的。"); }], [], true);
@@ -654,7 +654,7 @@ test("the default folder is for what the person sends and what the Host goes on 
   gate.resolve();
   assert.deepEqual([(await completed(mine)).rounds[0]?.folder, await goesOn(mine)], [own, own]);
   const chosen = (await send("req-own-2", { workspace_id: "venue" })).work.work_id;
-  assert.deepEqual([(await completed(chosen)).rounds[0]?.folder?.workspace_id, await goesOn(chosen)], ["venue", undefined]);
+  assert.deepEqual([(await completed(chosen)).rounds[0]?.folder?.workspace_id, await goesOn(chosen), await goesOn(chosen)].map(folder => typeof folder === "object" ? folder.workspace_id : folder), ["venue", "venue", "venue"]);
   await send("req-own-3", { work_id: chosen });
   assert.deepEqual((await completed(chosen)).rounds.at(-1)?.folder, own);
   const page = (await service.send({ text: "搭好页面", request_id: "req-own-4", written_by: "page" }, { project_ref: project })).work.work_id;

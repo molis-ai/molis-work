@@ -54,6 +54,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   terminals?: Pick<AssistantTerminals, "view">;
   /** The default folder of a project or of the personal space, held for one round that names none; none where the Assistant may not read it. */
   defaultFolder?: import("./assistant-hosted.js").HoldFolder;
+  /** A folder the person chose for an earlier round, held again for what goes on with that round; none where it cannot be used now. */
+  chosenFolder?: (project: string, workspaceId: string) => ReturnType<import("./assistant-hosted.js").HoldFolder>;
   /** The Home's Agent Host, ready to run. */
   host(): Promise<AgentHost>;
   /** A draft in a Home whose runtime has been used can have a grant before its first round. */
@@ -122,7 +124,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
 
 /** The page acting for this request, bound to its own partition. */
 export interface AssistantCaller {
-  /** Only the workbench's own Send / answer can hold a folder, or go on in the default one. */
+  /** Only the workbench's own Send / answer can hold a folder, or go on in the one an earlier round had. */
   holdFolder?(project: string, id: string): ReturnType<typeof holdRoundFolder>;
   readonly allowConnectionChoice?: boolean;
   /** Attested by the protected send owner, never read from a business input. */

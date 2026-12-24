@@ -56,9 +56,9 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   folder?: ReturnType<typeof import("./assistant-service-shared.js").holdRoundFolder>;
   /** The person sent this in the workbench and named no folder: the round works in the default one. */
   default_folder?: true;
-  /** It should have worked in the default folder, which cannot be used now: gone from the disk, or no longer open to the Assistant. */
-  no_folder?: true;
-  /** The round this one goes on with, when its words are not the person's: it works in the default folder when that one did. */
+  /** The name of the folder it should have worked in and cannot use now: gone from the disk, or no longer open to the Assistant. */
+  no_folder?: string;
+  /** The round this one goes on with, when its words are not the person's: it works in the folder that one had. */
   goes_on_run?: string;
   folderAnswerRun?: string;
   /** Host-only, from the same scoped read as the supplied role bodies. */

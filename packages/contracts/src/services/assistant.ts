@@ -612,7 +612,7 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   written_by?: "page";
   /**
    * With `written_by: "page"`: the round of this work the person had the workbench go on with (done again with other Skills, looked at again
-   * once they handed the browser back). It works in the default folder when that round did, as a re-ask does.
+   * once they handed the browser back). It works in the folder that round had, as a re-ask does.
    */
   goes_on_run?: string;
   /** The running or queued turn the user addressed. Never retarget an in-flight input at a different turn. */

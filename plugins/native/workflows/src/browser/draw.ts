@@ -39,7 +39,7 @@ export function drawList({ ui, listEl }: WorkflowsPage): void {
   }
   const rows = ui.list.map(flow => {
     const title = flow.title || t.text("workflows.flow.untitled"), last = flow.last_run, here = ui.flow?.workflow_id === flow.workflow_id;
-    const note = last && open(last.state) ? runWords(last.state) : flow.on && flow.start?.time ? recurrenceTimingText(flow.start.time) : last ? when(last.updated_at) : "";
+    const note = last && open(last.state) ? runWords(last.state) : flow.on && flow.start?.time ? recurrenceTimingText(flow.start.time) : flow.on && flow.start?.watch ? t.text("workflows.start.thing-changes", { thing: t.text("common.punctuation.quoted", { value: flow.start.watch.title }) }) : last ? when(last.updated_at) : "";
     return `<button type="button" class="wf-row directory-list-row${here ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}" data-frame-asset-title="${esc(title)}"${here ? ' aria-current="page"' : ""}>`
       + `<span class="wf-row__title">${esc(title)}</span><span class="wf-row__note"${last && last.state !== "running" && open(last.state) ? " data-you" : ""}>${esc(note)}</span></button>`;
   }).join("");

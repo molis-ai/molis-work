@@ -109,7 +109,7 @@ export function hostCallReports(host: { readonly callLog?: ActionCallLog; readon
       finally {
         const directory = home();
         if (directory && action.plugin && observation.outcome.ok && !observation.aborted) {
-          settledPluginRefresh(pluginPagesFor(directory), caller, action, observation);
+          settledPluginRefresh(directory, pluginPagesFor(directory), caller, action, observation);
         }
       }
     },

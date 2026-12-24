@@ -96,10 +96,16 @@ function parseSource(raw: unknown): ValueSource {
 /** When a workflow is to start by itself, from input. A rule that can never come round is refused like any other shape that is not one. */
 export function parseStart(raw: unknown): WorkflowStart {
   if (!record(raw)) return refuse("Malformed start");
-  if (raw.time === undefined || raw.time === null) return {};
+  const watch = parseWatch(raw.watch);
+  if (raw.time === undefined || raw.time === null) return watch;
   const time = raw.time as NonNullable<WorkflowStart["time"]>;
   if (!record(raw.time) || !record(raw.time.rule) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(words(raw.time.time)) || recurrenceProblem(time.rule, time.start) || time.time_zone !== null && !isTimeZone(time.time_zone)) return refuse("Repeat rule cannot be used");
-  return { time: { rule: time.rule, start: time.start, time: time.time, time_zone: time.time_zone } };
+  return { time: { rule: time.rule, start: time.start, time: time.time, time_zone: time.time_zone }, ...watch };
+}
+function parseWatch(raw: unknown): Pick<WorkflowStart, "watch"> {
+  if (raw === undefined || raw === null) return {};
+  if (!record(raw) || ![raw.owner, raw.kind, raw.id].every(part => words(part).trim())) return refuse("Malformed watched object");
+  return { watch: { owner: words(raw.owner), kind: words(raw.kind), id: words(raw.id), title: words(raw.title) } };
 }
 
 function parseReference(raw: unknown): ExactActionReference {

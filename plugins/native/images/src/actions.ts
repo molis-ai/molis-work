@@ -214,7 +214,7 @@ export function bindImagePublications(
 }
 
 const subjectReader = defineSubjectContextAction("images.subject.read", "image_job", "image generation record", ["images:read"]);
-const searchKinds = [{ kind: "image_job", title: "Generation record", surface: IMAGES_PLUGIN_ID, glyph: "image" }];
+const searchKinds = [{ kind: "image_job", title: "Generation record", surface: IMAGES_PLUGIN_ID, glyph: "image", watchable: true } as const];
 const searchEntries = defineSearchEntriesAction("images.search.entries", searchKinds, "image generation records", ["images:read"]);
 const imagesSearchActions = {
   // The source announces its own changes (an empty policy), so the index trusts a listed revision until it is invalidated.
@@ -280,7 +280,7 @@ const jobSchema = {
 const changed = object({ job: jobSchema });
 const pageRequest = object({ cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } }, []);
 const historyPage = object({ items: array(jobSchema), next_cursor: { type: ["string", "null"] } });
-type ActionOptions = Partial<Pick<ActionDefinition["action"], "execution" | "subject_kinds" | "invalidates">>;
+type ActionOptions = Partial<Pick<ActionDefinition["action"], "execution" | "subject_kinds" | "removes_subject" | "invalidates">>;
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, scope: "project", input: S, output: ActionSchema, permissions: readonly string[], options: ActionOptions = {}) =>
   createActionDefinition<InferActionInput<S>, O>(`images.${name}`, operation, {
     title, description,
@@ -314,7 +314,7 @@ export const imagesActions = {
   get: role(define<{ job: ImageJob }>()("jobs.get", "读取生图任务", "Check the current status and results of a single image generation job without calling the provider again. Read-only.", "query", "project", object({ id }), changed, ["images:read"]), "generations.get"),
   start: role(define<{ job: ImageJob }>()("jobs.start", "生成图片", "Start a persistent, metered job with the original prompt and a known connection_id for an available service. Generation requires authorization and does not grant access to service settings. Reuse request_id on retry and check images.jobs.get. Disconnecting does not cancel the job.", "local_write", "project", generateInput, changed, ["images:generate", "model:invoke", IMAGES_FILES_WRITE], { execution: { cost: "metered" }, subject_kinds: ["image_job"], invalidates: [] }), "generate"),
   cancel: define<{ job: ImageJob }>()("jobs.cancel", "停止本机等待", "Stop waiting locally for the current job without restarting it. The provider may still generate the image or charge for it.", "local_write", "project", object({ id }), changed, ["images:generate"], { subject_kinds: ["image_job"], invalidates: [] }),
-  delete: define<{ deleted: true }>()("jobs.delete", "删除生成记录", "Permanently delete a terminal job and its local image files. Cancel a running job first.", "destructive", "project", object({ id }), object({ deleted: { const: true } }), ["images:delete", "images:read", IMAGES_FILES_WRITE], { subject_kinds: ["image_job"], invalidates: IMAGE_JOB_TOPICS }),
+  delete: define<{ deleted: true }>()("jobs.delete", "删除生成记录", "Permanently delete a terminal job and its local image files. Cancel a running job first.", "destructive", "project", object({ id }), object({ deleted: { const: true } }), ["images:delete", "images:read", IMAGES_FILES_WRITE], { subject_kinds: ["image_job"], removes_subject: true, invalidates: IMAGE_JOB_TOPICS }),
   image: role(define<{ base64: string; mime_type: string; filename: string }>()("images.read", "读取生成图片", "Read the generated image bytes as Base64, MIME type and file name from the saved job.", "query", "project", object({ id, image_id: id }), object({ base64: text, mime_type: mime, filename: text }), ["images:read"]), "image.read"),
   editCopy: define<{ job: ImageJob }>()("jobs.edit_copy", "编辑副本", "Update the prompt or caption of a saved copy (status saved). This does not generate an image or call the provider.", "local_write", "project", object({ id, prompt: id }), changed, ["images:read", "images:write"], { subject_kinds: ["image_job", "generated_image"], invalidates: [] }),
   saveCopy: saveCopyDef,

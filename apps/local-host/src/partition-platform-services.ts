@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, lstatSync } from "node:fs";
 import path from "node:path";
-import { type ActionCallContext, ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionSubject, ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OverviewReadRequest, OverviewReadResult, PluginDueClient, PluginDueEntry, PluginManifest, PluginPersonSettingsClient, PluginPersonSettingsDeclaration, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { DueRepeat } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -13,6 +13,7 @@ import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { DUE_REGISTRY_STORE, type DueEntryOwner, type DueEntryRecord, type DueExpiredRecord, type DueRegistry, DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { openOverviewIndex, type OverviewGrant, type OverviewLibrary, overviewReach, OverviewService } from "@molis-ai/molis-work-service-search";
 import { createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, type DerivedIndex, homeSqlitePath, type LibraryTransactionHooks, openEvidenceLedger, openHomeSqliteFile, openSqliteConnection, runWithMolisWorkHome, SQLITE_BUSY_TIMEOUT_MS, TEXT_SEARCH_STORE } from "@molis-ai/molis-work-storage";
+import type { DueWatch } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { attentionOverviewNotificationRows } from "./attention-reader.js";
 import { dropHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey, hostLog } from "@molis-ai/molis-work-host-base";
 import { outlivesCall } from "./extension-host/marshal.js";
@@ -23,6 +24,7 @@ import type { PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { assertOwnPartitionFile, partitionPluginScope, type PartitionPluginScope } from "./partition-plugin-scope.js";
 import { openPersonSettings, PERSON_SETTINGS_STORE, type PersonSettingsCaller, type PersonSettingsInstallation } from "./person-settings/index.js";
 import { platformChanged } from "./platform-sync-catalog.js";
+import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-callers.js";
 
 /**
  * The platform services the unified partitions add in the Home (specs/unified-partition-plugins §4.1, §5, §6.1, batch 106), put together
@@ -190,6 +192,22 @@ export function registerPartitionDue(home: string, owner: DueEntryOwner, entry: 
   try { return due.register(owner, entry); } finally { due.close(); }
 }
 
+/**
+ * Objects of a plugin changed in a partition: whatever waits for one of them (`services.due.watch`) falls due a while later. The caller's own
+ * account of which piece of work it is on goes with it. Without the Host's running services nobody waits.
+ */
+export function partitionObjectsChanged(home: string, partitionId: string, pluginUuid: string, subjects: readonly ActionSubject[], caller?: Pick<ActionCallContext, "pieces_of_work">, gone = false): void {
+  runningPartitionPlatformServices(home)?.objectsChanged(partitionId, pluginUuid, subjects, caller?.pieces_of_work ?? [], gone);
+}
+
+/** As `registerPartitionDue`, for an entry that waits for an object to change. */
+function watchPartitionDue(home: string, owner: DueEntryOwner, entryKey: string, watch: DueWatch): void {
+  const services = runningPartitionPlatformServices(home);
+  if (services) { services.due.watch(owner, entryKey, watch); return; }
+  const due = openDueRegistry(home);
+  try { due.watch(owner, entryKey, watch); } finally { due.close(); }
+}
+
 /** As `registerPartitionDue`, for an entry that repeats; null when its rule has no time left. */
 function repeatPartitionDue(home: string, owner: DueEntryOwner, entryKey: string, timing: DueRepeat): DueEntryRecord | null {
   const services = runningPartitionPlatformServices(home);
@@ -331,6 +349,13 @@ export class PartitionPlatformServices {
     const record = this.due.register(owner, entry);
     this.timer.arm();
     return record;
+  }
+
+  objectsChanged(partitionId: string, pluginUuid: string, subjects: readonly ActionSubject[], pieces: readonly { readonly plugin_uuid: string; readonly work: string }[], gone: boolean): void {
+    let waited = false;
+    // A change that cannot be noted is no reason to fail what made it.
+    for (const { kind, id } of subjects) try { waited = this.due.changed(partitionId, { plugin_uuid: pluginUuid, kind, id }, pieces, gone) || waited; } catch { continue; }
+    if (waited) this.timer.arm();
   }
 
   cancelDue(owner: DueEntryOwner, entryKey: string): boolean {
@@ -670,6 +695,7 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
  * platform's, never registered here). Through the Host's running services when there are some, so the timer is armed at once; else straight
  * to the registry, armed when the Host next starts.
  */
+const WATCH_QUIET_MS = 2 * 60_000, WATCH_MOST_MS = 30 * 60_000;
 export function pluginDueFor(home: string | undefined, scope: PartitionPluginScope | undefined, manifest: PluginManifest, instance: Instance, assertActive: () => void): PluginDueClient | undefined {
   if (!scope || home === undefined) return undefined;
   const matchesScope = scope.plugin_id === manifest.plugin_uuid && scope.install_id === instance.install_id;
@@ -705,6 +731,14 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
       assertPluginActionCurrent(instance);
       const record = repeatPartitionDue(home, owner, entryKey, timing);
       return record && entry(record);
+    },
+    watch(entryKey, { subject, quiet_ms = WATCH_QUIET_MS, most_ms = Math.max(WATCH_MOST_MS, quiet_ms) }) {
+      assertActive();
+      assertPluginActionCurrent(instance);
+      if (subject.plugin_uuid !== manifest.plugin_uuid && !manifest.permissions.some(({ permission }) => permission === ACTIONS_DELEGATE_PERMISSION)) {
+        throw new ActionError("actions.forbidden", "Watching another plugin's object needs actions:delegate", { text_key: "common.error.forbidden" });
+      }
+      watchPartitionDue(home, owner, entryKey, { subject: { plugin_uuid: subject.plugin_uuid, kind: subject.kind, id: subject.id }, quiet_ms, most_ms });
     },
     cancel(entryKey) {
       assertActive();

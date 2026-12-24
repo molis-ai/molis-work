@@ -132,5 +132,14 @@ export interface MemoryTidied {
   pairs: import("./memory.js").MemoryPair[];
   last_upkeep: import("./memory.js").MemoryUpkeepReport | null;
 }
-/** What one conversation did with memories: those it was given, those noted from it, and the cards its AI may not open. */
-export interface MemoryRound { used: string[]; learned: string[]; reader: MemoryReaderCards }
+/** What one conversation did with memories. */
+export interface MemoryRound {
+  /** Those its answers were given, the latest first. */
+  used: string[];
+  /** Those noted from it, which are on the page like any other. */
+  noted: string[];
+  /** Those kept for this conversation alone: on no page but here, so with their words. */
+  own: { memory_id: string; text: string }[];
+  /** Its AI, with the cards it may not open. */
+  reader: MemoryReaderCards;
+}

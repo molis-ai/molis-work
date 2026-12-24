@@ -1,6 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MemoryBoard, MemoryBoardRow, MemoryCard, MemoryCardGuide, MemoryCardReader, MemoryCategory, MemoryItem, MemoryRound, MemoryTidied } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryBoard, MemoryBoardRow, MemoryCard, MemoryCardGuide, MemoryCardReader, MemoryCategory, MemoryItem, MemoryRound, MemorySessionTarget, MemoryTidied } from "@molis-ai/molis-work-contracts/services/memory";
 import { renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { askHtml, didHtml, pairHtml } from "./asks.js";
 import { spacesPicker } from "./places.js";
@@ -24,7 +24,11 @@ interface Shown {
   item?: MemoryItem;
   readers?: MemoryCardReader[];
   /** Each with the words it had then, for one that is gone by now. */
-  round?: { used: Map<string, string>; left: Map<string, string>; learned: readonly string[]; reader?: MemoryRound["reader"]; failure?: unknown };
+  round?: { used: Map<string, string>; left: Map<string, string>; noted: readonly string[]; own: MemoryRound["own"]; reader?: MemoryRound["reader"]; failure?: unknown };
+  /** 「忘掉这次对话记下的」 was pressed: asked where it was, as nothing brings those back. */
+  clearing?: boolean;
+  /** The conversation this block is about, as its memories are asked for. */
+  session?: MemorySessionTarget;
   tidied?: MemoryTidied;
   failure?: unknown;
   /** The words picked for erasing, by their place in the text. */
@@ -52,20 +56,21 @@ function passages(text: string, picked: ReadonlySet<number>): string[] {
 }
 
 /** A conversation's memories are asked for where the conversation is. */
-const conversation = (project: string | null, kind: string, id: string, plugin?: string, provider?: string) => molisWorkRequest<MemoryRound>(`${project ? "/projects/" + encodeURIComponent(project) : ""}/api/memory/sessions/${
-  [kind, ...(plugin ? [plugin] : []), id, "round"].map(encodeURIComponent).join("/")}${provider ? "?memory_session_provider=" + encodeURIComponent(provider) : ""}`);
-async function readSession({ kind, id, project_id, plugin_id, provider_id }: Extract<SideTarget, { session: unknown }>["session"]): Promise<NonNullable<Shown["round"]>> {
-  const { used, learned, reader } = await conversation(project_id, kind, id, plugin_id, provider_id);
-  return { used: new Map(used.map(one => [one, ""])), left: new Map(), learned, reader };
+const conversationPath = ({ kind, id, project_id, plugin_id, provider_id }: MemorySessionTarget, what: "round" | "clear") => `${project_id ? "/projects/" + encodeURIComponent(project_id) : ""}/api/memory/sessions/${
+  [kind, ...(plugin_id ? [plugin_id] : []), id, what].map(encodeURIComponent).join("/")}${provider_id ? "?memory_session_provider=" + encodeURIComponent(provider_id) : ""}`;
+async function readSession(session: MemorySessionTarget): Promise<NonNullable<Shown["round"]>> {
+  const { used, ...rest } = await molisWorkRequest<MemoryRound>(conversationPath(session, "round"));
+  return { used: new Map(used.map(one => [one, ""])), left: new Map(), ...rest };
 }
 /** The Assistant's work says itself what each round was given and what had no room; the rest is asked as of any conversation. */
-async function readWork(id: string): Promise<NonNullable<Shown["round"]>> {
+async function readWork(id: string): Promise<{ round: NonNullable<Shown["round"]>; session: MemorySessionTarget }> {
   const view = await molisWorkRequest<AssistantWorkView>("/api/assistant/works/" + encodeURIComponent(id)), used = new Map<string, string>(), left = new Map<string, string>();
   for (const one of view.rounds) { for (const item of one.memories_used?.used ?? []) used.set(item.memory_id, item.text); for (const item of one.memories_used?.omitted ?? []) left.set(item.memory_id, item.text); }
   for (const one of used.keys()) left.delete(one);
   // Before its first answer there is no conversation to ask about yet.
-  if (!view.rounds.length) return { used, left, learned: [] };
-  return conversation(view.work.scope.project_id, "assistant", id).then(({ learned, reader }) => ({ used, left, learned, reader }), failure => ({ used, left, learned: [], failure }));
+  const session: MemorySessionTarget = { kind: "assistant", id, project_id: view.work.scope.project_id }, nothing = { used, left, noted: [], own: [] };
+  const round = !view.rounds.length ? nothing : await molisWorkRequest<MemoryRound>(conversationPath(session, "round")).then(rest => ({ ...rest, used, left }), failure => ({ ...nothing, failure }));
+  return { round, session };
 }
 
 /** The block beside the page (and beside any conversation): one memory, one card, one category, or what a conversation was given. */
@@ -81,12 +86,14 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget) => void
       if (one.view === "one") { const { item } = await read<{ item: MemoryItem }>("/items/" + encodeURIComponent(one.id)); if (mine === turn) at.item = item; }
       if (one.view === "card") { const { readers } = await read<{ readers: MemoryCardReader[] }>("/card-readers?card=" + encodeURIComponent(one.id)); if (mine === turn) at.readers = readers; }
       if (one.view === "tidied") { const tidied = await read<MemoryTidied>("/tidied"); if (mine === turn) at.tidied = tidied; }
-      if (one.view === "round") { const round = await ("work_id" in one ? readWork(one.work_id) : readSession(one.session)); if (mine === turn) at.round = round; }
+      if (one.view === "round") { const read = "work_id" in one ? await readWork(one.work_id) : { round: await readSession(one.session), session: one.session }; if (mine === turn) Object.assign(at, read); }
       if (mine === turn) at.failure = undefined;
     } catch (error) { if (mine === turn) at.failure = error; }
     if (mine === turn) paint();
   }
 
+  /** Used in one project and nowhere else, it may be a rule of that project: its guidance is the person's to write, and starts from these words. */
+  const ownProject = ({ spaces }: MemoryBoardRow) => spaces.length === 1 && store.board!.projects.some(one => one.project_id === spaces[0]) ? "/projects/" + encodeURIComponent(spaces[0]) : undefined;
   const oneHtml = (board: MemoryBoard, at: Shown & { target: { view: "one"; id: string } }): string => {
     const id = at.target.id, row = store.row(id), item = at.item;
     if (store.leaving(id)) return `<p class="memory-words is-leaving">${e(row!.text)}</p><p class="memory-hint">${e(say("workbench.memory-page.forgotten"))}</p><div class="memory-actions">${act(say("common.control.undo"), "take-back", id)}</div>`;
@@ -105,7 +112,7 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget) => void
       ${at.placing ? `<div class="memory-choose">${board.categories.map(category => ({ category, left: category.cards.filter(card => !row.cards.includes(card.card_id)) })).filter(({ left }) => left.length).map(({ category, left }) => `<p class="memory-hint">${e(category.name)}</p>${left.map(card => act(card.name, "put-on", card.card_id, { variant: "ghost" })).join("")}`).join("")}</div>` : ""}
       ${heading(say("workbench.memory-page.how-long"))}${segments(say("workbench.memory-page.how-long"), "keep-for", [["always", say("workbench.memory-page.always")], ["until", row.expires_at ? untilText(row.expires_at) : say("workbench.memory-page.until-a-day")]], at.dating || row.expires_at ? "until" : "always")}
       ${at.dating ? `<label class="memory-date">${e(say("workbench.memory-page.until-which"))}<input class="mw-input" type="date" data-memory-date value="${e(row.expires_at?.slice(0, 10) ?? "")}"></label>` : ""}
-      <div class="memory-actions memory-last">${act(say("workbench.memory-page.forget-this"), "forget", id, { variant: "ghost" })}${act(say("workbench.memory-page.erase"), "erase", "", { variant: "ghost" })}</div>`;
+      <div class="memory-actions memory-last">${act(say("workbench.memory-page.forget-this"), "forget", id, { variant: "ghost" })}${act(say("workbench.memory-page.erase"), "erase", "", { variant: "ghost" })}${ownProject(row) ? act(say("workbench.memory-page.to-guidance"), "to-guidance", "", { variant: "ghost" }) : ""}</div>`;
   };
   const whoHtml = (board: MemoryBoard, character: { id: string; title: string } | null): string => {
     const all = [...board.characters, ...(character && !board.characters.some(one => one.id === character.id) ? [character] : [])];
@@ -136,10 +143,10 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget) => void
     const row = (id: string, text: string) => { const there = store.row(id); return `<li class="memory-row" data-memory-row="${e(id)}">${there ? `<button type="button" class="memory-row__open" data-memory-act="open" data-memory-arg="${e(id)}"><span class="memory-row__words">${e(there.text)}</span>${tagOf(there) ? `<span class="memory-row__tag">${e(tagOf(there))}</span>` : ""}</button>` : `<span class="memory-row__words">${e(text)}</span>`}</li>`; };
     // One that is gone is still named by what it said then; without any words there is nothing to say of it.
     const group = (title: string, all: ReadonlyArray<readonly [string, string]>) => { const ids = all.filter(([id, text]) => text || store.row(id)); return ids.length ? heading(title) + `<ul class="memory-list" role="list">${ids.map(([id, text]) => row(id, text)).join("")}</ul>` : ""; };
-    const learned = round.learned.filter(id => store.row(id)), cards = cardsById(store.board!), { reader } = round;
+    const noted: (readonly [string, string])[] = [...round.noted.map(id => [id, ""] as const), ...round.own.map(one => [one.memory_id, one.text] as const)], cards = cardsById(store.board!), { reader } = round;
     const shut = (reader?.closed ?? []).flatMap(id => cards.get(id) ?? []);
-    return `<p class="memory-hint">${e(say("workbench.memory-page.round-hint"))}</p>${group(say("workbench.memory-page.round-used"), [...round.used]) || `<p class="memory-none">${e(say("workbench.memory-page.round-none"))}</p>`}${group(say("workbench.memory-page.round-left"), [...round.left])}${group(say("workbench.memory-page.round-learned"), learned.map(id => [id, ""] as const))}
-      ${learned.length ? act(say("workbench.memory-page.round-forget"), "forget-round", learned.join(" "), { variant: "ghost" }) : ""}${round.failure ? `<p class="memory-hint" role="alert">${e(molisWorkRequest.text(round.failure))}</p>` : ""}
+    return `<p class="memory-hint">${e(say("workbench.memory-page.round-hint"))}</p>${group(say("workbench.memory-page.round-used"), [...round.used]) || `<p class="memory-none">${e(say("workbench.memory-page.round-none"))}</p>`}${group(say("workbench.memory-page.round-left"), [...round.left])}${group(say("workbench.memory-page.round-learned"), noted)}
+      ${!noted.length ? "" : at.clearing ? `<div class="memory-said"><span>${e(say("workbench.memory-page.round-forget-sure", { count: noted.length }))}</span><div class="memory-actions">${act(say("workbench.memory-page.round-forget-do"), "forget-round-do", "", { variant: "danger" })}${act(say("workbench.memory-page.erase-not"), "forget-round")}</div></div>` : act(say("workbench.memory-page.round-forget"), "forget-round", "", { variant: "ghost" })}${round.failure ? `<p class="memory-hint" role="alert">${e(molisWorkRequest.text(round.failure))}</p>` : ""}
       ${reader && shut.length ? heading(say("workbench.memory-page.round-shut")) + shut.map(one => `<div class="memory-said"><span>${e(say("workbench.memory-page.shut-to", { card: cardPath(one), name: reader.name }))}</span><footer>${act(say("workbench.memory-page.open-to", { name: reader.name }), "open-to", one.card.card_id)}</footer></div>`).join("") : ""}`;
   };
   /** 整理过的: one question first, then what was done without the person, each with its way back. */
@@ -199,7 +206,10 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget) => void
   };
   const actions: Record<string, (arg: string, button: HTMLElement) => void> = {
     open: id => openSide({ view: "one", id }), "take-back": id => void takeBack(id), reload: () => void store.load(),
-    forget: id => void forget([id]), "forget-round": ids => void forget(ids.split(" ")),
+    forget: id => void forget([id]),
+    "forget-round": () => { if (!shown) return; shown.clearing = !shown.clearing; paint(); root.querySelector<HTMLElement>('[data-memory-act="forget-round"]')?.focus(); },
+    "forget-round-do": () => { const { session } = shown ?? {}; if (!session) return; shown!.clearing = false;
+      void after(molisWorkRequest(conversationPath(session, "clear"), { body: { operation_id: crypto.randomUUID() } }), say("workbench.memory-page.round-forgotten")); },
     see: (id, button) => {
       const project = button.dataset.memoryProject, here = document.body.dataset.projectId ?? "";
       if (project && project !== PERSONAL_SPACE_PROJECT_ID && project !== here) { location.assign("/projects/" + encodeURIComponent(project) + "/"); return; }
@@ -213,6 +223,10 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget) => void
     "keep-for": mode => { const one = target(), row = one?.view === "one" ? store.row(one.id) : undefined; if (!row || !shown) return;
       if (mode === "until") { shown.dating = true; paint(); root.querySelector<HTMLElement>("[data-memory-date]")?.focus(); return; }
       shown.dating = false; if (row.expires_at) void keepUntil(row, null); else paint(); },
+    "to-guidance": () => { const one = target(), row = one?.view === "one" ? store.row(one.id) : undefined, project = row && ownProject(row);
+      // The words travel under a one-time reference, never in the address.
+      if (project) void molisWorkRequest<{ reference: string }>(project + "/api/contextual/draft-reference/issue", { body: { purpose: "project-guidance", text: JSON.stringify([row.memory_id, shown?.item?.version ?? 1]) } })
+        .then(({ reference }) => { location.assign(project + "/settings/guidance?draft_ref=" + encodeURIComponent(reference)); }, error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); }); },
     "put-back": id => void change({ memory_id: id, action: "enable" }, say("workbench.memory-page.put-back-done")),
     "save-again": name => { const { unsaved } = shown ?? {}, field = root.querySelector<HTMLElement>(`[data-memory-edit="${name}"]`); if (unsaved && field) void save(name, (field.textContent ?? "").trim() || unsaved.text, field.dataset.was ?? ""); },
     "save-not": () => { if (shown) { shown.unsaved = undefined; paint(); } },

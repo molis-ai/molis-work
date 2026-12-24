@@ -27,6 +27,8 @@ export interface MemorySessionClearApi {
   authorizePurge(caller: Pick<MemoryCaller, "actor_id" | "memory_session">, request: {
     selection: MemorySessionPurgeSelection; ids: readonly string[];
   }): boolean;
+  /** The memories learned in the session, beside those kept for it alone: what clearing it takes with them. */
+  noted(caller: MemoryCaller): Promise<string[]>;
   clear(caller: MemoryCaller): Promise<MemorySessionClearResult>;
 }
 
@@ -134,6 +136,11 @@ export function createMemorySessionClear(ports: {
       const plan = load(caller.actor_id, request.selection.operation_id, caller.memory_session);
       return plan.started && isDeepStrictEqual(request.selection, selectionFor(plan.binding, plan.operation_id))
         && request.ids.every(id => plan.targets.some(item => !item.learned && item.id === id)) && accepted(plan);
+    },
+    noted: async caller => {
+      checkBinding(caller);
+      const found = (await learned(caller, [])).filter(one => one.kind === "memory").map(one => one.id), twins = mergedInto(ports.ledger, caller.actor_id, found);
+      return found.filter(id => !twins.has(id) && !ports.forgetting.hidden("memory", id));
     },
     clear: async caller => {
       const binding = checkBinding(caller), operationId = caller.operation_id ?? ports.newId();

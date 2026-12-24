@@ -1770,7 +1770,7 @@
     "workbench.memory-page.how-long": "For how long",
     "workbench.memory-page.keeps": "What belongs here",
     "workbench.memory-page.keeps-example": "One sentence. The AI files by it",
-    "workbench.memory-page.keys": "↑↓ move · Enter open · X select · / find · Delete forget",
+    "workbench.memory-page.keys": "↑↓ move · Enter open · {select} select · / find · Delete forget",
     "workbench.memory-page.navigation-hint": "What the AI remembers, sorted so you can change or forget it",
     "workbench.memory-page.new-everywhere-hint": "What goes in from now on applies in every project. What is here stays as it is.",
     "workbench.memory-page.new-here": "Where it was noted",
@@ -1887,6 +1887,16 @@
     "workbench.memory-page.save-not": "Leave it",
     "workbench.memory-page.did-look": "Open it",
     "workbench.memory-page.put-away": "Put away: {why}. The AI doesn't use it.",
+    "workbench.memory-page.to-guidance": "Add to project guidance",
+    "workbench.memory-page.round-forget-sure": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The {count} memory noted here is deleted for good, along with any question still waiting. The conversation stays.",
+        "other": "The {count} memories noted here are deleted for good, along with any questions still waiting. The conversation stays."
+      }
+    },
+    "workbench.memory-page.round-forget-do": "Forget for good",
+    "workbench.memory-page.round-forgotten": "Forgotten",
     "workbench.memory-cards.conversation": "Conversation",
     "workbench.memory-cards.conversation-keeps": "Habits from talking to the Assistant and asking it for things.",
     "workbench.memory-cards.conversation-open": "When working with the Assistant.",
@@ -13036,9 +13046,9 @@
     "workbench.settings-help.prompts.how": "Edit working guidance for everyday tweaks; required output formats stay locked, and defaults restore anytime.",
     "workbench.settings-help.prompts.scope": "Changes take effect on the next turn and never alter role permissions or allowed tools.",
     "workbench.settings-help.memory.title": "Memory",
-    "workbench.settings-help.memory.what": "Review, organize, and control long-term preferences and facts the assistant keeps, including pending drafts.",
-    "workbench.settings-help.memory.how": "Approve or discard pending items; toggle off switches or delete entries anytime.",
-    "workbench.settings-help.memory.scope": "Personal and project memories stay separate; turning off still reads current input without saving long term.",
+    "workbench.settings-help.memory.what": "How the AI remembers, who may use your memories, and exporting, importing or forgetting them all.",
+    "workbench.settings-help.memory.how": "What is remembered is under Memory, sorted into categories and cards. Open one to change or forget it. You can undo forgetting for a minute.",
+    "workbench.settings-help.memory.scope": "Each one says where it is used: everywhere, only in your personal space, or in the projects you tick. It isn't read anywhere else.",
     "workbench.settings-help.work-records.title": "Work records",
     "workbench.settings-help.work-records.what": "Review recent assistant and plugin activity, skills used, and retention limits.",
     "workbench.settings-help.work-records.how": "Filter by time or kind to trace tasks; shorter retention clears older records.",

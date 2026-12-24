@@ -78,7 +78,7 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
     return `<header class="memory-head"><div><h1>${e(here?.name ?? say("workbench.memory-page.unfiled"))}</h1><p>${e(here ? here.from ? say(here.from.installed ? "workbench.memory-page.category-from" : "workbench.memory-page.category-left", { name: here.from.name }) : say("workbench.memory-page.category-own") : say("workbench.memory-page.unfiled-hint"))}</p></div>
       <div class="memory-tools">${glyphAct(say("workbench.memory-page.find-key"), "search", "find")}${glyphAct(say("workbench.memory-page.tidied"), "history", "tidied", "", board.waiting?.length ? { className: "memory-dot" } : {})}${here ? glyphAct(say("workbench.memory-page.category-settings"), "settings", "category-settings", here.category_id) : ""}${glyphAct(say("workbench.memory-page.add-category"), "plus", "add-category")}</div></header>
       ${board.waiting === null ? `<p class="memory-none" role="alert">${e(say("workbench.memory-page.asks-unread"))}</p>` : askedBeside ? "" : askHtml(board, waitingHere(board))}${empty}${filed}${add}
-      <p class="memory-keys">${e(say("workbench.memory-page.keys"))}</p>`;
+      <p class="memory-keys">${e(say("workbench.memory-page.keys", { select: "X" }))}</p>`;
   }
 
   function selectionHtml(board: MemoryBoard): string {

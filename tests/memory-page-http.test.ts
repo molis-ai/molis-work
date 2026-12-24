@@ -89,6 +89,9 @@ test("a plugin's conversation says what its answers were given, what was noted f
   assert.equal(noted.status, 200, JSON.stringify(noted.body));
   const round = await f.call<MemoryRound>(project, base + "/round");
   assert.equal(round.status, 200, JSON.stringify(round.body));
-  assert.deepEqual([round.body.used, round.body.learned, round.body.reader.reader, round.body.reader.name, round.body.reader.closed], [[known.memory!.memory_id], [noted.body.memory!.memory_id], CODING, "Coding", [NOTICES]]);
+  assert.deepEqual([round.body.used, round.body.own, round.body.noted, round.body.reader.reader, round.body.reader.name, round.body.reader.closed], [[known.memory!.memory_id], [{ memory_id: noted.body.memory!.memory_id, text: "这次先不动样式" }], [], CODING, "Coding", [NOTICES]]);
   assert.notEqual((await f.call(f.other.project_id, base + "/round")).status, 200, "another project's page is told nothing of it");
+  // Clearing the conversation takes what was noted in it and leaves what it was only given.
+  assert.equal((await f.call(project, base + "/clear", { operation_id: crypto.randomUUID() })).status, 200);
+  assert.deepEqual([(await f.call<MemoryRound>(project, base + "/round")).body.own, (await f.web.get<MemoryBoard>("/api/memory/board")).rows.map(row => row.text)], [[], ["回答先给结论"]]);
 });

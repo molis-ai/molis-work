@@ -628,8 +628,14 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
         return { status: 200, body: { ...prefs, readers, who, unfinished: unfinished.items.length } };
       }
       if (session && method === "GET" && parts.length === 1 && parts[0] === "round") {
-        const reader = sessionOwner!.plugin_id ?? "assistant", [who, { items }] = await Promise.all([readerCards(), call(memoryActions.page, {}) as Promise<MemoryPageResponse>]);
-        return { status: 200, body: { used: memoryHostFor(ports.localHost)!.service.usedInSession(session.session), learned: items.map(item => item.memory_id),
+        const host = memoryHostFor(ports.localHost)!, reader = sessionOwner!.plugin_id ?? "assistant", own: MemoryRound["own"] = [];
+        for (let cursor: string | undefined, more = true; more;) {
+          const page = await call(memoryActions.page, cursor ? { cursor } : {}) as MemoryPageResponse;
+          own.push(...page.items.map(({ memory_id, text }) => ({ memory_id, text })));
+          cursor = page.cursor; more = !page.exhausted && !!cursor;
+        }
+        const [who, noted] = await Promise.all([readerCards(), context().then(caller => host.service.sessionClear.noted(host.caller(caller)))]);
+        return { status: 200, body: { used: host.service.usedInSession(session.session), noted, own,
           reader: who.find(one => one.reader === reader) ?? { reader, name: sessionOwner!.title ?? reader, opens: [], closed: [] } } satisfies MemoryRound };
       }
       if (method === "GET" && parts.length === 2 && parts[0] === "items") {

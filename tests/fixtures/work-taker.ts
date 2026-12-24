@@ -16,7 +16,7 @@ type Start = Parameters<DispatchTakers["start"]>[2];
 
 export function workTaker(at: () => { readonly host: AgentHost; readonly adapter: AgentRuntimeAdapter }, home: string, person: { readonly project_id: string; readonly actor_id: string }) {
   const owner = { ...person, plugin_id: TAKER, install_id: "taker" }, runtimeOf = (id: string) => ({ runtime_id: "prologue" as const, session_id: id.slice("made:".length) });
-  const taker = { on: true, folders: [{ workspace_id: "main", name: "main" }], opened: [] as Array<{ place: Omit<DispatchPlace, "plugin_id" | "title">; given: { title: string; done_when: string } }>, started: [] as string[], /** What each round was asked to leave to whoever started it. */ tells: [] as string[][], /** How many times it is held up now. */ up: 0, /** Why none of its conversations goes on by itself, for good: the runtime holds it for the person. */ refuses: "",
+  const taker = { on: true, folders: [{ workspace_id: "main", name: "main" }], opened: [] as Array<{ place: Omit<DispatchPlace, "plugin_id" | "title">; given: { title: string; done_when: string } }>, started: [] as string[], /** The round it says every start goes on from, in place of the words it was given. */ claims: undefined as string | undefined, /** What each round was asked to leave to whoever started it. */ tells: [] as string[][], /** How many times it is held up now. */ up: 0, /** Why none of its conversations goes on by itself, for good: the runtime holds it for the person. */ refuses: "",
     /** Told right before it opens or starts anything: a test changes the world there. */
     before: async (_what: "open" | "start"): Promise<void> => {} };
   const standing = () => { if (!taker.on) throw new ActionError("actions.unavailable", "It takes no work now", { text_key: "common.error.unavailable" }); };
@@ -35,7 +35,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
   };
   const start = async (id: string, { task, materials, resume_answer, original_input, caller_tells }: Pick<Start, "task" | "materials" | "resume_answer" | "original_input" | "caller_tells">, check: () => void) => {
     await taker.before("start"); check(); standing();
-    const session = runtimeOf(id), { ref } = await at().host.start("prologue", { ...owner, session, role_id: "maker", task, action_gateway: true, directory, ...(materials?.length ? { text_materials: materials.map(({ title, text }, at) => planTextMaterial({ material_id: `handed-over-${at}`, title, text })) } : {}), ...(original_input ? { original_input } : {}),
+    const session = runtimeOf(id), { ref } = await at().host.start("prologue", { ...owner, session, role_id: "maker", task, action_gateway: true, directory, ...(materials?.length ? { text_materials: materials.map(({ title, text }, at) => planTextMaterial({ material_id: `handed-over-${at}`, title, text })) } : {}), ...(taker.claims ? { continued_from: { session_id: session.session_id, run_id: taker.claims } } : original_input ? { original_input } : {}),
       ...(resume_answer ? { resume_answer: { ...resume_answer, run_id: resume_answer.run_id } } : {}) }, { ...authority(), ...(original_input ? { original_input: { ...original_input, install_id: owner.install_id } } : {}) });
     taker.started.push(task);
     told.set(ref.run_id, caller_tells ?? []); taker.tells.push([...caller_tells ?? []]);

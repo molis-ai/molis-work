@@ -567,8 +567,14 @@ export class AgentHost implements AgentHostApi {
     // A round of a plugin's conversation hands work to roles and is told what came back, whichever plugin it is (dispatch/plugin-scene.ts). One whose
     // children each write in a directory of their own hands work to those alone; one that belongs to a single call has nobody to tell later.
     const { session_id } = session.session, handouts = adapter.collaboration?.boards?.handouts, asked_in = request.resume_answer?.run_id;
+    const handed_from = handouts?.session(session_id)?.handed_from, stamped = authority.original_input;
+    // What the Host itself had begin there is that, whatever the plugin says it goes on from: it cannot borrow a round of the person's for it.
+    if (handed_from?.taken_as && stamped?.written_by === "host" && !request.original_input) {
+      const { input_id, text, written_by, occurred_at } = stamped;
+      request = { ...request, original_input: { input_id, text, written_by, occurred_at }, continued_from: undefined };
+    }
     // In a conversation that was handed work, whose a round is goes by whose words are on record for it: one that takes up an answer goes on from the round that asked.
-    if (handouts?.session(session_id)?.handed_from && !request.original_input && !request.continued_from && session.runs.some(({ run_id }) => run_id === asked_in)) request = { ...request, continued_from: { session_id, run_id: asked_in! } };
+    if (handed_from && !request.original_input && !request.continued_from && session.runs.some(({ run_id }) => run_id === asked_in)) request = { ...request, continued_from: { session_id, run_id: asked_in! } };
     const part = handouts !== undefined && roundOfPart(handouts, session_id, { original: request.original_input, from: request.continued_from?.run_id });
     // What another plugin's conversation handed over opens like what a role is handed (dispatch/plugin-scene.ts), whichever plugin starts it.
     if (part && !lead && request.original_input?.written_by === "host") leadWith(ASSIGNMENT);

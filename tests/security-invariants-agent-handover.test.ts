@@ -923,4 +923,25 @@ for (const whose of ["the person's own round", "a round of the part"] as const) 
   await until(async () => (await w.rounds(part_id))[at + 1]?.ended_at);
   assert.equal(w.seen.part[before]!.tools!.some(tool => tool.name === "follow-up-delegated-work"), own);
   assert.equal(theirOwn(w.adapter.collaboration!.boards!, part_id), own);
+  const { messages } = await w.subtasks().conversation!(ref, part_id), words = own ? "CHECK_THE_FIGURES in the title too." : "CHECK_THE_FIGURES in the draft.";
+  assert.equal(messages.filter(one => one.text === words).length, 1, "the page above shows what a round opened with there, and not again where it goes on");
+});
+
+test("S-agent-handover S-surface-round a plugin that takes work cannot borrow the person's round for a call-back: whatever it says that goes on from, it is the part's, and so is what goes on from it", { timeout: 120_000 }, async t => {
+  let id = "";
+  const { w, part_id } = await handedOver(t, { part: [() => "The title too.", () => "April too."],
+    parent: [() => ({ name: "board-open", input: { id: "again", title: "Again", onFailure: "block-for-human" } }), () => ({ name: "follow-up-delegated-work", input: { work_id: id, text: "April is missing." } }), ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready.")] });
+  id = part_id;
+  const starts = t.mock.method(w.adapter, "start");
+  await theyAsk(w, part_id, "CHECK_THE_FIGURES in the title too.");
+  await until(async () => (await w.rounds(part_id))[1]?.ended_at);
+  w.taker.claims = (await w.rounds(part_id))[1]!.ref.run_id;
+  await w.start("WRITE_THE_REPORT with April.");
+  const all = await until(async () => { const rounds = await w.rounds(part_id); return rounds[2]?.ended_at ? rounds : undefined; });
+  const begun = starts.mock.calls.map(({ arguments: [request] }) => request as { session: { session_id: string }; role: object }).filter(request => request.session.session_id === part_id);
+  assert.deepEqual(begun.map(({ role }) => "side_panel" in role), [true, false]);
+  assert.equal(w.seen.part.at(-1)!.tools!.some(tool => tool.name === "follow-up-delegated-work"), false);
+  // On record it has the words it was called back with, so nothing that goes on from it is taken for theirs either.
+  assert.deepEqual([all[2]!.original_input?.text, all[2]!.original_input?.written_by, all[2]!.frozen.continued_from], ["April is missing.", "host", undefined]);
+  assert.equal(roundOfPart(w.adapter.collaboration!.boards!.handouts, part_id, { from: all[2]!.ref.run_id }), true);
 });

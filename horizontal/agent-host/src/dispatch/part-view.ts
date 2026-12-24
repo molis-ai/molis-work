@@ -32,7 +32,7 @@ export function withParts(native: AgentSubagentsCapability | undefined, adapter:
   const conversation = async (run: AgentRunRef, found: Awaited<ReturnType<typeof handed>>[number]): Promise<AgentSubagentConversation> => {
     const rounds = await runs(found.part), latest = rounds.at(-1);
     const messages = rounds.flatMap(round => {
-      const opening = round.turns.find(turn => turn.kind === "user" && !turn.steer), { original_input: given } = round;
+      const opening = round.turns.find(turn => turn.kind === "user" && !turn.steer), given = round.frozen.continued_from ? undefined : round.original_input;
       return round.turns.flatMap(turn => {
         const at = { ...turn, turn_id: `${round.ref.run_id}:${turn.turn_id}`, run: round.ref };
         if (turn.kind === "system") return [];

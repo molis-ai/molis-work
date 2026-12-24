@@ -11,6 +11,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameSuggestion } from "./candidates.js";
+import type { MemoryConversationsApi } from "./conversations.js";
 import { fromEntryMeta, suggestionFromMemory, suggestionWithWords } from "./facts.js";
 import { automaticMemoryHold, CANDIDATE_TTL_MS, newMemoryClassification } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
@@ -145,6 +146,7 @@ interface LearningPorts {
   scopes: { located(caller: MemoryCaller): Promise<LocatedMemory[]> };
   cards: MemoryCardsApi;
   preferences: MemoryPreferencesApi;
+  conversations: MemoryConversationsApi;
   access: MemoryReaderAccess;
   operations: {
     caller(caller: MemoryCaller): MemoryCaller;
@@ -171,7 +173,8 @@ export function createMemoryLearning(ports: LearningPorts) {
   const placeFor = (caller: MemoryCaller): FormationPlace | undefined => {
     const space = spaceOf(caller), prefs = ports.preferences.prefsIn(caller.actor_id, space);
     if (!prefs.enabled || !prefs.learn_from_work || !ports.preferences.formAllowed(caller.actor_id, space)
-      || !bindableSpaces(caller, { prefsFor: ports.preferences.prefsFor, access: ports.access }).includes(space)) return undefined;
+      || !ports.conversations.keeps(caller)
+      || !bindableSpaces(caller, { prefsFor: ports.preferences.prefsFor, access: ports.access, gives: ports.conversations.gives }).includes(space)) return undefined;
     const kinds = MEMORY_KINDS.filter(kind => !caller.plugin_id || pluginReadsKind(kind, [space], space));
     return kinds.length ? { space, auto: prefs.auto, kinds } : undefined;
   };

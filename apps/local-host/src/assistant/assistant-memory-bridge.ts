@@ -4,7 +4,7 @@ import { type AssistantMemory, type AssistantMemoryCandidate, type AssistantCont
 import { AssistantStore, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkForSession } from "./assistant-store.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantActionContext } from "./assistant-round-actions.js";
-import { MEMORY_EVERYWHERE, memoryLine, type MemoryItem, type MemoryCandidate } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_EVERYWHERE, memoryLine, type MemoryConversation, type MemoryItem, type MemoryCandidate } from "@molis-ai/molis-work-contracts/services/memory";
 import { type MemoryCaller, type MemoryService, formationAllowed, memoryDuplicateState, memoryErrors, spaceOf, switchesOf, theirMessage, usedIn, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
 import { memoryInputSnapshots, memoryInputSource } from "../memory/memory-plugin-scene.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
@@ -18,6 +18,7 @@ import type { memorySources } from "../memory/memory-runtime-policy.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
 import type { MemoryLearningRequest } from "../memory/memory-learning.js";
+import { saidAt } from "../memory/memory-plugin-scene.js";
 import { typedMemorySources, memorySourceIdentity, type AssistantMemorySourceRef } from "./assistant-inputs.js";
 
 export type AssistantMemoryBridgeLinks = Pick<AssistantWorkReads, "assistantPart"> & { continuations: Pick<AssistantContinuations, "currentInput"> };
@@ -28,7 +29,7 @@ export type AssistantMemoryBridgeLinks = Pick<AssistantWorkReads, "assistantPart
  * collaborators come through `link`.
  */
 export class AssistantMemoryBridge {
-  constructor(private readonly store: Pick<AssistantStore, "get" | "rounds">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly memorySourceWithdrawals: Set<(eventId: string) => void>, private readonly link: AssistantMemoryBridgeLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "get" | "rounds" | "update">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly memorySourceWithdrawals: Set<(eventId: string) => void>, private readonly link: AssistantMemoryBridgeLinks) {}
   private readonly candidateReads = repeatingFailure("assistant", "memory_candidates_unavailable");
 
   /** The platform memory (specs/archive/memory-system): the Assistant reads and writes it like every other consumer. */
@@ -42,6 +43,8 @@ export class AssistantMemoryBridge {
   private memoryCaller(work: StoredWork | null, projectId: string | null, person = false): MemoryCaller {
     return { actor_id: this.actorId, project_id: work ? workPartition(work) : projectId, consumer: "assistant",
       ...(work ? { work: { work_id: work.work_id, title: work.title } } : {}), ...(person ? { person: true } : {}),
+      // Its conversation, which the person may have kept out of their memory (无痕).
+      ...(work?.session_id ? { session_id: work.session_id } : {}),
       // The Character carrying this work: its own memories come along, and only in its work.
       ...(work?.character ? { character: { id: work.character.character_id, title: work.character.title } } : {}) };
   }
@@ -76,6 +79,25 @@ export class AssistantMemoryBridge {
       this.candidateReads.failed(key, error, { work_id: workId ?? null });
       throw error;
     }
+  }
+
+  /** 无痕 of a work, as its conversation has it, and before there is one as it will. */
+  conversation(work: StoredWork): MemoryConversation | undefined {
+    const memory = work.reply_target ? undefined : this.ports.memory?.();
+    if (!memory) return undefined;
+    return work.executor.kind !== "plugin" && work.session_id ? memory.conversation(this.actorId, work.session_id) : work.conversation ?? { incognito: false, no_earlier: false };
+  }
+
+  /** The person's choice, kept on the conversation that carries the work: its own, or a plugin's, whose Agent then keeps nothing either. */
+  async keepConversation(workId: string, asked: unknown): Promise<void> {
+    const work = this.store.get(this.actorId, workId), choice = asked as Partial<MemoryConversation> | null;
+    if (!choice || typeof choice.incognito !== "boolean" || choice.no_earlier !== undefined && typeof choice.no_earlier !== "boolean" || !this.conversation(work))
+      throw assistantErrors.invalid("This work has no such choice", { key: "common.error.invalid" });
+    const next: MemoryConversation = { incognito: choice.incognito, no_earlier: choice.incognito && choice.no_earlier === true };
+    const own = work.executor.kind !== "plugin" && work.session_id;
+    if (own) this.memory().saveConversation({ actor_id: this.actorId, project_id: null, consumer: "ui", person: true }, own, next);
+    if (work.executor.kind === "plugin" && work.executor.session_id) await this.ports.executorConversation?.(work, next);
+    this.store.update(this.actorId, workId, null, { conversation: !own && next.incognito ? next : undefined }, false);
   }
 
   /** The round's memory tools (see assistant-memory-tools.ts), or none when forming memories is off. */
@@ -199,6 +221,8 @@ async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolCont
       || current.character?.character_id !== work.character?.character_id || JSON.stringify(current.character?.ref ?? null) !== JSON.stringify(work.character?.ref ?? null))
       throw memoryErrors.forbidden("Work or authority changed during memory write", { key: "workbench.assistant.error.memory-stopped" });
     if (forming) {
+      if (work.session_id && input.memory.conversation(input.actorId, work.session_id).incognito)
+        throw memoryErrors.off("This conversation is incognito: nothing said in it is kept", { key: "workbench.memory.error.incognito" }, { reason: "incognito" });
       const prefs = prefsIn(input, here);
       if (!prefs.enabled) throw memoryErrors.off("Memory disabled in this scope", { key: "workbench.assistant.error.memory-off" });
       if (!formationAllowed(prefsIn(input, MEMORY_EVERYWHERE), prefs)) {
@@ -263,7 +287,8 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
   const { memory, work, projectId, caller } = input, here = spaceOf({ project_id: projectId });
   // 允许记住 is set on the personal page and holds everywhere: off there, no project of theirs forms anything either.
   const prefs = prefsIn(input, here), bound = memory.bindableSpaces(caller), mayRead = bound.length > 0;
-  const forms = bound.includes(here) && formationAllowed(prefsIn(input, MEMORY_EVERYWHERE), prefs) && prefs.enabled;
+  const quiet = !!work.session_id && memory.conversation(input.actorId, work.session_id).incognito;
+  const forms = !quiet && bound.includes(here) && formationAllowed(prefsIn(input, MEMORY_EVERYWHERE), prefs) && prefs.enabled;
   if (!mayRead && !forms) return undefined;
   const propose: AgentMemoryTools["propose"] = async (request, call) => {
     const invocation = await memoryInvocation(input, call, true, sources => sources, true), { sources } = invocation;
@@ -461,7 +486,7 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
     if (current.archived || current.delegated_by || current.continuation_hold || current.session_id !== task.session_id
       || workPartition(current) !== projectId) return null;
     return { source: { actor_id: actor, work_id: workId, session_id: task.session_id, run_id: trigger.run_id, sources: refs },
-      request: { caller: { current_scene: "assistant", spaces: [...spaces], actor_id: actor, project_id: projectId, consumer: "assistant", session_id: task.session_id, operation_id: task.key,
+      request: { caller: { current_scene: "assistant", spaces: [...spaces], actor_id: actor, project_id: projectId, consumer: "assistant", session_id: task.session_id, said_at: saidAt(snapshots), operation_id: task.key,
         work: { work_id: workId, title: current.title },
         ...(current.character ? { character: { id: current.character.character_id, title: current.character.title } } : {}) }, said, sources: snapshots } };
   } finally { db.close(); }

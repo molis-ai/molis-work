@@ -79,6 +79,8 @@ export interface MemoryCaller {
   operation_id?: string;
   signal?: AbortSignal;
   session_id?: string;
+  /** When what it learns from was said: 无痕 asks whether that was during it. */
+  said_at?: string;
   /** Serializable identity from the protected person's business entry; active controls stay with the Host. */
   memory_session?: MemorySessionBinding;
   current_scene?: string;

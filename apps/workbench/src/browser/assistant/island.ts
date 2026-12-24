@@ -279,9 +279,11 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const paintAim = (sync = true) => {
     if (display.discussionMode) { input.readOnly = false; input.placeholder = globalThis.molisWorkDiscussion?.writeHint() ?? ""; if (sync) composer.syncComposer(); return; }
     const work = getWork(); if (island.dataset.receiver === "page") { if (sync) composer.syncComposer(); return; }
+    const quiet = choices.conversation()?.incognito === true;
+    island.toggleAttribute("data-incognito", quiet);
     input.readOnly = !!work?.reply_target;
     const hint = !work && targeting.nextExec === "assistant" && host.placeholder ? host.placeholder(session.project) : "";
-    input.placeholder = work?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : session.curEvent ? info.eventPlaceholder() : !work && targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? readText("workbench.assistant-island.ask-name-do-something", { name: choices.executorOffer(targeting.nextExec)!.title }) : hint || readText(keyless?.matches ? "workbench.assistant-island.say-touch" : "workbench.assistant-island.say");
+    input.placeholder = work?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : quiet ? readText("workbench.memory-page.incognito-say") : session.curEvent ? info.eventPlaceholder() : !work && targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? readText("workbench.assistant-island.ask-name-do-something", { name: choices.executorOffer(targeting.nextExec)!.title }) : hint || readText(keyless?.matches ? "workbench.assistant-island.say-touch" : "workbench.assistant-island.say");
     if (sync) composer.syncComposer();
   };
   keyless?.addEventListener?.("change", () => paintAim(), { signal: lifetime.signal });
@@ -429,7 +431,7 @@ export function createAssistant(host: Host) {
       // The discussion that is open belongs to the project just left: what is written next is not for that one, nor sent to the next.
       mounted.composer.leaveDiscussion();
       mounted.subtasks.closeSubtask(); session.project = chosen; mounted.materials.changeMaterialProject(); session.eventTabs = [];
-      mounted.targeting.nextChar = undefined; mounted.targeting.talkDraft = ""; mounted.targeting.nextScope = session.project ? "project" : "personal";
+      mounted.targeting.nextChar = undefined; mounted.targeting.nextConversation = undefined; mounted.targeting.talkDraft = ""; mounted.targeting.nextScope = session.project ? "project" : "personal";
       mounted.targeting.nextExec = "assistant"; mounted.targeting.nextMode = ""; mounted.choices.resetChoosers(); mounted.catalog.resetCatalog();
       mounted.setWorks(false, false); void mounted.showWork(store.get(scoped("current"))); void mounted.listing.loadWorks();
       if (nodes.panel && !nodes.panel.hidden) { mounted.restoreList(); void mounted.choices.ensureExecutors(); }

@@ -1,5 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantCharacter, AssistantHandover, AssistantMaterial, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { MemoryConversation } from "@molis-ai/molis-work-contracts/services/memory";
+import { renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { createChoosers } from "./choosers.js";
 import type { createConversation } from "./conversation.js";
 import type { createPermissions } from "./permissions.js";
@@ -100,7 +102,7 @@ export function createInfo({
   const paintMeta = (work: AssistantWork | null) => {
     if (!metaEl) return;
     const signature = JSON.stringify([work?.work_id, work?.executor, work?.scope, work && isLive(work.state), choices.roleButtonLabel(),
-      targeting.nextExec, targeting.nextScope, targeting.nextMode, choices.executors, choices.executorIssue(), executorSession(targeting.nextExec)]);
+      targeting.nextExec, targeting.nextScope, targeting.nextMode, choices.executors, choices.executorIssue(), executorSession(targeting.nextExec), choices.conversation()]);
     if (metaEl.dataset.signature === signature) return;
     metaEl.dataset.signature = signature;
     kit.keepFocus(metaEl, () => {
@@ -142,6 +144,19 @@ export function createInfo({
           rows.push(...metaRow(readText("workbench.assistant-island.put"), kit.segmented(readText("workbench.assistant-island.new-work-goes"), [{ id: "project", label: session.project.title || readText("workbench.assistant-island.project") }, { id: "personal", label: readText("workbench.assistant-island.personal") }], targeting.nextScope,
             (id) => { if (id === targeting.nextScope) return; targeting.nextChar = undefined; targeting.nextExec = "assistant"; targeting.nextMode = ""; targeting.nextScope = id as Selection["nextScope"]; void choices.ensureExecutors(); paintAim(); paintSum(); })));
         }
+      }
+      const conversation = choices.conversation();
+      if (conversation) {
+        // Not the page's to guess at: the switch shows what is so once the conversation has it.
+        const choice = (label: string, on: boolean, next: (on: boolean) => MemoryConversation) => {
+          const holder = el("span"); holder.innerHTML = renderSwitch({ checked: on, attrs: { "aria-label": label } });
+          const box = holder.querySelector("input")!;
+          box.addEventListener("change", async () => { const wanted = box.checked; box.disabled = true;
+            try { await choices.keepConversation(next(wanted)); } catch (error) { box.checked = !wanted; host.showToast?.(error); } finally { box.disabled = false; } });
+          return metaRow(label, holder);
+        };
+        rows.push(...choice(readText("workbench.memory-page.incognito"), conversation.incognito, (incognito) => ({ incognito, no_earlier: false })));
+        if (conversation.incognito) rows.push(...choice(readText("workbench.memory-page.no-earlier"), conversation.no_earlier, (no_earlier) => ({ incognito: true, no_earlier })));
       }
       metaEl.replaceChildren(...rows);
     });
@@ -353,7 +368,7 @@ export function createHead(options: Options) {
   const eventOf = (key = session.curEvent) => session.eventTabs.find((one) => one.key === key) || null;
   const workById = (id: string | null) => session.works.find((work) => work.work_id === id) || (session.view && session.view.work.work_id === id ? session.view.work : null);
   const { drawHead, discDockRightBtn } = createHeadBar(options, workById, eventOf);
-  function startNew() { leaveDiscussion(); askAssistant(); targeting.nextChar = undefined; targeting.talkDraft = ""; if (session.curId || session.curEvent) return showWork(null); drawHead(); render(); }
+  function startNew() { leaveDiscussion(); askAssistant(); targeting.nextChar = undefined; targeting.nextConversation = undefined; targeting.talkDraft = ""; if (session.curId || session.curEvent) return showWork(null); drawHead(); render(); }
   const markOf = (work: AssistantWork) => !work ? "" : WAITING.has(work.state) || session.urgentWorks.has(work.work_id) ? "waiting" : work.state === "running" ? "running"
     : session.unreadWorks.has(work.work_id) ? "unread" : work.state === "failed" ? "failed" : "";
   const tabMark = (mark: string, work?: AssistantWork | null) => { const node = el("span", "assistant-tab-mark"); if (mark) node.dataset.mwState = mark === "waiting" ? (work && WAITING.has(work.state) ? ringState(work.state) : "answer") : mark; node.setAttribute("aria-hidden", "true"); return node; };

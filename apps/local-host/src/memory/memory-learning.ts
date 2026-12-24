@@ -19,7 +19,7 @@ import type { PluginPlatform } from "../plugin-platform.js";
 import type { HostActionDirectory, HostPluginReach, HostProjects } from "../project-host-ports.js";
 import { runningPluginPlatform } from "../project-plugin-state.js";
 import { controlledMemoryService, prologueMemoryBackend } from "./memory-effect.js";
-import { memoryInputSnapshots, readMemoryInputSource } from "./memory-plugin-scene.js";
+import { memoryInputSnapshots, readMemoryInputSource, saidAt } from "./memory-plugin-scene.js";
 
 export interface MemoryLearningRequest {
   caller: MemoryCaller;
@@ -235,7 +235,7 @@ async function pluginLearningOriginals(adapter: AgentRuntimeAdapter, payload: Pi
   const sources = memoryInputSnapshots(owner.actor_id, [run]);
   if (!sources.length) return null;
   const caller: MemoryCaller = { actor_id: owner.actor_id, project_id: owner.project_id, plugin_id: owner.plugin_id, consumer: "agent",
-    person: false, session_id: payload.session_id, current_scene: run.memory_scene, spaces: [...run.memory_spaces], purpose: "task",
+    person: false, session_id: payload.session_id, said_at: saidAt(sources), current_scene: run.memory_scene, spaces: [...run.memory_spaces], purpose: "task",
     ...(run.frozen.character ? { character: { id: run.frozen.character.character_id, title: run.frozen.character.title } } : {}) };
   return { caller, sources, said: sources.map(source => source.text) };
 }

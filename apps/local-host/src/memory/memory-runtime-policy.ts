@@ -46,7 +46,7 @@ export interface MemorySessionPurgeRequest {
   selection: { session_ref: { kind: "session"; id: string; revision: 1 }; operation_id: string };
   ids: readonly string[];
 }
-type Reader = Pick<AgentMemoryCaller, "actor_id" | "project_id" | "plugin_id"> & { consumer: MemoryConsumer };
+type Reader = Pick<AgentMemoryCaller, "actor_id" | "project_id" | "plugin_id" | "session_id"> & { consumer: MemoryConsumer; person?: boolean };
 
 export type { MemoryForgettingPhase };
 
@@ -80,7 +80,7 @@ function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtrac
 
 type State = { owner: MemoryRuntimePolicyOwner; deletion: boolean };
 const readerOf = (caller: AgentMemoryCaller): Reader => ({ actor_id: caller.actor_id, project_id: caller.project_id, plugin_id: caller.plugin_id,
-  consumer: MEMORY_CONSUMERS.find(value => value === caller.consumer)! });
+  consumer: MEMORY_CONSUMERS.find(value => value === caller.consumer)!, ...(caller.session_id ? { session_id: caller.session_id } : {}), ...(caller.person ? { person: true } : {}) });
 
 /** The person clearing one Session's memories from its own page: the plan names each entry before any delete. */
 function inspection(caller: AgentMemoryCaller, request: Request, state: State, session: { owner: SessionOwner } | undefined, home?: string) {

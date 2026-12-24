@@ -7,6 +7,7 @@ import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantCharacterRef, AssistantMaterial, AssistantSubtaskBinding, AssistantWork, AssistantWorkState, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { MemoryConversation } from "@molis-ai/molis-work-contracts/services/memory";
 import { ACCEPTANCE_PROVIDER_ID, acceptanceActions as acceptanceContract, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { NoticeContent } from "../notifications/person-notices.js";
 import { ASSISTANT_DELEGATED_ROLE_ID } from "./assistant-agent.js";
@@ -69,6 +70,8 @@ export interface DelegationPorts {
   /** What one round of the work replied in its own words, if it gave a reply. */
   replyOf(work: StoredWork, attempt: string): Promise<{ run_id: string; phase: string; text?: string } | undefined>;
   chooseCharacter(work: StoredWork, choice: AssistantCharacterRef, assertCurrent: () => void): Promise<StoredWork>;
+  /** 无痕 of the work that hands out. */
+  conversation(work: StoredWork): MemoryConversation | undefined;
   /** The events the work line shows to this work, read with the work's own authority; absent or refused, a sub-task cannot be hung on an event. */
   lineEvents?(work: StoredWork): Promise<ReadonlyArray<{ kind: string; id: string }>>;
   /** Requirements and acceptance for a work's own object, called as that work. Absent (or undefined for this work): sub-tasks carry no item-by-item requirements. */
@@ -129,7 +132,9 @@ function assistantScene(ports: DelegationPorts): DispatchScene {
         delegated_by: { taskboard_id: from.board!, node_id: input.node_id, title: parent.title, acceptance: input.acceptance, ...(listed.length ? { requirements: listed.length } : {}), ...(origin ? { origin_character: origin } : {}) },
         // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
         ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track ? {} : { serves: eventBehind(parent) }),
-        ...(input.track ? { line_event: true as const } : {}), handed_for: asHanded(store, parent, true).handed_for });
+        ...(input.track ? { line_event: true as const } : {}), handed_for: asHanded(store, parent, true).handed_for,
+        // What is handed out of a conversation kept out of memory is kept out of it too.
+        conversation: ports.conversation(parent) });
       try {
         // Decision 107 (3C #22, resolving work-line/spec.md:639): subtasks dispatched from a Character conversation belong to
         // the project/partition work line with only a Character origin label; only an explicit `role` assigns one.

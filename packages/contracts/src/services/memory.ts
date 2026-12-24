@@ -21,7 +21,7 @@ export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgett
 import type { MemoryCardChange, MemoryCardChangeResult, MemoryCardReader, MemoryCategory, MemoryProposedCard } from "./memory-cards.js";
 export { MEMORY_UNFILED } from "./memory-cards.js";
 export type {
-  MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine, MemoryCardPlace, MemoryCardReader, MemoryCardRow, MemoryCategory, MemoryBoard, MemoryBoardRow, MemoryCategoryOrigin, MemoryPackedCategory, MemoryProposedCard, MemoryReaderCards, MemoryRound, MemoryTidied,
+  MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine, MemoryCardPlace, MemoryCardReader, MemoryCardRow, MemoryCategory, MemoryBoard, MemoryBoardRow, MemoryCategoryOrigin, MemoryConversation, MemoryPackedCategory, MemoryProposedCard, MemoryReaderCards, MemoryRound, MemoryTidied,
 } from "./memory-cards.js";
 export { isMemorySessionTarget };
 
@@ -367,6 +367,8 @@ export interface MemoryWriteResult {
   /** written / replaced: in effect now. duplicate: already kept. candidate: waits for the person. refused: not kept. */
   outcome: "written" | "replaced" | "duplicate" | "candidate" | "refused";
   reason: string;
+  /** Refused because the conversation is 无痕: the AI says so, and that it can be turned off. */
+  incognito?: true;
   /** Where it applies, in words, for the reply. */
   applies_text: string;
   memory: MemoryItem | null;

@@ -132,6 +132,8 @@ export interface MemoryTidied {
   pairs: import("./memory.js").MemoryPair[];
   last_upkeep: import("./memory.js").MemoryUpkeepReport | null;
 }
+/** 无痕, chosen for one conversation: nothing said in it is kept, and with `no_earlier` its AI is given nothing kept before. */
+export interface MemoryConversation { incognito: boolean; no_earlier: boolean }
 /** What one conversation did with memories. */
 export interface MemoryRound {
   /** Those its answers were given, the latest first. */
@@ -142,4 +144,5 @@ export interface MemoryRound {
   own: { memory_id: string; text: string }[];
   /** Its AI, with the cards it may not open. */
   reader: MemoryReaderCards;
+  conversation: MemoryConversation;
 }

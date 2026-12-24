@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AgentMemorySourceRef, AgentMemorySourceSnapshot, AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type {
   MemoryApplies, MemoryBasis, MemoryBatchRequest, MemoryCandidate, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCategory, MemoryChange, MemoryChangeKind,
-  MemoryChangeRecord, MemoryChangeRequest, MemoryChangeResult, MemoryEvidence, MemoryEvidenceInput, MemoryForgetting, MemoryFormalKind,
+  MemoryChangeRecord, MemoryChangeRequest, MemoryChangeResult, MemoryConversation, MemoryEvidence, MemoryEvidenceInput, MemoryForgetting, MemoryFormalKind,
   MemoryHistoryResponse, MemoryItem, MemoryKind, MemoryListRequest, MemoryListResponse,
   MemoryOperationsQuery, MemoryPageRequest, MemoryPageResponse, MemoryPair, MemoryPrefs,
   MemoryPrefsChange, MemoryPrefsView, MemoryPreset, MemoryRecallRequest, MemoryRecallResponse,
@@ -12,6 +12,7 @@ import type {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createMemoryCards, type MemoryCardsApi } from "./cards.js";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
+import { createMemoryConversations, type MemoryConversationsApi } from "./conversations.js";
 import { memoryActor, memoryUses, sessionWork } from "./facts.js";
 import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryLearning } from "./formation.js";
@@ -34,6 +35,7 @@ export { SIGNAL_THRESHOLD } from "./writes.js";
 /** Platform memory service facade over the cohesive domain modules. */
 export class MemoryService {
   private readonly preferences: MemoryPreferencesApi;
+  private readonly conversations: MemoryConversationsApi;
   private readonly operations: MemoryOperations;
   private readonly filing: MemoryCardsApi;
   private readonly scopeCommands: MemoryScopeCommandsApi;
@@ -94,13 +96,14 @@ export class MemoryService {
     };
 
     this.preferences = createMemoryPreferences(ports.ledger);
+    this.conversations = createMemoryConversations(ports.ledger, () => ports.now?.() ?? new Date());
     this.filing = createMemoryCards({ ledger: ports.ledger, ...(ports.cards ? { cards: ports.cards } : {}), now, newId });
     const cards = this.filing;
     this.promotions = createMemoryPromotion({ ledger: ports.ledger, now, prefsIn: this.preferences.prefsIn });
     this.forgetting = createMemoryForgetting({ ...ports, operations: this.operations });
     this.scopeCommands = createMemoryScopeCommands({
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent, backend: ports.backend, ledger: ports.ledger,
-      preferences: this.preferences, access: ports.access, cards, operations: this.operations, forgetting: this.forgetting, now, newId,
+      preferences: this.preferences, conversations: this.conversations, access: ports.access, cards, operations: this.operations, forgetting: this.forgetting, now, newId,
       timeZone: ports.timeZone, locale: ports.locale, limits: ports.managementPages, sourceSession: ports.sourceSession,
       importEntry: (caller, spaces, item, origin) => this.writes.commit(caller, { spaces, character: item.character ?? null, text: item.text, kind: item.kind, applies: item.applies,
         expires_at: item.expires_at, source: "imported", basis: item.basis, evidence: [], approved_by: null, origin,
@@ -152,7 +155,7 @@ export class MemoryService {
       finishDecision: this.forgetting.finish, recordRemoved, projectExists: ports.projectExists,
     });
     this.learning = createMemoryLearning({
-      backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, cards, preferences: this.preferences, access: ports.access, operations: this.operations,
+      backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, cards, preferences: this.preferences, conversations: this.conversations, access: ports.access, operations: this.operations,
       now, beforeEffect: ports.beforeEffect, bindFormationSources: ports.bindFormationSources,
       isForgotten, offer: (caller, input) => this.writes.offer(caller, input),
     });
@@ -167,8 +170,8 @@ export class MemoryService {
   }
   sourceAllowed(actor: string, refs: readonly AgentMemorySourceRef[]): boolean { return this.promotions.sourceAllowed(actor, refs); }
   /** Which spaces this reader may bind now: the one rule every read is asked by, when it starts and again before it answers. */
-  bindableSpaces(caller: Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id">, automatic = false): string[] {
-    return bindableSpaces(caller, { prefsFor: this.preferences.prefsFor, access: this.ports.access }, automatic);
+  bindableSpaces(caller: Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id" | "session_id"> & { person?: boolean }, automatic = false): string[] {
+    return bindableSpaces(caller, { prefsFor: this.preferences.prefsFor, access: this.ports.access, gives: this.conversations.gives }, automatic);
   }
 
   /** Where a memory is used, as the log last recorded it; none for one it does not know. */
@@ -189,12 +192,23 @@ export class MemoryService {
   usedInSession(session: { session_id: string }): string[] { return this.ports.ledger.usedIn(sessionWork(session)); }
   async forRun(caller: MemoryCaller, request: MemoryRecallRequest, options: { skip?: boolean; budgetTokens?: number } = {}): Promise<MemoryRunRecipe | null> { return this.scopeCommands.forRun(caller, request, options); }
 
+  /** What a conversation leaves in the person's memory and is given of it (无痕). */
+  conversation(actorId: string, sessionId: string): MemoryConversation { return this.conversations.read(actorId, sessionId); }
+  saveConversation(caller: MemoryCaller, sessionId: string, choice: MemoryConversation): MemoryConversation { return this.conversations.save(caller, sessionId, choice); }
+  /** Nothing an AI hears in 无痕 is kept, however it is asked for. */
+  private assertKept(caller: MemoryCaller): void {
+    if (!this.conversations.keeps(caller)) throw memoryErrors.off("This conversation is incognito: nothing said in it is kept", { key: "workbench.memory.error.incognito" }, { reason: "incognito" });
+  }
+
   async write(caller: MemoryCaller, request: MemoryWriteRequest, options: { originals?: readonly string[]; sources?: readonly AgentMemorySourceRef[] } = {}): Promise<MemoryWriteResult> {
+    if (!this.conversations.keeps(caller)) return { outcome: "refused", incognito: true, reason: tryUiText("workbench.memory.error.incognito") ?? "This conversation is incognito: nothing said in it is kept",
+      applies_text: "", memory: null, candidate: null, change_id: null };
     const result = await this.writes.write(caller, request, options);
     return result.memory ? { ...result, memory: this.scopeCommands.shown(caller, result.memory) } : result;
   }
-  offer(caller: MemoryCaller, input: { text: string; kind: MemoryKind; applies?: MemoryApplies; basis: MemoryBasis; why: string; evidence?: MemoryEvidenceInput[]; from: MemoryCandidate["from"]; supersedes?: string | null; candidate_id?: string; candidate_version?: number }): Promise<MemoryWriteResult> { return this.writes.offer(caller, input); }
+  async offer(caller: MemoryCaller, input: { text: string; kind: MemoryKind; applies?: MemoryApplies; basis: MemoryBasis; why: string; evidence?: MemoryEvidenceInput[]; from: MemoryCandidate["from"]; supersedes?: string | null; candidate_id?: string; candidate_version?: number }): Promise<MemoryWriteResult> { this.assertKept(caller); return this.writes.offer(caller, input); }
   async change(caller: MemoryCaller, request: MemoryChangeRequest, undoing = false): Promise<MemoryChangeResult> {
+    if (request.action !== "disable" && request.action !== "remove" && request.action !== "erase") this.assertKept(caller);
     const result = await this.writes.change(caller, request, undoing);
     return result.memory ? { ...result, memory: this.scopeCommands.shown(caller, result.memory) } : result;
   }
@@ -203,7 +217,7 @@ export class MemoryService {
   takeBack(caller: MemoryCaller, forgetId: string): { memory_ids: string[] } { return this.soon.takeBack(caller, forgetId); }
 
   candidates(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string } = {}): Promise<MemoryCandidate[]> { return this.candidateFacts.list(caller, filter); }
-  propose(caller: MemoryCaller, input: ProposalInput, options: ProposalOptions = {}): Promise<MemoryCandidate> { return this.candidateFacts.propose(caller, input, options); }
+  async propose(caller: MemoryCaller, input: ProposalInput, options: ProposalOptions = {}): Promise<MemoryCandidate> { this.assertKept(caller); return this.candidateFacts.propose(caller, input, options); }
   accept(caller: MemoryCaller, candidateId: string, input: { text?: string; expected_version?: number } = {}): Promise<{ candidate: MemoryCandidate; memory: MemoryItem | null }> { return this.candidateFacts.accept(caller, candidateId, input); }
   discard(caller: MemoryCaller, candidateId: string, expectedVersion?: number): Promise<{ candidate: MemoryCandidate }> { return this.candidateFacts.discard(caller, candidateId, expectedVersion); }
 

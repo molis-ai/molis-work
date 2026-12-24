@@ -15,11 +15,17 @@ const load = () => loading ??= globalThis.molisMemorySide ? Promise.resolve() : 
 // A memory named in a conversation opens in the block beside it.
 document.addEventListener("click", event => { const named = (event.target as Element | null)?.closest?.<HTMLElement>("[data-memory-open]"); if (named) openSide({ view: "one", id: named.dataset.memoryOpen! }); });
 let last: SideTarget | undefined;
+const KEPT = "molis-memory-side", VIEWS = new Set(["one", "card", "category", "tidied", "round"]);
+const remembered = (): SideTarget => {
+  try { const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "null") as SideTarget | null; if (kept && VIEWS.has(kept.view)) return kept; } catch { /* Not ours, or unreadable. */ }
+  return { view: "tidied" };
+};
 if (root) document.addEventListener("molis:side-shown", event => {
   const { detail } = event as SideShown<SideTarget>;
   if (detail?.tab !== "memory" || !detail.open) return;
-  last = detail.target ?? last;
-  if (!last) return;
+  // Opened again by a reload it shows what it showed; only where to look is kept, never a memory's words.
+  last = detail.target ?? last ?? remembered();
+  try { sessionStorage.setItem(KEPT, JSON.stringify(last)); } catch { /* A full or closed store: the next reload starts from what was tidied. */ }
   const wanted = last;
   void load().then(() => { if (last === wanted) (show ??= globalThis.molisMemorySide!(root))(wanted); }, error => { root.textContent = molisWorkRequest.text(error); });
 });

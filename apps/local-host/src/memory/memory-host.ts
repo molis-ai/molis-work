@@ -9,7 +9,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
-  isMemorySessionBindingAction, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions, type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryListResponse, type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryRound, type MemoryTidied,
+  isMemorySessionBindingAction, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions, type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse, type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryRound, type MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
@@ -635,7 +635,7 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
           cursor = page.cursor; more = !page.exhausted && !!cursor;
         }
         const [who, noted] = await Promise.all([readerCards(), context().then(caller => host.service.sessionClear.noted(host.caller(caller)))]);
-        return { status: 200, body: { used: host.service.usedInSession(session.session), noted, own,
+        return { status: 200, body: { used: host.service.usedInSession(session.session), noted, own, conversation: host.service.conversation(LOCAL_PERSON, session.session.session_id),
           reader: who.find(one => one.reader === reader) ?? { reader, name: sessionOwner!.title ?? reader, opens: [], closed: [] } } satisfies MemoryRound };
       }
       if (method === "GET" && parts.length === 2 && parts[0] === "items") {
@@ -649,6 +649,14 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
         body: await call(memoryActions.pairs, { spaces: spacesOf(scope(url.searchParams.get("scope")) ?? (projectRef ? "project" : "personal")) }) };
       if (method === "GET" && parts.length === 3 && parts[0] === "items" && parts[2] === "history") return { status: 200, body: await call(memoryActions.history, { memory_id: parts[1] }) };
       if (method !== "POST") return null;
+      // 无痕 for this conversation: the person's choice, beside what the conversation was given.
+      if (session && parts.length === 1 && parts[0] === "conversation") {
+        const { incognito, no_earlier } = body as Partial<MemoryConversation>;
+        if (typeof incognito !== "boolean" || no_earlier !== undefined && typeof no_earlier !== "boolean") throw memoryErrors.invalid("Incognito is on or off", { key: "common.error.invalid" });
+        const host = memoryHostFor(ports.localHost)!, caller = host.caller(await context());
+        session.assertCurrent();
+        return { status: 200, body: { conversation: host.service.saveConversation(caller, session.session.session_id, { incognito, no_earlier: no_earlier === true }) } };
+      }
       if (session && parts.length === 1 && parts[0] === "clear") return { status: 200, body: await call(memoryActions.sessionClear, body) };
       if (parts.length === 1 && parts[0] === "recall") return { status: 200, body: await call(memoryActions.recall, body) };
       if (parts.length === 1 && parts[0] === "cards") return { status: 200, body: await call(memoryActions.changeCards, body) };

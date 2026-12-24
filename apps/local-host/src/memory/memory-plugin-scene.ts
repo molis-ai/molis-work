@@ -189,6 +189,9 @@ export function memoryInputSnapshots(actorId: string, views: readonly AgentRunVi
   return [...sources.values()];
 }
 
+/** When the first of these was said: 无痕 asks whether that was during it. */
+export const saidAt = (sources: readonly AgentMemorySourceSnapshot[]): string => new Date(Math.min(...sources.map(one => one.occurred_at_ms))).toISOString();
+
 // --- Memory work events ---
 
 const declaredWorkEvents = defineWorkEventsAction("memory.events", ["memory"], "记忆事件", [MEMORY_READ_PERMISSION], ["entry-written"]);

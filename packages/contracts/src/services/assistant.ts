@@ -13,7 +13,7 @@ import type { AgentRetryWait, AgentRunPhase, AgentRunUsage, AgentUsageCoverage, 
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { PartitionId } from "../platform/partition-scope.js";
-import type { MemoryChange, MemorySpaces } from "./memory.js";
+import type { MemoryChange, MemoryConversation, MemorySpaces } from "./memory.js";
 
 export type { AssistantRoundChange, AssistantStreamFrame } from "./assistant-parts.js";
 export type { AssistantTakeBack, AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-parts.js";
@@ -503,6 +503,8 @@ export interface AssistantWorkView {
   terminal?: AssistantTerminal;
   /** 「每步先问我」 (PWA-156): once a step is finished, the work asks the person before it starts the next. Absent: this work has no such switch, or it cannot be read now. */
   ask_each_step?: boolean;
+  /** 无痕 of this work's conversation. Absent: it has no such switch (a comment's reply), or this Home keeps no memory. */
+  conversation?: MemoryConversation;
   /** The restored work's grant ended on archive. Only a fresh work grant can reopen it. */
   archived_permission_ended?: true;
   /** Receipt order is stable. The page can name a position, never an arbitrary effect. */
@@ -598,6 +600,8 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   mode?: string;
   /** For a new work carried by a plugin: continue this existing session (the one open on the plugin's page) instead of a new one. */
   executor_session_id?: string;
+  /** For a new work: 无痕 from its first message on. An existing work keeps its own. */
+  conversation?: MemoryConversation;
   /** The role to carry this and later rounds (null: the Assistant itself); omitted keeps the work's choice (a new work takes the effective default). */
   character?: AssistantCharacterRef | null;
   /** A new work defaults to the page's partition. An existing work keeps its own. */

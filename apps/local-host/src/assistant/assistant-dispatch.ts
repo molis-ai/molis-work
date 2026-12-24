@@ -56,7 +56,7 @@ function opening(intent: SendIntent | undefined, title: string): StoredRound["op
   if (intent?.reask) return { kind: "reask" };
 }
 
-export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "dispatches" | "slots"> };
+export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound" | "keepConversation"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "dispatches" | "slots"> };
 
 /** Stop a round and wait (a bounded while) until it has ended. */
 async function stopAndWait(adapter: { control(ref: AgentRunRef, control: { kind: "stop" }): Promise<unknown>; observe(ref: AgentRunRef, listener: (view: { phase: AgentRunView["phase"] }) => void): () => void }, ref: AgentRunRef): Promise<void> {
@@ -325,6 +325,8 @@ export class AssistantDispatch {
       base = await roundAuthority(); authority = startAuthority();
     }
     if (this.store.get(this.actorId, work.work_id).ask_each_step) await this.setAskEachStep(work.work_id, true);
+    const quiet = this.store.get(this.actorId, work.work_id).conversation;
+    if (quiet) await this.link.keepConversation(work.work_id, quiet);
     assertSendCurrent(stillCurrent);
     const snapshot = await adapter.readSession(sessionRef(work));
     assertFreshReport(Boolean(snapshot.latest_run));
@@ -560,6 +562,9 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
     runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material, WORK_EXECUTOR_TELLINGS);
     handoff?.accepted(runId);
     assertCurrent();
+    // The plugin's conversation exists from here on. One it cannot be kept out of memory in does not go on.
+    if (work.conversation) try { await deps.ports.executorConversation?.(work, work.conversation); }
+      catch (error) { await executor.control(sessionId, runId, { kind: "stop" }).catch(() => undefined); throw error; }
     if (handover) work = deps.store.update(deps.actorId, work.work_id, null, { pending_handover: undefined }, false);
     // What came from an external session is that session's: the round keeps that it was there, not what it said.
     const kept = stripExternalSessionPersistence(materials, context);

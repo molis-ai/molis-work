@@ -7,6 +7,7 @@ import { characterRefKey, parseCharacterChoiceRef, type CharacterRoleCatalog, ty
 import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, isTerminalAgentPhase, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { MemoryServicePorts, MemoryService } from "@molis-ai/molis-work-service-memory";
+import type { MemoryConversation } from "@molis-ai/molis-work-contracts/services/memory";
 import type { memorySources } from "../memory/memory-runtime-policy.js";
 import type { ExecutorHanded } from "./assistant-action-policy.js";
 import type { AssistantAttachmentPort } from "./assistant-attachments.js";
@@ -117,6 +118,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** Reads which projects there are, before a work in the personal space is given memories used in them. */
   memoryProjects?(): Promise<void>;
   memorySources?: Pick<ReturnType<typeof memorySources>, "check">;
+  /** 无痕 for the plugin's own conversation that carries a work. A plugin that keeps no memories of its conversations has nothing to set. */
+  executorConversation?(work: StoredWork, choice: MemoryConversation): Promise<void>;
   /** A round of a work finished: the platform memory may draw out what is worth keeping from the person's own words. */
   learnFromRound?(input: { work: StoredWork; said: string[]; run_id: string; sources: AssistantMemorySourceRef[] }): void;
   /** A live run, subagent, or work board changed: signal the Home's `/api/events` SSE stream so pages reread without polling. */

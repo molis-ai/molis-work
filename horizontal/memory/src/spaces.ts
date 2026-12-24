@@ -28,17 +28,21 @@ export const switchesOf = (space: string): { scope: MemoryScope; project_id: str
   space === MEMORY_EVERYWHERE || space === PERSONAL_SPACE_PROJECT_ID ? { scope: "personal", project_id: null } : { scope: "project", project_id: space };
 
 type PrefsFor = (actorId: string, scope: MemoryScope, projectId: string | null) => MemoryPrefs;
-type Reader = Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id">;
+type Reader = Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id" | "session_id"> & { person?: boolean };
+/** What the rule asks: the switches, the permission service, and whether this conversation is given anything from before (无痕). */
+export interface MemorySpaceRule { prefsFor: PrefsFor; access: MemoryReaderAccess; gives(reader: Reader): boolean }
 
 /**
  * The one answer to which spaces a reader binds, asked when a call or a Run starts and again at every read:
  *  - the project it works in, while that project's memory is on and the reader may use it;
  *  - everywhere, while the person's own memory is on and the reader may use it;
  *  - the personal space, under the same switches, from inside it or while it and this project may read each other;
- *  - from inside the personal space, each project it may read across to, under that project's own switches.
+ *  - from inside the personal space, each project it may read across to, under that project's own switches;
+ *  - none in a conversation the person keeps from everything earlier.
  * `automatic` leaves out the spaces the person set not to come up by themselves (`task_recall`).
  */
-export function bindableSpaces(reader: Reader, ports: { prefsFor: PrefsFor; access: MemoryReaderAccess }, automatic = false): string[] {
+export function bindableSpaces(reader: Reader, ports: MemorySpaceRule, automatic = false): string[] {
+  if (!ports.gives(reader)) return [];
   const here = spaceOf(reader), open = (space: string) => {
     const { scope, project_id } = switchesOf(space), prefs = ports.prefsFor(reader.actor_id, scope, project_id);
     return prefs.enabled && (!automatic || prefs.task_recall) && ports.access.mayUse(space === MEMORY_EVERYWHERE ? PERSONAL_SPACE_PROJECT_ID : space, reader);

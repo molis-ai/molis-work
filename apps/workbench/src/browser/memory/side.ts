@@ -1,6 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MemoryBoard, MemoryBoardRow, MemoryCard, MemoryCardGuide, MemoryCardReader, MemoryCategory, MemoryItem, MemoryRound, MemorySessionTarget, MemoryTidied } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryBoard, MemoryBoardRow, MemoryCard, MemoryConversation, MemoryCardGuide, MemoryCardReader, MemoryCategory, MemoryItem, MemoryRound, MemorySessionTarget, MemoryTidied } from "@molis-ai/molis-work-contracts/services/memory";
 import { renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { askHtml, didHtml, pairHtml } from "./asks.js";
 import { spacesPicker } from "./places.js";
@@ -24,7 +24,7 @@ interface Shown {
   item?: MemoryItem;
   readers?: MemoryCardReader[];
   /** Each with the words it had then, for one that is gone by now. */
-  round?: { used: Map<string, string>; left: Map<string, string>; noted: readonly string[]; own: MemoryRound["own"]; reader?: MemoryRound["reader"]; failure?: unknown };
+  round?: { used: Map<string, string>; left: Map<string, string>; noted: readonly string[]; own: MemoryRound["own"]; reader?: MemoryRound["reader"]; conversation?: MemoryConversation; failure?: unknown };
   /** 「忘掉这次对话记下的」 was pressed: asked where it was, as nothing brings those back. */
   clearing?: boolean;
   /** The conversation this block is about, as its memories are asked for. */
@@ -56,7 +56,7 @@ function passages(text: string, picked: ReadonlySet<number>): string[] {
 }
 
 /** A conversation's memories are asked for where the conversation is. */
-const conversationPath = ({ kind, id, project_id, plugin_id, provider_id }: MemorySessionTarget, what: "round" | "clear") => `${project_id ? "/projects/" + encodeURIComponent(project_id) : ""}/api/memory/sessions/${
+const conversationPath = ({ kind, id, project_id, plugin_id, provider_id }: MemorySessionTarget, what: "round" | "clear" | "conversation") => `${project_id ? "/projects/" + encodeURIComponent(project_id) : ""}/api/memory/sessions/${
   [kind, ...(plugin_id ? [plugin_id] : []), id, what].map(encodeURIComponent).join("/")}${provider_id ? "?memory_session_provider=" + encodeURIComponent(provider_id) : ""}`;
 async function readSession(session: MemorySessionTarget): Promise<NonNullable<Shown["round"]>> {
   const { used, ...rest } = await molisWorkRequest<MemoryRound>(conversationPath(session, "round"));
@@ -68,7 +68,7 @@ async function readWork(id: string): Promise<{ round: NonNullable<Shown["round"]
   for (const one of view.rounds) { for (const item of one.memories_used?.used ?? []) used.set(item.memory_id, item.text); for (const item of one.memories_used?.omitted ?? []) left.set(item.memory_id, item.text); }
   for (const one of used.keys()) left.delete(one);
   // Before its first answer there is no conversation to ask about yet.
-  const session: MemorySessionTarget = { kind: "assistant", id, project_id: view.work.scope.project_id }, nothing = { used, left, noted: [], own: [] };
+  const session: MemorySessionTarget = { kind: "assistant", id, project_id: view.work.scope.project_id }, nothing = { used, left, noted: [], own: [], ...(view.conversation ? { conversation: view.conversation } : {}) };
   const round = !view.rounds.length ? nothing : await molisWorkRequest<MemoryRound>(conversationPath(session, "round")).then(rest => ({ ...rest, used, left }), failure => ({ ...nothing, failure }));
   return { round, session };
 }
@@ -137,6 +137,13 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget) => void
   const categoryHtml = (category: MemoryCategory): string => `${editable(say("workbench.memory-page.category-name"), "name", category.name, "memory-words", shown?.unsaved)}<p class="memory-hint">${e(category.from ? say(category.from.installed ? "workbench.memory-page.category-from" : "workbench.memory-page.category-left", { name: category.from.name }) : say("workbench.memory-page.category-own"))} ${e(say("workbench.memory-page.category-default"))}</p>
     ${guideHtml(category, category.from?.name)}<div class="memory-actions memory-last">${act(say("workbench.memory-page.remove-category"), "remove", category.category_id, { variant: "ghost" })}</div>`;
 
+  /** What is kept of this conversation and given to it. The Assistant's has its switches in its own information; any other has them here. */
+  const conversationHtml = ({ round, session }: Shown): string => {
+    const { incognito = false, no_earlier = false } = round?.conversation ?? {};
+    const hint = `<p class="memory-hint">${e(say(no_earlier ? "workbench.memory-page.incognito-all" : incognito ? "workbench.memory-page.incognito-new" : "workbench.memory-page.round-hint"))}</p>`;
+    if (!round?.conversation || !session || session.kind === "assistant") return hint;
+    return `${hint}${toggle(say("workbench.memory-page.incognito"), "incognito", "", incognito)}${incognito ? toggle(say("workbench.memory-page.no-earlier"), "no_earlier", "", no_earlier) : ""}`;
+  };
   const roundHtml = (at: Shown): string => {
     const { round } = at;
     if (!round) return `<p class="memory-hint" role="${at.failure ? "alert" : "status"}">${e(at.failure ? molisWorkRequest.text(at.failure) : say("workbench.memory-page.reading"))}</p>`;
@@ -145,7 +152,7 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget) => void
     const group = (title: string, all: ReadonlyArray<readonly [string, string]>) => { const ids = all.filter(([id, text]) => text || store.row(id)); return ids.length ? heading(title) + `<ul class="memory-list" role="list">${ids.map(([id, text]) => row(id, text)).join("")}</ul>` : ""; };
     const noted: (readonly [string, string])[] = [...round.noted.map(id => [id, ""] as const), ...round.own.map(one => [one.memory_id, one.text] as const)], cards = cardsById(store.board!), { reader } = round;
     const shut = (reader?.closed ?? []).flatMap(id => cards.get(id) ?? []);
-    return `<p class="memory-hint">${e(say("workbench.memory-page.round-hint"))}</p>${group(say("workbench.memory-page.round-used"), [...round.used]) || `<p class="memory-none">${e(say("workbench.memory-page.round-none"))}</p>`}${group(say("workbench.memory-page.round-left"), [...round.left])}${group(say("workbench.memory-page.round-learned"), noted)}
+    return `${conversationHtml(at)}${group(say("workbench.memory-page.round-used"), [...round.used]) || `<p class="memory-none">${e(say("workbench.memory-page.round-none"))}</p>`}${group(say("workbench.memory-page.round-left"), [...round.left])}${group(say("workbench.memory-page.round-learned"), noted)}
       ${!noted.length ? "" : at.clearing ? `<div class="memory-said"><span>${e(say("workbench.memory-page.round-forget-sure", { count: noted.length }))}</span><div class="memory-actions">${act(say("workbench.memory-page.round-forget-do"), "forget-round-do", "", { variant: "danger" })}${act(say("workbench.memory-page.erase-not"), "forget-round")}</div></div>` : act(say("workbench.memory-page.round-forget"), "forget-round", "", { variant: "ghost" })}${round.failure ? `<p class="memory-hint" role="alert">${e(molisWorkRequest.text(round.failure))}</p>` : ""}
       ${reader && shut.length ? heading(say("workbench.memory-page.round-shut")) + shut.map(one => `<div class="memory-said"><span>${e(say("workbench.memory-page.shut-to", { card: cardPath(one), name: reader.name }))}</span><footer>${act(say("workbench.memory-page.open-to", { name: reader.name }), "open-to", one.card.card_id)}</footer></div>`).join("") : ""}`;
   };
@@ -259,6 +266,10 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget) => void
       if (row) void keepUntil(row, expires_at);
     }
     const { memorySwitch, memoryArg } = field.dataset;
+    if (memorySwitch === "incognito" || memorySwitch === "no_earlier") {
+      const { round, session } = shown ?? {};
+      if (session) void after(molisWorkRequest(conversationPath(session, "conversation"), { body: { ...round?.conversation, [memorySwitch]: field.checked } }));
+    }
     if (memorySwitch === "ai_adds") editCard({ ai_adds: field.checked }, { ai_adds: !field.checked });
     if (memorySwitch === "reader" && one?.view === "card") void send<{ readers: MemoryCardReader[] }>("/card-readers", { card_id: one.id, reader: memoryArg, opens: field.checked })
       .then(({ readers }) => { if (shown?.target === one) { shown.readers = readers; paint(); } }, error => { field.checked = !field.checked; window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); });

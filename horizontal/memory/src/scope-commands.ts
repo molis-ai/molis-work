@@ -15,6 +15,7 @@ import {
 import { readChangeContent } from "./change-content.js";
 import { memoryActor, applies, changeView, EXPLICIT_SOURCES, fromEntryMeta, isExpired, isMergedAway, MEMORY_PACKAGE_VERSION, mergedInto, packageFingerprint, readPackage, readPackageCategories, revisionView, useTitle } from "./facts.js";
 import type { MemoryCardsApi } from "./cards.js";
+import type { MemoryConversationsApi } from "./conversations.js";
 import { learnedInSession, type MemoryForgettingApi, type SpaceClearResult } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
 import { belongsToMemorySession } from "./policy.js";
@@ -40,6 +41,7 @@ export interface ScopeCommandsPorts {
   backend: MemoryBackendPort;
   ledger: MemoryLedgerPort;
   preferences: MemoryPreferencesApi;
+  conversations: Pick<MemoryConversationsApi, "gives">;
   access: MemoryReaderAccess;
   cards: MemoryCardsApi;
   operations: MemoryOperations;
@@ -113,7 +115,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
   const limits: MemoryPageLimits = { ...DEFAULT_PAGE_LIMITS, ...ports.limits };
   if (Object.values(limits).some(value => !Number.isSafeInteger(value) || value < 1))
     throw memoryErrors.invalid("Memory page size must be a positive integer", { key: "common.error.invalid" });
-  const rule = { prefsFor: ports.preferences.prefsFor, access: ports.access };
+  const rule = { prefsFor: ports.preferences.prefsFor, access: ports.access, gives: ports.conversations.gives };
   // A Session's call reads what its Run was bound to; without that it reads nothing.
   const boundSpaces = (caller: MemoryCaller): string[] => caller.spaces ? [...caller.spaces] : caller.session_id ? [] : bindableSpaces(caller, rule, !caller.context_selection);
   /** Asked again before anything read is handed over: one space closed meanwhile closes the whole read (C-09). */

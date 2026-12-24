@@ -1,11 +1,11 @@
 {
   "revision": "626da5ca871d76d2c739a50650ef67c6f3bc449a",
-  "generatedAt": "2026-12-24T12:34:54Z",
+  "generatedAt": "2026-12-24T12:45:30Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 2,
+    "active": 3,
     "next": 1,
-    "ready": 11,
+    "ready": 10,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -13,7 +13,8 @@
   "groups": {
     "active": [
       "124-5",
-      "125-3"
+      "125-3",
+      "134-4"
     ],
     "next": [
       "125-5"
@@ -28,7 +29,6 @@
       "123-6",
       "124-6",
       "124-8",
-      "134-4",
       "134-5"
     ],
     "design": [],
@@ -8009,15 +8009,19 @@
       "batch": "134",
       "title": "助理的回答与资料归属",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3975"
+      ],
+      "openPrs": [
+        "3975"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3975 lane/134-4-assistant-reading",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -10134,6 +10138,18 @@
     {
       "number": 3970,
       "title": "115-2A · 2A-3 把活分给帮手和角色，每个插件的 AI 都是同一套"
+    },
+    {
+      "number": 3972,
+      "title": "116-3 · 插件能带记忆分类和默认卡，写明要读谁的记忆（合同）"
+    },
+    {
+      "number": 3973,
+      "title": "124-8 · 文档和灵光只凭一个放行就能列、读、收下、新建（决定 119 ⑦）"
+    },
+    {
+      "number": 3974,
+      "title": "fix(onboarding): forward C-09 caller authority in adopt, move jobs to homeSlot, remove e2e sleeps"
     }
   ]
 }

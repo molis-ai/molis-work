@@ -75,7 +75,7 @@ test("MEM-14 Assistant and plugin Agent recipes retain their own switches withou
   const asPerson = bindActionClient(local.homeActionClient(), () => person);
   const kept = await asPerson.invoke(memoryActions.write, { spaces: ["*"], text: "代码评审意见先写结论，再列问题", kind: "preference" });
   const service = memoryHostFor(local)!.service;
-  const forAgent = await memoryForAgentRun(local, { project_id: null, task: "帮我评审这次改动", used_for: "Coding · 评审", plugin_id: CODING });
+  const forAgent = await memoryForAgentRun(local, { project_id: null, session_id: "session-1", task: "帮我评审这次改动", used_for: "Coding · 评审", plugin_id: CODING });
   assert.deepEqual(forAgent?.pinned, []); assert.equal(forAgent?.task, true); assert.equal(forAgent?.skip, false);
   assert.deepEqual(forAgent?.scopes, [STORE]);
   assert.equal((await asPerson.invoke(memoryActions.list, {})).items[0]!.last_used, null, "preparing a recipe is not memory use");
@@ -89,7 +89,7 @@ test("MEM-14 Assistant and plugin Agent recipes retain their own switches withou
   assert.equal((await asPerson.invoke(memoryActions.list, {})).items[0]!.last_used, null, "MEM-30 an explicit recall is returned data, not a confirmed model dispatch");
 
   await asPerson.invoke(memoryActions.saveReader, { scope: "personal", reader: "plugins", allowed: false });
-  assert.equal((await memoryForAgentRun(local, { project_id: null, task: "帮我评审这次改动", used_for: "Coding · 评审", plugin_id: CODING }))?.skip, true, "Agent work switched off: no automatic read");
+  assert.equal((await memoryForAgentRun(local, { project_id: null, session_id: "session-1", task: "帮我评审这次改动", used_for: "Coding · 评审", plugin_id: CODING }))?.skip, true, "Agent work switched off: no automatic read");
   assert.equal((await service.recall(agentCaller, { query: "帮我评审这次改动" })).state, "off");
   assert.ok(await service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "assistant" }, { query: "帮我评审这次改动" }), "the Assistant still has it");
   const current = (await asPerson.invoke(memoryActions.list, {})).items.find(item => item.memory_id === kept.memory!.memory_id)!;

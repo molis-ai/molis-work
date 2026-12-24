@@ -265,7 +265,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `horizontal/observation` | horizontal | 13 | 3,957 | `management-actions.ts` 632 | 1 | 3 | 1 | in use | medium | pending |
 | `horizontal/permissions` | horizontal | 5 | 1,884 | `permission-service.ts` 668 | 1 | 4 | 1 | in use | medium | pending |
 | `horizontal/placement` | horizontal | 4 | 2,440 | `publishing.ts` 663 | 1 | 2 | 1 | in use | medium | reviewed |
-| `horizontal/notifications` | horizontal | 1 | 159 | `index.ts` 159 | 1 | 1 | 1 | in use | shallow | pending |
+| `horizontal/notifications` | horizontal | 1 | 287 | `index.ts` 287 | 1 | 1 | 1 | in use | shallow | pending |
 | `horizontal/plugin-studio` | horizontal | 9 | 2,036 | `build.ts` 465 | 2 | 3 | 2 | in use | medium | reviewed |
 | `horizontal/prompts` | horizontal | 3 | 739 | `index.ts` 528 | 1 | 4 | 2 | in use | shallow | pending |
 | `horizontal/runtime-host` | horizontal | 3 | 808 | `adapters/terminal-pty.ts` 633 | 1 | 1 | 6 | in use | shallow | reviewed |

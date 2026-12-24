@@ -1,3 +1,4 @@
+import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import type { TestContext } from "node:test";
 import { pluginFrameBrowser } from "./plugin-frame-browser.js";
@@ -88,8 +89,8 @@ export async function issueView(t: TestContext, b: IssueBrowser, evidence = "iss
     assistant: async () => {
       const ids = (await api<{ items: Array<{ work_id: string }> }>("/api/assistant/works")).items.map(work => work.work_id);
       const views = await Promise.all(ids.map(id => api<AssistantWorkView>(`/api/assistant/works/${id}`)));
-      const { notices } = await api<{ notices: Array<{ kind: string; work_title: string }> }>("/api/assistant/notices");
-      return { works: views, notices };
+      const { notifications } = await api<{ notifications: PersonNotifications }>("/api/attention");
+      return { works: views, notices: notifications.items };
     },
     async shot(name: string) {
       const image = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png", captureBeyondViewport: false }, b.sessionId);

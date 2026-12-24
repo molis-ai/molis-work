@@ -211,18 +211,18 @@ export interface DomEventDeclaration {
 export const DOM_EVENTS = [
   {
     name: "molis-work:attention", kind: "announcement", owner: "attention", on: "document",
-    detail: "the /api/attention answer ({ background_tasks: { tasks, issues }, notices, plugin_events_pending, board_cursor, line, tasks }) and started; a part that could not be read or that this page does not have is null, started is the read's performance.now()",
-    summary: "The page read what waits on the person; the Assistant's bell (with the plugin notification count) paints from it, the board refreshes when its cursor moved, and on a project page the work line and the task panel paint from its line and tasks.",
+    detail: "the /api/attention answer ({ background_tasks: { tasks, issues }, notifications, board_cursor, line, tasks }) and started; a part that could not be read or that this page does not have is null, started is the read's performance.now()",
+    summary: "The page read what waits on the person; the notifications (their number, dots, list, banners and what is put off from the card stack) paint from it, the board refreshes when its cursor moved, and on a project page the work line and the task panel paint from its line and tasks.",
   },
   {
     name: "molis-work:attention-refresh", kind: "request", owner: "attention", on: "document",
-    detail: "none, or { reconnected: true } from the desktop shell once the Host answers again: the page then replaces its event stream before reading",
-    summary: "Read what waits on the person again now: the person acted on a notice or on the work line, a work of the Assistant's changed state, or the desktop reconnected to the Host.",
+    detail: "none, or { reconnected: true } from the desktop shell once the Host answers again, and from the notification list's own retry: the page then replaces its event stream before reading",
+    summary: "Read what waits on the person again now: the person acted on a notification or on the work line, the market's list of plugin deliveries to review changed, a work of the Assistant's changed state, or the desktop or the list asks to reconnect to the Host.",
   },
   {
     name: "molis-work:attention-unreachable", kind: "announcement", owner: "attention", on: "document",
     detail: "{ since }: when this page last read it, an ISO time, or null when it never has",
-    summary: "The page's read of what waits on the person did not get through (not a gone project): the work line and the task panel keep what they showed and say it is being checked (WLN-05, WLN-29).",
+    summary: "The page's read of what waits on the person did not get through (not a gone project): the work line and the task panel keep what they showed and say it is being checked (WLN-05, WLN-29), and the open notification list says it is reconnecting.",
   },
   {
     name: "molis-work:character-run-open", kind: "announcement", owner: "character-run", on: "window",
@@ -305,14 +305,9 @@ export const DOM_EVENTS = [
     summary: "The focused pane's place changed, or the cover over the panes did (a cover closing or turning into another is announced too); whatever was judged to be in hand there is void.",
   },
   {
-    name: "molis-work:plugin-events", kind: "announcement", owner: "plugin-event-recovery", on: "document",
-    detail: "{ pending }",
-    summary: "The market read the recovery list: this many plugin deliveries wait on the person.",
-  },
-  {
     name: "molis-work:plugin-events-open", kind: "request", owner: "plugin-notifications", on: "document",
     detail: "none",
-    summary: "Open the market on the plugin deliveries that wait. Sent from the Assistant's attention list.",
+    summary: "Open the market on the plugin deliveries that wait. Sent when the person opens the notification about them.",
   },
   {
     name: "molis-work:plugin-events-reveal", kind: "announcement", owner: "plugin-notifications", on: "document",

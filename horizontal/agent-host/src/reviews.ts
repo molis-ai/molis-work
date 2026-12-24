@@ -54,6 +54,9 @@ import {
   type RunHold,
 } from "./review-helpers.js";
 
+/** Where a review waits: its conversation, or itself when no round asked for it. */
+export const waitingPlace = (request: AgentReviewRequest): string => request.run?.session_id ?? request.review_id;
+
 /** Host-owned approval queue. Only a recorded decision releases an effect via `consumeApproval`. */
 export class AgentReviewQueue implements AgentReviewQueueApi {
   #permissions: UnifiedPermissionService;
@@ -65,6 +68,9 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   readonly #consumed = new Set<string>();
   readonly #settlements = new Set<ReviewSettlementListener>();
   readonly #listeners = new Set<(request: AgentReviewRequest) => void>();
+  readonly #waitListeners = new Set<(request: AgentReviewRequest, waiting: boolean) => void>();
+  /** What waits for the person's own answer, by where it waits: a conversation with everything it asks, or one operation with no round. */
+  readonly #waiting = new Map<string, Set<string>>();
   readonly #deciders = new Map<string, DecisionOwner & { respond: (input: AgentReviewDecisionInput, commit: ReviewDecisionCommit) => Promise<AgentReviewReceipt> }>();
   readonly #refreshers = new Set<(projectId: string) => Promise<void>>();
   readonly #recoverers = new Map<string, RecoveryHandler>();
@@ -183,6 +189,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   /** Only the final Host shutdown closes a shared queue, after execution owners finish settling. */
   close(): void {
     this.#closed = true;
+    // What waited goes on waiting after a restart, so nobody hears that it stopped.
+    this.#waitListeners.clear();
     for (const row of this.#rows.values()) this.cancel(row.request.review_id, { code: "actions.host_closed", text_key: "workbench.agent-review.error.wait-closed" });
     this.#offRevoked?.();
     this.#offRevoked = undefined;
@@ -192,6 +200,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     this.#recoverers.clear();
     this.#refreshers.clear();
     this.#listeners.clear();
+    this.#waitListeners.clear();
+    this.#waiting.clear();
     this.#settlements.clear();
     this.#claims.clear();
   }
@@ -270,6 +280,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     if (this.#rows.has(request.review_id)) return;
     this.#admit(request);
     this.#projectHistoricalDecision(request, decision);
+    this.awaitPerson(request.review_id);
   }
 
   #projectHistoricalDecision(request: AgentReviewRequest, decision: HistoricalDecision | null): void {
@@ -306,14 +317,50 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   /**
    * An adapter asks for permission. This never grants anything by itself. A plugin's Host operation names the installation
-   * that started it, which must hold `review:<kind>` now and again when a person approves (PG-009).
+   * that started it, which must hold `review:<kind>` now and again when a person approves (PG-009). It waits for the person from now on,
+   * unless its owner first tries an answer that needs no one (`automatic`) and says so afterwards with `awaitPerson`.
    */
-  request(request: AgentReviewRequest, authority?: ReviewAuthority, cancelPendingEffect?: () => void): AgentReviewRequest {
+  request(request: AgentReviewRequest, authority?: ReviewAuthority, cancelPendingEffect?: () => void, automatic = false): AgentReviewRequest {
     const kind = pluginOperation(request);
     if (kind && (!authority || authority.plugin_id !== request.plugin_id || authority.kind !== kind || !authority.holds())) {
       throw agentErrors.review_not_permitted(`Plugin ${request.plugin_id} does not hold review:${kind}`, { key: "workbench.agent-review.error.permission-missing" });
     }
-    return this.#admit(request, kind ? authority : undefined, cancelPendingEffect);
+    const stored = this.#admit(request, kind ? authority : undefined, cancelPendingEffect);
+    if (!automatic) this.awaitPerson(stored.review_id);
+    return stored;
+  }
+
+  /** No automatic answer came: only the person can answer this one now. */
+  awaitPerson(reviewId: string): void {
+    const row = this.#rows.get(reviewId);
+    if (row?.receipt.status !== "pending" || row.receipt.decision_save_error) return;
+    const place = waitingPlace(row.request), waiting = this.#waiting.get(place) ?? new Set<string>();
+    if (waiting.has(reviewId)) return;
+    this.#waiting.set(place, waiting.add(reviewId));
+    if (waiting.size === 1) this.#notifyWaiting(row.request, true);
+  }
+
+  #stopWaiting(reviewId: string): void {
+    const request = this.#rows.get(reviewId)?.request, place = request && waitingPlace(request), waiting = place && this.#waiting.get(place);
+    if (!waiting || !waiting.delete(reviewId) || waiting.size) return;
+    this.#waiting.delete(place);
+    this.#notifyWaiting(request, false);
+  }
+
+  #notifyWaiting(request: AgentReviewRequest, waiting: boolean): void {
+    for (const listener of this.#waitListeners) {
+      try { listener(structuredClone(request), waiting); }
+      catch { /* Telling the person is a projection: it cannot fail the approval itself. */ }
+    }
+  }
+
+  /** What still waits for the person's own answer here, by its review. */
+  awaitedAt(place: string): readonly string[] { return [...this.#waiting.get(place) ?? []]; }
+
+  /** Hears when a conversation, or an operation with no round, starts and stops waiting for the person, however many answers it asks for. */
+  observeWaiting(listener: (request: AgentReviewRequest, waiting: boolean) => void): () => void {
+    this.#waitListeners.add(listener);
+    return () => { this.#waitListeners.delete(listener); };
   }
 
   #admit(request: AgentReviewRequest, authority?: ReviewAuthority, cancelPendingEffect?: () => void): AgentReviewRequest {
@@ -712,6 +759,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   #release(reviewId: string, awaitingEffect = false): void {
+    this.#stopWaiting(reviewId);
     this.#stopWatching.get(reviewId)?.();
     this.#stopWatching.delete(reviewId);
     this.#deciders.delete(reviewId);

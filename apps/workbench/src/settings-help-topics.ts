@@ -72,6 +72,10 @@ const SETTINGS_HELP = {
     title: "workbench.settings-help.storage.title", what: "workbench.settings-help.storage.what",
     how: "workbench.settings-help.storage.how", scope: "workbench.settings-help.storage.scope",
   },
+  notifications: {
+    title: "workbench.settings-help.notifications.title", what: "workbench.settings-help.notifications.what",
+    how: "workbench.settings-help.notifications.how", scope: "workbench.settings-help.notifications.scope",
+  },
   capabilities: {
     title: "workbench.settings-help.capabilities.title", what: "workbench.settings-help.capabilities.what",
     how: "workbench.settings-help.capabilities.how", scope: "workbench.settings-help.capabilities.scope",

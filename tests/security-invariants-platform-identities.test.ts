@@ -131,7 +131,7 @@ test("S-platform-identities a Home plugin cannot take a Home platform identity r
     const system = ensureSystemAgentService(host, directory);
     await system.ready;
     assistantServiceFor({ localHost: host, homeDirectory: directory, projectReference: testProjectReference(host, directory), agentHost: system.agentHost, agentReady: () => system.ready,
-      projectTitle: async () => null, pages: async () => [] });
+      projectTitle: async () => null, });
     const platform = host.status().capabilities.flatMap(({ capability_id, action_provider: provider }) =>
       provider?.kind === "system" ? [{ capability_id }] : []);
     const later = platform.filter(identity => !atStart.has(`${identity.capability_id}`));

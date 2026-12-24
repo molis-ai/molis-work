@@ -195,8 +195,7 @@ test("P1-04: AssistantService.send({ auto_skills: false }) omits role-skills fro
     agentHost,
     agentReady: async () => {},
     projectTitle: async () => "角色技能",
-    pages: async () => [],
-  });
+      });
   t.after(async () => { service.continuations.close(); await adapter.close(); await h.close(); });
 
   // Baseline round (auto_skills default): role-skills is present in both frozen materials and model context.

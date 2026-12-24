@@ -79,6 +79,7 @@ export function guardedSubagents(subagents: NonNullable<PrologueRuntimePort["sub
       return hold(subagents.sessionOf(parent, id), () => subagents.resumeQueued!(parent, id, attempt, control));
     } } : {}),
     ...(subagents.resultCandidates ? { resultCandidates: sessions => subagents.resultCandidates!(sessions) } : {}),
+    ...(subagents.parentSession ? { parentSession: child => subagents.parentSession!(child) } : {}),
     ...(subagents.subscribe ? { subscribe: async (run, changed) => { await read(run); return subagents.subscribe!(run, changed); } } : {}),
     ...(subagents.conversation ? { conversation: async (run, id) => { await read(run); return subagents.conversation!(run, id); } } : {}),
     ...(subagents.assertCurrent ? { assertCurrent: (...args) => subagents.assertCurrent!(...args) } : {}),

@@ -14,10 +14,10 @@ import type { AssistantBoardSamples } from "../assistant-board-frame.js";
  *   the initial attention state also tells the live Assistant to read the work again when 「推进一步」 advances it.
  * - Writes are refused with one plain reason, so a confirmation, a Send or an image the Host would read all fail where the
  *   island shows a failure. In memory it keeps a work's unsent text, takes the answer to the sample question (the round goes
- *   on to its end), closes the interrupted round once it is checked, and settles the bell's notices — so the success path
+ *   on to its end), closes the interrupted round once it is checked, and keeps what is done to the notifications — so the success path
  *   is on the board beside the failure.
- * - The bell's notices come through the page's own attention reader, which the frame runs as the workbench does: the
- *   stand-in answers its `/api/attention` read with the samples' notices and no background tasks, and says once on its
+ * - The notifications come through the page's own attention reader, which the frame runs as the workbench does: the
+ *   stand-in answers its `/api/attention` read with the samples' and no background tasks, and says once on its
  *   `/api/events` stream that there is something to read.
  * - Every other request to `/api/` is refused too: nothing in the frame reaches the real Host.
  * - The island's per-viewer memory (`molis.assistant.*`: the open work, its tabs, drafts) is kept in memory, so the frame never
@@ -126,7 +126,7 @@ const answerQuestion = (id: string, body: string | null) => new Promise<Response
 }, ANSWER_MS));
 
 const READS: Record<string, () => unknown> = {
-  works: () => ({ items: copy(S.works), next_cursor: null }), notices: () => ({ notices: copy(S.notices) }), characters: () => ({ characters: [] }),
+  works: () => ({ items: copy(S.works), next_cursor: null }), characters: () => ({ characters: [] }),
   executors: () => ({ executors: S.executors.map(offer => ({ ...offer, modes: offer.modes.map(mode => ({
     ...mode, title: document.querySelector(`[data-asst-mode-word="${CSS.escape(offer.plugin_id + "/" + mode.id)}"]`)?.textContent ?? mode.title,
   })) })) }),
@@ -146,11 +146,6 @@ function answer(url: URL, method: string, body: string | null, signal?: AbortSig
   if (method === "POST" && view && parts[2] === "recovery" && S.closed[id]) return moveOn(id, S.closed[id]!);
   if (method === "POST" && view && parts[2] === "answer") return answerQuestion(id, body);
   if (method === "POST" && view && parts[2] === "question-draft") return json({});
-  if (method === "POST" && parts.length === 1 && parts[0] === "notices") {
-    const target = JSON.parse(body ?? "{}") as { notice_id?: string; work_id?: string };
-    S.notices = S.notices.filter((notice) => notice.notice_id !== target.notice_id && (!target.work_id || notice.work_id !== target.work_id));
-    return json({});
-  }
   if (method === "POST" && view && parts[2] === "draft") {
     const draft = String((JSON.parse(body ?? "{}") as { draft?: unknown }).draft ?? "");
     for (const work of [view.work, ...S.works.filter((row) => row.work_id === id)]) work.draft = draft;
@@ -158,12 +153,24 @@ function answer(url: URL, method: string, body: string | null, signal?: AbortSig
   }
   return refuse();
 }
+/** One change of the person's to the sample notifications: seen, taken away, or put off. */
+function changeNotifications(body: string | null): Response {
+  const { state, notification_id, work_id, until, banners } = JSON.parse(body ?? "{}") as { state?: string; notification_id?: string; work_id?: string; until?: string | null; banners?: string[] }, N = S.notifications;
+  if (banners) return json({ banners });
+  const meant = (one: { notification_id: string; work_id?: string }) => one.notification_id === notification_id || work_id !== undefined && one.work_id === work_id;
+  const seen = N.items.filter(meant).map(one => ({ ...one, unseen: false }));
+  if (state !== "seen" && !until) return refuse();
+  N.items = N.items.flatMap(one => !meant(one) ? [one] : state === "seen" && one.waits ? [{ ...one, unseen: false }] : []);
+  if (state === "seen") N.earlier = [...seen.filter(one => !one.waits), ...N.earlier];
+  return json({});
+}
 // All requests made by the island use this stand-in. The public specimen document uses the board's own language loader.
 window.molisWorkUiTransport = (input, init) => {
   const url = new URL(input, location.href), method = (init.method ?? "GET").toUpperCase();
   if (url.origin === location.origin && url.pathname === PREFIX + "/api/attention" && method === "GET") {
-    return Promise.resolve(json({ background_tasks: { tasks: [], issues: [] }, notices: copy(S.notices), plugin_events_pending: 0, board_cursor: null }));
+    return Promise.resolve(json({ background_tasks: { tasks: [], issues: [] }, notifications: { items: copy(S.notifications.items), put_off: [] }, board_cursor: null }));
   }
+  if (url.origin === location.origin && url.pathname === "/api/notifications") return Promise.resolve(method === "GET" ? json({ items: copy(S.notifications.earlier), next_cursor: null }) : changeNotifications(typeof init.body === "string" ? init.body : null));
   if (url.origin === location.origin && url.pathname === "/api/events" && method === "GET") {
     return Promise.resolve(new Response(openStream(init.signal), { status: 200, headers: { "content-type": "text/event-stream" } }));
   }

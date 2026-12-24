@@ -127,7 +127,7 @@ test("CUI-11: an identical object in another installation cannot stand in for th
   let views = [owner], content = "周五上线", lastSignal: AbortSignal | undefined;
   const calls: string[] = [];
   const ports = {
-    personalSpace, pages: async () => ["home"], host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); },
+    personalSpace, host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); },
     scopeActions: async (_work: unknown, _decision?: unknown, signal?: AbortSignal) => ({
       async discover() { return views; },
       async invoke(ref: { provider_id: string }) {
@@ -167,7 +167,7 @@ test("CUI-11: file reads skip plugin discovery and abort with their original pre
   const subject = { kind: "workspace_file", id: "work:notes.txt" }, pin = { mode: "current" as const, read_revision: "v" };
   const ref = { subject, pin };
   const ports: ConstructorParameters<typeof AssistantService>[1] = {
-    personalSpace, pages: async () => ["home"], host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); },
+    personalSpace, host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); },
     scopeActions: async () => { throw new Error("directory not needed for files"); },
     async readMaterial(_scope, reference, signal) {
       if (signal) {
@@ -189,7 +189,7 @@ test("CUI-11: file reads skip plugin discovery and abort with their original pre
 
 test("web material source URLs survive round storage independently of localized or misleading text", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); } }, "web-user");
+  const service = new AssistantService(store, { personalSpace, host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); } }, "web-user");
   const work = store.create({ actor_id: "web-user", title: "Web materials", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const source = "https://example.test/日本語?part=2";
   const materials = service.materialAccess.checkSend([
@@ -306,7 +306,7 @@ test("a picture the person brings is kept by the platform's attachments and show
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const attachments = assistantAttachments(home);
-  const ports = { personalSpace, pages: async () => ["home"], host: async () => host, attachments, timeZone: "Asia/Shanghai",
+  const ports = { personalSpace, host: async () => host, attachments, timeZone: "Asia/Shanghai",
     authority: async (work: Parameters<typeof assistantRoundActions>[1]) => ({ ...assistantRoundActions(local, work, () => new Set()), attachmentImage: assistantAttachmentImage(attachments) }) };
   const service = new AssistantService(store, ports, "web-user");
   try {
@@ -662,7 +662,7 @@ test("text the person attached earlier can be found and read in a later round; a
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:")), attachments = assistantAttachments(home);
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, attachments, timeZone: "Asia/Shanghai",
+  const service = new AssistantService(store, { personalSpace, host: async () => host, attachments, timeZone: "Asia/Shanghai",
     authority: async (work: Parameters<typeof assistantRoundActions>[1]) => assistantRoundActions(local, work, () => new Set()) }, "web-user");
   /** Sends one round and returns the requests it made, each as the model got it. */
   const round = async (request_id: string, input: Partial<Parameters<typeof service.send>[0]>) => {

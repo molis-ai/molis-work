@@ -553,7 +553,7 @@ Several things in Molis are called Skills (methods). Know which one you are writ
 | Re-adds what the person undid | Undo records | "changes the person undid" |
 | Invents capabilities or parameters | The action catalog and on-demand lookup, not "don't invent" | "available capability catalog" and `find-capabilities` |
 | Wrong dates or weekdays | Current time and time zone | "this turn" |
-| Cannot say what it remembers | Memories included and not included, and why | Memory recall and "memories not included" |
+| Cannot say what it remembers | The memories that belong to this round | Memory recall |
 | Sub-task goes off course | Task brief, acceptance, itemized requirements, needed material | `delegate-work`'s `brief`, `acceptance`, `requirements`, `materials` |
 
 ### 13.4 Tools and runtime: understandable, reliable action

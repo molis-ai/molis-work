@@ -1,3 +1,4 @@
+import { toldNow } from "./fixtures/told-now.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import { noticeText } from "./fixtures/assistant-saved-text.js";
@@ -38,7 +39,7 @@ for (const projectId of ["project", PERSONAL_SPACE_PROJECT_ID]) test(`new materi
   const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   let clock = new Date("2026-09-29T09:00:00.000Z");
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
+  const service = new AssistantService(store, { personalSpace, host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }) }, "web-user", () => clock);
   const item = (id: string, title: string, at: string, goalIds: string[]): WorkEvent & { goal_ids: string[] } => ({ event_id: `feed:${id}`, subject: { kind: "feed_item", id }, occurred_at: at,
     placement: "occurred", category: "personal", title, summary: "", content: "", facts: [], needs_attention: false, open: null, goal_ids: goalIds });
@@ -63,14 +64,13 @@ for (const projectId of ["project", PERSONAL_SPACE_PROJECT_ID]) test(`new materi
     assert.deepEqual(await Promise.all([first, second]), [1, 0], "only the item that shares the work's Goal");
     held = false;
     assert.equal(reads, 1, "the second scan was not run later");
-    assert.equal(service.notices.notices(null).length, 1);
-    assert.equal(service.notices.notices(null)[0]!.additional_count ?? 0, 0);
+    assert.equal(toldNow(store.notices).length, 1);
     // Each look leaves a record of how far it got in each project, for diagnostics; looks never overlap.
     const record = JSON.parse(store.setting("web-user", "material_scan") ?? "{}");
     assert.equal(record.raised, 1);
     assert.ok(record.finished_at && record.projects[0].sources >= 1 && record.projects[0].goals >= 1 && record.projects[0].events >= 1, JSON.stringify(record));
-    const [notice] = service.notices.notices(null);
-    assert.equal(notice!.kind, "material");
+    const [notice] = toldNow(store.notices);
+    assert.equal(notice!.channel_id, "related");
     assert.match(noticeText(notice!), /Feed 有新内容「竞品发布了 Q4 路线图」，和这项工作关注的「Q4 计划」有关/);
 
     // Looked at again: the same items raise nothing; a second relevant one merges into the same notice.
@@ -80,9 +80,9 @@ for (const projectId of ["project", PERSONAL_SPACE_PROJECT_ID]) test(`new materi
     feed.push(item("d", "Q4 预算调整", "2026-09-29T09:06:00.000Z", ["g-q4"]));
     clock = new Date("2026-09-29T09:15:00.000Z");
     assert.equal(await service.notices.scanNewMaterial(), 1);
-    const merged = service.notices.notices(null);
+    const merged = toldNow(store.notices);
     assert.equal(merged.length, 1, "one notice per work");
-    assert.equal(merged[0]!.additional_count, 1);
+    assert.equal(merged[0]!.count, 2);
     assert.match(noticeText(merged[0]!), /Q4 预算调整.*另有 1 条/);
     assert.match(noticeText(merged[0]!, "en"), /There is 1 more item\./u);
 
@@ -93,14 +93,13 @@ for (const projectId of ["project", PERSONAL_SPACE_PROJECT_ID]) test(`new materi
     clock = new Date("2026-09-29T09:20:00.000Z");
     assert.equal(await service.notices.scanNewMaterial(), 0, "its own result raises nothing");
 
-    // Settling the merged notice settles all of that work's; a rule can keep new material quiet.
-    assert.equal(service.notices.settleNotices({ notice_id: merged[0]!.notice_id }, "seen"), 2);
-    assert.deepEqual(service.notices.notices(null), []);
-    service.followUps.saveRule({ kind: "quiet", surfaces: [builtinPluginUuid("pages")], except: [], label: "写文档时不要提醒" });
+    // Once seen, the next one is counted from there.
+    assert.equal(store.notices.settle({ notice_id: merged[0]!.notification_id }, "seen"), 1);
+    assert.deepEqual(toldNow(store.notices), []);
     feed.push(item("f", "Q4 客户反馈", "2026-09-29T09:21:00.000Z", ["g-q4"]));
     clock = new Date("2026-09-29T09:25:00.000Z");
     await service.notices.scanNewMaterial();
-    assert.equal(service.notices.notices(builtinPluginUuid("pages"))[0]!.held?.label, "写文档时不要提醒");
+    assert.deepEqual(toldNow(store.notices).map(one => one.count), [1]);
 
     // A work idle for more than a week is not watched; the Host being away for long does not replay the backlog.
     clock = new Date("2026-10-07T09:30:00.000Z");
@@ -155,8 +154,7 @@ test("F-host-subsystems-07 multi-plugin same-kind subject readers disambiguate u
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, {
     personalSpace,
-    pages: async () => ["home"],
-    host: async () => { throw new Error("no rounds here"); },
+        host: async () => { throw new Error("no rounds here"); },
     authority: async () => { throw new Error("no rounds here"); },
     scopeActions: async () => ({
       discover: async () => local.actionClient(project).discover(person),

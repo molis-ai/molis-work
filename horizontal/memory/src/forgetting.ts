@@ -271,10 +271,12 @@ export function createMemoryForgetting(ports: {
         throw memoryErrors.conflict("Project memories changed after the purge preview", { key: "workbench.memory.error.delete-changed" });
       if (exact && exact.candidates.some(one => !currentCandidates.some(item => item.candidate_id === one.candidate_id && item.version === one.version)))
         throw memoryErrors.conflict("Suggestion changed before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
-      if (expectedCandidates && !isDeepStrictEqual([...expectedCandidates].sort((a, b) => compareCodeUnits(a.candidate_id, b.candidate_id)),
-        currentCandidates.map(one => ({ candidate_id: one.candidate_id, version: one.version })).sort((a, b) => compareCodeUnits(a.candidate_id, b.candidate_id))))
+      // Of a whole space, what is gone by itself since is no conflict; anything it did not name is.
+      if (expectedCandidates && currentCandidates.some(one => !expectedCandidates.some(item => item.candidate_id === one.candidate_id && item.version === one.version)))
         throw memoryErrors.conflict("Project suggestions changed after the purge preview", { key: "workbench.memory.error.delete-changed" });
-      if (!isDeepStrictEqual(selection(currentCandidates), fixed))
+      const now = selection(currentCandidates), named = (found: readonly unknown[], all: readonly unknown[]) => found.every(one => all.some(item => isDeepStrictEqual(one, item)));
+      // The memories themselves were compared above, each at the version it has now.
+      if (entireScope ? !named(now.candidates, fixed.candidates) || !named(now.source_event_ids, fixed.source_event_ids) : !isDeepStrictEqual(now, fixed))
         throw memoryErrors.conflict("Related suggestions or sources changed before forgetting", { key: "workbench.memory.error.delete-changed" });
       if (retried) {
         const waiting = new Map(currentCandidates.map(one => [one.candidate_id, one.version]));
@@ -438,8 +440,9 @@ export async function purgeProjectMemories(ports: { backend: MemoryBackendPort |
     try {
       const plan = backend ? await scopePlanFor(backend.withCaller(scopeCaller), ledger, caller, target) : undefined;
       const waiting = new Set(plan?.candidates.map(one => one.candidate_id));
+      // Something else may have finished removing one of them since the deletion named it.
       const decision = await forgetting.prepareProjectScope(scopeCaller, target,
-        (plan?.preview.items ?? []).filter(one => !waiting.has(one.memory_id)), plan?.candidates ?? []);
+        (plan?.preview.items ?? []).filter(one => !waiting.has(one.memory_id) && !ledger.removed(one.memory_id)), plan?.candidates ?? []);
       accepted.set(scopeCaller.operation_id!, decision?.memories ?? []);
     } catch (error) { forgetting.failed(scopeCaller, error); }
   }

@@ -73,51 +73,19 @@ export function renderAssistantPreferenceForms(): string {
   return lookback + report + idle + budgets;
 }
 
-/** One "still tell me" exception of a rule being written: a switch whose label says which rule it belongs to (B27-AC01). */
-const exceptRow = (kind: string, label: string, checked: boolean) => renderSettingRow({
-  name: uiText.text(label), label: true, className: "mw-setting-row--sub",
-  control: renderSwitch({ checked, attrs: { "data-assistant-rule-except": kind } }),
-});
-
 /**
- * “助理”: when the Assistant may draw attention, how much it may use, what it may use (its own grants, separate from Coding's and
+ * “助理”: how much the Assistant may use, what it may use (its own grants, separate from Coding's and
  * external agents'), and what each plugin contributes for it — with the exact gaps a plugin's developer can close.
  *
  * Written like every settings page (specs/screen-polish/p5-settings.md): a title, then one card of rows, one control to a row.
- * A row that needs more than one choice opens in place under itself — the places a rule may name (POLISH-31), how long to pause,
- * the capabilities — and closes again; what is stored and how a rule is added are as they were.
+ * A row that needs more than one choice, such as the capabilities, opens in place under itself and closes again.
  */
 export function renderAssistantSettings({ projectId }: { readText(text: string): string; projectId: string | null }): string {
   const text = uiText.text;
   return `<section class="settings-document assistant-settings" aria-labelledby="settings-title" data-assistant-settings data-project="${projectId ? projectId.replace(/[^a-zA-Z0-9_.:-]/g, "") : ""}">
     <header class="settings-heading"><h1 id="settings-title">${uiText("workbench.settings-assistant.assistant")}</h1>
       <p>${uiText("workbench.settings-assistant.what-assistant-may-use-what-each-plugin-provides")}</p></header>
-    ${renderSettingsSection({
-      title: text("workbench.settings-assistant.attention-rules"), id: "assistant-rules-title", attrs: { "data-assistant-rules": true },
-      body: `<div data-assistant-rules-list><p class="mw-settings-section__note">${uiText("workbench.settings-assistant.loading")}</p></div>
-      <form data-assistant-rule-quiet>
-        ${renderSettingRow({ name: text("workbench.settings-assistant.quiet-places"), hint: text("workbench.settings-assistant.quiet-places-hint"),
-          fold: { label: text("workbench.settings-assistant.choose-places"), labelAttrs: { "data-assistant-places-label": true }, body: `<div class="mw-choice-group" role="group" aria-label="${uiText("workbench.settings-assistant.quiet-places")}" data-assistant-rule-surfaces></div>
-          ${exceptRow("failed", "workbench.settings-assistant.still-notify-failed-here", true)}
-          ${exceptRow("needs-decision", "workbench.settings-assistant.still-tell-me-when-i-need-decide", false)}
-          ${exceptRow("reminder", "workbench.settings-assistant.still-tell-me-when-reminder-i-set-comes", true)}
-          ${exceptRow("connection", "workbench.settings-assistant.still-tell-me-when-service-connection-needs-me", true)}
-          ${exceptRow("plugin", "workbench.settings-assistant.still-tell-me-when-plugin-no-longer-included", true)}
-          <div class="mw-setting-open__actions">${renderButton({ label: text("workbench.settings-assistant.add-rule"), variant: "secondary", size: "sm", type: "submit" })}</div>` } })}
-      </form>
-      <form data-assistant-rule-pause>
-        ${renderSettingRow({ name: text("workbench.settings-assistant.pause-notices"), hint: text("workbench.settings-assistant.pause-notices-hint"),
-          fold: { label: text("workbench.settings-assistant.pause"), body: `${renderSettingRow({ name: text("workbench.settings-assistant.how-long"), className: "mw-setting-row--sub",
-            control: `<select class="mw-select" data-assistant-rule-duration aria-label="${uiText("workbench.settings-assistant.how-long")}">
-            <option value="30">${uiText("workbench.settings-assistant.value-30-minutes")}</option><option value="60" selected>${uiText("workbench.settings-assistant.value-1-hour")}</option><option value="day">${uiText("workbench.settings-assistant.until-end-today")}</option>
-          </select>` })}
-          ${exceptRow("failed", "workbench.settings-assistant.still-notify-failed-paused", true)}
-          ${exceptRow("connection", "workbench.settings-assistant.still-tell-me-when-service-connection-needs-me", true)}
-          ${exceptRow("plugin", "workbench.settings-assistant.still-tell-me-when-plugin-no-longer-included", true)}
-          <div class="mw-setting-open__actions">${renderButton({ label: text("workbench.settings-assistant.start-pause"), variant: "secondary", size: "sm", type: "submit" })}</div>` } })}
-      </form>
-      <p class="settings-form-error" data-assistant-rules-error role="alert" hidden></p>`,
-    })}
+    <p class="mw-settings-section__note">${uiText("workbench.settings-assistant.notifications-moved")} <a href="/settings/notifications">${uiText("workbench.notification.settings")}</a></p>
     ${renderAssistantPreferenceForms()}
     ${projectId ? renderSettingsSection({
       title: text("workbench.settings-assistant.project-suggestions"), id: "assistant-suggestions-title", attrs: { "data-assistant-suggestions": true },

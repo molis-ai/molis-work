@@ -374,11 +374,11 @@ test("RAC-339 every action a Host provider registers today is still the person's
   }
   const full = await localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS);
   const withoutModel = await localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS.filter(permission => permission !== "model:invoke"));
-  const rule = full.allowed_actions!.find(entry => entry.capability_id === "assistant.rules.list");
-  assert.ok(rule, "the conditionally registered rules are offered");
+  const rule = full.allowed_actions!.find(entry => entry.capability_id === "assistant.followups.list");
+  assert.ok(rule, "the conditionally registered actions of the Assistant are offered");
   assert.ok(withoutModel.allowed_actions!.some(entry => entry.capability_id === rule.capability_id));
-  const listed = await host.actionClient(reference).invoke(withoutModel, rule, {}) as { rules: unknown[] };
-  assert.ok(Array.isArray(listed.rules), "rules can still be read without a model permission");
+  const listed = await host.actionClient(reference).invoke(withoutModel, rule, {}) as { followups: unknown[] };
+  assert.ok(Array.isArray(listed.followups), "timed rounds can still be read without a model permission");
   for (const [capability, input] of [
     ["assistant.threads.start", { target: { provider_id: "absent", subject_kind: "note", subject_id: "one", thread_id: "one" }, message_id: "one" }],
     ["assistant.threads.retry", { work_id: "absent", revision: 1 }],

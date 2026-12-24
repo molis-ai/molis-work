@@ -611,7 +611,7 @@ for (const withdrawn of ["session", "work"] as const) test(`BL-360: Assistant ap
   // This held execution is a queue owner fixture, so the SDK is never started to invent a replacement waiter.
   t.mock.getter(agents, "ready", () => Promise.resolve());
   const { store } = assistantServiceFor({ localHost: f.host, homeDirectory: f.home, projectReference: testProjectReference(f.host, f.home), agentHost: agents.agentHost,
-    agentReady: () => agents.ready, projectTitle: async () => null, pages: async () => [] });
+    agentReady: () => agents.ready, projectTitle: async () => null, });
   const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "原工作的待审操作", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const sessionId = "original-session";
   store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: sessionId });

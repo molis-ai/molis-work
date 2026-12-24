@@ -1,11 +1,11 @@
 {
-  "revision": "4bf3da847a81ed0fa30547cf34163c577d0cf261",
-  "generatedAt": "2026-12-24T03:38:35Z",
+  "revision": "2f5dc67516126e3ab259b68b413fa075847367ee",
+  "generatedAt": "2026-12-24T03:41:44Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
     "next": 2,
-    "ready": 10,
+    "ready": 11,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -29,7 +29,8 @@
       "124-5",
       "124-6",
       "124-8",
-      "134-3"
+      "134-4",
+      "134-5"
     ],
     "design": [],
     "check": [],
@@ -7953,19 +7954,58 @@
       "batch": "134",
       "title": "两端共用的正文、过程与结果呈现",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "已合入",
+      "progressText": "已合入",
+      "condition": "",
+      "group": "merged",
       "prs": [
         "3864",
         "3861",
-        "3866"
+        "3866",
+        "3903"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "第二张：过程行、产出行、待核对条、资料列表四件共用画法和组件板标本。剩下两端共用部件的行为与同一组数据，CUI-26～29 在第三张验。；第一张：每一轮记下自己做出来的东西，运行时给出步骤和轮次，认不准的只留在整段对话的资料里。剩下组件板标本（过程行、产出行、资料列表、待核对条）和两端共用部件，CUI-26～29 在后面验。；每一轮认得出自己做出来的东西，四件共用画法和组件板标本，两端共用的判断与重画行为，同一组数据验 CUI-26～29 中属于共用部件的部分。整体审查发现的缺口由第四张补。页面接线归 134-4、134-5。样稿没画、这里补的五处等本人看实物。",
+      "note": "四张 PR：每一轮认得出自己做出来的东西，四件共用画法和组件板标本，两端共用的判断与重画行为，整体审查后补的缺口。接线前还缺的数据和样稿没画、这里补的几处，都写在需求文档的 134-3 交付记录里，等本人看实物。",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "134-4": {
+      "code": "134-4",
+      "anchor": "batch-134-item-4",
+      "batch": "134",
+      "title": "助理的回答与资料归属",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "134-5": {
+      "code": "134-5",
+      "anchor": "batch-134-item-5",
+      "batch": "134",
+      "title": "Coding 的回答、改动与检查",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8254,15 +8294,15 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "134-4": {
-      "code": "134-4",
-      "anchor": "batch-134-item-4",
+    "134-6": {
+      "code": "134-6",
+      "anchor": "batch-134-item-6",
       "batch": "134",
-      "title": "助理的回答与资料归属",
-      "kind": "实现",
+      "title": "两端连续操作与实物验收",
+      "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 134-3",
+      "condition": "等 134-4、134-5",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8270,28 +8310,8 @@
       "who": "",
       "note": "",
       "waiting": [
-        "134-3"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "134-5": {
-      "code": "134-5",
-      "anchor": "batch-134-item-5",
-      "batch": "134",
-      "title": "Coding 的回答、改动与检查",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 134-3",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "134-3"
+        "134-4",
+        "134-5"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8419,28 +8439,6 @@
       "waiting": [
         "122-2",
         "125-3"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "134-6": {
-      "code": "134-6",
-      "anchor": "batch-134-item-6",
-      "batch": "134",
-      "title": "两端连续操作与实物验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 134-4、134-5",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "134-4",
-        "134-5"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8976,7 +8974,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/4bf3da847a81ed0fa30547cf34163c577d0cf261/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2f5dc67516126e3ab259b68b413fa075847367ee/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10117,10 +10115,6 @@
     {
       "number": 3899,
       "title": "134-3 补 · 官方插件的动作说清哪些是「已更新」"
-    },
-    {
-      "number": 3903,
-      "title": "134-3 ④ · 改了又删、改了再发布，两件事都说得出来"
     },
     {
       "number": 3907,

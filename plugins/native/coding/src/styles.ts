@@ -353,7 +353,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
   /* The title keeps its line; the view switch and the header's buttons go under it rather than squeezing it to nothing. */
   .coding-dialogue-head { flex-wrap:wrap; row-gap:8px; }
   .coding-identity { flex:1 1 220px; }
-  [data-coding-workbench] :is(.mw-btn,.mw-toggle,.mw-dir-row,.mw-select-picker__trigger) { min-height:44px; }
+  [data-coding-workbench] :is(.mw-btn,.mw-toggle,.mw-dir-row,.mw-select-picker__trigger,.coding-pull) { min-height:44px; }
 }
 @media (prefers-reduced-motion:no-preference) {
   [data-coding-results=true] .coding-tools { animation:craft-rise var(--dur-move) var(--ease-quint) both; }
@@ -466,7 +466,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-identity { align-items:center; }
 .coding-identity-copy h2 { font-size:15px; font-weight:500; line-height:1.35; color:var(--ink); }
 .coding-workspace-chip { display:inline-flex; align-items:center; gap:4px; max-width:100%; margin-top:4px; color:var(--muted); font-size:12px; }
-.coding-pull { display:inline-flex; align-items:center; gap:8px; max-width:100%; min-height:24px; margin:0 0 0 8px; padding:0 8px; vertical-align:middle; border:0; border-radius:8px; background:none; color:var(--muted); font:inherit; font-size:12px; white-space:nowrap; cursor:pointer; }
+.coding-pull { display:inline-flex; align-items:center; gap:8px; max-width:100%; min-height:24px; margin:0; padding:0 8px; vertical-align:middle; border:0; border-radius:8px; background:none; color:var(--muted); font:inherit; font-size:12px; white-space:nowrap; cursor:pointer; }
 .coding-pull[hidden] { display:none; }
 .coding-pull:hover { background:var(--nav-hover); color:var(--ink-soft); }
 .coding-pull:focus-visible { outline:var(--focus-stroke); outline-offset:-2px; }

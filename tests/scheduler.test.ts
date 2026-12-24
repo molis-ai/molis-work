@@ -331,3 +331,36 @@ test("124-8 an entry that waits for an object falls due a while after its last c
   assert.equal(registry.changed("p1", form), false, "it goes with the plugin");
   assert.throws(() => registry.watch(OWNER, "watch:a", { subject: { ...form, id: "" }, quiet_ms: minutes, most_ms: minutes }), { code: "actions.input_invalid" });
 });
+
+test("followClock deletes finite local-clock entries that ended after moving east across time zones", async t => {
+  const keptTz = process.env.TZ;
+  const home = mkdtempSync(join(tmpdir(), "due-follow-clock-"));
+  let now = new Date("2026-12-14T15:00:00.000Z"); // 07:00 PST / 2026-12-15 00:00 JST
+  const owner = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" };
+  const due = openDueRegistry(home, { now: () => now }), woken: string[] = [];
+  const timer = new DueTimer(due, { now: () => now, wake: async entry => { woken.push(entry.entry_key); } });
+  t.after(async () => {
+    if (keptTz === undefined) delete process.env.TZ; else process.env.TZ = keptTz;
+    await timer.close();
+    due.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  process.env.TZ = "America/Los_Angeles";
+  assert.equal(due.repeat(owner, "ending-local", { rule: { unit: "day", every: 1, until: "2026-12-14" }, start: "2026-12-14", time: "09:00", time_zone: null })?.due_at, "2026-12-14T17:00:00.000Z");
+  assert.equal(due.repeat(owner, "ongoing-local", { rule: { unit: "day", every: 1 }, start: "2026-12-14", time: "09:00", time_zone: null })?.due_at, "2026-12-14T17:00:00.000Z");
+  assert.equal(due.repeat(owner, "ending-fixed", { rule: { unit: "day", every: 1, until: "2026-12-14" }, start: "2026-12-14", time: "09:00", time_zone: "America/Los_Angeles" })?.due_at, "2026-12-14T17:00:00.000Z");
+
+  // Computer moves east to Tokyo: 2026-12-14 09:00 JST is already in the past, so ending-local has no time left.
+  process.env.TZ = "Asia/Tokyo";
+  due.followClock();
+
+  const entries = new Map(due.entries().items.map(entry => [entry.entry_key, entry.due_at]));
+  assert.equal(entries.has("ending-local"), false, "expired local-clock row must be deleted");
+  assert.equal(entries.get("ongoing-local"), "2026-12-15T00:00:00.000Z", "ongoing local-clock row advances to the next time in the new zone");
+  assert.equal(entries.get("ending-fixed"), "2026-12-14T17:00:00.000Z", "fixed-zone row stays untouched");
+
+  now = new Date("2026-12-14T17:00:00.000Z");
+  await timer.fire();
+  assert.deepEqual(woken, ["ending-fixed"], "deleted local-clock entry must never fire at its stale time");
+});

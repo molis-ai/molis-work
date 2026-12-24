@@ -1,6 +1,6 @@
 {
   "revision": "e8c035a5890d3e5bfc556fea1133a5135b43bfd9",
-  "generatedAt": "2026-12-24T12:22:56Z",
+  "generatedAt": "2026-12-24T12:24:11Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10126,6 +10126,10 @@
     {
       "number": 3966,
       "title": "fix(desktop,contextual,shelf): Edge Wheel handoff, Rust shelf/hand-over bounds, contextual undo & homeSlot cleanup"
+    },
+    {
+      "number": 3967,
+      "title": "fix(materials,memory,local-host,connectors): cap PDF/Office attachment text, drain chunked 413 uploads, rebind memory.erase twins, rank plugin roles & declare sideEffects"
     }
   ]
 }

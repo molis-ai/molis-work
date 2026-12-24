@@ -227,16 +227,26 @@ function plainText(text: string): string {
 export async function headCommit(vcs: PluginVcsClient, workspaceId: string): Promise<string | null> {
   return (await optionalGit(vcs, folder(workspaceId), ["rev-parse", "--verify", "-q", ...ref("HEAD")], 1))?.trim() || null;
 }
-/** How far back one commit is looked for behind another. */
+/** How many commits are looked through for one that lies behind another. */
 export const COMMITS_BACK = 50;
-/** How many commits lie between `from` and an earlier one, by first parents; `null` where that one is not among them. */
-export async function commitsSince(vcs: PluginVcsClient, workspaceId: string, from: string, earlier: string): Promise<number | null> {
-  let id: string | undefined = from;
-  for (let steps = 0; steps <= COMMITS_BACK && id; steps++) {
-    if (id === earlier) return steps;
-    id = (await runGit(vcs, folder(workspaceId), ["log", "-1", "--format=%P", "--end-of-options", id])).trim().split(" ")[0];
+/** Whether one commit is another or lies behind it, by any of its parents: a pull puts what the remote had second. Looked for among the nearest. */
+export async function reaches(vcs: PluginVcsClient, workspaceId: string, from: string, earlier: string): Promise<boolean> {
+  const near = new Set([from]);
+  for (const id of near) {
+    if (id === earlier) return true;
+    if (near.size > COMMITS_BACK) continue;
+    for (const parent of (await runGit(vcs, folder(workspaceId), ["log", "-1", "--format=%P", "--end-of-options", id])).trim().split(" ")) if (parent) near.add(parent);
   }
-  return null;
+  return false;
+}
+/** How many commits what a local branch is at and another commit each have that the other does not; `null` where Git cannot count that (before 2.41). */
+export async function apartFrom(vcs: PluginVcsClient, workspaceId: string, head: string, other: string): Promise<{ readonly ahead: number; readonly behind: number } | null> {
+  if (head === other) return { ahead: 0, behind: 0 };
+  let listed: string;
+  try { listed = await runGit(vcs, folder(workspaceId), ["for-each-ref", `--format=%(objectname) %(ahead-behind:${other})`, "refs/heads"]); }
+  catch (error) { if (runFailure(error)) return null; throw error; }
+  const [, ahead, behind] = listed.split("\n").map(line => line.split(" ")).find(([at]) => at === head) ?? [];
+  return ahead && behind ? { ahead: Number(ahead), behind: Number(behind) } : null;
 }
 /** What a branch on a remote is at, as this folder noted it when it last pushed or fetched; `null` when it noted nothing. */
 export async function remoteBranch(vcs: PluginVcsClient, workspaceId: string, remote: string, branch: string): Promise<string | null> {

@@ -137,6 +137,17 @@ test("a fix is told as pushed by the branch it goes to, a refused try leaves the
   assert.deepEqual([state, left], ["succeeded", ["a.ts"]], "what the last try left can still be committed");
   s.coding.refuses = false;
 
+  // Committed here and merged elsewhere, where it is the second parent: it is on the remote, whatever this folder went on to.
+  const made = (more: readonly string[], words: string) => run("commit-tree", run("rev-parse", "HEAD^{tree}"), ...more.flatMap(parent => ["-p", parent]), "-m", words), there = (id: string) => { run("push", "-q", "origin", `${id}:refs/heads/feature/pickup`); mine.headRefOid = id; };
+  run("add", "a.ts"); run("commit", "-q", "-m", "a"); const held = run("rev-parse", "HEAD");
+  there(made([mine.headRefOid, held], "merged elsewhere")); run("commit", "-q", "--allow-empty", "-m", "of one's own");
+  assert.deepEqual([(await ended("thread")).commit, (await s.list()).local.behind], [{ id: held, pushed: true }, true]);
+  await assert.rejects(s.fix("comment", "c2"), refused("git.fix.block.behind"));
+  // Pulled, which puts what the remote had second: nothing is missing any more.
+  run("merge", "-q", "--no-edit", mine.headRefOid);
+  assert.equal((await s.list()).local.behind, false);
+  assert.equal((await s.fix("comment", "c2")).state, "running");
+
   mine.checks.push({ ...mine.checks.find(check => check.name === name)!, id: "k9" });
   assert.equal((await s.fix("check", `${name}\n#2`)).target, `${name}\n#2`);
   assert.equal(s.world.requests.filter(({ variables }) => variables.id !== undefined).at(-1)!.variables.id, "k9", "its own failure is what is handed over");

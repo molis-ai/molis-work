@@ -302,6 +302,7 @@
       }
     },
     "git.review.value.commits-new-branch": "The whole branch (the remote doesn’t have this branch yet)",
+    "git.review.value.commits-with-some": "This one, and the others here that were not pushed yet",
     "git.review.value.commits-with": {
       "plural_arg": "count",
       "forms": {

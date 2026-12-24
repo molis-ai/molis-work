@@ -274,6 +274,7 @@
     },
     "git.review.value.commits-new-branch": "ブランチ全体（リモートにはまだこのブランチがありません）",
     "git.review.value.commits-with": "このコミットと、まだプッシュしていない {count} 件",
+    "git.review.value.commits-with-some": "このコミットと、まだプッシュしていないほかのコミット",
     "git.review.value.behind": {
       "plural_arg": "count",
       "forms": {

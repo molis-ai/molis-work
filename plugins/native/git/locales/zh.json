@@ -259,6 +259,7 @@
     },
     "git.review.value.commits-new-branch": "整个分支（远端还没有这个分支）",
     "git.review.value.commits-with": "这一个，和本机还没推送的 {count} 个",
+    "git.review.value.commits-with-some": "这一个，和本机还没推送的其他提交",
     "git.review.value.behind": {
       "plural_arg": "count",
       "forms": {

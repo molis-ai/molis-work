@@ -16,7 +16,7 @@ import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-age
 import { readPickedMaterials, type AgentMaterialReaders, type AgentPickFailure, type AgentPickText } from "@molis-ai/molis-work-service-agent-host";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
+import { localizeActionErrorResponse, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 
 /** One readable chunk of a long text attachment (aligned with `assistant-round-materials` part sizing). */
 export const ATTACHMENT_CHUNK_CHARS = MATERIAL_PART_UNITS;
@@ -420,7 +420,10 @@ export async function readPickedPiece(actions: { invoke(definition: { capability
   // The knowledge service owns the page size. PMAT-42 supplies its ref and offset for the remaining text.
   const read = await actions.invoke({ capability_id: reader.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID },
     { subject: material.reference.subject }).catch((error: unknown) => {
-    throw assistantErrors.invalid("The selected knowledge source could not be read", words, { source_code: error instanceof ActionError ? error.code : undefined });
+    // Its owner's own sentence says what to do about it (a file not downloaded yet, one with a password).
+    const why = resolveActionErrorText(error);
+    throw assistantErrors.invalid("The selected knowledge source could not be read", why ? { key: "workbench.assistant.error.material-unread", args: { title: material.title, why } } : words,
+      { source_code: error instanceof ActionError ? error.code : undefined });
   }) as KnowledgeReadResponse;
   return { ...material, title: read.title || material.title, object: { kind: read.subject.kind, id: read.subject.id, version: read.revision, title: read.title || material.title },
     reading: { source: "project-knowledge", subject: read.ref ?? read.subject, remaining: read.remaining, excerpt: read.owner_truncated || read.remaining > 0,

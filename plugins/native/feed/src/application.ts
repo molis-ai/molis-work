@@ -1,3 +1,4 @@
+import type { SourceAttachment } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { AttentionEntryRecord, AttentionReason as ModuleAttentionReason, AttentionStatus as ModuleAttentionStatus, AttentionSubjectType as ModuleAttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -164,6 +165,8 @@ export class FeedApplication {
     sourceUpdatedAt?: string | null;
     attention?: false | { reason: FeedAttentionReason; detail?: Record<string, unknown> };
     material?: Omit<FeedMaterialRecord, "project_id" | "item_id" | "imported_at" | "updated_at">;
+    attachments?: readonly SourceAttachment[];
+    bodyOmitted?: boolean;
   }): { item: FeedItemRecord; created: boolean; updated: boolean } {
     const result = this.ports.feed.commands.ingest({
       project_id: input.source.project_id, source_id: input.source.source_id, source_kind: input.source.kind,
@@ -171,7 +174,7 @@ export class FeedApplication {
       signal: input.signal, refresh: input.refresh, title: input.title, summary: input.summary, body: input.body,
       url: input.url, kind: input.kind, priority: input.priority, tags: input.tags, author: input.author,
       occurred_at: input.occurredAt, source_created_at: input.sourceCreatedAt, source_updated_at: input.sourceUpdatedAt,
-      attention: input.attention, material: input.material ? { ...input.material } : undefined,
+      attention: input.attention, attachments: input.attachments, body_omitted: input.bodyOmitted, material: input.material ? { ...input.material } : undefined,
     });
     const item = feedItemRecord(result.item);
     if (result.created || result.updated) {

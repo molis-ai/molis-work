@@ -152,11 +152,13 @@ test("PDF cancellation and timeout terminate the worker before returning; later 
 test("malformed HTML cannot block the Host deadline; cancellation releases its worker and later parsing recovers", { timeout: 5_000 }, async () => {
   const ports = () => process.getActiveResourcesInfo().filter(name => name === "MessagePort").length;
   const initial = ports(), html = "<".repeat(200_000), started = performance.now();
-  await assert.rejects(readMaterialHtml(html, { timeoutMs: 200 }), error => error instanceof ActionError && error.code === "material.timeout" && actionHttpStatus(error) === 502);
+  assert.equal((await readMaterialHtml(html)).text.length, html.length, "text made to be slow is read like any other");
+  // Shorter than the worker takes to start, so the deadline and the cancellation always find it at work.
+  await assert.rejects(readMaterialHtml(html, { timeoutMs: 1 }), error => error instanceof ActionError && error.code === "material.timeout" && actionHttpStatus(error) === 502);
   assert.ok(performance.now() - started < 2_000); assert.equal(ports(), initial);
   const controller = new AbortController(), stopped = new Error("cancel HTML");
   const pending = extractMaterial({ file_name: "bad.html", blob: blobFromBytes(Buffer.from(html)) }, { signal: controller.signal });
-  setTimeout(() => controller.abort(stopped), 100);
+  setTimeout(() => controller.abort(stopped), 1);
   await assert.rejects(pending, error => error === stopped); assert.equal(ports(), initial);
   assert.deepEqual(await readMaterialHtml("<head><title>OK</title></head><p>Recovered</p>"), { title: "OK", text: "Recovered" });
   assert.equal(ports(), initial);

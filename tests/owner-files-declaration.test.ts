@@ -52,7 +52,7 @@ test("RAC-309 the Manifest's owner_files declare top-level entries that are sing
   ] as const) assert.throws(() => parsePluginManifest(manifest(declared, permissions as string[] | undefined)), declarationRefusal(mentions, "plugin.manifest_invalid"), JSON.stringify(declared));
 });
 
-test("RAC-310 Shelf's and Images' files are their Manifests' owner_files: their registrations name none, and Images is the only catalog plugin that declares any", () => {
+test("RAC-310 Shelf's, Images' and Feed's files are their Manifests' owner_files: their registrations name none, and Images and Feed are the only catalog plugins that declare any", () => {
   // Shelf is a platform part the runtime hosts (44B), not in the plugin catalog; its Manifest still declares its files.
   const shelf = shelfSurface;
   assert.equal(shelf.manifest.owner_files, SHELF_OWNER_FILES);
@@ -60,7 +60,10 @@ test("RAC-310 Shelf's and Images' files are their Manifests' owner_files: their 
   const images = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === "9be7b865-e8f0-45b5-9a69-56d79237ad94")!;
   assert.equal(images.manifest.owner_files, IMAGES_OWNER_FILES);
   assert.equal("files" in images, false, "and no start entry of its own either");
-  assert.deepEqual(PAGE_REGISTRATIONS.filter(entry => entry.manifest.owner_files).map(entry => entry.manifest.plugin_uuid).sort(), ["9be7b865-e8f0-45b5-9a69-56d79237ad94"]);
+  // Feed keeps the files messages came with (124-5).
+  const feed = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === "04e96c4f-993a-405f-8b01-d65d1b47ef51")!;
+  assert.deepEqual([feed.manifest.owner_files?.entries, "files" in feed], [[{ name: "attachments", kind: "directory" }], false]);
+  assert.deepEqual(PAGE_REGISTRATIONS.filter(entry => entry.manifest.owner_files).map(entry => entry.manifest.plugin_uuid).sort(), [feed.manifest.plugin_uuid, images.manifest.plugin_uuid].sort());
 });
 
 test("RAC-308 a definition that declares owner_files and is not on the Host's start list is refused to start with its own code, and reads and writes nothing", async t => {

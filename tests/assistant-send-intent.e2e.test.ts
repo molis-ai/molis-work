@@ -302,6 +302,8 @@ test("B10-R3: two new-work scopes keep independently checkable lost Send intents
     await browser.click("[data-composer-status-action=check]");
     await browser.waitFor("!document.querySelector('[data-composer-status-action=check]')");
     assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "项目的未知发送");
+    // Known not to be sent, these words would go along to the next space; this is about what is there.
+    await putInput(browser, "");
     await aimAt(browser, "personal");
     await browser.waitFor("document.querySelector('[data-composer-status-action=check]')");
     await browser.click("[data-composer-status-action=check]");

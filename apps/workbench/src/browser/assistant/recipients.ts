@@ -13,7 +13,7 @@ interface Options {
   WORK_KIND: string; heading: ReturnType<typeof createHead>; switchTo: (id: string | null) => Promise<void>;
   setPanel: (open: boolean) => void; editorState: Editor; display: Display; session: Session;
   readText: ReadText; composer: ReturnType<typeof createComposer>; materials: ReturnType<typeof createMaterials>;
-  input: HTMLTextAreaElement; carryTo: (id: string) => void;
+  input: HTMLTextAreaElement; carries: () => boolean; carryTo: (id: string) => void;
 }
 
 export const pageGlyph = (glyphSprite: HTMLTemplateElement | null, name?: string) => {
@@ -113,8 +113,8 @@ export function createRecipients(options: Options) {
     const line = session.project && host.lineEvents ? host.lineEvents() : null, discGroup = discussionSendToGroup();
     // The project list: the tag that names the space the words are about leads to the other spaces and nothing else; from ＋ they follow who takes the words.
     const folder = pageGlyph(glyphSprite, "folder"), spaces = host.spaces?.();
-    // What is attached was given to the space it was attached for, so with anything attached the words stay there too, and the menu says why.
-    const attached = Boolean(spaces) && composer.hasMaterials() && !session.curId && !display.discussionMode;
+    // What is attached was given to the space it was attached for, so words that would go along without it stay there too, and the menu says why.
+    const attached = Boolean(spaces) && options.carries() && composer.hasMaterials();
     const spaceGroup = !spaces ? [] : [sendToGroup(readText("workbench.assistant-composer.which-space"), attached ? [el("p", "mw-menu__desc assistant-send-to__note", readText("workbench.assistant-composer.attached-stay", { name: spaces.find(one => one.current)?.label ?? "" }))] : spaces.map(one => {
       const item = sendToItem(folder, one.label, "", one.current, () => { if (!one.current) options.carryTo(one.id); });
       item.dataset.space = one.id; return item;

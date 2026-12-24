@@ -203,8 +203,8 @@ test("FSS-36 the project list opens sign-in methods in its own language", { time
     await browser.waitFor("document.querySelector('.account-dialog[open] .account-form input[name=password]')");
     assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.account-dialog .account-modes button')].filter(button => !button.hidden).map(button => button.textContent)"), modes);
     assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.account-dialog .account-social button[type=button]')].filter(button => !button.hidden).map(button => button.textContent)"), providers);
-    assert.equal(await browser.evaluate("document.querySelector('.account-form .account-back').textContent"), reset);
-    await browser.click(".account-form .account-back");
+    assert.equal(await browser.evaluate("document.querySelector('.account-form .account-recover').textContent"), reset);
+    await browser.click(".account-form .account-recover");
     assert.equal(await browser.evaluate("document.querySelector('.account-form .account-back').textContent"), back);
     assert.equal(await browser.evaluate("document.querySelector('.account-form input[name=address]').type"), "email");
     await browser.click(".account-form .account-back");
@@ -487,13 +487,14 @@ test("the personal space opens from the list with one click", { timeout: 60_000 
 test("a line that cannot be read says so where it would be, the project still opens, and retry reads it again", { timeout: 90_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;
-  const { evaluate, waitFor, navigate, press, view, open, briefs, projectId } = chooser;
+  const { evaluate, waitFor, navigate, press, view, open, briefs, command, sessionId, projectId } = chooser;
   await view(1440);
   await open("/", "fail");
   await waitFor(`${lineText}.includes('近况没读到，照样能打开。')`);
   await briefs("pass");
+  // A typed Enter (a key with its character), which presses a button as a person's would.
   await evaluate("document.querySelector('#chooser-line [data-act=retry-brief]').focus()");
-  await press("Enter");
+  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }, sessionId);
   await waitFor(`${lineText}.startsWith('在做「')`);
   assert.equal(await evaluate("document.activeElement.dataset.id"), projectId, "the button that was pressed is gone, and the keyboard is on the name it was about");
   // Read once, what it said stays when the next read fails, with how old it is and the way to report the failure.
@@ -704,7 +705,9 @@ test("every state of the project list lays out cleanly at every width, in light 
       await waitFor("document.querySelector('[data-global-search-dialog]').open");
       await command("Input.insertText", { text: LONG_QUERY }, sessionId);
       await waitFor("document.querySelector('[data-global-search-create]')", 20_000);
-      await assertLayoutClean(evaluate, where("nothing found"));
+      // A dialog covers what is behind it by design, so it is looked at by itself: inside the window, and nothing running out of it.
+      assert.deepEqual(await evaluate(`(() => { const dialog = document.querySelector('[data-global-search-dialog]'), box = dialog.getBoundingClientRect();
+        return [box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight, [...dialog.querySelectorAll('*')].filter(one => one.checkVisibility() && one.getBoundingClientRect().right > box.right + 1).map(one => one.className)]; })()`), [true, []], where("nothing found"));
       // The page keeps what it already read (that is the point of it); an empty cache shows the states a first look would.
       await evaluate("localStorage.clear()");
       await open("/", "hold");

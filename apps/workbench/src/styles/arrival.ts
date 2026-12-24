@@ -238,7 +238,7 @@ export const ARRIVAL_STYLES = String.raw`
   }
   .chooser > .ob-error { justify-content: center; padding-bottom: 12px; }
   /* What the person writes, and what the Assistant puts over the words, grow over the subtitle: it gives way. */
-  .arrival:has(.mw-capsule > .assistant-composer > .mw-composer:is(:not([data-rest]), :has(> .mw-composer__context)), .mw-capsule > :is(.assistant-context-strip, .assistant-next-row):not([hidden])) .credits-line { opacity: 0; visibility: hidden; }
+  .arrival:has(.mw-capsule > .assistant-composer > .mw-composer:not([data-rest]), .mw-capsule > .assistant-composer > .mw-composer > .mw-composer__context, .mw-capsule > :is(.assistant-context-strip, .assistant-next-row):not([hidden])) .credits-line { opacity: 0; visibility: hidden; }
   /* What was missed while Molis Work was not running (resident-runtime-design §4): above the names, each with 现在做 and 跳过. */
   .chooser > .runtime-panel { flex: none; width: min(460px, 100%); max-height: 40%; overflow: auto; margin: 0 auto; }
   .chooser > .runtime-panel[hidden] { display: none; }

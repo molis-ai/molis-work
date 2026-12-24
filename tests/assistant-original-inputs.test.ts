@@ -235,15 +235,16 @@ test("a question asked again, a round done again and what the Host goes on with 
   }
   await send({ text: "Look here", workspace_id: linked.directories.find(row => !row.default)!.workspace_id });
   const chosen = (await settled(5)).rounds.at(-1)!;
-  assert.equal(chosen.folder?.default, undefined);
+  const { before, ...venue } = chosen.folder!, back = { ...own, before: venue.name };
+  assert.deepEqual([venue.default, before], [undefined, own!.name]);
   await send(again({ goes_on_run: chosen.run_id }));
-  assert.deepEqual((await settled(6)).rounds.at(-1)!.folder, chosen.folder);
+  assert.deepEqual((await settled(6)).rounds.at(-1)!.folder, venue);
   // What the Host goes on with by itself is there too. Once the person has spoken again, that round done again is back in the default folder.
   const { service, store } = await owner(home);
   await service.dispatcher.dispatch(store.get("web-user", work_id), "", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, event: { source: "handback", results: ["Done"], pending: 0 } });
-  assert.deepEqual((await settled(7)).rounds.at(-1)!.folder, chosen.folder);
-  await send({ text: "Now the title" }); assert.deepEqual((await settled(8)).rounds.at(-1)!.folder, own);
-  await send(again({ goes_on_run: chosen.run_id })); assert.deepEqual((await settled(9)).rounds.at(-1)!.folder, own);
+  assert.deepEqual((await settled(7)).rounds.at(-1)!.folder, venue);
+  await send({ text: "Now the title" }); assert.deepEqual((await settled(8)).rounds.at(-1)!.folder, back);
+  await send(again({ goes_on_run: chosen.run_id })); assert.deepEqual((await settled(9)).rounds.at(-1)!.folder, back, "and it says that the round done again was in another");
   await assert.rejects(send({ text: "Mine", goes_on_run: asked!.run_id }), /400/u);
   // Only the workbench's own entry may bring a folder along: the same request from anywhere else goes on without one.
   await service.send({ work_id, request_id: randomUUID(), text: "Start the site", written_by: "page", goes_on_run: asked!.run_id! }, {});
@@ -266,18 +267,20 @@ test("the Assistant is told which folder its round is in, whose choice that was 
   // What goes on with the round in the folder they chose is told that this one is gone, and is not put in another.
   await rename(root, root + "-away"); await goesOn(1);
   assert.deepEqual([(await settled(2)).rounds.at(-1)!.folder, told(1)?.unavailable], [undefined, venue.display_name]);
-  await rename(root + "-away", root);
-  await more(); await settled(3);
-  assert.deepEqual([told(2)?.name, told(2)?.chosen_by?.startsWith("nobody"), told(2)?.before], [before.directories[0]!.display_name, true, venue.display_name]);
+  // Back again, what goes on from there is in it.
+  await rename(root + "-away", root); await goesOn(2); await settled(3);
+  assert.deepEqual([told(2)?.name, told(2)?.chosen_by === "the person"], [venue.display_name, true]);
+  await more(); await settled(4);
+  assert.deepEqual([told(3)?.name, told(3)?.chosen_by?.startsWith("nobody"), told(3)?.before], [before.directories[0]!.display_name, true, venue.display_name]);
   // Another folder made the default since: what goes on is there, as the person set it, and is told where the round before was.
   const { revision } = await home.web.get<ProjectDirectories>(folders);
   await home.web.post(folders, { change: "set_default", input: { workspace_id: venue.workspace_id, expected_revision: revision } });
-  await goesOn(3);
-  assert.equal((await settled(4)).rounds.at(-1)!.folder?.workspace_id, venue.workspace_id);
-  assert.deepEqual([told(3)?.chosen_by?.startsWith("nobody"), told(3)?.before], [true, before.directories[0]!.display_name]);
+  await goesOn(4);
+  assert.equal((await settled(5)).rounds.at(-1)!.folder?.workspace_id, venue.workspace_id);
+  assert.deepEqual([told(4)?.chosen_by?.startsWith("nobody"), told(4)?.before], [true, before.directories[0]!.display_name]);
   await rm(root, { recursive: true });
   await more();
-  assert.deepEqual([(await settled(5)).rounds.at(-1)!.folder, folderToolsOf(model.requests[4]), typeof told(4)?.unavailable], [undefined, [], "string"]);
+  assert.deepEqual([(await settled(6)).rounds.at(-1)!.folder, folderToolsOf(model.requests[5]), typeof told(5)?.unavailable], [undefined, [], "string"]);
 });
 
 test("a sub-task with no file tools is not said to share the folder, and goes on after another one became the default", { timeout: 90_000 }, async t => {

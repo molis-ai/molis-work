@@ -659,7 +659,7 @@ test("the default folder is for what the person sends, and what the Host goes on
   gone.add("venue"); assert.equal(await goesOn(chosen), undefined);
   gone.clear(); assert.equal((await goesOn(chosen))?.workspace_id, "venue");
   await send("req-own-3", { work_id: chosen });
-  assert.deepEqual((await completed(chosen)).rounds.at(-1)?.folder, own);
+  assert.deepEqual((await completed(chosen)).rounds.at(-1)?.folder, { ...own, before: "Venue" });
   const page = (await service.send({ text: "搭好页面", request_id: "req-own-4", written_by: "page" }, { project_ref: project })).work.work_id;
   assert.deepEqual([(await completed(page)).rounds[0]?.folder, await goesOn(page)], [undefined, undefined]);
   const report = store.create({ actor_id: "web-user", title: "任务结束", scope: project.project_id, origin: null, project_ref: project }).work_id;

@@ -111,6 +111,8 @@ interface StoredUndo extends AssistantUndoable {
 export interface StoredRound {
   submission_id?: string;
   folder?: import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder;
+  /** The folder it should have worked in and could not use then: what goes on from here tries it again. */
+  no_folder?: { default: true } | { default?: undefined; workspace_id: string; name: string };
   /** Graph node IDs of the endings included when this round started. Providers may reuse the same job ID. */
   delivered_jobs?: string[];
   /** What sub-tasks handed this round: endings whose results reached it (in its opening materials, or read by the round before) and the

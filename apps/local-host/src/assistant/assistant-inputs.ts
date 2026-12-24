@@ -9,7 +9,7 @@ import { personalInputText, AGENT_INPUT_KEY_PATTERN, AGENT_STEER_MODES, type Age
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendInput, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { WebLocale } from "../web-locale.js";
 import { assistantErrors } from "./assistant-errors.js";
-import type { StoredWork } from "./assistant-store.js";
+import type { StoredRound, StoredWork } from "./assistant-store.js";
 
 /** Validate the destination before looking up a work or its receipt. The
  * transport and direct callers share the same invalid combinations. */
@@ -56,8 +56,8 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   folder?: ReturnType<typeof import("./assistant-service-shared.js").holdRoundFolder>;
   /** The person sent this in the workbench and named no folder: the round works in the default one. */
   default_folder?: true;
-  /** The name of the folder it should have worked in and cannot use now: gone from the disk, or no longer open to the Assistant. */
-  no_folder?: string;
+  /** The folder it should have worked in and cannot use now: gone from the disk, or no longer open to the Assistant. */
+  no_folder?: StoredRound["no_folder"];
   /** The round this one goes on with, when its words are not the person's: it works in the folder that one had. */
   goes_on_run?: string;
   folderAnswerRun?: string;

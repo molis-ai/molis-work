@@ -988,6 +988,13 @@
         "other": "{files} and others changed meanwhile too ({count} files). It is not known whether this fix did that, so they are not committed with it."
       }
     },
+    "git.fix.stray": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} fix not committed yet",
+        "other": "{count} fixes not committed yet"
+      }
+    },
     "git.fix.stop": "Stop",
     "git.fix.open": "Open the conversation",
     "git.fix.answer": "Answer in the conversation",

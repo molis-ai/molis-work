@@ -173,6 +173,15 @@ test("115-9 commit-push commits only the named files as the card shows them, lea
   assert.equal((await exec("git", ["--git-dir", bare, "rev-parse", "feature"])).stdout.trim(), await git("rev-parse", "HEAD"));
   assert.equal(await git("status", "--porcelain"), "M  mine.txt\n M other.txt", "the person's own work is as they left it");
 
+  // A branch may follow another one, as one made from `origin/main` does: the card goes by what the remote has of this one.
+  await git("push", "-q", "origin", `${base}:refs/heads/main`); await git("branch", "-q", "--set-upstream-to", "origin/main");
+  await write("fix.txt", "six\n");
+  const others = async () => { const found = (await ask(["fix.txt"])).document!.fields!.find(field => labelOf(field) === "推送的提交"); return found && valueOf(found); };
+  assert.equal(await others(), undefined, "all of it is there already");
+  await git("commit", "-q", "--no-verify", "--allow-empty", "-m", "beside", "--", "fix.txt"); await write("fix.txt", "seven\n");
+  assert.equal(await others(), "这一个，和本机还没推送的 1 个");
+  await git("reset", "-q", "--soft", "HEAD^"); await git("restore", "--staged", "--worktree", "fix.txt"); await git("branch", "-q", "--set-upstream-to", "origin/feature");
+
   // A hook that commits whatever it finds: that is not what the card showed, so it goes no further than this computer.
   const pushed = (await exec("git", ["--git-dir", bare, "rev-parse", "feature"])).stdout.trim();
   await write("fix.txt", "five\n"); await write("notes.txt", "private\n");

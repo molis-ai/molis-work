@@ -9,7 +9,7 @@ import { conflictBlocks, hasConflictBlock } from "./conflict-blocks.js";
 import { gitChanged, gitErrors, gitRefusal, gitText } from "./errors.js";
 import { parsePorcelainStatus } from "./porcelain.js";
 import { NO_AUTHORSHIP, type Authorship } from "./signing.js";
-import { coreAutocrlf, currentBranch, folder, gitRunFailed, headCommit, inBatches, indexRecords, optionalGit, readDiffs, readRepository, repoTopLevel, runFailure, runGit, statusWithoutHelpers, uncertainGitResult, wasNotDispatched, wasUncertainRun, type GitDiffRead, type GitReadContext, type GitReadFailure } from "./vcs.js";
+import { commitsSince, coreAutocrlf, currentBranch, folder, gitRunFailed, headCommit, inBatches, indexRecords, optionalGit, readDiffs, readRepository, remoteBranch, repoTopLevel, runFailure, runGit, statusWithoutHelpers, uncertainGitResult, wasNotDispatched, wasUncertainRun, type GitDiffRead, type GitReadContext, type GitReadFailure } from "./vcs.js";
 
 /**
  * Staging reviews (`git-index`) and committing, branching, pushing, merging, pulling, aborting, resolving conflicts, and opening a pull request
@@ -662,7 +662,9 @@ async function prepareCommitPush(env: OperationEnv, op: Extract<GitOperation, { 
   if (!message) throw gitRefusal("Commit message is empty", { key: "git.error.commit-message-missing" });
   if (summary.merging) throw gitRefusal("Another merge is in progress", { key: "git.error.merge-in-progress" });
   const route = await pushRoute(env, name, false), { branch } = route;
-  if (route.sameTarget && summary.behind) throw gitRefusal("The branch is behind its remote", { key: "git.error.commit-files.behind", args: { branch } });
+  // The branch may follow another one, as one made from `origin/main` does: what counts is where this push goes.
+  const there = await remoteBranch(context.vcs, workspaceId, name, branch), ahead = there === null || !summary.head_commit ? null : route.sameTarget ? summary.behind ? null : summary.ahead : await commitsSince(context.vcs, workspaceId, summary.head_commit, there);
+  if (route.sameTarget && summary.behind || there !== null && ahead === null) throw gitRefusal("The branch is behind its remote", { key: "git.error.commit-files.behind", args: { branch } });
   for (const name of ["CHERRY_PICK_HEAD", "REVERT_HEAD"]) {
     if (await optionalGit(context.vcs, dir, ["rev-parse", "-q", "--verify", "--end-of-options", name], 1) !== null) throw gitRefusal("A pick or revert is under way", { key: "git.error.commit-files.under-way" });
   }
@@ -677,7 +679,7 @@ async function prepareCommitPush(env: OperationEnv, op: Extract<GitOperation, { 
     document: {
       shape: "file-changes", action_text, boundary_text, before_label_text: gitText("git.review.commit-before"), after_label_text: gitText("git.review.commit-after"),
       fields: [...where, field("git.review.field.message", message), ...authorship.fields, route.remote,
-        ...(route.sameTarget && summary.ahead ? [worded("git.review.field.commits", gitText("git.review.value.commits-with", { count: summary.ahead }))] : route.sameTarget ? [] : [worded("git.review.field.commits", gitText("git.review.value.commits-new-branch"))])],
+        ...(ahead ? [worded("git.review.field.commits", gitText("git.review.value.commits-with", { count: ahead }))] : route.sameTarget || there !== null ? [] : [worded("git.review.field.commits", gitText("git.review.value.commits-new-branch"))])],
       files,
     },
     async execute(writer) {

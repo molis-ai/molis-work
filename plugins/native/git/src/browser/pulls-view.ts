@@ -3,7 +3,8 @@ import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { escapeHtml as esc, icon, renderStateRing, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullSummary, PullTalk, PullThread } from "../pull-schemas.js";
 import { diffLabels } from "./diff.js";
-import { fixNote, fixPart, type FixState } from "./pull-fix-view.js";
+import { checkTarget } from "../pull-fix-block.js";
+import { fixNote, fixPart, shipPlace, type FixState } from "./pull-fix-view.js";
 import { baseName, commentActs, commentPart, lineSends, mergePart, rerunPart, reviewPart, threadActs, type WritesState } from "./pull-writes-view.js";
 
 const uiText = globalThis.t;
@@ -95,6 +96,11 @@ const unsettled = (pull: PullDetail, stands: boolean) => pull.reviewers.flatMap(
   return fact(ring(state === "requested" ? "waiting" : "answer"), uiText(state === "requested" ? "git.pulls.not-approved" : "git.pulls.asked-changes", { name }), uiText("git.pulls.reviewer"));
 });
 
+/** Fixes with something still to be committed whose own place is not on show: the check runs again after another push, or the thread was closed. */
+const strayFixes = (state: PullsState, pull: PullDetail) => !pull.mine || pull.state !== "open" ? [] : state.fixes?.fixes.filter(({ id, kind, target, left, state: at }) => at === "succeeded" && left.length > 0 && !(state.card?.stage === "sent" && state.card.place === shipPlace({ id }))
+  && !(kind === "check" ? failing(pull).some(check => checkTarget(pull.check_rows, check) === target)
+    : !state.talk || (kind === "thread" ? openThreads(state).some(thread => thread.id === target) : state.talk.comments.some(comment => comment.id === target && !comment.handled)))) ?? [];
+
 /** What stands before the merge, in the order it is dealt with. What is left is counted from this, so the title and the list never disagree. */
 function left(state: PullsState, pull: PullDetail): string[] {
   const failed = failing(pull), checks = pull.checks, threads = threadsLeft(state, pull), rows: string[] = [];
@@ -104,6 +110,8 @@ function left(state: PullsState, pull: PullDetail): string[] {
   if (checks?.running) rows.push(item(state, "running", ring("running", (checks.total - checks.running) / checks.total), uiText("git.pulls.checks-running"), `${checks.total - checks.running}/${checks.total} · <span translate="no">${esc(pull.head_sha.slice(0, 7))}</span>`,
     () => checkList(pull.check_rows.filter(check => check.state === "running"))));
   if (threads) rows.push(item(state, "talk", ring("answer"), uiText("git.pulls.state.threads", { count: threads }), talkSay(state, () => format.list([...new Set(openThreads(state).map(thread => thread.comments[0]?.author).filter(name => name !== undefined && name !== null))])), () => talk(state)));
+  const stray = strayFixes(state, pull);
+  if (stray.length) rows.push(item(state, "fixes", ring("answer"), uiText("git.fix.stray", { count: stray.length }), format.list([...new Set(stray.flatMap(fix => fix.left.map(baseName)))]), () => stray.map(fix => fixPart(state, pull, fix.kind, fix.target).below).join("")));
   if (pull.mergeable === "conflicting") rows.push(fact(ring("answer"), uiText("git.pulls.state.conflict", { base: pull.base }), uiText("git.pulls.conflict-help", { base: pull.base })));
   else if (pull.merge_state === "behind") rows.push(fact(ring("answer"), uiText("git.pulls.state.behind", { base: pull.base }), uiText("git.pulls.behind-help", { base: pull.base })));
   rows.push(...unsettled(pull, true));
@@ -155,7 +163,7 @@ function failedCheck(state: PullsState, pull: PullDetail, check: PullDetail["che
   ] : check.note ? [`<span>${esc(check.note)}</span>`] : [];
   const said = read === "reading" ? `<p class="pr-hint" role="status">${uiText("git.pulls.reading-check")}</p>` : read === "failed" ? `<p class="pr-hint" role="status">${uiText("git.pulls.check-failed")}</p>`
     : lines.length ? `<pre class="pr-log" translate="no">${lines.join("\n")}</pre>` : `<p class="pr-hint">${uiText("git.pulls.check-silent")}</p>`;
-  const rerun = rerunPart(state, check.job_id), fix = fixPart(state, pull, "check", check.name);
+  const rerun = rerunPart(state, check.job_id), fix = fixPart(state, pull, "check", checkTarget(pull.check_rows, check));
   return `<article class="pr-check"><header><strong>${esc(check.name)}</strong>${spent(check.seconds)}</header>${said}${more?.summary ? `<div class="pr-rich">${renderRichText(more.summary)}</div>` : ""}<div class="pr-acts">${fix.act}${
     read === "failed" ? action("check", uiText("git.pulls.try-again"), { value: check.id }) : ""}${rerun.act}${outside(more?.url ?? check.url, uiText("git.pulls.full-log"), undefined, "external")}</div>${fix.below}${rerun.below}</article>`;
 }

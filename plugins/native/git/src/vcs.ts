@@ -227,6 +227,21 @@ function plainText(text: string): string {
 export async function headCommit(vcs: PluginVcsClient, workspaceId: string): Promise<string | null> {
   return (await optionalGit(vcs, folder(workspaceId), ["rev-parse", "--verify", "-q", ...ref("HEAD")], 1))?.trim() || null;
 }
+/** How far back one commit is looked for behind another. */
+export const COMMITS_BACK = 50;
+/** How many commits lie between `from` and an earlier one, by first parents; `null` where that one is not among them. */
+export async function commitsSince(vcs: PluginVcsClient, workspaceId: string, from: string, earlier: string): Promise<number | null> {
+  let id: string | undefined = from;
+  for (let steps = 0; steps <= COMMITS_BACK && id; steps++) {
+    if (id === earlier) return steps;
+    id = (await runGit(vcs, folder(workspaceId), ["log", "-1", "--format=%P", "--end-of-options", id])).trim().split(" ")[0];
+  }
+  return null;
+}
+/** What a branch on a remote is at, as this folder noted it when it last pushed or fetched; `null` when it noted nothing. */
+export async function remoteBranch(vcs: PluginVcsClient, workspaceId: string, remote: string, branch: string): Promise<string | null> {
+  return (await optionalGit(vcs, folder(workspaceId), ["rev-parse", "-q", "--verify", "--end-of-options", `refs/remotes/${remote}/${branch}`], 1))?.trim() || null;
+}
 /** The ref HEAD points at, or "detached": a write that read it compares again before committing, so a switched branch refuses. */
 export async function currentBranch(vcs: PluginVcsClient, workspaceId: string): Promise<string> {
   return (await optionalGit(vcs, folder(workspaceId), ["symbolic-ref", "-q", "HEAD"], 1))?.trim() ?? "detached";

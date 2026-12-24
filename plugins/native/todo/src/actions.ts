@@ -104,6 +104,7 @@ export function todoPicks(items: readonly TodoItem[], { query, limit }: Composer
     title: item.title, ...(due(item) ? { hint: due(item) } : {}) })) };
 }
 
+const AHEAD_WORDS = { follow: "todo.work-event.follow-up-on", planned: "todo.work-event.planned-on", due: "todo.work-event.due-on" } as const;
 /** `until`: how far ahead the reader looks. What is due, planned or to be followed up on a later day before it comes after what is for today. */
 export function todoWorkEvents(store: TodoStore, access: TodoAccess, now: Date, until = now.toISOString()): WorkEvent[] {
   const today = localDate(now), before = localDate(new Date(Date.parse(until) - 1)), last = before < today ? today : before, at = (day: string, time?: string | null) => clockInstant(day, time ?? "00:00", null), events: WorkEvent[] = [], seen = new Set<string>();
@@ -146,10 +147,10 @@ export function todoWorkEvents(store: TodoStore, access: TodoAccess, now: Date, 
       summary: uiText.text("todo.work-event.planned-today"), needs_attention: false });
     else {
       // The nearest of its days still ahead; `push` leaves out what is there for today already.
-      const days = [[item.status === "waiting" ? item.waiting?.follow_up_on : null, "todo.work-event.follow-up-on"], [item.planned_date, "todo.work-event.planned-on"], [item.due_date, "todo.work-event.due-on"]] as const;
-      const next = days.flatMap(([day, key]) => day && day > today && day <= last ? [{ day, key }] : []).sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0)[0];
+      const days = [[item.status === "waiting" ? item.waiting?.follow_up_on : null, "follow"], [item.planned_date, "planned"], [item.due_date, "due"]] as const;
+      const next = days.flatMap(([day, what]) => day && day > today && day <= last ? [{ day, what }] : []).sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0)[0];
       if (next) push(item, { event_id: "todo-ahead:" + item.id, occurred_at: item.created_at, placement: "today", needs_attention: false,
-        scheduled_at: at(next.day, next.day === item.due_date ? item.due_time : null), summary: uiText.text(next.key, { date: { kind: "date", at: next.day, style: "date" } }) });
+        scheduled_at: at(next.day, next.day === item.due_date ? item.due_time : null), summary: uiText.text(AHEAD_WORDS[next.what], { date: { kind: "date", at: next.day, style: "date" } }) });
     }
   }
   return events;

@@ -686,7 +686,7 @@ test("P1-15 holdsCandidates preserves user mainline ordering, marks current from
 test("122-2 an item turns back into a lightweight one and keeps the object; converting it again finds that object, and nothing is made twice", { timeout: 60_000 }, async t => {
   const { me, notes } = await rigged(t);
   const { item_id } = (await me.invoke(mainlineItemActions.create, { name: "订场地" })).item;
-  await assert.rejects(me.invoke(mainlineItemActions.detach, { item_id }), (error: unknown) => error instanceof ActionError, "a lightweight item has nothing to unbind");
+  await assert.rejects(me.invoke(mainlineItemActions.detach, { item_id }), code("actions.input_invalid"), "a lightweight item has nothing to unbind");
   const source = (await me.invoke(mainlineItemActions.convert, { item_id, kind: "note", request_id: "r-1" })).item.source!;
   notes.state.notes.get(source.id)!.title = "订好场地";
   const light = (await me.invoke(mainlineItemActions.detach, { item_id })).item;
@@ -708,6 +708,6 @@ test("122-2 what the person wants to do first is kept with their mainline until 
 test("122-2 marking done goes to the owner that declares it, as the caller; a kind that declares none is refused and nothing is said to be done", { timeout: 60_000 }, async t => {
   const { me, notes } = await rigged(t);
   notes.state.notes.set("n1", { id: "n1", title: "笔记一", status: "open" });
-  await assert.rejects(me.invoke(mainlineItemActions.completeObject, { subject: { kind: "note", id: "n1" }, completed: true }), (error: unknown) => error instanceof ActionError);
+  await assert.rejects(me.invoke(mainlineItemActions.completeObject, { subject: { kind: "note", id: "n1" }, completed: true }), code("mainline.source_unavailable"));
   assert.equal(notes.state.notes.get("n1")!.status, "open");
 });

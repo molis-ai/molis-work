@@ -8,7 +8,7 @@ import { BACKGROUND_PLUGIN_ID, backgroundPlugin } from "./fixtures/home-backgrou
 import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
-import { foldConversation } from "./fixtures/workbench-bar.js";
+import { foldConversation, openSideTool } from "./fixtures/workbench-bar.js";
 
 // The page of matters (specs/work-mainline §4.1, batch 122): one thing at a time from the top of the line to its flag, the same line beside
 // the page a step leads to, and everything arranged on the other face. What it says is done is what the thing's own plugin says.
@@ -43,6 +43,8 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
   const said = (selector: string) => evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(one => one.textContent)`);
   const type = (selector: string, words: string) => evaluate(`{ const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(words)}; input.dispatchEvent(new Event('input', { bubbles: true })); input.form.requestSubmit(); }`);
   const key = async (name: string) => { for (const step of ["rawKeyDown", "char", "keyUp"]) await command("Input.dispatchKeyEvent", { type: step, key: name, code: name, windowsVirtualKeyCode: 13, ...(step === "char" ? { text: "\r" } : {}) }, sessionId); };
+  /** What has just come up takes no press for a moment, so a second Return never answers it; and nothing is still on its way. */
+  const atRest = async () => { await new Promise(resolve => setTimeout(resolve, 500)); await waitFor("!document.getAnimations().some(one => one.effect?.target?.closest?.('.mt-line'))"); };
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/`)}` }, sessionId));
 
   await t.test("it opens from the project's menu, with the one that waited longest before the person", async () => {
@@ -64,15 +66,14 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     assert.deepEqual(plugin.state.answers.map(answer => [answer.job, answer.verdict]), [["gate", "yes"]]);
     assert.deepEqual(await said('.mt-face [data-stop="done"] [data-mt-text]'), ["Open at the east gate?"]);
     await waitFor("document.activeElement?.closest('[data-stop=now]')?.querySelector('.mt-title')?.textContent === 'Download two packages?'");
-    await new Promise(resolve => setTimeout(resolve, 500));
+    await atRest();
     await key("Enter");
     await waitFor(`${title("now")} === 'Finish the reminder'`);
     assert.deepEqual(await said('.mt-face [data-stop="idle"] [data-mt-text]'), ["Update the guide", "Book the dinner"], "nobody is on the guide any more, and it is not done either");
   });
 
   await t.test("going to the to-do takes the line along to the directory's place; it is marked done from there, by the to-do itself, and taken back", async () => {
-    // What has just come up takes no press for a moment, so a second Return never answers it.
-    await new Promise(resolve => setTimeout(resolve, 600));
+    await atRest();
     await click(".mt-face [data-stop=now] .mt-acts [data-mt-go]");
     await browser.surfaceReady(builtinPluginUuid("todo"));
     await waitFor(`${rail("now")} === 'Finish the reminder' && !document.querySelector('[data-directory-list]').checkVisibility()`);
@@ -91,6 +92,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
   });
 
   await t.test("the line beside a page is still there after a reload, gives way to the directory when asked, and goes when it is put away", async () => {
+    await atRest();
     await click(".mt-face [data-stop=now] .mt-acts [data-mt-go]");
     await waitFor(`${rail("now")} === 'Finish the reminder'`);
     await browser.reloadPage();
@@ -155,5 +157,32 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await waitFor(`document.querySelector('[data-mt-item="${reminder.item_id}"] .mt-thing')?.textContent.includes('Finish the reminder')`);
     assert.equal((await web.post<{ mainline: { items: { item_id: string; source?: unknown }[] } }>(api("items/view"), {})).mainline.items.find(one => one.item_id === reminder.item_id)!.source, undefined);
     await shot("7-light");
+  });
+
+  await t.test("a message of the discussion goes into a matter, leads there, and is found again from it; taking it out leaves the message", async () => {
+    await openSideTool(browser, "discussion");
+    await waitFor("[...document.querySelectorAll('[data-discussion-dock-name-gate], [data-discussion-dock-input]')].some(one => one.checkVisibility())");
+    if (await evaluate("document.querySelector('[data-discussion-dock-name-gate]')?.checkVisibility()")) {
+      await evaluate("{ const form = document.querySelector('[data-discussion-dock-name-gate]'), input = form.querySelector('input'); input.value = 'Ada'; input.dispatchEvent(new Event('input', { bubbles: true })); (form.matches('form') ? form : form.querySelector('form')).requestSubmit(); }");
+      await waitFor("document.querySelector('[data-discussion-dock-input]')?.checkVisibility()");
+    }
+    await evaluate("{ const input = document.querySelector('[data-discussion-dock-input]'); input.focus(); input.value = 'The venue costs at most 3000.'; input.dispatchEvent(new Event('input', { bubbles: true })); }");
+    await click("[data-discussion-dock-send]");
+    const message = "[...document.querySelectorAll('[data-discussion-dock-messages] [data-message]')].find(one => one.textContent.includes('at most 3000'))";
+    await waitFor(`!!${message}`);
+    await evaluate(`${message}.querySelector('[data-discussion-act="matter"]').click()`);
+    await waitFor("[...document.querySelectorAll('[data-choice]')].some(one => one.textContent.startsWith('Update the guide'))");
+    await shot("8-choose");
+    await evaluate("[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith('Update the guide')).click()");
+    await waitFor(`${message}?.querySelector('[data-discussion-matter]')?.textContent.includes('Update the guide')`);
+    await shot("9-in-matter");
+    await evaluate(`${message}.querySelector('[data-discussion-matter]').click()`);
+    const thing = `[...document.querySelectorAll('[data-mt-item="${guide.item_id}"] .mt-thing')].find(one => one.textContent.includes('Ada: The venue costs'))`;
+    await waitFor(`!!${thing}`);
+    await evaluate(`${thing}.querySelector('[data-mt-thing]').click()`);
+    await waitFor(`${message}?.checkVisibility()`);
+    await shot("10-found");
+    await evaluate(`${thing}.querySelector('[data-mt-out]').click()`);
+    await waitFor(`!${thing} && !!${message} && !${message}.querySelector('[data-discussion-matter]')`);
   });
 });

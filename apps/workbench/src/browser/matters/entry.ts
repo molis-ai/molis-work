@@ -6,7 +6,9 @@ import {
 } from "../../matters-parts.js";
 import { MATTERS_STYLES } from "../../styles/matters.js";
 import type { MainlineContentEntryView } from "../mainline-ui.js";
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { addNotificationStyles } from "../notifications/entry.js";
+import { openChoices } from "../notifications/later.js";
 import { fly, type Marks, marksOf, still } from "./fly.js";
 import { arrangedWords, bindDragging, finishMatter, type ListPorts, type ListState, moveByKey, openArrange, openGroupMenu, openMatterMenu, tail } from "./list.js";
 import { aheadRow, clearWords, dayWords, itemName, leadOf, listGroups, placeOf, readPath, sourceOf, subjectId, titleOf, whyOf } from "./model.js";
@@ -199,16 +201,34 @@ export function createMatters(host: MattersHost) {
 
   /* ---- a way to note a matter that asks only for its name ---- */
   const note = async (name: string, focus?: string) => { if (await change("/api/mainline/items/create", { name }, focus)) host.toast(t.text("workbench.matters.noted", { name })); };
-  const openJot = (from: HTMLElement) => {
+  /** A name is all it takes. `within`: whose layer it stands in; `named`: what the name is for, a new matter by itself unless said. */
+  const openJot = (from: HTMLElement, within: HTMLElement = page!, named: (name: string) => void = name => void note(name, "[data-mt-jot]")) => {
     const holder = document.createElement("div"), { signal, abort } = (() => { const ended = new AbortController(); return { signal: ended.signal, abort: () => ended.abort() }; })();
     holder.className = "mw-menu"; holder.setAttribute("popover", "manual"); holder.setAttribute("role", "dialog"); holder.setAttribute("aria-label", t.text("workbench.matters.add")); holder.innerHTML = renderMatterJot();
-    const close = (back = false) => { if (signal.aborted) return; abort(); holder.remove(); from.setAttribute("aria-expanded", "false"); if (back) page?.querySelector<HTMLElement>("[data-mt-jot]")?.focus({ preventScroll: true }); };
-    holder.addEventListener("submit", event => { event.preventDefault(); const name = holder.querySelector("input")!.value.trim(); if (!name) return; close(); void note(name, "[data-mt-jot]"); });
+    const close = (back = false) => { if (signal.aborted) return; abort(); holder.remove(); from.setAttribute("aria-expanded", "false"); if (back && from.isConnected) from.focus({ preventScroll: true }); };
+    holder.addEventListener("submit", event => { event.preventDefault(); const name = holder.querySelector("input")!.value.trim(); if (!name) return; close(); named(name); });
     holder.addEventListener("keydown", event => { event.stopPropagation(); if (event.key === "Escape" && !event.isComposing) { event.preventDefault(); close(true); } });
     document.addEventListener("pointerdown", event => { const trail = event.composedPath(); if (!trail.includes(holder) && !trail.includes(from)) close(); }, { capture: true, signal });
-    page!.append(holder); holder.showPopover();
+    within.append(holder); holder.showPopover();
     const at = from.getBoundingClientRect(); holder.style.position = "fixed"; holder.style.inset = "auto"; holder.style.margin = "0"; holder.style.left = `${Math.max(10, Math.min(at.left, innerWidth - holder.offsetWidth - 10))}px`; holder.style.top = `${at.bottom + 4}px`;
     from.setAttribute("aria-expanded", "true"); holder.querySelector("input")!.focus();
+  };
+
+  /** Something elsewhere in the workbench (one message of the discussion) goes into a matter the person picks, or into a new one. */
+  const putInto = async (subject: ActionSubject, to: { readonly item_id: string } | { readonly name: string }) => {
+    try {
+      const made = "name" in to, target = made ? (await host.call<{ targets: ActionSubject[] }>("/api/mainline/holds/create", { subject, name: to.name })).targets[0]! : { kind: "work_item", id: to.item_id };
+      if (!made) await host.call("/api/mainline/holds/bind", { subject, target });
+      await host.view.refresh(); draw();
+      host.undoable(t.text("workbench.discussion.put-in-named", { name: itemName(view(), target.id) }), () => void (made ? change("/api/mainline/items/remove", { item_id: target.id }) : change("/api/mainline/holds/release", { subject, target })));
+    } catch (error) { host.toast(error, true); }
+  };
+  const choose = async (subject: ActionSubject, from: HTMLElement) => {
+    if (host.view.state() !== "ready") await host.view.refresh();
+    if (!from.isConnected) return;
+    openChoices({ from, within: document.body, title: t.text("workbench.discussion.which-matter"), groups: [
+      view().mainline.groups.flatMap(group => group.items).map(({ item_id }) => ({ label: itemName(view(), item_id), note: "", pick: () => void putInto(subject, { item_id }) })),
+      [{ label: t.text("workbench.discussion.new-matter"), note: "", pick: () => openJot(from, document.body, name => void putInto(subject, { name })) }]].filter(group => group.length) });
   };
 
   /* ---- presses ---- */
@@ -293,6 +313,9 @@ export function createMatters(host: MattersHost) {
     /** The page came to the front: the line beside another page is over. */
     front(): void { if (beside) leave(); },
     beside: () => { if (beside) drawBeside(); },
+    choose,
+    /** The matter open on the face that lists them all. */
+    openItem(id: string): void { face = "all"; starting = ""; open = id; void load(id); draw(`[data-mt-open="${CSS.escape(id)}"]`); },
   };
 }
 export type Matters = ReturnType<typeof createMatters>;

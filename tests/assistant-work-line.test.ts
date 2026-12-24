@@ -61,7 +61,7 @@ test("only a round of the Assistant's own conversation, in its project, may do a
   const f = await rigged(t), work = f.work("甲"), stranger = f.work("乙");
   for (const [why, who] of [["another plugin's Agent", f.round(work.session_id!, { skill_round: { consumer: "coding", named: [] } })], ["no conversation", f.round(null)], ["a session that is not the Assistant's", f.round("s-other")],
     ["another project", f.round(work.session_id!, { project_id: f.elsewhere })], ["a call a plugin handed on", f.round(work.session_id!, { host_plugin: { plugin_id: "x", install_id: "i", project_id: f.project } as never })]] as const)
-    await assert.rejects(f.call("note", { text: "一句" }, who as ActionCallContext), (error: unknown) => error instanceof ActionError, why);
+    await assert.rejects(f.call("note", { text: "一句" }, who as ActionCallContext), { code: "assistant.scope" }, why);
   await assert.rejects(f.call("note", { text: "一句" }, f.caller()), { code: "actions.forbidden" }, "the person's page writes no note in the Assistant's name");
   await assert.rejects(f.call("leave", { work_id: stranger.work_id, item_id: "x", created: false }, f.round(work.session_id!)), { code: "assistant.not_found" }, "another conversation is not its to move");
   assert.deepEqual(f.store.pathSince(PERSON, "2026-01-01T00:00:00.000Z"), []);

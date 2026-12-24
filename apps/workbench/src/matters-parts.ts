@@ -59,11 +59,12 @@ function renderNow(view: PathNowView): string {
 const rowBody = (row: PathRowView, attrs: string, hint = "") => `<button class="mt-row" type="button" ${attrs}>${row.when === undefined ? "" : `<time>${e(row.when)}</time>`}`
   + `<span data-mt-text>${e(row.title)}</span><small>${e(row.note ?? hint)}</small></button>${row.inside ?? ""}`;
 
+const QUIET = { resting: "workbench.matters.resting", idle: "workbench.matters.idle" } as const;
 /** The line as a page: what is behind, the one thing before the person, what follows, where it ends, and what comes by itself. */
 export function renderPath(view: PathView): string {
   const head = (key: string, words: string) => stop("head", key, "", `<small data-mt-text>${e(words)}</small>`);
   // Both hold nothing for anyone to do now; which of them was ever begun is what the person wants to tell apart.
-  const quiet = (key: "resting" | "idle", rows: readonly PathRowView[], hint: string) => rows.length ? head(key, t.text(`workbench.matters.${key}`)) + rows.map(row => stop("idle", "idle:" + row.key, "", rowBody(row, `data-mt-start="${e(row.key)}"`, hint))).join("") : "";
+  const quiet = (key: keyof typeof QUIET, rows: readonly PathRowView[], hint: string) => rows.length ? head(key, t.text(QUIET[key])) + rows.map(row => stop("idle", "idle:" + row.key, "", rowBody(row, `data-mt-start="${e(row.key)}"`, hint))).join("") : "";
   return `<div class="mt-line">`
     + (view.earlierMore ? stop("old", "old", "", button(t.text("workbench.matters.earlier"), { "data-mt-earlier": "" }, "ghost")) : "")
     + view.earlier.map(row => stop("old", "old:" + row.key, "", `<time>${e(row.when)}</time><span>${e(row.title)}</span>`)).join("")

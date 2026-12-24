@@ -1,4 +1,4 @@
-import { ActionError, defineItemRelatedAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, requireSynchronous, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineItemRelatedAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, requireSynchronous, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AgentPendingQuestion, type AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineReadResult, type WorkItem, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { eventSaid, waitingMark, workPathOf, type WorkPath, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
@@ -99,8 +99,9 @@ const NOTE = { type: "object", required: ["text"], properties: { text: { ...word
 const UNNOTE = { type: "object", required: ["work_id", "note_id"], properties: { work_id: id, note_id: id } } as const;
 const PUT_OFF = { type: "object", required: ["kind", "id", "title", "until"], properties: { kind: id, id, title: { ...words, title: "What to put off", description: "Its title on the line, exactly as assistant.background.read gives it." },
   until: { type: "string", format: "date-time", title: "Until" } } } as const;
-const action = <I, O>(capability: string, title: string, description: string, input: object, output: object, audiences: ("user" | "agent")[], undo?: ActionDefinition["action"]["undo"]): ActionDefinition<I, O> => own({
-  ...createActionDefinition<I, O>(capability, "local_write", { title, description, scope: "project", audiences, permissions: [], subject_kinds: [ASSISTANT_WORK_KIND], input_schema: input as never, output_schema: output as never, ...(undo ? { undo } : {}) }) });
+const action = <O>() => <const S extends ActionSchema>(capability: string, title: string, description: string, input_schema: S, output_schema: ActionSchema, audiences: ("user" | "agent")[], undo?: ActionDefinition["action"]["undo"]) => own({
+  ...createActionDefinition<InferActionInput<S>, O>(capability, "local_write", { title, description, scope: "project", audiences, permissions: [], subject_kinds: [ASSISTANT_WORK_KIND], input_schema, output_schema, ...(undo ? { undo } : {}) }) });
+
 
 const conversationSubject = defineSubjectContextAction("assistant.conversation.read", ASSISTANT_WORK_KIND, "conversation", []);
 /**
@@ -118,19 +119,19 @@ export interface JoinedItem { work_id: string; item_id: string; name: string; cr
  * says none, so every one of them waits for the person's confirmation (S-notification-source).
  */
 export const ASSISTANT_WORK_LINE_ACTIONS = {
-  join: action<InferActionInput<typeof JOIN>, JoinedItem>("assistant.work-item.join", "Put this conversation in a work item",
+  join: action<JoinedItem>()("assistant.work-item.join", "Put this conversation in a work item",
     "Put this conversation in one of the person’s open work items (item_id, from mainline.read), or in a new one (name). What you newly create here then joins that item on its own. Give exactly one of the two. A conversation that is in an item already stays in it.",
     JOIN, { type: "object", properties: { work_id: id, item_id: id, name: { type: "string" }, created: { type: "boolean" } }, required: ["work_id", "item_id", "name", "created"] }, ["agent"],
     { capability_id: "assistant.work-item.leave", input: { work_id: "work_id", item_id: "item_id", created: "created" } }),
-  leave: action<InferActionInput<typeof LEAVE>, { left: boolean }>("assistant.work-item.leave", "Take a conversation back out of a work item",
+  leave: action<{ left: boolean }>()("assistant.work-item.leave", "Take a conversation back out of a work item",
     "Undo assistant.work-item.join with the values it returned. An item made for the conversation is removed; everything that was put in it stays where it is.",
     LEAVE, { type: "object", properties: { left: { type: "boolean" } }, required: ["left"] }, ["user", "agent"]),
-  note: action<InferActionInput<typeof NOTE>, { work_id: string; note_id: string }>("assistant.work-line.note", "Note something on the person’s work line",
+  note: action<{ work_id: string; note_id: string }>()("assistant.work-line.note", "Note something on the person’s work line",
     "Note one thing about the person’s work that nothing else shows: something agreed in conversation, with its reason, or something outside that the work now waits for. Answers, approvals and what you create are recorded without it.",
     NOTE, { type: "object", properties: { work_id: id, note_id: id }, required: ["work_id", "note_id"] }, ["agent"], { capability_id: "assistant.work-line.unnote", input: { work_id: "work_id", note_id: "note_id" } }),
-  unnote: action<InferActionInput<typeof UNNOTE>, { removed: boolean }>("assistant.work-line.unnote", "Take a note off the work line",
+  unnote: action<{ removed: boolean }>()("assistant.work-line.unnote", "Take a note off the work line",
     "Remove a note you made with assistant.work-line.note. What the person answered or approved cannot be removed.", UNNOTE, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }, ["user", "agent"]),
-  putOff: action<InferActionInput<typeof PUT_OFF>, { until: string }>("assistant.work-line.put-off", "Put something off",
+  putOff: action<{ until: string }>()("assistant.work-line.put-off", "Put something off",
     "Put one thing that waits for the person off to a later time, when they ask for it. It comes back then, or earlier if it changes. The person confirms each time. Nothing is answered or stopped.",
     PUT_OFF, { type: "object", properties: { until: { type: "string" } }, required: ["until"] }, ["agent"]),
 };

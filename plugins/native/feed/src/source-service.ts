@@ -132,10 +132,8 @@ export class FeedSourceService {
   }
 
   setEnabled(sourceId: string, enabled: boolean): FeedSourceRecord {
-    const before = this.activeSource(sourceId);
-    let source = this.feed.sources.setEnabled(this.projectId, sourceId, enabled);
-    // Disconnecting forgot how far it had read, so its next pull is a first one again.
-    if (enabled && !before.enabled && before.status === "disconnected") source = this.feed.sources.upsert({ ...source, last_sync_at: null, last_outcome: null });
+    this.activeSource(sourceId);
+    const source = this.feed.sources.setEnabled(this.projectId, sourceId, enabled);
     this.ports.appendEvent(this.projectId, sourceId, enabled ? "feed_source.resumed" : "feed_source.paused",
       journalReason(enabled ? "feed.journal.source-resumed" : "feed.journal.source-paused"));
     return source;
@@ -174,17 +172,20 @@ export class FeedSourceService {
     const description = input.description == null ? source.description : input.description.trim();
     const scope = input.scope ?? source.config.scope;
     let config = { ...source.config };
-    let cursor = source.cursor;
+    let cursor = source.cursor, moved = false;
     if (changed) {
       if (this.feed.sources.stored(this.projectId).some(row => row.definition_id === source.definition_id && row.source_id !== sourceId && changed.matches(row.config))) {
         throw feedErrors.source_idempotency_conflict("Source already exists", { key: "feed.error.source-exists" });
       }
+      // The settings form sends the address along with a new name: only another address starts over.
+      moved = !changed.matches(source.config);
       config = changed.config;
-      cursor = {};
+      if (moved) cursor = {};
     }
     const updated = this.feed.sources.upsert({
       ...source, name, description, config: { ...config, ...(scope == null ? {} : { scope }) }, cursor,
-      ...(!changed ? {} : { status: source.enabled ? "active" : "paused", last_sync_at: null, last_outcome: null, last_error_code: null }), updated_at: now,
+      ...(!changed ? {} : { status: source.enabled ? "active" : "paused", last_error_code: null }),
+      ...(moved ? { last_sync_at: null, last_outcome: null } : {}), updated_at: now,
     });
     this.ports.appendEvent(this.projectId, updated.source_id, "feed_source.configuration_updated", journalReason("feed.journal.configuration-updated"));
     return updated;
@@ -233,7 +234,7 @@ export class FeedSourceService {
     const now = this.now().toISOString();
     const disconnected = this.feed.sources.upsert({
       ...source, status: "disconnected", enabled: false, schedule: { mode: "manual" },
-      cursor: {}, credential_ref: null, last_error_code: null, updated_at: now,
+      cursor: {}, credential_ref: null, last_sync_at: null, last_outcome: null, last_error_code: null, updated_at: now,
     });
     this.ports.appendEvent(this.projectId, sourceId, "feed_source.disconnected", journalReason("feed.journal.disconnected"));
     return disconnected;
@@ -249,7 +250,9 @@ export class FeedSourceService {
     const fresh = (deleted as { history_decision?: unknown } | undefined)?.history_decision === "delete_local_history";
     const source = this.feed.sources.upsert({
       ...stored, config, status: "active", enabled: true, updated_at: this.now().toISOString(),
-      ...(fresh ? { cursor: {}, last_sync_at: null, last_outcome: null } : {}),
+      ...(fresh ? { cursor: {} } : {}),
+      // Deleting an account source let go of its account: what the next one holds was there before.
+      ...(fresh || stored.sync_kind !== "public_source" ? { last_sync_at: null, last_outcome: null } : {}),
     });
     this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", journalReason(fresh ? "feed.journal.re-added-fresh" : "feed.journal.re-added-kept"));
     return { source, registered: true };

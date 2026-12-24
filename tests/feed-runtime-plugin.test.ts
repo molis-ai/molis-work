@@ -866,6 +866,9 @@ test("new mail: a source pointed at another address, or connected again after a 
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: f.sourceId, enabled: false });
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: f.sourceId, enabled: true });
   assert.ok(lastPull(), "a pause keeps its place");
+  // The settings form sends the address along with a new name.
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.update, { source_id: f.sourceId, name: "Renamed", description: "", values: { feed_url: f.entry.feed_url } });
+  assert.ok(lastPull(), "so does a new name");
   const elsewhere = "https://example.com/elsewhere.xml";
   f.feeds.set(elsewhere, feedXml([{ id: "old-a", title: "Old A" }, { id: "old-b", title: "Old B" }]));
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.update, { source_id: f.sourceId, values: { feed_url: elsewhere } });
@@ -1252,6 +1255,18 @@ test("RAC-2668 changing a source's account is disconnecting and binding again: t
   assert.deepEqual([pulled.run.outcome, f.calls.at(-1)?.connection_id, f.calls.at(-1)?.source_id], ["completed", null, f.sourceId]);
   assert.equal(f.bound()?.connection_id, second.connection_id);
   assert.equal(f.count("SELECT count(*) AS n FROM feed_sources"), 1, "no second source was made for the other account");
+});
+
+test("an account source deleted with its messages kept and added again starts over, as its account was let go of", async t => {
+  const f = await connecting(t), account = f.connect();
+  const add = () => f.client.invoke(caller([...WRITE, "sources:pull_connector"]).context, feedSourceActions.add_account, { service: "github", name: "Work GitHub" }) as Promise<{ source: { source_id: string; last_sync_at: string | null } }>;
+  const { source: { source_id } } = await add();
+  withConnectorConnections(f.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: f.installId(), project_id: DEMO_PROJECT_ID, record_key: source_id }), pluginId: feedManifest.plugin_uuid, slotId: "github", serviceId: "github", connectionId: account.connection_id }));
+  const { source: pulled } = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id }) as { source: { last_sync_at: string | null } };
+  assert.ok(pulled.last_sync_at);
+  await f.client.invoke(caller(DELETE).context, feedSourceActions.delete, { source_id, history_decision: "retain_history" });
+  const { source: again } = await add();
+  assert.deepEqual([again.source_id, again.last_sync_at], [source_id, null]);
 });
 
 test("RAC-1026 an account the person changes while a pull is running ends the pull refused: nothing is written, not even the bookkeeping", async t => {

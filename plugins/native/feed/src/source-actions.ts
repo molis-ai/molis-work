@@ -122,13 +122,14 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
       // Only Feed itself, woken by the platform for this source, pulls it on its plan: another plugin is refused before anything is read.
       if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== FEED_PLUGIN_ID) throw new ActionError("actions.forbidden", "Only Feed can wake its source pulls", { text_key: "common.error.forbidden" });
       // What a source's first pull finds was there before the person followed it.
-      const from = new Date().toISOString(), followed = ports.feed().sources.list(board).some(source => source.source_id === input.source_id && source.last_sync_at !== null);
+      const from = new Date().toISOString(), followed = ports.feed().sources.stored(board).some(source => source.source_id === input.source_id && source.last_sync_at !== null);
       let outcome: FeedDuePullOutcome;
       try {
         // The plan's guard holds the pull's own writes only: what the pull brought in is judged after it, when the source has moved on.
         outcome = await pullDueSource(ports.sources(caller), (source, key, authority) => sync({ source_id: source.source_id }, caller, key, authority.beforeEffect), input.source_id, input.due_at, caller);
       } finally { ports.afterWake?.(); }
-      if (followed) await ports.tellNewMail?.(input.source_id, from, caller);
+      // The pull is over whatever comes of telling it: a batch that could not be told is told with the next message.
+      if (followed) await ports.tellNewMail?.(input.source_id, from, caller).catch(() => undefined);
       return { outcome };
     }),
   ];

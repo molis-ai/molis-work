@@ -39,7 +39,8 @@ process.once("message", (order: BenchOrder) => {
   void (async (): Promise<BenchReply> => {
     if (!home) throw new Error("A question needs a Home of its own");
     return { t: "done", result: await answerInRoom(home, order.sample, order.model, leaving.signal) };
-  })().catch((error: unknown): BenchReply => ({ t: "failed", reason: error instanceof EvaluationBenchFailure ? error.reason : "failed", message: error instanceof Error ? error.message : String(error) }))
+  })().catch((error: unknown): BenchReply => ({ t: "failed", reason: error instanceof EvaluationBenchFailure ? error.reason : "failed", message: error instanceof Error ? error.message : String(error),
+    ...(error instanceof Error ? { error: { name: error.name, ...(typeof (error as { code?: unknown }).code === "string" ? { code: (error as { code?: string }).code! } : {}) } } : {}) }))
     .then(reply => {
       if (process.connected) return process.send!(reply, () => process.exit(0));
       leaveNothing();

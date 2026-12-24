@@ -142,14 +142,14 @@ async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole"
 function buildMethodsDirectory(methods: readonly AssistantMethod[], materials: readonly AssistantMaterial[], autoSkills: boolean, hasBindings: boolean) {
   const chosen = new Map(materials.flatMap(item => item.kind === "method" && item.method
     ? [[methodKey(item.method), roundMaterialId("material", item.material_id)] as const] : []));
-  const methodsHeader = JSON.stringify({
+  const methodsHeader = {
     source: "methods",
     // What to pass stands beside the handles: with the shape told elsewhere, models put a reference together themselves and were refused.
     skill: { provider_id: SKILLS_PROVIDER_ID, read: skillCatalogActions.readBodies.capability_id, read_input: { refs: ["<handle>"] },
       resource: skillCatalogActions.readResource.capability_id, resource_input: { ref: "<handle>", path: "<path>" } },
     role: { provider_id: ASSISTANT_METHOD_ACTIONS.read.provider_id, read: ASSISTANT_METHOD_ACTIONS.read.capability_id, read_input: { plugin_id: "<plugin_id>", role_id: "<role_id>" } },
-  });
-  const methodRows: object[] = [];
+  };
+  const methodRows: object[] = [], names: string[] = [];
   const skillHandles = new Map<string, SkillSelection>();
   let needsBindings = hasBindings, counted = 0;
   for (const method of methods) {
@@ -162,13 +162,17 @@ function buildMethodsDirectory(methods: readonly AssistantMethod[], materials: r
       const { ref: _ref, ...choice } = skillChoiceRow(method.skill);
       skillHandles.set(handle, structuredClone(method.skill.ref));
       needsBindings ||= Boolean(choice.resources || method.skill.connector_categories.length);
+      names.push(`${handle} ${choice.name}`);
       methodRows.push({ kind: "skill", handle, ...choice, provider_id: method.skill.pack.plugin_id,
         ...(named ? { selected: true, material_id: named } : {}) });
     } else {
+      names.push(method.name);
       methodRows.push({ kind: method.kind, plugin_id: method.plugin_id, role_id: method.role_id, name: method.name, purpose: method.summary });
     }
   }
-  const methodsEntry = methodRows.length ? roundDirectory("methods", `${methodsHeader}\n${JSON.stringify(methodRows)}`) : undefined;
+  // Every name stands at the start. A model often reads only the first few thousand characters and stops there, and what it never saw it never
+  // used: in 27 live reports (2026-12-23) the Skill for it, last by name, was used in all 18 that reached its row and in none of the 9 that did not.
+  const methodsEntry = methodRows.length ? roundDirectory("methods", `${JSON.stringify({ ...methodsHeader, names })}\n${JSON.stringify(methodRows)}`) : undefined;
   return { skillHandles, needsBindings, methodsEntry };
 }
 

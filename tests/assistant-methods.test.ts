@@ -334,6 +334,8 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   const catalog = first.materials[methodsIndex]!;
   assert.equal(catalog.delivery, "on-demand");
   assert.deepEqual(methodRows(catalog.text).map(row => [row.name, row.handle]), skills.map((skill, i) => [skill.name, `s${i + 1}`]));
+  // A model that reads only the start still learns every method there is: the first line names them all, by the handle each is read with.
+  assert.deepEqual(JSON.parse(catalog.text.split("\n")[0]!).names, skills.map((skill, i) => `s${i + 1} ${skill.name}`));
   // The first round's list is still in the conversation: naming one Skill takes it off this round's list and leaves the others' handles as they were.
   const picked = await roundMaterials([{ material_id: "picked", kind: "method", title: skills[0]!.name, explicit: true, text: "body", method: { kind: "skill", ref: skills[0]!.ref, name: skills[0]!.name } }]);
   assert.deepEqual([...picked.skillHandles!], [...first.skillHandles!].slice(1));

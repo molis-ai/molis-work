@@ -35,6 +35,11 @@ mod shelf_hotkeys;
 mod shelf_hotkeys_macos;
 mod shelf_http;
 mod single_instance;
+mod system_notices;
+#[cfg(target_os = "macos")]
+mod system_notices_macos;
+#[cfg(target_os = "macos")]
+mod system_notices_watch_macos;
 mod traffic_lights;
 mod web_identity;
 mod web_service;
@@ -1632,7 +1637,11 @@ fn main() {
       files_open,
       shelf_setup_status,
       shelf_hotkey_status,
-      shelf_sync_device_preferences
+      shelf_sync_device_preferences,
+      system_notices::system_notices,
+      system_notices::system_notices_try,
+      system_notices::system_notices_open_settings,
+      system_notices::system_notice_pressed
       ];
       handle(invoke)
     })
@@ -1655,6 +1664,8 @@ fn main() {
       }
       #[cfg(target_os = "macos")]
       clipboard_watch_macos::install(app.handle().clone());
+      #[cfg(target_os = "macos")]
+      system_notices_watch_macos::install(app.handle());
       #[cfg(target_os = "macos")]
       if let Err(error) = shelf_hotkeys_macos::install(app.handle()) {
         eprintln!("Molis Work 热键未装上：{error}");

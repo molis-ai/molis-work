@@ -203,8 +203,9 @@ export const CATALOG_INDEX_ROUTES: readonly WebRoute<CatalogIndexContext>[] = [
   { id: "attention", handle: async ({ request, response, url, assistant, localHost, runtimeIntegrations }) => Boolean(assistant) && await handleAttentionHttp(request, response, url,
     { ...backgroundTaskAttention(localHost), notifications: surface => assistantNotifications(assistant!, surface), personalAccess: personalAccessAttention(localHost, runtimeIntegrations) }) },
   // The person's own, whichever project the page is in (125-3a).
-  { id: "notifications", handle: async ({ request, response, url, serverOptions, localHost, composition, agentHost }) => Boolean(serverOptions.homeDirectory)
+  { id: "notifications", handle: async ({ request, response, url, serverOptions, localHost, composition, agentHost, assistant }) => Boolean(assistant)
     && await handleNotificationsHttp(request, response, url, { host: localHost, home: serverOptions.homeDirectory!, pages: installedPagesPort(composition.withCatalog, serverOptions.homeDirectory!),
+      current: () => assistantNotifications(assistant!, null), projectTitle: id => assistant!.projectTitle(id),
       placeOf: id => { const asked = agentHost.reviews.get(id); return asked ? waitingPlace(asked) : undefined; }, assertAccountCurrent: serverOptions.assertAccountCurrent }) },
   { id: "side-files", handle: async ({ request, response, url, serverOptions, localHost }) => Boolean(serverOptions.homeDirectory)
     && url.pathname.startsWith("/api/side/files/") && await handleUnscopedComputerFiles(request, response, url, bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS)) },

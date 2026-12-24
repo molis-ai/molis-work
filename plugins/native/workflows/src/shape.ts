@@ -105,12 +105,6 @@ export function valueAt(result: unknown, path: string): unknown {
   return rest.length ? found.map(item => valueAt(item, rest.join("."))).filter(item => item !== undefined && item !== null) : found;
 }
 
-/**
- * Why the platform or this plugin keeps a step from being done with nobody there: the words ask for the person's press, and nothing went wrong. Their
- * press does it as them (C-11).
- */
-export const asksForPress = ({ problem }: { readonly problem?: object }): boolean => !!problem && "key" in problem && PRESS_KEYS.includes(problem.key as string);
-const PRESS_KEYS: readonly string[] = ["workflows.work.press", "workflows.error.action-absent", "workbench.unattended.error.narrow", "workbench.unattended.error.unread", "workbench.unattended.error.apart", "workbench.unattended.error.beyond"];
 /** A field that only tells things apart, by how it is named: `id`, `form_id`. */
 export const namesOnly = (path: string): boolean => /(?:^|[._])id$/u.test(path.replaceAll("[]", ""));
 /** What tells one thing in a list from the others; nothing when a part of that is missing. */
@@ -138,3 +132,6 @@ export const OWN_VALUES: Record<Exclude<WorkflowStep["type"], "ability">, readon
 export const RUN_STATES = ["running", "waiting", "checking", "held", "done", "ended", "stopped"] as const;
 export type RunState = (typeof RUN_STATES)[number];
 export const OPEN_RUN_STATES: readonly RunState[] = ["running", "waiting", "checking", "held"];
+
+/** What an ability handed on, by a name that holds for as long as it is the same: whoever has that already need not be sent it again (`runs.get`, `have`). */
+export const resultName = ({ step_id, ended_at }: { readonly step_id: string; readonly ended_at?: string }): string => `${step_id}@${ended_at ?? ""}`;

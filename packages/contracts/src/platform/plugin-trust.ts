@@ -65,6 +65,17 @@ export interface PluginPendingDefaultSource {
   readonly source_port: string;
 }
 
+/**
+ * A permission a plugin declares that the person has turned off for it here (an explicit deny, C-09): it stays off through an uninstall, a
+ * restore and an enable, until the person turns it on again. `expected` names the very refusals the person was shown, so turning it on
+ * never lifts one made since. `scopes`: where it is off, this project or every project of this Home.
+ */
+export interface ClosedPluginPermission {
+  readonly permission: string;
+  readonly scopes: readonly ("project" | "home")[];
+  readonly expected: string;
+}
+
 export interface PluginInstalledView {
   readonly install_id: string;
   readonly plugin_id: string;
@@ -76,6 +87,8 @@ export interface PluginInstalledView {
   readonly service_id?: string;
   readonly ui_kind?: string;
   readonly permissions: readonly PluginPermissionView[];
+  /** Which of what it declares the person has turned off for it here; absent when none is. */
+  readonly closed_permissions?: readonly ClosedPluginPermission[];
   readonly artifact_reads?: readonly PluginArtifactReadView[];
   readonly jobs: readonly PluginJobView[];
   readonly consents: readonly PluginConsentRecord[];

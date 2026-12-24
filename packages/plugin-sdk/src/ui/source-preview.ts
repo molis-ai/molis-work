@@ -107,6 +107,8 @@ export function sourcePreviews(root: HTMLElement, words: {
     if (restore && trigger.isConnected) restoreFocus(trigger);
   }
   function restoreFocus(trigger: HTMLElement) {
+    // What is around it may have grown while the card was open. Where it is still whole in view, nothing moves.
+    trigger.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
     restoring = true;
     trigger.focus({ preventScroll: true });
     restoring = false;
@@ -185,9 +187,7 @@ export function sourcePreviews(root: HTMLElement, words: {
         panel.querySelector<HTMLElement>("button:last-child")!.onclick = () => {
           dismiss();
           result.open!(() => {
-            if (!trigger.isConnected) return;
-            trigger.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
-            restoreFocus(trigger);
+            if (trigger.isConnected) restoreFocus(trigger);
           });
         };
       }

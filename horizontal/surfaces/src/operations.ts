@@ -100,10 +100,11 @@ function safeNext(declaration: PresentationObjectAction, view: ActionView): bool
   return read && (!Array.isArray(required) || required.every(key => typeof key === "string" && Object.hasOwn(declaration.input_from ?? {}, key)));
 }
 
-function genericOperations(form: FormKind, owner: SurfacePlugin, views: readonly ActionView[], dependencies: ActionView[]): SurfaceItemAction[] {
+function genericOperations(form: FormKind, slot: SurfaceSlot, owner: SurfacePlugin, views: readonly ActionView[], dependencies: ActionView[]): SurfaceItemAction[] {
   const actions: SurfaceItemAction[] = [{ ref: "open", primary: false }];
   if (form === "chip" || form === "row") actions.push({ ref: "peek", primary: false });
-  if (form === "card") {
+  // A conversation draws its objects itself, each where it belongs, and offers there what a card would (decision 120).
+  if (form === "card" || form === "chip" && slot.kind === "conversation") {
     const available = (definition: { capability_id: string }) => views.find(view => view.availability.available
       && view.capability_id === definition.capability_id && view.provider.provider_id === PLACEMENT_PROVIDER_ID);
     // From the personal space an object reaches a project as a version the person publishes, not as a link to the original.
@@ -137,7 +138,7 @@ export function operationsFor(object: PresentationObject, owner: SurfacePlugin, 
     notices.push({ reason: ownedTextRef(notice.reason, owner.text_owner), ...(next ? { next: actionFor(next.declaration, next.view, false) } : {}) });
   }
   // A notice's next action is drawn from these same usable operations.
-  actions.push(...genericOperations(form, owner, views, dependencies));
+  actions.push(...genericOperations(form, slot, owner, views, dependencies));
   return { actions, dependencies, ...(notices.length ? { notices } : {}) };
 }
 

@@ -487,6 +487,28 @@ export function declaredUndo(view: ActionView, output: unknown): DeclaredUndo | 
   return { reference: { capability_id: undo.capability_id, provider_id: view.provider.provider_id }, input };
 }
 
+/** What one change did, as text before and after it: one entry for each thing it changed. */
+export interface ActionChangeText { changes: Array<{ name: string; before: string; after: string }> }
+export const ACTION_CHANGE_TEXT_SCHEMA = { type: "object", required: ["changes"], additionalProperties: false, properties: { changes: { type: "array", items: {
+  type: "object", required: ["name", "before", "after"], additionalProperties: false, properties: { name: { type: "string" }, before: { type: "string" }, after: { type: "string" } } } } } } as const;
+
+/** The owner's own query for what one finished command changed, with the input read from its output. */
+export interface DeclaredChangeView extends DeclaredUndo { readonly places?: number }
+
+/** Null when the command declares none, or its output does not say what to read: nothing is offered then. */
+export function declaredChangeView(view: Pick<ActionView, "action" | "operation" | "provider">, output: unknown): DeclaredChangeView | null {
+  const shown = view.action.change_view;
+  if (!shown || view.operation !== "command") return null;
+  const input: Record<string, unknown> = {};
+  for (const [field, path] of Object.entries(shown.input)) {
+    const value = actionDotPathValue(output, path);
+    if (value === undefined || value === null || value === "") return null;
+    input[field] = value;
+  }
+  const places = shown.places === undefined ? undefined : actionDotPathValue(output, shown.places);
+  return { reference: { capability_id: shown.capability_id, provider_id: view.provider.provider_id }, input, ...(typeof places === "number" && Number.isSafeInteger(places) && places > 0 ? { places } : {}) };
+}
+
 // ── action-usages.ts ──
 
 /**

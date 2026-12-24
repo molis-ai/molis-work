@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test, { type TestContext } from "node:test";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ClosedPluginPermission, ProjectPluginInstalledView, RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { AuthorizationList } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { codeBundle, PACKAGE_PLUGIN_ID, packageAuthor } from "./fixtures/code-package.js";
+import { sandboxTimeout } from "./fixtures/home-sandbox.js";
+import { openTestHome } from "./fixtures/test-home.js";
+import { currentProjectPluginPlatforms } from "../apps/local-host/dist/project-plugin-state.js";
+
+const GIT = builtinPluginUuid("git");
+type Overview = { plugins: ProjectPluginInstalledView[]; restorable?: RestorablePlugin[] };
+
+/** One project of an isolated Home, and the steps a person takes on its plugins through the product's own routes. */
+async function person(t: TestContext, plugins: string[]) {
+  const home = await openTestHome(t), project = (await home.createProject("Closed permissions", plugins)).project_id;
+  const base = `/projects/${encodeURIComponent(project)}/api/plugin-trust`;
+  // Each call carries what the product's own page sends; a case takes away or changes one of them.
+  const send = async (path: string, body: object, headers: Record<string, string | undefined> = {}) => {
+    const all = Object.entries({ "content-type": "application/json", origin: home.origin, "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID(), ...headers })
+      .filter((entry): entry is [string, string] => entry[1] !== undefined);
+    const response = await fetch(home.origin + path, { method: "POST", headers: all, body: JSON.stringify(body) });
+    return { status: response.status, body: await response.json() as { code?: string; permissions?: ClosedPluginPermission[] } };
+  };
+  const overview = () => home.web.get<Overview>(base + "/overview");
+  const row = async (id: string) => (await overview()).plugins.find(item => item.plugin_id === id && item.state !== "uninstalled");
+  const off = async (id: string) => (await row(id))?.closed_permissions?.map(item => item.permission).sort() ?? [];
+  const holds = (id: string, permission: string, effect: "exec" | "external_send") =>
+    home.host.permissions!.service.holdsService({ plugin_uuid: id, space: project, permission, effect });
+  return { home, project, base, send, overview, row, off, holds,
+    /** 卸载并保留数据, then 设置 › 权限与放行 › 撤销: every agreement the plugin left is taken back. */
+    async uninstallAndRevoke(id: string) {
+      await home.web.post(base + "/installed/uninstall", { plugin_id: id, keep_data: true, target: (await row(id))!.uninstall_target });
+      const answer = await fetch(home.origin + "/api/settings/authorizations?owner=uninstalled-plugin", { headers: { "x-molis-work-control-token": home.controlToken } });
+      const entry = (await answer.json() as AuthorizationList).entries.find(item => item.id === id);
+      assert.ok(entry, "the uninstalled plugin's agreements are listed");
+      await home.web.post("/api/settings/authorizations", { owner: "uninstalled-plugin", id, expected: entry.expected, kind: "revoke" });
+    },
+    async restore(id: string) {
+      const choice = (await overview()).restorable!.find(item => item.plugin_id === id)!;
+      await home.web.post(base + "/installed/restore", { plugin_id: id, target: choice.target, package_digest: choice.package_digest });
+    },
+    deny: (id: string, permission: string) => home.host.permissions!.service.patchToggleSync({ principal: { kind: "human", entry: "workbench" }, project_id: project },
+      { scope: { kind: "partition", partitionId: project }, subjectKey: `plugin:${id}`, capability: `service:${permission}`, enabled: false }) };
+}
+
+test("C-09 C-11 what the person took back stays off through a restore, is named, and only their press turns that one on again", { timeout: 90_000 }, async t => {
+  const f = await person(t, [GIT]);
+  await f.uninstallAndRevoke(GIT);
+  await f.restore(GIT);
+  assert.deepEqual(await f.off(GIT), ["connections:use", "vcs:run"], "the restored plugin's row names both");
+  const { install_id, installation_generation, manifest_digest, uninstall_target: target } = (await f.row(GIT))!;
+  await f.home.web.post(f.base + "/installed/disable", { plugin_id: GIT });
+  await f.home.web.post(f.base + "/installed/enable", { plugin_id: GIT, expected_installation: { scope: "project", install_id, installation_generation, manifest_digest } });
+  assert.deepEqual(await f.off(GIT), ["connections:use", "vcs:run"], "switching the plugin off and on turns nothing on");
+  assert.deepEqual([f.holds(GIT, "vcs:run", "exec"), f.holds(GIT, "connections:use", "external_send")], [false, false]);
+
+  const shown = (await f.row(GIT))!.closed_permissions!.find(item => item.permission === "vcs:run")!;
+  assert.deepEqual(shown.scopes, ["project"]);
+  const opened = await f.send(f.base + "/installed/permissions", { plugin_id: GIT, target, open: [{ permission: shown.permission, expected: shown.expected }] });
+  assert.deepEqual([opened.status, opened.body.permissions?.map(item => item.permission)], [200, ["vcs:run"]], JSON.stringify(opened.body));
+  assert.deepEqual([f.holds(GIT, "vcs:run", "exec"), f.holds(GIT, "connections:use", "external_send")], [true, false], "only the one they pressed");
+  assert.deepEqual(await f.off(GIT), ["connections:use"]);
+
+  // 「撤销」 takes the press back, and what is running on it hears so at once.
+  const told: string[] = [];
+  t.after(f.home.host.permissions!.service.onRevoked(event => { told.push(event.capability); }));
+  assert.equal((await f.send(f.base + "/installed/permissions", { plugin_id: GIT, target, close: [{ permission: "vcs:run", scopes: ["project"] }] })).status, 200);
+  assert.deepEqual([f.holds(GIT, "vcs:run", "exec"), told], [false, ["service:vcs:run"]]);
+  assert.deepEqual(await f.off(GIT), ["connections:use", "vcs:run"]);
+});
+
+test("C-09 C-11 a permission comes on again only where it was off: this project never agrees for the whole Home, and taking the press back leaves what was there", { timeout: 90_000 }, async t => {
+  const coding = builtinPluginUuid("coding"), f = await person(t, [coding]), service = f.home.host.permissions!.service, subjectKey = `plugin:${coding}`;
+  const me = { principal: { kind: "human", entry: "workbench" }, project_id: f.project } as const;
+  const stored = (name: string) => service.listGrantsSync({ subjectKey, capabilityPrefix: `service:${name}` }).map(row => `${row.effect} ${row.scope.kind}`).sort();
+  // Reading this computer's command files is off for this project alone; the side panel is off for the whole Home, by its own switch in settings.
+  f.deny(coding, "commands:read");
+  service.patchToggleSync(me, { scope: { kind: "home" }, subjectKey, capability: "service:agent:side-panel", enabled: false });
+  const before = { commands: stored("commands:read"), panel: stored("agent:side-panel") }, row = (await f.row(coding))!;
+  assert.deepEqual(row.closed_permissions!.map(item => [item.permission, item.scopes]).sort(), [["agent:side-panel", ["home"]], ["commands:read", ["project"]]]);
+  const opened = await f.send(f.base + "/installed/permissions", { plugin_id: coding, target: row.uninstall_target, open: row.closed_permissions!.map(({ permission, expected }) => ({ permission, expected })) });
+  assert.equal(opened.status, 200, JSON.stringify(opened.body));
+  assert.deepEqual([stored("commands:read"), await f.off(coding)], [["allow partition"], []], "no agreement for the whole Home was written");
+  await f.send(f.base + "/installed/permissions", { plugin_id: coding, target: row.uninstall_target, close: opened.body.permissions!.map(({ permission, scopes }) => ({ permission, scopes })) });
+  assert.deepEqual({ commands: stored("commands:read"), panel: stored("agent:side-panel") }, before);
+});
+
+test("a permission a background job needs brings the plugin up again once it is on, and any other leaves what runs alone", { timeout: 90_000 }, async t => {
+  // Feed keeps `feed-reconcile` only while it holds `connections:use` and `evidence:collect`, and settles that when it starts.
+  const feed = builtinPluginUuid("feed"), f = await person(t, [feed]);
+  await f.uninstallAndRevoke(feed);
+  await f.restore(feed);
+  const reference = f.home.host.projects().find(item => item.project_id === f.project)!;
+  // Starting again makes a new instance of the plugin in this project; the one that runs is told apart by itself.
+  const started = () => f.home.host.withProject(reference, runtime => currentProjectPluginPlatforms(runtime.store, f.project).find(platform => platform.supervisor.generation(feed) !== undefined));
+  const open = async (permission: string) => {
+    const row = (await f.row(feed))!, { expected } = row.closed_permissions!.find(item => item.permission === permission)!;
+    assert.equal((await f.send(f.base + "/installed/permissions", { plugin_id: feed, target: row.uninstall_target, open: [{ permission, expected }] })).status, 200);
+    return started();
+  };
+  const before = await started();
+  assert.ok(before, "Feed runs");
+  assert.ok(await open("sources:pull_query") === before, "a service asked for on every use interrupts nothing");
+  const after = await open("connections:use");
+  assert.ok(after && after !== before, "it started again, with its job");
+});
+
+test("C-05 C-09 nothing but the person's press on what they were shown turns a permission on again", { timeout: 90_000 }, async t => {
+  const f = await person(t, [GIT]);
+  await f.uninstallAndRevoke(GIT);
+  await f.restore(GIT);
+  const row = (await f.row(GIT))!, open = row.closed_permissions!.map(({ permission, expected }) => ({ permission, expected })), path = f.base + "/installed/permissions";
+  const body = { plugin_id: GIT, target: row.uninstall_target, open };
+  assert.ok((await f.send(path, body, { "x-molis-work-control-token": undefined })).status >= 400, "without the control token");
+  assert.ok((await f.send(path, body, { origin: "http://127.0.0.1:1" })).status >= 400, "from another origin");
+  assert.equal((await f.send(path, body, { "x-molis-plugin-page": "page" })).status, 403, "a plugin's own page");
+  for (const audience of ["user", "agent", "mcp"] as const) {
+    await assert.rejects(f.home.host.actionClient(f.home.host.projects().find(item => item.project_id === f.project)!).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience, permissions: ["plugin-install:write"],
+      principal: audience === "user" ? { kind: "human", entry: "workbench" } : { kind: "mcp_client", client_id: "agent:prologue" }, project_id: f.project },
+    { capability_id: "plugins.installed.permissions" }, body), { code: "actions.forbidden" }, `${audience} without the settings entry`);
+  }
+  assert.equal((await f.send(path, { ...body, target: { ...row.uninstall_target, installation_generation: "older" } })).body.code, "actions.provider_changed");
+  assert.equal((await f.send(path, { plugin_id: GIT, target: row.uninstall_target, close: [{ permission: "terminal:run", scopes: ["project"] }] })).status, 400, "nothing the Manifest does not declare is written");
+  // The person took it back once more after the row was drawn: the press on the old row lifts nothing.
+  const vcs = open.find(item => item.permission === "vcs:run")!;
+  await f.send(path, { ...body, open: [vcs] });
+  f.deny(GIT, "vcs:run");
+  const late = await f.send(path, { ...body, open: [vcs] });
+  assert.deepEqual([late.status, late.body.permissions], [200, []]);
+  assert.deepEqual([f.holds(GIT, "vcs:run", "exec"), f.holds(GIT, "connections:use", "external_send")], [false, false]);
+});
+
+test("C-09 C-11 agreeing to install again turns on what the sheet marked, and nothing without the mark or taken back since", sandboxTimeout, async t => {
+  const f = await person(t, []);
+  const bundle = codeBundle(packageAuthor(), (_files, manifest) => {
+    (manifest.permissions as unknown as object[]).push({ permission: "vcs:run", reason: "Read the repository" }, { permission: "connections:use", reason: "Use the account" });
+  });
+  type Shown = { preview_id: string; closed_permissions?: ClosedPluginPermission[] };
+  const preview = () => f.home.web.post<Shown>(f.base + "/install/preview", { bundle });
+  const confirm = (preview_id: string, more: object = {}) => f.home.web.post(f.base + "/install/confirm", { preview_id, consent: true, ...more });
+  const first = await preview();
+  assert.equal(first.closed_permissions, undefined, "a first install has nothing to mark");
+  await confirm(first.preview_id);
+  assert.deepEqual([f.holds(PACKAGE_PLUGIN_ID, "vcs:run", "exec"), await f.off(PACKAGE_PLUGIN_ID)], [true, []]);
+
+  // An entry that shows no mark (the command line installs in one step) leaves them off.
+  await f.uninstallAndRevoke(PACKAGE_PLUGIN_ID);
+  const again = await preview();
+  assert.deepEqual(again.closed_permissions?.map(item => item.permission).sort(), ["connections:use", "vcs:run"]);
+  await confirm(again.preview_id);
+  assert.deepEqual(await f.off(PACKAGE_PLUGIN_ID), ["connections:use", "vcs:run"]);
+
+  await f.home.web.post(f.base + "/installed/uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true, target: (await f.row(PACKAGE_PLUGIN_ID))!.uninstall_target });
+  const marked = await preview();
+  // Taken back once more while the sheet was open: that one is not what the person was shown.
+  const service = f.home.host.permissions!.service, me = { principal: { kind: "human", entry: "workbench" }, project_id: f.project } as const;
+  service.applySync(me, [{ kind: "revoke", grantId: marked.closed_permissions!.find(item => item.permission === "connections:use")!.expected }]);
+  f.deny(PACKAGE_PLUGIN_ID, "connections:use");
+  await confirm(marked.preview_id, { reopen_permissions: true });
+  assert.deepEqual([f.holds(PACKAGE_PLUGIN_ID, "vcs:run", "exec"), f.holds(PACKAGE_PLUGIN_ID, "connections:use", "external_send")], [true, false]);
+  assert.deepEqual(await f.off(PACKAGE_PLUGIN_ID), ["connections:use"]);
+});

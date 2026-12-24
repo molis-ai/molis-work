@@ -441,6 +441,10 @@ export const RUN_EVENT_RECORDING = {
   usage: not("preview_of_the_receipt"),
   // The model the provider says it was is on the call's own receipt (`reported_model`).
   "model-reported": not("kept_by_the_receipt"),
+  // Which of the opening texts and memories are said this time: the round's start lists them, and recall has a record of its own.
+  "opening-told": not("kept_by_the_round_start"),
+  // A nudge of the runtime's own to the model: what it is about has an event of its own (the goal's check, the repeat, the cut answer).
+  "runtime-said": not("kept_by_the_event_it_follows"),
   // What the tool gave back, with the same call number, is the record.
   "tools-found": not("kept_by_the_tool_result"),
   "command-receipt": not("kept_by_the_tool_result"),

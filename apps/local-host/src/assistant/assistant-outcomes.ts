@@ -5,8 +5,8 @@ import { isDeepStrictEqual } from "node:util";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { actionDotPathValue, actionResultSubject, type ActionSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import { folderQuestion, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { actionInputSubject, actionResultSubject, declaredChangeView, type ActionSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
+import { folderQuestion, type AssistantUndoable, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
 import { changeIdentity, type AssistantStore, type StoredPathNote, type StoredRoundResult, type StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
@@ -56,7 +56,7 @@ export interface AssistantAnswerExecution {
  * nor a creation entry's may be new: that is kept, so a later edit in the round is not taken for a change to one that was there.
  */
 function changeOf(action: ActionView["action"], { subject, revision }: { subject: ActionSubject; revision: string | null }, input: unknown): Pick<StoredRoundResult, "change" | "maybe_new"> {
-  if (actionDotPathValue(input, action.input_subject?.id ?? "id") === subject.id) return action.result_subject?.revision && revision !== null ? { change: "updated" } : {};
+  if (actionInputSubject(action, input)?.id === subject.id) return action.result_subject && action.result_subject.revision && revision !== null ? { change: "updated" } : {};
   return action.intake?.item_kind === subject.kind ? { change: "created" } : { maybe_new: true };
 }
 
@@ -271,12 +271,12 @@ export class AssistantOutcomes {
     if (showCard) recordAssistantResultCard(this.store, work, view, output, this.now(), step?.run_id);
     void this.link.jobs.follow(work, view, output).catch(() => undefined);
     this.spendUndos(work, view, input);
-    this.recordUndo(work, view, output);
-    const result = actionResultSubject(view.action, input, output);
+    const result = actionResultSubject(view.action, input, output), came = result ? changeOf(view.action, result, input) : {};
+    this.recordUndo(work, view, output, result && step?.run_id ? { run_id: step.run_id, ...result.subject, ...(came.change ? { change: came.change } : {}) } : undefined);
     if (!result) return;
-    const { kind, id } = result.subject, change = changeOf(view.action, result, input);
+    const { kind, id } = result.subject;
     // Only the first time: what the person took out of the item afterwards is not put back by a later step.
-    if (change.change === "created" && !this.store.relations.forWork(identity(work)).some(({ relation, object }) => relation === "result" && object.kind === kind && object.id === id)) this.keep(work, result.subject);
+    if (came.change === "created" && !this.store.relations.forWork(identity(work)).some(({ relation, object }) => relation === "result" && object.kind === kind && object.id === id)) this.keep(work, result.subject);
     // An action that declares its result and tells no version left the object as the work last recorded it: that version tells a later edit by the
     // person apart. One that declares nothing may have changed it, and an old version would show that change as somebody else's.
     const kept = result.revision === null && view.action.result_subject
@@ -284,11 +284,13 @@ export class AssistantOutcomes {
     const revision = result.revision ?? kept ?? null;
     this.store.relations.link(identity(work), "result", { kind, id, revision },
       `${view.provider.title} · ${view.action.title}`);
-    const title = titleIn(output, id);
+    const title = titleIn(output, id, view.action.result_subject ? view.action.result_subject.id : undefined);
     if (title) this.store.rememberObjectTitle(this.actorId, workPartition(work), result.subject, title);
     // Only the runtime says which round it was. Without its word the object stays the work's, under no round.
-    if (step?.run_id) this.store.madeInRound(work.work_id, step.run_id, { subject: result.subject, revision: result.revision, call_ids: [step.call_id],
-      ...(title ? { title } : {}), ...change });
+    if (!step?.run_id) return;
+    const seen = declaredChangeView(view, output);
+    this.store.madeInRound(work.work_id, step.run_id, { subject: result.subject, revision: result.revision, call_ids: [step.call_id],
+      ...(title ? { title } : {}), ...came, ...(seen ? { views: [{ ...seen, call_id: step.call_id }] } : {}) });
   }
 
   /**
@@ -306,14 +308,14 @@ export class AssistantOutcomes {
   }
 
   /** A change that declares how it is undone leaves that undo on its work, with the exact input its output gives. */
-  recordUndo(work: StoredWork, view: ActionView, output: unknown): void {
+  recordUndo(work: StoredWork, view: ActionView, output: unknown, made?: AssistantUndoable["made"]): void {
     const undo = declaredUndo(view, output);
     if (!undo) return;
     const adoptionId = view.provider.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID ? undo.input.adoption_id : undefined;
     const undoId = typeof adoptionId === "string" ? adoptionId : randomUUID();
     if (adoptionId && this.store.undos(this.actorId, work.work_id).some(record => record.undo_id === undoId)) return;
     this.store.saveUndo(this.actorId, { undo_id: undoId, work_id: work.work_id, ...changeIdentity(view), state: "available",
-      created_at: this.now().toISOString(), ...undo });
+      created_at: this.now().toISOString(), ...(made ? { made } : {}), ...undo });
   }
 
   #undoing = new Map<string, Promise<AssistantWorkView>>();

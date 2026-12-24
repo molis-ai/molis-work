@@ -180,9 +180,9 @@ test("each question is told once, the next one after it is answered; only an end
   await notices.asks(run("running"));
   await notices.asks(run("running"));
   assert.deepEqual(calls.splice(0), ["asks | asks:r1:q1:0 | coding.notice.asking | q1", "over s", "asks | asks:r1:q2:0 | coding.notice.asking | q2", "over s"]);
-  for (const [phase, more] of [["stopped", { stop_reason_code: "person" }], ["reconcile-required", {}]] as const) await notices.ended(run(phase, [], more));
+  for (const [phase, more] of [["stopped", { stop_reason_code: "person" }], ["reconcile-required", {}], ["failed", { error_code: "RUN_INTERRUPTED", stop_category: "interrupted" }]] as const) await notices.ended(run(phase, [], more));
   assert.deepEqual(calls.splice(0), []);
-  await notices.ended(run("failed"));
+  await notices.ended(run("failed", [], { stop_category: "interrupted" }));
   await notices.ended(run("cancelled"));
   await notices.ended(run("stopped", [], { stop_reason_code: "host" }));
   assert.deepEqual(calls, Array(3).fill("round-done | round-done:r1 | coding.notice.unfinished | "));
@@ -204,10 +204,46 @@ test("a turn held until the person says that it goes on is its caller's to tell,
   assert.deepEqual(await news(both, wait({ state: "blocked", auto: true })), held);
   assert.deepEqual(await news(both, wait({ state: "eligible", auto: true, reason: { code: "agent.auto_round_cap" } })), held);
   for (const looked of [wait({ state: "armed", auto: true }), wait({ state: "eligible", auto: true }), wait({ state: "eligible", auto: true, reason: { code: "agent.stopped_by_person" } }), wait({ state: "blocked", auto: true }, "app")]) assert.equal(await news(both, looked), null);
-  assert.equal(await news(["end"], wait({ state: "blocked", auto: true })), null, "one who leaves the questions to Coding reads it where it reads how the work goes");
+  assert.equal(await news(["end"], wait({ state: "blocked", auto: true })), null, "one who leaves the questions to Coding leaves this to it too");
   const beside = async () => ({ session_id: "sdk", wait: { wait_id: "w1", run_id: "r0", by: "agent", state: "satisfied", mode: "all", conditions: [], reason: "" }, continuation: { state: "blocked", auto: true } }) as never;
   assert.equal(await news(both, beside), null, "whose it is goes by the round that waits, not by one started beside it");
   assert.deepEqual(await news(["end"], async () => undefined), { what: "done", key: "round-done:r1" });
+});
+
+test("a turn held until the person says that it goes on is told here with why, unless its caller tells what it asks", async () => {
+  const open = { session_id: "sdk", wait: { wait_id: "w1", run_id: "r1" } } as never;
+  for (const [caller, told] of [[[], true], [["end"], true], [["asks"], false]] as const) {
+    const { calls, notices } = recorded(true, [...caller]);
+    assert.equal(await notices.held(open, "没有完成"), true);
+    assert.deepEqual(calls, told ? ["asks | held:w1 | coding.notice.held | 没有完成"] : [], caller.join());
+  }
+});
+
+for (const where of ["in the conversation", "elsewhere, as by Stop on Git's page"]) test(`a conversation whose command was cut off as the app closed waits for the person, who is told once and why, until they give it up ${where}`, { timeout: 180_000 }, async t => {
+  const parked = await parkedSession(t), told = () => (withPersonNotices(parked.home, false, ({ all }) => all.current()) ?? []).filter(row => row.owner_id === CODING).map(({ channel_id, content }) => [channel_id, (content.text as { key: string }).key, (content.detail as { key?: string } | undefined)?.key]);
+  let page = "", id = "";
+  await t.test("it waits for its command", async step => {
+    const f = await parked.open(step), project = await f.createProject("Coding", [CODING]), { workspace_id } = await setProjectDefaultFolder(f.web, project.project_id, parked.folder);
+    page = `/projects/${project.project_id}${coding}/sessions`;
+    id = (await f.web.post<{ session: { session_id: string } }>(page, { title: "改登录" })).session.session_id;
+    await f.web.post(`${page}/${id}/runs`, { task: "PARK_ON_COMMAND run it", intent: "execute", workspace_id, provider_id: "local-only", model_id: "fixture-model" });
+    await until(async () => {
+      for (const review of f.agentHost.reviews.list(project.project_id, "pending")) await f.agentHost.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" });
+      return (await f.adapter.collaboration!.read(project.project_id))[0]?.wait?.state === "waiting" && parked.requests.length === 4 || undefined;
+    }, "it waits", 60_000);
+    assert.deepEqual(told(), []);
+  });
+  await t.test("the app is opened again", async step => {
+    const f = await parked.open(step), queued = async () => (await f.web.get<{ sessions: { queued?: { wait_id: string; note?: string } }[] }>(page.replace(/sessions$/u, "state"))).sessions[0]?.queued;
+    const waits = await until(async () => { const row = await queued(); return row?.note ? row : undefined; }, "it is held");
+    await until(() => told().length || undefined, "told");
+    assert.deepEqual(told(), [["asks", "coding.notice.held", "coding.wait.hold-reconcile"]]);
+    if (where === "in the conversation") assert.deepEqual(await f.web.post(`${page}/${id}/queued`, { action: "cancel", wait_id: waits.wait_id }), { cancelled: true });
+    else await f.adapter.collaboration!.control(page.split("/")[2]!, { kind: "cancel-wait", wait_id: waits.wait_id }, "web-user");
+    await until(() => told().length === 0 || undefined, "taken down");
+    // Coding looks at its conversations every five seconds: nothing else is told of it then.
+    for (const last = Date.now() + 6_000; Date.now() < last; await new Promise(resolve => setTimeout(resolve, 100))) assert.deepEqual(told(), [], "they decided");
+  });
 });
 
 test("the end of a turn handed over is its caller's to tell once nothing of it goes on: not while it waits for its command", { timeout: 180_000 }, async t => {
@@ -246,11 +282,11 @@ test("what happened while nobody followed the round is told by the observation, 
     await sessions.create(noEffect, { project_id: "board", session_id: "s", title: "改登录", runtime_id: "prologue", at });
     await sessions.setRuntimeSession(noEffect, "board", "s", "sdk", at);
     await sessions.setState(noEffect, "board", "s", "running", at);
-    let phase = "awaiting-input", recovery = false;
+    let phase = "awaiting-input", recovery = false, open: object | undefined, unreadable = false;
     const following = new Map<string, unknown>(), check = Object.assign(async () => {}, { assert_current() {} });
     const actions = { invoke: async (definition: { capability_id: string }) => definition.capability_id === agent.readSessionStatuses.capability_id ? [{ session_id: "sdk", latest_phase: phase, recovery, checkpoint_busy: false }]
       : definition.capability_id === agent.readSession.capability_id ? { latest_run: run(phase, phase === "awaiting-input" ? ["q1"] : []) } : [] };
-    const activation = { projectId: "board", busy: new Set<string>(), following, waits: { openWaits: async () => new Map() }, context: { services: { ...services, actions } } };
+    const activation = { projectId: "board", busy: new Set<string>(), following, waits: { openWaits: async () => { if (unreadable) throw new Error("unreadable"); return new Map(open ? [["sdk", open]] : []); }, waitView: () => ({}), heldWhy: () => "没有完成" }, heldTold: new Set<string>(), context: { services: { ...services, actions } } };
     const look = async (persist = true) => { await readCodingSessions(activation as never, { sessions, goalTitles: { read: async () => {}, known: () => undefined } } as never, check, persist); return calls.splice(0); };
     const asked = "asks | asks:r1:q1:0 | coding.notice.asking | q1";
     assert.deepEqual(await look(false), [], "a page's read tells nothing");
@@ -265,6 +301,13 @@ test("what happened while nobody followed the round is told by the observation, 
     assert.deepEqual(await look(), []);
     await sessions.setState(noEffect, "board", "s", "running", at);
     assert.deepEqual(await look(), ["round-done | round-done:r1 | coding.notice.finished | "], "an end already told is not taken down first");
+    // It waits for the person to say that it goes on, and that was given up elsewhere: by Stop on Git's page, say.
+    open = { session_id: "sdk", wait: { wait_id: "w1", run_id: "r1", by: "agent", state: "failed", mode: "all", conditions: [], reason: "" }, continuation: { state: "blocked", auto: true } };
+    assert.deepEqual([await look(false), await look(), await look()], [[], ["over s", "asks | held:w1 | coding.notice.held | 没有完成"], []], "once for each wait");
+    unreadable = true;
+    assert.deepEqual([await look(), sessions.get("board", "s").state], [[], "queued"], "a wait that cannot be read just now is not over");
+    unreadable = false; open = undefined;
+    assert.deepEqual([await look(), await look()], [["over s"], []], "they decided, and how it ended is no news");
     phase = "running"; following.set("s", {});
     assert.deepEqual(await look(), [], "a round that is followed is its follower's to tell");
   } finally { db.close(); }

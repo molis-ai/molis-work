@@ -321,6 +321,7 @@ for (const [race, name] of [
         for (let i = 0; i < 300 && (await restarted.read(second.work_id)).work.state === "running"; i++) await new Promise(resolve => setTimeout(resolve, 20));
         assert.equal(calls.length, before + 1);
         assert.deepEqual(systems.map(system => system.split(instruction).length - 1), speaks ? [1, 0, 1] : [1, 1]);
+        assert.ok(calls.every(messages => !messages.includes(instruction)), "nor does it stay in the conversation, where the person's next round would read it");
         const receipts = prompts.uses(reportKey);
         assert.equal(receipts.length, 2);
         assert.notEqual(receipts[0]!.call_id, receipts[1]!.call_id);

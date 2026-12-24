@@ -129,6 +129,7 @@ export function inspectActionCrossReferences(definitions: unknown): string[] {
   const readable = readerKinds(definitions);
   return [...[...group.values()].flatMap(source => [
     ...undoProblems(source, group),
+    ...changeViewProblems(source, group),
     ...backgroundJobProblems(source, group),
     ...fragmentTargetProblems(source, group),
     ...subjectTargetProblems(source, group),
@@ -188,6 +189,19 @@ function undoProblems(source: Declared, group: DeclaredGroup): string[] {
     if (!schemaPathExists(source.action.output_schema, path!)) problems.push(`能力 ${source.key} 的撤销输入位置 ${path} 不在本次输出的合同里`);
   }
   return problems;
+}
+
+/** What reads a change back is another query of the same registration and scope, it is filled whole, and the paths are in this output. */
+function changeViewProblems(source: Declared, group: DeclaredGroup): string[] {
+  const shown = source.action.change_view;
+  if (source.operation !== "command" || !isRecord(shown) || !isPointer(shown) || !isRecord(shown.input)) return [];
+  const ref = referenceText(shown), target = group.get(ref), inputs = target && schemaFields(target.action.input_schema), filled = Object.keys(shown.input);
+  const paths = [...Object.values(shown.input), ...(shown.places === undefined ? [] : [shown.places])].filter(path => typeof path === "string");
+  return [
+    ...(!target || target.operation !== "query" || target.action.scope !== source.action.scope ? [`Action ${source.key} change_view ${ref} is not a query of the same provider and scope`] : []),
+    ...(inputs && (filled.some(field => !inputs.properties.includes(field)) || inputs.required.some(field => !filled.includes(field))) ? [`Action ${source.key} change_view does not fill the input of ${ref}`] : []),
+    ...paths.filter(path => !schemaPathExists(source.action.output_schema, path)).map(path => `Action ${source.key} change_view path ${path} is not in its output`),
+  ];
 }
 
 /** Each field the undo fills is an input of the undo command, and each input the undo command needs is filled. */
@@ -311,7 +325,7 @@ function inputSubjectProblems(source: Declared): string[] {
  */
 function resultSubjectProblems(source: Declared): string[] {
   const declared = source.action.result_subject;
-  if (declared === undefined || declared === null) return [];
+  if (declared === undefined || declared === null || declared === false) return [];
   if (!isRecord(declared)) return [`能力 ${source.key} 的结果对象声明必须是对象，写明 id（可加 revision）在输出里的路径`];
   const positions = declared.revision === undefined ? [declared.id] : [declared.id, declared.revision];
   return positions.flatMap(position => {

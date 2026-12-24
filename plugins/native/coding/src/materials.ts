@@ -7,7 +7,8 @@ import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation"
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_INLINE_PICKS_MAX, AGENT_PICK_CHANGED_POLICIES, AGENT_PICK_TEXT_CHARS, agentHostCapabilities as agent, agentPickedMaterialKey, agentPickReadsMaterials, type AgentPickedMaterial, type AgentUnreadableMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { codingData, codingRefusalText, codingText } from "./words.js";
+import { codingData } from "./model-data.js";
+import { codingRefusalText, codingText } from "./words.js";
 import type { AgentInputMaterial } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { isSkippedFolder } from "@molis-ai/molis-work-contracts/services/materials";

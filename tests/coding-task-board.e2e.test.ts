@@ -377,6 +377,99 @@ test("a remark half written in the change reader is still there after a press on
   await frame.waitFor(`${remark}?.checkVisibility() && ${remark}.value === 'Keep this l'`, 30_000);
 });
 
+/** Only one of the directory and the conversation fits, with the right column still beside the page. */
+const oneAtATime = `${pageWidth} > 0 && ${pageWidth} <= 760`, directoryBack = "[data-coding-directory-back]", report = "document.querySelector('[data-coding-report-reader]')";
+/** Leaves the reader in the middle of the conversation, and says where. */
+async function readInTheMiddle(frame: Awaited<ReturnType<typeof openConversation>>["frame"]) {
+  await frame.waitFor(question + "?.checkVisibility()", 30_000);
+  await frame.evaluate(`(()=>{${talkTurns}.dispatchEvent(new WheelEvent('wheel',{deltaY:-10}));${talkTurns}.scrollTop=700;})()`);
+  const place = await frame.evaluate<number>(talkTurns + ".scrollTop");
+  assert.ok(place > 300, "the reader is in the middle of the conversation");
+  return place;
+}
+const readAt = (place: number) => `${talkTurns}.checkVisibility() && Math.abs(${talkTurns}.scrollTop - ${place}) <= 1`;
+
+for (const waits of [true, false]) test(`on the directory of a narrow page, a press on a ${waits ? "waiting" : "finished"} task brings the conversation with ${waits ? "the question" : "the record"}`, { timeout: 120_000 }, async t => {
+  const { page, frame, side } = await asksInSecondRound(t);
+  await page.viewport(1000, 900);
+  await frame.waitFor(oneAtATime, 30_000);
+  const place = await readInTheMiddle(frame);
+  await frame.click(directoryBack);
+  await frame.waitFor(`!${talk} && document.querySelector('[data-coding-directory]').checkVisibility()`, 10_000);
+  await side.click(waits ? waitingTask : doneTask, 1, "center", 30_000);
+  await frame.waitFor(waits ? inQuestion : inRecord, 10_000);
+  if (waits) return;
+  await frame.evaluate("document.querySelector('[data-coding-records] [data-record-tab=\"\"]').click()");
+  await frame.waitFor(readAt(place), 10_000);
+});
+
+for (const [goesOn, leave] of Object.entries({
+  "back to the directory": (frame: Awaited<ReturnType<typeof openConversation>>["frame"]) => frame.click(directoryBack),
+  // What the workbench tells the page when the session's tab is closed: no hand touches the page itself.
+  "and closed the session's tab": (frame: Awaited<ReturnType<typeof openConversation>>["frame"]) => frame.evaluate("document.querySelector('[data-coding-workbench]').dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{itemId:null},cancelable:true}))"),
+})) test("a press on a waiting task whose card is still being read does not bring the conversation back once the person went " + goesOn, { timeout: 120_000 }, async t => {
+  const { page, frame, side, ask, hold, release, told, settled } = await askingConversation(t);
+  await page.viewport(1000, 900);
+  await frame.waitFor(`${oneAtATime} && ${talk}`, 30_000);
+  await hold("read");
+  ask();
+  await side.click(waitingTask, 1, "center", 30_000);
+  await told();
+  await leave(frame);
+  await frame.waitFor(`!${talk}`, 10_000);
+  await release("read");
+  await frame.waitFor(`Boolean(${question})`, 30_000);
+  await settled();
+  assert.equal(await frame.evaluate(talk), false, "the directory stays");
+});
+
+for (const width of [1200, 2200]) test(`a report opened from the results panel is seen, and closing it goes back to where the conversation was read, window=${width}`, { timeout: 120_000 }, async t => {
+  const { page, frame } = await asksInSecondRound(t), { open, shown } = PANELS["results panel"], beside = width > 2000;
+  await page.viewport(width, 900);
+  await frame.waitFor(beside ? pageWidth + " > 1100" : noRoomBeside, 30_000);
+  const place = await readInTheMiddle(frame), opener = "[data-coding-outcome] [data-coding-report-open]";
+  await frame.evaluate(open);
+  await frame.waitFor(`${shown} && ${talk} === ${beside}`, 30_000);
+  await frame.click(opener, 1, "center", 30_000);
+  await frame.waitFor(`${report}.checkVisibility() && ${report}.contains(document.activeElement)`, 10_000);
+  assert.equal(await frame.evaluate(shown), beside, "the panel stays where there is room for it");
+  await frame.click("[data-coding-report-close]");
+  await frame.waitFor(`!${report}.checkVisibility() && ${readAt(place)}`, 10_000);
+  assert.equal(await frame.evaluate(`document.activeElement.matches('${beside ? opener : "[data-coding-results-open]"}')`), true, "the keyboard is on what opens it again");
+});
+
+test("the round that carries out a plan is seen when it is opened from the results panel that took the conversation's place", { timeout: 180_000 }, async t => {
+  let planning = true, at = 0;
+  const { home, page, frame, start, post } = await openConversation(t, request => {
+    const body = JSON.stringify(request);
+    if (planning) return at++ ? cogniaModelResponse("The plan is ready.") : cogniaScriptedResponse({ name: "submit-result", input: { title: "Keep quotes", steps: [{ title: "Read the parser", acceptance: "Name the token kinds" }], blockers: [] } });
+    const board = /Confirmed plan on conversation board (\S+?):/.exec(body)?.[1], node = `${/cells (plan-\d+)\./.exec(body)?.[1]}.step-1`;
+    const version = Number([...body.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
+    switch (++at) {
+      case 1: return cogniaScriptedResponse({ name: "board-open", input: { node } });
+      case 2: return cogniaScriptedResponse({ name: "board-read", input: { board } });
+      case 3: return cogniaScriptedResponse({ name: "board-report", input: { board, node, state: "succeeded", note: "Three token kinds.", version } });
+      default: return cogniaModelResponse("The step is done.\n\n" + "A long line of it.\n\n".repeat(120));
+    }
+  });
+  const first = await start("Plan how to keep quotes.", "plan");
+  assert.equal((await home.ended(first)).phase, "completed");
+  const draft = await post<{ plan: { revision: number } }>("/plan", { run_id: first.run_id, expected_revision: 0 });
+  const { plan } = await post<{ plan: { revision: number; confirmed: { version_uuid: string } } }>("/plan/confirm", { expected_revision: draft.plan.revision });
+  planning = false; at = 0;
+  const ref = await start("Carry out the plan.", "execute", { plan_revision: plan.revision, plan_version_uuid: plan.confirmed.version_uuid });
+  await home.ended(ref);
+  await frame.waitFor(`document.querySelector('[data-coding-turns] > [data-run="${ref.run_id}"] [data-coding-report-open]')`, 60_000);
+  await page.viewport(1200, 900);
+  await frame.waitFor(noRoomBeside, 30_000);
+  const { open, shown } = PANELS["results panel"], view = "[data-coding-plan] > details + button + p + button";
+  await frame.evaluate(open);
+  await frame.waitFor(`${shown} && !${talk} && document.querySelector('${view}')?.checkVisibility()`, 30_000);
+  await frame.click(view, 1, "center", 30_000);
+  const round = `document.querySelector('[data-coding-turns] > [data-run="${ref.run_id}"]')`;
+  await frame.waitFor(`${talk} && !${shown} && document.activeElement === ${round} && Math.abs(${round}.getBoundingClientRect().top - ${talkTurns}.getBoundingClientRect().top) < 80`, 10_000);
+});
+
 test("the keyboard reaches the question at every press, however late the browser brings it, and stays on its control when the card is drawn again", { timeout: 120_000 }, async t => {
   const { page, frame, side, ask, settled } = await askingConversation(t);
   ask();

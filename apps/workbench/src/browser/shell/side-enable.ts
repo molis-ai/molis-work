@@ -1,18 +1,15 @@
 import { enablePlugin, runBusy } from "../browser-utils.js";
-import { covered, rect } from "../plugin-frame/card-cover.js";
+import { COVER_WORDS, watchCover } from "../plugin-frame/card-cover.js";
 
 export function bindEnable(space: string, id: string) {
   const button = document.querySelector<HTMLButtonElement>("[data-side-enable-confirm]")!,
     problem = document.querySelector<HTMLButtonElement>("[data-side-enable-error]")!;
+  // The window around lies over this one: what is turned on here is what this page says, never a toast with a plugin's words over it.
+  const refused = watchCover(document, () => document.querySelectorAll("[data-side-view-root] > p:not([hidden]), [data-side-enable-confirm]"));
   button.addEventListener("click", async () => {
-    problem.hidden = true;
-    // The window around lies over this one: what is turned on here is what this page says, never a toast with a plugin's words over it.
-    for (const part of button.closest("main")!.querySelectorAll("p:not([hidden]), button"))
-      if (covered(part, part, rect(part.getBoundingClientRect()), true)) {
-        problem.textContent = globalThis.t.text("common.connection-need.show-whole-area-first");
-        problem.hidden = false;
-        return;
-      }
+    const reason = refused();
+    problem.hidden = reason === null;
+    if (reason) { problem.textContent = globalThis.t.text(COVER_WORDS[reason]); return; }
     try {
       await runBusy(button, () => enablePlugin(space, id));
       location.replace(location.pathname + location.search);

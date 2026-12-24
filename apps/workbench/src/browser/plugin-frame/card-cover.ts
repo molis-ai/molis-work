@@ -3,6 +3,8 @@ export type Rect = { left: number; top: number; right: number; bottom: number };
 export const rect = (box: DOMRectReadOnly): Rect => ({ left: box.left, top: box.top, right: box.right, bottom: box.bottom });
 export const crosses = (a: Rect, b: Rect) => Math.max(a.left, b.left) < Math.min(a.right, b.right) && Math.max(a.top, b.top) < Math.min(a.bottom, b.bottom);
 
+/** How long a card must stand still and uncovered, and a control hold keyboard focus, before a press acts. */
+export const FRAMED_AREA_STEADY_MS = 500;
 /** How often a card is looked at while it stands there, and how long without a look says that nobody could see it either. */
 export const LOOK_MS = 100, UNSEEN_MS = 500;
 /** How far apart the points of a card are that are looked at: while it stands there, and at the press, when no character lies between two of them. */
@@ -20,11 +22,23 @@ export const drawn = (element: Element) => element.checkVisibility({ visibilityP
 const STAGE = ":is(.mw-transfer-stage, .tab-split)";
 /** The page's one tooltip says what the pointer or the keyboard is on, and a press takes it away: at a press on a card it is about the card, or already leaving. */
 const TIP = ".craft-tip";
-/** A layer lies across the card, or, where the layer itself takes no room or is only a stage, something in it does. */
-const lies = (layer: Element, card: Rect): boolean => {
+const CLEAR = "rgba(0, 0, 0, 0)";
+/**
+ * A box that only holds others: nothing is drawn of it, and what lies under it shows. The bottom bar is one, as wide as the window and as high as what is being
+ * written in it. Anything not known to draw nothing counts as drawn.
+ */
+const blank = (layer: Element): boolean => {
+  if (!layer.matches("div, span, section, main, nav, aside, header, footer, form") || [...layer.childNodes].some(node => node.nodeType === 3 && node.nodeValue!.trim())) return false;
+  const style = getComputedStyle(layer);
+  return style.backgroundColor === CLEAR && style.backgroundImage === "none" && style.boxShadow === "none" && style.outlineStyle === "none" && style.filter === "none" && style.backdropFilter === "none"
+    && ["top", "right", "bottom", "left"].every(side => style.getPropertyValue(`border-${side}-width`) === "0px")
+    && ["::before", "::after"].every(part => ["none", "normal"].includes(getComputedStyle(layer, part).content));
+};
+/** A layer lies across the card, or, where the layer itself takes no room, is only a stage or is one of those `hollow` names, something in it does. */
+const lies = (layer: Element, card: Rect, hollow?: (layer: Element) => boolean): boolean => {
   if (!drawn(layer)) return false;
   const box = rect(layer.getBoundingClientRect());
-  return box.right > box.left && box.bottom > box.top && !layer.matches(STAGE) ? crosses(box, card) : [...layer.children].some(part => lies(part, card));
+  return box.right > box.left && box.bottom > box.top && !layer.matches(STAGE) && !hollow?.(layer) ? crosses(box, card) : [...layer.children].some(part => lies(part, card, hollow));
 };
 type Every = { readonly x: number; readonly y: number };
 
@@ -36,10 +50,10 @@ export function cardCover(page: Document) {
    * the page's own. Gone through by where it is and not by what a press would meet: such a layer lets the pointer through. The page itself lies under
    * its cards.
    */
-  const crossing = (holder: Element, card: Rect): Element[] => {
+  const crossing = (holder: Element, card: Rect, hollow?: (layer: Element) => boolean): Element[] => {
     const found: Element[] = [];
     for (let node = holder; node.parentElement && node !== page.body; node = node.parentElement)
-      for (const other of node.parentElement.children) if (other !== node && other.localName !== "iframe" && lies(other, card)) found.push(other);
+      for (const other of node.parentElement.children) if (other !== node && other.localName !== "iframe" && lies(other, card, hollow)) found.push(other);
     return found;
   };
   const uncovered = (card: Element, box: Rect, every: Every, past?: (layer: Element) => boolean): boolean => {
@@ -72,13 +86,13 @@ export function cardCover(page: Document) {
  * count: a layer that lies across the card is met point by point. `closely` is for the press itself.
  */
 export function covered(holder: Element, card: Element, shown: Rect, closely: boolean): boolean {
-  const past = (layer: Element) => !drawn(layer) || layer.matches(TIP);
+  const past = (layer: Element) => !drawn(layer) || layer.matches(TIP) || blank(layer);
   let part = card, from = holder, box = shown;
   for (;;) {
     const page = part.ownerDocument, view = page.defaultView;
     if (!view) return true;
     const cover = cardCover(page), edge = { left: box.left + LOOK_INSET, top: box.top + LOOK_INSET, right: box.right - LOOK_INSET, bottom: box.bottom - LOOK_INSET };
-    const across = cover.crossing(from, edge).filter(layer => !past(layer));
+    const across = cover.crossing(from, edge, blank).filter(layer => !layer.matches(TIP));
     // An inert layer is met by nothing, so where it is has to do: a page can have the toast made inert, with a dialog of its own.
     if (across.some(layer => (layer as HTMLElement).inert)) return true;
     const every = closely ? LOOK_EVERY.press : LOOK_EVERY.waiting;
@@ -91,3 +105,24 @@ export function covered(holder: Element, card: Element, shown: Rect, closely: bo
     part = from = frame;
   }
 }
+
+/**
+ * For what the platform asks outside a framed area, on a page that may itself stand in another window: whether a press is one on words that show. Nothing may lie
+ * over `parts` at the press, nor have lain over them within the steady time before it began. It need not have stood there before: the person just opened it.
+ */
+export function watchCover(page: Document, parts: () => Iterable<Element>, signal?: AbortSignal): () => "covered" | "moved" | null {
+  const view = page.defaultView!;
+  let coveredAt = -Infinity, looked = performance.now(), begun = -Infinity;
+  const look = (closely: boolean): boolean => {
+    const now = performance.now(), over = [...parts()].some(part => covered(part, part, rect(part.getBoundingClientRect()), closely));
+    if (over || now - looked > UNSEEN_MS) coveredAt = now;
+    looked = now;
+    return over;
+  };
+  const timer = view.setInterval(() => look(false), LOOK_MS), options = { capture: true, signal };
+  signal?.addEventListener("abort", () => view.clearInterval(timer), { once: true });
+  for (const name of ["pointerdown", "keydown"]) page.addEventListener(name, event => { begun = event.timeStamp; look(true); }, options);
+  return () => look(true) ? "covered" : begun - coveredAt < FRAMED_AREA_STEADY_MS ? "moved" : null;
+}
+/** What is said to a press that `watchCover` refuses. */
+export const COVER_WORDS = { covered: "common.connection-need.show-whole-area-first", moved: "common.connection-need.just-moved-press-again" } as const;

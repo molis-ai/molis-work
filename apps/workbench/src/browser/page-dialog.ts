@@ -14,7 +14,7 @@ export interface PageDialogHooks {
   signal?: AbortSignal;
   /** Called once the dialog is open with a way to close it unanswered; returns what to release when it closes. */
   hold?: (dismiss: () => void) => (() => void) | void;
-  /** Asked in the workbench's own window, over everything drawn there: host confirmations, which a side view would open under a toast it cannot see. */
+  /** Asked in the workbench's own window, over everything drawn there: host confirmations, which a side view would open under a toast it cannot see. `hold` closes it when that page goes. */
   outermost?: boolean;
   /** Whether this submission counts; host confirmations take only a real click while visible. */
   accepts?: (event: SubmitEvent, trustedClick: boolean) => boolean;
@@ -83,7 +83,6 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
       dialog.close();
       dialog.remove();
       signal?.removeEventListener("abort", dismiss);
-      if (page !== document) window.removeEventListener("pagehide", dismiss);
       release?.();
       if (focus instanceof HTMLElement && focus.isConnected) {
         focus.focus();
@@ -117,8 +116,6 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
     form.append(header, body, footer);
     page.body.append(dialog);
     dialog.showModal();
-    // Whoever asked goes away with its page, and nothing would answer the buttons left in the window around it.
-    if (page !== document) window.addEventListener("pagehide", dismiss);
     if (inputEl) {
       inputEl.focus();
       if (!hooks.multiline) inputEl.select();

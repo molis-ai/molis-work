@@ -108,15 +108,16 @@ test("R14 batch 108 a chord-summoned plugin the personal space has not enabled o
   let returned = "";
   let running = false;
   // What lies over the page is read from a real layout (tests/security-invariants-cards-covered.e2e.test.ts); there is none here.
-  const button = { addEventListener(type: string, fn: typeof confirm) { if (type === "click") confirm = fn; }, closest: () => ({ querySelectorAll: () => [] }) };
+  const button = { addEventListener(type: string, fn: typeof confirm) { if (type === "click") confirm = fn; } };
   runInNewContext(entry, {
-    window: {}, addEventListener() {}, t: { text: readText },
+    window: {}, addEventListener() {}, performance, t: { text: readText },
     async molisBusy(target: unknown, work: () => Promise<void>) {
       assert.equal(target, button);
       running = true;
       try { await work(); } finally { running = false; }
     },
-    document: { querySelector: (selector: string) => selector === "[data-side-enable-confirm]" ? button : {} },
+    document: { querySelector: (selector: string) => selector === "[data-side-enable-confirm]" ? button : {},
+      querySelectorAll: () => [], addEventListener() {}, defaultView: { setInterval() {} } },
     location: { pathname: "/side", search: "?capture", replace(path: string) { returned = path; } },
     async molisWorkRequest(path: string, options?: { method: string; body: unknown }) {
       assert.equal(running, true, "the action stays busy through both calls");

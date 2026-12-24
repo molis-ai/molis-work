@@ -1,6 +1,7 @@
-import { cardCover, covered, crosses, drawn, LOOK_EVERY, LOOK_MS, rect, UNSEEN_MS, type Rect } from "./card-cover.js";
+import { cardCover, covered, crosses, drawn, FRAMED_AREA_STEADY_MS, LOOK_EVERY, LOOK_MS, rect, UNSEEN_MS, type Rect } from "./card-cover.js";
 import { childPlaces, frameLayout, overFrame, type PlaceBox } from "./over-frame.js";
 import type { FrameScope, Translate } from "./types.js";
+export { FRAMED_AREA_STEADY_MS };
 
 /** Narrower than this the area is not drawn; a page narrower than it hides the area. */
 const FRAMED_AREA_MIN_WIDTH = 280;
@@ -8,8 +9,6 @@ const FRAMED_AREA_MIN_WIDTH = 280;
 const FRAMED_AREA_WIDE_FROM = 480;
 /** Floor under lowered height; below it, controls hide behind a "window too small" notice. */
 export const FRAMED_AREA_BODY_LEAST = 80;
-/** How long the area must stand still, and a control hold keyboard focus, before a press acts. */
-export const FRAMED_AREA_STEADY_MS = 500;
 
 type FramedAreaRefusal = { reason: "silent" } | { reason: "cramped" } | { reason: "moved" } | { reason: "partial"; reveal: boolean } | { reason: "covered" };
 
@@ -216,6 +215,8 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
   const check = (entry: AreaEntry, control: Element): FramedAreaRefusal | Rect => {
     const dom = entry.dom;
     if (!dom || !dom.surface.contains(control)) return { reason: "silent" };
+    // A page that floods the shell with messages keeps the timer from its turn: what stood over the area meanwhile was not seen, and the press comes first.
+    if (performance.now() - looked > UNSEEN_MS) lookOver();
     const { surface, holder } = dom;
     const now = performance.now();
     const shown = rect(surface.getBoundingClientRect());

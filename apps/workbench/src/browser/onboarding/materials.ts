@@ -82,7 +82,7 @@ const folderFailure = ({ page, selection, planAhead }: AskHost): Step => {
     // A scene goes on without the folder. Otherwise only the way to a new project can end in an empty one.
     actions: !closed && !ahead && (selection.existing() || document.body.dataset.onboardingMode === "first_run") ? primary(say("workbench.arrange.folder.other"), "other-folder", { attrs: { "data-kind": kind } })
       : secondary(say("workbench.arrange.folder.other"), "other-folder", { attrs: { "data-kind": kind } })
-        + (closed ? primary(say("workbench.arrange.folder.again"), "folder-again") : ahead ? primary(say("workbench.arrange.talk.folder-later"), "no-folder") : primary(say("workbench.arrange.folder.anyway"), "empty-project")) };
+        + (closed ? (ahead ? secondary(say("workbench.arrange.talk.folder-later"), "no-folder") : "") + primary(say("workbench.arrange.folder.again"), "folder-again") : ahead ? primary(say("workbench.arrange.talk.folder-later"), "no-folder") : primary(say("workbench.arrange.folder.anyway"), "empty-project")) };
 };
 
 export function materialsView(host: AskHost, before: string): Step {

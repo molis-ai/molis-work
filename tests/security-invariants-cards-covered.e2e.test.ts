@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { until } from "./fixtures/workbench-audit-browser.js";
 
-// S-plugin-send-card, S-plugin-connection-card, S-package-install-sheet, S-plugin-letter-card: what the platform asks on a plugin's page is decided by a
+// S-plugin-send-card, S-plugin-connection-card, S-package-install-sheet, S-plugin-letter-card, S-47: what the platform asks on a plugin's page is decided by a
 // press on words that show. A toast's words are the page's own and may be as long as the window is high, and a press goes through it to the button
 // under it; so a card that anything of the platform lies over takes no press, says so, and takes the first one again once it has stood uncovered for the
 // steady time. The Host's answers are the test's: what the Host refuses is in each card's own tests.
@@ -42,6 +42,7 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
     view.fetch = function (input, init) {
       const at = String(input?.url ?? input), kind = /plugin-page-(send|grant|letter|connection|install)$/.exec(at)?.[1];
       if (at.includes("/api/settings/connectors/connections?")) return answer({ connections: [{ connection_id: "one", display_name: "工作账号", account_label: "工作账号", auth_method: "token", state: "connected" }] });
+      if (at.includes("/api/agent/network")) { const change = init?.body && JSON.parse(init.body); if (change) window.written++; return answer({ project_open: change?.project_open ?? false, conversation_open: null, rules: [], unsandboxed: false }); }
       if (!kind) return real.apply(view, arguments);
       if (["read", "preview"].includes(JSON.parse(init.body).operation)) return answer(reads[kind]);
       window.written++; return answer({ error: "not now", code: "stub" }, 409);
@@ -53,19 +54,31 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
   const toast = "document.querySelector(':is([data-toast], [data-molis-host-toast]).is-visible')";
   /** One press of the mouse, made at `when` (since the epoch) however late it reaches the page: what it wrote, or what the card said to it. */
   const press = async (kind: Kind, when?: number): Promise<string> => {
+    const point = await at(kind);
+    return came(kind, async () => {
+      await command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1, ...(when ? { timestamp: when / 1000 } : {}) }, sessionId);
+      await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, sessionId);
+    });
+  };
+  const came = async (kind: Kind, press: () => Promise<void>): Promise<string> => {
     await browser.evaluate("void (window.written = 0)");
-    const point = await at(kind), before = await note(kind);
-    await command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1, ...(when ? { timestamp: when / 1000 } : {}) }, sessionId);
-    await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, sessionId);
+    const before = await note(kind);
+    await press();
     const said = await until(async () => await browser.evaluate<number>("window.written") > 0 ? "written" : await note(kind), text => text === "written" || text !== before && [SHOW_WHOLE, JUST_MOVED].includes(text), `${kind}: the press came to nothing`);
     if (said !== "written") assert.equal(await browser.evaluate("window.written"), 0);
     return said;
   };
   return {
     press, ready, at,
+    focus: async (kind: Kind) => { await browser.evaluate(`${button(kind)}.focus()`); await ready(kind); },
+    enter: (kind: Kind) => came(kind, async () => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId); }),
+    /** How far the bottom bar's own box reaches over the card, and whether anything drawn in it does. */
+    bar: (kind: Kind) => browser.evaluate<{ box: boolean; input: boolean }>(`(() => { const box = ${find(kind)}.getBoundingClientRect(), around = ${view}.frameElement?.getBoundingClientRect() ?? { x: 0, y: 0 };
+      const over = node => { const its = node.getBoundingClientRect(); return its.left < around.x + box.right - 6 && its.right > around.x + box.left + 6 && its.top < around.y + box.bottom - 6 && its.bottom > around.y + box.top; };
+      return { box: over(document.querySelector("[data-work-bar]")), input: over(document.querySelector("[data-work-bar] .work-line-input")) }; })()`),
     /** The card, new, over a place at the foot of the page. */
-    ask: async (kind: Kind) => {
-      await page.evaluate(`void (() => { document.getElementById("card-place")?.remove(); const place = document.createElement("div"); place.id = "card-place"; place.style.cssText = ${JSON.stringify("position:fixed;z-index:9;" + place)};
+    ask: async (kind: Kind, where = place) => {
+      await page.evaluate(`void (() => { document.getElementById("card-place")?.remove(); const place = document.createElement("div"); place.id = "card-place"; place.style.cssText = ${JSON.stringify("position:fixed;z-index:9;" + where)};
         document.body.append(place); ${CARDS[kind].open}.catch(() => 0); })()`);
       await browser.waitFor(find(kind), 20_000);
       await ready(kind);
@@ -109,10 +122,21 @@ async function pressedUncovered(drawn: Awaited<ReturnType<typeof cards>>, kind: 
   assert.equal(await press(kind), "written", `${kind}: and shows again`);
 }
 
+/** What the person writes in the workbench's one input, several lines of it. */
+async function written(browser: Browser, words = "one\ntwo\nthree\nfour\nfive\nsix"): Promise<void> {
+  const input = "[data-work-bar] [data-assistant-composer] textarea";
+  await browser.click(input); await browser.evaluate(`document.querySelector('${input}').select()`);
+  if (words) await browser.command("Input.insertText", { text: words }, browser.sessionId);
+  else for (const type of ["keyDown", "keyUp"]) await browser.command("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, browser.sessionId);
+  await browser.waitFor(`document.querySelector('${input}').value === ${JSON.stringify(words)} && document.querySelector('[data-work-bar]').getBoundingClientRect().height ${words ? "> 140" : "< 130"}`);
+}
+
 async function open(t: TestContext) {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["risk"], requireChrome: true });
   assert.ok(browser, "Chrome is required for the covered cards' security tests");
   browser.observePageClient(RISK, "window.pageHost=host;");
+  // A page can also say what it likes on its way to the shell.
+  await pluginFrameInitScript(t, browser, `(() => { const send = MessagePort.prototype.postMessage; MessagePort.prototype.postMessage = function (...given) { if (typeof given[0]?.type === "string" && !window.toHost) window.toHost = message => send.call(this, message); return send.apply(this, given); }; })();`);
   const stage = await pluginFrameBrowser(t, browser, RISK), url = `${browser.origin}/projects/${browser.projectId}/?openPlugin=${RISK}`;
   const go = (to: string) => browser.navigate(() => browser.command("Page.navigate", { url: to }, browser.sessionId));
   await go(url);
@@ -126,8 +150,40 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   const drawn = await cards(browser, stage, stage, "window", "left:24px;bottom:6px;width:560px");
   for (const kind of KINDS) await pressedUncovered(drawn, kind);
 
+  const { ask, press, ready, cover, uncover } = drawn;
+  // From the keyboard, on a button that has long had the focus.
+  await ask("send"); await drawn.focus("send"); await cover("send");
+  assert.equal(await drawn.enter("send"), SHOW_WHOLE, "the key, under a toast");
+  await uncover("send"); await ready("send");
+  assert.equal(await drawn.enter("send"), "written", "the key, on a card that shows");
+
+  // A page that says it has a dialog of its own open has everything beside it made inert, the toast too: no press could meet that, and it is there all the same.
+  await stage.evaluate("window.toHost({ type: 'modal', open: true })"); await browser.waitFor("document.querySelector('.mw-modal-cover')");
+  await ask("letter"); await cover("letter");
+  assert.equal(await browser.evaluate("document.querySelector('[data-toast], [data-molis-host-toast]').closest('[inert]') !== null"), true);
+  assert.equal(await press("letter"), SHOW_WHOLE, "under a toast that is inert");
+  await stage.evaluate("window.toHost({ type: 'modal', open: false })"); await uncover("letter"); await ready("letter");
+  assert.equal(await press("letter"), "written");
+
+  // Messages enough keep the shell's own looks at the card from their turn. The press then is the first look in a long while, and no proof that nothing lay there.
+  await stage.evaluate("document.getElementById('card-place').remove()"); await browser.waitFor("!document.querySelector('[data-framed-area]')");
+  await browser.evaluate("void (() => { const real = window.setInterval; window.setInterval = (look, ms, ...more) => real(() => { if (!window.starved) look(...more); }, ms); })()");
+  await ask("send"); await browser.evaluate("void (window.starved = true)"); await cover("send");
+  assert.equal(await press("send", await uncover("send") + 50), JUST_MOVED, "nobody looked while the toast was there");
+  await browser.evaluate("void (window.starved = false)"); await ready("send");
+  assert.equal(await press("send"), "written");
+
   // Two pages side by side: the layer the divider stands in lies over both and covers neither.
   await browser.setViewport(1440, 900);
+  // The bottom bar grows with what is being written: its box, as wide as the window, then reaches over the page, and nothing of it is drawn there.
+  await written(browser);
+  await ask("send", "left:16px;bottom:0;width:300px");
+  assert.deepEqual(await drawn.bar("send"), { box: true, input: false });
+  assert.equal(await press("send"), "written", "beside what is being written");
+  await ask("send", "left:16px;bottom:0;width:700px");
+  assert.deepEqual(await drawn.bar("send"), { box: true, input: true });
+  assert.equal(await press("send"), SHOW_WHOLE, "partly under what is being written");
+  await written(browser, "");
   await stage.evaluate(`pageHost.openBeside(${JSON.stringify(builtinPluginUuid("diff"))})`);
   await browser.waitFor("document.querySelector('.tab-split')?.checkVisibility()", 30_000);
   await drawn.ask("send");
@@ -152,6 +208,48 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await stage.waitFor("window.pageHost && document.querySelector('.rk-two')?.checkVisibility()", 60_000);
   const drawn = await cards(browser, side, stage, `document.querySelector(${JSON.stringify(frame)}).contentWindow`, "left:6px;bottom:6px;width:calc(100vw - 12px)");
   for (const kind of KINDS) await pressedUncovered(drawn, kind);
+  await written(browser);
+  await drawn.ask("send", "left:6px;bottom:0;width:calc(100vw - 12px)");
+  assert.deepEqual(await drawn.bar("send"), { box: true, input: false });
+  assert.equal(await drawn.press("send"), "written", "beside what is being written");
+  await written(browser, "");
+  await side.evaluate("document.getElementById('card-place').remove()");
+
+  /** One press on something else the platform asks in the side view: right under the toast, right after it, and once it has long been gone. */
+  const inside = `document.querySelector(${JSON.stringify(frame)}).contentDocument`;
+  const pressedThere = async (control: string, said: string, name: string) => {
+    const there = () => browser.evaluate<{ x: number; y: number }>(`(() => { const outer = document.querySelector(${JSON.stringify(frame)}).getBoundingClientRect(), box = ${inside}.querySelector(${JSON.stringify(control)}).getBoundingClientRect(); return { x: outer.x + box.x + box.width / 2, y: outer.y + box.y + box.height / 2 }; })()`);
+    const words = () => browser.evaluate<string>(`${inside}.querySelector(${JSON.stringify(said)})?.textContent ?? ""`), press = async () => { const at = await there(); for (const type of ["mousePressed", "mouseReleased"]) await browser.command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, browser.sessionId); };
+    await browser.evaluate("void (window.written = 0)");
+    await stage.evaluate(`pageHost.showToast(${JSON.stringify(LONG)}, { duration: 30000 })`);
+    const at = await there();
+    await browser.waitFor(`(() => { const toast = document.querySelector(".is-visible:is([data-toast], [data-molis-host-toast])")?.getBoundingClientRect(); return toast && toast.top < ${at.y} && toast.bottom > ${at.y} && toast.right > ${at.x}; })()`);
+    await press();
+    await until(words, text => text === SHOW_WHOLE, `${name}: under a toast`);
+    assert.equal(await browser.evaluate("window.written"), 0, name);
+    await stage.evaluate("pageHost.showToast('好了', { duration: 1200 })");
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    await press();
+    await browser.waitFor("window.written === 1");
+  };
+  // The switch that lets this project's AI reach the network again.
+  await side.evaluate(`void (() => { const place = document.createElement("div"); place.id = "network-place"; place.style.cssText = "position:fixed;z-index:9;left:6px;bottom:260px"; document.body.append(place); pageHost.network.show(place, null); })()`);
+  await browser.waitFor(`${inside}.querySelector("[data-agent-network-button] button")?.checkVisibility({ visibilityProperty: true })`, 20_000);
+  await browser.evaluate(`${inside}.querySelector("[data-agent-network-button] button").click()`);
+  const project = "label:has([data-agent-network-switch=project])";
+  await browser.waitFor(`${inside}.querySelector("[data-agent-network-switch=project]")?.checked && ${inside}.querySelector(${JSON.stringify(project)}).checkVisibility()`);
+  await pressedThere(project, "[data-agent-network-body] [role=alert]", "the network switch");
+
+  // A file of this computer's, found by words the page chose, leaves by a press on its name. Only the desktop shell can find one.
+  await browser.evaluate(`void (window.__TAURI__ = { core: { invoke: async name => name === "shelf_find_files" ? [{ name: "计划.txt", path: "/计划.txt" }] : (window.written++, { name: "计划.txt", bytes_base64: "" }) } })`);
+  await browser.evaluate(`${inside}.defaultView.location.reload()`);
+  await side.waitFor("window.pageHost?.nativeFiles && document.querySelector('[data-risk-side] .rk-compact')?.checkVisibility()", 60_000);
+  await side.evaluate(`void (() => { const pick = document.body.appendChild(document.createElement("button")); pick.id = "pick"; pick.textContent = "pick"; pick.style.cssText = "position:fixed;z-index:9;left:6px;top:6px"; pick.addEventListener("click", () => { pageHost.nativeFiles.pick("计划").catch(() => 0); }); })()`);
+  await side.click("#pick");
+  await browser.waitFor(`${inside}.querySelector("[data-native-file-choice]")?.checkVisibility()`, 20_000);
+  // Lower, where the toast is.
+  await browser.evaluate(`void (${inside}.querySelector("[data-native-file-picker]").style.top = "420px")`);
+  await pressedThere("[data-native-file-choice]", "[data-native-file-picker] [role=status]", "the file");
 
   // The personal space's own offer to turn a plugin on is a page of the platform's in the side view, and is pressed under the same toast.
   await browser.evaluate(`void (() => { const page = document.body.appendChild(document.createElement("iframe")); page.id = "offer"; page.src = "/projects/personal/side/${builtinPluginUuid("issues")}/capture";

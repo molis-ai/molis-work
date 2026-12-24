@@ -320,7 +320,9 @@ export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?
   };
   const recorded = note.supplements.map(one => line(supplement(one), esc(say(FACT[one.state])),
     ...one.about ? [esc(say("workbench.assistant-delivery.corrects", { target: one.about.text === null ? say("workbench.assistant-delivery.earlier-one") : quoted(one.about.text) }))] : [],
-    ...one.questions.map(question => esc(say("workbench.assistant-delivery.question-about", { state: say(QUESTION[question.state]) })))));
+    ...one.questions.map(question => esc(say("workbench.assistant-delivery.question-about", { state: say(QUESTION[question.state]) }))))
+    // The page says here what the receipt under the message says: which step it added (`InputReceipts.added`).
+    + `<span data-input-added="${esc(one.id)}"></span>`);
   const missing = [
     ...note.supplements.filter(one => one.state !== "read" && one.state !== "withdrawn").map(one => line(supplement(one), esc(say(FACT[one.state])))),
     ...note.supplements.flatMap(one => one.questions.filter(question => question.state === "open" || question.state === "unresolved")

@@ -253,7 +253,7 @@ const walk = (lines: readonly TaskLine[]): TaskLine[] => lines.flatMap(line => [
 /** Only fold preferences live here. All numbers, operations and marks are
  * recalculated together from the same version, including during reconnects. */
 export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loading" }>, view: View, say: ReadText, host: Host,
-  opened: ReadonlyMap<string, boolean>, current?: string, focused?: string, hand?: BoardHand) {
+  opened: ReadonlyMap<string, boolean>, current?: string, focused?: string, hand?: BoardHand, source?: (task: AgentBoardTask) => string | undefined) {
   const offline = !verified(state), label = say("workbench.assistant-board.tasks");
   const last = state.at === undefined ? "" : globalThis.format.date(new Date(state.at).toISOString(), "time");
   const failure = state.kind === "unreadable" ? say("workbench.assistant-board.unreadable") : "";
@@ -262,14 +262,14 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
   const retry = failure ? renderButton({ label: say("workbench.assistant-board.retry"), size: "sm", variant: "link", attrs: { "data-board-retry": true } }) : "";
   const tasks = state.view?.tasks ?? [];
   const words = boardWords(say), now = offline ? state.at ?? 0 : Date.now();
-  const raw = state.view ? conversationTaskLines(state.view, { words, worker, now, current, ...(offline || !hand ? {} : { hand }) }) : [];
+  const raw = state.view ? conversationTaskLines(state.view, { words, worker, now, current, ...(offline || !hand ? {} : { hand }), ...(source ? { source } : {}) }) : [];
   const models = new Map(tasks.map(task => [task.id, task]));
   const expansion = new Map(opened);
   for (const line of walk(raw)) {
     const task = models.get(line.id)!, who = task.holder, child = childOf(task, view);
     const name = child && childTitle(child, view) || (who?.kind === "session" && (who.relation === "self"
       ? view.work.character?.title || say("workbench.common.assistant") : who.relation === "subtask" ? who.title : who.plugin_id && host.pluginTitle?.(who.plugin_id)));
-    if (name && name !== line.name) line.attrs = { ...line.attrs, title: say("workbench.assistant-board.owner", { task: line.name, who: name }) };
+    if (name && name !== line.name) line.attrs = { ...line.attrs, title: [say("workbench.assistant-board.owner", { task: line.name, who: name }), source?.(task)].filter(Boolean).join("\n") };
     if (line.children?.length && (line.phase || !line.opens)) {
       line.opens = true;
       line.attrs = { ...line.attrs, "data-board-group": "", "aria-expanded": "true" };
@@ -444,6 +444,15 @@ export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: 
     if (restore && !panel.hidden && !frame && loading !== restore) void locate(restore);
     return Boolean(restore);
   };
+  /** Shows one round of the conversation in front from its first line, wherever it was left; one no longer in its history leaves the place alone. */
+  const at = (run: string) => {
+    if (!key) return;
+    cancelAnimationFrame(frame); frame = 0;
+    const top = thread.scrollTop;
+    restore = { top, run, offset: 0 };
+    follow()?.release();
+    show();
+  };
   const cancel = () => {
     if (!restore) return;
     restore = loading = undefined;
@@ -452,5 +461,5 @@ export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: 
   const read = () => { cancel(); follow()?.release(); };
   bindReadingEvents(thread, signal, cancel, remember, read);
   signal.addEventListener("abort", leave, { once: true });
-  return { leave, show, remember, read, align, reopen };
+  return { leave, show, at, remember, read, align, reopen };
 }

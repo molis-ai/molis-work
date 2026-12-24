@@ -10,6 +10,7 @@ const states = () => ({
   queued: t.text("coding.tasks.queued"), running: t.text("coding.tasks.running"), waiting: t.text("coding.tasks.waiting"), held: t.text("coding.tasks.held"),
   checking: t.text("coding.tasks.checking"), failed: t.text("coding.tasks.failed"), skipped: t.text("coding.tasks.skipped"), done: t.text("coding.tasks.done"), unknown: t.text("coding.tasks.unknown"),
 });
+export const stateWord = (state: AgentBoardTask["state"]): string => states()[state];
 const elapsed = (ms: number) => ms < 60_000 ? t.text("coding.tasks.just-now") : t.text("coding.tasks.minutes", { count: Math.floor(ms / 60_000) });
 
 function worker(holder: AgentBoardHolder): TaskWorker {
@@ -38,20 +39,23 @@ function folding(lines: readonly TaskLine[], opened: Readonly<Record<string, boo
 /** What the person opened or closed on a board by hand, by a stage's id. */
 export type OpenedStages = Record<string, boolean>;
 
-const lines = (view: AgentConversationBoardView, opened: OpenedStages, current: string | undefined, hand: BoardHand | undefined): TaskLine[] => {
-  const all = conversationTaskLines(view, { words: { states: states(), elapsed }, worker, now: Date.now(), ...(current ? { current } : {}), ...(hand ? { hand } : {}) });
+/** The words of the person a step was added on, said whole, where the page has them. */
+export type TaskSource = (task: AgentBoardTask) => string | undefined;
+
+const lines = (view: AgentConversationBoardView, opened: OpenedStages, current: string | undefined, hand: BoardHand | undefined, source: TaskSource | undefined): TaskLine[] => {
+  const all = conversationTaskLines(view, { words: { states: states(), elapsed }, worker, now: Date.now(), ...(current ? { current } : {}), ...(hand ? { hand } : {}), ...(source ? { source } : {}) });
   return foldTaskLines(folding(all, opened), { opened, finished: count => t.text("coding.tasks.finished", { count }), finishedLabel: states().done, finishedAttrs: () => ({ "data-task-fold": "" }) });
 };
 
 /** The board as markup, for each way it can stand: read, read before the connection dropped, not readable, or not read yet (nothing). Only one freshly read takes the person's `hand`. */
-export function boardHtml(state: ConversationBoardState, opened: OpenedStages, current?: string, hand?: BoardHand): string {
+export function boardHtml(state: ConversationBoardState, opened: OpenedStages, current?: string, hand?: BoardHand, source?: TaskSource): string {
   if (state.kind === "loading") return "";
   const label = t.text("coding.tasks.label");
   if (state.kind === "unreadable") return renderTaskBoard({ label, lines: [], failure: { text: t.text("coding.tasks.unreadable"),
     action: renderButton({ label: t.text("coding.tasks.read-again"), variant: "secondary", attrs: { "data-tasks-read-again": "" } }) } });
   const notice = state.offline ? t.text("coding.tasks.offline", { time: format.date(new Date(state.at).toISOString(), "time") }) : state.view.tasks.length ? "" : t.text("coding.tasks.none");
   const taking = state.offline ? undefined : hand;
-  return renderTaskBoard({ label, lines: lines(state.view, opened, current, taking), ...(taking ? { foot: renderBoardFoot(taking, state.view.tasks) } : {}), ...(notice ? { notice } : {}), ...(state.offline ? { offline: true } : {}) });
+  return renderTaskBoard({ label, lines: lines(state.view, opened, current, taking, source), ...(taking ? { foot: renderBoardFoot(taking, state.view.tasks) } : {}), ...(notice ? { notice } : {}), ...(state.offline ? { offline: true } : {}) });
 }
 
 /** A sealed attempt can be handed back to the parent during recovery and still own the same child record. */
@@ -145,16 +149,16 @@ export function paintBoard(place: HTMLElement, html: string): void {
 }
 
 /** Draws the board where the person changes it: what they are writing is seen to first (`keepHand`). `running`: whether a round runs in its conversation. */
-export function drawTasks(place: HTMLElement, state: ConversationBoardState, opened: OpenedStages, hand: BoardHand, running: boolean, current?: string): void {
+export function drawTasks(place: HTMLElement, state: ConversationBoardState, opened: OpenedStages, hand: BoardHand, running: boolean, current?: string, source?: TaskSource): void {
   keepHand(place, hand, state.kind === "board" && !state.offline ? state.view.tasks : undefined, running);
-  paintBoard(place, boardHtml(state, opened, current, hand));
+  paintBoard(place, boardHtml(state, opened, current, hand, source));
 }
 
 /**
  * What a click or a key on the board asks for, for as long as `scope` lasts. Arrow keys walk its lines; a stage folds, a step nobody has
  * begun opens its changes under it, any other task is opened by the caller.
  */
-export function boardActions(place: HTMLElement, scope: { readonly signal: AbortSignal }, opened: () => OpenedStages, hand: () => BoardHand, does: { open(task: string, from: HTMLElement): void; redraw(): void; readAgain(): void } & Omit<Parameters<typeof boardHand>[2], "redraw" | "explain">) {
+export function boardActions(place: HTMLElement, scope: { readonly signal: AbortSignal }, opened: () => OpenedStages, hand: () => BoardHand, does: { open(task: string, from: HTMLElement): void; openSource(task: string): void; redraw(): void; readAgain(): void } & Omit<Parameters<typeof boardHand>[2], "redraw" | "explain">) {
   const changes = () => boardHand(place, hand(), { change: does.change, goOn: does.goOn, redraw: does.redraw, explain: error => molisWorkRequest.text(error) });
   const fold = (line: HTMLElement) => { opened()[line.dataset.task!] = line.getAttribute("aria-expanded") !== "true"; does.redraw(); };
   const listen = (name: string, heard: (event: Event) => void) => place.addEventListener(name, heard, { signal: scope.signal });
@@ -165,6 +169,7 @@ export function boardActions(place: HTMLElement, scope: { readonly signal: Abort
     if (changes().click(event) || !button || !place.contains(button)) return;
     if (button.hasAttribute("data-tasks-read-again")) does.readAgain();
     else if (button.hasAttribute("data-task-fold")) fold(button);
+    else if (button.dataset.taskSource) does.openSource(button.dataset.taskSource);
     else if (button.dataset.task) does.open(button.dataset.task, button);
   });
   listen("keydown", event => {

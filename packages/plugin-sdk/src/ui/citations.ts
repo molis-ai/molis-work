@@ -127,6 +127,16 @@ export function citationOf(href: string, sources: readonly (CitationSource | nul
   return index < 0 ? null : { index, line };
 }
 
+/** Reads which sources a round's replies cite, by position, through the renderer that draws them: what counts as a citation is decided once. */
+export const citedPositionsBy = (render: (text: string, options: { readonly citations: { readonly sources: readonly (CitationSource | null | undefined)[]; readonly label: (citation: Citation) => string } }) => unknown) =>
+  (replies: readonly string[], sources: readonly (CitationSource | null | undefined)[]): ReadonlySet<number> => {
+    const cited = new Set<number>(), anchors = sources.flatMap(source => source ? [source.anchor] : []);
+    const citations = { sources, label: ({ index }: Citation) => { cited.add(index); return ""; } };
+    // An address the Host made for this round is either in a reply or not: a reply without one is not drawn again to find out.
+    for (const reply of replies) if (anchors.some(anchor => reply.includes(anchor))) render(reply, { citations });
+    return cited;
+  };
+
 /** The words a citation supports, then its numbered marker; `label` names the source and place for a screen reader. */
 export function citationHtml(claimHtml: string, citation: Citation, label: string): string {
   return `<span data-mw-claim>${claimHtml}</span><button class="mw-citation" type="button" data-source-index="${citation.index}" data-source-line="${citation.line}" aria-label="${escapeHtml(label)}">${citation.index + 1}</button>`;

@@ -347,6 +347,18 @@ test("a correction borrows no words from the memory it replaces, the person's ow
   assert.equal((await undoable(long.change_id)), true);
 });
 
+test("one an AI noted and the person reworded is theirs from then on; any other change to it leaves it the AI's", { timeout: 60_000 }, async t => {
+  const env = await memoryHome(t), memory = await env.open(), { memory_id } = (await env.automatic(memory, "项目甲的周报把风险放最前面")).memory!;
+  const facts = async () => { const one = (await memory.list(person())).items.find(item => item.memory_id === memory_id)!; return [one.source, one.basis, one.approved_by?.by]; }, noted = await facts();
+  assert.deepEqual([noted[0], noted[2]], ["auto", "policy"]);
+  await memory.change(person(), { memory_id, action: "update", expires_at: new Date(Date.now() + 86_400_000).toISOString() });
+  assert.deepEqual(await facts(), noted);
+  const { change } = await memory.change(person(), { memory_id, action: "update", text: "项目甲的周报先写风险" });
+  assert.deepEqual(await facts(), ["manual", "explicit", "person"]);
+  await memory.undo(person(), change!.change_id);
+  assert.deepEqual(await facts(), noted, "taken back, it is as it was");
+});
+
 test("automatic writes follow the gate table, show in recent changes with their rule, and undo deletes them from the store", { timeout: 60_000 }, async t => {
   const env = await memoryHome(t);
   const memory = await env.open();

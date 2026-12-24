@@ -500,7 +500,7 @@ export function frameContainerClient(host: FrameContainerHost) {
   /** Dragging assets in from the page and dropping on the board. */
   function bindPageGestures() {
     document.addEventListener("dragstart", (event) => {
-      const asset = readAsset(elementOf(event));
+      const asset = event.defaultPrevented ? null : readAsset(elementOf(event));
       if (!asset?.kind) return;
       dragAsset = asset;
       if (!event.dataTransfer) return;

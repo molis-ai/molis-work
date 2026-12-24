@@ -81,10 +81,11 @@ export const SERVER_DATABASE_BASELINE: SqliteBaseline = { version: 1, schema: SE
 /** Shared identity and event tables must already exist; IM never creates them. */
 export function createImSchema(db: Pick<SqliteDatabase, "exec">): void { db.exec(IM_SCHEMA_SQL); }
 export const sha256Hex = (value: string): string => createHash("sha256").update(value).digest("hex");
+export const serverDatabaseFile = (directory: string): string => join(directory, "server.sqlite");
 /** Public identity and transport facts only; never a replica of a private Home. */
 export function openServerDatabase(directory: string): LocalSqliteStorage {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const storage = new LocalSqliteStorage(join(directory, "server.sqlite"));
+  const storage = new LocalSqliteStorage(serverDatabaseFile(directory));
   try {
     chmodSync(storage.path, 0o600);
     applySqliteBaseline(storage.db, storage.path, SERVER_DATABASE_BASELINE);

@@ -1,17 +1,18 @@
 {
   "revision": "626da5ca871d76d2c739a50650ef67c6f3bc449a",
-  "generatedAt": "2026-12-24T12:33:31Z",
+  "generatedAt": "2026-12-24T12:34:54Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 1,
+    "active": 2,
     "next": 1,
-    "ready": 12,
+    "ready": 11,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
+      "124-5",
       "125-3"
     ],
     "next": [
@@ -25,7 +26,6 @@
       "120-3",
       "122-2",
       "123-6",
-      "124-5",
       "124-6",
       "124-8",
       "134-4",
@@ -7247,15 +7247,19 @@
       "batch": "124",
       "title": "Gmail 全文和附件、YouTube 字幕",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3971"
+      ],
+      "openPrs": [
+        "3971"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3971 lane/124-5-mail-attachments",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -10126,6 +10130,10 @@
     {
       "number": 3969,
       "title": "fix(workbench): align dark settings frame ground, restore modal toast region on close, and close direct discussion SSE on revocation"
+    },
+    {
+      "number": 3970,
+      "title": "115-2A · 2A-3 把活分给帮手和角色，每个插件的 AI 都是同一套"
     }
   ]
 }

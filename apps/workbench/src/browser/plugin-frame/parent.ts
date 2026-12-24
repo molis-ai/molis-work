@@ -2,7 +2,7 @@ import { type UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { accountTransition } from "../account-transition.js";
 import { toastFailure } from "../browser-utils.js";
-import { offerReload, setSurfaceState, slowSurface } from "../shell/pane-messages.js";
+import { clearReload, offerReload, setSurfaceState, slowSurface } from "../shell/pane-messages.js";
 import { displayedLanguage, frameEnvironment, frameStageWords, openingFrameLanguage } from "./appearance.js";
 import { pageNetwork } from "./agent-network.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
@@ -478,14 +478,15 @@ export async function mountFrame(
     // A plugin's own place in the workbench, not a preview, a setting or a view inside another page: there the person is told at the place it belongs to.
     const redraw = async (): Promise<void> => {
       if (!root.isConnected) return;
+      clearReload(root);
       scope.dispose();
       try { await mountFrame(root, host, pack, { own: true }); } catch (error) { toastFailure(error); if (root.isConnected) offerReload(root, redraw); }
     };
     // Words on the page that could not be kept stay on it: the person draws it again when they are done with them.
     const again = async () => {
       if (!childReady || await transition.saveBeforeMove(root).catch(() => false)) return redraw();
-      window.molisToast?.(uiText.text("common.parent.draft-could-not-be-saved-return-page-try"), { tone: "error" });
-      offerReload(root, redraw);
+      // Said beside the button, not in the toast, which now holds 「撤销」.
+      offerReload(root, redraw, uiText.text("common.parent.draft-could-not-be-saved-return-page-try"));
     };
     const refused = staticFrame || settingsSlot || slot || task ? undefined : closedPermissionNotice(root, pack.plugin_id, route, again);
     const slow = () => { if (transition.preparing) { deadline = setTimeout(slow, 10000); return; } if (scope.alive && !childReady) dismissSlow = slowSurface(root, uiText.text, () => readyReject(reload)); };

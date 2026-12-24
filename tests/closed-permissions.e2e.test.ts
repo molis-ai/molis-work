@@ -53,13 +53,19 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   await seen();
   await browser.evaluate(`document.querySelector('${NOTICE} [data-open-all-permissions]').click()`);
   assert.equal((await git()).closed_permissions?.length, 2, "a press on words that have only just come up does not count");
+  // Words on the page that cannot be kept (the save is made to fail): the page stays, says so beside 「重新加载」, and 「撤销」 is still there.
+  await browser.evaluate("(() => { const page = globalThis.molisWorkAccountTransition; globalThis.keptSave = page.saveBeforeMove; page.saveBeforeMove = () => Promise.reject(new Error('not saved')); })()");
   await press("[data-open-all-permissions]");
   assert.equal((await git()).closed_permissions, undefined);
+  await browser.waitFor("document.querySelector('[data-ui-client-retry]')?.checkVisibility()", 30_000);
+  assert.match(await browser.evaluate<string>("document.querySelector('[data-ui-client-retry]').parentElement.innerText"), /草稿保存未完成/u);
+  await browser.evaluate("globalThis.molisWorkAccountTransition.saveBeforeMove = globalThis.keptSave");
 
   // 「撤销」 puts them back off, and the page says so again.
   await browser.waitFor("document.querySelector('[data-toast] button')?.checkVisibility()", 30_000);
   await browser.click("[data-toast] button");
   await seen();
+  assert.equal(await browser.evaluate("document.querySelector('[data-ui-client-retry]') !== null"), false, "the page is drawn again, so the offer to do it is gone");
   assert.equal((await git()).closed_permissions?.length, 2);
   await press("[data-open-all-permissions]");
   await works();

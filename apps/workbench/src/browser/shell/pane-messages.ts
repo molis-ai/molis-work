@@ -308,8 +308,12 @@ export function slowSurface(root: HTMLElement, text: (key: string) => string, re
   return dismiss;
 }
 
-/** 「重新加载」 in the corner of a surface that could not be drawn. */
-export function offerReload(root: HTMLElement, reload: () => unknown): void {
+const RELOAD_OFFER = ":scope > div:has(> [data-ui-client-retry])";
+/** The surface is drawn again: an offer to do so, made before, is over. */
+export const clearReload = (root: HTMLElement): void => root.querySelector(RELOAD_OFFER)?.remove();
+
+/** 「重新加载」 in the corner of a surface that could not be drawn, or, with `why` beside it, of one the person draws again when they are ready. */
+export function offerReload(root: HTMLElement, reload: () => unknown, why?: string): void {
   const notice = root.ownerDocument.createElement("div"), retry = root.ownerDocument.createElement("button");
   notice.style.cssText = "position:absolute;right:12px;top:12px;z-index:30";
   retry.type = "button";
@@ -320,8 +324,18 @@ export function offerReload(root: HTMLElement, reload: () => unknown): void {
     notice.remove();
     void reload();
   };
+  if (why) {
+    const words = root.ownerDocument.createElement("span");
+    words.className = "mw-note";
+    words.textContent = why;
+    notice.setAttribute("role", "alert");
+    notice.style.cssText +=
+      ";display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px);padding:6px 6px 6px 12px;background:var(--popover,var(--paper));" +
+      "color:var(--ink);border:1px solid var(--control-border);border-radius:var(--r-card,12px);box-shadow:var(--lift-2)";
+    notice.append(words);
+  }
   notice.append(retry);
-  root.querySelector<HTMLElement>(":scope > div > [data-ui-client-retry]")?.parentElement!.remove();
+  clearReload(root);
   root.prepend(notice);
 }
 

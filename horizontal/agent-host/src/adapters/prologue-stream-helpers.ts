@@ -1,4 +1,4 @@
-import type { AgentRunOffer, AgentStopCategory, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentCapabilityWords, AgentRunOffer, AgentStopCategory, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TokenCount as PrologueTokenCount } from "@prologue/sdk";
 import type { AgentUsageCoverage, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueUsageReceipt } from "../inference.js";
@@ -9,6 +9,7 @@ import { isDeepStrictEqual } from "node:util";
 import { materialsActions, MATERIALS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { knowledgeActions, KNOWLEDGE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { actionToolRefs } from "./prologue-action-tools.js";
+import { identityKey } from "./prologue-action-invocation.js";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 
@@ -279,6 +280,7 @@ export function runtimeStopCategory(code: string, safeMessage = "", budgetKind?:
     case "RUN_INTERRUPTED": return "interrupted";
     case "GUARDRAIL_FAILED": return "guardrail-error";
     case "CANCELLED": return "cancelled";
+    case "SESSION_OBJECTIVE_STALLED": return "no-progress";
     case "AGENT_BUDGET_EXCEEDED": case "MODEL_BUDGET_EXCEEDED":
       if (budgetKind === "turns") return "turn-limit";
       if (budgetKind === "duration") return "time-limit";
@@ -296,6 +298,17 @@ export function runtimeStopCategory(code: string, safeMessage = "", budgetKind?:
 export function failureOf(event: Extract<PrologueEvent, { type: "tool-result" }>): Pick<AgentToolActivity, "error_code" | "ended_by"> {
   const code = event.errorCode;
   return { ...(code ? { error_code: code } : {}), ...(event.deniedBy === "person" ? { ended_by: "person-declined" as const } : {}) };
+}
+
+/** What people call each capability the round used, by the identity its calls name (`identityKey`). */
+export type CapabilityWords = Record<string, AgentCapabilityWords>;
+
+/** Names each capability step once the Host has found its capability; a step named already stays the very same entry (`agentRunPatch`). */
+export function nameCapabilitySteps({ activity, capability_words: words }: Pick<PrologueStreamState, "activity" | "capability_words">): void {
+  if (words) for (const item of [...activity]) {
+    const capability = item.provider_id !== undefined && !item.capability && words[identityKey({ provider_id: item.provider_id, capability_id: item.target })];
+    if (capability) replaceActivity(activity, item, { capability });
+  }
 }
 
 /** What the Host recorded about its own refusals of this run's calls, by SDK call id. */
@@ -439,6 +452,14 @@ export function noteSkill(state: PrologueStreamState, event: Extract<ModelEvent,
   const result = status === "failed" ? "failed" as const : "completed" as const;
   if (prior) replaceActivity(state.activity, prior, { skill, ...(prior.state === "started" || prior.state === "completed" ? { state: result } : {}) });
   else state.activity.push({ call_id: callId, name: "skill", target: "", state: result, summary: "", at, sequence: state.next_sequence++, skill });
+  return true;
+}
+
+/** The round stands still until the person decides. */
+export function waitForApproval(state: PrologueStreamState, waiting: PrologueApprovalWaiting): boolean {
+  closeStreaming(state);
+  state.awaiting_approval.push(waiting);
+  state.phase = "awaiting-review";
   return true;
 }
 

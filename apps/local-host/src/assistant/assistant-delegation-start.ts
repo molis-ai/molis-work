@@ -97,7 +97,7 @@ export class DelegationStarts {
     const delegated_by = { ...child.delegated_by!, parent_version: issuer.version, child_version: recipient.version };
     child = store.update(actorId, id, null, { delegated_by }, false);
     if (this.capacity.reserve(id)) {
-      try { await this.ports.dispatch(child, event, materials, "assistant", delegationRequest(node_id), () => { check(); return true; }); }
+      try { await this.ports.dispatch(child, event, materials, delegationRequest(node_id), () => { check(); return true; }); }
       catch (error) { this.capacity.forget(id); throw error; }
       return;
     }
@@ -190,7 +190,7 @@ export class DelegationStarts {
     }
     if (step.state !== "ready") throw changed();
     try {
-      await this.ports.dispatch(work, event, materials, "assistant", key, () => { check(); return true; });
+      await this.ports.dispatch(work, event, materials, key, () => { check(); return true; });
       // The round has the input now. A stop that came in meanwhile ends that run like any other.
       store.update(actorId, id, null, { pending_delegation: undefined });
     } catch (error) {

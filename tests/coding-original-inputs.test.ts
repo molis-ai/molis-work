@@ -521,6 +521,15 @@ test("absent, mismatched, and derived HTTP originals never become personal sourc
   assert.equal(forged.status, 400, JSON.stringify(forged.body)); assert.equal(f.requests.length, count);
 });
 
+test("「接着做」 on the task board starts a round that is the page's request, shown in the page's words and never as something the person said", { timeout: 60_000 }, async t => {
+  const f = await codingProductHost(t, () => cogniaModelResponse("好的。")), id = await session(f);
+  const view = await completed(f, await start(f, id, undefined, { board_go_on: true }));
+  assert.equal(view.original_input, undefined);
+  assert.match(view.turns.find(turn => turn.kind === "user")!.text, /"written_by":"page","request":"Go on with this conversation's task board/);
+  const read = await f.call<{ runs: { round?: { request: string } }[] }>(f.project.project_id, `${coding}/sessions/${id}`);
+  assert.equal(read.body.runs[0]!.round?.request, "按任务板接着做剩下的步骤。");
+});
+
 test("a second start in one Session is refused while the original is in flight, then reuses its first canonical time", { timeout: 60_000 }, async t => {
   let release = () => {}; const gate = new Promise<void>(resolve => { release = resolve; });
   t.after(release);
@@ -546,7 +555,7 @@ test("the shipped Coding input sender retains a failed command's identity and ex
   assert.deepEqual(sent[0]!.original_input, sent[1]!.original_input);
   await client.start("session", { ...command, task: "新任务" });
   assert.notEqual(sent[2]!.original_input!.input_id, sent[1]!.original_input!.input_id);
-  for (const derived of [{ reask: "question" }, { plan_revision: 1 }, { continued_from: { session_id: "session", run_id: "run" } }, { wait_for: "other" }]) {
+  for (const derived of [{ reask: "question" }, { board_go_on: true }, { plan_revision: 1 }, { continued_from: { session_id: "session", run_id: "run" } }, { wait_for: "other" }]) {
     await client.start("session", { ...command, ...derived }); assert.equal(sent.at(-1)!.original_input, undefined);
   }
 });

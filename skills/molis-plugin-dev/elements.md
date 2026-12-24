@@ -57,11 +57,11 @@ Add your own check only when your data can tell more than the tasks do:
 
 ```ts
 const goalCheck = defineGoalCheckAction("notes.helper.check", ["storage:private"]);
-// Manifest: actions: [goalCheck], agent: { roles, conversation_board: { goal_verifier_action: goalCheck.capability_id } }
+// Manifest: actions: [goalCheck], agent: { roles, conversation: { done: { done_action: goalCheck.capability_id } } }
 bindActionHandler(goalCheck, () => ({ status: notes().length ? "met" : "continue" }));
 ```
 
-`park` lets the turn end while the goal waits. `stalled` counts as a reply that changed nothing. Answer from what you keep, never from the model's wording. The same `agentConversationActions` set the pause before each step, continue in a fresh session, branch off after a turn (`forked_from` says where from) and answer a side question. Write no loop, ending check or step gate of your own. See [the AI handbook](../../docs/platform/PROLOGUE-AI.md#conversation-goal) and the `helper.*` actions of [the sample](../../examples/plugin-sample/README.md).
+Files that must be written or commands that must pass need no action of yours: `done: { changed_files: { paths: ["report.md"] }, checks_passed: [{ command: "npm", args: ["test"] }] }`. `park` lets the turn end while the goal waits. `stalled` counts as a reply that changed nothing. Answer from what you keep, never from the model's wording. The same `agentConversationActions` set the pause before each step, continue in a fresh session, branch off after a turn (`forked_from` says where from) and answer a side question. Write no loop, ending check or step gate of your own: what your plugin may tune is `agent.conversation`, [one table of optional fields](../../docs/platform/PLUGIN-DEVELOPMENT.md#agent-conversation), and a field it does not have refuses the package. See [the AI handbook](../../docs/platform/PROLOGUE-AI.md#conversation-goal) and the `helper.*` actions of [the sample](../../examples/plugin-sample/README.md).
 
 ## Work records
 

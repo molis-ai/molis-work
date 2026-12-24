@@ -36,7 +36,6 @@ function namedSkillRefusedReason(reason: SkillReadRefusal): string {
     case "requires_unmet": return skillText("common.skill-refused.requires-unmet", "a capability it needs is currently unavailable");
     case "connection_missing": return skillText("common.skill-refused.connection-missing", "a service it needs is not connected yet; connect it first");
     case "native_only": return skillText("common.skill-refused.native-only", "it can only run in the desktop app");
-    case "not_applicable": return skillText("common.skill-refused.not-applicable", "it does not apply here");
     case "not_current": return skillText("common.skill-refused.not-current", "it was updated or removed; choose it again");
     case "off": return skillText("common.skill-refused.off", "it is turned off; turn it on under Skills in Settings");
     case "not_named": return skillText("common.skill-refused.not-named", "it was not selected for this round");

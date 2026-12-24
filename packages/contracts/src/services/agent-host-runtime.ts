@@ -42,31 +42,26 @@ export type AgentBoardHolder =
   | { readonly kind: "job"; readonly plugin_id: string; /** Where the person opens it, when its owner says so (`job_report`). */ readonly open?: { readonly surface: string; readonly id: string } }
   | ({ readonly kind: "external"; /** Where the session is shown. */ readonly open: { readonly surface: string; readonly id: string } } & AgentFollowedSession);
 
-/**
- * The current attempt at a task: the session and round doing it, and what that round did for it, in order, as the runtime's own
- * receipts record it (never what a model reported). A page shows the round, or the command when that is what is running.
- */
+/** The current attempt at a task: the session and round doing it. What was done is read when a person opens the task (`AgentBoardStepWork`). */
 export interface AgentBoardAttempt {
   readonly session_id: string;
   readonly run_id?: string;
-  /** The commands it ran, each by the id the runtime's background reader knows it by. */
-  readonly commands: readonly string[];
-  /** The files it wrote, each by the checkpoint the write was recorded under: the round's `turn_changes` name each file and its digest. */
-  readonly checkpoints: readonly string[];
 }
 
 export interface AgentBoardTask {
   /** The task's id on its board; with `generation` it names one handling of it (a retry, a hand-over or a cancel starts the next). */
   readonly id: string;
   readonly generation: number;
-  /** The one sentence the task was opened with. `ai`: a model wrote it in a reply; `host`: the Host put it there (a confirmed plan, a person's request). */
+  /** The one sentence the task was opened with. `ai`: a model wrote it in a reply; `person`: the person added or reworded it; `host`: the Host put it there (a confirmed plan, a person's request). */
   readonly title: string;
-  readonly title_from: "ai" | "host";
+  readonly title_from: "ai" | "person" | "host";
   readonly state: AgentBoardTaskState;
   /** The task it sits under. */
   readonly parent?: string;
   /** Tasks that must end before it starts. */
   readonly after?: readonly string[];
+  /** The person may change it (`AgentBoardChange`): nobody has begun it, it holds no other task, and it is this conversation's own to do or theirs. */
+  readonly changeable?: true;
   readonly holder?: AgentBoardHolder;
   /** The background job this task follows: its owner's status query and the input that asks for it. The Host reads how the job stands from there. */
   readonly job?: { readonly action: ExactActionReference; readonly input: unknown };
@@ -86,6 +81,16 @@ export interface AgentConversationBoardView {
   readonly session_id: string;
   readonly version: number;
   readonly tasks: readonly AgentBoardTask[];
+}
+
+/** What was done at one step, from the runtime's own receipts on it: every try at it, in order. Read when a person opens the step. */
+export interface AgentBoardStepWork {
+  /** The files written, each once, with the lines the step as a whole added and removed. */
+  readonly files: readonly { readonly path: string; readonly added_lines: number; readonly removed_lines: number }[];
+  /** The commands run. `end`: the exit code, or how it ended without one; absent while it runs. */
+  readonly commands: readonly { readonly command: string; readonly end?: number | "cancelled" | "timed-out" | "signal" }[];
+  /** Receipts that can no longer be read: there was more than is listed. */
+  readonly unreadable?: number;
 }
 
 /**
@@ -127,6 +132,8 @@ export interface AgentFollowedSessionsCapability {
  */
 export interface AgentConversationBoardCapability {
   read(session: { readonly runtime_id: string; readonly session_id: string }): Promise<AgentConversationBoardView>;
+  /** What was done at one step of the board. */
+  step(session: { readonly runtime_id: string; readonly session_id: string }, id: string): Promise<AgentBoardStepWork>;
   observe(session: { readonly runtime_id: string; readonly session_id: string }, listener: (view: AgentConversationBoardView) => void,
     failed: (error: unknown) => void): () => void;
   readonly followed: AgentFollowedSessionsCapability;
@@ -147,6 +154,8 @@ export const AGENT_STOP_CATEGORIES = [
   // The Host stopped the round itself: a question or a suggestion for the person came malformed twice, or an instruction or method
   // a supplement named is gone.
   "question-unreadable", "suggestion-unreadable", "supplement-unavailable",
+  // Several replies in a row moved nothing forward while steps of the AI's own, or a goal's, were still open.
+  "no-progress",
 ] as const;
 export type AgentStopCategory = (typeof AGENT_STOP_CATEGORIES)[number];
 
@@ -594,7 +603,7 @@ export interface AgentStepBoard {
     depends_on?: string[];
     parent_id?: string;
     /** Added by a person during the run, not part of the confirmed plan. */
-    inserted?: { acceptance: string; author: { kind: "person"; actor_id: string } };
+    inserted?: { acceptance?: string; author: { kind: "person"; actor_id: string } };
     /** The inputs this step was added for, as the runtime's board records them (pointers only; the session owns the inputs). Absent: none. */
     origins?: import("./agent-inputs.js").AgentInputRef[];
     /** Positive story points (the plugin picks its own scale) or null when unestimated (CHO-29). */
@@ -614,27 +623,40 @@ export interface AgentStepBoard {
 }
 
 /**
- * A person's change to a running plan. Each one is an SDK board operation recorded as a report on the
- * board itself; the confirmed plan Artifact is never rewritten.
+ * What a person changes on their conversation's board (115-2A, `agent.collaboration.revise`). `node` and `after` are steps of that board,
+ * a confirmed plan's (`plan-1.step-2`) and the AI's own alike. Only a step nobody has begun is changed; one under way or finished stays as
+ * it is and the person adds a new one. Every change is a board operation reported as the person's; a confirmed plan's Artifact is never rewritten.
  */
-export type AgentStepAmendment =
-  | { kind: "skip"; node: string; reason?: string }
+export type AgentBoardChange =
   /**
-   * `mine`: the person takes the new step on themselves. `origin`: the supplement the step is for, one input of this round
-   * (the AI said it is a new task, and the person added it); the Host checks it is this round's and not taken back.
+   * A new step for the AI to do, last on the list. `origin`: the supplement it is for, one input of this conversation's rounds; the Host
+   * checks it is one and was not taken back.
    */
-  | { kind: "insert"; after: string; title: string; acceptance: string; mine?: true; origin?: string; parent_id?: string; story_points?: import("./agent-host-start.js").AgentStoryPoints | null; estimate_source?: import("./agent-host-start.js").AgentEstimateSource; estimate_reason?: string }
-  | { kind: "unblock"; node: string; note: string }
-  | { kind: "move"; node: string; direction: "up" | "down" }
-  /** Hand an unfinished step to the person themselves, or back to the round's session. */
+  | { kind: "add"; title: string; origin?: string }
+  /** Other words: the old step is taken off and a new one stands in its place, waiting for the same steps. */
+  | { kind: "rename"; node: string; title: string }
+  /** Taken off: nobody does it, and what waited for it waits for what it waited for. A failed one may be taken off too. */
+  | { kind: "remove"; node: string; reason?: string }
+  /** What comes first: it starts once `after` is done, or (`null`) waits for nothing. */
+  | { kind: "order"; node: string; after: string | null }
+  /** Who does it: the person themselves, or this conversation's AI. */
   | { kind: "assign"; node: string; to: "me" | "session" }
   /** The person's own result on a step they hold. */
-  | { kind: "resolve"; node: string; state: "succeeded" | "failed"; note: string }
-  /** Set or clear story points on a step (CHO-29, CHO-35). */
+  | { kind: "resolve"; node: string; state: "succeeded" | "failed"; note?: string }
+  /** A blocked step may go on, as the person decided. */
+  | { kind: "unblock"; node: string; note?: string }
+  /** Not done, but still asked for (unlike `remove`, it stays in the plan's count); on a failed step, the work goes on past it. */
+  | { kind: "skip"; node: string; reason?: string }
+  /** Settle a step whose command outcome is unknown: it was done, or it runs again (BL-222). */
+  | { kind: "reconcile"; node: string; action: "confirm-done" | "rerun"; note?: string }
+  /** Set or clear a plan step's story points (CHO-29, CHO-35). */
   | { kind: "estimate"; node: string; story_points: import("./agent-host-start.js").AgentStoryPoints | null; reason?: string }
-  /** Record partial progress (0..1) and its factual basis on a step (CHO-32). */
-  | { kind: "progress"; node: string; progress: number; basis: string }
-  /** Explicitly move a step out of scope so it leaves the weighted denominator with a recorded reason (CHO-32). */
-  | { kind: "remove-scope"; node: string; reason?: string }
-  /** Reconcile a step whose command outcome was unknown: either confirm it completed or reset it to run again (BL-222). */
-  | { kind: "reconcile"; node: string; action: "confirm-done" | "rerun"; note: string };
+  /** Record partial progress (0..1) on a plan step, and what it is based on (CHO-32). */
+  | { kind: "progress"; node: string; progress: number; basis?: string };
+
+/** What became of a change: the step as the board has it now (the new one, when words were changed or a step added), and whether a running round was told. */
+export interface AgentBoardChangeResult {
+  readonly node: string;
+  /** A round is running and reads of the change before its next model call. Otherwise the conversation reads its board when it next goes on. */
+  readonly told: boolean;
+}

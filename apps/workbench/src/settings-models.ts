@@ -304,7 +304,7 @@ function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimi
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-available-credits"), control: `<strong class="tabular-nums" data-managed-available>${credits}</strong>` })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-monthly-used"), hint: usageSub, control: `<strong class="tabular-nums" data-managed-used>${used}</strong>` })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-billed-to"), control: billed })}
-      ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-enable"), control: renderSwitch({ label: uiText.text("workbench.settings-models.managed-enable"), checked: managed.active_track === "managed", attrs: { "data-managed-enabled": "" } }) })}
+      ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-enable"), hint: uiText.text("workbench.settings-models.managed-enable-hint"), control: renderSwitch({ label: uiText.text("workbench.settings-models.managed-enable"), checked: managed.active_track === "managed", attrs: { "data-managed-enabled": "" } }) })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-default-model"), control: `<select class="mw-select" data-managed-model aria-label="${uiText("workbench.settings-models.managed-default-model")}">${options}</select>` })}
       ${subscribe}${warning}${downgradeNote}${notice}
     ` });

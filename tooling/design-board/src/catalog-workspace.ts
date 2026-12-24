@@ -1,4 +1,4 @@
-import { escapeHtml as esc, renderButton, renderStateRing, conversationTaskLines, escapeHtml, foldTaskLines, icon, renderCommandRecord, renderRecordPath, renderRecordSteps, renderRecordTabs, renderTaskBoard, renderTaskGlance, renderTaskMark, type PluginIconName, type TaskLine, type TaskLineState, type TaskWorker, renderSlider, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, renderButton, renderStateRing, conversationTaskLines, escapeHtml, foldTaskLines, icon, renderCommandRecord, renderRecordPath, renderRecordSteps, renderRecordTabs, renderBoardFoot, renderStepWork, renderTaskBoard, renderTaskGlance, renderTaskMark, type PluginIconName, type BoardHand, type TaskLine, type TaskLineState, type TaskWorker, renderSlider, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { specimen, type CatalogSay, section } from "./catalog-parts.js";
 import type { AgentBoardHolder, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderBarCircles, renderBarTools, renderCapsule, renderSideBlock, renderSideColumn, renderTextDirectory, renderComposerStrip, renderToggleGroup } from "@molis-ai/molis-work-design-system";
@@ -135,11 +135,12 @@ const boardLabel = (say: CatalogSay) => say("workbench.catalog-board.ws.tasks-ti
 
 /**
  * The same evening as the Host gives it: a conversation board on which the AI wrote only each task's title. Who holds a task,
- * where it stands and since when are the Host's facts, and the lines come from them, not from words written for the board.
+ * where it stands and since when are the Host's facts, and the lines come from them, not from words written for the board. With `hand` the
+ * person can change it: what nobody has begun opens its changes under its line, and a new step is written at the end.
  */
-function hostBoard(say: CatalogSay): string {
+function hostBoard(say: CatalogSay, hand?: BoardHand): string {
   const now = Date.UTC(2026, 11, 15, 14, 32), self = { kind: "session", relation: "self", session_id: "evening" } as const, ai = "ai" as const;
-  const attempt = (session_id: string) => ({ session_id, commands: [], checkpoints: [] });
+  const attempt = (session_id: string) => ({ session_id });
   const view: AgentConversationBoardView = { session_id: "evening", version: 12, tasks: [
     { id: "notice", generation: 1, title: say("workbench.catalog-board.ws.task-notice"), title_from: ai, state: "done", holder: self, attempt: attempt("evening") },
     { id: "guide", generation: 1, title: say("workbench.catalog-board.ws.task-guide"), title_from: ai, state: "waiting", holder: self, attempt: attempt("evening") },
@@ -149,14 +150,14 @@ function hostBoard(say: CatalogSay): string {
       holder: { kind: "session", relation: "conversation", session_id: "coding", plugin_id: "coding" }, attempt: attempt("coding") },
     // A session of another tool the person follows here (115-6), whose tool cannot say whether it is running.
     { id: "layout", generation: 1, title: say("workbench.catalog-board.ws.task-external"), title_from: "host", state: "unknown", holder: { kind: "external", entry_id: "codex", session_key: "xs_sample", open: { surface: "sessions", id: "xs_sample" } } },
-    { id: "send", generation: 1, title: say("workbench.catalog-board.ws.task-send"), title_from: ai, state: "queued", after: ["reminder", "page"] },
+    { id: "send", generation: 1, title: say("workbench.catalog-board.ws.task-send"), title_from: ai, state: "queued", after: ["reminder"], ...(hand ? { changeable: true as const } : {}) },
   ] };
   const worker = (holder: AgentBoardHolder): TaskWorker | undefined => holder.kind === "external" ? { icon: "terminal" } : holder.kind !== "session" ? undefined
     : holder.relation === "subtask" ? EDITOR : holder.relation === "conversation" ? DEVELOPER : ASSISTANT;
   const states: TaskLineState[] = ["done", "running", "waiting", "failed", "held", "checking", "skipped", "queued", "unknown"];
   const words = { states: Object.fromEntries(states.map(state => [state, stateLabel(say, state)])) as Record<TaskLineState, string>,
     elapsed: (ms: number) => say("workbench.catalog-board.ws.minutes", { n: Math.max(1, Math.round(ms / 60_000)) }) };
-  return renderTaskBoard({ label: boardLabel(say), lines: folded(say, conversationTaskLines(view, { words, worker, now })) });
+  return renderTaskBoard({ label: boardLabel(say), lines: folded(say, conversationTaskLines(view, { words, worker, now, ...(hand ? { hand } : {}) })), ...(hand ? { foot: renderBoardFoot(hand, view.tasks) } : {}) });
 }
 const eveningBoard = (say: CatalogSay, current = "") => renderTaskBoard({ label: boardLabel(say), lines: eveningTasks(say, current) });
 
@@ -170,6 +171,9 @@ export function taskBoardSection(say: CatalogSay): string {
   return section("task-board", say, `<div class="mw-catalog__specimens mw-ws-panes">
       ${specimen(caption(say("workbench.catalog-board.ws.spec-evening")), pane(eveningBoard(say)))}
       ${specimen(caption(say("workbench.catalog-board.ws.spec-host")), pane(hostBoard(say)))}
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-change")), pane(hostBoard(say, { at: "send", said: { text: say("common.board.saved") } })))}
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-step-work")), pane(renderStepWork({ who: say("workbench.catalog-board.ws.role-editor"), file: path => ({ "data-ws-file": path }),
+        work: { files: [{ path: "notices/reminder.md", added_lines: 18, removed_lines: 4 }], commands: [{ command: "npm run check-links", end: 1 }, { command: "npm run check-links -- --fix", end: 0 }] } }), true))}
       ${specimen(caption(say("workbench.catalog-board.ws.spec-long")), pane(long({}, false) + long({ "build+": true }, true)))}
       ${specimen(caption(say("workbench.catalog-board.ws.spec-marks")), pane(marks))}
       ${specimen(caption(say("workbench.catalog-board.ws.spec-offline")), pane(renderTaskBoard({ label: boardLabel(say), lines: eveningTasks(say), offline: true, notice: say("workbench.catalog-board.ws.offline", { time: "14:32" }) })))}

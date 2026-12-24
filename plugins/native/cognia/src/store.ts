@@ -1,6 +1,6 @@
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { ObjectChanges, parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { randomUUID } from "node:crypto";
 import type { CreateMaterialInput, Filters, ImportInput, UpdateMaterialInput } from "./actions.js";
@@ -152,6 +152,9 @@ function viewDrafts(db: CogniaSql): Draft[] {
 
 export class CogniaStore {
   constructor(private readonly db: CogniaSql, private readonly transaction: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}) {}
+  /** What this write did to the materials, for whoever waits for one of them. */
+  readonly changes = new ObjectChanges();
+  private put(material: Material, data: string): void { putMaterial(this.db, material, data); this.changes.changed("cognia_material", material.id); }
   close(): void { this.release(); }
   domains(): Domain[] { return listDomains(this.db); }
   createDomain(name: string, copyId?: string): Domain {
@@ -184,7 +187,7 @@ export class CogniaStore {
   deleteDomain(id: string): void { this.transaction(() => {
     requireDomain(this.db, id);
     for (const material of this.materials().filter(m => m.domain_id === id)) {
-      putMaterial(this.db, { ...material, domain_id: null, revision: material.revision + 1, updated_at: new Date().toISOString() }, versionData(this.db, material));
+      this.put({ ...material, domain_id: null, revision: material.revision + 1, updated_at: new Date().toISOString() }, versionData(this.db, material));
     }
     for (const source of listSources(this.db).filter(s => s.domain_id === id)) this.db.run("UPDATE cognia_sources SET body=? WHERE id=?", [JSON.stringify({ ...source, domain_id: null }), source.id]);
     for (const draft of allDrafts(this.db).filter(d => d.domain_id === id)) this.db.run("UPDATE cognia_drafts SET body=? WHERE id=?", [JSON.stringify({ ...draft, domain_id: null }), draft.id]);
@@ -202,7 +205,7 @@ export class CogniaStore {
     this.db.run("UPDATE cognia_sources SET body=? WHERE id=?", [JSON.stringify(updated), id]);
     return updated;
   }
-  deleteSource(id: string): void { this.transaction(() => { this.userSource(id); removePreviewsFor(this.db, preview => preview.source.id === id); this.db.run("DELETE FROM cognia_materials WHERE source_id=?", [id]); this.db.run("DELETE FROM cognia_sources WHERE id=?", [id]); }); }
+  deleteSource(id: string): void { this.transaction(() => { this.userSource(id); removePreviewsFor(this.db, preview => preview.source.id === id); for (const row of this.db.all("SELECT id FROM cognia_materials WHERE source_id=?", [id])) this.changes.gone("cognia_material", String(row.id)); this.db.run("DELETE FROM cognia_materials WHERE source_id=?", [id]); this.db.run("DELETE FROM cognia_sources WHERE id=?", [id]); }); }
   materials(query = "", domainId = "", sourceId = ""): Material[] {
     const items: Material[] = [];
     let cursor: string | null = null;
@@ -294,7 +297,7 @@ export class CogniaStore {
         requireCognia((current?.hash ?? null) === file.base_hash, "Material changed after preview",
           { key: "cognia.error.preview-changed", args: { path: file.path } }, cogniaErrors.conflict);
         const material = { ...file.material, source_id: source.id, domain_id: source.domain_id, id: current?.id ?? file.material.id, revision: (current?.revision ?? 0) + 1 };
-        putMaterial(this.db, material, file.data); receipt[current ? "updated" : "added"]++; receipt.material_ids.push(material.id);
+        this.put(material, file.data); receipt[current ? "updated" : "added"]++; receipt.material_ids.push(material.id);
       }
       // The receipt replays a repeated commit; the staged bytes have done their job.
       this.db.run("UPDATE cognia_previews SET body=?,receipt=? WHERE id=?", [JSON.stringify({ ...preview, files: [] }), JSON.stringify(receipt), id]);
@@ -312,7 +315,7 @@ export class CogniaStore {
       const { bytes, mime } = attachment ? decodeFile({ path, data: attachment.data })
         : { bytes: Buffer.from(body), mime: "text/plain; charset=utf-8" };
       const material = makeMaterial(id, MANUAL_SOURCE, path, title, body, domain_id, attachment ? "attachment" : "material", bytes, mime);
-      putMaterial(this.db, material, bytes.toString("base64")); return material;
+      this.put(material, bytes.toString("base64")); return material;
     });
   }
   updateMaterial(id: string, input: Omit<UpdateMaterialInput, "id">): Material { return this.transaction(() => {
@@ -327,15 +330,16 @@ export class CogniaStore {
     const next = { ...current, title: kept, domain_id, revision: current.revision + 1, updated_at: new Date().toISOString() };
     if (current.role === "attachment") {
       requireCognia(body === current.body, "Attachment content is read-only", { key: "cognia.error.attachment-fields-only" });
-      putMaterial(this.db, next, versionData(this.db, current));
+      this.put(next, versionData(this.db, current));
       return next;
     }
     assertTextSize(body);
     const material: Material = { ...next, ...metadata(body, kept), title: kept, body, hash: contentHash(body), bytes: Buffer.byteLength(body), ...(imported ? { edited: true as const } : {}) };
-    putMaterial(this.db, material, Buffer.from(body).toString("base64")); return material;
+    this.put(material, Buffer.from(body).toString("base64")); return material;
   }); }
   deleteMaterial(id: string): void {
     assertOneRow(this.db.run("DELETE FROM cognia_materials WHERE id=?", [id]), "Material not found", "cognia.error.material-not-found");
+    this.changes.gone("cognia_material", id);
   }
   drafts(): Draft[] { return viewDrafts(this.db); }
   addDraft(draft: Draft): Draft { return this.transaction(() => {
@@ -354,7 +358,7 @@ export class CogniaStore {
       const materialId = randomUUID(), bytes = Buffer.from(draft.body);
       const material = makeMaterial(materialId, KNOWLEDGE_SOURCE, materialId + ".md", draft.title, draft.body, draft.domain_id, "wiki", bytes, "text/plain; charset=utf-8");
       ensureSource(this.db, KNOWLEDGE_SOURCE);
-      putMaterial(this.db, material, bytes.toString("base64"));
+      this.put(material, bytes.toString("base64"));
       const next: StoredDraft = { ...draft, saved_id: material.id, ...(draft.saved_id ? { earlier_ids: [...(draft.earlier_ids ?? []), draft.saved_id] } : {}) };
       this.db.run("UPDATE cognia_drafts SET body=? WHERE id=?", [JSON.stringify(next), id]);
       return material;

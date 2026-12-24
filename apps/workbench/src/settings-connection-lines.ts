@@ -213,14 +213,18 @@ export function renderJudgmentSentence(view: JudgmentSettingsView | undefined): 
   const words = (body: string) => `<div data-judgment-settings>${view.namesakes.map(renderNamesake).join("")}${body}<p class="connection-say__result" role="alert" data-judgment-error hidden></p></div>`;
   const key = uiText.text("workbench.connection-lines.key-of", { name: typesafe?.display_name ?? "" });
   const keyForm = typesafe ? `<form class="connection-say__key" data-judgment-key="${e(JSON.stringify(typesafe))}" hidden><input class="mw-input" type="password" autocomplete="off" required placeholder="${e(key)}" aria-label="${e(key)}">${renderButton({ label: uiText.text("workbench.connection-lines.save-key"), type: "submit" })}</form>` : "";
-  if (!current) return words(`<div class="connection-say is-needed">${needsYou()}<span>${uiText("workbench.connection-lines.judgment-no-model")}</span><span class="connection-say__answers"><a class="mw-btn mw-btn--primary mw-btn--sm" href="/settings/models">${uiText("workbench.connection-lines.judgment-choose-model")}</a></span></div>`);
+  const waits = (answer: string) => words(`<div class="connection-say is-needed">${needsYou()}<span>${uiText("workbench.connection-lines.judgment-no-model")}</span><span class="connection-say__answers">${answer}</span></div>${keyForm}`);
+  if (!current && !options.length) return waits(`<a class="mw-btn mw-btn--primary mw-btn--sm" href="/settings/models">${uiText("workbench.connection-lines.judgment-choose-model")}</a>`);
   const option = (value: string, label: string, selected: boolean, state = "") => `<option value="${e(value)}"${state ? ` data-state="${state}"` : ""}${selected ? " selected" : ""}>${e(label)}</option>`;
-  const picked = (item: JudgmentModelOption) => !follows_default && item.provider_id === current.provider_id && item.model_id === current.model_id;
-  const optionsHtml = (default_label === null ? "" : option("", uiText.text("workbench.connection-lines.judgment-default", { model: default_label }), follows_default))
+  const picked = (item: JudgmentModelOption) => current !== null && !follows_default && item.provider_id === current.provider_id && item.model_id === current.model_id;
+  // Nothing judges, but there is something to pick (platform credits are on and cannot be used, so nothing of the person's is taken by itself).
+  const unpicked = current ? "" : `<option value="" disabled selected>${uiText("workbench.connection-lines.judgment-choose-model")}</option>`;
+  const optionsHtml = unpicked + (default_label === null ? "" : option("", uiText.text("workbench.connection-lines.judgment-default", { model: default_label }), follows_default))
     + options.map(item => option(JSON.stringify([item.provider_id, item.model_id]), modelLabel(item), picked(item))).join("")
     + (typesafe ? option("typesafe", uiText.text("workbench.connection-lines.judgment-odds-unconnected", { model: typesafe.display_name }), false, "not_connected") : "")
     + option("connect", uiText.text("workbench.connection-lines.judgment-connect-model"), false, "connect");
   const pick = renderSelect({ className: "connection-say__pick", optionsHtml, attrs: { "data-judgment-pick": true, "aria-label": uiText.text("workbench.connection-lines.judgment-which") } });
+  if (!current) return waits(pick);
   return words(`<p class="connection-say">${unavailable ? withControls(uiText("workbench.connection-lines.judgment-gone", { gone: unavailable.label, model: SLOTS[0] }), pick)
     : withControls(uiText("workbench.connection-lines.judgment-by", { model: SLOTS[0] }), pick)}</p>${keyForm}`);
 }

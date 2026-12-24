@@ -189,7 +189,7 @@ export interface ActionSkillRound {
   readonly named: readonly SkillSelection[];
   /**
    * The Skills the round's role works with (`AgentRoleDeclaration.skills`, `CharacterRoleContent.skills`), frozen at its start. The round
-   * reads one of its own choice whatever its `applies_to` or default state, within `auto_chars`; one the person turned off is `off`.
+   * reads one of its own choice whatever its default state, within `auto_chars`; one the person turned off is `off`.
    */
   readonly assembled?: readonly SkillRef[];
   /** `local`: a local Agent engine runs the round, so a `native_only` Skill may be read. */

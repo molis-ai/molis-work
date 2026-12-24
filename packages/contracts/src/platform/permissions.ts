@@ -394,13 +394,17 @@ export const capability = {
    * one plugin (its own subject) or for every plugin (`ALL_PLUGINS_SUBJECT_KEY`). One item is `service("context:<item>")`.
    */
   pluginContext: "service:context",
+  /**
+   * The service `agent:side-panel` (`AGENT_SIDE_PANEL_PERMISSION`): whether a plugin's AI may use the side panel's browser and the computer.
+   */
+  sidePanel: "service:agent:side-panel",
   /** D-22. Only the person's lasting switch can trust this server's hints. */
   mcpTrustAnnotations: MCP_TRUST_ANNOTATIONS,
   mcpTool: (serverId: string, toolName: string) => `mcp-tool:${serverId}:${toolName}` as const,
   operateSurface: "operate:surface",
-  /** Master switch for whether the Assistant may use the side-panel browser (on by default; explicit deny turns it off). */
+  /** The person's switch for whether AI may use the side-panel browser, the Assistant's and any plugin's: in the `home` scope under `assistant`, on by default; an explicit deny turns it off. */
   operateBrowser: "operate:browser",
-  /** Master switch for whether the Assistant may use desktop Computer Control (off by default; lasting allow turns it on). */
+  /** The person's switch for whether AI may use desktop Computer Control: in the `home` scope under `assistant`, off by default; a lasting allow turns it on. */
   operateComputer: "operate:computer",
   sessionsRead: "sessions:read",
   localFiles: "local:files",
@@ -436,6 +440,9 @@ export const capability = {
   /** Lasting consent for a successor plugin (`supersedes`) to read a predecessor plugin's partition library and owner files read-only (S14, C-10). */
   readPredecessor: (pluginUuid: PluginUuid) => `plugin:read-predecessor:${pluginUuid}` as const,
 } as const;
+
+/** What lets AI use the side panel is asked for again before each look and act: taking it back refuses the next one and stops no turn. */
+export const isSidePanelGrant = (name: string): boolean => name === capability.sidePanel || name === capability.operateBrowser || name === capability.operateComputer;
 
 /** D-22. Require the actual switch grant, never a scope default or the settings reader's human authority. */
 export function mcpReadTrust(service: Pick<UnifiedPermissionService, "check">, scope: PermissionScope, serverId: string, identity: string) {

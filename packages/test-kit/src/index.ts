@@ -64,7 +64,9 @@ export async function loopbackModel(t: { after(fn: () => unknown): void }, answe
       const reply = await answer(new URL(request.url ?? "/", origin).href, { method: request.method ?? "POST", headers, body: Buffer.concat(chunks).toString("utf8"), signal: dropped.signal });
       if (reply.type === "error") { response.destroy(); return; }
       response.writeHead(reply.status, Object.fromEntries(reply.headers));
-      response.end(Buffer.from(await reply.arrayBuffer()));
+      // As it comes: a reply that is held half-way is half-way for the runtime too.
+      for await (const part of reply.body ?? []) response.write(part);
+      response.end();
     } catch (error) {
       // The SDK can retry an HTTP 500. Keep the first test assertion across those retries.
       // Intentional transport failures still reach the caller as ordinary simulated failures.

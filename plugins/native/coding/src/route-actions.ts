@@ -207,7 +207,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => ({ subject_id: request.params.sessionId, ...subjectRange(request) }),
     toRequest: input => ({ method: "GET", params: { sessionId: input.subject_id }, query: query(input, ["cursor", "page_size"]), body: {} }) }),
   // System search: every session of the project by version; its text is read back through `coding.subject`.
-  "coding.search-entries": entry(withActionText(defineSearchEntriesAction("coding.search.entries", [{ kind: "coding_session", title: "编码会话", surface: CODING_PLUGIN_ID, glyph: "code" }], "coding sessions", ["artifact:read"]),
+  "coding.search-entries": entry(withActionText(defineSearchEntriesAction("coding.search.entries", [{ kind: "coding_session", title: "编码会话", surface: CODING_PLUGIN_ID, glyph: "code", watchable: true }], "coding sessions", ["artifact:read"]),
       "List versioned coding session index entries for this project. Full content is read separately.", "coding.action.search-entries.title", "coding.action.search-entries.description"), {
     toInput: request => ({ cursor: typeof request.query.cursor === "string" && request.query.cursor ? request.query.cursor : null, limit: Number(request.query.limit ?? 500) }),
     toRequest: input => ({ method: "GET", params: {}, query: query(input, ["cursor", "limit"]), body: {} }) }),
@@ -236,9 +236,9 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       open({ ...session, task: { type: "string", description: "The work for this turn. Optional when starting a confirmed plan or replying to a question from the previous turn." }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, command_prompt: { const: true }, intent: { enum: ["discuss", "plan", "edit", "execute", "review", "collaborate", "parallel"] }, workspace_id: id, worktree_id: id, provider_id: id, model_id: id }, ["session_id", "intent", "workspace_id", "provider_id", "model_id"]),
       ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => {
-      // The WorkExecutor invokes the handler in-process. The page cannot claim its answer receipt or choose queue entries.
+      // The WorkExecutor invokes the handler in-process. The page cannot claim its answer receipt, choose queue entries or pass its own turn off as handed over.
       const start = without(input, "session_id");
-      if (start.resume_answer !== undefined || start.queued !== undefined) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
+      if (start.resume_answer !== undefined || start.queued !== undefined || start.handed_over !== undefined) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
       return { method: "POST", params: params(input), query: {}, body: start };
     } }),
   // A picture pasted into the composer, kept by the platform as this session's attachment (A3); the material service reads only inside an action.

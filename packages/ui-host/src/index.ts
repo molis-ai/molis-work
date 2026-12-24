@@ -1,6 +1,5 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginManifest, PluginStartContext, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { PluginInvalidateTarget, PluginManifest, PluginStartContext, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   declaresOwner,
   type OwnedUiContribution,
@@ -115,7 +114,7 @@ export function createPluginUiClient(
   /** The Host's side of `PluginUiClient.invalidate` for one activation (PG-061). */
   views: {
     /** Bumps the revision the pages of `context.plugin_id` watch; the Host ignores it while that plugin is not running. */
-    invalidate(target?: InvalidateTarget): void;
+    invalidate(target?: PluginInvalidateTarget): void;
     /** False from the moment this activation stops, before its `stop` hook runs. */
     active(): boolean;
   },

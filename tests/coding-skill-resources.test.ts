@@ -43,22 +43,27 @@ function attachedFile(request: CodingProviderRequest) {
 /** A real shipped Skill, its attached checklist, and the menu's translated names all come from the same verified package. */
 test("Coding reads a declared attachment for automatic and selected methods, then shows the menu's current words for that same round", async t => {
   let ref: SkillSelection, path: string;
-  let automatic = true, quiet = false, attachment: { ref: unknown; path: string } | undefined;
+  let automatic = true, quiet = false, bare = false, attachment: { ref: unknown; path: string } | undefined;
+  // Whether the round's directory names the method. Other Skills are in use as well, so the directory itself is nearly always there.
+  let listed = false;
   const results: string[] = [];
   const f = await codingProductHost(t, request => {
     if (!request.tools?.length) return cogniaModelResponse("{}");
     const answer = toolResult(request);
-    if (quiet) return cogniaModelResponse("Nothing to read.");
     if (!answer) {
       attachment = undefined;
-      if (automatic) return cogniaScriptedResponse({ name: "read-round-text", input: { id: "methods", offset: 0 } });
-      attachment = attachedFile(request);
-      assert.deepEqual(attachment, { ref, path });
-      return cogniaScriptedResponse(through(skillCatalogActions.readResource, attachment));
+      return bare ? cogniaModelResponse("Nothing to read.") : cogniaScriptedResponse({ name: "read-round-text", input: { id: "methods", offset: 0 } });
     }
     // The directory: the method's own handle and the paths of its files, enough to read both.
     if (typeof answer.text === "string") {
       const row = (JSON.parse(answer.text.split("\n").at(-1)!) as Array<{ handle: string; name: string; resources?: string[] }>).find(item => item.resources?.includes(path));
+      listed = Boolean(row);
+      if (quiet) return cogniaModelResponse("Nothing to read.");
+      if (!automatic) {
+        attachment = attachedFile(request);
+        assert.deepEqual(attachment, { ref, path });
+        return cogniaScriptedResponse(through(skillCatalogActions.readResource, attachment));
+      }
       assert.ok(row, "the directory names the method's files");
       attachment = { ref: row.handle, path };
       return cogniaScriptedResponse(through(skillCatalogActions.readBodies, { refs: [row.handle] }));
@@ -96,7 +101,7 @@ test("Coding reads a declared attachment for automatic and selected methods, the
   await client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: ref.install_id, skill_id: ref.skill_id, state: "auto" });
   const names = new Set<string>();
   const run = async (skills: SkillSelection[], more: { auto_skills?: false; quiet?: true; character?: { kind: "project"; member_id: string } } = {}) => {
-    automatic = !skills.length; quiet = more.quiet === true;
+    automatic = !skills.length; quiet = more.quiet === true; bare = more.auto_skills === false; listed = false;
     const session = await f.call<{ session: { session_id: string } }>(projectId, base + "/sessions", {});
     const url = base + "/sessions/" + session.body.session.session_id;
     const start = await f.call<{ run: { ref: AgentRunRef } }>(projectId, url + "/runs", {
@@ -106,7 +111,7 @@ test("Coding reads a declared attachment for automatic and selected methods, the
     assert.equal(start.status, 200, JSON.stringify(start.body));
     const completed = await f.ended(start.body.run.ref);
     assert.equal(completed.phase, "completed", completed.stop_reason);
-    return { url, completed, listed: completed.frozen.text_materials.some(item => item.material_id === "methods") };
+    return { url, completed, listed, directory: completed.frozen.text_materials.some(item => item.material_id === "methods") };
   };
   for (const selected of [false, true]) {
     const { url, completed, listed } = await run(selected ? [ref] : []);
@@ -136,7 +141,7 @@ test("Coding reads a declared attachment for automatic and selected methods, the
     }
   }
   assert.equal(names.size, 3);
-  assert.equal((await run([], { auto_skills: false, quiet: true })).listed, false);
+  assert.equal((await run([], { auto_skills: false })).directory, false);
   const characters = openCharacters(f.home, "web-user");
   try {
     // Which methods a round may read is the catalog's to say, never a Character's list of actions (S-skill-catalog).
@@ -147,6 +152,7 @@ test("Coding reads a declared attachment for automatic and selected methods, the
     assert.equal(results.pop(), source);
   } finally { characters.close(); }
   await client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: ref.install_id, skill_id: ref.skill_id, state: "manual" });
-  assert.equal((await run([], { quiet: true })).listed, false, "a manual Skill nobody chose is not listed");
+  const manual = await run([], { quiet: true });
+  assert.deepEqual([manual.directory, manual.listed], [true, false], "a manual Skill nobody chose is not listed");
   assert.equal(results.length, 2);
 });

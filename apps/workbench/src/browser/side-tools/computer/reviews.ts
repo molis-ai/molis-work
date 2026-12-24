@@ -1,7 +1,7 @@
 import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ComputerState, ComputerControlMode } from "@molis-ai/molis-work-contracts/services/computer";
-import { reviewFieldText, reviewWordsText, surfaceReviews, type SurfaceReview } from "../reviews.js";
+import { aiName, reviewFieldText, reviewWordsText, surfaceReviews, type SurfaceReview } from "../reviews.js";
 
 interface ComputerReviews {
   state(): ComputerState | null;
@@ -77,8 +77,8 @@ export function bindComputerReviews({ state, visible, sayError, routePrefix, app
       (canApprove ? btn("approve", globalThis.t.text("workbench.side-panel-computer.allow-once"), roundAllow ? "secondary" : "primary") : "") +
       (canApprove && roundAllow ? btn("approve-permanent", globalThis.t.text("workbench.side-panel-computer.allow-permanent"), "primary") : "");
     approval.innerHTML =
-      '<h2 tabindex="-1">' +
-      esc(globalThis.t.text("workbench.side-panel-computer.assistant-asks-confirm")) +
+      '<h2 id="side-computer-approval-title" tabindex="-1">' +
+      esc(globalThis.t.text("workbench.side-panel-computer.assistant-asks-confirm", { who: aiName(row.request.plugin_id) })) +
       "</h2><p>" +
       esc(reviewWordsText(doc.summary_text)) +
       "</p><dl>" +

@@ -239,6 +239,20 @@
     "git.review.index-after": "Staged after approval",
     "git.review.commit-before": "In the last commit",
     "git.review.commit-after": "To be committed",
+    "git.permission.notifications-write.reason": "Tell you when a push you approved did not go through",
+    "git.cap.pushes-follow.title": "Follow up on a push",
+    "git.cap.pushes-follow.description": "Tell you when a push you approved did not go through, and take that down once the branch is pushed or deleted.",
+    "git.notification.kind-push-failed": "Push failed",
+    "git.notification.kind-push-failed-about": "A push you approved did not go through, or could not be confirmed",
+    "git.notification.push-failed": "“{branch}” was not pushed",
+    "git.notification.push-unconfirmed": "Could not confirm that “{branch}” was pushed",
+    "git.error.push.behind": "“{branch}” on {name} has commits this computer does not have. Pull first, then push.",
+    "git.error.push.refused": "{name} did not accept the push. The branch may be protected, or a check there did not pass.",
+    "git.error.push.access": "{name} does not allow the push: the sign-in expired, you have no permission, or the repository cannot be found.",
+    "git.error.push.unreachable": "Could not reach {name}. Push again once the network is back.",
+    "git.error.push.stopped": "Nothing was pushed, most likely because the repository’s own push check did not pass. Push once in a terminal to see why.",
+    "git.notification.push.commit-refused": "The commit did not pass the repository’s checks, so nothing was committed or pushed.",
+    "git.notification.push.unfinished": "Nothing was pushed. Open Git to see how the repository stands, then try again.",
     "git.permission.vcs-run.reason": "Run git only in linked project folders, within the limits the platform sets, and nothing else",
     "git.permission.review-git-worktree.reason": "Request a review to create an isolated worktree; the folder is created and authorized only after you approve",
     "git.permission.review-git-integration.reason": "Request a review to apply file changes from a sub-task, or from a session that ran in its own worktree, back to the main workspace; files are written only after you approve",
@@ -387,12 +401,13 @@
     "git.error.commit-files.more": {
       "plural_arg": "count",
       "forms": {
-        "one": "Committed as {commit} and not pushed: a hook of the repository also committed {count} file the card did not show ({files}); those show the other way round in the staging area. Settle it on the card first, then look at that commit: push it, or take it back, but do not commit again on top.",
-        "other": "Committed as {commit} and not pushed: a hook of the repository also committed {count} files the card did not show ({files}); those show the other way round in the staging area. Settle it on the card first, then look at that commit: push it, or take it back, but do not commit again on top."
+        "one": "Committed as {commit} and not pushed: a hook of the repository also committed {count} file the card did not show ({files}); those show the other way round in the staging area. Look at that commit first: push it, or take it back, but do not commit again on top.",
+        "other": "Committed as {commit} and not pushed: a hook of the repository also committed {count} files the card did not show ({files}); those show the other way round in the staging area. Look at that commit first: push it, or take it back, but do not commit again on top."
       }
     },
     "git.error.commit-files.under-way": "A cherry-pick or revert is still under way here. Commit or abandon it first",
-    "git.error.commit-files.not-pushed": "Committed as {commit}, but the push to {name} could not be confirmed. Look at the remote and settle it on the card; press Push after that if it is not there.",
+    "git.error.commit-files.push-refused": "Committed as {commit}, but it was not pushed to {name}. Press “Push” to try again; if it still does not go through, it says why.",
+    "git.error.commit-files.not-pushed": "Committed as {commit}, but the push to {name} could not be confirmed. Check whether the remote has this commit.",
     "git.error.push-config-changed": "The remote’s tracking settings changed during the review, so the operation did not run",
     "git.error.resolution-filtered": "Git’s content conversion would change the reviewed text, so nothing was written. Handle it in your editor",
     "git.error.uncertain-branch-create": "The branch may have been created. Check the branch list before trying again.",

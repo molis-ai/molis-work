@@ -57,12 +57,13 @@ async function withHome(run: (home: string) => Promise<void>): Promise<void> {
   try { await run(home); } finally { await rm(home, { recursive: true, force: true }); }
 }
 
-test("a role's Skills are readable whatever their applies_to or default state, and not once the person turned one off", async () => {
+test("a role's Skills are readable whatever their default state, and not once the person turned one off", async () => {
   await withHome(async home => {
-    // Coding's own method, a Skill nobody set (off by default) and one the person turned off.
+    // Coding's own method, a Skill its pack starts as manual and one the person turned off.
     const definitions = homeAgentDefinitions(home), [scene, idle, closed] = [skillOf("scene", "coding"), skillOf("idle", "assistant"), skillOf("closed", "assistant")];
     const catalog = new SkillCatalog({ definitions, withSkills: async (_caller, use) => use([scene, idle, closed]), resource: () => new Uint8Array() });
-    // Turned off the way the person does it, in the Home: an off that equals the default state is still kept.
+    idle.default_state = "manual";
+    // Turned off the way the person does it, in the Home.
     closed.pack.scope = "home";
     const person = { actor_id: "person", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SKILLS_PERMISSIONS],
       beforeEffect: async () => undefined } as unknown as ActionExecutionContext;
@@ -70,14 +71,14 @@ test("a role's Skills are readable whatever their applies_to or default state, a
     const read = async (round: ActionSkillRound) => (await catalog.readBodies(agent(round), [scene, idle, closed].map(skill => skill.ref))).results
       .map(result => result.ok ? "ok" : result.reason);
     const assembled = [scene, idle, closed].map(refOf);
-    assert.deepEqual(await read({ consumer: "assistant", named: [], round: "plain", auto_chars: 10_000 }), ["not_applicable", "off", "off"]);
+    assert.deepEqual(await read({ consumer: "assistant", named: [], round: "plain", auto_chars: 10_000 }), ["ok", "not_named", "off"]);
     assert.deepEqual(await read({ consumer: "assistant", named: [], round: "role", auto_chars: 10_000, assembled }), ["ok", "ok", "off"]);
     assert.deepEqual(await read({ consumer: "assistant", named: [], round: "no-auto", auto_chars: 10_000, auto: false, assembled }), ["not_named", "not_named", "off"],
       "a round the person asked to run without automatic Skills reads none of the role's");
     assert.deepEqual(await read({ consumer: "assistant", named: [], round: "tight", auto_chars: [..."Body of scene"].length, assembled }), ["ok", "over_limit", "off"],
       "the role's Skills share the round's text budget");
     const listed = (await catalog.list(agent({ consumer: "assistant", named: [], assembled }), { view: "model" })).skills;
-    assert.deepEqual(listed.filter(entry => entry.assembled).map(entry => entry.ref.skill_id), ["scene", "idle"]);
+    assert.deepEqual(listed.filter(entry => entry.assembled).map(entry => entry.ref.skill_id), ["idle", "scene"], "the one written for the Assistant comes first");
     const noAutoListed = (await catalog.list(agent({ consumer: "assistant", named: [], auto: false, assembled }), { view: "model" })).skills;
     assert.deepEqual(noAutoListed.filter(entry => entry.assembled), [], "auto: false never marks role skills as assembled in catalog listing");
   });
@@ -302,7 +303,6 @@ test("P2-07: a gateway round injects SKILL_BINDINGS when its role or Character a
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapter);
   const manifest: AgentManifest = {
-    characters: { selection: "optional-role", scope: "owner", role_ids: ["char-role"] },
     roles: [
       { role_id: "role-connector", name: "Connector Role", execution: "operate", host_tools: ["ask-user"], skills: [connectorRef] },
       { role_id: "char-role", name: "Character Role", execution: "operate", host_tools: ["ask-user"] },

@@ -47,6 +47,9 @@ test("RCPT-350/351 a supplement is not a step until the person adds it; the roun
     // RCPT-351: the round tries to add the step itself, pointing at the supplement. No role is given board-revise (the Agent tool set does not
     // offer it: the person confirms a plan), so the call is refused and nothing is written.
     if (round === 2) return sse({ tool: { name: "board-revise", input: { board: place.board, version, node: `${place.prefix}.extra`, change: "add", title: "覆盖注册接口", forInputs: [input] } } }, round);
+    // The step it has waits for the person's word on the supplement.
+    if (round === 3) return sse({ tool: { name: "board-open", input: { node: `${place.prefix}.step-1` } } }, round);
+    if (round === 4) return sse({ tool: { name: "board-report", input: { board: place.board, node: `${place.prefix}.step-1`, state: "blocked", note: "等你定要不要覆盖注册接口", version } } }, round);
     return sse({ text: "记下了，等你确认。" }, round);
   });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "molis.board-origins.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
@@ -66,7 +69,8 @@ test("RCPT-350/351 a supplement is not a step until the person adds it; the roun
   assert.match(requests[2] ?? "", /AGENT_TOOL_NOT_ALLOWED: \\"board-revise\\" is not offered to you in this turn; nothing ran/u, "RCPT-351 the round's own board-revise is refused: no round is given it");
   assert.deepEqual(done.step_board?.nodes.map(node => [node.id, node.origins]), [["step-1", undefined]], "RCPT-351 the refused add leaves the board as it was: no step, no pointer");
 
-  const board = await adapter.collaboration!.revise(handle.ref, { kind: "insert", after: "step-1", title: "覆盖注册接口", acceptance: "注册的测试通过", origin: input }, "user");
+  await adapter.collaboration!.revise(handle.ref.session_id, { kind: "add", title: "覆盖注册接口", origin: input }, "user");
+  const board = (await adapter.read(handle.ref)).step_board!;
   const added = board.nodes.find(node => node.inserted);
   assert.deepEqual([added?.title, added?.origins], ["覆盖注册接口", [{ session_id: session.session_id, input_id: input }]], "RCPT-350 the person's step points at the supplement, as the runtime's board records it");
   assert.deepEqual((await adapter.read(handle.ref)).step_board?.nodes.find(node => node.inserted)?.origins, added?.origins, "RCPT-350 the run view reads it back from the board");

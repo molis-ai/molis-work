@@ -82,7 +82,7 @@ function adoptChoices(page: Page, id: string, data: SessionData, fresh: boolean,
     return;
   }
   if (!s.configurations.get(id)) {
-    const first = s.state.models[0];
+    const first = s.state.starting_model;
     s.intent = "discuss";
     page.refs.composerModels.choose(first ? JSON.stringify([first.provider_id, first.model_id]) : "");
     s.workspaceId = s.state.workspace?.workspace_id || (s.state.workspaces?.length === 1 ? s.state.workspaces[0]!.workspace_id : "");

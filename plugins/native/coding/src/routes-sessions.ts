@@ -6,10 +6,11 @@ import { planForExecution } from "./plans.js";
 import { type Capabilities, type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite, bodyOf, skillSelection, mcpSources, unlessMissing, projectDirectories, projectFolders } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
-import { checkRoundNotices, roundImages, chosenEffort, nextConfiguration, runControl, text, filled, codingBudgetSelection } from "./run-inputs.js";
+import { checkRoundNotices, roundImages, chosenEffort, chosenModel, nextConfiguration, runControl, text, filled, codingBudgetSelection } from "./run-inputs.js";
 import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
 import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } from "./start-round.js";
 import { codingSkillChoices } from "./skills.js";
+import { sessionNotices } from "./notices.js";
 import { codingHeldChange, codingInputPatch } from "./inputs.js";
 import { codingWriterAssignments } from "./writers.js";
 import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessionRecord } from "./store.js";
@@ -81,7 +82,7 @@ const readState = async (a: CodingActivation, api: Capabilities, execution: Codi
     }))),
   ]);
   const defaultWorkspace = folders?.directories.find(folder => folder.default) ?? null;
-  return { sessions: shown, skills, mcp, models: execution.models.list(),
+  return { sessions: shown, skills, mcp, models: execution.models.list(), starting_model: execution.models.starting(),
     // The Runtime a new session runs on; the page reads the role matrix of the open session's Runtime, or this one when none is open.
     project_runtime_id: library?.runtime_id ?? null,
     // Where the page's new rounds run unless the person picks another folder on the page: the project's default directory (SSC-17). Which folder
@@ -341,7 +342,7 @@ const ROUTES: RouteMaker[] = [
           throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
         // A skill redo takes its request entirely from one existing round. Never combine it with a different operation.
         if (body.repeat_run_id !== undefined && ["wait_for", "continued_from", "continue_plan_of", "plan_revision", "plan_version_uuid",
-          "origin_task", "reask", "rerun_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
+          "origin_task", "reask", "board_go_on", "rerun_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
           throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
         // A runtime without a task graph can still run a normal round. A saved wait always needs a live answer.
         const wait = await a.waits.openWaitOf(record).catch(error => {
@@ -372,8 +373,7 @@ const ROUTES: RouteMaker[] = [
           const directory = tree?.canonical_path ?? workspace.canonical_path;
           if (role === "writers") codingWriterAssignments(body.writer_assignments, true);
           else if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingErrors.invalid("Writer assignments require parallel mode", { key: "coding.server.parallel-only" });
-          const model = execution.models.requireChoice(body.provider_id, body.model_id);
-          chosenEffort(body, model);
+          chosenEffort(body, chosenModel(execution.models, body));
           const roles = await codingActions(context, beforeWrite).invoke(agent.availableRoles, [record.runtime_id]);
           const availability = roles.find(entry => entry.role_id === role);
           if (!availability?.available) throw availability?.reason ? new ActionError("actions.input_invalid", "Selected role is unavailable", { text_key: "coding.server.role-unavailable" }) : codingErrors.invalid("Selected role is unavailable", { key: "coding.server.role-unavailable" });
@@ -447,7 +447,7 @@ const ROUTES: RouteMaker[] = [
       if (action === "cancel") {
         // Its round is being started this moment, whoever asked for it: nothing is left to give up, only a round to stop. One the person
         // queued is given up at the Host, which refuses that start.
-        if (wait!.wait.by !== "app" && (busy.has(record.session_id) || wait!.continuation?.state === "claimed"))
+        if (wait!.wait.by !== "app" && (busy.has(record.session_id) || wait!.continuation?.starting || wait!.continuation?.state === "claimed"))
           throw codingSessionErrors.not_waiting("The round is already starting", { key: "coding.server.not-waiting" });
         await giveUp(wait!);
         return { cancelled: true };
@@ -574,6 +574,7 @@ export async function changeCodingSessionLifecycle(a: CodingActivation, executio
     current();
     // A later request finishing the other half finds the business record already there; the store refuses a repeat write.
     if (expected.archived !== archived) expected = await execution.sessions.archive(beforeWrite, projectId, record.session_id, nextUpdatedAt(expected.updated_at), current, archived);
+    if (archived) await sessionNotices(a.context, record.session_id, current).over();
     return current();
   } catch (error) {
     // Keep both durable facts. A later explicit request may finish either action; there is no inverse write here.

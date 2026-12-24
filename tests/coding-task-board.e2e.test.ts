@@ -38,7 +38,7 @@ for (const narrow of [false, true]) test("a queued Coding subtask opens from the
   const limits = prefs.budgets(LOCAL_PERSON_ACTOR_ID);
   prefs.set(LOCAL_PERSON_ACTOR_ID, "budgets", JSON.stringify({ ...limits, activeDelegations: 0 }));
   const { ref, side } = await work("Ask a subtask to count the steps of the release checklist.");
-  const queued = "[data-coding-tasks] button[data-task][data-state=queued]:not([data-task-fold])";
+  const queued = "[data-coding-tasks] button[data-task][data-state=queued]:not([data-task-fold],[data-step-change])";
   await side.waitFor(`document.querySelector(${JSON.stringify(queued)})?.textContent.includes('Count the steps')`, 30_000);
   await home.ended(ref);
   const activity = endedActivity(ref.run_id);
@@ -59,7 +59,7 @@ for (const narrow of [false, true]) test("a queued Coding subtask opens from the
     await frame.waitFor(`document.querySelector('${glance}')?.checkVisibility()`, 30_000);
     await frame.waitFor(`document.querySelector('${glance} [data-state=queued]') && document.querySelector('${glance}').textContent.includes('Count the steps')`);
     await frame.click(glance);
-    await frame.click("[data-coding-record-tasks] button[data-task][data-state=queued]:not([data-task-fold])");
+    await frame.click("[data-coding-record-tasks] button[data-task][data-state=queued]:not([data-task-fold],[data-step-change])");
   } else await side.click(queued, 1, "center", 30_000);
   const stop = "[data-subtask-live=ready] [data-subtask-action=stop]";
   await frame.waitFor(`document.querySelector('${stop}')?.checkVisibility()`, 30_000);
@@ -168,12 +168,41 @@ test("the task board opens beside the conversation when work is handed out, and 
   await frame.waitFor(`document.querySelector('[data-coding-turns]').checkVisibility() && !document.querySelector('[data-coding-records] [role=tab]')`, 30_000);
 });
 
+test("words being written for a step are still there when the AI starts that step, ready to be added as a new one", { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>(), over = Promise.withResolvers<void>();
+  t.after(() => { held.resolve(); over.resolve(); });
+  let turn = 0;
+  const { work } = await openConversation(t, async request => {
+    const [, board, version] = [...JSON.stringify(request.messages).matchAll(/board ([a-z0-9-]+) at version (\d+)/g)].at(-1) ?? [];
+    switch (++turn) {
+      case 1: return cogniaScriptedResponse({ name: "board-plan", input: { nodes: [{ id: "look", title: "Look around" }, { id: "guide", title: "Write the guide" }] } });
+      // The column opens by itself once a step is under way; a list nobody has begun does not open it.
+      case 2: return cogniaScriptedResponse({ name: "board-open", input: { node: "look" } });
+      case 3: await held.promise; return cogniaScriptedResponse({ name: "board-report", input: { board, node: "look", state: "succeeded", note: "Looked.", version: Number(version) } });
+      case 4: return cogniaScriptedResponse({ name: "board-open", input: { node: "guide" } });
+      default: await over.promise; return cogniaModelResponse("The guide is written.");
+    }
+  });
+  const { side } = await work("Write the guide."), tasks = "document.querySelector('[data-coding-tasks]')";
+  const step = "[data-coding-tasks] button[data-task=guide][data-step-change]", field = `${tasks}.querySelector('.mw-step-change__words textarea')`;
+  await side.waitFor(`document.querySelector('${step}')?.textContent.includes('Write the guide')`, 30_000);
+  await side.click(step, 1, "center", 30_000);
+  await side.waitFor(field);
+  await side.evaluate(`(()=>{const area=${field};area.focus();area.setRangeText(' for customers',area.value.length,area.value.length,'end');area.dispatchEvent(new InputEvent('input',{bubbles:true}));})()`);
+  held.resolve();
+  await side.waitFor(`${tasks}.querySelector('[data-task=guide][data-state=running]') && ${tasks}.querySelector('[data-step-new] textarea')?.value === 'Write the guide for customers'`, 30_000);
+  assert.deepEqual(await side.evaluate(`[document.activeElement === ${tasks}.querySelector('[data-step-new] textarea'), document.activeElement.selectionStart, Boolean(${tasks}.querySelector('.mw-step-said[data-problem]'))]`), [true, "Write the guide for customers".length, true]);
+  await side.evaluate(`${tasks}.querySelector('[data-step-new]').requestSubmit()`);
+  await side.waitFor(`[...${tasks}.querySelectorAll('.mw-task-line')].some(line => line.textContent.includes('Write the guide for customers'))`, 30_000);
+});
+
 test("a task that waits for the person leads to the question itself, and answering there lets it go on", { timeout: 240_000 }, async t => {
   const said: string[] = [];
   const { home, frame, work } = await openConversation(t, request => {
-    const turn = said.push(JSON.stringify(request.messages));
+    const turn = said.push(JSON.stringify(request.messages)), [, board, version] = [...said.at(-1)!.matchAll(/board ([a-z0-9-]+) at version (\d+)/g)].at(-1) ?? [];
     return turn === 1 ? cogniaScriptedResponse({ name: "board-open", input: { id: "reminder", title: "Write the reminder", onFailure: "block-for-human" } })
       : turn === 2 ? cogniaScriptedResponse({ name: "ask-user", input: { why: "Who gets it", questions: [{ prompt: "Send it to whom?", options: [{ label: "Volunteers" }, { label: "Everyone" }] }] } })
+      : turn === 3 ? cogniaScriptedResponse({ name: "board-report", input: { board, node: "reminder", state: "succeeded", note: "Written.", version: Number(version) } })
       : cogniaModelResponse("The reminder is written.");
   });
   const { ref, side } = await work("Write a reminder."), waiting = "[data-coding-tasks] button[data-task][data-state=waiting]";

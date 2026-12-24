@@ -4,7 +4,7 @@ import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/m
 import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { ACCEPTANCE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
-import { CONTINUE_JOB, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { AGENT_SIDE_PANEL_PERMISSION, CONTINUE_JOB, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GIT_PLUGIN_ID } from "./executor.js";
 import { KNOWLEDGE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
@@ -15,6 +15,7 @@ import { CODING_RUN_UPDATED_EVENT, CODING_FILE_CHANGED_EVENT, CODING_PREFERENCE_
 import { codingAgentManifest, type CodingRoleId } from "./roles.js";
 import { CODING_ACTIONS, codingOnboardingTake, codingCreateSessionAction, codingWriteDraft } from "./route-actions.js";
 import { codingExecutorActions } from "./executor-actions.js";
+import { CODING_TELL_JOB } from "./notices.js";
 import { codingArtifactPreview } from "./report.js";
 import { codingBackgroundTasks, CODING_DATABASE, toDirectoryEntries, type CodingSessionStore } from "./store.js";
 import { codingWorkEventsAction } from "./work-events.js";
@@ -181,6 +182,7 @@ export const codingManifest: PluginManifest = {
     // Coding drives Git's actions that run git or gh, so it holds vcs:run itself; with no `vcs` it has no git service of its own (batch 113
     // #2627, coordinator ruling 12-05, not the user's words).
     { permission: PLUGIN_VCS_PERMISSION, reason: "让 Git 替你看项目仓库、建独立工作树并整合结果；git 由 Git 插件在你的电脑上运行", reason_text: { key: "coding.permission.vcs-run.reason" } },
+    { permission: AGENT_SIDE_PANEL_PERMISSION, reason: "做事时查看侧栏浏览器里的网页，操作前先问你，你长期允许的网站和应用除外；你打开「允许 AI 使用电脑」后，也能看和操作电脑上的应用", reason_text: { key: "coding.permission.side-panel.reason" } },
     {
       permission: "artifact:write",
       reason: "把变更集、报告与图发布为带来源和版本的项目成果",
@@ -192,6 +194,7 @@ export const codingManifest: PluginManifest = {
     // The round's model call is the Agent runtime's; `model:invoke` covers only Coding's two drafts (`coding.drafts.write`): the
     // commit message and the title of an untitled session. Turned off, only those two stop (PG-035).
     { permission: "model:invoke", reason: "可选：起草提交说明，并给未命名的会话起标题", reason_text: { key: "coding.permission.model-invoke.reason" } },
+    { permission: "notifications:write", reason: "停下来问你、一轮办完或没办成时告诉你", reason_text: { key: "coding.permission.notifications-write.reason" } },
   ],
   capabilities: {
     provides: [],
@@ -232,6 +235,11 @@ export const codingManifest: PluginManifest = {
   databases: { partition: CODING_DATABASE },
   // Its sessions in the list of background work, as rows of the overview table in its own library (`overviewRows`, store.ts).
   overview_projection: { kinds: ["background_task"] },
+  // What waits for an approval needs no kind here: the platform tells that for every plugin.
+  notifications: { channels: [
+    { channel_id: "asks", name: "问你一句", name_text: { key: "coding.notice.asks" }, description: "AI 停下来问你，回答了才接着做", description_text: { key: "coding.notice.asks-about" }, recommended: "strong" },
+    { channel_id: "round-done", name: "这一轮办完了", name_text: { key: "coding.notice.round-done" }, description: "交给 Coding 的一轮办完了，或没办成停下了", description_text: { key: "coding.notice.round-done-about" }, recommended: "gentle" },
+  ] },
   // What runs on after the call that set it off, each stopping with the activation. PG-038: an accepted round is followed until it
   // settles (start-round.ts). `continue` is the platform's to run: a session whose wait is over starts its next round (waits.ts). The session state and goal
   // titles are read and saved apart from the page's read-only queries (observation-job.ts).
@@ -240,6 +248,7 @@ export const codingManifest: PluginManifest = {
     { job_id: CONTINUE_JOB, reason: "会话等的事有了结果，接着开这个会话的下一轮", permissions: ["artifact:read", "storage:private"] },
     { job_id: "observe", reason: "独立读取并保存会话状态，页面查询保持只读", permissions: ["artifact:read", "storage:private"] },
     { job_id: "observe-goals", reason: "可选：在已授予 goals:read 时同步保存关联目标标题，供目录立即可读", permissions: ["storage:private", "goals:read"] },
+    { job_id: CODING_TELL_JOB, reason: "停下来问你、一轮办完或没办成时告诉你", permissions: ["notifications:write"] },
   ] },
   // Redeemed by this Runtime instance and bound to the person who owns the sessions; their routes forward to them.
   presentation: codingPresentation,
@@ -282,7 +291,8 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.recovery", method: "GET", path: "/sessions/:sessionId/recovery" },
     { route_id: "coding.recover-run", method: "POST", path: "/sessions/:sessionId/runs/:runId/recover" },
     { route_id: "coding.continuation", method: "GET", path: "/sessions/:sessionId/runs/:runId/continuation" },
-    { route_id: "coding.plan-amendments", method: "POST", path: "/sessions/:sessionId/runs/:runId/plan-amendments" },
+    { route_id: "coding.change-step", method: "POST", path: "/sessions/:sessionId/steps" },
+    { route_id: "coding.step-work", method: "GET", path: "/sessions/:sessionId/steps" },
     { route_id: "coding.checkpoints", method: "GET", path: "/sessions/:sessionId/checkpoints" },
     { route_id: "coding.prepare-rewind", method: "POST", path: "/sessions/:sessionId/checkpoints/:checkpointId/rewind" },
     { route_id: "coding.save-mcp", method: "POST", path: "/mcp" },

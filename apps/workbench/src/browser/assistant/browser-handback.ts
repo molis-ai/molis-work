@@ -12,10 +12,11 @@ interface Options {
 }
 
 export function createBrowserHandback({ paintSum, session, api, host, getWork, reload, poll }: Options) {
-  // The side panel's browser: the person took it over, or handed it back to the work whose session drives it.
+  // The side panel's browser: the person took it over, or handed it back to the work whose session drives it. A plugin's round is told by
+  // the Host (`browserHandedBack`).
   const browserHeld = new Set<string>();
   const holderOf = (id?: string) => typeof id === "string" && id
-    ? session.works.find((work) => work.session_id === id || (work.executor?.kind === "plugin" && work.executor.session_id === id)) : null;
+    ? session.works.find((work) => work.session_id === id) : null;
   document.addEventListener("molis:side-browser-control", (event) => {
     const detail = (event as CustomEvent<{ session_id?: string; action?: string }>).detail || {}, holder = holderOf(detail.session_id);
     if (!holder) return;

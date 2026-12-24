@@ -1,6 +1,8 @@
+import { commandLine } from "./prologue-common.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { answeredWords } from "./prologue-questions.js";
-import { roundMaterialReads, applyMemoryContext, applyMemoryRecalled, askedOf, closeAwaitingApproval, closeInterruptedPrologueStream, closeReasoning, closeSleep, closeStreaming, closeStreamingText, failureOf, noteSkill, rememberOffer, replaceActivity, runtimeStopCategory, updateUsage, USAGE_HANDLERS, type ApprovalCallReader } from "./prologue-stream-helpers.js";
+import { roundMaterialReads, applyMemoryContext, applyMemoryRecalled, askedOf, closeAwaitingApproval, closeInterruptedPrologueStream, closeReasoning, closeSleep, closeStreaming, closeStreamingText, failureOf, noteSkill, rememberOffer, replaceActivity, runtimeStopCategory, updateUsage, USAGE_HANDLERS, waitForApproval, type ApprovalCallReader } from "./prologue-stream-helpers.js";
+import type { CapabilityWords } from "./prologue-stream-helpers.js";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -137,6 +139,8 @@ export interface PrologueStreamState {
   /** The catalog reads still under way, by ledger sequence, and the Skill bodies the round's reads returned (the catalog's own answers). */
   skill_read_calls: Map<number, { capability: string; handles: readonly (string | undefined)[] }>;
   skill_read_pages?: SkillReadPages;
+  /** The round's own record, which the gateway adds to while it runs. */
+  capability_words?: CapabilityWords;
   methods?: AgentFrozenStart["skills"];
   skill_reads: AgentRunSkillRead[];
   /** While the Run sleeps on its own: when it wakes. */
@@ -191,10 +195,7 @@ function target(input: Record<string, unknown> | undefined): string {
   if (!input) return "";
   // A command is its whole argv: "npm test" says what ran, "npm" alone does not.
   if (typeof input.executable === "string" && input.executable !== "") {
-    const words = [input.executable, ...(Array.isArray(input.argv) ? input.argv.map(String) : [])]
-      .map(word => word !== "" && /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, "'\\''")}'`);
-    const line = words.join(" ");
-    return clip(line);
+    return clip(commandLine(input.executable, input.argv));
   }
   // A business gateway call names its capability; the surface turns that into the capability's title.
   for (const key of ["path", "file_path", "command", "pattern", "query", "capability_id"]) {
@@ -221,6 +222,9 @@ function remember(map: WeakMap<PrologueStreamState, Set<string>>, state: Prologu
 /** The desk a round was given, when the desktop is attached: the round's start returns it and its attempt keeps it. */
 export interface RoundDesk {
   readonly skill_read_pages?: SkillReadPages;
+  readonly capability_words?: CapabilityWords;
+  /** The model the person last switched the round to, with its provider: asked for until the round's own events say it was taken. */
+  readonly switched_to?: { readonly provider_id: string; readonly model_id: string };
   readonly desktop_target?: string;
   readonly desktop_targets?: readonly string[];
 }
@@ -234,6 +238,8 @@ export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, fr
   state.prompt_includes_cache = promptIncludesCache;
   state.methods = frozen?.skills;
   if (desk.skill_read_pages) state.skill_read_pages = desk.skill_read_pages;
+  if (desk.capability_words) state.capability_words = desk.capability_words;
+  if (desk.switched_to) { state.model_requested = desk.switched_to.model_id; state.model_requested_provider = desk.switched_to.provider_id; }
   if (frozen?.text_materials.length) state.material_reads = roundMaterialReads(frozen);
   if (desk.desktop_target) remember(desktopSurfaces, state, desk.desktop_target);
   for (const id of desk.desktop_targets ?? []) remember(desktopSurfaces, state, id);
@@ -424,11 +430,12 @@ function applyModelSwitched(state: PrologueStreamState, event: PrologueEvent, at
   const switched = event as Extract<PrologueEvent, { type: "model-switched" }>;
   if (typeof switched.to?.model !== "string") return false;
   closeStreaming(state);
+  if (state.model_requested === switched.to.model) {
+    state.model_now_provider = state.model_requested_provider;
+    delete state.model_requested;
+    delete state.model_requested_provider;
+  } else if (state.model_now !== switched.to.model) delete state.model_now_provider;
   state.model_now = switched.to.model;
-  if (state.model_requested === switched.to.model && state.model_requested_provider) state.model_now_provider = state.model_requested_provider;
-  else delete state.model_now_provider;
-  delete state.model_requested;
-  delete state.model_requested_provider;
   const sequence = state.next_sequence++;
   state.activity.push({ call_id: `model-switch-${sequence}`, name: "model-switch", target: `${switched.from?.model ?? ""} → ${switched.to.model}`,
     state: "completed", summary: "model-switch", at, sequence });
@@ -554,8 +561,7 @@ function applyCommandReceipt(state: PrologueStreamState, event: PrologueEvent): 
 
 function applyAwaitingApproval(state: PrologueStreamState, event: PrologueEvent): boolean {
   const waiting = event as Extract<PrologueEvent, { type: "awaiting-approval" }>;
-  closeStreaming(state);
-  state.awaiting_approval.push({
+  return waitForApproval(state, {
     pending_id: waiting.pendingRef.id,
     effect_id: waiting.effectRef.id,
     ...(waiting.pendingRef.revision === undefined ? {} : { pending_revision: waiting.pendingRef.revision }),
@@ -563,8 +569,6 @@ function applyAwaitingApproval(state: PrologueStreamState, event: PrologueEvent)
     why: waiting.why,
     ...(waiting.character === undefined ? {} : { character: waiting.character }),
   });
-  state.phase = "awaiting-review";
-  return true;
 }
 
 function applyAwaitingInput(state: PrologueStreamState, event: PrologueEvent): boolean {

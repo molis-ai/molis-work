@@ -51,13 +51,13 @@ export interface AgentRoleDeclaration {
   prompts?: string[];
   /**
    * Skills from the shared catalog this role works with. Every round of the role lists them and reads one when its task needs it, whatever
-   * the Skill's `applies_to` or default state; one the person turned off stays off. The Plugin's own `agent.skills` are chosen per round instead.
+   * the Skill's default state; one the person turned off stays off. The Plugin's own `agent.skills` are chosen per round instead.
    */
   skills?: SkillRef[];
   /**
    * Host tool names this role may call. Implementation and effect class stay with the Host. A tool that works in a folder is offered
-   * only to a round that was given one; a role naming none of them is not given a folder. A role naming no tool at all is a pure
-   * inference role: it is given nothing to act on.
+   * only to a round that was given one; a role naming none of them is not given a folder. Omitted: the conversation tools
+   * (`CONVERSATION_HOST_TOOLS`). `[]`: none, a pure inference role that is given nothing to act on.
    */
   host_tools?: string[];
   /** Object schema for this role's submit-result tool. Its arguments belong to the calling round. */
@@ -111,20 +111,61 @@ export const AGENT_PROMPT_LAYERS: readonly AgentPromptLayer[] = [
   "base", "role", "project", "task",
 ];
 
-export interface AgentCompactionDeclaration {
-  prompt_id: string;
-  above_tokens: number;
-  /** Optional share of the effective context window (0 < ratio < 1) above which compaction runs (CHO-08). */
-  window_ratio?: number;
+/** The share of the window at which the earlier part of a conversation is summed up, where nobody says otherwise (decision 118). */
+export const CONVERSATION_FULL_AT = 0.9;
+
+/** A command that shows the goal is reached: the program, and the arguments it is run with (more may follow them). */
+export interface AgentDoneCheck { command: string; args?: string[] }
+
+/** What the plugin itself holds a goal to besides its tasks. All of what is written must hold; none of it is asked where no goal is set. */
+export interface AgentGoalConditions {
+  /** Files really written since the goal was set: each of `paths`, relative to the round's folder, or, without them, at least one. */
+  changed_files?: { paths?: string[] };
+  /** Commands the round that reaches the goal ran itself, each ending with exit code 0. */
+  checks_passed?: AgentDoneCheck[];
 }
 
-/** How the plugin's conversations use their task board beyond what every conversation does by itself. */
-export interface AgentConversationBoardDeclaration {
-  /**
-   * One of the plugin's own actions, written with `defineGoalCheckAction`: asked whether a conversation's goal is reached once its tasks
-   * are finished. Absent: the goal is reached when its tasks are, and a round that cannot use the board leaves it waiting.
-   */
-  goal_verifier_action?: string;
+/**
+ * How the plugin's conversations with its AI work (`agent.conversation`). The block and every field in it are optional: a plugin that
+ * writes nothing gets the whole chain, and a field changes only what it names. Who decides, highest first: what the person chose for this
+ * round, the person's settings, what the plugin sends with the round, this declaration, the platform's default. `withDefaults`
+ * (`horizontal/agent-host/src/rounds/declaration.ts`) holds those defaults, one line each. A field that is not listed here, or that does not
+ * hold what it says, is refused by name when the package is made and when it is installed.
+ */
+export interface AgentConversationDeclaration {
+  /** The role a new conversation starts as; a later round that names none goes on as the last one's. Absent: the first of `roles`. */
+  role_id?: string;
+  /** Roles the person may not replace with one of their own choosing. Absent: every role may be replaced. */
+  own_role_only?: string[];
+  /** What happens as the context window fills. The round always goes on. */
+  full?: {
+    /** One of the plugin's `agent` prompts: what the summary must also keep. It is added to the platform's own words. */
+    prompt_id?: string;
+    /** The share of the window (0 to 1) at which the earlier part is summed up. The person's own rate for the model comes first. Absent: 0.9. */
+    window_ratio?: number;
+    /** The share of the window (0 to `window_ratio`) the newest steps keep word for word. Absent: the runtime's own. */
+    keep_ratio?: number;
+  };
+  /** When the work counts as done. */
+  done?: AgentGoalConditions & {
+    /**
+     * One of the plugin's own actions, written with `defineGoalCheckAction`: asked last, once nothing of the goal is left to do. Absent: a
+     * goal is reached when its tasks are, and a round that cannot use the board leaves it waiting.
+     */
+    done_action?: string;
+    /** After this many replies in a row that moved nothing on, the round stops and says so (1 to 10). Absent: 3. */
+    stuck_after?: number;
+  };
+  /** One of the plugin's own actions, written with `defineRoundMaterialsAction`: what each round is given to read as it starts. */
+  materials_action?: string;
+  /** The reasoning effort of a round nobody chose one for. Dropped, not refused, on a model that takes none. */
+  effort?: import("../services/agent-host-start.js").AgentReasoningEffort;
+  /** The most tokens one reply may take, on a model the person set no limit for. Dropped where it would leave a thinking model no room to answer. */
+  max_output_tokens?: number;
+  /** Rounds in a row a conversation goes on in by itself before it waits for the person (0 to 50). Absent: 50. */
+  rounds_alone?: number;
+  /** The most tokens one round may use; it stops there. Absent: no limit. */
+  max_total_tokens?: number;
 }
 
 /**
@@ -266,36 +307,13 @@ export function orderPromptsByLayer<T extends { layer?: AgentPromptLayer }>(
   );
 }
 
-/** A text material the Agent may read, taken from one of the Plugin's inputs. */
-export interface AgentTextSourceDeclaration {
-  input_port: string;
-  output_port: string;
-  artifact_type_id: string;
-  schema_version: number;
-}
-
 export interface AgentManifest {
   /** Include the Host's editable work policies once in each role and delegated role. Grants no capability. */
   work_policies?: true;
-  /**
-   * Input port carrying the working directory, for a Plugin that really does
-   * receive it as an Artifact.
-   *
-   * Optional, and normally absent: the working directory is a **Host fact**.
-   * The Host authorizes it, verifies its realpath, and passes it on the start
-   * request; with none named, a run goes in the project's one output directory.
-   * A Plugin reads the project's inputs and output through
-   * `projects.directories.get`, not through a port. Declaring it here does not
-   * make the Host believe it — start authority checks the directory either way.
-   */
-  directory_input_port?: string;
-  text_sources?: AgentTextSourceDeclaration[];
   roles: AgentRoleDeclaration[];
-  compaction?: AgentCompactionDeclaration;
-  conversation_board?: AgentConversationBoardDeclaration;
+  /** Absent: a complete conversation on the platform's defaults. */
+  conversation?: AgentConversationDeclaration;
   skills?: AgentSkillDeclaration[];
   mcp?: boolean;
-  /** Absent means a role is not accepted. The caller names a stable choice; the Host pins the version (the person's own roles only). */
-  characters?: { selection: "optional-role"; scope: "owner"; role_ids: string[] };
   subagents?: AgentSubagentsDeclaration;
 }

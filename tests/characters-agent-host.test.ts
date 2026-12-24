@@ -20,8 +20,7 @@ function fixture() {
   const character: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "profile" }, character_id: "profile", title: "Verifier",
     instructions: "Verify results. Mark unknowns explicitly.", host_tools: ["read-file"], project_id: null, owner_actor_id: "user", saved_at: "2026-09-22T00:00:00Z" };
   const authority: AgentStartAuthority = { authorizedDirectories: ["/tmp/ws"],
-    manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }],
-      characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
+    manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }] },
     prompts: [agentPrompt("base", "base", { layer: "base" }), agentPrompt("reader", "reader", { layer: "role" })],
     resolveCharacter: () => character, readCharacter: () => character };
   const request: AgentStartRequest = { session: { runtime_id: "probe", session_id: "s" }, project_id: "board", plugin_id: "caller", install_id: "i", actor_id: "user",
@@ -68,8 +67,7 @@ test("no Character preserves ordinary execution and never calls the source resol
 
 test("S-character-role-scope ROLE-11 ROLE-16: undeclared, disallowed, wrong-owner, wrong-project, mismatched, versioned, disabled and wider-tool Character selections never start", async () => {
   const cases: [(f: ReturnType<typeof fixture>) => void, object][] = [
-    [(f: ReturnType<typeof fixture>) => { delete f.authority.manifest.characters; }, { code: "agent.capability_unavailable" }],
-    [(f: ReturnType<typeof fixture>) => { f.authority.manifest.characters!.role_ids = ["builder"]; }, { code: "agent.capability_unavailable" }],
+    [(f: ReturnType<typeof fixture>) => { f.authority.manifest.conversation = { own_role_only: ["reader"] }; }, { code: "agent.capability_unavailable" }],
     [(f: ReturnType<typeof fixture>) => { delete f.authority.readCharacter; }, { code: "agent.capability_unavailable" }],
     [(f: ReturnType<typeof fixture>) => { f.character.owner_actor_id = "other"; }, { code: "agent.capability_unavailable" }],
     // An original belongs to no project; a member belongs to the round's own project only.
@@ -94,12 +92,10 @@ test("Character none-tools and inherit-tools stay distinct; adapter expansion is
   const liar = fixture(); liar.widen(); await assert.rejects(liar.host.start("probe", liar.request, liar.authority), { code: "agent.role_execution_exceeded", text_key: "common.error.invalid" }); assert.equal(liar.cancelled(), 1);
 });
 
-test("Character declaration cannot name undeclared roles or imply latest-version selection", () => {
+test("a declaration keeps only its own roles from being replaced", () => {
   const f = fixture(); assert.equal(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts!) })), "");
-  f.authority.manifest.characters!.role_ids = ["missing"];
-  assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts!) })), /Character/);
-  f.authority.manifest.characters = { selection: "latest" as never, scope: "owner", role_ids: ["reader"] };
-  assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts!) })), /Character/);
+  f.authority.manifest.conversation = { own_role_only: ["missing"] };
+  assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts!) })), /agent\.conversation\.own_role_only/);
 });
 
 test("a selected method cannot restore a tool removed by the Character", async () => {

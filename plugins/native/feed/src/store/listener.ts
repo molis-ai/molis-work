@@ -120,7 +120,7 @@ export function writeListenerCursor(
     UPDATE listener_instances SET cursor_json = ?, updated_at = ?
     WHERE source_id = ?
   `, value, at, sourceId);
-  if (previous && previous.cursor_json !== value) db.changed?.("source", sourceId, ["self"]);
+  if (previous && previous.cursor_json !== value) db.changed?.("source", sourceId, ["self"], "same");
   return readListenerCheckpoint(db, projectId, sourceId, at);
 }
 
@@ -208,7 +208,7 @@ export function saveListenerRun(
       updated_at = excluded.updated_at
   `, run.run_id, run.operation_id, run.source_id, run.phase, run.outcome, run.empty ? 1 : 0, run.error_code, run.connector_receipt == null ? null : JSON.stringify(run.connector_receipt), run.created_count, run.deduped_count, run.recovery_count, run.started_at, run.completed_at, run.updated_at);
   const saved = getListenerRunByOperationId(db, run.project_id, run.operation_id)!;
-  if (db.changed && !isDeepStrictEqual(current, saved)) db.changed("source", run.source_id, ["self"]);
+  if (db.changed && !isDeepStrictEqual(current, saved)) db.changed("source", run.source_id, ["self"], "same");
   return saved;
 }
 
@@ -230,7 +230,7 @@ export function recoverInterruptedListenerRuns(
         lease_expires_at = NULL, updated_at = ?
     WHERE state = 'listening' AND updated_at <= ?
   `, at, at);
-  for (const source of sources) db.changed?.("source", source.source_id, ["self"]);
+  for (const source of sources) db.changed?.("source", source.source_id, ["self"], "same");
   return Number(result.changes);
 }
 

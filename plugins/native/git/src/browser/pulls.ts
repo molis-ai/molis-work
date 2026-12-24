@@ -1,8 +1,8 @@
 import { bindDiffFolds, codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { pullId } from "../changes.js";
+import { folderId, pullId } from "../changes.js";
 import { GITHUB_SLOT } from "../github-slot.js";
 import type { PullCheck, PullDetail, PullFile, PullsAnswer, PullTalk } from "../pull-schemas.js";
-import { inFolder, inItem, request, type GitPage } from "./page.js";
+import { elsewhere, inFolder, inItem, request, type GitPage } from "./page.js";
 import { failing, sectionHtml, threadHtml, type PullsState } from "./pulls-view.js";
 import { fixing, type FixingPage, readFixes, sayTrouble } from "./pull-fixes.js";
 import { clearPosted, loadReview, pressLine, putAway, readSends, type WritingPage, writing, written } from "./pull-writes.js";
@@ -331,7 +331,7 @@ function act(page: GitPage, name: string, value: string, inFile: boolean): void 
       state.detailTicket++;
       if (!again) {
         state.open = number;
-        page.host.recordSelected?.(pullId(number), (state.answer?.state === "ready" ? [...state.answer.open, ...state.answer.merged].find(pull => pull.number === number)?.title : undefined) ?? `#${number}`);
+        page.host.recordSelected?.(folderId(pullId(number), elsewhere(page)), (state.answer?.state === "ready" ? [...state.answer.open, ...state.answer.merged].find(pull => pull.number === number)?.title : undefined) ?? `#${number}`);
         void readDetail(page, state, number);
       }
       draw(page, `row:${number}`);

@@ -24,8 +24,9 @@ import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { checkCarried, checkPicks, codingMaterialKey, leftOutMentions, worktreeReads, worktreeSplit } from "./materials.js";
 import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation.js";
-import { checkRoundNotices, chosenEffort, text } from "./run-inputs.js";
+import { checkRoundNotices, chosenEffort, chosenModel, text } from "./run-inputs.js";
 import { continuedBody } from "./waits.js";
+import { sessionNotices } from "./notices.js";
 import { codingWriterAssignments } from "./writers.js";
 import english from "../locales/en.json" with { type: "json" };
 import { KNOWLEDGE_CATALOG_RELATED, KNOWLEDGE_CATALOG_WHOLE_PIECES, KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText, knowledgeCatalogWhole } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -37,7 +38,7 @@ import { KNOWLEDGE_CATALOG_RELATED, KNOWLEDGE_CATALOG_WHOLE_PIECES, KNOWLEDGE_PR
 // its Run was accepted still has that Run followed (R-CODING-RECEIPT-02). One follower per session; a newer round's replaces
 // it, and the plugin stopping ends it (its signal ends the wait under way, and each write asks the job first).
 const follow = (a: CodingActivation, execution: CodingExecution, sessionId: string, session: { runtime_id: string; session_id: string }, workspaceId: string,
-  model: { provider_id: string; model_id: string }) => {
+  model: { provider_id: string; model_id: string } | null) => {
   const { context, projectId, following } = a;
   if (!context.services?.background) throw new ActionError("actions.unredeemed", "Background jobs are required to follow the round", { text_key: "common.error.unavailable" });
   let begin!: (accepted: { run: { session_id: string; run_id: string }; receipted: boolean } | null) => void;
@@ -53,6 +54,10 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
   async function followRound(control: PluginJobControl, round: NonNullable<Parameters<typeof begin>[0]>) {
     const { run } = round;
     let since: string | null = null, shape = "";
+    // A call refused after its Run was accepted has nothing told in its name.
+    const notices = round.receipted ? sessionNotices(context, sessionId, () => execution.sessions.get(projectId, sessionId)) : undefined;
+    // The last round's end is old news once another starts.
+    await notices?.over();
     for (;;) {
       // As the installation (R8): the job's signal ends the wait, and its check drops an answer that arrives after the job lost its authority.
       const waited: { version: string; view: AgentRunView } = await context.services!.actions!.invoke(agent.waitRun, [session, run, since, 25_000],
@@ -72,6 +77,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
           && current.runtime_session_id === session.session_id && current.state !== "queued"
           && (terminal || (!current.archived && current.updated_at === record.updated_at)));
       }
+      await notices?.asks(view);
       if (!isTerminalOrReconcilingAgentPhase(view.phase)) continue;
       // Notification only: terminal does not mean every tool succeeded or that a file changed.
       // The activation-owned events client rejects publication after stop/revocation.
@@ -82,7 +88,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       if (view.phase !== "reconcile-required" && await a.waits.openWaitOf(execution.sessions.get(projectId, sessionId)).catch(() => undefined)) {
         const latest = execution.sessions.get(projectId, sessionId);
         await execution.sessions.setState(control.beforeEffect, projectId, sessionId, "queued", nextUpdatedAt(latest.updated_at));
-      }
+      } else await notices?.ended(view);
       if (round.receipted && view.phase === "completed") {
         const beforeWrite = codingJobWrite(control);
         await codingActions(context, beforeWrite).invoke(memoryLearningActions.enqueue, run,
@@ -108,7 +114,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
 function originalForStart(body: Record<string, unknown>, beforeWrite: CodingBeforeWrite) {
   const original = beforeWrite.original_input;
   if (!original || original.text !== body.task || body.material_notice_offsets !== undefined || body.repeat_run_id !== undefined || body.plan_revision !== undefined || body.plan_version_uuid !== undefined || body.reask !== undefined
-    || body.continued_from !== undefined || body.continue_plan_of !== undefined || body.origin_task !== undefined || body.wait_for !== undefined) return undefined;
+    || body.continued_from !== undefined || body.continue_plan_of !== undefined || body.origin_task !== undefined || body.wait_for !== undefined || body.board_go_on !== undefined) return undefined;
   const { input_id, text, written_by, occurred_at } = original;
   return { input_id, text, written_by, occurred_at };
 }
@@ -281,8 +287,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     writers = tasks.map(row => ({ directory: row.directory, task: row.task, branch: row.branch, base_commit: row.base_commit }));
   } else if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingErrors.invalid("Writer assignments require parallel mode", { key: "coding.server.parallel-only" });
   // The one model list the platform keeps (`services.model`, PG-047): the chosen model must be on it and able to run now.
-  const model = execution.models.requireChoice(body.provider_id, body.model_id);
-  const effort = chosenEffort(body, model);
+  const chosen = chosenModel(execution.models, body), model = chosen && { provider_id: chosen.provider_id, model_id: chosen.model_id };
+  const effort = chosenEffort(body, chosen);
   const roles = await codingActions(context, beforeWrite).invoke(agent.availableRoles, [record.runtime_id]);
   const availability = roles.find((entry) => entry.role_id === role);
   if (!availability?.available) throw availability?.reason ? new ActionError("actions.input_invalid", "Selected role is unavailable", { text_key: "coding.server.role-unavailable" }) : codingErrors.invalid("Selected role is unavailable", { key: "coding.server.role-unavailable" });
@@ -298,7 +304,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   // organizing triggered by listing.
   const codeRevision = await roundCodeRevision(a, beforeWrite, workspace.workspace_id, tree);
   // Validate the session's Goal and reask source before listing project knowledge.
-  const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, control);
+  const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, beforeWrite);
   const text_materials: AgentTextMaterial[] = [];
   if (plan) text_materials.push(planMaterial(plan));
   if (goal) text_materials.push(goal.material);
@@ -341,11 +347,9 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     queued, ...(answer ? { resume_answer: answer } : {}),
     // What the space has reaches the round through the platform's gateway; the role and its Character narrow it (decision 118).
     action_gateway: true,
-    // No turn limit of Coding's own. Left out, the Runtime would stop the round at its default of 20.
-    budget: { max_turns: Number.MAX_SAFE_INTEGER },
-    model_selection: { provider_id: model.provider_id, model_id: model.model_id }, ...(effort ? { reasoning_effort: effort } : {}), skills: chosenSkills, ...(body.auto_skills === false ? { auto_skills: false as const } : {}), mcp_sources: chosenMcpSources }]);
+    ...(model ? { model_selection: model } : {}), ...(effort ? { reasoning_effort: effort } : {}), skills: chosenSkills, ...(body.auto_skills === false ? { auto_skills: false as const } : {}), mcp_sources: chosenMcpSources }]);
   if (planStartKey) { await beforeWrite(); beforeWrite.assert_current(); context.services!.storage!.set(planStartKey, PLAN_STARTING); }
-  const follower = follow(a, execution, record.session_id, session, workspace.workspace_id, { provider_id: model.provider_id, model_id: model.model_id });
+  const follower = follow(a, execution, record.session_id, session, workspace.workspace_id, model);
   let run, receipted = false;
   try { run = await start(); } catch (error) { follower.cancel(); throw error; }
   try {
@@ -358,7 +362,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     await beforeWrite(); beforeWrite.assert_current();
     if (codeRevision) context.services!.storage!.set(`code-revision:${record.session_id}:${run.ref.run_id}`, codeRevision);
     pinCharacter?.();
-    const direct = !plan && !reask && !continued_from && !body.resumes && body.repeat_run_id === undefined;
+    const direct = !plan && !reask && body.board_go_on === undefined && !continued_from && !body.resumes && body.repeat_run_id === undefined;
     const cleared_input_revision = direct && savedInput.draft === body.task
       && await execution.sessions.inputs.clearIfUnchanged(beforeWrite, record.session_id, savedInput.revision) ? savedInput.revision + 1 : undefined;
     // An untitled session keeps its marker here; the round's follower asks the model for a title once it has started (session-naming.ts).
@@ -366,7 +370,9 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     await execution.sessions.roundStarted(beforeWrite, projectId, record.session_id, nextUpdatedAt(latest.updated_at), null);
     // How this round was started, so a round woken later (an answer arrived) starts the same way.
     // A round woken later is a plain round in the same way of working: without the plan it ran or the directory split.
-    saveRound(context.services!.storage!, run.ref, { ...receipt,
+    // The Goal this round went by becomes the conversation's with it: a start that failed leaves the next one to say the Goal had changed.
+    if (goal) { goal.link(); execution.goalTitles.remember(record.goal_id!, goal.snapshot.goal.title); }
+    saveRound(context.services!.storage!, run.ref, { ...receipt, ...(goal?.changed ? { goal_changed: true as const } : {}),
       ...(writers ? { writers } : {}), ...(tree ? { in_worktree: true as const } : {}) });
     saveStart(context.services!.storage!, run.ref, { intent: body.intent === "parallel" ? "execute" : body.intent, provider_id: body.provider_id, model_id: body.model_id,
       ...(effort ? { reasoning_effort: effort } : {}),
@@ -374,6 +380,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       ...(chosenSkills.length ? { skills: chosenSkills } : {}),
       ...(chosenMcpSources.length ? { mcp_sources: chosenMcpSources } : {}),
       ...(body.auto_skills === false ? { auto_skills: false } : {}),
+      ...(body.handed_over === true ? { handed_over: true } : {}),
       ...savedOrigin, origin_run_id: run.ref.run_id });
     receipted = true;
     return { run, ...(cleared_input_revision===undefined?{}:{cleared_input_revision}) };

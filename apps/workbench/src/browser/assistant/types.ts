@@ -128,7 +128,7 @@ export interface Tray {
 export interface Editor {
   boundPage: BarReceiver | null; declined: BarReceiver | null;
   mountedEditor: string | null; draftRestoredMount: string | null;
-  itemScopeDismissed: boolean; handedOver: boolean; sending: number;
+  itemScopeDismissed: boolean; sending: number;
 }
 export type Put = (child: HTMLElement) => void;
 

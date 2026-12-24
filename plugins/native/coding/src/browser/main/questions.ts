@@ -99,7 +99,7 @@ function bind(page: Page, card: QuestionCard, key: string, run: QuestionRun, que
   if (!note) return;
   const asking: Asking = { page, card, note, id, key, run, question, client: null };
   asking.client = card.ix = host.interaction(card, {
-    onAction: () => void continueRound(page, null, { run_id: run.ref.run_id, pending_id: question.pending_id }),
+    onAction: () => void continueRound(page, null, { reask: { run_id: run.ref.run_id, pending_id: question.pending_id } }),
     onChange: () => {
       remember(asking);
       draft.later(() => {

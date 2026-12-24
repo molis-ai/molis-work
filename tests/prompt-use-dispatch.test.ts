@@ -178,7 +178,7 @@ test(`a paged instruction is used only when its own text reaches a model request
       { material_id: id, title, ...evidence, instruction_prompt_id: guide.prompt_id, ...(mode === "explicit" ? { read_by_range: true as const } : {}) },
       { material_id: mode === "sibling id" ? "notes.1" : "extra", title, ...evidence, instruction_prompt_id: unused.prompt_id, read_by_range: true },
     ] },
-    { authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"], host_tools: ["read-file"] }] } });
+    { authorizedDirectories: [home], prompts, manifest: { roles: [{ role_id: "reader", name: "Read", prompts: ["reader"], host_tools: ["read-file"] }] } });
   const view = await new Promise<AgentRunView>(resolve => {
     const off = adapter.observe(run.ref, value => {
       if (["completed", "failed", "cancelled", "stopped"].includes(value.phase)) { queueMicrotask(() => off()); resolve(value); }
@@ -229,7 +229,7 @@ test("a paged task keeps exact attribution when the next run first reads its not
   const start = async ({ text, ...marks }: typeof request) => {
     const call_id = newCallId();
     const run = await runtime.host.start("prologue", { ...owner, directory, session, role_id: "reader", task: text, ...marks },
-      { call_id, authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"], host_tools: ["read-file"] }] } });
+      { call_id, authorizedDirectories: [home], prompts, manifest: { roles: [{ role_id: "reader", name: "Read", prompts: ["reader"], host_tools: ["read-file"] }] } });
     assert.equal(run.frozen.call_id, call_id);
     const view = await new Promise<AgentRunView>(resolve => {
       const off = runtime.adapter.observe(run.ref, value => {

@@ -4,6 +4,7 @@ import test from "node:test";
 import { CODING_DATABASE, CodingSessionStore, codingAgentManifest, projectCheckpoints, projectSubagents } from "@molis-ai/molis-work-plugin-coding";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { withDefaults } from "@molis-ai/molis-work-service-agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import {
   agentHostCapabilities as agent,
@@ -216,7 +217,6 @@ test("P1-54: POST /delegations keeps a 120,000-character task whole without a 10
   assert.equal((JSON.parse(sentBody) as { task: string }).task, longTask);
 });
 
-test("P1-93: Coding unknown-window compaction threshold is nine tenths of the assumed window, like the rest", () => {
-  assert.equal(codingAgentManifest.compaction?.above_tokens, 108_000);
-  assert.equal(codingAgentManifest.compaction?.window_ratio, 0.9);
+test("P1-93: Coding goes by the platform's line for a full window, like the rest", () => {
+  assert.equal(withDefaults(codingAgentManifest).conversation.full.window_ratio, 0.9);
 });

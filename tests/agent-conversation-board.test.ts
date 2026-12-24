@@ -8,14 +8,14 @@ import { join } from "node:path";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentConversationBoardView, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentConversationBoardView, AgentRunRef, AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
-import { conversationBoardView } from "../horizontal/agent-host/dist/adapters/prologue-board-view.js";
+import { goalVerifier } from "../horizontal/agent-host/dist/adapters/prologue-board-view.js";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -30,7 +30,7 @@ const plan = { source: { version_uuid: randomUUID() }, title: "写志愿者提�
   steps: [{ id: "step-1", title: "写提醒", acceptance: "提醒写好" }, { id: "step-2", title: "发出去", acceptance: "发给全部志愿者" }] };
 
 /** A Coding conversation whose model is `reply`: it is told the round's step board, which turn this is and its own adapter. */
-async function conversation(t: TestContext, reply: (turn: number, plan: number, adapter: Adapter) => Promise<Response> | Response) {
+async function conversation(t: TestContext, reply: (turn: number, board: AgentStepBoard, adapter: Adapter) => Promise<Response> | Response) {
   const root = await mkdtemp(join(tmpdir(), "molis-conversation-board-"));
   const home = await mkdtemp(join(tmpdir(), "molis-conversation-board-home-"));
   t.after(() => Promise.all([rm(root, { recursive: true, force: true }), rm(home, { recursive: true, force: true })]));
@@ -40,7 +40,7 @@ async function conversation(t: TestContext, reply: (turn: number, plan: number, 
     const body = JSON.parse(init.body);
     const snapshot = compactionAnswer(body);
     if (snapshot !== undefined) return response(snapshot);
-    return reply(++turn, (await adapter.read(await run.promise)).step_board!.plan, adapter);
+    return reply(++turn, (await adapter.read(await run.promise)).step_board!, adapter);
   });
   const adapter = await createPrologueNodeAdapter({
     budgets: DEFAULT_ASSISTANT_BUDGETS, permissions: testPermissionService({ cautious: ["board"] }), boardPermission: sameProjectBoards,
@@ -66,14 +66,19 @@ async function conversation(t: TestContext, reply: (turn: number, plan: number, 
 }
 type Adapter = Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
 
-// 91-2T: the conversation board a page shows is the board the AI works on, read by the Host. The AI here takes up a step and
-// finishes its round without writing a single note, and the board still says who holds what, where each stands and since when.
+// 91-2T: the conversation board a page shows is the board the AI works on, read by the Host. The AI here has taken up a step and
+// not written a single note when the page looks, and the board still says who holds what, where each stands and since when.
 test("with no note from the AI, the conversation board still shows who holds each task, where it stands and since when", { timeout: 45_000 }, async t => {
   let during: AgentConversationBoardView | undefined;
   const { adapter, session, start } = await conversation(t, async (turn, board, adapter) => {
-    if (turn === 1) return response("", { name: "board-open", input: { node: `plan-${board}.step-1` } });
+    if (turn === 1) return response("", { name: "board-open", input: { node: `plan-${board.plan}.step-1` } });
     if (turn === 2) during = await adapter.conversationBoard!.read(session);
-    return response("写好了。");
+    // The round keeps to its plan, so it finishes both steps before its last words.
+    const finish = (step: string) => response("", { name: "board-report", input: { board: board.taskboard_id, version: board.version, node: `plan-${board.plan}.${step}`, state: "succeeded", note: "写好了" } });
+    if (turn === 2) return finish("step-1");
+    if (turn === 3) return response("", { name: "board-open", input: { node: `plan-${board.plan}.step-2` } });
+    if (turn === 4) return finish("step-2");
+    return response("都写好了。");
   });
 
   // A page follows the board from before the round starts: what it has first is the empty board, then each change in order.
@@ -94,7 +99,6 @@ test("with no note from the AI, the conversation board still shows who holds eac
   assert.deepEqual(writing!.holder, { kind: "session", relation: "self", session_id: session.session_id });
   assert.equal(writing!.attempt?.session_id, session.session_id);
   assert.equal(writing!.attempt?.run_id, started.run_id);
-  assert.deepEqual(writing!.attempt?.commands, []);
   assert.equal(typeof writing!.started_at_ms, "number");
   assert.equal(sending!.state, "queued");
   assert.equal(sending!.started_at_ms, undefined);
@@ -125,7 +129,7 @@ for (const [what, tool, phase] of [
 ] as const) {
   test(`a running task whose round waits for ${what} is the person's on the board`, { timeout: 45_000 }, async t => {
     const { adapter, session, start } = await conversation(t, async (turn, board) =>
-      turn === 1 ? response("", { name: "board-open", input: { node: `plan-${board}.step-1` } }) : turn === 2 ? response("", tool) : response("好了。"));
+      turn === 1 ? response("", { name: "board-open", input: { node: `plan-${board.plan}.step-1` } }) : turn === 2 ? response("", tool) : response("好了。"));
     const frames: AgentConversationBoardView[] = [];
     let failures = 0;
     const stop = adapter.conversationBoard!.observe(session, view => frames.push(view), () => failures++);
@@ -140,19 +144,34 @@ for (const [what, tool, phase] of [
   });
 }
 
-// 62-4B-1f (AEG-05): a step's record names what its round really did, from the runtime's own receipts, never from what the model
-// reported: the commands it ran and the files it wrote, each by the pointer the runtime recorded it under.
-test("a step's current attempt names the commands its round ran and the files it wrote, in the runtime's order", () => {
-  const effectRef = (id: string) => ({ kind: "effect", id, revision: 1 });
-  const attempt = (generation: number, run: string, receipts: unknown[]) =>
-    ({ id: run, generation, session: { kind: "session", id: "talk", revision: 1 }, run: { kind: "run", id: run, revision: 1 }, requestKey: run, state: "settled", startedAtMs: 1, receipts });
-  const node = { id: "write", generation: 2, title: "写志愿者提醒", state: "succeeded", dependsOn: [], assignee: { kind: "session", id: "talk" }, attempts: [
-    attempt(1, "earlier", [{ kind: "file", effectRef: effectRef("e0"), checkpointId: "cp-earlier" }]),
-    attempt(2, "now", [{ kind: "file", effectRef: effectRef("e1"), checkpointId: "cp-1" }, { kind: "command", effectRef: effectRef("e2"), commandId: "cmd-1" },
-      { kind: "file", effectRef: effectRef("e3"), checkpointId: "cp-2" }]),
-  ] };
-  const board = { ref: { kind: "task-board", id: "board", revision: 1 }, version: 3, nodes: [node] };
-  const view = conversationBoardView({ subagents: { list: () => [] } } as never, board as never, "talk", new Map(), () => undefined);
-  assert.deepEqual(view.tasks[0]!.attempt, { session_id: "talk", run_id: "now", commands: ["cmd-1"], checkpoints: ["cp-1", "cp-2"] },
-    "only this handling's attempt counts: an earlier generation's writes are not this one's");
+// 2A-2: two waits side by side in one conversation. The round that goes on with the first step cannot report what came back under the
+// second, whose wait starts a round of its own.
+test("a round is not held by a step whose wait goes on in a round of its own, nor by what came back under it", async () => {
+  const step = (id: string, state: string, more: object = {}) => ({ id, generation: 1, title: id, state, dependsOn: [], assignee: { kind: "session", id: "talk" }, attempts: [], reports: [], ...more });
+  const mine = step("module", "succeeded", { addedIn: { run: "before" }, attempts: [{ run: { id: "now" }, generation: 1 }] }), back = step("docs.part", "running", { parent: "docs" });
+  const check = goalVerifier({ held: () => false, check: () => undefined } as never);
+  const standing = async (...nodes: object[]) => (await check({ session: { id: "talk" }, run: { id: "now" }, params: { own: true }, signal: new AbortController().signal, board: { ref: { id: "board" }, nodes: [mine, ...nodes] } } as never)).status;
+  assert.equal(await standing(step("docs", "waiting"), back), "met", "its wait is still open");
+  assert.equal(await standing(step("docs", "ready", { continuation: { state: "eligible" } }), back), "met", "its wait is over and the platform starts its round");
+  assert.equal(await standing(step("docs", "running", { continuation: { state: "started" } }), back), "continue", "taken up in this round, what came back is this round's to finish");
+  assert.equal(await standing(step("print", "ready")), "continue", "the list it took a step of again counts whole");
+});
+
+// 2A-2: what a step's helper left unfinished under it is that step's, whoever tried it first.
+test("a round goes on with what a sub-task left unfinished under a step of its own, and leaves an earlier list alone while it does something new", async () => {
+  const step = (id: string, state: string, more: object = {}) => ({ id, generation: 1, title: id, state, dependsOn: [], attempts: [], reports: [], ...more });
+  const check = goalVerifier({ held: () => false, check: () => undefined } as never), by = (run: string) => ({ attempts: [{ run: { id: run }, generation: 1 }] });
+  const standing = async (...nodes: object[]) => (await check({ session: { id: "talk" }, run: { id: "now" }, params: { own: true }, signal: new AbortController().signal, board: { ref: { id: "board" }, nodes } } as never)).status;
+  const part = step("docs.part", "running", { parent: "docs", ...by("helper") });
+  assert.equal(await standing(step("docs", "running", by("now")), part), "continue");
+  assert.equal(await standing(step("docs", "running", by("before")), part, step("typo", "succeeded", by("now"))), "met");
+});
+
+// 2A-3: a step the person put on the list is part of it, for a round that works from the list and for no other.
+test("a round goes on with a step the person added while it works on its list, and one that only answers does not", async () => {
+  const step = (id: string, state: string, more: object = {}) => ({ id, generation: 1, title: id, state, dependsOn: [], attempts: [], reports: [], ...more });
+  const check = goalVerifier({ held: () => false, check: () => undefined } as never), added = step("user-1a2b3c", "ready");
+  const standing = async (...nodes: object[]) => (await check({ session: { id: "talk" }, run: { id: "now" }, params: { own: true }, signal: new AbortController().signal, board: { ref: { id: "board" }, nodes } } as never)).status;
+  assert.equal(await standing(step("draft", "succeeded", { addedIn: { run: "now" } }), added), "continue");
+  assert.equal(await standing(step("draft", "succeeded", { addedIn: { run: "before" } }), added), "met");
 });

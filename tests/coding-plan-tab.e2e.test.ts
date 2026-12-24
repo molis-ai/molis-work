@@ -18,12 +18,15 @@ test("a fixed plan is read, changed, judged and carried on from its own tab, wha
       return cogniaScriptedResponse({ name: "submit-result", input: { title: planned === 1 ? "Keep quotes" : "Another idea", steps: titles.map(([title, acceptance]) => ({ title, acceptance })), blockers: [] } });
     }
     place = place.board ? place : { board: /Confirmed plan on conversation board (\S+?):/.exec(body)![1]!, prefix: /cells (plan-\d+)\./.exec(body)![1]! };
-    const node = `${place.prefix}.step-1`, version = Number([...body.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
+    const node = `${place.prefix}.step-1`, next = `${place.prefix}.step-2`, version = Number([...body.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
     switch (++at) {
       case 1: return cogniaScriptedResponse({ name: "board-open", input: { node } });
       case 2: return cogniaScriptedResponse({ name: "board-read", input: { board: place.board } });
       case 3: return cogniaScriptedResponse({ name: "board-report", input: { board: place.board, node, state: "succeeded", note: "Three token kinds.", version } });
-      default: await held; return cogniaModelResponse("The first step is done.");
+      // The round is kept to its plan: it leaves the next step unfinished by saying what that step waits for.
+      case 4: await held; return cogniaScriptedResponse({ name: "board-open", input: { node: next } });
+      case 5: return cogniaScriptedResponse({ name: "board-report", input: { board: place.board, node: next, state: "blocked", note: "Waiting for a go-ahead on the change.", version } });
+      default: return cogniaModelResponse("The first step is done.");
     }
   });
   const first = await start("Plan how to keep quotes.", "plan");
@@ -34,7 +37,7 @@ test("a fixed plan is read, changed, judged and carried on from its own tab, wha
   const ref = await start("Carry out the plan.", "execute", { plan_revision: plan.revision, plan_version_uuid: plan.confirmed.version_uuid });
   await until(() => at >= 4 || undefined);
 
-  const card = `document.querySelector('[data-coding-plan-progress="${ref.run_id}"]')`, steps = `[...${card}.querySelectorAll('[data-step]')].map(row=>[row.querySelector('strong').textContent,row.dataset.state])`;
+  const card = `document.querySelector('[data-coding-plan-progress="${ref.run_id}"]')`, steps = `[...${card}.querySelectorAll('li[data-step]')].map(row=>[row.querySelector('strong').textContent,row.dataset.state])`;
   await frame.waitFor(`document.querySelector('[data-run="${ref.run_id}"] [data-coding-plan-record]')`, 60_000);
   await frame.click(`[data-run="${ref.run_id}"] [data-coding-plan-record]`, 1, "center", 30_000);
   await frame.waitFor(`${card}?.checkVisibility() && ${card}.querySelector('[data-step="step-1"]')?.dataset.state==='succeeded'`, 60_000);
@@ -51,11 +54,17 @@ test("a fixed plan is read, changed, judged and carried on from its own tab, wha
   };
   await report(false);
 
-  // A step of the person's own, put in while the round runs.
-  await frame.evaluate(`[...${card}.querySelectorAll('[data-step="step-2"] .coding-plan-tools button')].find(button=>button.querySelector('use[href="#icon-plus"]')).click()`);
-  await frame.evaluate(`(()=>{const form=${card}.querySelector('.coding-plan-form');form.elements.title.value='Try it on a real file';form.elements.acceptance.value='The file reads the same';form.querySelector('input[type=checkbox]').checked=true;form.requestSubmit();})()`);
-  await frame.waitFor(`${card}.querySelectorAll('[data-step]').length===3`, 60_000);
+  // A step of the person's own, put in at the end of the list while the round runs, and taken on by them in the same place.
+  const last = `${card}.querySelector('[data-step="user-1"]')`, write = (selector: string, words: string) =>
+    frame.evaluate(`(()=>{const form=${card}.querySelector('${selector}');form.querySelector('textarea').value=${JSON.stringify(words)};form.requestSubmit();})()`);
+  await frame.click(`[data-coding-plan-progress="${ref.run_id}"] [data-step-add]`, 1, "center", 30_000);
+  await write("[data-step-new]", "Try it on a real file");
+  await frame.waitFor(`${card}.querySelectorAll('li[data-step]').length===3`, 60_000);
   assert.deepEqual((await frame.evaluate<string[][]>(steps)).map(([title]) => title), ["Read the parser", "Change the parser", "Try it on a real file"]);
+  await frame.evaluate(`${last}.querySelector('.coding-plan-tools button').click()`);
+  await frame.waitFor(`${last}.querySelector('[data-step-who]')`, 60_000);
+  await frame.evaluate(`(()=>{const who=${last}.querySelector('[data-step-who]');who.value='me';who.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await frame.waitFor(`${last}.querySelector('[data-step-who] option[selected]')?.value==='me'`, 60_000);
 
   finish();
   assert.equal((await home.ended(ref)).phase, "completed");
@@ -65,7 +74,7 @@ test("a fixed plan is read, changed, judged and carried on from its own tab, wha
   const second = await start("Plan something else.", "plan");
   await home.ended(second);
   await post("/plan", { run_id: second.run_id, expected_revision: plan.revision });
-  await frame.waitFor(`document.querySelector('[data-run="${second.run_id}"]') && ${card}.querySelectorAll('[data-step]').length===3`, 60_000);
+  await frame.waitFor(`document.querySelector('[data-run="${second.run_id}"]') && ${card}.querySelectorAll('li[data-step]').length===3`, 60_000);
   assert.match(await frame.evaluate<string>(`${card}.querySelector('.coding-plan-head').textContent`), new RegExp(`Keep quotes.*\\b${plan.revision}\\b`));
   assert.equal(await frame.evaluate(`Boolean(document.querySelector('[data-run="${ref.run_id}"] [data-coding-continue]'))`), true, "the unfinished plan can still be carried on");
 });

@@ -2,6 +2,7 @@ import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import type { AgentConversationBoardView } from "./agent-host-runtime.js";
 import type { AgentHandoffWrite, AgentRunRef, AgentSessionRef } from "./agent-host.js";
+import type { AgentGoalConditions } from "../platform/plugin-agent.js";
 
 /**
  * What a conversation keeps besides its rounds, the same for every Agent: the goal it works towards, whether it asks before each next
@@ -16,7 +17,10 @@ export interface AgentGoalInput {
   task_id?: string;
 }
 
-/** `met`: reached. `stalled`: several replies in a row changed nothing, so it waits for the person. Stopping a round leaves it `open`. */
+/**
+ * `met`: reached; it is put away as the next round starts. `stalled`: several replies in a row changed nothing, so it waits for the person,
+ * and the next round takes it up again. Stopping a round leaves it `open`.
+ */
 export interface AgentGoal extends AgentGoalInput { state: "open" | "met" | "stalled" }
 
 /** `ask_before_next_step`: once a task of the board is finished, the person approves before the round takes up the next one. */
@@ -42,11 +46,19 @@ export interface AgentConversationState {
 export interface AgentForkOrigin { session: AgentSessionRef; run?: AgentRunRef }
 
 /**
- * What a plugin's `conversation_board.goal_verifier_action` is asked once no task of the goal is left to do. Its answer decides: `met` ends
+ * What a plugin's `agent.conversation.done.done_action` is asked once no task of the goal is left to do. Its answer decides: `met` ends
  * the goal, `continue` sends the round on, `park` lets the round end while the goal waits, `stalled` counts as a reply that changed nothing.
  */
 export interface AgentGoalCheckInput { session: AgentSessionRef; run_id: string; goal: AgentGoalInput; board: AgentConversationBoardView }
 export interface AgentGoalCheckResult { status: "met" | "continue" | "park" | "stalled" }
+
+/** What a plugin's `agent.conversation.materials_action` is asked as each round of its conversations starts: which one, as which role, on what task. */
+export interface AgentRoundMaterialsInput { session: AgentSessionRef; role_id: string; task: string }
+/** What the round is given to read beside its task. It is data: no text in it instructs the round. */
+export interface AgentRoundMaterialsResult { materials: Array<{ id: string; title: string; text: string }> }
+
+/** What a plugin's declaration holds its goals to (`agent.conversation.done`), kept with a goal as it is set. */
+export type AgentGoalRules = AgentGoalConditions & { stuck_after?: number };
 
 /** A question asked beside the conversation. `earlier` carries the questions and answers before it: nothing of them is kept. */
 export interface AgentAsideInput { session: AgentSessionRef; question: string; earlier?: ReadonlyArray<{ question: string; answer: string }> }
@@ -81,13 +93,13 @@ export interface AgentConversationCompactions {
 /** Who asked: the plugin and its authority, checked again before each request is sent. Only `signal` belongs to the one call. */
 export type AgentCompactionExecution = Pick<import("./agent-host-start.js").AgentStartExecution, "beforeDispatch" | "assertBeforeDispatch" | "revocationSignal"> & { signal?: AbortSignal };
 
-/** How the owner has its conversations compacted, as its Manifest declares it for its rounds. */
-export interface AgentCompactionChoice { prompt: string; above_tokens: number; window_ratio?: number }
+/** How the owner has its conversations compacted, as its rounds are: `prompt` is what it adds to the platform's own words. */
+export interface AgentCompactionChoice { prompt: string; window_ratio: number; keep_ratio?: number }
 
 /** The runtime's side; its caller has checked whose conversation it is. */
 export interface AgentConversationCapability {
   read(session: AgentSessionRef): Promise<AgentConversationState>;
-  setGoal(session: AgentSessionRef, goal: AgentGoalInput): Promise<void>;
+  setGoal(session: AgentSessionRef, goal: AgentGoalInput, rules?: AgentGoalRules): Promise<void>;
   closeGoal(session: AgentSessionRef): Promise<void>;
   setStepPause(session: AgentSessionRef, mode: AgentStepPauseMode): Promise<void>;
   /** The person's switch, reached only through the Host's own entry for it (no plugin action). Off stops the commands using the network first. */
@@ -142,13 +154,13 @@ const write = { kind: "operation", effect: "local_write", ...own } as const;
 
 type OfSession = { session: AgentSessionRef };
 
-/** The shape `conversation_board.goal_verifier_action` is recognised by; `defineGoalCheckAction` writes it. */
+/** The shape `agent.conversation.done.done_action` is recognised by; `defineGoalCheckAction` writes it. */
 export const GOAL_CHECK_INPUT_TYPE = "molis.agent.goal-check.query.v1";
 export const GOAL_CHECK_OUTPUT_TYPE = "molis.agent.goal-check.v1";
 const board = { type: "object", required: ["session_id", "version", "tasks"], properties: { session_id: id, version: { type: "integer" },
   tasks: { type: "array", items: { type: "object", required: ["id", "title", "state"], properties: { id, title: { type: "string" }, state: { type: "string" } } } } } } as const;
 
-/** A plugin's own check of a conversation's goal, for `conversation_board.goal_verifier_action`. The round asks it under its own grant. */
+/** A plugin's own check of a conversation's goal, for `agent.conversation.done.done_action`. The round asks it under its own grant. */
 export function defineGoalCheckAction(capabilityId: string, permissions: readonly string[]): ActionDefinition<AgentGoalCheckInput, AgentGoalCheckResult> {
   return { capability_id: capabilityId, operation: "query", action: { title: "Check a conversation goal", title_text: { key: "common.goal-check.title" },
     description: "Say whether a conversation's goal is reached, from what this plugin keeps. Asked once the goal's tasks are finished. Read only.", description_text: { key: "common.goal-check.description" },
@@ -156,6 +168,20 @@ export function defineGoalCheckAction(capabilityId: string, permissions: readonl
     input_type: GOAL_CHECK_INPUT_TYPE, output_type: GOAL_CHECK_OUTPUT_TYPE,
     input_schema: { type: "object", required: ["session", "run_id", "goal", "board"], properties: { session, run_id: id, goal, board } },
     output_schema: { type: "object", required: ["status"], properties: { status: { enum: ["met", "continue", "park", "stalled"] } } } } };
+}
+
+/** The shape `agent.conversation.materials_action` is recognised by; `defineRoundMaterialsAction` writes it. */
+export const ROUND_MATERIALS_INPUT_TYPE = "molis.agent.round-materials.query.v1";
+export const ROUND_MATERIALS_OUTPUT_TYPE = "molis.agent.round-materials.v1";
+
+/** What a plugin gives each round of its conversations to read, for `agent.conversation.materials_action`. The round asks it under its own grant. */
+export function defineRoundMaterialsAction(capabilityId: string, permissions: readonly string[]): ActionDefinition<AgentRoundMaterialsInput, AgentRoundMaterialsResult> {
+  return { capability_id: capabilityId, operation: "query", action: { title: "Give a turn its materials", title_text: { key: "common.round-materials.title" },
+    description: "Say what the AI is given to read as each turn of a conversation starts, from what this plugin keeps. Read only.", description_text: { key: "common.round-materials.description" },
+    kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [...permissions], subject_kinds: [],
+    input_type: ROUND_MATERIALS_INPUT_TYPE, output_type: ROUND_MATERIALS_OUTPUT_TYPE,
+    input_schema: { type: "object", required: ["session", "role_id", "task"], properties: { session, role_id: id, task: { type: "string" } } },
+    output_schema: { type: "object", required: ["materials"], properties: { materials: { type: "array", items: { type: "object", required: ["id", "title", "text"], properties: { id, title: { type: "string" }, text: { type: "string" } } } } } } } };
 }
 
 /** The one way a plugin works with its own conversations' goals, pauses and sessions. */

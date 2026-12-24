@@ -1,3 +1,4 @@
+import type { PluginDueChange, PluginDueWatch } from "../platform/plugin-capability-specs.js";
 import type { DueRepeat } from "../platform/recurrence.js";
 
 /**
@@ -18,7 +19,11 @@ export interface DueEntryRecord extends DueEntryOwner {
   readonly source: DueEntrySource;
   /** The rule or interval of an entry that repeats. */
   readonly repeat?: DueRepeat;
+  /** Set as it is handed over, on an entry that waited for an object to change; `upto` is the last change it hands over. */
+  readonly change?: PluginDueChange & { readonly upto: number };
 }
+/** `PluginDueWatch` with every part said. */
+export interface DueWatch extends Required<PluginDueWatch> {}
 /** A time reached past the missed grace (`RUN_MISSED_GRACE_MS`): kept, never run. */
 export interface DueExpiredRecord extends DueEntryRecord {
   readonly expired_at: string;

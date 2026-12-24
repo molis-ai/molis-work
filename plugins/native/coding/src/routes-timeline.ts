@@ -1,4 +1,4 @@
-import { codingData, sessionTitleFor, codingErrors, codingRefusalText, codingText } from "./words.js";
+import { sessionTitleFor, codingErrors, codingRefusalText, codingText } from "./words.js";
 import { withoutRemovedWriters } from "./removed-worktrees.js";
 import { sessionState } from "./projection.js";
 import { withRound, visibleRun } from "./rounds.js";
@@ -10,90 +10,22 @@ import { savedMaterials } from "./materials.js";
 import { type CodingActivation, selected, savedBudget, priorityOf } from "./route-activation.js";
 import { codingInFlightCaller, isInvalidInputError, rethrowIfCancelledOrDenied } from "./errors.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite, bodyOf, savedSkills, mcpSources } from "./route-entry.js";
-import { filled, nextConfiguration, text } from "./run-inputs.js";
+import { nextConfiguration, text } from "./run-inputs.js";
 import { codingRunForDisplay, codingSessionUsage, SESSION_PAGE, summariesFingerprint } from "./session-window.js";
 import { codingRoundPlans, stepVerdictKey } from "./report.js";
 import type { PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView, type AgentStepAmendment, agentOfferActions } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentBoardChange, type AgentRunView, agentOfferActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { isValidFibonacciStoryPoints } from "./active-steps.js";
 import { draftActionCard, type ActionCard, type ActionCardPorts, type ActionCardRefusal, type CardStore } from "@molis-ai/molis-work-plugin-sdk";
 import type { CodingSessionRecord } from "./store.js";
 
 /** Coding routes for a session's timeline: its rounds as they run and as recorded, the TaskBoard, recovery and rewind, messages and background commands. */
 
-/** The supplement a new step is for, as the page names it; the Host checks it is the round's own (stage 3d-3). */
-function origin(value: unknown): { origin?: string } {
-  if (value === undefined) return {};
-  if (typeof value !== "string" || !value || value.length > 200) throw codingErrors.invalid("Invalid supplement reference", { key: "common.error.invalid" });
-  return { origin: value };
-}
-
-/** A person's plan change, checked before it reaches the Host. */
-function stepAmendment(value: unknown): AgentStepAmendment {
-  const entry = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  const id = (key: string) => { const found = entry[key]; if (typeof found !== "string" || !/^(step|user)-\d{1,3}$/.test(found)) throw codingErrors.invalid("Invalid step reference", { key: "common.error.invalid" }); return found; };
-  const words = (key: string, label: string) => filled(entry[key], label);
-  const optionalWords = (key: string, label: string) => {
-    const found = entry[key];
-    if (found === undefined || found === null) return undefined;
-    if (typeof found !== "string") throw codingErrors.invalid("Required field is empty", { key: "coding.server.field-empty", args: { label: codingText(label) } });
-    const trimmed = found.trim();
-    return trimmed || undefined;
-  };
-  switch (entry.kind) {
-    case "skip": {
-      const reason = optionalWords("reason", "coding.field.skip-reason");
-      return { kind: "skip", node: id("node"), ...(reason ? { reason } : {}) };
-    }
-    case "remove-scope": {
-      const reason = optionalWords("reason", "coding.field.skip-reason");
-      return { kind: "remove-scope", node: id("node"), ...(reason ? { reason } : {}) };
-    }
-    case "estimate": {
-      const points = entry.story_points === null ? null : entry.story_points;
-      if (points !== null && !isValidFibonacciStoryPoints(points)) throw codingErrors.invalid("Invalid Fibonacci estimate", { key: "coding.server.plan-story-points" });
-      const reason = typeof entry.reason === "string" && entry.reason.trim() ? entry.reason.trim() : undefined;
-      return { kind: "estimate", node: id("node"), story_points: points, ...(reason ? { reason } : {}) };
-    }
-    case "progress": {
-      const progress = Number(entry.progress);
-      if (!Number.isFinite(progress) || progress < 0 || progress > 1) throw codingErrors.invalid("Invalid plan amendment", { key: "common.error.invalid" });
-      const basis = optionalWords("basis", "coding.field.result-note") ?? codingText("coding.server.plan-note-progress");
-      return { kind: "progress", node: id("node"), progress, basis };
-    }
-    case "insert": {
-      const points = entry.story_points === undefined || entry.story_points === null ? undefined : entry.story_points;
-      if (points !== undefined && !isValidFibonacciStoryPoints(points)) throw codingErrors.invalid("Invalid Fibonacci estimate", { key: "coding.server.plan-story-points" });
-      const estimateReason = typeof entry.estimate_reason === "string" && entry.estimate_reason.trim() ? entry.estimate_reason.trim() : undefined;
-      const parentId = entry.parent_id === undefined ? undefined : id("parent_id");
-      return {
-        kind: "insert", after: id("after"), title: words("title", "coding.field.new-step"), acceptance: words("acceptance", "coding.field.acceptance"),
-        ...(entry.mine === true ? { mine: true as const } : {}), ...origin(entry.origin),
-        ...(parentId ? { parent_id: parentId } : {}),
-        ...(points !== undefined ? { story_points: points, estimate_source: "human" as const } : {}),
-        ...(estimateReason ? { estimate_reason: estimateReason } : {}),
-      };
-    }
-    case "unblock": {
-      const note = optionalWords("note", "coding.field.decision") ?? codingText("coding.server.plan-note-unblock");
-      return { kind: "unblock", node: id("node"), note };
-    }
-    case "move": if (entry.direction !== "up" && entry.direction !== "down") throw codingErrors.invalid("Unknown step direction", { key: "common.error.invalid" }); return { kind: "move", node: id("node"), direction: entry.direction };
-    case "assign": if (entry.to !== "me" && entry.to !== "session") throw codingErrors.invalid("Unknown step assignee", { key: "common.error.invalid" }); return { kind: "assign", node: id("node"), to: entry.to };
-    case "resolve": {
-      if (entry.state !== "succeeded" && entry.state !== "failed") throw codingErrors.invalid("Unknown step result", { key: "common.error.invalid" });
-      const note = optionalWords("note", "coding.field.result-note") ?? codingText(entry.state === "succeeded" ? "coding.server.plan-note-resolve-done" : "coding.server.plan-note-resolve-failed");
-      return { kind: "resolve", node: id("node"), state: entry.state, note };
-    }
-    case "reconcile": {
-      if (entry.action !== "confirm-done" && entry.action !== "rerun") throw codingErrors.invalid("Invalid plan amendment", { key: "common.error.invalid" });
-      const note = optionalWords("note", "coding.field.result-note") ?? codingText(entry.action === "confirm-done" ? "coding.server.plan-note-reconcile-done" : "coding.server.plan-note-reconcile-rerun");
-      return { kind: "reconcile", node: id("node"), action: entry.action, note };
-    }
-    default: throw codingErrors.invalid("Invalid plan amendment", { key: "common.error.invalid" });
-  }
+/** The runtime session whose board the conversation works on. */
+function boardOf(record: CodingSessionRecord) {
+  if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
+  return { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
 }
 
 /**
@@ -259,36 +191,20 @@ const ROUTES: RouteMaker[] = [
       return codingActions(a.context, beforeWrite).invoke(agent.inspectRecovery, [{ runtime_id: record.runtime_id, session_id: record.runtime_session_id }]);
     });
   },
+  // The person changes a step of the conversation's board. The Host checks and applies it, and tells a running round; the scale of points is Coding's own.
   (a) => {
     const { context, route } = a;
-    return route("coding.plan-amendments", async (request, _api, execution, beforeWrite) => {
-      const record = selected(a, request, execution);
-      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
-      const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
-      const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
-      const ref = snapshot.runs.find(entry => entry.run_id === request.params.runId);
-      if (!ref) throw codingErrors.invalid("Run does not belong to the session", { key: "coding.server.run-elsewhere" });
-      const body = bodyOf(request), amendment = stepAmendment(body.amendment);
-      const before = (await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref])).step_board;
-      const { board } = await context.services!.actions!.invoke(agentCollaborationActions.revise, {
-        ...session,
-        run_id: ref.run_id,
-        amendment,
-      }, codingActionControl(beforeWrite));
-      // The live round learns of the change through the same supplemental channel a person already uses.
-      const affected = amendment.kind === "insert" ? amendment.after : amendment.node;
-      // The board needs display defaults for empty fields. They are not the person's words.
-      const supplied = body.amendment as Record<string, unknown>;
-      const facts = Object.fromEntries(Object.entries(amendment).filter(([key]) => {
-        if (key !== "note" && key !== "basis" && key !== "reason") return true;
-        const value = supplied[key];
-        return typeof value === "string" && value.trim() !== "";
-      }));
-      const note = codingData("plan_amendment", { amendment: facts, affected_title: (before ?? board).nodes.find(node => node.id === affected)?.title,
-        taskboard_id: board.taskboard_id, version: board.version, refresh: "board-read" });
-      try { await context.services!.actions!.invoke(agentInputActions.send, { ...session, run_id: ref.run_id, source: "host", ...note }, codingActionControl(beforeWrite)); return { board, steered: true }; }
-      catch (error) { return { board, steered: false, steer_error: codingRefusalText(error, "coding.error.round-unreachable") }; }
+    return route("coding.change-step", async (request, _api, execution, beforeWrite) => {
+      const change = bodyOf(request).change as AgentBoardChange;
+      if (change?.kind === "estimate" && change.story_points !== null && !isValidFibonacciStoryPoints(change.story_points)) throw codingErrors.invalid("Invalid Fibonacci estimate", { key: "coding.server.plan-story-points" });
+      return context.services!.actions!.invoke(agentCollaborationActions.revise, { ...boardOf(selected(a, request, execution)), change }, codingActionControl(beforeWrite));
     });
+  },
+  // What was done at one step, read when the person opens it.
+  (a) => {
+    const { context, route } = a;
+    return route("coding.step-work", async (request, _api, execution, beforeWrite) =>
+      context.services!.actions!.invoke(agentCollaborationActions.step, { ...boardOf(selected(a, request, execution)), node: request.query?.step ?? "" }, codingActionControl(beforeWrite)));
   },
   (a) => {
     const { context, route } = a;

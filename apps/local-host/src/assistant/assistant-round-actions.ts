@@ -84,6 +84,7 @@ export const assistantActionContext = (work: StoredWork, options: { call_id?: st
   actor_id: ASSISTANT_ACTOR, audit_actor_id: "assistant:" + work.work_id, call_id: options.call_id ?? newCallId(),
   ...(work.session_id ? { runtime_session_id: work.session_id } : {}), project_id: workPartition(work),
   audience: "agent", principal: { kind: "assistant" }, permissions: [], locale: options.locale, signal: options.signal,
+  ...(work.handed_for ? { pieces_of_work: work.handed_for } : {}),
   // An arranging conversation sees the arranging actions and no others; any other conversation never sees them.
   ...(work.arrangement ? { agent_session: ARRANGEMENT_SESSION } : {}),
   // The work speaks for itself in the platform's requirements and acceptance (S-acceptance-subject-owner, S-assistant-delivery-own-object).
@@ -157,8 +158,8 @@ export function assistantRoundActions(
   const supplemented = new Set<string>();
   let context_reader = turn;
   const base = (sessionId = work.session_id ?? undefined, signal?: AbortSignal): ActionCallContext => ({ ...assistantActionContext(work, { call_id: callId, locale, signal }), selected_files, runtime_session_id: sessionId, context_reader,
-    // This round's Skill reads are the Assistant's (`skill_round`, specs/capability-pack/contract-design.md §2.3): the catalog lets
-    // through the Skills `applies_to: assistant` and those the person named, and refuses the rest. Host-written, never from input.
+    // This round's Skill reads are the Assistant's (`skill_round`, specs/capability-pack/contract-design.md §2.3): the catalog
+    // lists the ones written for it first and lets it read a `manual` one only when the person named it. Host-written, never from input.
     // The round's number lets the catalog add up the Skills the round reads of its own choice against their budget (SKL-02).
     skill_round: { consumer: "assistant", named: roundSkills, round: callId, ...(autoSkills ? {} : { auto: false as const }),
       ...(assembled?.length ? { assembled } : {}), ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } });

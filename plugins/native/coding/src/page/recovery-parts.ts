@@ -105,7 +105,7 @@ export function planStepOf(plan: CodingPlanLookup | undefined, node: CodingStepN
   if (node.inserted) {
     return {
       title: node.title || node.id,
-      acceptance: node.inserted.acceptance,
+      acceptance: node.inserted.acceptance ?? "",
       ...(typeof node.story_points === "number" ? { story_points: node.story_points } : {}),
       ...(node.estimate_source ? { estimate_source: node.estimate_source } : {}),
       ...(node.estimate_reason ? { estimate_reason: node.estimate_reason } : {}),

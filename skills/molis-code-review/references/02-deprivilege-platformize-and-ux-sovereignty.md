@@ -35,7 +35,7 @@
 - **严查业务插件私造平台级轮子**：
   - **要求与验收**：是否统一消费平台 `modules/acceptance`（任何对象均可挂要求、核证据、记本人认可），而非某插件私建验收表？
   - **项目指导与上下文**：是否统一走 `modules/projects` 指导单点注入与 `S06` `context_providers`（`subject_context` / `composer_source`），而非各插件私拼项目背景？
-  - **任务板、长跑与步进暂停**：对话内多步规划、后台任务进度、目标长跑、「每步先问我」、换新会话接着做与旁问，是否用共用的任务板、`agentConversationActions` 和 `conversation_board` 声明，而非某个插件或助理自己的一套？助理私有的 `assistant-step-gate.ts` 由 `117-2` 退场，在那之前不算新缺陷，新增第二处才算。
+  - **任务板、长跑与步进暂停**：对话内多步规划、后台任务进度、目标长跑、「每步先问我」、换新会话接着做与旁问，是否用共用的任务板、`agentConversationActions` 和 `agent.conversation` 声明，而非某个插件或助理自己的一套？
   - **调度、提醒与通知**：周期与到期唤醒是否统一走 `services.due`（一次用 `register`，重复用 `repeat`），日期是否只由 SDK 的 `nextRecurrenceDates` 推算、规则是否用同一个编辑器和同一句说法，通知是否走通用 Opt-In Manifest `notifications.channels`（由插件声明渠道与推荐默认档位、平台统一呈现设置），而非某插件自起 `setInterval` 轮询或硬编码系统弹窗？
   - **UI 舞台、拖拽预检与空间传递动效**：关目录后能否独立完成主任务？列表按需复用 `renderListDetailStage`，`focus` / `split` 是渲染参数，允许其他布局。文件上传拖拽是否复用 `molisDropZone` 声明式 `accept` 预检？跨区域/跨插件飞入收纳是否走平权 `host.transfer` / `data-mw-transfer-source`（决定 80），而非写死在某两个内置页面之间？走平台通道的移动应零代码自动飞；没人按下的移动（助理读写、端口流转）只带 `UiTransferHint`（两个地点，不带内容、不给权限、不重放）。动效本身失败、被跳过都不算缺陷，业务结果仍须用自己的话说清。
   - **跨插件协作 22 场景（`S01..S22`）**：新增一个同类插件或连接器提供方，按现有源码列出必须修改的文件——若除了该插件自身目录外还要改宿主路由、工作台硬编码名单或无关业务包，立即作为**平台化缺失缺陷**检出，并指明应抽离的公开契约。

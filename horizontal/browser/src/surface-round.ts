@@ -14,6 +14,8 @@ const unavailable = () => browserErrors.load_failed("Browser observation expired
 /** The retained observation, screenshot allowlist and activity timer belong to this context, never a session name. */
 export class BrowserSurfaceRound {
   readonly nodes: BrowserSurfaceNodes;
+  /** Part of what each look is bound to: a round that lost the page and got it back cannot act on what it saw before. */
+  private readonly hold = randomUUID();
   private live = true;
   private idle: ReturnType<typeof setTimeout> | undefined;
   private readonly screens: string[] = [];
@@ -44,7 +46,7 @@ export class BrowserSurfaceRound {
   }
 
   identity(targetId: string): string {
-    return `${targetId}\u0000${this.page.snapshot().url}\u0000${this.page.takeoverCount}\u0000${this.page.documentGeneration}`;
+    return `${targetId}\u0000${this.page.snapshot().url}\u0000${this.page.takeoverCount}\u0000${this.page.documentGeneration}\u0000${this.hold}`;
   }
 
   async session(expected?: HostSurfaceExpectedTarget) {
@@ -68,7 +70,7 @@ export class BrowserSurfaceRound {
 
   mark(summary: string, point: { x: number; y: number } | null): void {
     this.assertCurrent();
-    this.page.setControl({ mode: "assistant", work_id: this.context.session_id, activity: { summary, point, at: new Date().toISOString() } });
+    this.page.setControl({ mode: "assistant", work_id: this.context.session_id, ...(this.context.plugin_id ? { plugin_id: this.context.plugin_id } : {}), activity: { summary, point, at: new Date().toISOString() } });
     clearTimeout(this.idle);
     this.idle = setTimeout(() => { if (this.live) this.releaseControl(); }, 60_000);
     this.idle.unref?.();

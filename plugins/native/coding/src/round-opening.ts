@@ -11,6 +11,9 @@ import { filled, roundImages, text } from "./run-inputs.js";
 import type { CodingSessionRecord } from "./store.js";
 import { codingErrors, codingText } from "./words.js";
 
+/** What the model is asked when the page's 「接着做」 starts a round: the page's request, in no words of the person's. */
+const BOARD_GO_ON = JSON.stringify({ source: "task-board", written_by: "page", request: "Go on with this conversation's task board: do the steps on it that are still open and yours, in their order." });
+
 function continuedOriginal(body: Record<string, unknown>, sessionId: string | null) {
   if (body.continued_from === undefined) return undefined;
   const value = body.continued_from;
@@ -90,12 +93,14 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     : repeat ? stored?.replay?.opening ?? previous!
     : fromStop ? previous!
     : body.reask !== undefined ? { text: QUESTION_REASK.task }
+    : body.board_go_on === true ? { text: BOARD_GO_ON }
     : { text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined), ...noticeFields(body.material_notice_offsets) };
   // A reask is a single operation. A later answer or wake takes up the session, not the old reask event or its draft.
   const eventOnly = body.resumes !== undefined && body.origin_task === undefined;
   const origin = eventOnly || check || body.reask !== undefined ? opening : previous ?? (body.resumes && typeof body.origin_task === "string"
     ? { text: body.origin_task, ...noticeFields(body.origin_material_notice_offsets) } : planned ?? opening);
   const request = reask ? codingText("coding.turn.ask-again")
+    : body.board_go_on === true ? codingText("common.board.go-on-words")
     : eventOnly ? codingText(body.resumes === "wait" ? "coding.turn.wait-ended" : "coding.turn.answer-received")
     : rerun ? codingText("coding.round.card.rerun-check") : stored?.origin_task ?? plan?.source.task ?? requestWords(origin);
   const line = repeat ? stored?.continues?.line : body.continuation_line === undefined || !continued_from

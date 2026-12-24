@@ -28,7 +28,7 @@ export function renderDiscussionBottomStream(): string {
       ${renderButton({ variant: "ghost", size: "sm", label: uiText.text("workbench.discussion.jump-source"), attrs: { "data-discussion-jump-source": "", "data-discussion-act": "source" } })}
     </div>
     <p class="mw-disc-status" data-discussion-status role="alert" hidden></p>
-    <div class="mw-disc-scroll" data-discussion-messages aria-busy="true" data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
+    <div class="mw-disc-scroll" data-discussion-messages tabindex="-1" aria-busy="true" data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
       <p class="mw-disc-empty" data-discussion-empty hidden>${uiText("workbench.discussion.empty")}</p>
     </div>
     <div class="mw-disc-step" data-discussion-step hidden></div>
@@ -118,7 +118,7 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
       <span class="mw-disc-source-copy" data-discussion-dock-source-copy></span>
       <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-discussion-dock-jump-source data-discussion-act="source">${uiText("workbench.discussion.jump-source")}</button>
     </div>
-    <div class="mw-disc-scroll" data-discussion-dock-messages aria-busy="true" data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
+    <div class="mw-disc-scroll" data-discussion-dock-messages tabindex="-1" aria-busy="true" data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
       <p class="mw-disc-empty" data-discussion-dock-empty hidden>${uiText("workbench.discussion.empty")}</p>
     </div>
     <div class="mw-disc-step" data-discussion-step hidden></div>
@@ -177,6 +177,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-source-bar[hidden]{display:none}
 .mw-disc-source-bar>.mw-btn{flex:none}
 .mw-disc-source-copy{min-width:0;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
+.mw-disc-scroll:focus-visible{outline:var(--focus-stroke);outline-offset:-2px}
 .mw-disc-scroll{overflow-anchor:none;flex:1 1 auto;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .mw-disc-empty{margin:auto 0;text-align:center;color:var(--muted);font-size:var(--type-note-size,12px)}
 .mw-disc-empty[hidden]{display:none}
@@ -250,6 +251,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-dock-status>.mw-btn{margin-inline-end:8px}
 .mw-disc-status{margin:0;padding:6px 12px;font-size:var(--type-note-size,12px);color:var(--red);background:var(--surface);border-bottom:1px solid var(--line)}
 .mw-disc-status[hidden]{display:none}
+.mw-disc-status[data-im-object-error]{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
 .mw-disc-side{display:flex;flex-direction:column;gap:14px;padding:10px 12px;overflow:auto;min-height:0;flex:1 1 auto}
 .mw-disc-side[hidden]{display:none}
 .mw-disc-side-search{display:flex;flex-direction:column;gap:6px}
@@ -278,7 +280,7 @@ html body.immersive-workbench[data-assistant-max]:has([data-assistant-island][da
 .mw-disc-unread-badge{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:var(--r-tag,6px);background:var(--accent-soft);color:var(--accent);font-size:var(--type-note-size,12px);font-variant-numeric:tabular-nums;font-weight:600}
 /* A step (a topic's name, a reply about to be shared) takes the place of the messages and, on the right, of the box. The bottom's
    box stays in use, so what goes with its next message and what became of the last stay in view there. */
-[data-stepping]>:is(.mw-disc-back,.mw-disc-source-bar,.mw-disc-scroll,.mw-disc-latest,.mw-disc-dock-composer,.discussion-display-defaults){display:none}
+[data-stepping]>:is(.mw-disc-back,.mw-disc-source-bar,[data-im-object-error],.mw-disc-scroll,.mw-disc-latest,.mw-disc-dock-composer,.discussion-display-defaults){display:none}
 /* A conclusion is written under the messages, which stay and are ticked where they stand. It takes the place of the box. */
 .mw-disc-note-host:empty{display:none}
 .mw-disc-note-host{flex:none;max-height:64%;overflow:auto;padding:10px 12px;border-top:1px solid var(--line);background:var(--paper)}
@@ -326,11 +328,27 @@ body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-reco
   [data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-stepping]){min-height:56px}
   body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-stepping]:not([hidden])){--assistant-foot:0px;max-height:var(--assistant-room-y)}
   [data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-stepping])>:is([data-assistant-composer],[data-discussion-carried]){display:none}
+  /* A conclusion takes what it needs of that room, and leaves a line of the messages it is about. With more said around it than fits, all of
+     it scrolls, to where the words are written. */
+  [data-recording]{overflow:auto}
+  [data-recording]>.mw-disc-scroll{min-height:32px}
+  [data-recording]>.mw-disc-latest{display:none}
+  .mw-disc-note-host{max-height:none;padding-block:6px}
 }
-/* A notice passes over the foot of the bottom's panel. What is written there, or finishes it, is there too, as are the steps for what is not
-   settled: then it passes above. So does one with a button, which takes the clicks under it, while the right side has its box there. */
-body.immersive-workbench:has([data-assistant-panel]:not([hidden]) [data-discussion-bottom]:is([data-recording],[data-stepping]):not([hidden]),[data-assistant-panel]:not([hidden]) [data-discussion-bottom]:not([hidden]) [data-discussion-notices]:not([hidden])) :is(.toast,.mw-toast--host){top:calc(var(--desktop-titlebar-height,48px) + 8px);bottom:auto}
-body.immersive-workbench[data-side-open=true]:has([data-side-block=discussion]:not([hidden])) :is(.toast,.mw-toast--host):has(.mw-toast__action){top:calc(var(--desktop-titlebar-height,48px) + 8px);bottom:auto}
+/* Turned sideways there is width instead: the words with what finishes them beside them. */
+@media(max-height:560px) and (min-width:600px){
+  [data-discussion-bottom] .mw-disc-note{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr) auto;gap:6px 12px;align-items:center}
+  [data-discussion-bottom] .mw-disc-note>textarea{grid-area:1/1/2/3}
+  [data-discussion-bottom] .mw-disc-note>.mw-disc-step-head{grid-area:1/3;align-self:start}
+  [data-discussion-bottom] .mw-disc-note>.mw-disc-conclusion-sources[open]{grid-column:1/-1}
+  [data-discussion-bottom] .mw-disc-note>.mw-disc-note-foot{display:contents}
+  [data-discussion-bottom] .mw-disc-note-foot>.mw-disc-step-acts{grid-column:3}
+  [data-discussion-bottom] .mw-disc-note>.mw-disc-step-status{grid-column:1/-1;order:1}
+}
+/* A notice passes over the foot of the bottom's panel. What is written there, or finishes it, is there too: then it passes above. So
+   does one with a button, which takes the clicks under it, over the box and the steps beside the messages, wherever they are open. */
+body.immersive-workbench:has([data-assistant-panel]:not([hidden]) [data-discussion-bottom]:is([data-recording],[data-stepping]):not([hidden])) :is(.toast,.mw-toast--host),
+body.immersive-workbench:is(:has([data-assistant-panel]:not([hidden]) [data-discussion-bottom]:not([hidden])),[data-side-open=true]:has([data-side-block=discussion]:not([hidden],[data-folded]))) :is(.toast,.mw-toast--host):has(button){top:calc(var(--desktop-titlebar-height,48px) + 8px);bottom:auto}
 .mw-disc-step-head{display:flex;align-items:center;gap:6px;font-size:var(--type-control-size,13px)}
 .mw-disc-step-field{display:flex;flex-direction:column;gap:4px;font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-step-field textarea{resize:vertical;min-height:88px}

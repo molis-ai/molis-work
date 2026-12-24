@@ -488,8 +488,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         if (available.available && nativeSkill(body ?? "", (declaration.resources ?? []).map(resource => ({ path: resource.path,
           script: resource.role === "script", binary: !/^(text\/|application\/(json|xml)|image\/svg)/.test(resource.media_type) })))) available = { available: false, reason: "native_only" };
         const display = skillDisplayWords(declaration, reader, locale);
-        const own = authoredHere && packaged;
-        result.push({ declaration, display, exportable: exportablePackage(record, manifest), body: body ?? "", availability: available, ...(own ? { default_state: "auto" as const } : {}),
+        result.push({ declaration, display, exportable: exportablePackage(record, manifest), body: body ?? "", availability: available,
           ...categoryFacts(declaration.connector_categories),
           ref: { source: { kind: "plugin", plugin_id: record.plugin_id }, skill_id: declaration.skill_id, install_id: record.install_id },
           pack: { plugin_id: record.plugin_id, title, publisher_label: manifest.publisher?.publisher_id ?? "",

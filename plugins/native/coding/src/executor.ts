@@ -1,7 +1,7 @@
 import { noticeFields } from "./words.js";
 import { projectDirectories, codingActions, type CodingActionCall, mergedSkills, savedSkills, unlessMissing, type CodingBeforeWrite, codingActionControl } from "./route-entry.js";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ActionError, defineErrorCodes, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -59,13 +59,16 @@ const kept = (a: CodingActivation, sessionId: string): Settings | null => {
   const saved = a.execution.sessions.configuration(sessionId);
   return saved === null ? null : nextConfiguration(JSON.parse(saved));
 };
-/** Settings a round starts with: the session's own, in the mode given; with none, Coding's defaults (execute, the first model, the current directory). */
+/**
+ * Settings a round starts with: the session's own, in the mode given; with none, Coding's defaults (execute, the current directory). Nobody
+ * chose a model then, so none is named and the person's own default holds; without one the refusal says why.
+ */
 async function settings(call: CodingActionCall, own: Settings | null, mode?: string): Promise<Settings> {
   if (own) return mode === undefined ? own : { ...own, intent: mode };
-  const model = call.execution.models.list()[0], workspace = await currentWorkspace(call.api);
-  if (!model) throw new ActionError("actions.model_required", "No model available to the executor", { text_key: "common.error.model-required" });
+  call.execution.models.requireDefault();
+  const workspace = await currentWorkspace(call.api);
   if (!workspace) throw executorErrors.executor_unprepared("Executor requires a default project directory", { key: "coding.error.link-folder" });
-  return { intent: mode ?? DEFAULT_MODE, provider_id: model.provider_id, model_id: model.model_id, workspace_id: workspace.workspace_id };
+  return { intent: mode ?? DEFAULT_MODE, provider_id: "", model_id: "", workspace_id: workspace.workspace_id };
 }
 /** Saved to the session itself, so the page starts its next round the same way. */
 const keep = (call: CodingActionCall, sessionId: string, configuration: Settings) =>
@@ -122,7 +125,7 @@ export function codingExecutor(a: CodingActivation): void {
   action(codingExecutorActions["run.start"], async (input, call) => {
     const own = kept(a, input.session_id), chosen = await settings(call, own);
     const started = await call.routed("coding.start-run", { method: "POST", params: { sessionId: input.session_id }, query: {},
-      body: { ...roundOf(a, input.session_id, chosen, input.task, input.skills ?? []), ...noticeFields(input.material_notice_offsets), ...(input.material ? { executor_material: input.material } : {}), ...(input.resume_answer ? { resume_answer: input.resume_answer } : {}) } }) as { run: { ref: { run_id: string } } };
+      body: { ...roundOf(a, input.session_id, chosen, input.task, input.skills ?? []), ...noticeFields(input.material_notice_offsets), ...(input.material ? { executor_material: input.material } : {}), ...(input.resume_answer ? { resume_answer: input.resume_answer } : {}), handed_over: true } }) as { run: { ref: { run_id: string } } };
     // Kept once the round runs, so a refused start leaves the session as it was; settings the person chose meanwhile stay theirs.
     if (!own) {
       await call.beforeWrite();

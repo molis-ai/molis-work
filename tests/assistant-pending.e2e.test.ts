@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { openGlobalSearch } from "./fixtures/workbench-bar.js";
 import { pageText } from "./fixtures/page-text.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
@@ -286,6 +287,92 @@ for (const later of ["", "later words"]) test(`CUI-18: a first message delivered
   await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
   await browser.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === 'new'`);
   assert.equal(await browser.evaluate(`${field}.value`), "", "nothing of it is left for the next new conversation");
+});
+
+const askFromSearch = async (browser: SendBrowser, words: string) => {
+  const asked = "[data-global-search-ask]";
+  await browser.evaluate(openGlobalSearch);
+  await browser.waitFor("document.querySelector('[data-global-search-dialog]').open");
+  await browser.evaluate(`(() => { const input = document.querySelector('[data-global-search]'); input.value = ${JSON.stringify(words)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await browser.waitFor(`document.querySelector('${asked}')`, 30_000);
+  await browser.click(asked);
+};
+const newConversation = async (browser: SendBrowser, text: string) => {
+  await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
+  await browser.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === 'new' && ${field}.value === ${JSON.stringify(text)}`);
+};
+
+test("CUI-18: right after a question from the search founds a conversation the box is that conversation's, and the discussion's on request", { timeout: 90_000 }, async t => {
+  const browser = await projectPage(t); if (!browser) return;
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }, { urlPattern: "*/api/assistant/works/work-*", requestStage: "Request" }]);
+  const words = "xyzzy plugh";
+  try {
+    await newWords(browser, "not sent yet");
+    await askFromSearch(browser, words);
+    await barrier.release(await barrier.next());
+    // The new conversation is still being read, and stays so until the barrier goes: Send must not take older words into it.
+    await barrier.next();
+    await browser.waitFor(`${field}.value === ""`, 3_000);
+    await newWords(browser, "and one more thing");
+    await toDiscussion(browser);
+    await browser.waitFor(`${field}.value === ""`, 3_000);
+    await newWords(browser, "for the others");
+  } finally { await barrier.close(); }
+  await browser.waitFor(`${CURRENT_WORK} && ${idle}`);
+  assert.equal(await browser.evaluate(`${field}.value`), "for the others");
+  const id = await browser.evaluate<string>(CURRENT_WORK);
+  await waitWork(browser, id, one => one.work.state === "completed" && one.rounds[0]?.text === words && one.work.draft === "and one more thing");
+  await toAssistant(browser);
+  await browser.waitFor(`${field}.value === "and one more thing"`);
+  await newConversation(browser, "not sent yet");
+});
+
+test("CUI-18: a question from the search that was refused after founding its conversation is put back there, with the reason", { timeout: 90_000 }, async t => {
+  const browser = await projectPage(t, false); if (!browser) return;
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
+  try {
+    await newWords(browser, "not sent yet");
+    await askFromSearch(browser, "xyzzy plugh");
+    const post = await barrier.next();
+    assert.equal(post.responseStatusCode, 503);
+    // The same refusal without a way on that the send itself would show: only the one who asked can tell the reason.
+    const { body, base64Encoded } = await browser.command<{ body: string; base64Encoded: boolean }>("Fetch.getResponseBody", { requestId: post.requestId }, browser.sessionId);
+    const { details: { work } } = JSON.parse(base64Encoded ? Buffer.from(body, "base64").toString() : body);
+    await browser.command("Fetch.fulfillRequest", { requestId: post.requestId, responseCode: 409, responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+      body: Buffer.from(JSON.stringify({ code: "assistant.stale", error: "原先的工作已变化", details: { work } })).toString("base64") }, browser.sessionId);
+  } finally { await barrier.close(); }
+  await browser.waitFor(`${CURRENT_WORK} && ${idle} && ${field}.value === "xyzzy plugh"`);
+  await browser.waitFor("document.querySelector('.assistant-problem')?.innerText.includes('原先的工作已变化')");
+  await newConversation(browser, "not sent yet");
+});
+
+for (const later of ["", "later words"]) test(`CUI-18: another window's new draft outlives a first message delivered here${later && ", whose later words stay its own"}`, { timeout: 120_000 }, async t => {
+  const browser = await projectPage(t); if (!browser) return;
+  const second = await otherWindow(t, browser), ready = `window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`;
+  await second.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` });
+  await second.wait(`location.pathname.startsWith("/projects/") && ${ready}`);
+  await browser.command("Page.bringToFront", {}, browser.sessionId);
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
+  try {
+    await newWords(browser, "first words"); await browser.click(send);
+    const post = await barrier.next();
+    if (later) { await newWords(browser, later); await browser.evaluate(flush); }
+    await second.evaluate(`(() => { const input = ${field}; input.value = "B words"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await second.evaluate(flush);
+    await toDiscussion(browser); await toAssistant(browser);
+    await browser.waitFor(`${field}.value === ${JSON.stringify(later)}`, 3_000);
+    await barrier.release(post);
+  } finally { await barrier.close(); }
+  await browser.waitFor(`${CURRENT_WORK} && ${idle}`);
+  const view = await waitWork(browser, await browser.evaluate<string>(CURRENT_WORK), one => one.work.state === "completed" && one.work.draft === later);
+  assert.deepEqual(view.rounds.map(one => one.text), ["first words"]);
+  // The other window is loaded again without another edit: only what is stored can bring its words back.
+  await second.evaluate("window.beforeReload = true");
+  await second.command("Page.reload");
+  await second.wait(`!window.beforeReload && ${ready}`);
+  // Windows share the conversation last opened, so this one comes back on the one just founded.
+  await second.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
+  await second.wait(`document.querySelector('[data-assistant-head]')?.dataset.about === 'new' && ${field}.value === "B words"`);
 });
 
 test("CUI-18: a first message refused while the discussion has the box comes back beside later words, both after a reload too", { timeout: 90_000 }, async t => {

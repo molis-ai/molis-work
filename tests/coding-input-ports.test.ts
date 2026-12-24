@@ -20,6 +20,7 @@ import { codingFirstPaint } from "./coding-page.js";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { saveManagedPreferences } from "@molis-ai/molis-work-service-models";
 import { fakeGoalDirectory, pluginActions } from "./fixtures/plugin-actions.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -33,7 +34,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 // `ready` port to wait for.
 
 /** What the page's own routes answer (`/state`, `/sessions/:id/characters`), as far as these tests read it. */
-type Reply = { status: number; body: { models: Array<{ provider_id: string; model_id: string; label: string }>; sessions: Array<{ session_id: string; goal_title: string | null }>;
+type Reply = { status: number; body: { models: Array<{ provider_id: string; model_id: string; label: string }>; starting_model: { provider_id: string; model_id: string; label: string } | null; sessions: Array<{ session_id: string; goal_title: string | null }>;
   characters: CodingCharacterChoice[] } };
 const callOf = (call: (path: string) => Promise<unknown>) => async (path: string) => await call(path) as Reply;
 const pick = ({ provider_id, model_id, label }: { provider_id: string; model_id: string; label: string }) => ({ provider_id, model_id, label });
@@ -100,6 +101,16 @@ test("W5-01-CODING-25 V-13 one model list only: what Coding lists is the list ev
   const given = reader.model().choices();
   assert.deepEqual(listed.map(pick), given.map(pick), "the same list, in the same order");
   assert.deepEqual(listed.map(entry => `${entry.provider_id}/${entry.model_id}`), ["fixture/fixture", "second/on"], "the disabled model is dropped from the one list");
+});
+
+test("a new Coding session starts with the first listed model, and with none while platform credits are on and cannot be used; the person's own stay listed to pick", { timeout: 60_000 }, async t => {
+  const s = await codingSdkRuntime(t);
+  const read = async () => { const { models, starting_model } = (await callOf(s.call)("/state")).body; return { listed: models.map(pick), starting: starting_model && pick(starting_model) }; };
+  const own = await read();
+  assert.deepEqual(own.starting, own.listed[0]);
+  // Nobody is signed in here, so the platform's models cannot be used.
+  saveManagedPreferences(s.home, { active_track: "managed" });
+  assert.deepEqual(await read(), { listed: own.listed, starting: null });
 });
 
 test("W5-01-CODING-26 SYS-15-Q1 SYS-15-Q2 a Goal title is read without persistence, saved by observation and survives a restart with Goals gone", { timeout: 60_000 }, async t => {

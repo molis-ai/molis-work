@@ -25,21 +25,17 @@ async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<Non
   throw new Error(`Expected ${what} not reached`);
 }
 
-const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-/**
- * The Host attaches again (as after a restart) and has decided about this work: attaching hands each work's continuation to
- * `takeUp` in the background, so what it started (or not) is read only once that take-up and the sub-task reports it set
- * going have settled — not after a guessed wall-clock wait.
- */
+/** The Host attaches again (as after a restart), what may go on in this work is asked for once more, and whatever that starts has settled. */
 async function attachedAgain(service: AssistantService, workId: string): Promise<void> {
-  const continuations = service.continuations, takeUp = continuations.takeUp;
-  const decided = Promise.withResolvers<void>();
-  continuations.takeUp = async work => { try { return await takeUp.call(continuations, work); } finally { if (work.work_id === workId) decided.resolve(); } };
+  const continuations = service.continuations, startFor = continuations.startFor, asked: Array<Promise<unknown>> = [];
+  continuations.startFor = request => { const answer = startFor.call(continuations, request); asked.push(answer); return answer; };
   try {
     assert.equal(await service.notices.attachSchedule(), true);
-    await decided.promise;
+    await continuations.again(service.reads.workRecord(workId)!);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    await Promise.all(asked);
     await service.subtaskReports.idle();
-  } finally { continuations.takeUp = takeUp; }
+  } finally { continuations.startFor = startFor; }
 }
 // specs/prologue-adoption §4.6 (item 14), specs/work-line/contract-design.md §9 (PWA-156): each sub-task that finishes
 // after its delegating work's round ended hands its result back once, and the work goes on by itself in one round the
@@ -97,6 +93,9 @@ test("a sub-task's own steps sit under the part it was given: it reports them, a
     text => ({ name: "board-report", input: { ...at(text), node: "outline", state: "succeeded", note: "提纲好了" } }),
     text => ({ name: "board-report", input: { ...at(text), node: part, state: "succeeded", note: "都好了" } }),
     text => { said.push(text); return { name: "board-open", input: { node: "polish" } }; },
+    // It cannot go on with this one: it says so before its last words, and the step still ends with the part.
+    text => ({ name: "board-report", input: { ...at(text), node: "polish", state: "running", note: "看了一遍" } }),
+    text => ({ name: "board-report", input: { ...at(text), node: "polish", state: "blocked", note: "等你定语气" } }),
   ] });
   part = (await nodes()).find(node => node.parent === "work")!.node_id;
   release("开头");
@@ -107,6 +106,28 @@ test("a sub-task's own steps sit under the part it was given: it reports them, a
     [["开头", "work", "succeeded"], ["列提纲", true, "succeeded"], ["润色", true, "cancelled"]]);
   const session_id = (await service.read(parentId)).work.session_id!;
   assert.deepEqual((await adapter.conversationBoard!.read({ session_id, runtime_id: "prologue" })).tasks.map(task => [task.title, task.state]), [["开头", "done"], ["列提纲", "done"], ["润色", "skipped"]]);
+});
+
+// 2A-2: between one part's return and the wait for the rest no wait is open for a moment, and the last request may fall into it.
+test("what the person says while one part is back and another still out is read once, in that round", { timeout: 90_000 }, async t => {
+  const looking = Promise.withResolvers<void>(), replying = Promise.withResolvers<void>(), said = Promise.withResolvers<void>();
+  const { service, parentId, release, root, rounds } = await fixture(t, "said-between", ["开头", "结尾"], { laterReply: n => {
+    if (n === 1) { looking.resolve(); return { call: { name: "check-delegated-work", input: { wait_seconds: 20 } } }; }
+    if (n === 2) { replying.resolve(); return { held: said.promise }; }
+    return undefined;
+  } });
+  let sent = 0;
+  const say = (text: string) => service.send({ work_id: parentId, text, request_id: `req-said-between-${++sent}` }, {});
+  const settled = (count: number) => until(async () => { const view = await service.read(parentId); return view.rounds.length === count && view.work.state === "completed" ? view : undefined; }, `round ${count}`);
+  await say("等一段回来就告诉我"); await looking.promise;
+  await say("先说的这句"); release("开头"); await replying.promise;
+  await until(async () => (await root()).continuation?.state === "armed", "the work waits for the rest");
+  await say("后说的这句"); said.resolve();
+  const heard = (view: Awaited<ReturnType<typeof settled>>) => view.rounds.at(-1)!.turns.flatMap(turn => turn.steer ? [[turn.text, turn.steer.state]] : []);
+  assert.deepEqual(heard(await settled(2)), [["先说的这句", "read"], ["后说的这句", "read"]]);
+  await say("好");
+  assert.deepEqual(heard(await settled(3)), [], "neither is said again");
+  assert.equal(rounds().length, 3);
 });
 
 test("a result that could not be read when it came back reaches the next round, exactly once", { timeout: 90_000 }, async t => {
@@ -156,7 +177,7 @@ test("PA-08: two sub-task results and the person's own round arriving together s
   await service.send({ work_id: parentId, text: "两段都交回了吧？我来接着核对", request_id: "req-together-person" }, {});
   await until(async () => (await service.read(parentId)).work.state === "completed" && rounds().length === 2, "the person's round");
   held.resolve();
-  await until(() => !service.delegations.isHandingBack(parentId), "the person's round superseded the held hand-back");
+  await until(() => !service.continuations.starting(parentId), "the person's round superseded the held hand-back");
   assert.equal(toldNow(store.notices).some(item => item.work_id === parentId && "key" in item.text && item.text.key === "workbench.assistant-notice.handoff-blocked"), false, "results already delivered to the person's round do not need a refusal notice");
   assert.equal(await runs(), 2, "the parent Session gained one Run: the person's");
   assert.equal(rounds().length, 2);
@@ -235,6 +256,17 @@ test("APR-11: no automatic hand-back after stop; the next round with a renewed p
 });
 
 // PWA-134: stopping a sub-task does not move or stop the work that sent it.
+test("a stop just after a part came back, before the work goes on with it, stops the work", { timeout: 90_000 }, async t => {
+  const { service, parentId, root, release, rounds } = await fixture(t, "stop-gathering", ["开头"]);
+  release("开头");
+  await until(async () => (await root()).continuation?.state === "eligible", "the result gathered and not asked about yet");
+  assert.equal((await service.read(parentId)).work.state, "completed", "no round is under way");
+  await service.control(parentId, { kind: "stop" });
+  assert.equal((await root()).continuation?.state, "cancelled");
+  assert.equal((await service.read(parentId)).work.state, "stopped");
+  assert.equal(rounds().length, 1);
+});
+
 test("a sub-task someone stopped is not news enough to move its delegating work on", { timeout: 90_000 }, async t => {
   const { service, parentId, children, rounds, later, root } = await fixture(t, "child-stopped", ["开头"]);
   await service.control(children[0]!.work_id, { kind: "stop" });
@@ -357,24 +389,45 @@ for (const replaced of [false, true]) test(replaced
   assert.equal(store.rounds(parent.work_id).length, 2, "taken up once");
 });
 
-// PWA-156 每步先问我 (user decision 2026-11-15): with it on, a part handed back does not start the work's next round by itself;
-// the work asks 「接着做下一步？」 and the hand-back round starts on the person's yes, as it would have.
-test("PWA-156: with 每步先问我 on, a part handed back waits for the person's yes before the work goes on", { timeout: 90_000 }, async t => {
-  const { service, store, parentId, release, later, rounds } = await fixture(t, "ask-first", ["开头"]);
-  await service.continuations.stepGate.set(parentId, true);
+// PWA-156 每步先问我: the round a hand-back brings starts by itself and looks at the result; the question comes before its next step.
+test("PWA-156: with 每步先问我 on, the work takes up a part's result by itself and asks before its own next step", { timeout: 90_000 }, async t => {
+  const report = (state: string) => (said: string) => ({ name: "board-report", input: { board: /Conversation board: ([\w-]+)/u.exec(said)![1]!, version: Number([...said.matchAll(/at version (\d+)/gu)].at(-1)?.[1] ?? 0), node: "join", state, note: "核对过" } });
+  const { service, adapter, parentId, release, later, rounds } = await fixture(t, "ask-inside", ["开头"], { laterCalls: [
+    () => ({ name: "board-plan", input: { nodes: [{ id: "join", title: "合成一篇" }] } }), report("running"), report("succeeded")] });
+  await service.dispatcher.setAskEachStep(parentId, true);
   release("开头");
-  const asking = await until(async () => { const view = await service.read(parentId); return view.reviews.some(review => review.kind === "next-step") ? view : undefined; }, "the ask");
-  assert.equal(asking.work.state, "waiting-review", "the work waits on the person");
-  const ask = asking.reviews.find(review => review.kind === "next-step")!;
-  assert.match(ask.fields[0]!.value, /子任务交回/, "it says why it asks");
-  await pause(300);
-  assert.equal(rounds().length, 1, "no hand-back round started by itself");
-  assert.equal(later.length, 0, "no model request");
-  await service.outcomes.decide(parentId, { review_id: ask.review_id, version: ask.version, decision: "approve" });
-  await until(async () => rounds().length === 2 && (await service.read(parentId)).work.state === "completed", "the hand-back round after the yes");
+  const asking = await until(async () => { const view = await service.read(parentId); return view.reviews.length ? view : undefined; }, "the question before the next step");
+  assert.equal(rounds().length, 2, "the hand-back round started without asking");
   assert.equal(rounds()[1]!.written_by, "host");
-  assert.match(rounds()[1]!.text, /开头/);
-  assert.equal(roundEvent(later[0]!).pending, 0);
-  assert.match(later[0]!, /「开头」的草稿：三句话/, "the result came as the round's material");
-  assert.equal(store.get("web-user", parentId).step_gate, undefined);
+  assert.match(later[0]!, /「开头」的草稿：三句话/, "and has the result");
+  assert.equal(asking.work.state, "waiting-review");
+  const [review] = asking.reviews;
+  assert.deepEqual([review!.kind, review!.summary, review!.fields[0]!.value], ["step-continuation", "合成一篇", "开头"], "the part is the step just finished: a round the Host started is not the person's word");
+  await service.outcomes.decide(parentId, { review_id: review!.review_id, version: review!.version, decision: "approve" });
+  const done = await until(async () => { const view = await service.read(parentId); return view.work.state === "completed" ? view : undefined; }, "the round's end");
+  assert.equal(done.rounds.length, 2);
+  const { tasks } = await adapter.conversationBoard!.read({ session_id: done.work.session_id!, runtime_id: "prologue" });
+  assert.deepEqual(tasks.map(task => [task.title, task.state]), [["开头", "done"], ["合成一篇", "done"]]);
+});
+
+test("PWA-156: with 每步先问我 on, a part is handed out, or sent back for more, after another came back only once the person says so", { timeout: 90_000 }, async t => {
+  const laterCalls: NonNullable<NonNullable<Parameters<typeof fixture>[3]>["laterCalls"]> = [
+    () => ({ name: "delegate-work", input: { title: "结尾", brief: "接着起草「开头」后面的结尾。", acceptance: "一段话" } }), () => undefined,
+    () => ({ name: "follow-up-delegated-work", input: { work_id: children[0]!.work_id, text: "再短一点" } })];
+  const { service, parentId, children, release, rounds } = await fixture(t, "ask-hand-out", ["开头"], { laterCalls });
+  await service.dispatcher.setAskEachStep(parentId, true);
+  release("开头");
+  const asked = (round: number) => until(async () => { const view = await service.read(parentId); return view.rounds.length === round && view.reviews.length ? view : undefined; }, `the question in round ${round}`);
+  const parts = (view: Awaited<ReturnType<typeof service.read>>) => view.delegated!.map(work => [work.title, work.follow_ups]);
+  const handOut = await asked(2), [first] = handOut.reviews;
+  assert.deepEqual([first!.kind, first!.summary, first!.fields[0]!.value], ["step-continuation", "结尾", "开头"]);
+  assert.deepEqual(parts(handOut), [["开头", 0]], "nothing is handed out while it asks");
+  await service.outcomes.decide(parentId, { review_id: first!.review_id, version: first!.version, decision: "approve" });
+  const more = await asked(3), [second] = more.reviews;
+  assert.deepEqual(parts(more).sort(), [["开头", 0], ["结尾", 0]]);
+  assert.deepEqual([second!.summary, second!.fields[0]!.value], ["开头", "结尾"], "a follow-up is named by the work it goes to");
+  await service.outcomes.decide(parentId, { review_id: second!.review_id, version: second!.version, decision: "reject" });
+  const done = await until(async () => { const view = await service.read(parentId); return view.work.state === "completed" ? view : undefined; }, "the round's end");
+  assert.deepEqual(parts(done).sort(), [["开头", 0], ["结尾", 0]], "a no sends nothing");
+  assert.equal(rounds().length, 3);
 });

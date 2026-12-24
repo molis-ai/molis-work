@@ -66,7 +66,6 @@ function currentManifest(): Record<string, unknown> {
     ],
     requires: [{ capability_id: "projects.read.v1", reason: "读取当前项目身份" }],
     agent: {
-      directory_input_port: "project",
       roles: [
         { role_id: "reader", name: "Reader" },
         { role_id: "writers", name: "Writers", subagent_workspaces: "required" },
@@ -169,11 +168,7 @@ test("routes reject duplicate paths and permissions the Manifest never declared"
   }, "undeclared permission");
 });
 
-test("agent block is checked against the Plugin's own ports, prompts and subagent parents", () => {
-  rejects((manifest) => {
-    const agent = manifest.agent as { directory_input_port: string };
-    agent.directory_input_port = "files-elsewhere";
-  }, "directory_input_port");
+test("agent block is checked against the Plugin's own prompts and subagent parents", () => {
   // A role that names no prompts and has no prompt sharing its id runs with no
   // instructions at all, so it is still rejected — only the wording moved once
   // roles were allowed to name their own prompts.
@@ -204,11 +199,11 @@ test("a goal check must be the plugin's own action, written with defineGoalCheck
   const check = defineGoalCheckAction("coding.goal.check", []);
   const declare = (actions: unknown[]) => (manifest: Record<string, unknown>) => {
     manifest.actions = actions;
-    (manifest.agent as Record<string, unknown>).conversation_board = { goal_verifier_action: check.capability_id };
+    (manifest.agent as Record<string, unknown>).conversation = { done: { done_action: check.capability_id } };
   };
   const input = currentManifest();
   declare([check])(input);
-  assert.equal(parsePluginManifest(input).agent!.conversation_board!.goal_verifier_action, "coding.goal.check");
+  assert.equal(parsePluginManifest(input).agent!.conversation!.done!.done_action, "coding.goal.check");
   rejects(declare([]), "defineGoalCheckAction");
   rejects(declare([{ ...check, action: { ...check.action, output_type: undefined } }]), "defineGoalCheckAction");
 });

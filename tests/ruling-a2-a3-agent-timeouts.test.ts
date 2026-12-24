@@ -44,7 +44,8 @@ function openAiTextSse(text: string): Response {
  * Ruling A2: wire-level verification that Molis Work never injects a hardcoded 60,000 output ceiling.
  * - OpenAI-compatible omits `max_tokens` / `max_completion_tokens` when unset, letting the provider/model max apply.
  * - Anthropic-compatible falls back to Prologue's adapter default (`4096`), never `60_000`.
- * - User-configured `ModelRecord.max_output_tokens` wins when set; explicit caller `maxOutputTokens` / `budget.max_output_tokens` wins over both.
+ * - User-configured `ModelRecord.max_output_tokens` wins when set; for a direct call an explicit caller `maxOutputTokens` wins over both, for
+ *   an agent round the person's setting comes before what the round is started with (115-2A).
  */
 test("Ruling A2: wire requests omit hardcoded 60k ceiling across hostTextGeneration and agent rounds, and respect ModelRecord.max_output_tokens precedence", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-ruling-a2-"));
@@ -142,7 +143,7 @@ test("Ruling A2: wire requests omit hardcoded 60k ceiling across hostTextGenerat
   await anthropicGenerate("caller override anthropic", { maxOutputTokens: 888 });
   assert.equal(anthropicBodies.at(-1)!.max_tokens, 888, "caller maxOutputTokens wins over ModelRecord.max_output_tokens on Anthropic");
 
-  // 4. Agent rounds follow the same precedence (budget.max_output_tokens > ModelRecord.max_output_tokens > provider default).
+  // 4. Agent rounds: ModelRecord.max_output_tokens > budget.max_output_tokens > provider default.
   const owner = { project_id: "board", plugin_id: "fixture", install_id: "install", actor_id: "user" };
   const directory = { canonical_path: project, realpath_verified: true };
   const role = { role_id: "reader", execution: "read-only" as const, prompts: [], host_tools: [] };
@@ -158,7 +159,7 @@ test("Ruling A2: wire requests omit hardcoded 60k ceiling across hostTextGenerat
 
   const run2 = await adapter.start({ ...owner, directory, session, task: "round with budget override", role_id: "reader", role, budget: { max_output_tokens: 999 } });
   await waitDone(run2.ref);
-  assert.equal(openAiBodies.at(-1)!.max_tokens, 999, "agent round budget.max_output_tokens wins over ModelRecord.max_output_tokens");
+  assert.equal(openAiBodies.at(-1)!.max_tokens, 12_345, "the person's limit for the model comes before the round's own budget");
 
   // Clear ModelRecord.max_output_tokens and verify OpenAI agent round omits max_tokens again.
   await withCatalog({ homeDirectory: home }, catalog => {

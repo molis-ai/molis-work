@@ -45,7 +45,7 @@ interface Harness {
 async function harness(
   t: TestContext,
   immediate: Record<string, boolean> = {},
-  extra: { onTakeover?: (page: BrowserPage) => Promise<void> | void } = {},
+  extra: { onHandback?: (sessionId: string) => void } = {},
 ): Promise<Harness> {
   // A real host and real pages that never start Chrome: binding is recorded instead of reaching a browser.
   const home = await mkdtemp(join(tmpdir(), "browser-socket-close-"));
@@ -85,7 +85,7 @@ async function harness(
     return emit.call(this, event, ...rest);
   });
   const server: Server = createServer((_request, response) => { response.writeHead(404); response.end(); });
-  attachMolisWorkBrowserSocket(listenerAttachments(server), TOKEN, () => host, { projectExists, ...(extra.onTakeover ? { onTakeover: extra.onTakeover } : {}) });
+  attachMolisWorkBrowserSocket(listenerAttachments(server), TOKEN, () => host, { projectExists, ...extra });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   // Upgraded sockets are no longer the HTTP server's connections: end the clients first, or `close` waits on them.
   const clients = new Set<WebSocket>();
@@ -207,32 +207,25 @@ test("P1-F1: closing while a queued attach(late) and navigate/takeover are pendi
   assert.equal(h.host.existingPage("late"), undefined);
 });
 
-test("P1-F1: closing during takeoverFirst prevents navigate from running on the detached page", async t => {
-  const entered = deferred<void>();
-  const release = deferred<void>();
-  const h = await harness(t, { held: true }, {
-    onTakeover: async () => {
-      entered.resolve();
-      await release.promise;
-    },
-  });
+test("the person taking the page over makes the AI yield at once; handing it back names the session it was taken from, once", async t => {
+  const returned: string[] = [], h = await harness(t, { held: true }, { onHandback: session => { returned.push(session); } });
   const { ws } = await h.connect();
   sendTo(ws, { type: "attach", project_id: "held", viewport: { width: 800, height: 600 } } as BrowserClientMessage);
-  await until(() => h.pages.get("held")?.listeners.size === 1, "the held page to attach");
-
-  const heldPage = h.host.existingPage("held")!;
-  heldPage.setControl({ mode: "assistant", work_id: "work-1", activity: null });
-  t.mock.method(heldPage, "navigate", async (input: string) => {
-    h.pages.get("held")!.calls.push(`navigate:${input}`);
-  });
-
-  sendTo(ws, { type: "navigate", input: "https://example.com/after-close" });
-  await entered.promise;
-  await closeAndWait(h, ws);
-  release.resolve();
-  await settle();
-  await settle();
-  assert.equal(h.pages.get("held")!.calls.some(entry => entry.startsWith("navigate:")), false, "navigate does not run after close during takeover");
+  await until(() => h.pages.get("held")?.listeners.size === 1, "the page to attach");
+  const page = h.host.existingPage("held")!, modes: string[] = [];
+  t.mock.method(page, "navigate", async () => { modes.push(page.controlMode); });
+  page.setControl({ mode: "assistant", work_id: "session-1", activity: null });
+  sendTo(ws, { type: "handback" });
+  sendTo(ws, { type: "navigate", input: "https://example.com" });
+  await until(() => modes.length === 1, "the person's own navigation");
+  assert.deepEqual(modes, ["taken-over"], "the AI yielded before the person's step ran");
+  assert.deepEqual(returned, [], "nothing is handed back while the AI still has the page");
+  sendTo(ws, { type: "handback" });
+  sendTo(ws, { type: "handback" });
+  await until(() => page.controlMode === "person", "the page to be handed back");
+  sendTo(ws, { type: "navigate", input: "https://example.com" });
+  await until(() => modes.length === 2, "what followed the hand-back");
+  assert.deepEqual(returned, ["session-1"]);
 });
 
 // BL-side-browser-socket-drops-last-frame: frames that come while two are still being written are not lost wholesale.

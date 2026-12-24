@@ -211,7 +211,7 @@ export function createSidePath(options: SidePathOptions) {
     if (!node) return;
     const objects = work && session.view!.objects ? session.view!.objects : [], children = work && session.view!.delegated ? session.view!.delegated.filter(child => !represented(session, child.work_id)) : [];
     const sdk = work && session.view!.sdk_subtasks, separate = sdk?.children?.filter(child => !represented(session, work!.work_id, child.parent_run.run_id, child.subagent_id)), scheduled = work && session.view!.scheduled ? session.view!.scheduled : [];
-    const signature = JSON.stringify([work?.work_id, work?.executor, work?.origin, work?.delegated_by ?? null, children, sdk?.error, separate, objects.filter((o) => o.relation === "origin" || o.relation === "session").map((o) => [o.relation, o.subject.id, o.state, o.title, o.current_revision]), scheduled.map((f) => [f.followup_id, f.next_at, f.enabled, f.last]), work?.ask_each_step, work?.terminal_hidden, Boolean(terminal.running())]);
+    const signature = JSON.stringify([work?.work_id, work?.executor, work?.origin, work?.delegated_by ?? null, children, sdk?.error, separate, objects.filter((o) => o.relation === "origin" || o.relation === "session").map((o) => [o.relation, o.subject.id, o.state, o.title, o.current_revision]), scheduled.map((f) => [f.followup_id, f.next_at, f.enabled, f.last]), work && session.view!.ask_each_step, work?.terminal_hidden, Boolean(terminal.running())]);
     if (node.dataset.signature === signature) return;
     node.dataset.signature = signature;
     kit.keepFocus(node, () => {
@@ -239,7 +239,8 @@ export function createSidePath(options: SidePathOptions) {
           row.append(copy, control); return row;
         };
         const list = el("div", "assistant-group-list"); if (content) list.append(content);
-        list.append(switchRow(globalThis.t.text("workbench.assistant-side-path.ask-each-step"), globalThis.t.text("workbench.assistant-side-path.ask-each-step-hint"), Boolean(work.ask_each_step),
+        const asks = session.view!.ask_each_step;
+        if (asks !== undefined) list.append(switchRow(globalThis.t.text("workbench.assistant-side-path.ask-each-step"), globalThis.t.text("workbench.assistant-side-path.ask-each-step-hint"), asks,
           async on => { adoptView(work.work_id, await api(workApiPath(work.work_id, "/ask-each-step"), "POST", { on })); }));
         if (terminal.running() || work.terminal_hidden) list.append(switchRow(globalThis.t.text("workbench.assistant-terminal.see"), globalThis.t.text("workbench.assistant-terminal.see-hint"), !work.terminal_hidden, terminal.see));
         content = list;

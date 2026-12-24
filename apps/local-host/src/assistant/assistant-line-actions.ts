@@ -2,7 +2,7 @@ import { workPartition, decideInput, type ReviewDecision, addFollowUpInput, role
 import { withinWorkEventWindow, type WorkEventWindow, bindActionHandler, defineBackgroundTasksAction, type InferActionInput, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, requireSynchronous, type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget, type TaskServesResult, type WorkEvent, type WorkEventCollection, defineRunDecisionAction, defineRunsOverviewAction, type ActionRegistryPort, type ActionSchema, ActionError, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ReviewRequest, StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
-import { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview, type AssistantSendInput, type AssistantWorkState, assistantUnderWay, assistantWaitsOnPerson, type AssistantRelatedWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { type AssistantPendingReview, type AssistantSendInput, type AssistantWorkState, assistantUnderWay, assistantWaitsOnPerson, type AssistantRelatedWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { refusedAsUnreadable } from "@molis-ai/molis-work-app-workbench";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, type BackgroundTasksReadResult, type MainlineReadResult, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -174,14 +174,15 @@ function decisionsOf(work: StoredWork, reviews: readonly AssistantPendingReview[
     const input = (decision: "approve" | "reject") => ({ work_id: work.work_id, review_id: review.review_id, version: review.version, decision });
     const said = { name, what: review.summary || uiText.text("workbench.assistant-line.this-step") };
     const approve = review.decisions.approve.available, reject = review.decisions.reject.available;
-    const answers = review.kind === ASSISTANT_NEXT_STEP_REVIEW
-      ? [...(approve ? [{ role: "approve" as const, action, input: input("approve"), summary: uiText.text("workbench.assistant-step-gate.go-on", { name }) }] : []),
-         ...(reject ? [{ role: "reject" as const, action, input: input("reject"), summary: uiText.text("workbench.assistant-step-gate.not-now", { name }) }] : [])]
+    const answers = review.kind === "step-continuation"
+      ? [...(approve ? [{ role: "approve" as const, action, input: input("approve"), summary: uiText.text("workbench.assistant-review.step-go-on-named", { name }) }] : []),
+         ...(reject ? [{ role: "reject" as const, action, input: input("reject"), summary: uiText.text("workbench.assistant-review.step-not-now-named", { name }) }] : [])]
       : [...(approve ? [{ role: "approve" as const, action, input: input("approve"), summary: uiText.text("workbench.assistant-line.approve-step", said) }] : []),
          ...(reject ? [{ role: "revise" as const, action, input: input("reject"), summary: uiText.text("workbench.assistant-line.revise-step", said) },
            { role: "reject" as const, action, input: input("reject"), summary: uiText.text("workbench.assistant-line.reject-step", said) }] : [])];
     if (!answers.length) return [];
-    return [{ id: review.review_id, ...(review.reference ? { reference: review.reference } : {}), ask: review.summary || uiText.text("workbench.assistant-line.step-to-approve"),
+    return [{ id: review.review_id, ...(review.reference ? { reference: review.reference } : {}),
+      ask: review.kind === "step-continuation" ? uiText.text("workbench.agent-review.step-next", { title: review.summary }) : review.summary || uiText.text("workbench.assistant-line.step-to-approve"),
       ...(refusedAsUnreadable(review.decisions.approve) ? {} : { why: review.decisions.approve.available ? uiText.text("workbench.assistant-line.why-ask") : say.text(review.decisions.approve.reason) }),
       changes: review.fields.map(field => ({ label: field.label || uiText.text("workbench.assistant-line.content"), value: field.value, ...(field.format ? { format: field.format } : {}) })),
       answers }];
@@ -312,8 +313,7 @@ export function assistantLineSource(store: Pick<AssistantStore, "list" | "observ
       const reviewsByWork = acceptance ? await acceptance.read(projectId, scoped.filter(isTask), caller).catch(() => new Map<string, ReviewRequest>()) : new Map<string, ReviewRequest>();
       return Promise.all(scoped.map(async work => {
         const seen = store.observed.of(actorId, work.work_id);
-        // A step held for the person's yes (PWA-156) is read from the work even when its last round was seen ending.
-        const state = seen !== null && ENDED_STATES.includes(seen) && !work.step_gate ? seen : await service.reads.stateSafely(work);
+        const state = seen !== null && ENDED_STATES.includes(seen) ? seen : await service.reads.stateSafely(work);
         const acceptanceReview = reviewsByWork.get(work.work_id);
         // What is held is read only for a work that waits on a confirmation; a work whose view cannot be read still shows as waiting, with 「去处理」.
         const base = state === "waiting-review" ? { work, state, reviews: await service.read(work.work_id).then(view => view.reviews, () => []) } : { work, state };

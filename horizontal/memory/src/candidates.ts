@@ -14,7 +14,7 @@ import { assertFormationFacts, assertManagedMemorySession, belongsToMemorySessio
 import { consumerAccess, type MemoryPreferencesApi } from "./preferences.js";
 import type { Located, MemoryScopeCommandsApi } from "./scope-commands.js";
 import { learnedInSession } from "./forgetting.js";
-import { isErrorCode, memoryErrors, optSignal, personOnly, placeOf, refusedAsNothing, sdkScope, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
+import { isErrorCode, memoryErrors, optSignal, personOnly, placeOf, refusedAsNothing, sdkScope, vendorKeyRefused, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
 import { suggestionFingerprint } from "./storage/memory-ledger.js";
 import { looksLikeInstruction, sameText, sameWords } from "./text.js";
 
@@ -279,6 +279,8 @@ export function createMemoryCandidates(ports: {
         if (ports.isForgotten(record.scope, record.owner, "memory", current.entry.memory_id)) throw memoryErrors.conflict("Accepted memory was deleted", { key: "workbench.memory.error.forgotten" });
         return { candidate: candidateView(record), memory: ports.scopes.item(current) };
       }
+      // Only the words the person changed: the suggestion itself was checked when it was made.
+      if (text !== record.text && (await backend.screen?.(text))?.vendor_key) throw vendorKeyRefused("Accepted words carry a provider key");
       const target = candidate?.replacement ? entries.find(located => located.entry.memory_id === candidate.replacement!.memory_id) : original
         ? (original.memory_id ? entries.find(located => located.entry.memory_id === original.memory_id) : undefined)
         : (record.supersedes ? entries.find(located => located.entry.memory_id === record.supersedes) : undefined)

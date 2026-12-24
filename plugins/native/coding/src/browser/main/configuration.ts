@@ -30,7 +30,11 @@ export function applyConfiguration(page: Page) {
   const { q } = page, { composerModels } = page.refs, { s } = page;
   const config = s.configurations.get(s.current), unstarted = !s.runtimeSessionId && !s.allRuns.length;
   if (config) {
-    const model = unstarted && s.state.models[0];
+    // Nobody chose a model for the session: it is offered the one a new session starts with, unless its last round named one (a round's provider is
+    // recorded only then). What the last ran on by default is not the person's choice, and the default may have changed since.
+    // A named one that is no longer listed stays, said to be unavailable, until another is picked.
+    const last = s.allRuns.at(-1)?.frozen;
+    const model = !unstarted && last?.provider_id ? last : s.state.starting_model;
     const defaultWorkspace = unstarted ? s.state.workspace?.workspace_id || (s.state.workspaces?.length === 1 ? s.state.workspaces[0]!.workspace_id : "") : "";
     s.intent = config.intent || "discuss";
     composerModels.choose(config.provider_id && config.model_id ? JSON.stringify([config.provider_id, config.model_id]) : model ? JSON.stringify([model.provider_id, model.model_id]) : "");
@@ -97,7 +101,7 @@ function drawWorkspaces(page: Page, result: StateRead) {
   const config = s.current ? s.configurations.get(s.current) : undefined;
   if (!config) s.workspaceId = selected?.workspace_id || "";
   else if (!s.runtimeSessionId && !s.allRuns.length) {
-    const model = result.models[0], workspace = !config.workspace_id && selected?.workspace_id, pickModel = !config.provider_id && !config.model_id && model;
+    const model = result.starting_model, workspace = !config.workspace_id && selected?.workspace_id, pickModel = !config.provider_id && !config.model_id && model;
     if (workspace || pickModel) {
       const id = s.current;
       s.configurations.set(id, { ...config, ...(workspace ? { workspace_id: workspace } : {}), ...(pickModel ? { provider_id: model.provider_id, model_id: model.model_id } : {}) });
@@ -156,9 +160,9 @@ async function readState(page: Page) {
   s.stateLoaded = true;
   const afterRecord = s.current ? result.sessions.find(item => item.session_id === s.current) : undefined;
   retitle(page, s.current, before, afterRecord ? sessionTitle(afterRecord) : undefined);
-  composerModels.fill(result.models);
-  if (s.current && !s.configurations.get(s.current) && !composerModels.value() && result.models[0]) {
-    composerModels.choose(JSON.stringify([result.models[0].provider_id, result.models[0].model_id]));
+  composerModels.fill(result.models, result.starting_model);
+  if (s.current && !s.configurations.get(s.current) && !composerModels.value() && result.starting_model) {
+    composerModels.choose(JSON.stringify([result.starting_model.provider_id, result.starting_model.model_id]));
   }
   drawWorkspaces(page, result);
   drawIntents(page, result);
@@ -296,6 +300,7 @@ function showMaterialRecovery(page: Page, id: string, failures: readonly FailedM
 
 /** One way to start a round, shared by the composer and by continuing from a breakpoint. */
 export async function startRound(page: Page, id: string, input: string | MaterialText | undefined, intent: string, modelValue: string, selection: RoundSelection, extra: Record<string, unknown> = {}) {
+  if (!modelValue) throw new Error(page.readText("coding.model.choose-first"));
   const { s } = page, { composerModels } = page.refs, [provider_id, model_id] = JSON.parse(modelValue) as [string, string];
   const task = typeof input === "object" ? input.text : input;
   let started: (StartedRound & { readonly run?: { readonly ref?: { readonly run_id?: string } } }) | null;
@@ -328,8 +333,8 @@ export function currentSelection(page: Page, id: string): RoundSelection {
   };
 }
 
-/** Continues an unfinished round (the Host states what already happened) or asks a closed question again; the composer draft stays untouched. */
-export async function continueRound(page: Page, runId: string | null, reask?: { readonly run_id: string; readonly pending_id: string }) {
+/** Continues an unfinished round (the Host states what already happened), or starts one for what the page `asks`: a closed question again, or the rest of the board. The composer draft stays untouched. */
+export async function continueRound(page: Page, runId: string | null, asks?: { readonly reask: { readonly run_id: string; readonly pending_id: string } } | { readonly board_go_on: true }) {
   const { readText, refs, s } = page;
   if (!s.current || sessionSending(page, s.current)) return;
   const id = s.current, modelValue = refs.composerModels.value();
@@ -338,7 +343,7 @@ export async function continueRound(page: Page, runId: string | null, reask?: { 
   try {
     if (!s.state.models.some(model => JSON.stringify([model.provider_id, model.model_id]) === modelValue)) throw new Error(readText("coding.model.choose-first"));
     const chosen = s.intent;
-    const next: ContinuationRead = reask || runId === null ? { intent: chosen } : await api<ContinuationRead>(page, sessionPath(id, runId) + "/continuation");
+    const next: ContinuationRead = runId === null ? { intent: chosen } : await api<ContinuationRead>(page, sessionPath(id, runId) + "/continuation");
     if (s.current !== id) return;
     // A plan round continues on its own graph; everything else starts a fresh round that the Host gives its own record of where the
     // earlier one stopped (`resume: "from-stop"`); its task stays that round's own, read by the server. The rest of a plan runs
@@ -347,8 +352,8 @@ export async function continueRound(page: Page, runId: string | null, reask?: { 
     // A parallel round goes on with the directories it was given; the saved split is what those subtasks used.
     const selection = currentSelection(page, id);
     if (intent === "parallel") selection.writer_assignments = structuredClone(s.configurations.get(id)?.writer_assignments || []);
-    await startRound(page, id, undefined, intent, modelValue, selection, { ...(next.continue_plan_of ? { plan_revision: next.plan_revision, plan_version_uuid: next.plan_version_uuid, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from, resume: "from-stop", ...(next.line ? { continuation_line: next.line } : {}) } : {}), ...(reask ? { reask } : {}) });
-    if (!reask) status(page, uiText.text("coding.run.continued"));
+    await startRound(page, id, undefined, intent, modelValue, selection, { ...(next.continue_plan_of ? { plan_revision: next.plan_revision, plan_version_uuid: next.plan_version_uuid, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from, resume: "from-stop", ...(next.line ? { continuation_line: next.line } : {}) } : {}), ...asks });
+    if (!asks || "board_go_on" in asks) status(page, uiText.text("coding.run.continued"));
     s.follow.resume();
     await refreshState(page);
     await readCurrent(page);

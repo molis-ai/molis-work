@@ -2,7 +2,7 @@ import type { Page } from "./page.js";
 import { t as uiText, escapeHtml, fileKindExtension, format, icon, renderAlert, renderBadge, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isAbort, pluginRequest } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { type StatusMessage, showFailure, el, type Lifetime, type ReceiptLinks, type ShowReviews } from "../dom.js";
-import type { RunView, McpServer, McpToolRef, SkillChoice } from "./shapes.js";
+import type { RunView, McpServer, SkillChoice } from "./shapes.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { BUILTIN_METHOD_WORDS } from "../../words.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -292,10 +292,8 @@ export function shut(page: Page): boolean {
 }
 
 // Merged from browser/main/methods.ts
-interface ToolRow extends McpToolRef { readonly label: string; readonly available: boolean; readonly description: string }
 interface SourceRow { readonly server: string; readonly configuration_version: number; readonly label: string; readonly resources: readonly unknown[]; readonly available: boolean }
 
-const toolKey = (ref: McpToolRef) => JSON.stringify([ref.server, ref.tool, ref.version, ref.configuration_version]);
 const sourceKey = (ref: { readonly server: string; readonly configuration_version: number }) => JSON.stringify([ref.server, ref.configuration_version]);
 const connected = (server: McpServer) => server.enabled && server.health === "connected";
 
@@ -307,27 +305,6 @@ function checkRow(checked: boolean, disabled: boolean, text: string) {
   check.disabled = disabled;
   row.append(check, el("span", text));
   return { row, check };
-}
-
-/** The tools of the MCP servers, and those the session chose that are gone. */
-function drawMcpTools(page: Page, list: HTMLElement) {
-  const { readText, lifetime } = page, { s } = page, servers = s.state.mcp || [];
-  const catalog: ToolRow[] = servers.flatMap(server => server.tools.map(tool => ({ ...tool, label: server.label, description: tool.description ?? "", available: connected(server) })));
-  for (const selected of s.mcpChoices) {
-    if (!catalog.some(tool => toolKey(tool) === toolKey(selected))) {
-      catalog.push({ ...selected, label: servers.find(server => server.id === selected.server)?.label || selected.server, available: false, description: readText("coding.mcp.tool-gone") });
-    }
-  }
-  for (const tool of catalog) {
-    const chosen = s.mcpChoices.some(item => toolKey(item) === toolKey(tool));
-    const { row, check } = checkRow(chosen, !tool.available && !chosen, tool.label + " / " + tool.tool + (tool.available ? "" : " " + readText("coding.mcp.unavailable-mark")) + " · " + tool.description);
-    lifetime.listen(check, "change", () => {
-      s.mcpChoices = s.mcpChoices.filter(item => toolKey(item) !== toolKey(tool));
-      if (check.checked) s.mcpChoices.push({ server: tool.server, tool: tool.tool, version: tool.version, configuration_version: tool.configuration_version });
-    });
-    list.append(row);
-  }
-  return catalog.length;
 }
 
 /** The servers whose resources can be read, and those the session chose that are gone. */
@@ -355,8 +332,7 @@ export function renderMcp(page: Page) {
   const { readText } = page;
   const list = page.q("[data-coding-mcp-list]");
   list.replaceChildren();
-  const tools = drawMcpTools(page, list), sources = drawMcpSources(page, list);
-  if (!tools && !sources) list.textContent = readText("coding.mcp.none");
+  if (!drawMcpSources(page, list)) list.textContent = readText("coding.mcp.none");
 }
 
 
@@ -559,12 +535,12 @@ export function drawComposer(page: Page) {
   for (const name of ["workspace", "goal", "writer-directories"]) q<HTMLButtonElement>("[data-coding-" + name + "-open]").disabled = shut(page);
 }
 
-/** What the next round is given, as ＋ counts it (materials, Character, actions, MCP, methods). */
+/** What the next round is given, as ＋ counts it (materials, Character, MCP materials, methods). */
 export function counts(page: Page) {
   const { s } = page, id = s.current;
   return {
-    materials: (s.materialSelections.get(id) || []).length, character: s.characterSelections.get(id) ?? null, actions: (s.actionSelections.get(id) || []).length,
-    mcp: (s.mcpSelections.get(id) || []).length + (s.mcpSourceSelections.get(id) || []).length, methods: (s.methodSelections.get(id) || []).length,
+    materials: (s.materialSelections.get(id) || []).length, character: s.characterSelections.get(id) ?? null,
+    mcp: (s.mcpSourceSelections.get(id) || []).length, methods: (s.methodSelections.get(id) || []).length,
   };
 }
 

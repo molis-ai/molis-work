@@ -13,7 +13,7 @@ import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from
 import { type PullFix, type PullFixes, pullFixesInput, pullFixesOutput, pullFixInput, pullFixOutput, pullFixStopInput, pullFixStopOutput } from "./pull-fix-schemas.js";
 import { type PullSend, sendAskInput, sendCheckInput, sendInput, sendOutput, sendsInput, sendsOutput } from "./pull-send-schemas.js";
 import { type KeyKnown, keyKnownInput, keyKnownOutput, signingOutput, signingReadInput, signingSetInput, type SigningView, withdrawInput } from "./signing-schemas.js";
-import { type PullCheck, pullCheckInput, type PullDetail, type PullFile, pullFileInput, pullHandleInput, pullHandleOutput, pullInput, pullOutputs, type PullsAnswer, pullsInput, type PullTalk } from "./pull-schemas.js";
+import { type PullCheck, pullCheckInput, type PullHere, pullHereOutput, type PullDetail, type PullFile, pullFileInput, pullHandleInput, pullHandleOutput, pullInput, pullOutputs, type PullsAnswer, pullsInput, type PullTalk } from "./pull-schemas.js";
 
 export type { GitFileMode };
 
@@ -292,6 +292,7 @@ const ACTION_TEXT = {
   "git.summary": ["git.cap.summary.title", "git.cap.summary.description"],
   "git.conflict": ["git.cap.conflict.title", "git.cap.conflict.description"],
   "git.pulls.list": ["git.cap.pulls-list.title", "git.cap.pulls-list.description"],
+  "git.pulls.here": ["git.cap.pulls-here.title", "git.cap.pulls-here.description"],
   "git.pulls.read": ["git.cap.pulls-read.title", "git.cap.pulls-read.description"],
   "git.pulls.discussion": ["git.cap.pulls-discussion.title", "git.cap.pulls-discussion.description"],
   "git.pulls.handle": ["git.cap.pulls-handle.title", "git.cap.pulls-handle.description"],
@@ -424,6 +425,8 @@ const gitActionDefinitions = {
   signingKnown: readingGithub(define<KeyKnown>()("git.signing.known", "核对 GitHub 上的签名公钥", "Check whether the connected GitHub account lists this public key as a signing key.", "query", [], keyKnownInput, keyKnownOutput)),
   withdrawOperation: forPerson(define<{ withdrawn: boolean }>()("git.withdraw-operation", "撤回等你批准的 Git 操作", "Take back a Git operation that still waits for the person's decision. A decided one is left as it is.", "operation", ["storage:private"], withdrawInput, objectSchema({ withdrawn: { type: "boolean" } }))),
   pullsList: readingPulls(define<PullsAnswer>()("git.pulls.list", "读取仓库的 PR", "Read the open and recently merged pull requests of the folder's GitHub repository, and whose turn each one is.", "query", [], pullsInput, pullOutputs.list)),
+  // For another plugin's page in the same folder: GitHub is not asked, so it takes no account.
+  pullsHere: readingRepository(define<{ pull: PullHere | null }>()("git.pulls.here", "读取当前分支的 PR", "Read which open pull request the folder's branch belongs to and where it stood when Git last read it. GitHub is not asked again.", "query", [], pullsInput, pullHereOutput, ["user", "plugin"])),
   pullsRead: readingPulls(define<PullDetail>()("git.pulls.read", "读取一个 PR", "Read one pull request of the folder's repository: checks, files, commits, reviewers and deployments.", "query", [], pullInput, pullOutputs.read)),
   pullsDiscussion: readingPulls(define<PullTalk>()("git.pulls.discussion", "读取 PR 上的讨论", "Read the threads, comments and reviews on one pull request, with any text a reader would not see named separately.", "query", ["storage:private"], pullInput, pullOutputs.talk)),
   pullsHandle: forPerson(define<{ handled: boolean }>()("git.pulls.handle", "标为已处理", "Note on this computer that the person is done with a plain comment, or is not after all. GitHub is not told.", "operation", ["storage:private"], pullHandleInput, pullHandleOutput)),

@@ -52,7 +52,7 @@ test("A Coding pick and the run details follow the exact installation's current 
             activity: [{ call_id: "original-check", name: "run-command", state: "completed", command_end: 0, target: "pnpm check @test.ts" }] };
           const check = { ...first, ref: { ...first.ref, run_id: "check" }, round: { request: t.text("coding.round.card.rerun-check") } };
           const sent = [], s = { allRuns: [first, check], current: "app", intent: "discuss", workspaceId: "w" };
-          for (const name of ["methodSelections", "mcpSelections", "mcpSourceSelections", "actionSelections", "materialSelections",
+          for (const name of ["methodSelections", "mcpSourceSelections", "materialSelections",
             "characterSelections", "characterSkills"]) s[name] = new Map();
           const done = Promise.withResolvers();
           const page = { s, q: () => node, turns: node, lifetime: { alive: true,

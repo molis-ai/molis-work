@@ -1,4 +1,4 @@
-import { drawReviewWords, drawWithPluginWords } from "./ui-text-provider.js";
+import { drawReviewDocument } from "./ui-text-provider.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isDecidable, renderAgentReviewDocument, renderAgentReviewRecovery, renderAgentReviewSurface, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
 export { reviewSourceSummary };
@@ -72,7 +72,7 @@ async function reviewRowWords(rows: readonly AgentReviewRow[], words: AgentRevie
   }
   return (row, draw) => {
     const { document, reference: { owner } } = row.request;
-    if (document.kind === "tool-operation" && isReviewDocumentReadable(document)) return drawReviewWords(document.fields.map(field => field.label_text), draw);
+    if (document.kind === "tool-operation" && isReviewDocumentReadable(document)) return drawReviewDocument(document, draw);
     const reader = owner.kind === "agent-review" ? readers.get(owner.install_id) : null;
     return reader ? runWithRegisteredText(reader, draw) : draw();
   };
@@ -203,10 +203,10 @@ export function projectReviewForTask(row: AgentReviewRow): BackgroundTaskHeldRev
   const change = request.document.kind === "text-edit" ? reviewTextChange(request.document) : undefined;
   const readable = isReviewDocumentReadable(request.document, change);
   if (!isDecidable(row, readable)) return null;
-  const summary = reviewSourceSummary(row).title.trim();
+  const summary = drawReviewDocument(request.document, () => reviewSourceSummary(row)).title.trim();
   return { id: request.review_id, reference: request.reference, ask: summary || uiText.text("workbench.agent-review.tool"),
     ...(readable && !decisions.approve.available ? { why: say.text(decisions.approve.reason) } : {}),
-    changes: [], review_html: drawReviewWords(request.document.kind === "tool-operation" && readable ? request.document.fields.map(field => field.label_text) : [],
+    changes: [], review_html: drawReviewDocument(request.document,
       () => renderAgentReviewDocument(request.document, { escape: escapeHtml, icon }, change)),
     answers: (["approve", "reject"] as const).filter(role => decisions[role].available && (role === "reject" || readable)).map(role => ({ role })) };
 }
@@ -537,8 +537,7 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
         platformTotal += part.total;
         platformRows.push(...part.rows);
       }
-      // An operation is named in the words of the plugin that asked for it, which this page does not have.
-      const rows = [...candidates.map(review => drawWithPluginWords(review.plugin_id, () => reviewSourceSummary({
+      const rows = [...candidates.map(review => drawReviewDocument(review.document, () => reviewSourceSummary({
         request: review, receipt: queue.receipt(review.review_id) ?? undefined,
       }))), ...platformRows]
         .sort((a, b) => b.at.localeCompare(a.at)).slice(0, historyLimit);

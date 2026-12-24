@@ -216,9 +216,11 @@ test("a chart adds up its table in code, keeps its figures while the table chang
   assert.deepEqual(await states(client, deck.id), ["changed"]);
   assert.deepEqual((await client.invoke(pptActions.get, { id: deck.id })).presentation.slides[0]!.chart, chart, "asking changes nothing");
   await client.invoke(pptActions.update, { id: deck.id, slides: [{ id: slide_id, title: "各场人数", chart: { title: "周六各场人数" } }] });
-  const refreshed = (await client.invoke(pptActions.refreshCharts, { id: deck.id, slide_id })).presentation;
+  const { presentation: refreshed, revision } = await client.invoke(pptActions.refreshCharts, { id: deck.id, slide_id });
+  assert.equal(revision, refreshed.version, "new figures are a new version of the deck");
   assert.deepEqual([refreshed.slides[0]!.title, refreshed.slides[0]!.chart!.title, refreshed.slides[0]!.chart!.points[0]!.value, refreshed.slides[0]!.chart!.total], ["各场人数", "周六各场人数", "75", "77.3"], "only the figures are new");
-  assert.deepEqual((await client.invoke(pptActions.refreshCharts, { id: deck.id })).presentation.version, refreshed.version, "the same figures read again change nothing");
+  const again = await client.invoke(pptActions.refreshCharts, { id: deck.id });
+  assert.deepEqual([again.presentation.version, again.revision], [refreshed.version, undefined], "the same figures read again change nothing");
   const frozen = await client.invoke(pptActions.artifactContinue, { request_id: "continue-1", artifact: { version_uuid: artifact.version_uuid, content_kind: "reference", content_ref: artifact.version_uuid,
     artifact_type_id: PPT_ARTIFACT_TYPE_ID, availability: "available" } } as never) as { open: { id: string } };
   const continued = (await client.invoke(pptActions.get, { id: frozen.open.id })).presentation;

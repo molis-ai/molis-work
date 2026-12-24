@@ -3,7 +3,8 @@ import { basename, join } from "node:path";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef, TextArg, UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isReviewDocumentReadable } from "@molis-ai/molis-work-plugin-sdk";
+import type { AgentReviewRequest, AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
 import { pluginLocaleReader, pluginManifestDigest, readPluginRuntimeRecords, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -227,12 +228,18 @@ export function drawWithPluginWords<T>(pluginId: string | undefined, draw: () =>
 }
 
 /**
- * Draws a review of an action with the dictionary of the plugin that names its fields (`inputFields`) in hand
+ * Draws a review of an action with the dictionary of the one plugin that names it, its fields and their choices (`actionToolReview`) in hand
  * (`drawWithPluginWords`).
  */
-export function drawReviewWords<T>(labels: readonly AgentReviewWords[], draw: () => T): T {
-  const named = labels.flat().find(word => typeof word === "object" && "key" in word && word.owner !== workbenchPlatformText.owner);
+export function drawReviewWords<T>(words: readonly AgentReviewWords[], draw: () => T): T {
+  const named = words.flat().find(word => typeof word === "object" && "key" in word && word.owner !== workbenchPlatformText.owner);
   return drawWithPluginWords(typeof named === "object" && "owner" in named ? named.owner : undefined, draw);
+}
+
+/** `drawReviewWords` for a review as it is kept. */
+export function drawReviewDocument<T>(document: AgentReviewRequest["document"], draw: () => T): T {
+  if (document.kind !== "tool-operation" || !isReviewDocumentReadable(document)) return draw();
+  return drawReviewWords([document.summary_text, ...document.fields.flatMap(field => [field.label_text, field.value_text ?? []])], draw);
 }
 
 /** Read the Workbench's own selected display words from its registered language files. */

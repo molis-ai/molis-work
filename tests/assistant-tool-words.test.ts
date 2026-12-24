@@ -12,7 +12,8 @@ import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/inter
 import { PrologueRunStore, type RunRecord } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
 import { activityTitles, roundDiagnostics, type CapabilityTitles } from "../apps/local-host/src/assistant/assistant-present.js";
 import { presentActivity } from "../apps/local-host/src/assistant/assistant-service.js";
-import { roundDirectory, roundMaterialId } from "../apps/local-host/src/assistant/assistant-external-sessions.js";
+import { roundDirectory } from "@molis-ai/molis-work-service-agent-host";
+import { roundMaterialId } from "../apps/local-host/src/assistant/assistant-external-sessions.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
 // The panel translates a tool name or leaves it out.

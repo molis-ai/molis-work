@@ -1,6 +1,6 @@
 # Git 插件的 PR、检查、评论和提交签名（第 115-9 步）
 
-状态：样稿和方案**已确认**（用户 2026-12-23，[决定 116](../post-anticorruption-roadmap/reference/decisions.md#decision-116)）。① 看、② 签名、③ 写 已经合入；④ 修 已做「去修复」和「提交并推送一张卡」，Coding 对话里那一条另做；⑤ 还没开工。样稿见 [`docs/design/git-pull-requests`](../../docs/design/git-pull-requests/README.md)。任务出处是 [115-9](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-9)，原文是 [67-1A](../post-anticorruption-roadmap/reference/batches/67.md#batch-67-item-1a)，验收标准取自 [Coding D2、D5、D6](../coding-plugin/next-requirements.md) 和 [Harness R10](../coding-harness-optimization/spec.md)。
+状态：样稿和方案**已确认**（用户 2026-12-23，[决定 116](../post-anticorruption-roadmap/reference/decisions.md#decision-116)）。① 看、② 签名、③ 写 已经合入；④ 修 已做「去修复」和「提交并推送一张卡」，Coding 对话标题下也写着是哪个 PR；⑤ 还没开工。样稿见 [`docs/design/git-pull-requests`](../../docs/design/git-pull-requests/README.md)。任务出处是 [115-9](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-9)，原文是 [67-1A](../post-anticorruption-roadmap/reference/batches/67.md#batch-67-item-1a)，验收标准取自 [Coding D2、D5、D6](../coding-plugin/next-requirements.md) 和 [Harness R10](../coding-harness-optimization/spec.md)。
 
 ## 1. 做完是什么样
 

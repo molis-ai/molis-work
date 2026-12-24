@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pullShop } from "./fixtures/git-pull-shop.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
@@ -85,4 +86,32 @@ test("115-9 a thread is fixed, committed and pushed under it, with the person's 
   await wait("document.querySelector('[data-send-field]')?.checkVisibility()");
   assert.equal(await page.evaluate("document.querySelector('[data-send-field]').value"), `改好了，见 ${run("rev-parse", "HEAD").slice(0, 8)}。`);
   assert.equal(s.world.writes.length, 0);
+});
+
+// Coding's own page over the same folder: which pull request its branch is, and the way to it without leaving the conversation.
+test("115-9 a conversation in Coding says which pull request its folder is on, and opens it beside itself", { timeout: 300_000 }, async t => {
+  const browser = await chrome.harness();
+  if (!browser) { t.skip("Chrome is required"); return; }
+  const context = await browser.context();
+  t.after(() => context.close());
+  const coding = builtinPluginUuid("coding"), s = await pullShop(t, [coding]), page = await context.page(), prefix = `/projects/${s.project.project_id}`;
+  await page.viewport(1440, 900);
+  const driver = { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+  const { session } = await s.s.web.post<{ session: { session_id: string } }>(`${prefix}/api/plugins/${coding}/sessions`, { title: "Pickup" });
+  const open = (query: string) => page.command("Page.navigate", { url: `${s.s.origin}${prefix}/?openPlugin=${query}` });
+  await open(`${coding}&openItem=${encodeURIComponent(session.session_id)}`);
+  const talk = await pluginFrameBrowser(t, driver, coding);
+  await talk.waitFor("document.querySelector('[data-coding-title]')?.textContent.includes('Pickup')", 60_000);
+  await s.actions.invoke(gitActions.pullsList, {});
+  await open(`${coding}&openItem=${encodeURIComponent(session.session_id)}`);
+  await talk.waitFor("document.querySelector('[data-coding-pull]')?.checkVisibility()", 60_000);
+  assert.match(await talk.evaluate<string>("document.querySelector('[data-coding-pull]').innerText"), /#18\s*1 项检查没过\s*1 条讨论没处理/u);
+  await talk.click("[data-coding-pull]");
+  const git = await pluginFrameBrowser(t, driver, GIT);
+  await git.waitFor("document.querySelector('[data-pull-anchor=\"row:18\"]')?.getAttribute('aria-expanded') === 'true'", 60_000);
+  assert.equal(await page.evaluate(`document.querySelector('iframe[data-plugin-frame="${coding}"]').checkVisibility()`), true, "the conversation is still there, beside it");
+  // What is settled in Git beside it is not still said to be open here.
+  Object.assign(s.mine, { checks: s.mine.checks.map(check => ({ ...check, conclusion: "SUCCESS" })), threads: s.mine.threads.map(thread => ({ ...thread, isResolved: true })), reviewDecision: "CHANGES_REQUESTED" });
+  await git.click("[data-git-refresh]");
+  await talk.waitFor("/#18\\s*有人要求修改$/u.test(document.querySelector('[data-coding-pull]').innerText.trim())", 60_000);
 });

@@ -1,3 +1,5 @@
+import type { SpacePlugin, SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
+import { listConnectorConnectionViews, supportsAccountSource } from "@molis-ai/molis-work-service-connectors";
 import { type PluginActiveInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { declarationText, directoryWordResolver, platformSurfaceText } from "./ui-text-provider.js";
@@ -78,13 +80,6 @@ export function effectivePageDirectory(projectId: string | undefined, home?: str
   });
 }
 
-/** A space's plugins for a round: the ones on here, and the others this Home has installed that the person could turn on. */
-export interface SpacePlugins {
-  readonly in_use: readonly SpacePlugin[];
-  readonly can_be_added: readonly SpacePlugin[];
-}
-export interface SpacePlugin { readonly plugin_id: string; readonly name: string; readonly summary: string }
-
 /**
  * What a model is told about the plugins of a space: the name the person sees and the one-line summary its author wrote (no plugin is named
  * here). Only plugins with a page of their own: a connector or a Skill package is found through what it offers. Being on is the space's
@@ -142,4 +137,12 @@ export function keptPluginDeclarations(home: string): (pluginId: string) => { re
 export function mergePluginDirectories(...parts: readonly PluginDirectory[]): PluginDirectoryEntry[] {
   const seen = new Set<string>();
   return parts.flat().filter(entry => !seen.has(entry.plugin_id) && (seen.add(entry.plugin_id), true));
+}
+
+/**
+ * The services the person has a working account of, by service id. Only accounts an action can use: a service connected through MCP or its
+ * command line is reached there, not by its plugin.
+ */
+export function connectedAccountServices(home: string): ReadonlySet<string> {
+  return new Set(listConnectorConnectionViews(home).flatMap(row => supportsAccountSource(row) && row.enabled && row.state === "connected" ? [row.service_id] : []));
 }

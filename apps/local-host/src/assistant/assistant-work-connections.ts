@@ -18,7 +18,7 @@ import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { WorkExecutor } from "./assistant-executor.js";
-import { agentActions } from "./assistant-round-materials.js";
+import { agentActions } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantServicePorts } from "./assistant-service.js";
 
 export const workConnectionsKey = (workId: string) => `connection-choice:${workId}`;

@@ -190,7 +190,8 @@ test("SYS-15-A3: a long plugin task reaches even a root-free role as its own ran
         const data = JSON.parse(part.text.slice(part.text.indexOf("\n") + 1));
         if (!data.text?.startsWith("{")) continue;
         const header = JSON.parse(data.text.split("\n")[0]);
-        if (header.tool !== "read-round-text") continue;
+        // The task's own original: what else the round opens with (the capability directory) is far shorter.
+        if (header.tool !== "read-round-text" || header.units < task.length) continue;
         units = header.units;
         return cogniaScriptedResponse({ name: header.tool, input: { id: header.material_id, offset: header.units - tail.length } });
       }

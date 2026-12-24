@@ -145,14 +145,6 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     for (const run_id of ["malformed", "ordinary", "foreign", "ambiguous-prose", "trailing"]) assert.equal((await request("/plan", "POST", { run_id })).status, 400);
     assert.equal((await request("/plan")).body.plan, null, "failed submissions left no draft");
     assert.equal((await request("/plan", "POST", { run_id: "proposal" }, "other")).status, 400);
-    // A planner may pick only queries among the project's actions. Which MCP tools a read-only round may use is the Agent Host's
-    // call per tool (a read the person trusts is allowed); its refusal of anything else before any call is in
-    // tests/agent-capability-acceptance.test.ts (ACC-02) and the MCP security tests.
-    const refused = await request("/runs", "POST", { task: "制定计划", intent: "plan", workspace_id: "work", provider_id: "p", model_id: "m",
-      action_tools: [{ capability_id: "coding.sessions.update", provider_id: codingManifest.plugin_uuid }] });
-    assert.equal(refused.status, 400);
-    assert.deepEqual([refused.body.code, refused.body.text_key], ["coding.invalid", "coding.server.plan-tools"]);
-    assert.equal(refused.body.error, pageText("zh", "coding")(refused.body.text_key));
     let response = await request("/plan", "POST", { run_id: "proposal", content: { title: "伪造" } });
     assert.equal(response.status, 200, JSON.stringify(response.body));assert.deepEqual(response.body.plan.content, content, "an empty blockers list means none, so the plan can be confirmed");
     assert.equal((await request("/plan", "POST", { run_id: "malformed" })).status, 400);
@@ -226,7 +218,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     readRuns.length = 0;
     response = await start();assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(starts.length, 1);
     assert.deepEqual(readRuns, ["proposal"], "a fresh start reads only the planning run");
-    assert.deepEqual(starts[0].budget, {max_turns:60});assert.ok(starts[0].task.startsWith("检查并修复边界\n\n"));
+    assert.deepEqual(starts[0].budget, { max_turns: Number.MAX_SAFE_INTEGER });assert.equal(starts[0].action_gateway, true);assert.ok(starts[0].task.startsWith("检查并修复边界\n\n"));
     assert.deepEqual(starts[0].material_notice_offsets, ["检查并修复边界\n\n".length]);
     assert.deepEqual(requestData(starts[0].task, "planning_notes"), ["追加检查中文标点。"]);assert.equal(starts[0].role_id, "builder");
     assert.deepEqual(starts[0].text_materials![0].material_notice_offsets, [0]);

@@ -45,7 +45,7 @@ async function setDefault(client: ReturnType<MolisWorkLocalHost["actionClient"]>
   return await client.invoke(person, projectDirectoryActions.setDefault, { workspace_path: path, expected_revision: revision }) as ProjectDirectories;
 }
 type Session = { session_id: string; title: string; mode: string | null; runs: AgentRunView[]; runtime_session_id: string | null;
-  recovery: { message: string } | null; workspace_id?: string | null; mcp_tools?: unknown[] };
+  recovery: { message: string } | null; workspace_id?: string | null };
 
 test("W5-01-CODING-70 Coding publishes the protocol's six roles once each, for the person only, and the SDK's checks pass", () => {
   assert.deepEqual(Object.keys(roles).sort(), [...WORK_EXECUTOR_ROLES].sort());
@@ -110,7 +110,7 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     assert.equal(page.session.untitled, true);
     assert.deepEqual(page.configuration, { intent: "plan", provider_id: "p", model_id: "m", workspace_id: workspace.workspace_id });
     assert.deepEqual(await invoke<Session>("session.read", { session_id: planned.session_id }), { session_id: planned.session_id, title: "",
-      mode: "plan", runs: [], runtime_session_id: null, recovery: null, workspace_id: workspace.workspace_id, mcp_tools: [] });
+      mode: "plan", runs: [], runtime_session_id: null, recovery: null, workspace_id: workspace.workspace_id });
     const plain = await invoke<{ session_id: string }>("session.open", { title: "修复登录" });
     assert.equal((await own(plain.session_id)).session.title, "修复登录");
     assert.equal((await own(plain.session_id)).configuration, null, "no mode, nothing chosen: the page asks as it always does");
@@ -484,7 +484,8 @@ test("Long Goal and earlier words reach the directory reader in full, counting a
   await assert.rejects(invoke("run.start", { session_id: history, task: "plain", material_notice_offsets: [0] }), { code: "agent.capability_unavailable" });
   assert.equal(f.providerRequests.length, before, "a rejected input costs nothing");
   // Words too long for one reading travel as a pointer. A later round of the conversation still has it, and reads them whole.
-  const [earlier] = roundPointers(first.messages[0]!).keys();
+  // The directories every round is given are pointers too; the words are the one that is none of them.
+  const earlier = [...roundPointers(first.messages[0]!).keys()].find(id => !["capabilities", "readers", "methods"].includes(id));
   assert.ok(earlier);
   pages.push({ id: earlier, offset: 20_900 });
   const unrelated = await run(await open(), "Check a separate session");

@@ -8,7 +8,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
-import { cardStands } from "./fixtures/review-card.js";
+import { cardBroke, cardStands } from "./fixtures/review-card.js";
 
 // Installed before `startChild` calls `hardenFramePort(port)` (BLIND-22 / C-05) so the test can deterministically
 // hold and release `review-layout` or `review-*` messages without weakening production MessagePort hardening.
@@ -67,7 +67,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     await browser.waitFor(`${control}?.checkVisibility({ visibilityProperty: true }) && !${control}.disabled`);
     await cardStands(browser, `[data-host-review-slot] ${button}`);
     await browser.click(`[data-host-review-slot] ${button}`);
-    assert.equal(await browser.evaluate("!!document.querySelector('[data-page-dialog=confirm]')"), false, "one press on the whole card is the decision");
+    if (await browser.evaluate("!!document.querySelector('[data-page-dialog=confirm]')")) assert.fail(`one press on the whole card is the decision: ${await cardBroke(browser)}`);
   };
   // How long a card may go unlooked at is counted between the Host's looks (S-47): a page that stands still while the button is down was seen by
   // nobody and is asked about, and the looks themselves, which take that long on a slow computer, are no reason to ask.

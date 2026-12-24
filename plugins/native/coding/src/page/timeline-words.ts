@@ -1,5 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { explainCodingFailure, type FailureFacts } from "../words.js";
+import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 
 /**
  * The words the Coding timeline reads tool calls and failures with, from Coding's language files.
@@ -43,6 +44,10 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "find-tools": "coding.call.find-tools",
     submit: "coding.call.submit",
     suggest: "coding.call.suggest",
+    "find-capabilities": "coding.call.find-capabilities",
+    "read-capability": "coding.call.read-capability",
+    "change-capability": "coding.call.change-capability",
+    "read-text": "coding.call.read-text",
     "mcp-list": "coding.call.mcp-list",
     "mcp-read": "coding.call.mcp-read",
   } as const;
@@ -79,6 +84,10 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "find-tools": "coding.call.find-tools.doing",
     submit: "coding.call.submit.doing",
     suggest: "coding.call.suggest.doing",
+    "find-capabilities": "coding.call.find-capabilities.doing",
+    "read-capability": "coding.call.read-capability.doing",
+    "change-capability": "coding.call.change-capability.doing",
+    "read-text": "coding.call.read-text.doing",
     "mcp-list": "coding.call.mcp-list.doing",
     "mcp-read": "coding.call.mcp-read.doing",
   } as const;
@@ -103,6 +112,8 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     write: "coding.call.write.count",
     "find-symbol": "coding.call.find-symbol.count",
     "mcp-read": "coding.call.mcp-read.count",
+    "read-capability": "coding.call.read-capability.count",
+    "change-capability": "coding.call.change-capability.count",
   };
   type CallKind = {
     readonly key: keyof typeof VERB | "other";
@@ -140,6 +151,12 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "find-tools": kind("find-tools", "search", "aside"),
     "submit-result": kind("submit", "list", "aside"),
     "suggest-action": kind("suggest", "zap", "aside"),
+    // The platform's gateway: what the space has is looked up, read and used through these (decision 118).
+    "find-capabilities": kind("find-capabilities", "search", "aside"),
+    "read-capability": kind("read-capability", "file"),
+    "change-capability": kind("change-capability", "zap"),
+    // A directory of the round or a material read on, named by its label (`stepTarget`, timeline.ts).
+    [ROUND_TEXT_READER]: kind("read-text", "file", "aside"),
     "list-mcp-resources": kind("mcp-list", "list", "aside"),
     "read-mcp-resource": kind("mcp-read", "file"),
     "start-command": kind("start-command", "terminal"),

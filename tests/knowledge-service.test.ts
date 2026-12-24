@@ -9,7 +9,7 @@ import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions, type KnowledgeListEntry, type KnowledgeListRequest, type KnowledgeListResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { knowledgeCatalogMaterial, withKnowledgeTools } from "@molis-ai/molis-work-plugin-coding";
+import { knowledgeCatalogMaterial } from "@molis-ai/molis-work-plugin-coding";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KnowledgeOrganizer, KnowledgeService, PLAIN_SECTION_CHARS, RoundBudget, grepLines, locateSections, outlineOf, openKnowledgeCards, KNOWLEDGE_HOME_TABLES } from "@molis-ai/molis-work-service-knowledge";
 import { searchSourceKey } from "@molis-ai/molis-work-contracts/services/search";
@@ -202,20 +202,7 @@ test("PMAT-09 grep finds literal text without case and names what it could not r
   assert.deepEqual([limited.matches.length, limited.more], [2, true]);
 });
 
-test("PMAT-24 a Coding round carries the knowledge open to its Agent now, inside its Character, besides the person's own picks", () => {
-  const offered = (capability_id: string, available = true, provider_id = "system.knowledge"): ActionView => ({ capability_id, operation: "query",
-    provider: { provider_id, title: "项目资料", kind: "system" }, availability: available ? { available: true } : { available: false, code: "mcp.action_revoked", reason: "已撤销" },
-    action: { ...knowledgeActions.read.action } }) as ActionView;
-  const picked = [{ capability_id: "pages.subject.read", provider_id: "pages" }];
-  const directory = [offered("knowledge.search"), offered("knowledge.read"), offered("knowledge.grep", false), offered("pages.subject.read", true, "pages")];
-  assert.deepEqual(withKnowledgeTools(picked, directory).map(ref => ref.capability_id), ["pages.subject.read", "knowledge.search", "knowledge.read"],
-    "a revoked one is left out; a non-knowledge action is not added");
-  assert.deepEqual(withKnowledgeTools([], directory, [{ capability_id: "knowledge.read", provider_id: "system.knowledge" }]).map(ref => ref.capability_id), ["knowledge.read"],
-    "a Character only narrows");
-  assert.deepEqual(withKnowledgeTools([{ capability_id: "knowledge.read", provider_id: "system.knowledge" }], directory).map(ref => ref.capability_id), ["knowledge.read", "knowledge.search"], "no duplicates");
-});
-
-test("PMAT-36 a Coding round that carries 「列出项目资料」 gets the catalog: whole when small, otherwise the pieces related to its words", async () => {
+test("PMAT-36 a Coding round that may list project materials gets the catalog: whole when small, otherwise the pieces related to its words", async () => {
   const piece = (index: number): KnowledgeListEntry => ({ subject: { kind: "page", id: `p${index}` }, ref: `k000000${index % 10}`, revision: "1", title: `资料 ${index}`, plugin_id: builtinPluginUuid("pages"), plugin_title: "Pages",
     updated_at: null, brief: `第 ${index} 份的简介`, keywords: [], sections: 0, open: null });
   const asked: KnowledgeListRequest[] = [];
@@ -228,8 +215,11 @@ test("PMAT-36 a Coding round that carries 「列出项目资料」 gets the cata
   } });
   const list = [{ capability_id: "knowledge.list", provider_id: "system.knowledge" }];
 
-  assert.equal(await knowledgeCatalogMaterial(actions(3), [], "仓库着火"), null, "a round without the list tool gets none");
-  const small = await knowledgeCatalogMaterial(actions(3), list, "仓库着火");
+  assert.equal(await knowledgeCatalogMaterial(actions(3), [], "仓库着火"), null, "a Character that names its actions without listing gets none");
+  assert.equal(asked.length, 0, "and nothing is listed for it");
+  assert.ok(await knowledgeCatalogMaterial(actions(3), list, "仓库着火"), "one that names listing gets it");
+  asked.length = 0;
+  const small = await knowledgeCatalogMaterial(actions(3), undefined, "仓库着火");
   const catalog = (entry: NonNullable<typeof small>, total: number, count: number) => {
     const block = extractFencedMaterials(entry.text);
     assert.ok(block && block.block === entry.text);
@@ -250,12 +240,12 @@ test("PMAT-36 a Coding round that carries 「列出项目资料」 gets the cata
   assert.equal(asked.length, 1);
 
   asked.length = 0;
-  const large = await knowledgeCatalogMaterial(actions(50), list, "仓库着火");
+  const large = await knowledgeCatalogMaterial(actions(50), undefined, "仓库着火");
   assert.ok(large);
   catalog(large, 50, 20);
   assert.deepEqual(asked, [{ related_to: "仓库着火", limit: 40 }], "one listing, the related pieces first");
-  assert.equal(await knowledgeCatalogMaterial(actions(0), list, "仓库着火"), null, "nothing listed, nothing given");
-  assert.equal(await knowledgeCatalogMaterial(actions(3, true), list, "仓库着火"), null, "a listing that fails does not stop the round");
+  assert.equal(await knowledgeCatalogMaterial(actions(0), null, "仓库着火"), null, "nothing listed, nothing given");
+  assert.equal(await knowledgeCatalogMaterial(actions(3, true), null, "仓库着火"), null, "a listing that fails does not stop the round");
 });
 
 test("F-horiz-runtime-34 read, grep, organize, locate and glob enforce post-await beforeEffect/assertCurrent and rethrow AbortError", async t => {

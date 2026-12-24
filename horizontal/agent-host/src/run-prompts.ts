@@ -1,3 +1,4 @@
+import { ROUND_CATALOGUE } from "./rounds/catalogue.js";
 import { readFileSync } from "node:fs";
 import { definePlatformPrompt, internalPrompt, type PromptUse, fencedMaterials, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -122,7 +123,7 @@ export const MACRO_REMINDER = internalPrompt("system:agent-host", "reminder.macr
   "Platform notice, not from the person. This turn changed the project's structure, as listed below. Before going on, check: who is the single owner; whether an existing path could be adjusted instead; whether this is a special case or a general primitive; whether an old path can be removed now. Also check yourself whether this is the second mechanism of its kind, glue for a special case, or a change across several flows. If it comes down to a shortcut versus converging, ask the person in plain words. Nothing was blocked.");
 
 export const COORDINATION_PROMPTS = [
-  BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, GOAL_OPEN, GOAL_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
+  ROUND_CATALOGUE, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, GOAL_OPEN, GOAL_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
   LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER,
 ];
 

@@ -1,16 +1,15 @@
-import { pickedTextMaterial, promptBody, type PromptMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
+import { capabilityDirectory, pickedTextMaterial, promptBody, roundDirectory, SKILL_READING, skillRow, spaceText, subjectReaderDirectory, type PromptMaterial, SKILL_BINDINGS, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { choosableRoles, roleKey, readWorkSubject, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
 import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
-import { methodKey, roundDirectory, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject, type ReadMaterial, chunked } from "./assistant-external-sessions.js";
+import { methodKey, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject, type ReadMaterial, chunked } from "./assistant-external-sessions.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView, actionReasonForModel, isIrreversible, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations, ToldDelegations } from "./assistant-delegation.js";
 import type { AssistantFolder, AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_METHOD_ACTIONS } from "./assistant-line-actions.js";
-import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { MAINLINE_PROVIDER_ID, mainlineItemActions, type MainlineContentsResult, type MainlineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { identity } from "./assistant-relations.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -19,16 +18,13 @@ import { assistantErrors } from "./assistant-errors.js";
 import { handoffChecks } from "./assistant-handoff.js";
 import type { PersonActions } from "./assistant-executor.js";
 import { readPickedPiece } from "./assistant-attachments.js";
-import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { KnowledgeDispatchControl, PreparedKnowledgeCatalog } from "../knowledge-actions.js";
-import type { SpacePlugins } from "../plugin-directory.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { webLanguage, type WebLocale } from "../web-locale.js";
-import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { directEligible } from "./assistant-round-actions.js";
@@ -144,9 +140,7 @@ function buildMethodsDirectory(methods: readonly AssistantMethod[], materials: r
     ? [[methodKey(item.method), roundMaterialId("material", item.material_id)] as const] : []));
   const methodsHeader = {
     source: "methods",
-    // What to pass stands beside the handles: with the shape told elsewhere, models put a reference together themselves and were refused.
-    skill: { provider_id: SKILLS_PROVIDER_ID, read: skillCatalogActions.readBodies.capability_id, read_input: { refs: ["<handle>"] },
-      resource: skillCatalogActions.readResource.capability_id, resource_input: { ref: "<handle>", path: "<path>" } },
+    skill: SKILL_READING,
     role: { provider_id: ASSISTANT_METHOD_ACTIONS.read.provider_id, read: ASSISTANT_METHOD_ACTIONS.read.capability_id, read_input: { plugin_id: "<plugin_id>", role_id: "<role_id>" } },
   };
   const methodRows: object[] = [], names: { skills: Record<string, string>; roles: string[] } = { skills: {}, roles: [] };
@@ -159,12 +153,11 @@ function buildMethodsDirectory(methods: readonly AssistantMethod[], materials: r
     if (named ? method.kind !== "skill" || !method.skill.resources.length
       : method.kind === "skill" && (!autoSkills || method.skill.state !== "auto")) continue;
     if (method.kind === "skill") {
-      const { ref: _ref, ...choice } = skillChoiceRow(method.skill);
       skillHandles.set(handle, structuredClone(method.skill.ref));
-      needsBindings ||= Boolean(choice.resources || method.skill.connector_categories.length);
-      names.skills[handle] = choice.name;
-      methodRows.push({ kind: "skill", handle, ...choice,
-        ...(named ? { selected: true, material_id: named } : {}) });
+      const row = skillRow(method.skill, handle);
+      needsBindings ||= Boolean(row.resources || method.skill.connector_categories.length);
+      names.skills[handle] = row.name;
+      methodRows.push({ ...row, ...(named ? { selected: true, material_id: named } : {}) });
     } else {
       names.roles.push(method.name);
       methodRows.push({ kind: method.kind, plugin_id: method.plugin_id, role_id: method.role_id, name: method.name, purpose: method.summary });
@@ -304,10 +297,10 @@ export class AssistantRoundMaterials {
       // read through a tool it would live on in the conversation history after its source is archived.
       // The space's own list comes in full: it is short, and it is what the model needs to choose where to look. A conversation that arranges
       // a space reads that space through its own tool: a new project runs in the personal space, whose plugins are not the ones being arranged.
-      const space = work.arrangement ? undefined : spaceText(this.ports, workPartition(work), offered);
+      const space = work.arrangement ? undefined : spaceOf(this.ports, workPartition(work), offered);
       if (space) semiStatic.push(...chunked({ title: "What this space has" }, "space", space));
-      const capabilities = capabilityDirectory(offered, unavailable, this.store.confirmAlways(this.actorId));
-      if (capabilities) semiStatic.push(roundDirectory("capabilities", capabilities));
+      const confirm = this.store.confirmAlways(this.actorId);
+      semiStatic.push(roundDirectory("capabilities", capabilityDirectory(offered, unavailable, view => directEligible(view, offered, confirm))));
       const readers = subjectReaderDirectory(offered);
       if (readers) semiStatic.push(roundDirectory("readers", readers));
       if (directory.text) semiStatic.push(...chunked({ title: "Knowledge directory" }, "knowledge", directory.text));
@@ -420,57 +413,6 @@ export class AssistantRoundMaterials {
   }
 }
 
-/** Capabilities named as not usable now are capped; the rest are counted, so the directory stays short. */
-const UNAVAILABLE_SHOWN = 12;
-
-/**
- * Every action this scope offers to agents, split by whether it can run now. What cannot run stays in the round's
- * directory with its owner's reason (handbook 13.4), so the round can tell the person what is missing and where to fix it;
- * it is never given to the round as a tool, and the action service still refuses it.
- */
-export function agentActions(views: readonly ActionView[]): { offered: ActionView[]; unavailable: ActionView[] } {
-  const agent = views.filter(view => view.action.audiences.includes("agent") && view.provider.provider_id);
-  return { offered: agent.filter(view => view.availability.available), unavailable: agent.filter(view => !view.availability.available) };
-}
-
-/**
- * What this round can choose from. A plugin's provider id says nothing about it, so its entries carry the name its author gave it; a
- * system provider's id already is its name. Each read says what it reads, in the owner's own description, because an id such as
- * `changes.recent` cannot tell the model whether it holds what the person asked about. Changes list ids only. Schemas stay deferred.
- */
-export function capabilityDirectory(offered: readonly ActionView[], unavailable: readonly ActionView[], confirm: ReadonlySet<string>): string {
-  // A full directory can contain hundreds of actions. Keep every id, but send a given provider,
-  // effect and permission outcome just once. A large repeated index can force compaction on the first lookup.
-  const groups = new Map<string, { provider_id: string; name?: string; summary?: string; effect: ActionView["action"]["effect"]; irreversible: boolean;
-    direct_with_undo?: boolean; capability_ids?: string[]; reads?: Record<string, string> }>();
-  for (const view of offered) {
-    const { provider_id, kind, title, summary } = view.provider, effect = view.action.effect, reads = effect === "read";
-    const direct = !reads && directEligible(view, offered, confirm);
-    const key = JSON.stringify([provider_id, effect, direct]);
-    let group = groups.get(key);
-    if (!group) {
-      group = { provider_id, ...(kind === "system" ? {} : { name: title, ...(summary ? { summary } : {}) }), effect, irreversible: isIrreversible(effect),
-        ...(reads ? { reads: {} } : { direct_with_undo: direct, capability_ids: [] }) };
-      groups.set(key, group);
-    }
-    if (group.reads) group.reads[view.capability_id] = view.action.description;
-    else group.capability_ids!.push(view.capability_id);
-  }
-  const blocked = unavailable.slice(0, UNAVAILABLE_SHOWN).map(view => ({
-    provider_id: view.provider.provider_id, capability_id: view.capability_id,
-    reason: view.availability.available ? undefined : actionReasonForModel(view.provider, view.availability),
-  }));
-  return JSON.stringify({ available: [...groups.values()], unavailable: blocked, omitted: unavailable.length - blocked.length });
-}
-
-/** A reference in prose is for the model to recognise. Give it a direct lookup by the declared kind
- * without paging through every action schema. Two owners of the same kind must remain distinguishable. */
-export function subjectReaderDirectory(offered: readonly ActionView[]) {
-  const readers = offered.filter(view => view.action.effect === "read" && isSubjectReader(view.action))
-    .map(view => ({ kinds: view.action.subject_kinds, provider_id: view.provider.provider_id, capability_id: view.capability_id }));
-  if (readers.length) return JSON.stringify(readers);
-}
-
 /** What the Host reads for a round's situation besides the directory itself. */
 export interface AssistantRoundFactPorts {
   /** How many pieces of project knowledge a round whose directory is `views` would see listed in a project, by source. */
@@ -483,31 +425,10 @@ export interface AssistantRoundFactPorts {
   connectedServices?(): ReadonlySet<string>;
 }
 
-/**
- * 「What this space has」, as data: what each plugin is for, and the provider id that lists its exact actions, for the plugins, for whatever
- * else is here without a page of its own (a service the person connected, a plugin that only offers actions), and for the platform's own services.
- * A service with no connected account is left out: its actions are in the directory, and naming it here would say it is connected.
- * With the id one lookup is enough; without it the model pages the whole capability directory to find one action, and what a list that
- * reads as complete leaves out is taken for missing. None when nothing is on or could be added. One that cannot be read now costs this list, not the round: the capability directory still
- * names what works.
- */
-export function spaceText(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[]): string | undefined {
-  try {
-    const space = ports.spacePlugins?.(projectId);
-    if (!space) return;
-    const providers = new Map(offered.map(({ provider }) => [provider.plugin_id, provider.provider_id])), listed = new Set(space.in_use.map(row => row.plugin_id));
-    // A service the person connected in settings is registered by the platform, under the name they gave it.
-    const own = ({ kind, provider_id }: ActionView["provider"]) => kind === "system" && !provider_id.startsWith(CONNECTOR_MCP_PROVIDER_PREFIX);
-    let connected: ReadonlySet<string> | undefined;
-    const usable = ({ action: { account } }: ActionView) => !account || (connected ??= ports.connectedServices?.() ?? new Set()).has(account.service_id);
-    const others = new Map(offered.flatMap(view => own(view.provider) || view.provider.plugin_id && listed.has(view.provider.plugin_id) || !usable(view) ? []
-      : [[view.provider.provider_id, view.provider.title] as const]));
-    if (!(space.in_use.length || others.size || space.can_be_added.length)) return;
-    return JSON.stringify({ in_use: space.in_use.map(({ plugin_id, name, summary }) => ({ name, summary, provider_id: providers.get(plugin_id) })),
-      ...(others.size ? { also_here: [...others].sort(([a], [b]) => compareCodeUnits(a, b)).map(([provider_id, name]) => ({ name, provider_id })) } : {}),
-      can_be_added: space.can_be_added.map(({ name, summary }) => ({ name, summary })),
-      platform: [...new Set(offered.flatMap(({ provider }) => own(provider) ? [provider.provider_id] : []))].sort(compareCodeUnits) });
-  } catch (error) { hostLog.warn("assistant", "space_plugins_unreadable", error, { project_id: projectId }); return; }
+/** The space's plugins as the round is told them. One that cannot be read now costs this list, not the round: the capability directory still names what works. */
+function spaceOf(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[]): string | undefined {
+  try { return spaceText(ports.spacePlugins?.(projectId), offered, () => ports.connectedServices?.() ?? new Set()); }
+  catch (error) { hostLog.warn("assistant", "space_plugins_unreadable", error, { project_id: projectId }); return; }
 }
 
 /**

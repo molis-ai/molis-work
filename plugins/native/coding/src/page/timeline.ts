@@ -8,7 +8,7 @@ import { activeUiLocale, dateArg, escapeHtml, listArg, renderRoundReportCard, ty
  *
  * Everything it shows comes from the run projection. It never infers success the projection does not state.
  */
-import { childStepLabel } from "../words.js";
+import { childStepLabel, materialLabel } from "../words.js";
 import { completedCommand, lastSuccessfulCheck } from "../rounds.js";
 import type { codingTimelineWords } from "./timeline-words.js";
 
@@ -49,6 +49,8 @@ export interface TimelineActivity {
   name: string;
   activity_kind?: AgentToolActivity["activity_kind"];
   target: string;
+  /** The round's material this step read, once it did. */
+  read_material_id?: string;
   state: string;
   output?: string;
   compaction?: AgentToolActivity["compaction"];
@@ -73,7 +75,7 @@ export interface TimelineRun {
   /** What kind of end the round had and, for a model call the provider failed, why, as the Host recorded them (AgentRunView). */
   stop_category?: FailureFacts["stop_category"];
   model_failure?: FailureFacts["model_failure"];
-  frozen?: { readonly execution?: string };
+  frozen?: { readonly execution?: string; readonly text_materials?: readonly { readonly material_id: string; readonly title?: string }[] };
   step_board?: { terminal: boolean; nodes: Array<{ id?: string; parent_id?: string; state: string; skipped?: boolean; scope_removed?: boolean; unknown_outcome?: boolean }> };
   turns?: Array<{ kind: string; text: string; at?: string | null }>;
   turn_changes?: readonly TimelineTurnChanges[];
@@ -113,6 +115,12 @@ const waitingUntil = (at: string) => uiText.text("coding.timeline.until", { time
 /** Compaction facts worded in the page's current language from `common.agent.compaction.*` (decision 97). */
 function compactionTarget(item: Pick<TimelineActivity, "name" | "target">): string {
   return item.name === "compaction" ? item.target || uiText.text("common.agent.compaction.target") : item.target;
+}
+
+/** What a step worked on, in the person's terms: a material of the round by its label, anything else as the step names it. */
+function stepTarget(item: TimelineActivity, run: Pick<TimelineRun, "frozen">): string {
+  const material = item.read_material_id === undefined ? undefined : run.frozen?.text_materials?.find(one => one.material_id === item.read_material_id);
+  return material && materialLabel(material) || compactionTarget(item);
 }
 
 function compactionOutput(item: Pick<TimelineActivity, "name" | "output" | "compaction">): string {
@@ -330,7 +338,7 @@ export function createCodingTimeline(
     return false;
   };
   /** Only side effects go through review; a read started alongside one is merely held until the round resumes. */
-  const REVIEWED = new Set(["edit", "write", "run-command", "start-command", "dispatch-subagent", "delegate-work", "steer-subagent"]);
+  const REVIEWED = new Set(["edit", "write", "run-command", "start-command", "dispatch-subagent", "delegate-work", "steer-subagent", "change-capability"]);
   const outcome = (item: TimelineActivity, ended: boolean, waiting = false, items?: TimelineActivity[]) => {
     const end = commandEnd(item);
     if (item.state === "started") return ended ? { tone: "unknown", label: uiText.text("coding.timeline.no-result") }
@@ -376,7 +384,7 @@ export function createCodingTimeline(
   };
   /** A step's one line (operation, object, result) and what came back behind it: the refusal in words over the raw output. */
   const drawRow = (item: TimelineActivity, run: TimelineRun, ended: boolean, waiting: boolean, items: TimelineActivity[]) => {
-    const kind = kindOf(item), result = outcome(item, ended, waiting, items), target = compactionTarget(item);
+    const kind = kindOf(item), result = outcome(item, ended, waiting, items), target = stepTarget(item, run);
     const until = sleepsUntil(item), what = until ? `<span class="coding-tool-preview" data-coding-wait-until="${escapeHtml(until)}">${escapeHtml(waitingUntil(until))}</span>`
       : target ? `<code>${escapeHtml(target)}</code>` : "";
     const output = compactionOutput(item).trim(), shown = output ? lines(output, 24) : null;
@@ -404,7 +412,7 @@ export function createCodingTimeline(
   const processLine = (items: TimelineActivity[], run: TimelineRun) => {
     const found = facts(items, run), only = items.length === 1 ? items[0]! : undefined;
     const mark = found.failed ? "failed" : found.unknown ? "verify" : isTerminalOrReconcilingAgentPhase(run.phase) ? "round-ended" : "idle";
-    if (only) return { ...found, mark, text: [kindOf(only).verb, sleepsUntil(only) ? "" : compactionTarget(only)].filter(Boolean).join(" ") };
+    if (only) return { ...found, mark, text: [kindOf(only).verb, sleepsUntil(only) ? "" : stepTarget(only, run)].filter(Boolean).join(" ") };
     const counts = new Map<string, { kind: ReturnType<typeof kindOf>; targets: Set<string>; calls: number }>();
     for (const item of items) {
       const kind = kindOf(item), key = kind.key === "other" ? `other:${item.name}` : kind.key;

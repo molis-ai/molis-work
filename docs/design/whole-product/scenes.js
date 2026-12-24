@@ -48,14 +48,14 @@ REG.home = {
     return `<div class="sc">${COVER(w.t, L("12 / 19　周六　19:00", "Saturday, December 19, 19:00"), L("月光下的河", "A river under the moon"))}
       ${homeArrange({
         live:[L("进行中的对话与交办","Conversations and work under way","進行中の会話と依頼"),rows.join("")],
-        next:[L("接下来","Next"),`${rw({i:"cal",n:L("提醒志愿者","Remind the volunteers"),v:"doc:vol",r:L("你排在周五 15:00","you set Friday at 15:00")})}${F().help && F().ready !== "x" ? `<div class="offer">${I("spark")}<span class="nm el">${L("志愿者的到场提醒，先起了个稿", "A volunteer reminder, drafted ahead")}</span><span class="r">${bt(L("开始办", "Start"), "offer", "", "s")}${bt(L("不用", "Skip"), "set", "ready=x", "s q")}</span></div>` : ""}`,bt(I("rows")+L("整理主线","Organize"),"open","lines","s q")],
+        next:[L("接下来","Next"),`${rw({i:"cal",n:L("提醒志愿者","Remind the volunteers"),v:"doc:vol",r:L("你排在周五 15:00","you set Friday at 15:00")})}${F().help && F().ready !== "x" ? `<div class="offer">${I("spark")}<span class="nm el">${L("志愿者的到场提醒，先起了个稿", "A volunteer reminder, drafted ahead")}</span><span class="r">${bt(L("开始办", "Start"), "offer", "", "s")}${bt(L("不用", "Skip"), "set", "ready=x", "s q")}</span></div>` : ""}`,bt(I("rows")+L("全部事项","All matters"),"open","lines","s q")],
         ...(F().pinned?{pinned:[L("钉住的","Pinned"),rw({i:"me",n:L("周六人手：差 2 位，都在东门","Saturday hands: two short, east gate"),a:"homeCard"})]}:{})
       })}</div>`;
   }
 };
 const note = v => ({ "doc:guide": isDone("guide") ? "" : st("you"), "code:signup": isDone("npm") ? st("run") : st("you"), "diff:signup": isDone("pr") ? "PR #42" : st("you"), "doc:vol": st("run"), "data:signup": isDone("cap") ? "" : st("you") })[v] || "";
 REG.lines = {
-  meta: () => ({ t: L("整理主线", "Organize matters"), i: "rows", wide: 874, plain: 1 })
+  meta: () => ({ t: L("事项", "Matters"), i: "flag", wide: 680, plain: 1 })
 };
 REG.things = { meta: () => ({ t: L("资料", "Materials"), place: "side" }), render: id => `${hd(id)}<div class="sc">${gh(S.m[0] === "m" ? L("这件事的", "In this matter") : L("这个项目的", "In this project"))}${THINGS().map(x => rw({ ...x, drag: 1, cur: cur() === x.v, r: note(x.v) })).join("")}${gh(L("连着的文件夹", "Linked folder"))}${[["doc", L("场地通知.pdf", "venue-notice.pdf")], ["img", L("场地平面图.png", "site-plan.png")], ["folder", "web"]].map(([i, n]) => rw({ i, n, a: "toast", v: none() })).join("")}</div>` };
 

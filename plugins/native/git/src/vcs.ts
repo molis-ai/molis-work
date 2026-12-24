@@ -200,7 +200,8 @@ export function gitPlatform(context: PluginStartContext) {
     if (Object.hasOwn(current, id)) return;
     storage().set(key, JSON.stringify({ ...current, [id]: value }));
   };
-  return { services, directories, folderOf, vcs, readContext, reviews, writableFolder, readJson, remember, rememberOnce };
+  const forget = (key: string, id: string) => { const { [id]: _gone, ...rest } = readJson(key); storage().set(key, JSON.stringify(rest)); };
+  return { services, directories, folderOf, vcs, readContext, reviews, writableFolder, readJson, remember, rememberOnce, forget };
 }
 export type GitPlatform = ReturnType<typeof gitPlatform>;
 

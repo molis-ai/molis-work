@@ -1,8 +1,8 @@
-import { readChangeId, readPullId } from "../changes.js";
+import { readBranchId, readChangeId, readFolderId, readPullId } from "../changes.js";
 import { installConflicts, installDiff, openConflict, openDiff, stageFiles } from "./diff.js";
 import { installFormDrafts } from "./form-drafts.js";
 import { installHistory } from "./history.js";
-import { home, installList, installPager, openDirectoryItem, paintPager, refresh } from "./list.js";
+import { home, installList, installPager, openDirectoryItem, paintPager, refresh, showFolder } from "./list.js";
 import { clearResultSelection, createPage, gitRequests, inItem, openKey, reading, renewSelection, type GitPage } from "./page.js";
 import { afterDecision, clearOutcome, installBranches, installSource, loadSource, openReview, paintFoot, paintSource, prepare, refreshPrepared, refusedElsewhere, remember, settleFocus } from "./source.js";
 import type { GitFactoryHost } from "./types.js";
@@ -45,7 +45,20 @@ function gitClient(page: GitPage): void {
   installPulls(page);
   installSigning(page);
   lifetime.listen(host.root, "molis-work:select-item", event => {
-    const id = (event as CustomEvent<{ itemId?: string | null }>).detail?.itemId, pull = id ? readPullId(id) : undefined;
+    const { itemId, intent } = (event as CustomEvent<{ itemId?: string | null; intent?: string }>).detail ?? {}, { id, folder } = itemId ? readFolderId(itemId) : {};
+    const pull = id ? readPullId(id) : undefined, branch = id ? readBranchId(id) : undefined, there = branch !== undefined && page.folder === branch.workspace_id;
+    showFolder(page, branch?.workspace_id ?? folder);
+    // Where a push that did not go through leads: the list of that branch's folder, with the way to push at its foot.
+    if (branch) {
+      event.preventDefault();
+      // The workbench says what its tab holds again at any press in the page: that closes nothing the person has just opened.
+      if (intent === "restore" && there) return;
+      page.directoryItem = undefined;
+      leavePull(page);
+      if (inItem(page)) home(page);
+      host.recordSelected?.(id!, branch.branch);
+      return;
+    }
     if (pull !== undefined) { event.preventDefault(); page.directoryItem = undefined; if (inItem(page)) home(page); void showPull(page, pull); return; }
     page.directoryItem = id ? readChangeId(id) : undefined;
     if (!page.directoryItem) return;

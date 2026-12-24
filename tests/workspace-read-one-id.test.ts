@@ -206,6 +206,8 @@ test("one read action serves everyone: the whole file is for plugins, and a call
       gitActions.pullsList, gitActions.pullsHere, gitActions.pullsRead, gitActions.pullsDiscussion, gitActions.pullsFile, gitActions.pullsAsk, gitActions.pullsSends, gitActions.pullsFix, gitActions.pullsFixes,
       // Whether a note on one of those pull requests was not acted on yet asks which repository it is, too.
       gitActions.notesReview, gitActions.notesOpen, gitActions.notesCheck, gitActions.notesWake, gitActions.notesFind, gitActions.notesLook,
+      // Whether a branch told as not pushed is on its remote by now.
+      gitActions.pushesFollow,
       // Who a commit here will be by is read from the repository's configuration.
       gitActions.signingRead, gitActions.signingSet];
     const others = GIT_ACTIONS.filter(definition => ![...reading, ...alsoReading].includes(definition as never));

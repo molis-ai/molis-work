@@ -437,11 +437,9 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       set = -1;
       moves++;
       found = "";
-      // At the end it is the follower that moves, when a line under the messages takes some of their room.
-      if (!following(stream)) {
-        toEnd = false;
-        readOn();
-      }
+      if (!following(stream)) toEnd = false;
+      // At the end already, it is the follower that moves, when a line under the messages takes some of their room.
+      if (here || !following(stream)) readOn();
       here = following(stream) ? null : measure(stream);
       // A stretch of history opened from a search or a link is a visit, not where the person left off.
       if (atLatest()) save(key, here);

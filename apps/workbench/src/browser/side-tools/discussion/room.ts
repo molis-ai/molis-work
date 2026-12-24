@@ -398,7 +398,8 @@ async function fetchRoomMessages(
     if (!kept.length) state.older = older;
     if (visit) state.back = visit.back;
     const missing = away && !visit;
-    state.locate = "";
+    // Asked for while this was read, it is for the read that follows.
+    if (state.locate === locate) state.locate = "";
     state.stale = false;
     state.loaded = true;
     state.error = missing ? globalThis.t.text("workbench.discussion.message-unavailable") : state.waiting;
@@ -499,6 +500,11 @@ export function createRoom(
     refreshInFlight = false,
     refreshPending = false;
   let loadingMore = ""; // the conversation whose earlier or later messages are being read
+  /**
+   * The message they asked for that could not be read. The next read still takes them there, until they read on by themselves
+   * (`reading.ts`); after that only asking again does, however often it has failed since.
+   */
+  let wanted: { key: string; id: string } | null = null;
 
   const closeEvents = () => {
     if (refreshTimer) {
@@ -597,12 +603,12 @@ export function createRoom(
       forgetRoom(state);
       reading.reset();
     }
-    // The message they asked for is still where the next read takes them, until they read on by themselves (`reading.ts`). After that
-    // only asking again does.
-    const { locate } = state,
-      key = conversationKey(state);
+    const key = conversationKey(state);
+    if (state.locate) wanted = { key, id: state.locate };
+    // Read since, or somewhere else: what an earlier read was for is no longer what this one is about.
+    else if (!state.retryRefresh || wanted?.key !== key || accessEnded(error)) wanted = null;
     setError({ cause: error }, () => {
-      if (locate && key === conversationKey(state)) state.locate = locate;
+      if (wanted?.key === conversationKey(state)) state.locate = wanted.id;
       return retryRead();
     });
     paintAll();
@@ -762,7 +768,11 @@ export function createRoom(
     void loading.catch((error) => {
       if (key !== conversationKey(state) || request !== state.seq) return;
       if (accessEnded(error)) readFailed(error);
-      else setError(globalThis.t.text("workbench.discussion.sent-refresh-failed"), reloadAfterSend);
+      else {
+        setError(globalThis.t.text("workbench.discussion.sent-refresh-failed"), reloadAfterSend);
+        // Nor can what was saved just before be seen.
+        view.paintNotices();
+      }
     });
   };
   return {

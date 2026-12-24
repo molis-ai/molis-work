@@ -2886,16 +2886,28 @@ test("IM-08 a message that could not be read is still where the person is taken,
   near(after.offset, before.offset, "what comes in moves nobody who has read on");
   assert.equal(await page.evaluate(`document.querySelector('${side} > [data-message="${far}"]')`), null);
 
-  // Asked for again, it is where they go.
+  // Asked for again, it is where they go, also when it has failed once more by itself since.
   await follow();
   await wheel(page, side, 200);
+  await page.evaluate("globalThis.failures = 0; globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.includes('/messages?')) { failures++; throw Error('offline'); } return imRequest(path, options); }, imRequest)");
+  await refresh();
+  await page.wait(`failures > 0 && document.querySelector('${retry}')?.checkVisibility()`);
   await heal();
   await page.click(retry);
   await page.wait(`${highlighted(side)} === '${far}'`);
 
-  // Still where they were when it failed, they are taken there as soon as it can be read.
+  // Down to the end in one step is reading on, too.
   await page.click("[data-discussion-dock-latest]");
   await atEnd();
+  await wheel(page, side, -300);
+  await follow();
+  await page.evaluate(`(stream => { stream.scrollTop = stream.scrollHeight; return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); })(document.querySelector('${side}'))`);
+  await heal();
+  await refresh();
+  await page.wait(`!document.querySelector('${retry}')`);
+  await atEnd();
+
+  // Still where they were when it failed, they are taken there as soon as it can be read.
   await follow();
   await heal();
   await refresh();

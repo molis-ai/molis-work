@@ -76,11 +76,19 @@ export interface AgentContinuationView {
   starting?: true;
 }
 
+/** One open wait on a session, with its continuation when it has one. */
+export interface AgentCollaborationOpenWait {
+  wait: AgentCollaborationWait;
+  continuation?: AgentContinuationView;
+}
+
 /** One session's wait (the open one, or the last one whose continuation was not taken up yet) and its continuation. */
 export interface AgentCollaborationSessionView {
   session_id: string;
   wait?: AgentCollaborationWait;
   continuation?: AgentContinuationView;
+  /** All open waits on this session (newest first) when more than one is open at once. */
+  waits?: AgentCollaborationOpenWait[];
 }
 
 export type AgentCollaborationControl =
@@ -347,7 +355,10 @@ export interface AgentConversationBoardPort {
 
 const SESSION_VIEWS_OUTPUT = {
   type: "object", required: ["sessions"],
-  properties: { sessions: { type: "array", items: { type: "object", required: ["session_id"], properties: { session_id: { type: "string" }, wait: { type: "object" }, continuation: { type: "object" } } } } },
+  properties: { sessions: { type: "array", items: { type: "object", required: ["session_id"], properties: {
+    session_id: { type: "string" }, wait: { type: "object" }, continuation: { type: "object" },
+    waits: { type: "array", items: { type: "object", required: ["wait"], properties: { wait: { type: "object" }, continuation: { type: "object" } } } },
+  } } } },
 } as const;
 
 /** `wait_id` with a session: that session as this one of its waits stands (it may have another). */

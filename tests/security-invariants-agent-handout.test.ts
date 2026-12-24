@@ -648,3 +648,24 @@ test("S-agent-handout S-executor-handed C-09 a part that waited for its turn whi
   await until(async () => (await w.subtasks().list(from)).find(one => one.subagent_id === id)?.state === "failed");
   assert.deepEqual([(await w.rounds(id)).length, w.seen.part.length, (await w.subtasks().list(from))[0]!.error_code], [0, 0, "agent.delegation_ended"]);
 });
+
+test("what a helper asks while a role is still at work for the same step is told to the conversation once, and the role's result still comes back", { timeout: 60_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const heard: boolean[] = [], asks = (body: Body) => /subtask-questions[^]*Which month/u.test(said(body));
+  const w = await world(t, { parent: [() => step, () => handOut(), () => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES: find the month", idempotencyKey: "month", background: true } } }), () => "Both are out.",
+    ...Array.from({ length: 8 }, () => (body: Body) => { heard.push(asks(body)); return "I do not know that."; })],
+    part: Array.from({ length: 6 }, () => async (body: Body) => {
+      if (said(body).includes("find the month")) return { name: "ask-user", input: { purpose: "information", why: "Which month?" } };
+      await held.promise; return "Two figures have no source.";
+    }) });
+  await w.start("WRITE_THE_REPORT");
+  await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
+  assert.deepEqual(heard, [true]);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal((await w.rounds()).length, 2, "and not again while nobody has answered it");
+  held.resolve();
+  await until(async () => { const all = await w.rounds(); return all.length === 3 && all[2]!.ended_at; });
+  assert.match(said(w.seen.parent.at(-1)!), /Two figures have no source/u);
+  assert.deepEqual(w.failures, []);
+});

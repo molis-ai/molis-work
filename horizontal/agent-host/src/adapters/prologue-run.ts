@@ -499,8 +499,9 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         (total, item) => total + Math.max(runtime.resources.inspect(item.ref)?.byteLength ?? 0, RUN_MATERIAL_BYTES.minimumPerResource),
         0,
       );
-      try { addMaterialBytes(bytes, focus); }
-      catch (error) {
+      try {
+        addMaterialBytes(bytes, focus);
+      } catch (error) {
         const code = (error as { code?: string })?.code;
         if (error instanceof Error && (code === "agent.material_too_large" || code === "agent.material_batch_too_large")) throw markDispatchRefusal(error);
         throw error;
@@ -551,6 +552,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       ...(input.model_selection ? { model_selection: structuredClone(input.model_selection) } : {}),
       frozen_model: structuredClone(input.model),
       ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(goingOn && !input.queued_wait_id ? { by_itself: true as const } : {}), ...(panel ? { side_panel: true as const } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
+      ...(input.delivered_questions?.length ? { delivered_questions: [...input.delivered_questions] } : {}),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) });
     const dispatchCompaction = <T>(send: () => Promise<T>) =>
       deps.dispatchGuards.run({ ...dispatchGuard, bindModelDispatch: () => () => input.onModelDispatch?.(input.provenance.frozen.compaction!.prompt_id) }, send);

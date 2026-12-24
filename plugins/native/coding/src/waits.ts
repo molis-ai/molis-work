@@ -133,8 +133,22 @@ export function codingWaits<Execution>(deps: CodingWaitDeps<Execution>) {
   /** The session's open wait; none when the Host keeps no task graph. */
   const openWaitOf = async (record: CodingSessionRecord) => record.runtime_session_id
     ? openWait((await hostActions().invoke(collaboration.read, { runtime_id: record.runtime_id, session_id: record.runtime_session_id })).sessions[0]) : undefined;
+  /** Every open wait on the session, including older waits beneath a newer wait. */
+  const openWaitsOf = async (record: CodingSessionRecord): Promise<CodingWaitView[]> => {
+    if (!record.runtime_session_id) return [];
+    const view = (await hostActions().invoke(collaboration.read, { runtime_id: record.runtime_id, session_id: record.runtime_session_id })).sessions[0];
+    if (!view) return [];
+    const items = view.waits?.length
+      ? view.waits.map(entry => ({ session_id: view.session_id, wait: entry.wait, ...(entry.continuation ? { continuation: entry.continuation } : {}) }))
+      : [view];
+    return items.flatMap(entry => {
+      const one = openWait(entry);
+      return one ? [one] : [];
+    });
+  };
   return {
     openWaitOf,
+    openWaitsOf,
     /** The project's open waits, by runtime session. */
     async openWaits(runtimeId: string) {
       const byRuntime = new Map<string, CodingWaitView>();
@@ -188,7 +202,7 @@ export function codingWaits<Execution>(deps: CodingWaitDeps<Execution>) {
       for (const one of view.wait.conditions) if (one.kind === "envelope") await actions.invoke(agent.cancelMessage, [record.runtime_id, one.ref]).catch(() => undefined);
       if (queued) await actions.invoke(agent.releaseProjectRound, [record.runtime_id, view.wait.wait_id, tryUiText("coding.server.wait-cancelled") ?? "User cancelled waiting"]);
       // Releasing a queued round cancels its cell, and the wait hanging on it ends with it: what is left open is read again.
-      const left = queued ? await openWaitOf(record) : view;
+      const left = queued ? (await openWaitsOf(record)).find(one => one.wait.wait_id === view.wait.wait_id) : view;
       // An open wait is cancelled; one over whose step is held or eligible for the person gives the step back.
       if (left?.wait.wait_id === view.wait.wait_id && (left.wait.state === "waiting" || ["eligible", "blocked", "needs-reconciliation"].includes(left.continuation?.state ?? "")))
         await actions.invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "cancel-wait", wait_id: view.wait.wait_id, note: tryUiText("coding.server.wait-cancelled") ?? "User cancelled waiting" });

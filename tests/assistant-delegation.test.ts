@@ -2980,3 +2980,54 @@ test("CUI-23: a child question wakes the parent without claiming the child ended
     }
   } finally { ask.resolve(); await f.close(); }
 });
+
+test("P1-6: a native child question prepared after material() and before startAgentRun still wakes the parent and is delivered once without looping", { timeout: 60_000 }, async t => {
+  const slow = Promise.withResolvers<void>(), ask = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [
+    survey("甲"),
+    sdkSurvey("racy-question"),
+    () => reply(undefined, "正在核对甲乙。"),
+    () => reply(undefined, "收到你的催促，继续等子任务。"),
+    () => reply(undefined, "子任务需要确认地区。"),
+    () => reply(undefined, "收到，等待确认地区。"),
+    () => reply(undefined, "甲乙都处理好了。"),
+  ], async i => {
+    if (i === 0) { await slow.promise; return reply(undefined, "甲 1250"); }
+    await ask.promise;
+    return reply({ name: "ask-user", input: { purpose: "information", why: "核对哪个地区？" } });
+  }, surveyChild);
+  try {
+    delegationLimit(f, 2);
+    const { work } = await f.service.send({ text: "核对甲乙", request_id: "p1-6-race" }, { project_ref: f.project });
+    const id = work.work_id, read = () => f.service.read(id);
+    await until(async () => (await read()).rounds[0]?.phase === "completed", "round 1 finished");
+    // Intercept adapter.start on the person's Round 2 AFTER material() already ran without seeing the question:
+    // release the child question now so its preparedAtMs <= Round 2's startedAtMs.
+    const originalStart = f.adapter.start.bind(f.adapter);
+    let intercepted = false;
+    t.mock.method(f.adapter, "start", async (...args: Parameters<typeof originalStart>) => {
+      const [request] = args;
+      if (!intercepted && request.session.session_id === f.store.get("web-user", id).session_id && request.task === "进度如何？") {
+        intercepted = true;
+        ask.resolve();
+        await until(() => childAsks(f, id), "child asks before Round 2 starts");
+      }
+      return originalStart(...args);
+    });
+    await f.service.send({ work_id: id, text: "进度如何？", request_id: "p1-6-person-r2" }, {});
+    assert.equal(intercepted, true, "Round 2 started after the child question was already open");
+    // Round 2 did NOT receive the question in handed-back, so Round 3 MUST wake automatically and deliver it once.
+    await until(async () => (await read()).rounds[2]?.phase === "completed", "Round 3 handback delivers the missed question");
+    assert.ok(!f.parentBodies[3]!.includes("核对哪个地区"), "Round 2 had not received the question");
+    assert.ok(f.parentBodies[4]!.includes("核对哪个地区"), "Round 3 received the question via delivery-receipt check");
+    assert.equal((await read()).rounds[2]!.awaiting_input.length, 1);
+    // Sending another person turn while the question stays open and Work sibling 甲 is still running must NOT loop.
+    await f.service.send({ work_id: id, text: "我稍后确认", request_id: "p1-6-person-r4" }, {});
+    await until(async () => (await read()).rounds[3]?.phase === "completed", "Round 4 finished");
+    // Resolve Work sibling 甲 -> triggers Round 5 (and only Round 5).
+    slow.resolve();
+    await until(async () => (await read()).rounds[4]?.phase === "completed", "Round 5 Work handback finished");
+    assert.equal((await read()).rounds.length, 5);
+    assert.ok(f.parentBodies.at(-1)!.includes("甲 1250"));
+  } finally { slow.resolve(); ask.resolve(); await f.close(); }
+});

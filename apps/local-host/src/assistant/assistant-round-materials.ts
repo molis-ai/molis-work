@@ -6,7 +6,7 @@ import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial } from
 import { methodKey, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject, type ReadMaterial, chunked } from "./assistant-external-sessions.js";
 import { agentTextMaterialContent, planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentHandedBack } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { HandedBackNow } from "@molis-ai/molis-work-service-agent-host";
 import { conversationOf, type AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantFolder, AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_METHOD_ACTIONS } from "./assistant-line-actions.js";
@@ -239,7 +239,7 @@ export class AssistantRoundMaterials {
       dynamic.push(...chunked({ title: "Tasks taken back by the person" }, "taken-back", JSON.stringify(taken)));
     }
     // Background work it started and any ending not delivered in a started round.
-    const deliveredJobs: string[] = [], handedBack: AgentHandedBack = { delivered: [], unread: [] }, resultChecks: Array<() => void> = [];
+    const deliveredJobs: string[] = [], handedBack: HandedBackNow = { delivered: [], unread: [], questions: [] }, resultChecks: Array<() => void> = [];
     // What its sub-tasks handed back that it has not had yet (marked with the rest once the round has started). The two are read at once (B-08).
     const [jobs, handed] = await Promise.all([this.link.jobs.material(work, deliveredJobs).catch(() => undefined), this.link.delegations.dispatches.returns.material(conversationOf(work), resultChecks, handedBack)]);
     if (jobs) dynamic.push(...chunked({ title: "Background jobs" }, "jobs", jobs));

@@ -27,7 +27,7 @@ export interface HandedConversation {
 }
 
 /** Over, or never to go on without the person: it failed, was refused, or is not allowed to by itself. */
-const held = ({ continuation }: AgentCollaborationSessionView): boolean => !!continuation && (["blocked", "needs-reconciliation"].includes(continuation.state)
+const held = ({ continuation }: Pick<AgentCollaborationSessionView, "continuation">): boolean => !!continuation && (["blocked", "needs-reconciliation"].includes(continuation.state)
   || continuation.state === "eligible" && (!!continuation.reason || !continuation.auto));
 /** How a role's work stands once it is over, whichever way (`PluginDispatches.parts`). */
 const PART_ENDED: readonly string[] = ["completed", "failed", "stopped", "cancelled", "withdrawn", "not-started"];
@@ -43,7 +43,7 @@ export async function handedConversation(runtime: ConversationRuntime, projectId
   const owner = first && (await (runtime.readSessionStatus?.(at) ?? runtime.readSession(at))).owner;
   if (!first || owner?.plugin_id !== pluginId) return undefined;
   // A round the person queued there themselves is theirs.
-  const own = (view: AgentCollaborationSessionView | undefined) => view?.wait && !queuedByPerson(view.wait) ? { ...view, wait: view.wait } : undefined, waiting = async () => own(await read());
+  const own = (view: AgentCollaborationSessionView | undefined, ids?: ReadonlySet<string>) => [...view?.wait ? [{ wait: view.wait, ...(view.continuation ? { continuation: view.continuation } : {}) }] : [], ...view?.waits ?? []].find(({ wait }) => !queuedByPerson(wait) && (!ids || ids.has(wait.run_id!)));
   // In this order: a round that begins meanwhile has let go of the wait, and then is still being started or is the latest.
   const view = own(first), starting = runtime.sessionTransitionPending?.(at) === true, rounds = await graphs?.lastStarted(sessionId);
   const came = async (runId: string) => (await graphs?.lastStarted(sessionId, runId))?.started === handedRun;
@@ -55,7 +55,6 @@ export async function handedConversation(runtime: ConversationRuntime, projectId
     return (await Promise.all(parts.map(async ({ part }) => (await runtime.readSession({ runtime_id: RUNTIME, session_id: part.id })).runs))).flat();
   };
   return {
-    // One wait of a conversation is seen at a time, and a round the person queued there can stand before what a role is still at.
     next: starting || busy && !view ? "running" : !view ? null : held(view) ? "waiting" : "running", busy, came, wait: view?.wait.wait_id, started: rounds?.started, latest: rounds?.latest,
     wrote: async rounds => (await Promise.all((await handedOn(rounds)).map(run => runtime.read(run)))).flatMap(round => round.turn_changes ?? []),
     async end(rounds) {
@@ -64,7 +63,7 @@ export async function handedConversation(runtime: ConversationRuntime, projectId
       for (const run of rounds) await attempt(() => stopOriginalRun(runtime as AgentRuntimeAdapter, run, DECIDED));
       // What it waits for goes first: a sub-task or a command that is stopped would be an answer to it, and begin a round.
       const given = new Set<string>(), ids = new Set(rounds.map(round => round.run_id));
-      for (let open = await waiting(); open && ids.has(open.wait.run_id!) && !given.has(open.wait.wait_id); open = await waiting()) {
+      for (let open = own(await read(), ids); open && !given.has(open.wait.wait_id); open = own(await read(), ids)) {
         const { wait_id } = open.wait;
         given.add(wait_id);
         await attempt(() => graphs!.control(projectId, { kind: "cancel-wait", wait_id }, actorId));

@@ -42,6 +42,6 @@ export function pagesTestPorts(store: PagesStore, projectId: string, options: Pa
     definitions: pagesManifest.actions!, handlers: [...createPagesActionHandlers({ ...stores, prepareImport: (files, caller) => preparePagesFileImport(files, { signal: caller.signal }),
       ...(complete ? { complete } : {}),
       modelAvailability: () => complete ? { available: true } : { available: false, code: "actions.model_required", reason: "No text model", text_key: "common.error.model-required" },
-    }), ...createPagesContentHandlers(actions)] });
+    }), ...createPagesContentHandlers(stores)] });
   return { projectId, actions };
 }

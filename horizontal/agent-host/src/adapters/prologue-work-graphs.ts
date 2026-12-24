@@ -132,7 +132,7 @@ const partBackNote = () => tryUiText("workbench.agent-host.work.part-back") ?? "
  * on one its round armed. Nothing here keeps a copy, and nothing here starts a round: the continuation is asked for through the Home's one
  * starter, like every other. `root`: a work's own step, which also waits for what no step of its own holds (`returned`, `hold`).
  */
-export function createWorkWaits(runtime: Runtime, root: string, again: ContinuationStarts["again"]) {
+export function createWorkWaits(runtime: Runtime, root: string, again: ContinuationStarts["again"], index: Pick<SessionIndexStore, "read">) {
   const now = async () => (await runtime.readClock()).wallTimeMs;
   const stepOf = (graph: string, id: string | undefined) => runtime.boards.get(boardRef(graph)).nodes.find(node => node.id === id);
   const open = (graph: string, node: string) => runtime.waits.list({ board: graph, node, states: ["waiting"] });
@@ -207,26 +207,58 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
     const board = runtime.boards.get(boardRef(graph)), parent = board.nodes.find(node => node.id === at);
     const last = parent?.attempts.at(-1);
     if (parent?.assignee?.kind !== "session" || !last?.run || last.session.id !== parent.assignee.id) return [];
-    const settled = new Map<string, AgentSubagentReturn>(), questions: AgentSubagentReturn[] = [];
+    const settled = new Map<string, AgentSubagentReturn>();
+    const pendingQuestions: Array<{ child: AgentSubagentReturn; pendings: string[] }> = [];
     for (const child of runtime.subagents.list()) {
       if (!child.authority || child.authority.board.id !== graph || child.parentSession.id !== last.session.id
         || child.queued || child.unstartedRun === child.run.id || child.state === "cancelled" || child.state === "reconcile-required") continue;
       const step = board.nodes.find(node => node.id === child.authority!.node), attempt = step?.attempts.at(-1);
       if (step?.parent !== at || attempt?.run?.id !== child.run.id || attempt.session.id !== child.session.id) continue;
-      if (child.state !== "running") {
-        if ((attempt.settledAtMs ?? 0) > last.startedAtMs) settled.set(child.run.id, subagentReturn(child));
-      } else if (runtime.effects.pendings.openOf(child.session.id).some(item => item.origin?.run === child.run.id
-        && item.kind !== "effect-approval" && item.preparedAtMs > last.startedAtMs)) questions.push(subagentReturn(child));
+      if (child.state !== "running") settled.set(child.run.id, subagentReturn(child));
+      else {
+        const pendings = runtime.effects.pendings.openOf(child.session.id)
+          .filter(item => item.origin?.run === child.run.id && item.kind !== "effect-approval"
+            && item.purpose === "information" && item.questionParent?.session === last.session.id)
+          .map(item => item.ref.id);
+        if (pendings.length) pendingQuestions.push({ child: subagentReturn(child), pendings });
+      }
     }
-    if (!settled.size) return questions;
-    // The parent can already have received a synchronous child or a background report at a
-    // model boundary. Match only the original, verified Delivery attachment for this exact Run.
-    const session = await runtime.sessions.open(last.session);
-    if (!session) return [];
-    for (const event of await readSdkRunEvents(session, last.run)) {
-      if (event.type !== "prompt" || event.source !== "peer") continue;
-      const notice = projectPeerNotice(runtime, last.session, event);
-      if (notice.type === "prompt" && typeof notice.reportedRun === "string") settled.delete(notice.reportedRun);
+    const questions: AgentSubagentReturn[] = [];
+    if (pendingQuestions.length) {
+      // Match open child questions against durable delivery receipts (SessionIndex attempts and satisfied SDK waits)
+      // rather than wall-clock timestamps.
+      const heard = new Set<string>();
+      const saved = await index.read(last.session.id).catch(() => undefined);
+      for (const attempt of saved?.attempts ?? []) {
+        if (!attempt.run_id || attempt.refused || attempt.stop_intent === "cancelled") continue;
+        for (const id of attempt.delivered_questions ?? []) heard.add(id);
+      }
+      for (const wait of runtime.waits.list({ board: graph, node: at })) {
+        if (wait.by !== "agent" || wait.state !== "satisfied" || wait.session.id !== last.session.id) continue;
+        wait.on.forEach((condition, i) => {
+          const one = wait.observations[i];
+          if (condition.kind === "node" && condition.asks !== undefined && one?.status === "satisfied" && one.source?.ref) heard.add(one.source.ref);
+        });
+      }
+      for (const item of pendingQuestions) {
+        if (item.pendings.some(id => !heard.has(id))) questions.push(item.child);
+      }
+    }
+    if (settled.size) {
+      // The parent can already have received a synchronous child or a background report at a model boundary in
+      // this or an earlier run. Match only original, verified Delivery attachments across the session's runs.
+      const session = await runtime.sessions.open(last.session);
+      if (!session) return [];
+      const terminal = await session.terminalRuns();
+      const runs = [last.run, ...[...terminal].reverse().filter(run => run.id !== last.run!.id)];
+      for (const run of runs) {
+        for (const event of await readSdkRunEvents(session, run, terminal)) {
+          if (event.type !== "prompt" || event.source !== "peer") continue;
+          const notice = projectPeerNotice(runtime, last.session, event);
+          if (notice.type === "prompt" && typeof notice.reportedRun === "string") settled.delete(notice.reportedRun);
+        }
+        if (!settled.size) break;
+      }
     }
     return stepOf(graph, at)?.attempts.at(-1)?.run?.id === last.run.id ? [...questions, ...settled.values()] : [];
   };
@@ -289,7 +321,8 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
       await end();
     }),
     goOn,
-    returned: (graph: string) => nativeBack(graph, root),
+    /** What the sub-tasks of a work brought back or ask that its round has not heard; of any other conversation, those of each of its steps. */
+    returned: async (graph: string) => stepOf(graph, root) ? nativeBack(graph, root) : (await Promise.all(runtime.boards.get(boardRef(graph)).nodes.map(({ id }) => nativeBack(graph, id)))).flat(),
     /** A round of the conversation is over, or its owner is back: a sub-task that came back meanwhile moves it on. */
     look: wakeMixed,
     hold: (input => serially(input.taskboard_id, async () => {
@@ -380,7 +413,7 @@ export function boardOrder(board: Board): Node[] {
  * holds is the Host's to end, never by a report.
  */
 export function registerWorkSteps({ runtime, conversationBoards, state }: { readonly runtime: Runtime; readonly conversationBoards: ConversationBoards; readonly state: Pick<RoundState, "activeRuns"> }): void {
-  runtime.hooks.register({ id: "molis-work-steps", event: "tool-before", blocking: true, toolFilter: ["board-open", "board-plan", "board-revise", "board-report"], handler: ({ toolName, origin, input }) => {
+  runtime.hooks.register({ id: "molis-work-steps", event: "tool-before", blocking: true, toolFilter: ["board-open", "board-read", "board-plan", "board-revise", "board-report"], handler: ({ toolName, origin, input }) => {
     const { session, run } = origin ?? {}, at = run ? runtime.boards.attemptOf({ kind: "run", id: run, revision: 1 }) : undefined;
     const owner = at && conversationBoards.owner(at.board.id);
     if (!session || !run || !at || owner?.kind !== "conversation") return { kind: "allow" };
@@ -389,23 +422,32 @@ export function registerWorkSteps({ runtime, conversationBoards, state }: { read
     const refuse = (why: (typeof TOOL_PROMPTS)["workHeld"]) => ({ kind: "deny" as const, why: toolReply(why, state.activeRuns.get(run)?.selectPrompt) });
     if (toolName === "board-open") return refuse(TOOL_PROMPTS.workHeld);
     const call = input as { board?: unknown; node?: unknown; state?: unknown; change?: unknown; nodes?: unknown };
-    // A part's round is told its own conversation's board, but its steps belong with the part, where it can report them.
+    // A part's round stands on its parent work's board (`at.board.id`). If it names its own empty conversation board
+    // instead, rewrite `board` consistently across board-read/report/revise/plan; leave project or other boards untouched.
     const named = typeof call.board === "string" && call.board !== at.board.id ? conversationBoards.owner(call.board) : undefined;
-    const elsewhere = named !== undefined && !(named.kind === "conversation" && named.session === session);
+    const ownBoard = named !== undefined && named.kind === "conversation" && named.session === session;
+    const elsewhere = typeof call.board === "string" && call.board !== at.board.id && !ownBoard;
     if (elsewhere) return { kind: "allow" };
-    if (toolName === "board-report") {
-      if (call.node !== held.id) return { kind: "allow" };
-      // The board the person sees leaves the root out, so progress written there would reach nobody. A part is shown.
-      if (held.id === ROOT) return refuse(TOOL_PROMPTS.workNotes);
-      return call.state !== undefined && call.state !== "running" ? refuse(TOOL_PROMPTS.workEnds) : { kind: "allow" };
+    if (toolName === "board-read") {
+      return ownBoard ? { kind: "rewrite", why: "A delegated work reads the board where its step lives.", input: { ...call, board: at.board.id } } : { kind: "allow" };
     }
-    if (toolName === "board-revise") return call.change === "add" ? refuse(TOOL_PROMPTS.workAdd) : { kind: "allow" };
+    if (toolName === "board-report") {
+      if (call.node === held.id) {
+        // The board the person sees leaves the root out, so progress written there would reach nobody. A part is shown.
+        if (held.id === ROOT) return refuse(TOOL_PROMPTS.workNotes);
+        if (call.state !== undefined && call.state !== "running") return refuse(TOOL_PROMPTS.workEnds);
+      }
+      return ownBoard ? { kind: "rewrite", why: "A delegated work reports steps on the board where its step lives.", input: { ...call, board: at.board.id } } : { kind: "allow" };
+    }
+    if (toolName === "board-revise") {
+      if (call.change === "add") return refuse(TOOL_PROMPTS.workAdd);
+      return ownBoard ? { kind: "rewrite", why: "A delegated work revises steps on the board where its step lives.", input: { ...call, board: at.board.id } } : { kind: "allow" };
+    }
     if (!Array.isArray(call.nodes)) return { kind: "allow" };
     const planned = call.nodes as ReadonlyArray<{ parent?: unknown; assignee?: unknown; session?: unknown } | null>;
     if (planned.some(node => node?.parent !== undefined && node.parent !== held.id)) return refuse(TOOL_PROMPTS.workFlat);
-    const { board: _named, ...rest } = call;
     return { kind: "rewrite", why: "Steps planned in a work are its own, under the step its round holds.",
-      input: { ...(named ? rest : call), nodes: planned.map(node => node && typeof node === "object" ? { ...node, parent: held.id, ...(node.assignee === undefined && node.session === undefined ? { session } : {}) } : node) } };
+      input: { ...call, ...(ownBoard ? { board: at.board.id } : {}), nodes: planned.map(node => node && typeof node === "object" ? { ...node, parent: held.id, ...(node.assignee === undefined && node.session === undefined ? { session } : {}) } : node) } };
   } });
 }
 
@@ -488,13 +530,23 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       for (const under of runtime.boards.get(ref).nodes) if (under.parent === nodeId && !ENDED.includes(under.state) && under.assignee?.kind === "session"
         && !under.attempts.some(one => one.state === "running" || one.state === "dispatching"))
         await endAs(graph, under.id, under.generation, "cancelled", note, assertCurrent);
-      // A step handed back to the work's session by a restart is ready again: under way first, then ended.
-      if (node.state === "ready") {
-        if (withdrawn()) return;
-        await runtime.boards.transition({ ref, nodeId, to: "running", scope: { node: nodeId, generation } });
-      }
-      if (withdrawn()) return;
       try {
+        // When a round finishes normally after one of its own AI-planned child steps failed without being put down,
+        // abandon that child before reporting this step succeeded so the board does not refuse with TASKBOARD_CONFLICT.
+        if (type === "completed") {
+          for (const under of runtime.boards.get(ref).nodes) {
+            if (under.parent === nodeId && under.state === "failed" && under.abandoned === undefined && !under.attempts.length && under.assignee?.kind === "session") {
+              if (withdrawn()) return;
+              await runtime.boards.abandon({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: under.id, session: node.assignee, scope: { node: nodeId, generation }, atMs: now(), note });
+            }
+          }
+        }
+        // A step handed back to the work's session by a restart is ready again: under way first, then ended.
+        if (node.state === "ready") {
+          if (withdrawn()) return;
+          await runtime.boards.transition({ ref, nodeId, to: "running", scope: { node: nodeId, generation } });
+        }
+        if (withdrawn()) return;
         await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, by: undefined, session: node.assignee, atMs: now(),
           note, to: type === "completed" ? "succeeded" : type === "failed" ? "failed" : "cancelled", scope: { node: nodeId, generation } });
         return;
@@ -516,7 +568,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     return (await opened.replay(terminal)).map(event => event.type).reverse().find(isTerminalEventType);
   };
 
-  const waits = createWorkWaits(runtime, ROOT, again), jobs = createWorkJobs(runtime, ROOT, isWorkGraph);
+  const waits = createWorkWaits(runtime, ROOT, again, index), jobs = createWorkJobs(runtime, ROOT, isWorkGraph);
   // At runtime startup only a session's own cells can be reconciled. A different session's
   // settled attempt is evidence of execution, never authority to write into its owner's board.
   async function reconcile(verify?: Parameters<NonNullable<AgentConversationBoardPort["reconcileDelegations"]>>[0]) {
@@ -884,7 +936,17 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, st
     });
     const due = open.filter(({ continuation }) => continuation?.state === "claimed" || continuation?.state === "eligible" && continuation.auto);
     const next = due.at(-1) ?? open[0];
-    return next ? { session_id: sessionId, wait: await waitView(runtime, sessions, next.wait), ...(next.continuation ? { continuation: next.continuation } : {}) } : { session_id: sessionId };
+    if (!next) return { session_id: sessionId };
+    const waits = open.length > 1
+      ? await Promise.all(open.map(async item => ({ wait: await waitView(runtime, sessions, item.wait), ...(item.continuation ? { continuation: item.continuation } : {}) })))
+      : undefined;
+    const primary = waits?.find(item => item.wait.wait_id === next.wait.ref.id);
+    return {
+      session_id: sessionId,
+      wait: primary ? primary.wait : await waitView(runtime, sessions, next.wait),
+      ...(next.continuation ? { continuation: next.continuation } : {}),
+      ...(waits ? { waits } : {}),
+    };
   };
   const read = async (project: string, sessionId?: string, waitId?: string): Promise<AgentCollaborationSessionView[]> => {
     const ids = sessionId ? [sessionId] : [...new Set(runtime.waits.list().map(wait => wait.session.id))];

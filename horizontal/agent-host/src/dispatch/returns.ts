@@ -4,7 +4,7 @@ import { planTextMaterial, type AgentRunView, type AgentTextMaterial } from "@mo
 import { factualQuestion, questionInformation, verifiedAnswer } from "../delegation-facts.js";
 import { agentErrors } from "../errors.js";
 import { boardsOf, checked, handoutChanged, handoutOf, inHandoutEffect, lastEnded, NO_LONGER_HANDED, openSteps, partSteps, personsOwn, receiptOf, unstartedOf } from "./parts.js";
-import type { DispatchConversation, DispatchFacts, DispatchScene } from "./port.js";
+import type { DispatchConversation, DispatchFacts, DispatchScene, HandedBackNow } from "./port.js";
 import type { DispatchStarts } from "./starts.js";
 
 /** What a round keeps to say this question was handed to it, beside the endings. */
@@ -125,7 +125,7 @@ export class DispatchReturns {
   }
 
   /** What was handed back since its latest round began, as a material of the round that starts now. */
-  async material(parent: DispatchConversation, checks: Array<() => void>, told: AgentHandedBack): Promise<AgentTextMaterial[]> {
+  async material(parent: DispatchConversation, checks: Array<() => void>, told: HandedBackNow): Promise<AgentTextMaterial[]> {
     if (parent.handed_on || !parent.board) return [];
     const latest = await this.latest(parent), back = await this.back(parent, true, latest);
     // What the round before read by itself is receipted with this round: from here on the receipts alone say what was handed back.
@@ -144,6 +144,7 @@ export class DispatchReturns {
     // A needs-check placeholder is not a receipt: the result it stands for is still to be handed over.
     for (const item of returned) if ("ending" in item && item.ending) (item.read ? told.delivered : told.unread).push(item.ending);
     for (const { pending } of [...helpers, ...back.flatMap(item => item.question ?? [])]) told.delivered.push(questionReceipt(pending));
+    told.questions.push(...helpers.map(({ pending }) => pending.pending_id));
     return [planTextMaterial({ material_id: "handed-back", title: "Delegation results", text: JSON.stringify({ source: "delegate", results: [...returned, ...helpers].map(item => item.result) }) })];
   }
 

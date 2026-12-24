@@ -145,5 +145,5 @@ export async function childInformation(host: AgentHost, authority: AgentStartAut
     if (result.state === "unknown") throw agentErrors.collaboration_unknown("Subtask answer delivery needs verification", { key: "workbench.prologue.error.subtask-changed" });
     return { basis };
   };
-  return { inform, works: requests.map(q => ({ work_id: q.id, information: questionInformation(q.pending) })) };
+  return { inform, asked: requests.map(q => q.pending.pending_id), works: requests.map(q => ({ work_id: q.id, information: questionInformation(q.pending) })) };
 }

@@ -1,6 +1,6 @@
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import type { AgentHandout, AgentHandoutPending, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentHandedBack, AgentHandout, AgentHandoutPending, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentDelegatedWork, AgentDelegation, AgentParentAnswer, AgentRunRef, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "../index.js";
 import type { DispatchRole } from "./roles.js";
@@ -11,6 +11,9 @@ import type { DispatchSlots } from "./slots.js";
  * the permissions it stands on, the queue, what comes back and what is asked. A scene (whoever has the conversations) only says what its
  * conversations are, and opens and runs them.
  */
+
+/** What the materials a round opens with say of the endings and questions behind them, by receipt. `questions`: those of its own helpers, for the runtime to keep with that round (`delivered_questions`). */
+export interface HandedBackNow extends AgentHandedBack { questions: string[] }
 
 /** A conversation as its scene has it now. Asked for again by id at every check; nothing here keeps one. */
 export interface DispatchConversation {

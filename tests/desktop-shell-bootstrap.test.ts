@@ -563,5 +563,5 @@ test("the system's banners are asked about only in the desktop's own window, and
   await calls.state(); await calls.sample(); await calls.openSettings(); await calls.pressed();
   assert.deepEqual(page.invocations, ["system_notices", "system_notices_try", "system_notices_open_settings", "system_notice_pressed"].map(command => ({ command, url: undefined })));
   // This bridge has no events: that is refused, and does not throw at the page that asks.
-  await assert.rejects(calls.onPressed(), TypeError);
+  await assert.rejects(calls.onPressed(), { name: "TypeError" });
 });

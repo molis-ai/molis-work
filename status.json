@@ -1,6 +1,6 @@
 {
   "revision": "e8c035a5890d3e5bfc556fea1133a5135b43bfd9",
-  "generatedAt": "2026-12-24T12:00:55Z",
+  "generatedAt": "2026-12-24T12:19:16Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10118,6 +10118,10 @@
     {
       "number": 3964,
       "title": "docs(skills,handbooks): sync skills and low-contention handbooks with current contracts"
+    },
+    {
+      "number": 3965,
+      "title": "fix(cognia): validate external markdown links with SDK safeExternalHref and strict mailto"
     }
   ]
 }

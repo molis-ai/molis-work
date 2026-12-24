@@ -11,7 +11,7 @@ import { bindActionClient, defineSubjectContextAction, type ActionCallContext, t
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AssistantService, AssistantStore, assistantServiceFor, ensureSystemAgentService, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { EXECUTOR_MODES, roleDefinitions, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
+import { EXECUTOR_MODES, standingOf, roleDefinitions, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
@@ -46,8 +46,8 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND, onStart?: () => Promise<vo
     if (role !== "state" && role !== "session.open" && !session) throw new Error("样例 Agent：没有这个会话");
     switch (role) {
       case "state": return { modes: MODES, default_mode: "execute", images: false, workspace_id: "workspace", workspaces: [{ workspace_id: "workspace", name: "项目目录", path: "/work" }] };
-      case "session.open": { if (mode) refuse(mode); const id = `session-${sessions.size + 1}`; sessions.set(id, { mode, runs: [] }); return { session_id: id }; }
-      case "session.read": return { session_id: sessionId, title: "会话", mode: session!.mode, runs: session!.runs, queued_inputs: session!.queued_inputs, runtime_session_id: null, recovery: null };
+      case "session.open": { if (mode) refuse(mode); const id = `session-${sessions.size + 1}`; sessions.set(id, { mode, runs: [] }); return { session_id: id, runtime_session_id: `runtime-${id}` }; }
+      case "session.read": return { session_id: sessionId, title: "会话", state: standingOf(session!.runs), mode: session!.mode, runs: session!.runs, queued_inputs: session!.queued_inputs, runtime_session_id: null, recovery: null };
       case "session.update": refuse(mode!); session!.mode = mode; return { session_id: sessionId, mode };
       case "run.start": {
         await onStart?.();

@@ -11,7 +11,7 @@ The local security boundaries are written as one table: each invariant states **
 
 ### Personal assistant runs and the task board
 
-The [subscription to the assistant's work stream](security-invariants/S-assistant-stream.md) is open only to the person's own workbench on the original account. It and [the plugin's own run stream](security-invariants/S-plugin-run-stream.md) check their UI entry points separately and reuse the same run and task facts. [The person's own terminal in a conversation](security-invariants/S-assistant-terminal.md) reaches the Assistant only with a message they send there. [Work on the project's files that a plugin hands to another](security-invariants/S-executor-handed.md) starts only from the person's own call, and tells that plugin only how it goes.
+The [subscription to the assistant's work stream](security-invariants/S-assistant-stream.md) is open only to the person's own workbench on the original account. It and [the plugin's own run stream](security-invariants/S-plugin-run-stream.md) check their UI entry points separately and reuse the same run and task facts. [The person's own terminal in a conversation](security-invariants/S-assistant-terminal.md) reaches the Assistant only with a message they send there. [Work on the project's files that a plugin hands to another](security-invariants/S-executor-handed.md) starts only from the person's own call, and tells that plugin only how it goes. [A part of its work that an Agent hands to another plugin](security-invariants/S-agent-handover.md) goes there only with the person's yes.
 
 ### C-04 Who starts a material fetch
 

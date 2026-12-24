@@ -1,6 +1,6 @@
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
-import { EXECUTOR_MODES, roleDefinitions, roleOfCapability } from "./work-executor-fake.js";
+import { EXECUTOR_MODES, standingOf, roleDefinitions, roleOfCapability } from "./work-executor-fake.js";
 
 export const CODER = "e55dc738-7398-4f4e-b097-8b5e031a354c";
 const PREFIX = "example.coder";
@@ -11,8 +11,8 @@ export function coder() {
   const definitions = roleDefinitions(PREFIX, "example_session");
   const handle = (role: string, input: Record<string, any>): unknown => {
     if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false, workspace_id: world.workspace_id };
-    if (role === "session.open") return { session_id: `session-${world.given.length + 1}` };
-    if (role === "session.read") return { session_id: input.session_id, title: "", mode: null, runs: world.runs, runtime_session_id: null, recovery: null };
+    if (role === "session.open") { const session_id = `session-${world.given.length + 1}`; return { session_id, runtime_session_id: session_id }; }
+    if (role === "session.read") return { session_id: input.session_id, title: "", state: standingOf(world.runs as { phase: string }[]), mode: null, runs: world.runs, runtime_session_id: null, recovery: null };
     if (role === "run.start") { if (world.refuses) throw new Error("No work is taken now"); world.given.push(input); const run_id = `run-${world.given.length}`; world.runs = [{ ref: { session_id: "r", run_id }, phase: "running", turns: [], activity: [] }]; return { run_id }; }
     if (role === "run.control") { world.stops.push(input); world.runs = world.runs.map(run => ({ ...run, phase: "stopped" })); return { accepted: true }; }
     return {};

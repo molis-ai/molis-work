@@ -8,7 +8,7 @@ import { ActionError, type ActionExecutionContext, type BoundActionClient } from
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { executorHandedActions, type ExecutorHandedWork, type ExecutorTaker } from "@molis-ai/molis-work-contracts/services/executor-handed";
 import { ExecutorHandedWorks, executorHandedRegistration } from "../apps/local-host/dist/assistant/executor-handed.js";
-import { EXECUTOR_MODES, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
+import { EXECUTOR_MODES, standingOf, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 
 // 115-9 ④: a plugin hands a piece of the person's work to one that changes the project's own files. Held to what `assistant.handed.*` is held to
 // (C-11): the person started it, a plugin passes it on; and that plugin is told how it goes, never what was said.
@@ -22,8 +22,8 @@ async function bench(t: TestContext) {
     const role = roleOfCapability(CODER, capability_id);
     called.push({ role, input });
     if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false, workspace_id: world.workspace_id };
-    if (role === "session.open") { await world.gate; return { session_id: `session-${called.filter(one => one.role === "session.open").length}` }; }
-    if (role === "session.read") return { session_id: input.session_id, title: "", mode: null, runs: world.runs, runtime_session_id: null, recovery: null };
+    if (role === "session.open") { await world.gate; const session_id = `session-${called.filter(one => one.role === "session.open").length}`; return { session_id, runtime_session_id: session_id }; }
+    if (role === "session.read") return { session_id: input.session_id, title: "", state: standingOf(world.runs), mode: null, runs: world.runs, runtime_session_id: null, recovery: null };
     if (role === "run.control") return { accepted: true };
     if (role === "run.start") { if (world.refuse) throw world.refuse; return { run_id: "run-1" }; }
     throw new Error(role);

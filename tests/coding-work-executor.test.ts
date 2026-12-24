@@ -6,7 +6,7 @@ import test from "node:test";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type WorkExecutorRole, type WorkExecutorSessionState } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
@@ -44,7 +44,7 @@ async function setDefault(client: ReturnType<MolisWorkLocalHost["actionClient"]>
   const { revision } = await client.invoke(person, projectDirectoryActions.get, {}) as ProjectDirectories;
   return await client.invoke(person, projectDirectoryActions.setDefault, { workspace_path: path, expected_revision: revision }) as ProjectDirectories;
 }
-type Session = { session_id: string; title: string; mode: string | null; runs: AgentRunView[]; runtime_session_id: string | null;
+type Session = { session_id: string; title: string; state: WorkExecutorSessionState; mode: string | null; runs: AgentRunView[]; runtime_session_id: string | null;
   recovery: { message: string } | null; workspace_id?: string | null };
 
 test("W5-01-CODING-70 Coding publishes the protocol's six roles once each, for the person only, and the SDK's checks pass", () => {
@@ -95,8 +95,8 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     await seedConfiguredModels(home, undefined, undefined, withCatalog);
 
     // W5-01-CODING-73: the state names Coding's ways, the directory new rounds run in, and the project's directories.
-    const state = await invoke<{ modes: { id: string }[]; default_mode: string; images: boolean; workspace_id: string | null; workspaces: unknown[]; mcp: unknown[] }>("state", {});
-    assert.deepEqual(state.modes.map(mode => mode.id), ["discuss", "plan", "edit", "execute", "review"]);
+    const state = await invoke<{ modes: { id: string; role_id: string }[]; default_mode: string; images: boolean; workspace_id: string | null; workspaces: unknown[]; mcp: unknown[] }>("state", {});
+    assert.deepEqual(state.modes.map(mode => [mode.id, mode.role_id]), [["discuss", "reader"], ["plan", "planner"], ["edit", "writer"], ["execute", "builder"], ["review", "reviewer"]], "each way is one of Coding's roles");
     assert.equal(state.default_mode, "execute");
     assert.equal(state.images, false);
     assert.equal(state.workspace_id, workspace.workspace_id);
@@ -104,13 +104,22 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     assert.ok(Array.isArray(state.mcp));
 
     // W5-01-CODING-74: a session opened in a mode keeps the settings the page's own read shows; its next round runs with them.
-    const planned = await invoke<{ session_id: string }>("session.open", { title: "", mode: "plan" });
+    const planned = await invoke<{ session_id: string; runtime_session_id: string }>("session.open", { title: "", mode: "plan" });
+    assert.ok(planned.runtime_session_id, "the session its rounds will run in is there from the start");
     const page = await own(planned.session_id);
     assert.equal(page.session.title, "");
     assert.equal(page.session.untitled, true);
     assert.deepEqual(page.configuration, { intent: "plan", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });
-    assert.deepEqual(await invoke<Session>("session.read", { session_id: planned.session_id }), { session_id: planned.session_id, title: "",
-      mode: "plan", runs: [], runtime_session_id: null, recovery: null, workspace_id: workspace.workspace_id });
+    assert.deepEqual(await invoke<Session>("session.read", { session_id: planned.session_id }), { session_id: planned.session_id, title: "", state: "idle",
+      mode: "plan", runs: [], runtime_session_id: planned.runtime_session_id, recovery: null, workspace_id: workspace.workspace_id });
+    // Opened as one of its roles and in one of its folders it keeps both; a role and a mode, a role it has not, or a place that is not there open nothing.
+    const built = await invoke<{ session_id: string }>("session.open", { title: "改按钮", role_id: "builder", workspace_id: workspace.workspace_id, done_when: "按钮是蓝色的" });
+    assert.deepEqual((await own(built.session_id)).configuration, { intent: "execute", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });
+    const opened = await sessions();
+    for (const [input, code] of [[{ mode: "plan", role_id: "planner" }, "actions.input_invalid"], [{ role_id: "writers" }, "coding.executor_mode_unknown"], [{ role_id: "builder", workspace_id: "elsewhere" }, "coding.executor_unprepared"]] as const)
+      await assert.rejects(invoke("session.open", { title: "开不了", ...input }), { code });
+    await assert.rejects(invoke("session.open", { title: "开不了", role_id: "builder", workspace_id: workspace.workspace_id, worktree_id: "gone" }));
+    assert.equal(await sessions(), opened, "a place or role it has not is refused before anything exists, never replaced");
     const plain = await invoke<{ session_id: string }>("session.open", { title: "修复登录" });
     assert.equal((await own(plain.session_id)).session.title, "修复登录");
     assert.equal((await own(plain.session_id)).configuration, null, "no mode, nothing chosen: the page asks as it always does");
@@ -270,7 +279,7 @@ test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same
   for (const end = Date.now() + 15_000; read.runs[0]?.phase !== "stopped"; read = await invoke<Session>("session.read", { session_id })) {
     assert.ok(Date.now() < end, `the stopped round ends: ${read.runs[0]?.phase}`); await new Promise(resolve => setTimeout(resolve, 50));
   }
-  assert.equal(read.mode, "execute");
+  assert.deepEqual([read.mode, read.state], ["execute", "ended"]);
   assert.equal(read.runtime_session_id, shown.body.session.runtime_session_id);
   assert.deepEqual(read.runs.map(run => run.ref.run_id), [run_id]);
   assert.equal(read.recovery, null);
@@ -387,7 +396,7 @@ test("Coding receipts follow the delivered task, handover and queued supplement 
   const refused = await open();
   await assert.rejects(invoke("run.start", { session_id: refused, task: selected.text, material_notice_offsets: [0] }), { code: "agent.capability_unavailable" });
   await assert.rejects(invoke("run.start", { session_id: refused, task: "plain", material: { ...material, material_notice_offsets: [1] } }), { code: "agent.capability_unavailable" });
-  assert.equal((await invoke<{ runtime_session_id: string | null }>("session.read", { session_id: refused })).runtime_session_id, null, "invalid evidence cannot create a runtime session");
+  assert.deepEqual((await invoke<Session>("session.read", { session_id: refused })).runs, [], "invalid evidence starts nothing");
   await assert.rejects(invoke("run.control", { kind: "steer", session_id, run_id: carried.run_id, source: "host", mode: "after-run", text: "plain", material_notice_offsets: [0] }), { code: "agent.capability_unavailable" });
   assert.equal((await invoke<{ queued_inputs?: unknown[] }>("session.read", { session_id })).queued_inputs?.length ?? 0, 0, "no invalid supplement is queued");
   assert.equal(f.requests.length, beforeRefusal);

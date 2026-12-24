@@ -181,18 +181,18 @@ export default {
           capability_id: ${JSON.stringify(`${pluginId}.state`)},
           version: 1,
           handle() {
-            ${options.failState ? `throw new Error(${JSON.stringify(options.stateError ?? "executor status unavailable")});` : `return { modes: [{ id: "plan", title: "Plan" }, { id: "run", title: "Run" }], default_mode: "run", images: false };`}
+            ${options.failState ? `throw new Error(${JSON.stringify(options.stateError ?? "executor status unavailable")});` : `return { modes: [{ id: "plan", title: "Plan", role_id: "planner" }, { id: "run", title: "Run", role_id: "builder" }], default_mode: "run", images: false };`}
           },
         },
         {
           capability_id: ${JSON.stringify(`${pluginId}.session.open`)},
           version: 1,
-          handle() { return { session_id: "ext-session-1" }; },
+          handle() { return { session_id: "ext-session-1", runtime_session_id: "ext-runtime-1" }; },
         },
         {
           capability_id: ${JSON.stringify(`${pluginId}.session.read`)},
           version: 1,
-          handle(_caller, input) { return { session_id: input.session_id, title: "External", mode: "run", runs: [], runtime_session_id: null, recovery: null }; },
+          handle(_caller, input) { return { session_id: input.session_id, title: "External", state: "idle", mode: "run", runs: [], runtime_session_id: null, recovery: null }; },
         },
         {
           capability_id: ${JSON.stringify(`${pluginId}.session.update`)},
@@ -618,7 +618,7 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
       title: "External Studio",
       session_kind: "ext_session",
       capability_ids: { "session.update": `${EXT_EXECUTOR_ID}.session.update`, "run.start": `${EXT_EXECUTOR_ID}.run.start` },
-      modes: [{ id: "execute", title: "Execute" }],
+      modes: [{ id: "execute", title: "Execute", role_id: "builder" }],
       default_mode: "execute",
     },
     {
@@ -728,7 +728,7 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
     title: "External Studio",
     session_kind: "ext_session",
     capability_ids: { "session.update": `${EXT_EXECUTOR_ID}.session.update`, "run.start": `${EXT_EXECUTOR_ID}.run.start` },
-    modes: [{ id: "execute", title: "Execute" }],
+    modes: [{ id: "execute", title: "Execute", role_id: "builder" }],
     default_mode: "execute",
   }];
   await ctx.ensureExecutors(true);
@@ -756,7 +756,7 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
     title: "External Studio",
     session_kind: "ext_session",
     capability_ids: { "session.update": `${EXT_EXECUTOR_ID}.session.update`, "run.start": `${EXT_EXECUTOR_ID}.run.start` },
-    modes: [{ id: "execute", title: "Execute" }],
+    modes: [{ id: "execute", title: "Execute", role_id: "builder" }],
     default_mode: "execute",
   }];
   await ctx.ensureExecutors(true);

@@ -1,6 +1,6 @@
 {
-  "revision": "ca8cd6d5b25eb490b3cd3e30f2bb311e10d717fd",
-  "generatedAt": "2026-12-24T05:26:32Z",
+  "revision": "f4bcbf0a8a672f7fc4cb5f2697fd8822404d46ac",
+  "generatedAt": "2026-12-24T05:31:07Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -7358,14 +7358,13 @@
         "3921"
       ],
       "openPrs": [
-        "3917",
         "3921"
       ],
       "parts": [
         "125-3a"
       ],
       "who": "yijunw0212",
-      "note": "开放 PR：#3917 lane/125-3a-followup、#3921 claude/determined-swanson-00e7e4。此前125-3a ① 通知合同与 Manifest 校验；剩余底座和搬迁、界面、插件入口，角标做不做待本人定，以及 125-3b；125-3a ② 通知底座与现有来源搬迁；剩余界面、插件入口，以及 125-3b；125-3a ③ 通知的界面与待批准来源；剩余插件入口，以及 125-3b；125-3a 全部四张完成（插件登记种类、直接说通知）；剩余 125-3b",
+      "note": "开放 PR：#3921 claude/determined-swanson-00e7e4。此前125-3a ① 通知合同与 Manifest 校验；剩余底座和搬迁、界面、插件入口，角标做不做待本人定，以及 125-3b；125-3a ② 通知底座与现有来源搬迁；剩余界面、插件入口，以及 125-3b；125-3a ③ 通知的界面与待批准来源；剩余插件入口，以及 125-3b；125-3a 全部四张完成（插件登记种类、直接说通知）；剩余 125-3b；#3917 125-3a 整批审查后的修正：停用后不显示、撞名、重启重复、插件句子读得到",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8949,7 +8948,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ca8cd6d5b25eb490b3cd3e30f2bb311e10d717fd/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/f4bcbf0a8a672f7fc4cb5f2697fd8822404d46ac/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10093,10 +10092,6 @@
       "title": "打开平台积分后，点名的模型不再被换掉；分包收尾"
     },
     {
-      "number": 3916,
-      "title": "自己跑的工作流停下等人：安全用例等「告诉了你」这件事，不再偶尔读早了"
-    },
-    {
       "number": 3919,
       "title": "115-2A · 2A-2 ③：等到结果后接着做，由平台一处来叫"
     },
@@ -10119,6 +10114,10 @@
     {
       "number": 3927,
       "title": "115-2A · 2A-2 ⑥：右栏浏览器和电脑，本人允许后插件的 AI 也能用"
+    },
+    {
+      "number": 3928,
+      "title": "115-2A · 2A-3：任务板上的步骤本人能直接改"
     }
   ]
 }

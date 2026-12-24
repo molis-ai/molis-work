@@ -26,7 +26,7 @@ export interface RoundNetwork {
   assertOpen(sessionId: string): void;
   /** The conversation's own switch. Turning it off stops the commands that are using the network before it answers. */
   setConversation(sessionId: string, open: boolean): Promise<void>;
-  /** Whether that switch is off for this session: its own, or for a sub-task or a part that of the conversation it works for. */
+  /** Whether that switch is off for this session: its own, or for a sub-task or a part that of the conversation it works for. One another plugin took has both, and either one off is off. */
   switchedOff(sessionId: string): Promise<boolean>;
   /** The hosts a networked command started from this folder may reach now. */
   commandHosts(root: ExactRef<"authorized-root">): readonly string[];
@@ -144,10 +144,18 @@ export function createRoundNetwork(deps: {
     }
     return undefined;
   };
+  /** Off at one of the conversations this session answers to: the one it works for, and on the way one another plugin took, which has a page and a switch of its own there. */
+  const closed = (sessionId: string): boolean => {
+    for (let at = index.peek(sessionId), up; at; at = up ? index.peek(up) : undefined) {
+      up = above(at);
+      if (at.network_off && (up === null || at.handed_from?.taken_as)) return true;
+    }
+    return false;
+  };
   // A session the Host has no record of is no conversation a person could have opened the network for.
   const open = (sessionId: string) => {
     const conversation = conversationOf(sessionId);
-    return conversation !== undefined && !conversation.network_off && permissions.agentNetworkOpen(conversation.owner.project_id);
+    return conversation !== undefined && !closed(sessionId) && permissions.agentNetworkOpen(conversation.owner.project_id);
   };
   // A command kept running past its turn still answers to the conversation that started it.
   const openAt = (rootId: string) => {
@@ -179,7 +187,7 @@ export function createRoundNetwork(deps: {
     },
     async switchedOff(sessionId) {
       for (let at = await index.read(sessionId), up; at && (up = above(at)); ) at = await index.read(up);
-      return conversationOf(sessionId)?.network_off === true;
+      return closed(sessionId);
     },
     commandHosts: root => openAt(root.id) ? DEVELOPMENT_PACKAGE_HOSTS : [],
     localPorts: root => openAt(root.id),

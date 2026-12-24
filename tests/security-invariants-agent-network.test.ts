@@ -80,7 +80,9 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   const root = (id: string) => ({ kind: "authorized-root" as const, id, revision: 1 }), owner = { project_id: PROJECT, plugin_id: "p", install_id: "i", actor_id: "person" };
   const saved = new Map<string, any>([["talk", { owner }], ["child", { owner, parent_run: { session_id: "talk", run_id: "run-talk" } }], ["other", { owner }],
     // A part "talk" handed to a role, opened while "talk" was offline once, a helper of that part, and a part of a board nobody is known to have.
-    ["part", { owner, handed_from: { board: "board-talk", role_id: "r", as: null }, network_off: true }], ["helper", { owner, parent_run: { session_id: "part", run_id: "run-part" } }], ["lost", { owner, handed_from: { board: "gone", role_id: "r", as: null } }]]);
+    ["part", { owner, handed_from: { board: "board-talk", role_id: "r", as: null }, network_off: true }], ["helper", { owner, parent_run: { session_id: "part", run_id: "run-part" } }], ["lost", { owner, handed_from: { board: "gone", role_id: "r", as: null } }],
+    // A part another plugin took, and a helper of it there.
+    ["taken", { owner, handed_from: { board: "board-talk", role_id: "r", as: null, taken_as: "r" } }], ["taken-helper", { owner, parent_run: { session_id: "taken", run_id: "run-taken" } }]]);
   for (const id of saved.keys()) { state.runRoots.set(`run-${id}`, root(`root-${id}`)); state.runSessions.set(`run-${id}`, id); }
   const cancelled: string[] = [], ending = new Map<string, () => void>();
   let sandboxed = true;
@@ -96,11 +98,16 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   assert.deepEqual(["talk", "child", "part", "helper", "other", "unknown", "lost"].map(id => network.open(id)), [true, true, true, true, true, false, false], "a session with no record has no network, nor one whose conversation cannot be told");
   assert.deepEqual(network.commandHosts(root("root-child")), DEVELOPMENT_PACKAGE_HOSTS);
   assert.deepEqual(network.commandHosts(root("root-nowhere")), [], "a folder of no running turn reaches nothing");
+  // It has a page there: turned off on it, it is off with its helper, and the conversation that handed it out goes on.
+  await network.setConversation("taken", false);
+  assert.deepEqual(["talk", "part", "taken", "taken-helper"].map(id => network.open(id)), [true, true, false, false]);
+  await network.setConversation("taken", true);
   const running = [run("talk", "talk-net", true), run("child", "child-net", true), run("part", "part-net", true), run("helper", "helper-net", true), run("other", "other-net", true), run("talk", "talk-local")];
   await network.setConversation("talk", false);
   assert.deepEqual(cancelled.sort(), ["child-net", "helper-net", "part-net", "talk-net"], "its networked commands and those of its sub-tasks and parts stop; local ones and other conversations go on");
   assert.deepEqual(["talk", "child", "part", "helper", "other"].map(id => network.commandHosts(root(`root-${id}`)).length > 0), [false, false, false, false, true]);
-  assert.deepEqual(await Promise.all(["talk", "part", "helper", "other"].map(id => network.switchedOff(id))), [true, true, true, false]);
+  await network.setConversation("taken", true);
+  assert.deepEqual(await Promise.all(["talk", "part", "helper", "taken", "taken-helper", "other"].map(id => network.switchedOff(id))), [true, true, true, true, true, false], "what was taken elsewhere cannot open what the conversation it works for closed");
   assert.throws(() => network.assertOpen("child"), { code: "agent.review_not_permitted", text_key: "workbench.agent-network.error.off" });
   for (const session of ["talk", "child", "part"]) {
     for (const [name, input] of [["run-command", { grants: { network: true } }], ["mcp:server/search"], ["read-mcp-resource"], ["list-mcp-resources"]] as const) assert.equal(tool(session, name, input), "deny", `${session} ${name}`);

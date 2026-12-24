@@ -179,6 +179,15 @@ test("S-agent-handover any plugin's Agent hands a part to any plugin that takes 
   const [part] = await w.parts(), [shown] = await w.subtasks().list(from);
   assert.deepEqual([part!.role, shown!.subagent_id, shown!.state, shown!.works_in], [MAKER, part!.part_id, "completed", { title: "Workshop", session: { kind: "made_thing", id: `made:${part!.part_id}` } }]);
   assert.deepEqual((await w.adapter.conversationBoard!.read(w.session)).tasks.map(task => [task.title, task.state]), [["Check the figures", "done"], ["Figures", "done"]]);
+  // S-agent-network: off where the work came from is off there too, and is not opened from there. The person may close it there alone.
+  const talk = w.adapter.conversation!, there = { runtime_id: "prologue", session_id: part!.part_id }, at = async () => Promise.all([w.session, there].map(async one => (await talk.read(one)).network));
+  await talk.setNetwork!(there, "off");
+  assert.deepEqual(await at(), ["on", "off"]);
+  await talk.setNetwork!(there, "on");
+  await talk.setNetwork!(w.session, "off");
+  assert.deepEqual(await at(), ["off", "off"]);
+  await assert.rejects(talk.setNetwork!(there, "on"), { text_key: "workbench.agent-network.error.follows" });
+  assert.deepEqual(await at(), ["off", "off"]);
   assert.deepEqual([w.failures, await lasting(w)], [[], []]);
 });
 

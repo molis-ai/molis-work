@@ -13484,6 +13484,7 @@
     "workbench.agent-review.error.remember-tool": "このツールは使うたびに確認が必要です。",
     "workbench.agent-review.error.remember-command": "このコマンドは常に許可できる範囲を超えています。今回の実行について個別に判断してください。",
     "workbench.agent-network.error.off": "この会話はオフラインのため、実行していません。",
+    "workbench.agent-network.error.follows": "この作業は別の会話から渡されたもので、そちらの会話がオフラインです。そちらでオンにすると、ここでも使えます。",
     "workbench.agent-network.online": "オンライン",
     "workbench.agent-network.offline": "オフライン",
     "workbench.agent-network.label": "通信と継続ルール：{state}",

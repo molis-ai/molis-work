@@ -13624,6 +13624,7 @@
     "workbench.agent-review.error.remember-tool": "这个工具每次使用都需要你确认。",
     "workbench.agent-review.error.remember-command": "这条命令超出了可长期允许的范围。请单独决定这一次是否执行。",
     "workbench.agent-network.error.off": "这条对话已断网，没有执行。",
+    "workbench.agent-network.error.follows": "这件活是别处交来的，那边的对话断了网，在那边打开后这里才能联网。",
     "workbench.agent-network.online": "联网",
     "workbench.agent-network.offline": "已断网",
     "workbench.agent-network.label": "联网与长期规则：{state}",

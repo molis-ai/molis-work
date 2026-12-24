@@ -14594,6 +14594,7 @@
     "workbench.agent-review.error.remember-tool": "This tool needs your approval each time it is used.",
     "workbench.agent-review.error.remember-command": "This command falls outside the scope of Always Allow. Decide whether to run it this time only.",
     "workbench.agent-network.error.off": "This conversation is offline. Nothing ran.",
+    "workbench.agent-network.error.follows": "This work came from another conversation, and the network is off there. Turn it on there to use it here.",
     "workbench.agent-network.online": "Online",
     "workbench.agent-network.offline": "Offline",
     "workbench.agent-network.label": "Network and saved rules: {state}",

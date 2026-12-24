@@ -118,7 +118,7 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
  }
 });
 
-test('a new process waits up to ten seconds for a workbench that listens but is busy, and is refused at once when none listens',async t=>{
+test('a new process waits up to ten seconds for a workbench that listens but is busy, and is refused at once when none listens',{timeout:60_000},async t=>{
  const home=realpathSync(mkdtempSync(join(tmpdir(),'account-busy-'))),token='busy-workbench-control-token-0123456789',account={homeDirectory:join(home,'spaces','one'),controlToken:'personal-space-control-token-0123456789'};
  mkdirSync(join(home,'config'),{recursive:true});writeFileSync(join(home,'config','web-control-token'),token+'\n',{mode:0o600});
  mkdirSync(join(home,NATIVE_SESSION_FILE,'..'),{recursive:true});writeFileSync(join(home,NATIVE_SESSION_FILE),'n'.repeat(43)+'\n',{mode:0o600});

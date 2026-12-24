@@ -1,6 +1,7 @@
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { endHandedOut, PluginDispatches, sessionSubagentExecution, type AgentHost, type AgentStartAuthority, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentSessionOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { SharedAssistantStore } from "./assistant/assistant-store.js";
@@ -26,27 +27,33 @@ export function bindPluginDispatches(caller: HostPluginCaller, project_id: strin
 
 /**
  * What a plugin handed to others ends where the record says it is off, whatever turned it off and whether or not it ran then (C-09): looked at as the Host
- * starts and each time a plugin of this Home changed, one look at a time. The Assistant is part of the platform and never off.
+ * starts and each time a plugin of this Home changed. One of them holds up none of the others. The Assistant is part of the platform and never off.
  */
 export function endPartsOfTurnedOff(home: string, host: AgentHost, takers: DispatchTakers, ended: AbortSignal): void {
   const adapter = host.adapter("prologue"), boards = adapter.collaboration?.boards;
   if (!boards) return;
-  let looking = false, again = false;
-  const look = async (): Promise<void> => {
-    again = looking;
+  /** Each plugin that is off is looked at by itself, one look at a time: whether it is to be looked at once more after that. */
+  const looked = new Map<string, boolean>();
+  const lookAt = async (owner: AgentSessionOwner, off: () => boolean): Promise<void> => {
+    const key = JSON.stringify([owner.project_id, owner.plugin_id, owner.install_id, owner.actor_id]), looking = looked.has(key);
+    looked.set(key, looking);
     if (looking) return;
-    looking = true;
+    try {
+      do {
+        looked.set(key, false);
+        await endHandedOut(adapter, owner, { takers, over: (of, part) => tellPart(home, owner, of, part, null), failed: (part, error) => dispatching.failed(part, error) });
+      } while (looked.get(key) && !ended.aborted && off());
+    } finally { looked.delete(key); }
+  };
+  const look = async (): Promise<void> => {
     try {
       const plugins = existingPartitionPluginHost(home);
-      if (plugins) for (const owner of await boards.handouts.givers()) {
-        if (ended.aborted) return;
-        if (owner.plugin_id === ASSISTANT_PLUGIN_ID || plugins.isOn(owner.plugin_id, owner.project_id)) continue;
-        await endHandedOut(adapter, owner, { takers, over: (of, part) => tellPart(home, owner, of, part, null), failed: (part, error) => dispatching.failed(part, error) });
-      }
+      if (plugins) await Promise.all((await boards.handouts.givers()).map(async owner => {
+        const off = () => owner.plugin_id !== ASSISTANT_PLUGIN_ID && !plugins.isOn(owner.plugin_id, owner.project_id);
+        if (!ended.aborted && off()) await lookAt(owner, off);
+      }));
       dispatching.worked("turned-off");
     } catch (error) { if (!ended.aborted) dispatching.failed("turned-off", error); }
-    finally { looking = false; }
-    if (again && !ended.aborted) await look();
   };
   const changed = resolveHomeDirectory(home), off = onPluginChanged(which => { if (which === undefined || which === changed) setImmediate(() => { void look(); }); });
   ended.addEventListener("abort", off, { once: true });

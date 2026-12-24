@@ -229,19 +229,26 @@ test("S-agent-handover an approval is told in the name of whoever's work asks fo
 test("S-agent-handover C-09 whatever turns a plugin off here, asleep or not, has what it handed out ended, and it is not started for a part any more", { timeout: 300_000 }, async t => {
   const f = await codingProductHost(t, () => cogniaModelResponse("好的。")), project_id = f.project.project_id, owner = { project_id, plugin_id: CODING, install_id: CODING, actor_id: "web-user" };
   // Coding is enabled in both projects, and is turned off in one.
-  const other = { ...owner, project_id: f.other.project_id }, asked: string[] = [], over = new AbortController();
-  t.after(() => over.abort());
+  const other = { ...owner, project_id: f.other.project_id }, asked: string[] = [], over = new AbortController(), answers = Promise.withResolvers<void>();
+  t.after(() => { over.abort(); answers.resolve(); });
   await f.call(project_id, `/api/plugins/${CODING}/state`);
-  const boards = { handouts: { givers: async () => [owner, other, { ...owner, plugin_id: ASSISTANT_PLUGIN_ID }], parents: async (whose: typeof owner) => { asked.push(`${whose.project_id} ${whose.plugin_id}`); return []; } } };
+  const boards = { handouts: { givers: async () => [owner, other, { ...owner, plugin_id: ASSISTANT_PLUGIN_ID }], parents: async (whose: typeof owner) => { asked.push(`${whose.project_id} ${whose.plugin_id}`); if (whose.project_id === project_id) await answers.promise; return []; } } };
   endPartsOfTurnedOff(f.home, { adapter: () => ({ collaboration: { boards } }) } as never, {} as never, over.signal);
   (await keepPluginUp(f.home, project_id, CODING))!.release();
   assert.deepEqual(asked, [], "it is on");
-  const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project_id }));
-  await client.invoke({ actor_id: "web-user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS], user_action: { source: "management", conversation_ref: "off", message_ref: "off" } }, { capability_id: pluginControlActions.disable.capability_id }, { plugin_id: CODING });
+  const turnOff = (of: { project_id: string; database_path: string }) => f.host.actionClient(molisWorkHostProjectReference({ databasePath: of.database_path, projectId: of.project_id }))
+    .invoke({ actor_id: "web-user", project_id: of.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS], user_action: { source: "management", conversation_ref: "off", message_ref: "off" } }, { capability_id: pluginControlActions.disable.capability_id }, { plugin_id: CODING });
+  await turnOff(f.project);
   await until(async () => asked.length);
   assert.deepEqual([...new Set(asked)], [`${project_id} ${CODING}`]);
   assert.equal(await keepPluginUp(f.home, project_id, CODING), null);
   (await keepPluginUp(f.home, f.other.project_id, CODING))!.release();
+  // What the first handed out is still being looked at. Turned off in the other project too, that is looked at all the same, and the first once more after.
+  await turnOff(f.other);
+  await until(async () => asked.includes(`${f.other.project_id} ${CODING}`));
+  assert.equal(asked.filter(one => one.startsWith(project_id)).length, 1, "one look at a time for each");
+  answers.resolve();
+  await until(async () => asked.filter(one => one.startsWith(project_id)).length === 2);
 });
 
 // The rest is the platform's own, whichever plugin hands out and whichever takes: here neither is the Assistant nor Coding.
@@ -773,6 +780,25 @@ test("S-agent-handout S-agent-handover C-09 turning a plugin off ends all that o
   w.stopPlugin();
   await until(async () => (await w.rounds(two!.part_id))[0]?.phase === "stopped");
   await until(async () => w.failures.includes(stuck));
+});
+
+test("S-agent-handover C-09 turning a plugin off waits for no other plugin that never answers: that is said, the next part is stopped, and what is answered later still ends its step", { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>(), silent = Promise.withResolvers<void>(), timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.after(() => { held.resolve(); silent.resolve(); });
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => handOut(MAKER, "CHECK_THE_FIGURES of April."), () => "Both handed over."], part: Array.from({ length: 2 }, () => async () => { await held.promise; return "Too late."; }) }, { taker: true });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await answer(w, "approve", { remember: "permanent" });
+  await w.ended(ref);
+  await until(async () => w.seen.part.length === 2);
+  const [one, two] = await w.parts(), control = w.takers.control.bind(w.takers), open = async (part: typeof one) => (await w.adapter.collaboration!.boards!.read(w.adapter.collaboration!.boards!.handouts.session(w.session.session_id)!.board!)).find(cell => cell.node_id === part!.node_id)!.state;
+  t.mock.method(w.takers, "control", async (...asked: Parameters<typeof control>) => { if (asked[1].session_id === `made:${one!.part_id}`) await silent.promise; return control(...asked); });
+  t.mock.method(AbortSignal, "timeout", (ms: number) => timeout(ms === 10_000 ? 50 : ms));
+  w.stopPlugin();
+  await until(async () => (await w.rounds(two!.part_id))[0]?.phase === "stopped");
+  assert.ok(w.failures.some(error => (error as Error).name === "TimeoutError"));
+  assert.equal((await w.rounds(one!.part_id))[0]?.phase, "running");
+  silent.resolve();
+  await until(async () => (await w.rounds(one!.part_id))[0]?.phase === "stopped" && await open(one) === "cancelled" && await open(two) === "cancelled");
 });
 
 test("S-agent-handover C-09 a part whose plugin is turned off while its first round is just being started does not run on", { timeout: 120_000 }, async t => {

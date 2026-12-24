@@ -28,6 +28,7 @@ export { deliverSubagentAnswer, factualQuestion, questionInformation, verifiedAn
 export * from "./dispatch/index.js";
 import { backgroundReturnGuard, handsOut, sessionBinding, subagentExecution } from "./run-start.js";
 import { keptFor, type PartKeeper } from "./dispatch/kept.js";
+import { within } from "./within.js";
 import { roundOfPart } from "./dispatch/parts.js";
 import type { PluginDispatches } from "./dispatch/plugin-scene.js";
 import { askedNow } from "./dispatch/port.js";
@@ -772,13 +773,6 @@ const goneFor = ({ sourceStands, revocationSignal }: Pick<AgentStartAuthority, "
 
 /** How long a plugin has to say what a round is given to read. */
 const MATERIALS_MS = 30_000;
-
-/** What `ask` answers in that time. One that heeds its signal ends with it; one that does not is left behind, so it holds neither the round nor the person's way out of it. */
-async function within<T>(ms: number, ask: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const signal = AbortSignal.timeout(ms), answer = ask(signal);
-  answer.catch(() => undefined);
-  return Promise.race([answer, new Promise<never>((_, late) => { signal.addEventListener("abort", () => late(signal.reason), { once: true }); })]);
-}
 
 export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRefusal, modelFailureReason } from "./inference.js";
 export { TRANSCRIPTION_MAX_BYTES } from "./adapters/prologue-inference.js";

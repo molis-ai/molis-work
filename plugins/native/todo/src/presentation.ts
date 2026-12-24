@@ -50,14 +50,14 @@ function summaryOf(active: readonly ViewItem[], today: string): PresentationOver
 /** What the line of matters may do to a to-do, through the store's own rules. */
 export interface TodoWorkItemWrites {
   create(input: { title: string; request_id: string; due_date?: string }, caller: ActionExecutionContext): Promise<string>;
-  complete(id: string, completed: boolean, caller: ActionExecutionContext): Promise<unknown>;
+  markDone(id: string, done: boolean, caller: ActionExecutionContext): Promise<unknown>;
 }
 
 export function createTodoPresentationHandlers(read: TodoStores["read"], today: () => string, writes: TodoWorkItemWrites): ActionHandlerBinding[] {
   return [
     bindActionHandler(itemCreate, async ({ name, request_id, date }, caller) => ({ subject: { kind: TODO_SUBJECT_KIND,
       id: await writes.create({ title: name, request_id, ...(date ? { due_date: date } : {}) }, caller) } })),
-    bindActionHandler(itemComplete, async ({ subject, completed }, caller) => { await writes.complete(subject.id, completed, caller); return { subject }; }),
+    bindActionHandler(itemComplete, async ({ subject, completed }, caller) => { await writes.markDone(subject.id, completed, caller); return { subject }; }),
     bindPresentationValuesHandler(values, input => read(store => {
       const rows = store.shown(input.subjects.filter(subject => subject.kind === TODO_SUBJECT_KIND).map(subject => subject.id));
       return { items: input.subjects.map(subject => {

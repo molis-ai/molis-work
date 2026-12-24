@@ -1,6 +1,6 @@
 {
   "revision": "c975e8d9d8adaa6730e1accd2d4194a84185102f",
-  "generatedAt": "2026-12-24T17:13:22Z",
+  "generatedAt": "2026-12-24T17:15:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -8034,8 +8034,8 @@
       "batch": "134",
       "title": "助理的回答与资料归属",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

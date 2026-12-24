@@ -83,7 +83,7 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
       dialog.close();
       dialog.remove();
       signal?.removeEventListener("abort", dismiss);
-      window.removeEventListener("pagehide", dismiss);
+      if (page !== document) window.removeEventListener("pagehide", dismiss);
       release?.();
       if (focus instanceof HTMLElement && focus.isConnected) {
         focus.focus();

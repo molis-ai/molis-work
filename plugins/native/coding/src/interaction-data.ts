@@ -113,8 +113,8 @@ export async function reaskMaterial(drafts: Readonly<Record<string, unknown>>, r
 /** The intent a role was started with; parallel rounds carry assignments a continuation cannot re-derive. */
 const INTENT_BY_ROLE: Record<string, string> = {
   builder: "execute", writer: "edit", reader: "discuss", planner: "plan", reviewer: "review",
-  // A coordinator or parallel round goes on with its own subtasks; the Host's record lists the finished ones so they are not sent again.
-  coordinator: "collaborate", writers: "parallel",
+  // A parallel round goes on with its own subtasks; the Host's record lists the finished ones so they are not sent again.
+  writers: "parallel",
 };
 
 interface ContinuationInput {

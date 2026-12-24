@@ -24,8 +24,10 @@ export type AgentRoleExecution = "read-only" | "text-edit" | "operate";
 export const CONVERSATION_HOST_TOOLS = ["ask-user", "find-tools", "context-remaining", "board-read", "board-open", "board-plan", "board-revise", "board-report", "board-wait"] as const;
 /** Only a top-level run can park its step. Children may plan and revise below their own step. */
 export const CONVERSATION_CHILD_HOST_TOOLS = CONVERSATION_HOST_TOOLS.filter(tool => tool !== "board-wait");
-/** Handing sub-tasks to child roles: only a role the Manifest names as a parent of children may hold these. */
+/** Handing work out, as sub-tasks under the round or as parts to a role: a role that holds these hands out. Nothing else is declared for it. */
 export const SUBAGENT_HOST_TOOLS = ["dispatch-subagent", "await-subagents", "steer-subagent"] as const;
+/** The platform's own sub-task role, there for every role that hands out: the parent's own tools for one part of its work, never more. */
+export const HELPER_ROLE_ID = "helper";
 
 /**
  * Tools a method may name: the capability gateway and the conversation tools. A method a Plugin offers to other Agents (the
@@ -85,6 +87,7 @@ export interface AgentSubagentRoleDeclaration {
   parent_role_ids?: string[];
 }
 
+/** Child roles of a plugin's own, beside the platform's helper (`HELPER_ROLE_ID`), for a part that needs another prompt or its own folder. */
 export interface AgentSubagentsDeclaration {
   parent_role_ids: string[];
   roles: AgentSubagentRoleDeclaration[];

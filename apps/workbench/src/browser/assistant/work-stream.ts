@@ -201,10 +201,9 @@ export function childOf(task: AgentBoardTask, view: View): Child | undefined {
     const child = view.sdk_subtasks?.children?.find(one => one.subagent_id === previous.subagent_id && one.child_run?.session_id === previous.session_id);
     if (child) return [view.work.work_id, child.parent_run.run_id, child.subagent_id];
   }
-  if (who.relation === "conversation") {
-    const work = view.delegated?.find(one => one.steps?.some(step => step.task_id === task.id && step.session_id === who.session_id));
-    if (work) return [work.work_id];
-  }
+  // A work it handed out is one of its own, whichever way the board names who does the step.
+  const work = view.delegated?.find(one => one.steps?.some(step => step.task_id === task.id && step.session_id === who.session_id));
+  if (work) return [work.work_id];
 }
 
 export function represented({ board, view }: Session, ...child: Child) {

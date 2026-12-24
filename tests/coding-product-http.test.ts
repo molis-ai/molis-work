@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { addProjectFolder, directoriesWebOf } from "./fixtures/project-directories-http.js";
+import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 
 test("Coding formal routes preserve drafts and isolate projects across server restart", async () => {
   // BL305-BUSY-03: keep the existing archived 409, unknown-object 404 and unauthorized 403 HTTP paths.
@@ -133,7 +134,6 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     const settingsHtml = runWithLocale("zh", () => runWithRegisteredText(pluginPackageText(codingManifest)!, () => renderCodingSettings(initial)));
     assert.match(settingsHtml, /data-coding-settings/);
     for (const runtime of state.body.runtimes) assert.ok(settingsHtml.includes(runtime.display_name));
-    assert.match(settingsHtml, /只读子任务协作/);
     assert.match(settingsHtml, /主任务只读；已分配子目录逐笔审查写入/);
     assert.ok(settingsHtml.includes('/projects/' + projects[0] + '/'));
     const modelSettingsHtml = await (await fetch(origin + '/settings/models?project=' + projects[0])).text();
@@ -160,6 +160,9 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.deepEqual(reopened.body.mcp_sources,[{server:"docs-service",configuration_version:3}]);
     assert.equal((await request(a+'/sessions/'+session,'PATCH',{configuration:{...configuration,intent:'invented'}})).status,400);
     const second=await request(a+'/sessions','POST',{title:'独立配置'});
+    assert.equal((await request(a+'/sessions/'+second.body.session.session_id)).body.configuration,null);
+    // A way of working there is none of any more reads as nothing chosen: the session opens, and the person picks again.
+    await codingSessions(root,projects[0]!).saveConfiguration(noEffect,second.body.session.session_id,JSON.stringify({...configuration,intent:'collaborate'}));
     assert.equal((await request(a+'/sessions/'+second.body.session.session_id)).body.configuration,null);
     assert.deepEqual(reopened.body.skills,[ownSkill]);
     // The old shape is no reference, and the old routes are gone with the Runtime library (SKC-11).

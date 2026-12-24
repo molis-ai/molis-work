@@ -1,7 +1,7 @@
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
-import type { AssistantDelegations } from "./assistant-delegation.js";
+import { conversationOf, type AssistantDelegations } from "./assistant-delegation.js";
 import { assistantAsksPerson, assistantRoundOpen, assistantStateUnknown, type AssistantWorkState, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
@@ -23,7 +23,7 @@ const NEWS = { asks: ["confirm", "workbench.assistant-notice.waiting-input"], he
 /** Whether it waits for the person until they have done something about it. */
 export const newsWaits = (news: WorkExecutorNews | null): boolean => news !== null && NEWS[news.what][0] === "confirm";
 
-export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "news" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "asksParent"> };
+export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "news" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches"> };
 
 /**
  * What a conversation has to tell the person: its change of state, new material elsewhere (one look at a time), and the timed work the Host attaches to when it starts. Only its ports reach the Host; the
@@ -117,7 +117,7 @@ export class AssistantNotices {
 
   /** Not knowing whether the delegating work can answer is no reason to keep the question from the person. */
   #unlessParentAnswers(work: StoredWork, still: () => boolean, tell: () => void): void {
-    void this.link.delegations.asksParent(work).catch(() => false).then(handled => { if (!handled && !this.lifetime.aborted && still()) tell(); }).catch(() => undefined);
+    void this.link.delegations.dispatches.returns.asksParent(conversationOf(work)).catch(() => false).then(handled => { if (!handled && !this.lifetime.aborted && still()) tell(); }).catch(() => undefined);
   }
 
   #learn(work: StoredWork, run_id: string): void {

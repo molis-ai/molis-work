@@ -18,7 +18,7 @@ import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardStepWork, Agen
 import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WebLocale } from "../web-locale.js";
-import { AssistantDelegations } from "./assistant-delegation.js";
+import { AssistantDelegations, conversationOf } from "./assistant-delegation.js";
 import { AssistantOffers } from "./assistant-offers.js";
 import type { AssistantChanges, AssistantCharacterRef, AssistantContextSnapshot, AssistantControl, AssistantHeldDraft, AssistantTakeBack, AssistantRecovery, AssistantRoundsPage, AssistantSendInput, AssistantSendResult, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { adoptSession } from "./assistant-executor.js";
@@ -393,11 +393,11 @@ function wireAssistantCollaborators(
   const sdkReturn: AssistantSdkSubtasks["returnGuard"] = (...args) => service.sdkSubtasks.returnGuard(...args);
   const continuations: AssistantContinuations = new AssistantContinuations({ store, actorId, sdkReturn,
     delegation: (work, run, phase) => {
-      delegations.capacity.phase(work.work_id, run, phase);
-      if (phase === "awaiting-input") delegations.asked(work);
+      delegations.slots.phase(work.work_id, run, phase);
+      if (phase === "awaiting-input") delegations.dispatches.returns.asked(conversationOf(work));
     },
-    queued: id => delegations.capacity.waiting(id),
-    unconfirmed: id => !delegations.capacity.waiting(id) && !delegations.capacity.reserved(id),
+    queued: id => delegations.slots.waiting(id), waitsForTurn: work => delegations.waitsForTurn(work),
+    unconfirmed: id => !delegations.slots.waiting(id) && !delegations.slots.reserved(id),
     host: () => ports.host(),
     ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
     notify: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
@@ -423,8 +423,9 @@ function wireAssistantCollaborators(
     host: () => ports.host(), state: (host, work) => service.reads.stateFor(host, work), executorGone: work => service.reads.executorGone(work), due: ports.due ?? NO_DUE,
     send: (work, { label, text }, request_id, stillCurrent) => hostStarted(() =>
       service.send({ work_id: work.work_id, text, request_id }, { schedule_label: label }, "host", stillCurrent)) });
-  const delegations: AssistantDelegations = new AssistantDelegations({ store, actorId, authority: work => ports.authority(work), sdkReturn, sdkQueues: () => service.sdkSubtasks.pending(),
-    sdkQuestions: work => service.sdkSubtasks.questions(work), sdkInform: (...args) => service.sdkSubtasks.inform(...args),
+  const delegations: AssistantDelegations = new AssistantDelegations({ store, actorId, authority: work => ports.authority(work),
+    sdkSubtasks: { pending: () => service.sdkSubtasks.pending(), returnGuard: (...args) => service.sdkSubtasks.returnGuard(...args), command: (...args) => service.sdkSubtasks.command(...args),
+      questions: work => service.sdkSubtasks.questions(work), inform: (...args) => service.sdkSubtasks.inform(...args) },
     prepare: (work, current) => service.dispatcher.prepareDelegation(work, current),
     answer: (...args) => service.outcomes.answer(...args),
     subtaskReports: { read: (...args) => service.subtaskReports.read(...args), kick: id => service.subtaskReports.kick(id), attach: () => service.subtaskReports.attach() }, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
@@ -435,7 +436,6 @@ function wireAssistantCollaborators(
       const text = [...round.turns].reverse().find(turn => turn.kind === "assistant" && turn.text?.trim())?.text;
       return { run_id: round.run_id, phase: round.phase, ...(text ? { text } : {}) };
     },
-    read: workId => service.read(workId),
     lineEvents: async work => lineEventsFor(await (await ports.authority(work)).actions?.(RUNTIME)),
     // As the work itself: its own authority (an action the person switched off for the Assistant is refused here too) and its session.
     acceptance: async (work, signal) => {
@@ -601,7 +601,7 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
   try {
     const created = !input.work_id;
     const existing = input.work_id ? store.get(actorId, input.work_id) : undefined;
-    if (existing?.pending_delegation) throw assistantErrors.state("Assignment awaiting execution", { key: "workbench.assistant-line.state-queued" });
+    if (existing && await service.delegations.waitsForTurn(existing)) throw assistantErrors.state("Assignment awaiting execution", { key: "workbench.assistant-line.state-queued" });
     if (existing) originalInput = store.permissionTransitions.holdWorkInput(existing.work_id);
     if (input.subtask) assignment = await service.workSubtasks.observe(input.subtask.binding);
     const assertLifetime = existing && existing.executor.kind === "assistant" && !existing.reply_target && input.delivery !== "after-run"
@@ -641,7 +641,7 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
       assertOrigin();
       const current = store.get(actorId, workId);
       if (current.archived || current.delegated_by?.taken_back_at || current.executor.kind !== original.executor.kind)
-        throw assistantErrors.state("Original work ended or transferred", { key: "workbench.assistant.error.work-ended" });
+        throw assistantErrors.state("Original work ended or transferred", { key: "workbench.agent-host.error.handout-ended" });
     };
     assertInput();
     store.requests.bindWork(actorId, input.request_id, work.work_id);

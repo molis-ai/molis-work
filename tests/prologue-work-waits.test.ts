@@ -269,11 +269,11 @@ test("W2-18-HANDBACK-ARM-FAILED-01: a hand-out whose wait cannot be armed takes 
       },
     },
   };
-  const works = createWorkWaits(runtime as never, "work", async () => true, () => {});
+  const works = createWorkWaits(runtime as never, "work", () => {}, { read: async () => undefined });
   const part = (id: string) => ({ node: id, add: async () => { nodes.push({ id, state: "ready", assignee: { kind: "session", id: `s-${id}` } }); },
     remove: async () => { nodes.splice(nodes.findIndex(node => node.id === id), 1); } });
-  await works.handOut("g", part("p-1"), "等交出去的子任务都结束");
-  await assert.rejects(works.handOut("g", part("p-2"), "等交出去的子任务都结束"), /refused/);
+  await works.handOut("g", "work", part("p-1"), "等交出去的子任务都结束");
+  await assert.rejects(works.handOut("g", "work", part("p-2"), "等交出去的子任务都结束"), /refused/);
   assert.equal(nodes.some(node => node.id === "p-2"), false, "the step nothing would wait for is taken back");
   assert.deepEqual(armed.at(-1), ["p-1"], "the work waits again for what it waited for");
   assert.equal(waits.filter(wait => wait.state === "waiting").length, 1);
@@ -446,7 +446,7 @@ test("P1-6: nativeBack uses delivery receipts rather than clock comparisons for 
     boards: { get: () => ({ nodes: [rootNode, childNode] }), subscribe: () => () => {} },
     waits: { list: () => [], get: () => undefined },
   };
-  const works = createWorkWaits(runtime as never, "work", async () => true, () => {}, {
+  const works = createWorkWaits(runtime as never, "work", () => {}, {
     read: async () => ({ attempts }) as never,
   });
 

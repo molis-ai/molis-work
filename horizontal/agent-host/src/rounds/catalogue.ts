@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 import { actionReasonForModel, isIrreversible, isSubjectReader, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { characterRefKey, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { internalPrompt, type PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { onDemandTextMaterial, planTextMaterial, type AgentActionClient, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { catalogueRoles } from "../dispatch/roles.js";
 import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 
 /**
@@ -144,6 +146,15 @@ export function roundMethods(skills: readonly SkillCatalogEntry[], listed: (entr
   return { handles, bindings, ...(rows.length ? { directory: roundDirectory("methods", `${JSON.stringify({ source: "methods", skill: SKILL_READING, ...also.reading, names: { skills: names, roles: also.rows.map(row => row.name) } })}\n${JSON.stringify(rows)}`) } : {}) };
 }
 
+/**
+ * Who this round may hand a part of its work to: the roles of the space that can take it now, each by the id `delegate-work` takes. The
+ * same list for every Agent (dispatch/roles.ts). `works`: where such a part is done; a role of the space does it in this one.
+ */
+export function roundRoles(catalog: CharacterRoleCatalog | null | undefined): AgentTextMaterial | undefined {
+  const rows = (catalog ? catalogueRoles(catalog) : []).filter(row => row.available);
+  return rows.length ? roundDirectory("roles", JSON.stringify(rows.map(({ role, purpose }) => ({ id: characterRefKey(role.ref), title: role.title, ...(purpose ? { purpose } : {}), works: "here" })))) : undefined;
+}
+
 export const ROUND_CATALOGUE = internalPrompt("system:agent-host", "round-catalogue",
   readFileSync(new URL("../../prompts/round-catalogue.md", import.meta.url), "utf8").trimEnd());
 
@@ -166,6 +177,8 @@ export function roundCapabilities(offered: readonly ActionView[], unavailable: r
 export async function roundCatalogue(client: AgentActionClient, options: { readonly space: () => SpacePlugins | undefined;
   /** The services the person has a working account of, by service id. */
   readonly connectedServices: () => ReadonlySet<string>; readonly autoSkills: boolean;
+  /** The roles of the space, for a round that hands work out; one that does not is shown none. */
+  readonly roles?: () => CharacterRoleCatalog | undefined;
   /** Whether the round may change anything. One that only reads is not shown what it would be refused. */
   readonly operate: boolean;
   readonly known: readonly SkillSelection[]; readonly instruction: { readonly body: string; readonly use: PromptUse };
@@ -174,7 +187,8 @@ export async function roundCatalogue(client: AgentActionClient, options: { reado
   const { offered, unavailable } = agentActions(options.operate ? views : views.filter(view => view.action.effect === "read"));
   const known = new Set(options.known.map(skillSelectionKey));
   const { directory, handles, bindings } = roundMethods(options.autoSkills ? await autoSkills(client) : [], entry => !known.has(skillSelectionKey(entry.ref)) && {});
-  const directories = [...roundCapabilities(offered, unavailable, view => client.direct?.(view) === true), ...(directory ? [directory] : [])];
+  const roles = roundRoles(options.roles?.());
+  const directories = [...roundCapabilities(offered, unavailable, view => client.direct?.(view) === true), ...(directory ? [directory] : []), ...(roles ? [roles] : [])];
   const space = spaceText(options.space(), offered, options.connectedServices);
   const { body, use } = options.instruction, material_id = "round-catalogue";
   options.tag(material_id, 0, body.length, use);

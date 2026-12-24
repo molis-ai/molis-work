@@ -1,13 +1,14 @@
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, openHomePluginStore, partitionPluginScope, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { SNAPSHOT_SOURCE, snapshotSourcePlugin } from "./fixtures/snapshot-source-plugin.js";
 import { createGitPlugin } from "@molis-ai/molis-work-plugin-git";
 import { createDiffPlugin } from "@molis-ai/molis-work-plugin-diff";
@@ -24,15 +25,24 @@ async function fixture() {
   seedDemoBoard(databasePath);
   const store = new LocalProjectDatabase(databasePath);
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
+  // Git keeps a library in each partition, so it starts only with the Home's install table and its own scope in this one.
+  const git = createGitPlugin(), installs = openHomePluginStore(directory);
+  const partitionScope = partitionPluginScope(directory, DEMO_PROJECT_ID, git.manifest.plugin_uuid, installIdentity(git.manifest));
+  mkdirSync(partitionScope.root, { recursive: true });
   const platform = createPluginPlatform({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db,
-    artifacts, processItems, ui: new UiHost(), home: null, privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
+    artifacts, processItems, ui: new UiHost(), home: null, installDatabase: installs.db, partitionScope, privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const contexts = new Map<string, PluginStartContext>();
   const capture = (definition: PluginDefinition): PluginDefinition => ({ ...definition, async start(context) {
     contexts.set(context.plugin_id, context);
     return definition.start(context);
   } });
-  const report = await platform.start([snapshotSourcePlugin(), createGitPlugin(), createDiffPlugin(), snapshotReaderPlugin()]
+  const close = async () => {
+    for (const { install_id } of contexts.values()) await platform.runtime.stop(install_id);
+    store.close(); installs.db.close(); rmSync(directory, { recursive: true, force: true });
+  };
+  const report = await platform.start([snapshotSourcePlugin(), git, createDiffPlugin(), snapshotReaderPlugin()]
     .map(definition => (preinstalledEntry(platform, capture(definition)))));
+  if (report.failed.length || report.blocked.length) await close();
   assert.deepEqual(report.failed, []); assert.deepEqual(report.blocked, []);
   const id = (name: string) => isPluginUuid(name) ? name : builtinPluginUuid(name);
   const bind = (target: string, targetPort: string, source: string, sourcePort: string) => platform.wiring.bind({
@@ -52,7 +62,7 @@ async function fixture() {
       return (response!.body as { view: Record<string, any> }).view;
     } finally { restore(); }
   };
-  return { artifacts, processItems, platform, outputs, state, close() { store.close(); rmSync(directory, { recursive: true, force: true }); } };
+  return { artifacts, processItems, platform, outputs, state, close };
 }
 
 test("Diff consumes its selected Git input group and preserves that group while input is missing", async () => {
@@ -75,7 +85,7 @@ test("Diff consumes its selected Git input group and preserves that group while 
     const invalidated = await host.state("diff");
     assert.equal(invalidated.phase, "waiting"); assert.equal(invalidated.group, "git-change-set");
     assert.deepEqual(invalidated.rows, []);
-  } finally { host.close(); }
+  } finally { await host.close(); }
 });
 
 test("a required input never hands on retained payload from an unavailable or archived Artifact", async () => {
@@ -100,5 +110,5 @@ test("a required input never hands on retained payload from an unavailable or ar
     host.processItems.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "tester", version_uuid: second.version_uuid });
     const archived = await host.state("snapshot-reader");
     assert.equal(archived.phase, "unavailable"); assert.equal(archived.text, undefined);
-  } finally { host.close(); }
+  } finally { await host.close(); }
 });

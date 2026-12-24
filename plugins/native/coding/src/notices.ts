@@ -1,4 +1,5 @@
 import type { PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/notifications";
+import { queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { WorkExecutorNews, WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -48,7 +49,7 @@ export async function newsForCaller(context: Host, run: Run, wait: () => Promise
   if (news.what === "asks") return elsewhere(context, run, "asks") ? news : null;
   const open = await wait();
   if (!open) return elsewhere(context, run, "end") ? news : null;
-  const held = open.wait.by === "agent" && holdReason(open) !== undefined && open.continuation?.reason?.code !== "agent.stopped_by_person";
+  const held = !queuedByPerson(open.wait) && holdReason(open) !== undefined && open.continuation?.reason?.code !== "agent.stopped_by_person";
   // The round that waits, which need not be the latest: the person may have started one beside its sub-tasks.
   const waiting = { ref: { ...run.ref, run_id: open.wait.run_id ?? run.ref.run_id } };
   return held && elsewhere(context, waiting, "asks") ? { what: "held", key: `held:${open.wait.wait_id}` } : null;

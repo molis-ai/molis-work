@@ -120,7 +120,7 @@ export class AssistantOutcomes {
     const folder = input.workspace_id === undefined ? undefined : (() => {
       if (!requested || !question.answerable || !("holdFolder" in caller) || !caller.holdFolder)
         throw assistantErrors.scope("Only a folder question can accept a folder", { key: "common.error.forbidden" });
-      if (input.pending_revision !== question.pending_revision) throw assistantErrors.stale("This folder question changed", { key: "workbench.assistant.error.question-changed" });
+      if (input.pending_revision !== question.pending_revision) throw assistantErrors.stale("This folder question changed", { key: "workbench.agent-host.error.handout-question" });
       return caller.holdFolder(workPartition(work), input.workspace_id);
     })();
     const answers = folder && requested ? [{ question: requested.index, value: folder.folder.name }] : input.answers;

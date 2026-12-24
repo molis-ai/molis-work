@@ -1,5 +1,5 @@
 import {
-  CONVERSATION_FULL_AT, SUBMIT_RESULT_TOOL, SUBAGENT_HOST_TOOLS,
+  CONVERSATION_FULL_AT, HELPER_ROLE_ID, SUBMIT_RESULT_TOOL,
   type AgentConversationDeclaration, type AgentManifest, type AgentRoleDeclaration, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -157,7 +157,7 @@ function reviewRoles(agent: AgentManifest, promptIds: ReadonlySet<string>): Revi
       continue;
     }
     ids.add(role.role_id);
-    problems.push(...agentRoleProblems(agent, role, promptIds));
+    problems.push(...agentRoleProblems(role, promptIds));
     if (role.subagent_workspaces === "required") {
       if (role.execution !== undefined && role.execution !== "read-only") {
         problems.push(`Agent 角色 ${role.role_id} 要求独立子目录时必须是只读父角色`);
@@ -169,7 +169,7 @@ function reviewRoles(agent: AgentManifest, promptIds: ReadonlySet<string>): Revi
 }
 
 /** One role that passed the identity check: its execution, tools and prompts. */
-function agentRoleProblems(agent: AgentManifest, role: AgentRoleDeclaration, promptIds: ReadonlySet<string>): string[] {
+function agentRoleProblems(role: AgentRoleDeclaration, promptIds: ReadonlySet<string>): string[] {
   const problems: string[] = [];
   if (Boolean(role.host_tools?.includes(SUBMIT_RESULT_TOOL)) !== (role.result_schema !== undefined)
     || (role.result_schema !== undefined && role.result_schema?.type !== "object")) {
@@ -184,9 +184,6 @@ function agentRoleProblems(agent: AgentManifest, role: AgentRoleDeclaration, pro
   }
   if (role.execution !== undefined && role.execution !== "read-only" && role.execution !== "text-edit" && role.execution !== "operate") {
     problems.push(`Agent 角色 ${role.role_id} 的执行方式无效`);
-  }
-  if (role.host_tools?.some(tool => (SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool)) && !agent.subagents?.parent_role_ids.includes(role.role_id)) {
-    problems.push(`Agent 角色 ${role.role_id} 没有声明子角色，不能持有分派子任务的工具`);
   }
   // A role must resolve to at least one prompt: either the ones it names, or
   // — for a role that names none — a prompt sharing its id. A role running
@@ -242,7 +239,8 @@ function agentSubagentProblems(
   }
   const childRoles = new Set<string>();
   for (const child of subagents.roles ?? []) {
-    if (!validToken(child.role_id)) {
+    // The platform's own helper has its name for good; a plugin's child cannot stand in for it.
+    if (!validToken(child.role_id) || child.role_id === HELPER_ROLE_ID) {
       problems.push("子 Agent 角色声明不合法");
       continue;
     }

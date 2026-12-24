@@ -10,7 +10,7 @@ import { savedMaterials } from "./materials.js";
 import { type CodingActivation, selected, savedBudget, priorityOf } from "./route-activation.js";
 import { codingInFlightCaller, isInvalidInputError, rethrowIfCancelledOrDenied } from "./errors.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite, bodyOf, savedSkills, mcpSources } from "./route-entry.js";
-import { nextConfiguration, text } from "./run-inputs.js";
+import { savedConfiguration, text } from "./run-inputs.js";
 import { codingRunForDisplay, codingSessionUsage, SESSION_PAGE, summariesFingerprint } from "./session-window.js";
 import { codingRoundPlans, stepVerdictKey } from "./report.js";
 import type { PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -35,11 +35,11 @@ function boardOf(record: CodingSessionRecord) {
 export function planContinuesAfterTalk(run: Pick<AgentRunView, "step_board">, later: ReadonlyArray<Pick<AgentRunView, "frozen" | "phase">>): boolean {
   return Boolean(run.step_board && !run.step_board.terminal) && later.every(view => !view.frozen.execution_plan && isTerminalAgentPhase(view.phase));
 }
-/** Children of the rounds that coordinate them, with the person's saved verdicts. */
+/** What each round that hands work out handed to others, with the person's saved verdicts. */
 const subagentGroups = async (a: CodingActivation, beforeWrite: CodingBeforeWrite, sessionId: string, session: { runtime_id: string; session_id: string }, runs: readonly AgentRunView[], _locale?: ActionLocale) => {
   const { context } = a;
   const groups = [];
-  for (const run of runs.filter(run => ["coordinator", "writers"].includes(run.frozen.role_id))) {
+  for (const run of runs.filter(run => run.frozen.host_tools.includes("dispatch-subagent"))) {
     try {
       const children = await codingActions(a.context, beforeWrite).invoke(agent.listSubagents, [session, run.ref]);
       groups.push({ run_id: run.ref.run_id, children: children.map(child => {
@@ -90,8 +90,8 @@ const ROUTES: RouteMaker[] = [
       const plan = execution.sessions.plan(projectId, record.session_id);
       const plan_revision=execution.sessions.planRevision(projectId,record.session_id);
       const savedInputs=execution.sessions.inputs.read(record.session_id),draft=savedInputs.draft,input_revision=savedInputs.revision,held_drafts=execution.sessions.inputs.held(record.session_id);
-      const savedConfiguration = execution.sessions.configuration(record.session_id);
-      const configuration = savedConfiguration === null ? null : await withoutRemovedWriters(context, nextConfiguration(JSON.parse(savedConfiguration)), beforeWrite);
+      const chosen = savedConfiguration(execution.sessions.configuration(record.session_id));
+      const configuration = chosen && await withoutRemovedWriters(context, chosen, beforeWrite);
       const savedSources = context.services?.storage?.get(`mcp-sources:${record.session_id}`);
       const mcp_sources = typeof savedSources === "string" ? mcpSources(JSON.parse(savedSources)) : [];
       const materials = savedMaterials(context, record.session_id);

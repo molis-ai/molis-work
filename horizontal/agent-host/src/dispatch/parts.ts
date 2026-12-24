@@ -1,0 +1,73 @@
+import { randomUUID } from "node:crypto";
+import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout, AgentUnstartedReason } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentErrors } from "../errors.js";
+import type { DispatchConversation, DispatchScene } from "./port.js";
+
+/** What a part's step is named: the name says the Host handed it out, whatever step it stands under. */
+export const newPartStep = () => `p-${randomUUID().slice(0, 12)}`;
+export const isPartStep = (node_id: string) => /^p-[0-9a-f]{8}-[0-9a-f]{3}(?:\.|$)/u.test(node_id);
+
+const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
+
+/**
+ * A part's steps on the board of the conversation that handed it out: the one it was handed out as, and those named after it (follow-ups, the
+ * person's rounds). The steps of its own helpers are named after it too, and stand under it: they are its business.
+ */
+export const partSteps = (nodes: readonly AgentBoardCell[], node_id: string) => nodes.filter(node => node.node_id === node_id
+  || node.node_id.startsWith(`${node_id}.`) && /^[fr]\d+$/u.test(node.node_id.slice(node_id.length + 1)) && node.parent !== node_id);
+
+/** A part with a step not yet ended still has something to do, or waits on the person: what handed it out waits for it. */
+export const openSteps = (steps: readonly AgentBoardCell[]) => steps.filter(step => !ENDED.includes(step.state));
+
+export const followUps = (steps: readonly AgentBoardCell[]) => steps.filter(step => /\.f\d+$/.test(step.node_id)).length;
+
+/** A step the person opened in a part by going on with it themselves: the conversation that handed the part out does not wait for it. */
+export const personsOwn = (step: AgentBoardCell) => /\.r\d+$/.test(step.node_id);
+/** The step the person's own round of a part is added as. */
+export const personStep = (node_id: string, steps: readonly AgentBoardCell[]) => `${node_id}.r${steps.filter(personsOwn).length + 1}`;
+
+export const lastEnded = (steps: readonly AgentBoardCell[]) => steps.filter(step => step.ended_at).sort((a, b) => a.ended_at!.localeCompare(b.ended_at!)).at(-1);
+
+/**
+ * How a part stands whose last step ended before anything ran on it, and not by the person: withdrawn by the conversation that handed it
+ * out, or not to be started. Once anything else happened to it, that is how it stands. `before`: it was only called back so, and what it
+ * did before that stands.
+ */
+export function unstartedOf(handout: Pick<AgentHandout, "unstarted">, steps: readonly AgentBoardCell[]): { state: "withdrawn" | "not-started"; failure?: AgentUnstartedReason; before?: AgentBoardCell } | undefined {
+  const { unstarted } = handout, last = lastEnded(steps);
+  if (!unstarted || !last || last.node_id !== unstarted.node_id || last.attempt_run || openSteps(steps).length) return undefined;
+  const before = lastEnded(steps.filter(step => step.attempt_run));
+  return { ...(unstarted.failure ? { state: "not-started", failure: unstarted.failure } : { state: "withdrawn" }), ...(before ? { before } : {}) };
+}
+
+/** What a round keeps to say this ending was handed to it: the attempt, or the step itself when it ended before any attempt. */
+export const receiptOf = (step: AgentBoardCell) => step.attempt_run ?? step.node_id;
+
+/** The key a part's step starts its round under, once. */
+export const handoutRequest = (node: string) => `delegated-${node.replaceAll(".", "-")}`;
+
+export const WAITS_FOR_PARTS = "Waiting for delegated subtasks to return before continuing this work";
+
+export const handoutChanged = (message = "Delegated assignment changed") => agentErrors.handout_changed(message, { key: "workbench.prologue.error.subtask-changed" });
+
+/** The refusals after which a hand-out brings nothing: what others brought can still be handed over. */
+export const NO_LONGER_HANDED: readonly string[] = ["agent.handout_changed", "agent.delegation_ended", "agent.delegation_changed"];
+
+export async function boardsOf(scene: Pick<DispatchScene, "host">): Promise<{ adapter: AgentRuntimeAdapter; boards: AgentConversationBoardPort }> {
+  const adapter = (await scene.host()).adapter("prologue"), boards = adapter.collaboration?.boards;
+  if (!boards) throw agentErrors.capability_unavailable("No task graph for delegation", { key: "common.error.invalid" }, { reason: "delegateBoard" });
+  return { adapter, boards };
+}
+
+/** A change to the board or the record, checked once more by the runtime right before it is kept (C-09). */
+export async function inHandoutEffect<T>(adapter: AgentRuntimeAdapter, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, change: () => Promise<T>): Promise<T> {
+  await control.beforeEffect(); control.assertCurrent();
+  return adapter.withEffect ? adapter.withEffect({ beforeEffect: async () => { await control.beforeEffect(); }, assert_current: () => requireSynchronous(control.assertCurrent()) }, change) : change();
+}
+export const checked = (check: () => void) => ({ beforeEffect: async () => check(), assertCurrent: () => check() });
+
+/** What `parent` handed to this conversation, as recorded; undefined for one it never handed anything. */
+export const handoutOf = (boards: AgentConversationBoardPort, parent: DispatchConversation | undefined, part: Pick<DispatchConversation, "id">): AgentHandout | undefined =>
+  parent?.session_id ? boards.handouts.of(parent.session_id).find(one => one.part_id === part.id) : undefined;

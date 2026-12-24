@@ -57,7 +57,7 @@ When changing execution or feedback, [reuse platform work records](../../docs/ho
 - **Hard secret floor only (`C-02`)**: Memory and output checks enforce only `HARD_SECRET_PATTERNS` (concrete vendor key prefixes); the retained safety guard lists (`C-05`/`C-07`) cover the supported UI languages; offer `memory.erase` for redaction the person asks for instead of brittle keyword blocking.
 - **Billing & privacy boundaries**: Non-human plugins cannot create new paid image-generation endpoints; external private-account Feed items require an explicit Feed read permission declaration (never `scope_default`).
 - **MCP annotations**: Honor server-declared `readOnlyHint` and `destructiveHint`; check `assertCurrent` before committing effects.
-- **Subagent `reconcile-required` tree pause (`C-08`)**: When any subagent enters `reconcile-required`, immediately pause all non-read-only writes and new dispatches across the session tree until the person resolves the reconciliation card. Roleless subagents inherit assistant memory and preferences without widening parent permissions.
+- **Subagent `reconcile-required` tree pause (`C-08`)**: When any subagent enters `reconcile-required`, immediately pause all non-read-only writes and new dispatches across the session tree until the person resolves the reconciliation card. A subagent dispatched without a Character is the platform's helper: the turn's memory and tools, never more, and nothing handed on.
 - **Read-only web/search/transcribe**: Web search (`connectors.web_search.query`) is a `read` effect: no approval popup, still enforcing `C-04` SSRF checks. Public web fetch and speech transcription follow the same rule once they are offered to Agents (the platform's Agent tool catalog does not offer them).
 
 ### Guidance

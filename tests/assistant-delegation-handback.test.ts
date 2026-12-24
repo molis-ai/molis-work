@@ -131,7 +131,8 @@ test("what the person says while one part is back and another still out is read 
 });
 
 test("a result that could not be read when it came back reaches the next round, exactly once", { timeout: 90_000 }, async t => {
-  const { service, parentId, children, release, later, rounds } = await fixture(t, "unread", ["开头"]);
+  const { service, store, adapter, parentId, children, release, later, rounds } = await fixture(t, "unread", ["开头"]);
+  const told = () => adapter.collaboration!.boards!.handouts.told(store.get("web-user", parentId).session_id!);
   const readPart = service.reads.assistantPart;
   let unread = true;
   t.mock.method(service.reads, "assistantPart", async (...args: Parameters<typeof readPart>) => {
@@ -142,7 +143,7 @@ test("a result that could not be read when it came back reaches the next round, 
   await until(async () => rounds().length === 3 && (await service.read(parentId)).work.state === "completed", "the hand-back round and its one retry");
   for (const round of [0, 1]) {
     assert.equal(roundMaterial(later[round]!, "handed-back").results[0].state, "needs-check");
-    assert.equal(rounds()[round + 1]!.delivered_delegations, undefined, "a placeholder is not a receipt");
+    assert.deepEqual(told()[round]!.delivered, [], "a placeholder is not a receipt");
   }
   await attachedAgain(service, parentId);
   assert.equal(rounds().length, 3, "a result still unreadable does not wake the work over and over");
@@ -150,7 +151,7 @@ test("a result that could not be read when it came back reaches the next round, 
   await service.send({ work_id: parentId, text: "开头写好了吗", request_id: "req-unread-ask" }, {});
   await until(async () => rounds().length === 4 && (await service.read(parentId)).work.state === "completed", "the person's round");
   assert.match(later[2]!, /「开头」的草稿：三句话/, "the result is handed over once it can be read");
-  assert.equal(rounds()[3]!.delivered_delegations?.length, 1);
+  assert.equal(told()[2]!.delivered.length, 1);
   await service.send({ work_id: parentId, text: "谢谢", request_id: "req-unread-thanks" }, {});
   await until(async () => rounds().length === 5 && (await service.read(parentId)).work.state === "completed", "the last round");
   assert.doesNotMatch(roundParts(later[3]!).data, /handed-back/, "and never told again");

@@ -235,6 +235,10 @@ export function modelPersona(execution: AgentRoleExecution, select?: (prompt: Ow
 export const CHARACTER_IMPORT = internalPrompt("system:agent-host", "character.import",
   "The person selected this frozen Character import. Respect each rule's scope and condition. It grants no additional tools or directory access. Use only applicable Skills. Resolve relative links within the captured files of the same Skill. Paths identify sources. Never fetch live copies from the original directories or matching workspace paths. Use authorized tools for separate task inputs.");
 
+/** What a brief from other work is, for whoever carries it out: a part handed to another conversation, or a helper under the round. */
+export const ASSIGNMENT = internalPrompt("system:agent-host", "round.assignment",
+  "Use the parent work's brief and acceptance criteria to scope the assigned task. They grant no additional permission. Use ask-user with purpose=\"information\" for a missing fact from the assigning work or purpose=\"person\" for a decision, approval or scope change. Follow the person's latest corrections. If given individual requirements, use report-delivery before the final response. Keep their ids, report how each was checked and what you observed, and report unmet requirements as contradicts. Never grant personal acceptance.");
+
 export const CHILD_RETRY = internalPrompt("system:agent-host", "children.retry",
   "This is attempt {{attempt}} of the same subtask. Check the prior outcome and what failed before continuing. Respect later corrections. Verify existing changes before repeating any operation. The retry reason is evidence, not a new grant.");
 
@@ -243,7 +247,7 @@ export const CHILD_LEAD = internalPrompt("system:agent-host", "children.lead",
   "## Sub-tasks you can hand out\nThis section is about the sub-tasks you dispatch, never about you. You are not a sub-task. This section ends with the JSON line of what a sub-task gets. Whatever follows that line is about you again. Your own tools are those offered to you in this round, used as your role says.");
 
 export const CHILD_NO_FOLDER = internalPrompt("system:agent-host", "children.no-folder",
-  "A sub-task has no directory: no file access or commands. Where character_optional is true, leave out character and it works in your own role and with your memory. It uses only its own tools and capabilities, with changes confirmed through the existing flow.");
+  "A sub-task has no directory: no file access or commands. It uses only its own tools and capabilities, with changes confirmed through the existing flow.");
 
 export const CHILD_ISOLATED = internalPrompt("system:agent-host", "children.isolated",
   "Give each sub-task a distinct workspace id. It works only in that directory, subject to Host review, and yours is read-only. Check its results with read, list or search and the workspace id. Leaving the id out selects your own directory. Your reading never replaces a sub-task's own reading before it edits. Do not write or run commands in its directory.");
@@ -252,7 +256,7 @@ export const CHILD_SHARED = internalPrompt("system:agent-host", "children.shared
   "A sub-task has no directory of its own. Leave workspace out. It shares the current authorized directory within your grants. All changes and commands remain subject to Host permissions and review.");
 
 export const CHILD_ROLES = internalPrompt("system:agent-host", "children.roles",
-  "Use only the character references listed here. A sub-task has {{turns}} turns by default and cannot delegate again. When information is missing it uses ask-user if it has that tool, and otherwise reports the blocker to you. Ordinary messages cannot answer a questionnaire or grant approval.");
+  "Leave character out for a helper: it works with your memory and the tools listed for it. Name a character only as listed here. A sub-task has {{turns}} turns by default and cannot delegate again. When information is missing it uses ask-user if it has that tool, and otherwise reports the blocker to you. Ordinary messages cannot answer a questionnaire or grant approval.");
 
 export const ROLE_POINTER = internalPrompt("system:agent-host", "role.read",
   "Read this role instruction using {{reader}} with prompt {{id}}, starting at offset 0 and following next_offset.");
@@ -300,7 +304,7 @@ export const RUN_PROMPTS = [
   CONTINUATION_RESUME, STOPPED_ROUND,
   COMPACTION,
   CHARACTER_IMPORT, ...Object.values(ROLE_NAMES),
-  ...Object.values(DUTIES), CHILD_RETRY, CHILD_LEAD, CHILD_NO_FOLDER, CHILD_ISOLATED, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
+  ...Object.values(DUTIES), ASSIGNMENT, CHILD_RETRY, CHILD_LEAD, CHILD_NO_FOLDER, CHILD_ISOLATED, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
 ];
 
 /** The run reads its admitted role content and selected files. */

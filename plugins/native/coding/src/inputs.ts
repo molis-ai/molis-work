@@ -75,6 +75,8 @@ export interface CodingInputStore {
   read(sessionId: string): CodingInputs;
   /** Last-write-wins for local draft saves (D6 / S-117): advances the monotonic clock and returns the overwritten state for one-click undo. */
   write(beforeEffect: () => Promise<void>, sessionId: string, expected: unknown, patch: { draft?: unknown; question_drafts?: unknown }): Promise<CodingInputsWriteResult>;
+  /** Puts words in a box nobody has written in yet, decided in the same transaction as the write. */
+  begin(beforeEffect: () => Promise<void>, sessionId: string, draft: string): Promise<void>;
   /** The held messages, oldest first. Changing them leaves the draft and its clock alone. */
   held(sessionId: string): CodingHeldMessage[];
   changeHeld(beforeEffect: () => Promise<void>, sessionId: string, change: HeldChange): Promise<void>;
@@ -86,6 +88,7 @@ export function createCodingInputs(db: PluginDatabase): CodingInputStore {
   return {
     read: sessionId => readInputs(db, sessionId),
     write: (beforeEffect, sessionId, expected, patch) => db.transaction(tx => writeInputsIn(tx, sessionId, expected, patch), { before: beforeEffect }),
+    begin: (beforeEffect, sessionId, draft) => db.transaction(tx => { if (readInputs(tx, sessionId).revision === 0) writeInputsIn(tx, sessionId, 0, { draft }); }, { before: beforeEffect }),
     held: sessionId => db.all("SELECT message_id,text,input_id FROM coding_held_messages WHERE session_id=? ORDER BY rowid", [sessionId])
       .map(row => ({ id: String(row.message_id), text: String(row.text), ...(row.input_id === null ? {} : { input: String(row.input_id) }) })),
     changeHeld: (beforeEffect, sessionId, change) => db.transaction(tx => {

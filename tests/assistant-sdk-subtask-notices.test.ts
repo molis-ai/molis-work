@@ -59,7 +59,7 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
       installation_generation: ASSISTANT_INSTALL_ID, role_id: "assistant" } };
   const control = { assertCurrent() {}, beforeEffect() {} };
   await adapter.delegations.ensureWork(subject, control);
-  const proof = await service.delegations.childSlot(store.get("web-user", parent.work_id), child.child_run!.session_id, () => {});
+  const proof = await service.delegations.dispatches.helperSlot(service.delegations.dispatches.scene.conversation(parent.work_id)!, child.child_run!.session_id, () => {});
   const admissions = new Map<string, string>();
   t.mock.method(adapter.subagents as Required<Pick<typeof adapter.subagents, "admission">>, "admission",
     async (_parent: AgentRunRef, attempt: AgentRunRef) => admissions.get(attempt.run_id) ?? proof.reservation);
@@ -83,7 +83,7 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
   gate = released.promise; reading = entered.resolve;
   child.child_run = { session_id: "child-session", run_id: "child-run-3" };
-  const current = await service.delegations.childSlot(store.get("web-user", parent.work_id), child.child_run.session_id, () => {});
+  const current = await service.delegations.dispatches.helperSlot(service.delegations.dispatches.scene.conversation(parent.work_id)!, child.child_run.session_id, () => {});
   admissions.set(child.child_run.run_id, current.reservation);
   assert.notEqual(current.reservation, proof.reservation);
   const late = subtasks().noticeResults(); await entered.promise;

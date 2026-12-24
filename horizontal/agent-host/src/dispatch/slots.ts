@@ -1,49 +1,41 @@
 import type { AgentRunPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { DelegationEvent } from "./assistant-inputs.js";
-import type { AssistantStore } from "./assistant-store.js";
-import { assistantErrors } from "./assistant-errors.js";
-import { repeatingFailure } from "@molis-ai/molis-work-host-base";
+import { agentErrors } from "../errors.js";
 
-/** Only the unconsumed assignment. The board owns the step and the Send ledger owns its receipt. */
-export interface PendingDelegation {
-  node_id: string;
-  generation: number;
-  accepted_at: string;
-  parent_session: string;
-  role: string | null;
-  parent_version: string;
-  child_version: string;
-  event: Extract<DelegationEvent, { source: "delegation" }>;
-  materials: AssistantMaterial[];
+/** What the Home's one budget needs from whoever keeps the person's setting. */
+export interface DispatchSlotsPorts {
+  /** How many run at once: the person's one setting, for every AI. */
+  limit(): number;
+  onLimit(changed: () => void): () => void;
+  /** Whoever shows it reads it again. `helperOf`: it is a sub-task under a round of that conversation; null when nobody shows those. */
+  changed(id: string, helperOf?: string | null): void;
+  readonly failures: { failed(key: string, error: unknown): void; worked(key: string): void };
 }
 
 type Wake = { grant(): void; withdraw?(): void; sealedByRuntime?: boolean; owner?: object; accepted?: number };
-const stopped = () => assistantErrors.cancelled("Delegation withdrawn", { key: "workbench.assistant.error.work-ended" });
+const stopped = () => agentErrors.handout_withdrawn("Hand-out withdrawn", { key: "workbench.agent-host.error.handout-ended" });
 
 /**
- * The Home's execution budget. Only live reservations and event callbacks live here.
+ * How much of what was handed out runs at once, in the whole Home: parts and sub-tasks, of every AI. Only live reservations and event callbacks live here.
  * A reservation is made synchronously before dispatch can yield. A paused run is
  * still the same run, but takes another turn in line before its next dispatch.
  */
-export class DelegationCapacity {
+export class DispatchSlots {
   readonly #active = new Set<string>();
   readonly #runs = new Map<string, { id: string; phase: AgentRunPhase }>();
   readonly #waiting = new Map<string, Wake>();
   readonly #resuming = new Map<string, Promise<void>>();
   readonly #off: () => void;
-  readonly #failure = repeatingFailure("assistant", "delegation_budget_unavailable");
   #closed = false;
 
-  constructor(private readonly store: AssistantStore, private readonly actorId: string) {
-    this.#off = store.preferences.onBudgetsChanged(actor => { if (actor === actorId) this.#fill(); });
+  constructor(private readonly ports: DispatchSlotsPorts) {
+    this.#off = ports.onLimit(() => this.#fill());
   }
 
   reserve(id: string): boolean {
     if (this.#closed) throw stopped();
     if (this.#active.has(id)) return true;
-    if (this.#waiting.size || this.#active.size >= this.store.preferences.budgets(this.actorId).activeDelegations) return false;
+    if (this.#waiting.size || this.#active.size >= this.ports.limit()) return false;
     this.#active.add(id);
     return true;
   }
@@ -65,8 +57,8 @@ export class DelegationCapacity {
   #fill() {
     if (this.#closed || !this.#waiting.size) return;
     try {
-      const limit = this.store.preferences.budgets(this.actorId).activeDelegations;
-      this.#failure.worked("home");
+      const limit = this.ports.limit();
+      this.ports.failures.worked("home");
       if (this.#active.size >= limit) return;
       // The plugin and the original work may be reopened in either order. Preserve the receipt order among eligible tasks.
       const ready = [...this.#waiting].sort(([, a], [, b]) => a.accepted! - b.accepted!);
@@ -77,7 +69,7 @@ export class DelegationCapacity {
         this.#active.add(id);
         wake.grant();
       }
-    } catch (error) { this.#failure.failed("home", error); }
+    } catch (error) { this.ports.failures.failed("home", error); }
   }
 
   /** Called at the common dispatch boundary, including after an answer or review. */
@@ -88,10 +80,7 @@ export class DelegationCapacity {
     if (this.#waiting.has(id)) throw stopped();
     const pending = new Promise<void>((grant, reject) => this.wait(id, { grant, sealedByRuntime: parent !== undefined, withdraw: () => reject(stopped()) }));
     this.#resuming.set(id, pending);
-    const changed = () => {
-      if (parent === undefined) this.store.workChanged(id);
-      else if (parent !== null) this.store.subtasksChanged(parent);
-    };
+    const changed = () => this.ports.changed(id, parent);
     changed();
     try { await pending; }
     finally {
@@ -100,7 +89,7 @@ export class DelegationCapacity {
     }
   }
 
-  /** The SDK owns the child. A plugin's child has no assistant work to notify. */
+  /** The SDK owns the child. `parent`: the conversation whose page shows it, if one does. */
   slot(session: string, reservation: string, assertCurrent: () => void, parent: string | null) {
     const key = "subagent:" + session;
     let released = false;
@@ -144,7 +133,7 @@ export class DelegationCapacity {
     if (phase === "paused" || phase === "awaiting-input" || phase === "awaiting-review") {
       this.suspend(id);
       // A parked run keeps its board step open. Wake status readers on the actual phase transition.
-      this.store.workChanged(id);
+      this.ports.changed(id);
     }
   }
 

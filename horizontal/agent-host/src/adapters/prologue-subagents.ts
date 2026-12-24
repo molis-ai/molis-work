@@ -5,6 +5,8 @@ import { projectPeerNotice } from "./prologue-recovery.js";
 import { projectHostInput } from "./prologue-inputs.js";
 import { answerProblems } from "./prologue-questions.js";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { projectInputReceipts, type ModelEvent, type Runtime, type Session, type SubagentHandle, isTerminalEventType, type SubagentStartedObserver, type ExactRef } from "@prologue/sdk";
 import type { AgentRunRef, AgentSubagentConversation, AgentSubagentRequestResult, AgentSubagentsCapability, AgentFrozenSubagentRole, AgentSubagentAttemptSummary, AgentSubagentRetrySource, AgentSubagentView, AgentStartExecution, AgentUsageCoverage, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
@@ -423,7 +425,7 @@ function childView(
     ...(nodeId ? { node_id: nodeId } : {}),
     role_id: role.role_id,
     execution: role.execution,
-    role_name: role.name,
+    role_name: role.role_id === HELPER_ROLE_ID ? tryUiText("workbench.agent-host.helper") ?? role.name : role.name,
     task: task ?? "",
     state: effectiveState,
     ...(queued && { queued: true as const }),
@@ -530,9 +532,9 @@ export function verifySubagentStart(runtime: Runtime, roles: ReadonlyMap<string,
   };
 }
 
-/** Only omission selects the Host's explicit grant. A named but unknown Character must never select it. */
+/** Only leaving the Character out gives the platform's helper. A named but unknown one never does. */
 export function childGrant(roles: ReadonlyMap<string, AgentFrozenSubagentRole>, ref?: ExactRef<"character">) {
-  return ref ? roles.get(ref.id) : [...roles.values()].find(role => role.allow_roleless);
+  return ref ? roles.get(ref.id) : [...roles.values()].find(role => role.role_id === HELPER_ROLE_ID);
 }
 
 /**

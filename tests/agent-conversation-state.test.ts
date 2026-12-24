@@ -418,11 +418,11 @@ test("a conversation branches off after a finished round: the branch sees its hi
 });
 
 test("handing the next step to a sub-task waits for the person's yes too", { timeout: 60_000 }, async t => {
-  // The coordinator hands its second step to a child role, whose character is offered to it by id.
+  // The round hands its second step to a child role, whose character is offered to it by id.
   const handOut = (seen: string) => ({ name: "dispatch-subagent", input: { idempotencyKey: "send", instruction: "发出去", character: /molis-child-[0-9a-f-]{36}/.exec(seen)![0] } });
   const c = await conversation(t, [() => openTask("draft", "写提醒"), finish("draft"), handOut, () => "先停在这里。"]);
   await c.at.adapter.conversation!.setStepPause(c.session, "ask_before_next_step");
-  const run = await c.start("开始吧", c.session, { role_id: "coordinator" });
+  const run = await c.start("开始吧", c.session, { role_id: "builder" });
   const review = await until(() => c.queue.list("project", "pending")[0]);
   assert.deepEqual(review.document, { kind: "step-continuation", finished: { cell_id: "draft", title: "写提醒" }, next: { cell_id: "send", title: "发出去" } });
   await c.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "reject", actor_id: "user" });

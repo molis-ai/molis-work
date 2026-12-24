@@ -172,7 +172,7 @@ async function dispatchQuestionChild(t: TestContext, manifest: typeof codingAgen
     if (parent === 1) parentKinds = enumOf(body);
     if (parent === 1) {
       // N31: the scripted model chooses the exact character and version in the current round.
-      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character, "the coordinator can dispatch a child");
+      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character, "the round can dispatch a child");
       return cogniaScriptedResponse({ name: "dispatch-subagent", input: { instruction: "CHILD_ASKS which note to use.", tools: ["read", "ask-user"], character, idempotencyKey: "kinds-child" } });
     }
     const ref = JSON.stringify(body.messages).match(/sub-[a-z0-9-]+/)?.[0];
@@ -186,7 +186,7 @@ async function dispatchQuestionChild(t: TestContext, manifest: typeof codingAgen
   const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   const coding = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...coding, title: "Parent" });
-  const handle = await host.start("prologue", { ...coding, session, directory, role_id: "coordinator", task: "Delegate one question." },
+  const handle = await host.start("prologue", { ...coding, session, directory, role_id: "builder", task: "Delegate one question." },
     { manifest, prompts: codingPrompts, authorizedDirectories: [root] });
   const decided = new Set<string>();
   for (const deadline = Date.now() + 40_000; !bodies.length && !["completed", "failed", "cancelled"].includes((await adapter.read(handle.ref)).phase);) {

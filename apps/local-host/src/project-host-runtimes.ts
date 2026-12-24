@@ -1,7 +1,6 @@
 import { hostErrors } from "@molis-ai/molis-work-host-base";
 import { DraftReferences } from "./contextual/contextual-service.js";
 import { assertPassiveProjectAvailable } from "./directory-access.js";
-import { bindProjectNotifications } from "./plugin-notification-service.js";
 import { homeActionProvider } from "./home-actions.js";
 import { surfaceActionProvider } from "./surface-actions.js";
 import type { SurfaceHomeCatalogReader } from "./surface-home-directory.js";
@@ -96,7 +95,6 @@ export function projectRuntimeFactory(parts: ProjectRuntimeParts): LocalHostOpti
               payload: { judgment_id: judgment.judgment_id }, at: judgment.created_at });
           }));
         await registerProviders(parts.host().actionRegistry(reference), providers);
-        bindProjectNotifications(store.db, reference.project_id, parts.local.actionClient(reference), options.homeDirectory);
         parts.systemFunctions()?.openProject(reference.project_id, parts.host().actionRegistry(reference));
         return runtime;
       } catch (error) {

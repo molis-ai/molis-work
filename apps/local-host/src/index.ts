@@ -147,7 +147,6 @@ export { seedDemoBoard, DEMO_PROJECT_ID } from "./onboarding.js";
 export { readProjectReview, decideProjectReview } from "./project-review-commands.js";
 export { projectReviewPerson } from "./project-review-entry.js";
 
-export { createNotificationDelivery, declaredNotificationReceivers } from "./plugin-notification-service.js";
 export { HOST_ARTIFACT_PRODUCERS, artifactLinkKindKey, artifactTypeDeclarationKey, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, artifactContinuers, artifactReferrerActions, artifactLinkSubjectActions, continuerReadsFile, artifactProducerSources, artifactLinkKinds, type ArtifactProducerSource, type CopyOutTypes } from "./artifact-type-registry.js";
 export { bindProjectArtifacts, projectArtifactDeclaration } from "./version-bodies.js";
 export { readArtifactDisplayFor } from "./artifact-type-registry.js";

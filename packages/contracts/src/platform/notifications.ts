@@ -41,7 +41,7 @@ export interface PluginNotificationsDeclaration {
   readonly channels: readonly NotificationChannelDeclaration[];
 }
 
-/** What a plugin says when something happened. It replaces `PluginNotificationInput` once `services.notifications` takes it (125-3a, PR 4). */
+/** What a plugin says when something happened. Who says it, and that it is at the level the person chose, is the platform's word. */
 export interface PluginNotificationPost {
   /** One of the kinds this plugin's Manifest declares. */
   readonly channel_id: string;
@@ -61,4 +61,21 @@ export interface PluginNotificationPost {
 export interface PluginNotificationSettle {
   /** The object's id, as given in `open.id`. A notification sent without `open` is about no object and is not reached this way. */
   readonly id: string;
+}
+
+/** `new`: first said; `changed`: said again in other words, so unseen again; `same`: said before, nothing changed. */
+export interface PluginNotificationReceipt {
+  readonly notification_id: string;
+  readonly outcome: "new" | "changed" | "same";
+}
+
+/**
+ * `services.notifications`: what this plugin tells the person, straight into their notifications. Both are called in one of the plugin's own
+ * concurrent actions or jobs that declares `notifications:write`, after the business record is committed: a plugin that must not lose one
+ * keeps what it still has to say with that record, and says it again after a stop (the same key says nothing twice).
+ */
+export interface PluginNotificationClient {
+  send(input: PluginNotificationPost): Promise<PluginNotificationReceipt>;
+  /** Over: what this plugin said about the object, its reminders included, is taken down wherever it stands. */
+  settle(target: PluginNotificationSettle): Promise<void>;
 }

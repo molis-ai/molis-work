@@ -45,8 +45,6 @@ export { buildEventContract } from "./events.js";
 export type { PluginEventContract, PluginEventSubscription } from "./events.js";
 export { MemoryPluginEventsRepository, SqlitePluginEventsRepository, PLUGIN_EVENTS_SCHEMA_SQL } from "./event-repository.js";
 export type { PluginEventsDatabase } from "./event-repository.js";
-export { PluginNotificationQueue, PLUGIN_NOTIFICATIONS_SCHEMA_SQL, pluginNotificationId } from "./event-repository.js";
-export type { PluginNotificationRow, PluginNotificationsDatabase } from "./event-repository.js";
 export { PLUGIN_ROUTE_PREFIX, PluginRouteRouter, pluginRouteMatcher, routeRefusal } from "./routes.js";
 export type { PluginRouteDispatchInput, PluginRouteMatch } from "./routes.js";
 export { createPluginInputsClient, createPluginOutputsClient, portArtifactId } from "./services.js";

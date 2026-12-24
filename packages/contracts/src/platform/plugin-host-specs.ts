@@ -101,8 +101,9 @@ export interface PluginHostServices {
     /** Only canonical saved sessions owned by this project and plugin; never executes or imports. */
     read(runtimeId:string,sessionId:string):Promise<string>;
   };
+  /** What this plugin tells the person, under the kinds its Manifest declares. */
+  readonly notifications?: import("./notifications.js").PluginNotificationClient;
   /** Public metadata of installations in this activation's scope. */
-  readonly notifications?: import("./plugin-capability-specs.js").PluginNotificationClient;
   readonly installations?: import("./plugin-core-specs.js").PluginInstallationClient;
   /** Whether project ids the plugin holds still exist (BL-680); present with `projects:exist`, answers yes or no per id passed and nothing else. */
   readonly projects?: import("./plugin-core-specs.js").PluginProjectsClient;

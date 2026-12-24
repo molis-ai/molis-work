@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { scheduleActions, scheduledOperationActions, scheduleRunsActions } from "@molis-ai/molis-work-plugin-schedule";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduledOperationActions, scheduleRunsActions } from "@molis-ai/molis-work-plugin-schedule";
+import { dateArg, installTextForTest, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 import { daily, OWNER, scheduleBench, weekly } from "./fixtures/schedule-bench.js";
 
@@ -18,7 +18,7 @@ test("125-4b a task opens one conversation at each of its times, with the person
   await bench.at("2026-12-21T01:01:30.000Z");
   const [work] = [...bench.works.values()];
   assert.equal(bench.works.size, 1, "one time is one conversation, however often the timer looks");
-  assert.deepEqual(work!.input, { request_id: `${task.id}:2026-12-21T01:00:00.000Z`, title: "周一简报", text: "把这周的进展写成三句话的简报。" });
+  assert.deepEqual(work!.input, { request_id: `${task.id}:2026-12-21T01:00:00.000Z`, title: "周一简报", text: "把这周的进展写成三句话的简报。", tell: { done: "done", failed: "failed" } }, "the Assistant tells how it ended, under Schedule's own kinds");
   assert.deepEqual((await bench.item(task.id)).runs.map(run => [run.due_at, run.state, run.work_id]), [["2026-12-21T01:00:00.000Z", "running", "work-1"]]);
   Object.assign(work!, { state: "succeeded", reply: "本周三件事都办完了。" });
   const after = await bench.item(task.id);
@@ -50,8 +50,15 @@ test("125-4b a time nothing was running for is missed, never made up, and said a
   const item = await bench.item(task.id);
   assert.deepEqual(item.runs.map(run => [run.due_at, run.state]), [["2026-12-15T15:00:00.000Z", "missed"], ["2026-12-14T15:00:00.000Z", "missed"]]);
   assert.equal(item.next_at, "2026-12-16T15:00:00.000Z");
-  await bench.at("2026-12-16T15:05:00.000Z");
+  const missed = (count: number, at: string) => [{ channel_id: "failed", key: `missed:${task.id}:2026-12-14T15:00:00.000Z`, title: { key: "schedule.notification.missed", args: textArgs({ title: "周一简报" }) },
+    body: { key: "schedule.notification.missed-last", args: textArgs({ count, at: dateArg(at, "month-day-time") }) }, open: { surface: SCHEDULE_PLUGIN_ID, id: task.id } }];
+  assert.deepEqual(bench.told, missed(2, "2026-12-15T15:00:00.000Z"), "the times missed since it last ran are one notice");
+  await bench.at("2026-12-17T08:00:00.000Z");
+  assert.deepEqual(bench.told, missed(3, "2026-12-16T15:00:00.000Z"), "one more is said in the same notice");
+  await bench.at("2026-12-17T15:05:00.000Z");
   assert.equal(bench.works.size, 1, "within the ten minutes of grace it still runs");
+  await bench.start();
+  assert.equal(bench.told.length, 1, "after a run, what was missed before it is not said again");
 });
 
 test("125-4b turned off it waits for nothing; changed, it keeps what was left out; run now leaves its times alone; deleted, nothing is left", async t => {
@@ -104,18 +111,19 @@ test("125-4b C-09 a time whose authority went away writes nothing and is tried a
   assert.deepEqual([bench.works.size, (await bench.item(task.id)).runs.length], [1, 1]);
 });
 
-test("125-4b another plugin's own action runs at its time with the input it gave; the inbox gets a result only when asked, and every failure", async t => {
+test("125-4b another plugin's own action runs at its time with the input it gave; the person is told a result only when asked, and every failure", async t => {
   const bench = await scheduleBench(t);
-  const quiet = await bench.schedule({ repeat: daily("23:00") }), told = await bench.schedule({ at: "2026-12-14T23:00:00+08:00", inbox: true });
+  const quiet = await bench.schedule({ repeat: daily("23:00") }), loud = await bench.schedule({ at: "2026-12-14T23:00:00+08:00", notify_done: true });
   const { items } = await bench.list();
   assert.deepEqual(items.map(item => [item.kind, item.title, item.operation!.plugin_title, item.instructions]), [["operation", "汇总", "定时笔记", null], ["operation", "汇总", "定时笔记", null]]);
   await bench.at("2026-12-14T15:00:00.000Z");
-  assert.deepEqual(bench.inbox.map(sent => [sent.title, sent.body, sent.open_plugin_id]), [["定时笔记：汇总", "今天", OWNER]]);
-  assert.deepEqual([(await bench.item(quiet.scheduleId)).runs[0]!.state, (await bench.item(told.scheduleId)).state], ["succeeded", "ended"]);
+  assert.deepEqual(bench.told, [{ channel_id: "done", key: `${loud.scheduleId}:2026-12-14T15:00:00.000Z`, title: { key: "schedule.notification.operation-succeeded", args: textArgs({ plugin: "定时笔记", title: "汇总" }) }, body: "今天",
+    open: { surface: SCHEDULE_PLUGIN_ID, id: loud.scheduleId } }]);
+  assert.deepEqual([(await bench.item(quiet.scheduleId)).runs[0]!.state, (await bench.item(loud.scheduleId)).state], ["succeeded", "ended"]);
   bench.world.operation = async () => { throw new Error("private diagnostic"); };
   await bench.at("2026-12-15T15:00:00.000Z");
-  const failed = bench.inbox.at(-1)!;
-  assert.deepEqual([failed.title, (await bench.item(quiet.scheduleId)).runs[0]!.state], ["定时笔记：汇总没有办成", "failed"]);
+  const failed = bench.told.at(-1)!;
+  assert.deepEqual([failed.channel_id, (failed.title as { key: string }).key, failed.open!.id, (await bench.item(quiet.scheduleId)).runs[0]!.state], ["failed", "schedule.notification.operation-failed", quiet.scheduleId, "failed"]);
   assert.doesNotMatch(JSON.stringify([failed, await bench.item(quiet.scheduleId)]), /private diagnostic/u);
 });
 
@@ -163,12 +171,14 @@ test("125-4b starting again puts right what a stop left: runs that never ended, 
   const bench = await scheduleBench(t), task = await bench.create({ repeat: daily("23:00") }), { scheduleId } = await bench.schedule({ repeat: daily("23:00") });
   const start = bench.db.prepare("INSERT INTO schedule_runs (timer_id, due_at, state, started_at) VALUES (?, '2026-12-13T15:00:00.000Z', 'starting', '2026-12-13T15:00:01.000Z')");
   start.run(task.id); start.run(scheduleId);
-  bench.db.prepare("INSERT INTO schedule_pending_notifications (key, payload_json, created_at) VALUES ('kept', ?, '2026-12-13T15:00:02.000Z')").run(JSON.stringify({ key: "kept", title: "留着的", summary: "", body: "正文" }));
+  bench.db.prepare("INSERT INTO schedule_pending_notifications (key, payload_json, created_at) VALUES ('kept', ?, '2026-12-13T15:00:02.000Z')").run(JSON.stringify({ channel_id: "done", key: "kept", title: "留着的", body: "正文" }));
   for (const [key] of bench.due.entries({ partition_id: "bench-project" }).items.map(entry => [entry.entry_key])) bench.due.cancel({ install_id: "schedule-install", plugin_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", partition_id: "bench-project" }, key!);
   await bench.start();
   assert.deepEqual((await bench.item(task.id)).runs[0]!, { due_at: "2026-12-13T15:00:00.000Z", state: "failed", work_id: null, result: null, problem: { text_key: "schedule.run.interrupted" }, reply: null });
   assert.equal((await bench.item(scheduleId)).state, "review", "an operation cut off may have taken effect: the person decides");
-  assert.deepEqual([bench.inbox.map(sent => sent.key), bench.entries()], [["kept"], [["task", "2026-12-14T15:00:00.000Z"]]]);
+  assert.deepEqual([bench.told.map(sent => [sent.key, sent.channel_id]), bench.entries()], [[["kept", "done"], [`${task.id}:2026-12-13T15:00:00.000Z`, "failed"]], [["task", "2026-12-14T15:00:00.000Z"]]]);
+  await bench.start();
+  assert.equal(bench.told.length, 2, "what was said is not said again by the next start");
 });
 
 test("125-4b what comes next is written for the Home's list and the directory, soonest first, and follows every change", async t => {
@@ -184,7 +194,7 @@ test("125-4b what comes next is written for the Home's list and the directory, s
 });
 
 for (const cut of ["pause", "cancel", "disable", "replace"] as const) test(`125-4b C-08 an operation cut off by ${cut} is unknown: no notice, no replay, and its later times wait`, async t => {
-  const bench = await scheduleBench(t), { scheduleId } = await bench.schedule({ repeat: daily("23:00"), inbox: true });
+  const bench = await scheduleBench(t), { scheduleId } = await bench.schedule({ repeat: daily("23:00"), notify_done: true });
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
   let calls = 0;
   bench.world.operation = async (_input, execution) => { calls += 1; await execution.beforeEffect(); entered.resolve(); await released.promise; execution.assert_authority_current?.(); return "late answer"; };
@@ -196,12 +206,12 @@ for (const cut of ["pause", "cancel", "disable", "replace"] as const) test(`125-
   if (cut === "replace") bench.world.install = "owner-again";
   released.resolve();
   await wake;
-  assert.deepEqual([calls, bench.inbox], [1, []]);
+  assert.deepEqual([calls, bench.told], [1, []]);
   if (cut === "cancel") return assert.equal((await bench.list()).items.length, 0);
   assert.deepEqual([(await bench.item(scheduleId)).state, (await bench.item(scheduleId)).runs[0]!.state], ["review", "unknown"]);
   bench.world.owner = "running";
   await bench.at("2026-12-15T15:00:00.000Z");
-  assert.deepEqual([calls, bench.inbox], [1, []], "never replayed on its own");
+  assert.deepEqual([calls, bench.told], [1, []], "never replayed on its own");
 });
 
 test("125-4b a retry the person chose is not lost: refused while its plugin is off, unknown again if it goes before its turn or is paused", async t => {
@@ -295,7 +305,7 @@ test("125-4b C-08 an operation the platform stopped part way is unknown, whateve
     const { scheduleId } = await bench.schedule({ at: "2026-12-14T23:00:00+08:00" });
     bench.world.operation = async () => { bench.world.withdrawn = true; throw new ActionError(code, "Stopped", { text_key: "common.error.unavailable" }); };
     await bench.at("2026-12-14T15:00:00.000Z");
-    assert.deepEqual([(await bench.item(scheduleId)).state, bench.inbox], ["review", []], code);
+    assert.deepEqual([(await bench.item(scheduleId)).state, bench.told], ["review", []], code);
     bench.world.withdrawn = false;
     bench.set("2026-12-14T02:00:00.000Z");
   }
@@ -304,7 +314,7 @@ test("125-4b C-08 an operation the platform stopped part way is unknown, whateve
   bench.world.operation = async () => { throw new ActionError("actions.plugin_disabled", "Another plugin is off", { text_key: "common.error.plugin-disabled" }); };
   await bench.at("2026-12-14T15:00:00.000Z");
   const item = await bench.item(scheduleId);
-  assert.deepEqual([item.state, item.runs[0]!.state, item.next_at, bench.inbox.length], ["on", "failed", "2026-12-15T15:00:00.000Z", 1]);
+  assert.deepEqual([item.state, item.runs[0]!.state, item.next_at, bench.told.length], ["on", "failed", "2026-12-15T15:00:00.000Z", 1]);
 });
 
 test("125-4b turned off or changed just before its time, it is let go or carried out as it stands now", async t => {

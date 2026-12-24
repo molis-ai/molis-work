@@ -437,7 +437,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
       if (putOffChanged || tasksChanged || resumed || enteredChecking) list.draw();
       cardStack.paint();
     }
-    if (read && table && !tasks.unreadable().size) putOffs.release(!itemScope() && !issues.length);
+    if (read && table && !tasks.unreadable().size) putOffs.release(!itemScope() && !issues.length, tasks.unread());
     cards.paint(); acceptance.refresh();
   });
   document.addEventListener("molis-work:attention-unreachable", event => {

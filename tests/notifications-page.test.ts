@@ -195,16 +195,19 @@ test("what is put off stays away while it stands the same, comes back when it do
   assert.equal(offs.has(one), false);
 
   assert.equal(read(), true);
-  sent.length = 0; offs.release(true);
+  sent.length = 0; offs.release(true, []);
   assert.deepEqual(sent, [], "it stands as it did");
-  now = { ...one, mark: "asked:2" }; offs.release(false); offs.release(false); await settled();
+  now = { ...one, mark: "asked:2" }; offs.release(false, []); offs.release(false, []); await settled();
   assert.deepEqual(sent, [{ until: null, object_id: "a", partition_id: "p" }], "what was told about it comes back with it, asked once");
-  now = undefined; sent.length = 0; offs.release(false);
+  now = undefined; sent.length = 0; offs.release(false, []);
   assert.deepEqual(sent, [], "not to be seen from here is not dealt with");
-  offs.release(true); await settled();
+  offs.release(true, []); await settled();
   assert.deepEqual(sent, [{ until: null, object_id: "a", partition_id: "p" }], "it waits no more: the next time it does is something new");
+  offs.take({ items: [], put_off: [{ partition_id: "p", object_id: "a", mark: 'asked:[["w1","r1"]]', until: "changed" }] }, performance.now());
+  sent.length = 0; offs.release(true, ["w1"]);
+  assert.deepEqual(sent, [], "a task that could not be read this time has not been dealt with");
   offs.take({ items: [], put_off: [{ partition_id: "p", object_id: "a", mark: '["blocked",""]', until: "changed" }] }, performance.now());
-  sent.length = 0; offs.release(true);
+  sent.length = 0; offs.release(true, []);
   assert.deepEqual(sent, [], "one no task stands behind may only be shown on its work item");
 });
 

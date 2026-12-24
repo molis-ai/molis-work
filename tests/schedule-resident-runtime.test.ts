@@ -14,7 +14,7 @@ import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID } from "@molis-ai/molis-work-pl
 import { scheduledOperationActions } from "@molis-ai/molis-work-plugin-schedule";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { serveTestHost } from "./fixtures/test-home.js";
-import { openScheduleDatabase, scheduledOwnerPlugin } from "./fixtures/schedule-runtime.js";
+import { openScheduleDatabase, scheduledOwnerPlugin, scheduleTold } from "./fixtures/schedule-runtime.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
 const automaticSchedule: ActionDefinition<{ text: string; at: string }, { scheduleId: string }> = {
@@ -31,7 +31,7 @@ function residentOwner() {
   owner.definition.start = async context => {
     const contribution = await start(context);
     return { ...contribution, actions: [...contribution.actions!, { ...automaticSchedule, handle: async (_caller, raw) =>
-      context.services!.actions!.invoke(scheduledOperationActions.add, { at: (raw as { at: string }).at, operation: "summarize", input: { text: (raw as { text: string }).text }, inbox: true }) }] };
+      context.services!.actions!.invoke(scheduledOperationActions.add, { at: (raw as { at: string }).at, operation: "summarize", input: { text: (raw as { text: string }).text }, notify_done: true }) }] };
   };
   return owner;
 }
@@ -48,8 +48,7 @@ test("W2-18-SCHEDULE-01: persistent and gateway-created public jobs execute with
   const owner = residentOwner(), options = { homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, completeText: null, pluginFixtures: { project: [owner.definition] } };
   let host = new MolisWorkLocalHost(options), served = await serveTestHost(null, { home, host });
   try {
-    // A result reaches the person through Feed, the receiver of the platform's notifications (FI-6 step 4a), so the project runs Feed and Inbox.
-    const project = await served.createProject("Resident public jobs", ["feed", "inbox"].map(builtinPluginUuid)), actor = "runtime:periodic";
+    const project = await served.createProject("Resident public jobs"), actor = "runtime:periodic";
     await served.grant(actor, project.project_id, [automaticSchedule]);
     const caller = { actor_id: actor, project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: actor }, permissions: [] };
     const gateway = () => new LocalActionGatewayClient({ url: served.origin, homeDirectory: home, clientId: actor, projectId: project.project_id, controlToken: served.controlToken });
@@ -62,15 +61,15 @@ test("W2-18-SCHEDULE-01: persistent and gateway-created public jobs execute with
     await new Promise(resolve => setTimeout(resolve, Math.max(0, Date.parse(at) - Date.now() + 20)));
     t.mock.timers.tick(30000);
     await waitAutomatic(() => host.status().projects.some(row => row.project_id === project.project_id && row.state === "ready"));
-    const items = () => host.withProject(project.reference, runtime => createLocalFeedApplication(runtime.store.db).snapshot(project.project_id).feed_items);
-    await waitAutomatic(async () => (await items()).some(item => item.summary === "Persisted automatic run"));
+    const told = () => scheduleTold(home, project.project_id).map(row => (row.content.detail as { literal: string }).literal);
+    await waitAutomatic(() => told().includes("Persisted automatic run"));
     client = gateway(); await client.discover(caller);
     const freshAt = new Date(Date.now() + 1_500).toISOString();
     await client.invoke(caller, automaticSchedule, { text: "Gateway automatic run", at: freshAt });
     await new Promise(resolve => setTimeout(resolve, 120)); t.mock.timers.tick(30000);
-    await waitAutomatic(async () => (await items()).some(item => item.summary === "Gateway automatic run"));
+    await waitAutomatic(() => told().includes("Gateway automatic run"));
     t.mock.timers.tick(30000); await new Promise(resolve => setTimeout(resolve, 30));
-    assert.deepEqual((await items()).map(item => item.summary).sort(), ["Gateway automatic run", "Persisted automatic run"]);
+    assert.deepEqual(told().sort(), ["Gateway automatic run", "Persisted automatic run"]);
     // With no auto-pull Feed sources and both single runs over, no due entry remains so the project can idle-sleep.
     await waitAutomatic(() => runningPartitionPlatformServices(home)!.due.entries({ partition_id: project.project_id }).items.length === 0);
   } finally {
@@ -99,7 +98,7 @@ for (const disposition of ["service", "project", "delete"] as const) test(`W2-18
     const project = await served.createProject("Waiting public job");
     await host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project.reference);
     const at = new Date(Date.now() + 1_500).toISOString();
-    const created = await owner.actions(project.project_id).invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "waiting" }, inbox: true });
+    const created = await owner.actions(project.project_id).invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "waiting" }, notify_done: true });
     await new Promise(resolve => setTimeout(resolve, 120)); t.mock.timers.tick(30000);
     await Promise.race([entered.promise, new Promise((_, reject) => setTimeout(() => reject(new Error("scheduled dependency did not start")), 10000))]);
     const closing = disposition === "service" ? Promise.all([served.close(), host.close()]) : disposition === "project" ? host.closeProject(project.reference)
@@ -118,9 +117,7 @@ for (const disposition of ["service", "project", "delete"] as const) test(`W2-18
         try { return (storage.db.prepare("SELECT state FROM schedule_runs WHERE timer_id = ?").get((created as { scheduleId: string }).scheduleId) as { state: string } | undefined)?.state === "unknown"; }
         finally { storage.close(); }
       });
-      await host.withProject(project.reference, runtime => {
-        assert.equal(createLocalFeedApplication(runtime.store.db, undefined, project.project_id).snapshot(project.project_id).feed_items.length, 0);
-      });
+      assert.deepEqual(scheduleTold(home, project.project_id), []);
       // A run cut off waits for the person, not for its next time.
       await waitAutomatic(() => runningPartitionPlatformServices(home)!.due.entries({ partition_id: project.project_id }).items.length === 0);
       t.mock.timers.tick(30000); await new Promise(resolve => setTimeout(resolve, 50));

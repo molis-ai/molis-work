@@ -5,7 +5,9 @@ import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-c
 import type { AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { AssistantStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { AssistantNotices } from "../apps/local-host/dist/assistant/assistant-notices.js";
 import { AssistantScheduledWorks, assistantScheduledRegistration } from "../apps/local-host/dist/assistant/assistant-scheduled.js";
+import { toldNow } from "./fixtures/told-now.js";
 
 const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", OTHER = "c0e291ad-8f48-464e-b0b8-d86e558306a8", PROJECT = "project-a";
 
@@ -28,7 +30,7 @@ function bench() {
     await handlers.find(entry => entry.capability_id === definition.capability_id)!.handle({ actor_id: "person", project_id: PROJECT, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin },
       host_plugin: { plugin_id: plugin }, permissions: ["agent:run"], beforeEffect: async () => {}, ...caller } as unknown as ActionExecutionContext, input) as O;
   return { store, world, started, addRound, call,
-    run: (request_id = "one", plugin = KEEPER, caller: Partial<ActionExecutionContext> = {}) => call<{ work_id: string }>(assistantScheduledActions.run, { request_id, title: "周报", text: "写三句话。" }, plugin, caller),
+    run: (request_id = "one", plugin = KEEPER, caller: Partial<ActionExecutionContext> = {}, more = {}) => call<{ work_id: string }>(assistantScheduledActions.run, { request_id, title: "周报", text: "写三句话。", ...more }, plugin, caller),
     read: async (work_id: string, plugin = KEEPER, caller: Partial<ActionExecutionContext> = {}) => (await call<{ works: AssistantScheduledWork[] }>(assistantScheduledActions.read, { work_ids: [work_id], with_reply: true }, plugin, caller)).works[0]! };
 }
 const forbidden = (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden" && error.text_key === "common.error.forbidden";
@@ -72,4 +74,31 @@ test("125-4b how a time went is its own round's answer, whatever the person goes
   }
   b.world.rounds.delete("run-1");
   assert.deepEqual(await b.read(work_id), { work_id, state: "running", reply: null }, "one that cannot be read now is not called over");
+});
+
+// 125-3a: how the round ended is told under the kinds of the plugin whose time it was, for that round alone.
+test("125-3a S-notification-source the first round's end is told under the plugin's own kinds; what the person goes on to ask there is told as in any conversation", async () => {
+  const b = bench(), channels = [{ channel_id: "ran", name: "跑完了", description: "跑完了", recommended: "gentle" }, { channel_id: "broke", name: "没跑成", description: "没跑成", recommended: "strong" }];
+  const keeper = { host_plugin: { plugin_id: KEEPER, install_id: "keeper-install", declaration: { manifest: { name: "定时", notifications: { channels } } } } } as unknown as Partial<ActionExecutionContext>;
+  for (const tell of [{ done: "ran", failed: "confirm" }, { done: "someone-elses", failed: "broke" }]) {
+    await assert.rejects(b.run("one", KEEPER, keeper, { tell }), { code: "plugin.notification_channel_not_declared" }, JSON.stringify(tell));
+  }
+  assert.equal(b.store.list("person", { archived: "any", limit: -1 }).length, 0, "a kind it does not declare opens nothing");
+  const notices = new AssistantNotices(b.store, {} as never, "person", () => new Date("2026-12-14T01:00:00.000Z"), {} as never, new AbortController().signal);
+  const told = () => b.store.notices.all.current().filter(row => row.state === "new").map(row => [row.owner_id, row.install_id, row.partition_id, row.channel_id, row.level, row.work_id]);
+  const own = (channel: string, level: string, work_id: string) => [KEEPER, "keeper-install", PROJECT, channel, level, work_id];
+
+  const { work_id } = await b.run("one", KEEPER, keeper, { tell: { done: "ran", failed: "broke" } }), work = () => b.store.get("person", work_id)!;
+  notices.notice(work(), "running"); notices.notice(work(), "completed");
+  assert.deepEqual(told(), [own("ran", "gentle", work_id)]);
+  b.addRound(work_id, "run-2");
+  notices.notice(work(), "running");
+  assert.deepEqual(told(), [], "the person went on: how the time went is old news");
+  notices.notice(work(), "failed");
+  assert.deepEqual(toldNow(b.store.notices).map(row => [row.channel_id, row.work_id]), [["stuck", work_id]], "the person's own round is the Assistant's to tell");
+
+  const broken = await b.run("two", KEEPER, keeper, { tell: { done: "ran", failed: "broke" } });
+  const other = () => b.store.get("person", broken.work_id)!;
+  notices.notice(other(), "running"); notices.notice(other(), "failed");
+  assert.deepEqual(told()[0], own("broke", "strong", broken.work_id));
 });

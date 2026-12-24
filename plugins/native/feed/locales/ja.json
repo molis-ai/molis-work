@@ -550,8 +550,6 @@
     "feed.actions.briefs-read.description": "表示名のために、指定した記事のタイトル、ソース名、要約だけを読み取ります。本文は含みません。",
     "feed.actions.items-admit.title": "Inbox に受け入れる",
     "feed.actions.items-admit.description": "記事を Inbox に追加し（処理済みなら再開）、現在のルールで次のステップを判断します。",
-    "feed.actions.notifications-receive.title": "システム通知を受け取る",
-    "feed.actions.notifications-receive.description": "プラグインからの通知を「プラグインからの通知」ソースに受け入れてルール判定します。判定に失敗しても通知自体は残ります。",
     "feed.actions.subject-read.title": "Feed 記事の本文と関連を読み取る",
     "feed.actions.subject-read.description": "Feed 記事の現在の本文、バージョン、関連情報を読み取り、他の場所から正確に参照できるようにします。",
     "feed.actions.source-subject-read.title": "ソースの状態と関連を読み取る",
@@ -629,7 +627,6 @@
     "feed.hand-in.workflow.name": "ワークフロー",
     "feed.hand-in.workflow.description": "ワークフローから Feed または Inbox に渡された内容",
     "feed.hand-in.other.name": "追加された内容",
-    "feed.hand-in.other.description": "配置・フローティングバー・アシスタント・MCP 経由で Feed または Inbox に追加された内容",
-    "feed.notification.source-description": "プラグインから送信された通知"
+    "feed.hand-in.other.description": "配置・フローティングバー・アシスタント・MCP 経由で Feed または Inbox に追加された内容"
   }
 }

@@ -204,7 +204,7 @@ const actions = localizeManifestActions([
     description: "Removes every sample note and its attachments; the person confirms it in the platform's decision.",
     scheduling: "concurrent",
     audiences: ["user"],
-    permissions: ["storage:private"],
+    permissions: ["storage:private", "notifications:write"],
     subject_kinds: [NOTE_KIND],
     requires_trusted_decision: true,
     trusted_decision_request: { capability_id: id("notes.clear.review") },
@@ -224,9 +224,11 @@ const actions = localizeManifestActions([
   createActionDefinition(id("helper.write"), "local_write", {
     title: "Write a note",
     description: "Write one sample note with the given title.",
+    // It tells the person, which waits for the platform: concurrent, with the permission of its own.
+    scheduling: "concurrent",
     invalidates: ["view:workbench", "view:checklist"],
     audiences: ["agent"],
-    permissions: ["storage:private"],
+    permissions: ["storage:private", "notifications:write"],
     subject_kinds: [NOTE_KIND],
     input_schema: objectSchema({ title: nonEmptyText }),
     output_schema: objectSchema({ note: noteRowSchema }),
@@ -280,13 +282,26 @@ const manifest = parsePluginManifest({
     { permission: "artifact:read", reason: "Read previously saved versions of sample results" },
     { permission: "agent:run", reason: "Let the sample's helper write a note for you" },
     { permission: "materials:read", reason: "Read the text of a file you turn into a note" },
+    { permission: "notifications:write", reason: "Tell you when the sample's helper has written a note" },
   ], {
     "storage:private": { reason: "Save private counter data for this sample plugin", key: "notes.permission.storage-private.reason" },
     "artifact:write": { reason: "Save sample results into the artifact library", key: "notes.permission.artifact-write.reason" },
     "artifact:read": { reason: "Read previously saved versions of sample results", key: "notes.permission.artifact-read.reason" },
     "agent:run": { reason: "Let the sample's helper write a note for you", key: "notes.permission.agent-run.reason" },
     "materials:read": { reason: "Read the text of a file you turn into a note", key: "notes.permission.materials-read.reason" },
+    "notifications:write": { reason: "Tell you when the sample's helper has written a note", key: "notes.permission.notifications-write.reason" },
   }),
+  // The kinds of notification this plugin has. The person chooses how each one reaches them; `recommended` holds until they do.
+  notifications: {
+    channels: [{
+      channel_id: "helper-done",
+      name: "Written by the helper",
+      name_text: { key: "notes.notification.helper-done" },
+      description: "The helper has written a note you asked for",
+      description_text: { key: "notes.notification.helper-done-about" },
+      recommended: "gentle",
+    }],
+  },
   prompts: [{
     prompt_id: "notes-helper",
     kind: "agent",

@@ -5,7 +5,7 @@ import { installHostUiText, pluginDisplayName } from "./ui-text-provider.js";
 import { savedHistoryFor } from "./configured-text-port.js";
 import { PROLOGUE_RUNTIME_ID, savedAgentHistoryView, readSavedAgentHistory } from "@molis-ai/molis-work-service-agent-host";
 import { pluginInteraction } from "./plugin-agent-service.js";
-import { pluginNotificationsFor } from "./plugin-notification-service.js";
+import { pluginNotificationsFor } from "./notifications/plugins.js";
 import { pluginInstallationsFor } from "./installed-stage-identity.js";
 import { pluginProjectsFor } from "./plugin-local-tools-service.js";
 import { pluginAgentsFor } from "./plugin-agent-service.js";
@@ -643,7 +643,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
     ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}) }));
   const wiring = options.wiring;
   const artifacts = platformClient(artifactService.client);
-  const notifications = pluginNotificationsFor(manifest, context, options.projectLibrary?.db, options.project_id, assertActive, () => options.record?.(context.install_id) ?? null, options.installations);
+  const notifications = pluginNotificationsFor(manifest, context, options.home?.directory, options.project_id, assertActive, () => options.record?.(context.install_id) ?? null, options.installations);
   const installations = pluginInstallationsFor(context, options.project_id, options.installations, assertActive);
   return Object.freeze({ ...context,
     ...(options.home?.startedAt ? { host_started_at: options.home.startedAt } : {}),

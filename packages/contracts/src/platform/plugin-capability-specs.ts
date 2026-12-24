@@ -1,4 +1,3 @@
-import { objectSchema as closed } from "./shared-helpers.js";
 import type { AgentRunRef, AgentRunView, AgentSessionRef } from "../services/agent-host.js";
 import type { AgentPendingQuestion } from "../services/agent-interaction.js";
 import type { ArtifactContentInput, ArtifactMetadata, ArtifactReference, ArtifactVersionRecord, ProcessItemRecord, ProcessItemResult } from "../modules/artifacts.js";
@@ -6,7 +5,6 @@ import type { BlobSource } from "./asset-ref.js";
 import type { DueRepeat } from "./recurrence.js";
 import type { Page, PageRequest } from "./refresh.js";
 import type { PersonSettingRecord } from "../services/person-settings.js";
-import { inputSchemaFor } from "./action-types-meta.js";
 import type { TextRef } from "./ui-surface-types.js";
 import type { PluginRouteMethod } from "./plugin-core-specs.js";
 
@@ -219,13 +217,18 @@ export interface PluginDueContext {
 }
 
 /**
- * What a reminder tells the person: the platform shows it under their notice rules, once per entry and time. A plugin that answers `null`
- * for an overview entry says the reminder no longer stands (done, acknowledged, moved): nothing is shown.
+ * What a reminder tells the person: the platform keeps it among their notifications, once per entry and time. A plugin that answers `null`
+ * for an overview entry says the reminder no longer stands (done, acknowledged, moved): nothing is told. What was told is over by itself
+ * once the entry's time no longer stands: the overview row lost or moved it, or the plugin cancelled or moved its own entry.
  */
 export interface PluginDueReminder {
+  /** One of the kinds this plugin's Manifest declares; without it, the reminder kind every plugin has. */
+  readonly channel_id?: string;
   /** Original subject text to keep and open, e.g. the prompt of a generation. */
   readonly title: string;
-  /** The work stopped before completing. The Assistant describes this in the person's current language. */
+  /** What to say under the title, in the plugin's own words. Without it the platform says when it was due. */
+  readonly body?: TextRef;
+  /** The work stopped before completing: without a `body` the platform says so, in the person's current language. */
   readonly interrupted?: true;
   /** The object to open, in this plugin's page in this partition. */
   readonly open?: { readonly surface: string; readonly id: string };
@@ -290,80 +293,6 @@ export interface PluginLocalToolsClient {
   /** Forget the recent answer, so the next `find` looks again (a settings page's “check again”). */
   refresh(): void;
 }
-
-// ── plugin-notifications.ts ──
-
-export interface PluginNotificationInput {
-  /** Stable within this installation. Repeating it refers to the same delivered item. */
-  key: string;
-  title: string;
-  summary: string;
-  body: string;
-  /** Optional navigation to an installed plugin in this project; it never changes the notification's owner. */
-  open_plugin_id?: string;
-}
-
-export interface PluginNotificationReceipt {
-  /** The notification as the platform keeps it: stable for the same sender installation, generation and `key`. */
-  readonly notification_id: string;
-  readonly created: boolean;
-}
-
-/**
- * Notifications queued for the project's receivers: the plugins with an action whose `intake.accepts` names `{ kind: "notification" }` (D6-2).
- * Partition-DB plugins record pending notification intent in their own WAL DB first, commit, then call `send(input)` post-commit;
- * the platform re-checks authority (`C-09`), enqueues into the project notification queue, and flushes.
- */
-export interface PluginNotificationClient {
-  send(input: PluginNotificationInput): Promise<PluginNotificationReceipt>;
-}
-
-/**
- * What the platform sends a receiver's action (the one whose `intake.accepts` names `{ kind: "notification" }`): the notification and the installation that wrote it,
- * as the platform recorded them. The receiver reads who is calling from the call (`PLUGIN_NOTIFICATION_DELIVERY_ACTOR`, never from this input).
- */
-export interface PluginNotificationDelivery {
-  notification_id: string;
-  sender_plugin_id: string;
-  /** The sender's name as its Manifest gives it, for the source the receiver shows its notifications under. */
-  sender_name: string;
-  sender_install_id: string;
-  sender_generation: string;
-  key: string;
-  title: string;
-  summary: string;
-  body: string;
-  /** The plugin the notification opens, already checked to be the sender or one installed in the project. */
-  open_plugin_id: string;
-  /** When the sender wrote it, not when it was handed over. */
-  created_at: string;
-}
-
-/** What the receiver answers: the item it kept for the notification and whether this delivery created it. */
-export interface PluginNotificationDeliveryReceipt {
-  item_id: string;
-  created: boolean;
-  /** The receiver kept the item, and judging it afterwards failed: the failure's code only, never its message or the notification's text. */
-  judgment_error_code?: string;
-}
-
-/**
- * The only caller that may call a receiver action: the platform's notification service, as a workflow-audience call with this actor id. A
- * receiver refuses any other actor, so a workflow or an Agent that reaches the action cannot post a notification as another plugin.
- */
-export const PLUGIN_NOTIFICATION_DELIVERY_ACTOR = "platform-notifications";
-
-const text = { type: "string" } as const;
-/**
- * The receiver's input and output, exactly (contract-design §2.1): a plugin takes the platform's notifications by an intake that accepts
- * `[{ kind: "notification" }]` on a project command whose only audience is `workflow`, and the SDK refuses any other shape.
- */
-export const PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA = closed({
-  notification_id: text, sender_plugin_id: text, sender_name: text, sender_install_id: text, sender_generation: text,
-  key: text, title: text, summary: text, body: text, open_plugin_id: text, created_at: text,
-});
-inputSchemaFor<PluginNotificationDelivery>()(PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA);
-export const PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA = closed({ item_id: { type: "string" }, created: { type: "boolean" }, judgment_error_code: text }, ["item_id", "created"]);
 
 // ── plugin-owner-files.ts ──
 

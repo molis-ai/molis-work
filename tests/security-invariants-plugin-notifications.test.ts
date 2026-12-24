@@ -7,7 +7,7 @@ import test, { type TestContext } from "node:test";
 import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, partitionPluginScope, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { ensureStorageSpace, openSqliteConnection } from "@molis-ai/molis-work-storage";
@@ -18,7 +18,8 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
-const notice = { key: "one", title: "A reminder", summary: "Read the result", body: "The result is ready." };
+const KIND = "result", notice = { channel_id: KIND, key: "one", title: "A reminder", body: "The result is ready." };
+const channels = [{ channel_id: KIND, name: "Results", description: "A result is ready", recommended: "gentle" as const }];
 
 function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonly permissionService?: true } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "plugin-notifications-")), file = partitionDatabasePath(directory, projectId);
@@ -60,6 +61,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
     const serial: ActionDefinition = { ...command, capability_id: name + ".serial", action: { ...command.action, scheduling: undefined } };
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name,
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      ...(declare ? { notifications: { channels } } : {}),
       permissions: ["storage:private", "example:read", "example:write", ...declare ? ["notifications:write"] : []].map(permission => ({ permission, reason: "Store and deliver" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, query, serial],
       databases: { partition: { version: 1, read_permission: "example:read", write_permission: "example:write", schema: `CREATE TABLE ${name}_notes (text TEXT NOT NULL);` } } },
@@ -83,40 +85,47 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
   // The person turns a platform service off for one plugin in this partition, in the permission service (C-09).
   const turnOff = (pluginId: string, permission: string) => permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: projectId },
     { scope: { kind: "partition", partitionId: projectId }, subjectKey: `plugin:${pluginId}`, capability: capability.service(permission), enabled: false });
-  // The notification is the platform's queue row until a receiver takes it; no project host runs here, so none does.
-  return { start, turnOff, queued: () => new PluginNotificationQueue(store.db).pending(projectId) };
+  const told = () => withPersonNotices(directory, false, ({ all }) => all.current()) ?? [];
+  return { start, turnOff, told };
 }
 
-test("SLIM-20-L1o the real sender preserves plugin-owned notification fields and their idempotency key", async t => {
+test("SLIM-20-L1o the person's words are kept whole; who says it, where and at which level is the platform's word", async t => {
   const f = fixture(t), sender = await f.start("notifier");
-  const input = { key: "k".repeat(301), title: "t".repeat(201), summary: "s".repeat(1001), body: "字".repeat(100_001) };
+  const input = { channel_id: KIND, key: "k".repeat(301), title: "t".repeat(1001), body: "字".repeat(100_001), open: { surface: sender.id, id: "result-1" } };
   await sender.invoke(async () => {
-    for (const created of [true, false]) {
-      const receipt = await sender.notifications!.send(input);
-      assert.equal(receipt.created, created);
-    }
+    const outcomes: string[] = [];
+    for (const forged of [{}, { level: "strong", waits: true, owner_id: "system.platform", partition_id: "elsewhere", install_id: "another" }]) outcomes.push((await sender.notifications!.send({ ...input, ...forged })).outcome);
+    assert.deepEqual(outcomes, ["new", "same"]);
   });
-  const rows = f.queued();
-  assert.equal(rows.length, 1);
-  const { key, title, summary, body } = rows[0]!;
-  assert.deepEqual({ key, title, summary, body }, input);
+  const [row, ...more] = f.told();
+  assert.equal(more.length, 0);
+  assert.deepEqual([row!.owner_id, row!.install_id, row!.partition_id, row!.channel_id, row!.level, row!.waits, row!.object_id],
+    [sender.id, sender.installation().install_id, DEMO_PROJECT_ID, KIND, "gentle", undefined, "result-1"]);
+  assert.deepEqual([row!.content.text, row!.content.detail, row!.content.open], [{ literal: input.title }, { literal: input.body }, { surface: sender.id, id: "result-1", project_id: DEMO_PROJECT_ID }]);
 });
 
-test("SYS-15-N1: a Runtime notification commits after its business record and deduplicates by sender key", async t => {
-  const f = fixture(t), a = await f.start("notifier");
-  let first: Awaited<ReturnType<NonNullable<typeof a.notifications>["send"]>> | undefined, second: Awaited<ReturnType<NonNullable<typeof a.notifications>["send"]>> | undefined;
+test("SYS-15-N1: a notification follows its committed business record, once for a key, news again in other words, and is over when its object is", async t => {
+  const f = fixture(t), a = await f.start("notifier"), b = await f.start("another"), about = (plugin: string) => ({ ...notice, open: { surface: plugin, id: "42" } });
   await a.invoke(async () => {
     await a.database.transaction(tx => { tx.run("INSERT INTO notifier_notes VALUES ('kept')"); });
-    first = await a.notifications!.send(notice);
-    second = await a.notifications!.send(notice);
+    const first = await a.notifications!.send(about(a.id)), again = await a.notifications!.send(about(a.id)), changed = await a.notifications!.send({ ...about(a.id), body: "Another result." });
+    assert.deepEqual([first.outcome, again.outcome, changed.outcome, first.notification_id === again.notification_id, first.notification_id === changed.notification_id], ["new", "same", "changed", true, true]);
   });
-  assert.equal(a.count(), 1); assert.equal(first!.created, true); assert.equal(second!.created, false); assert.equal(first!.notification_id, second!.notification_id);
-  const queued = f.queued();
-  assert.equal(queued.length, 1, "the same key is the same notification");
-  const [row] = queued;
-  assert.deepEqual([row!.notification_id, row!.sender_plugin_id, row!.open_plugin_id, row!.key, row!.title, row!.summary, row!.body],
-    [first!.notification_id, a.id, a.id, notice.key, notice.title, notice.summary, notice.body]);
-  assert.equal(row!.sender_install_id, a.installation().install_id); assert.equal(row!.sender_generation, a.installation().installation_generation);
+  await b.invoke(async () => { await b.notifications!.send(about(b.id)); });
+  assert.equal(a.count(), 1);
+  await a.invoke(async () => { await a.notifications!.settle({ id: "42" }); });
+  assert.deepEqual(f.told().map(row => row.owner_id), [b.id], "another plugin's about an object of the same id stands");
+});
+
+test("S-notification-source a plugin says something only under a kind it declares, in its own words", async t => {
+  const f = fixture(t), a = await f.start("notifier");
+  await a.invoke(async () => {
+    for (const channel_id of ["other", "reminder", "confirm", "", undefined]) await assert.rejects(a.notifications!.send({ ...notice, channel_id } as never), { code: "plugin.notification_channel_not_declared" }, String(channel_id));
+    for (const title of [{ key: "workbench.notification.kind-confirm" }, { key: "another.title" }]) await assert.rejects(a.notifications!.send({ ...notice, title }), { code: "ui.text_ref_invalid" }, title.key);
+    for (const wrong of [{ key: " " }, { title: " " }, { body: "" }, { open: { surface: a.id, id: "" } }]) await assert.rejects(a.notifications!.send({ ...notice, ...wrong }), { code: "actions.input_invalid" }, JSON.stringify(wrong));
+    await a.notifications!.send({ ...notice, title: { key: `${a.id}.ready`, args: [] } });
+  });
+  assert.deepEqual(f.told().map(row => row.content.text), [{ owner: a.id, key: `${a.id}.ready`, args: [] }]);
 });
 
 test("SYS-15-N1: rollback, async writes and cancellation leave neither notification nor business record", async t => {
@@ -136,54 +145,56 @@ test("SYS-15-N1: rollback, async writes and cancellation leave neither notificat
     });
     await a.notifications!.send(notice);
   }, { signal: controller.signal }), { name: "AbortError" });
-  assert.equal(a.count(), 0); assert.deepEqual(f.queued(), []);
+  assert.equal(a.count(), 0); assert.deepEqual(f.told(), []);
 });
 
 test("SYS-15-N2: notification clients reject foreign targets, borrowed clients and stopped installations", async t => {
   const f = fixture(t), a = await f.start("notifier"), b = await f.start("another");
   const other = fixture(t, "another-project"), elsewhere = await other.start("notifier");
   await a.invoke(async () => {
-    await assert.rejects(a.notifications!.send({ ...notice, open_plugin_id: "9a903d36-2794-4606-886d-299f0c0e6422" }), { code: "actions.input_invalid" });
+    await assert.rejects(a.notifications!.send({ ...notice, open: { surface: "9a903d36-2794-4606-886d-299f0c0e6422", id: "1" } }), { code: "actions.input_invalid" });
     await assert.rejects(b.notifications!.send(notice), { code: "actions.forbidden" });
     await assert.rejects(elsewhere.notifications!.send(notice), { code: "actions.forbidden" });
+    for (const client of [b, elsewhere]) await assert.rejects(client.notifications!.settle({ id: "1" }), { code: "actions.forbidden" });
     await a.notifications!.send(notice);
   });
   await a.stop();
   await assert.rejects(b.invoke(async () => { await a.notifications!.send({ ...notice, key: "after-stop" }); }), { code: "actions.forbidden" });
   void a.notifications!.send({ ...notice, key: "after-stop-stray" });
-  assert.equal(f.queued().length, 1, "only the foreign, borrowed and stopped calls were refused; the one real delivery is queued");
+  assert.equal(f.told().length, 1, "only the foreign, borrowed and stopped calls were refused");
 });
 
 test("SYS-15-N2: turned off by the person, unauthorized, query and serial notification calls are refused", async t => {
   const f = fixture(t, DEMO_PROJECT_ID, { permissionService: true }), a = await f.start("notifier"), undeclared = await f.start("absent", false);
   // Batch 113 P3 (总规范 §5.9 统筹口径二十四, 统筹 12-05): the service is handed to every enabled plugin, declared or not, and each call asks the
-  // permission service. The person turns notifications:write off for this plugin: its delivery is refused and nothing is queued.
+  // permission service. The person turns notifications:write off for this plugin: it is refused and nothing is told.
   assert.ok(undeclared.notifications, "handed to an enabled plugin whether it declares it or not");
   await f.turnOff(undeclared.id, "notifications:write");
   await assert.rejects(undeclared.invoke(async () => { await undeclared.notifications!.send(notice); }), { code: "plugin.grant_denied" });
-  assert.deepEqual(f.queued(), [], "turned off: nothing queued");
+  assert.deepEqual(f.told(), [], "turned off: nothing told");
   const send = async () => { await a.notifications!.send(notice); };
   await assert.rejects(a.invoke(send, { permissions: [] }), { code: "actions.forbidden" });
   await assert.rejects(a.invoke(send, {}, "query"), { code: "actions.forbidden" });
   await assert.rejects(a.invoke(send, {}, "serial"), { code: "actions.forbidden" });
-  assert.deepEqual(f.queued(), []);
+  assert.deepEqual(f.told(), []);
+  await a.invoke(async () => { await a.notifications!.send({ ...notice, open: { surface: a.id, id: "1" } }); });
+  const settle = async () => { await a.notifications!.settle({ id: "1" }); };
+  await assert.rejects(a.invoke(settle, { permissions: [] }), { code: "actions.forbidden" });
+  await assert.rejects(a.invoke(settle, {}, "query"), { code: "actions.forbidden" });
+  assert.equal(f.told().length, 1, "what cannot send cannot take down either");
 });
 
-test("PR-09 / P1-09: notifications.send awaits scope.caller.beforeEffect() and queues nothing when revoked", async t => {
-  const { pluginNotificationsFor } = await import("../apps/local-host/dist/plugin-notification-service.js");
+test("PR-09 / P1-09: notifications.send awaits scope.caller.beforeEffect() and tells nothing when revoked", async t => {
+  const { pluginNotificationsFor } = await import("../apps/local-host/dist/notifications/plugins.js");
   const { runInPluginAction } = await import("@molis-ai/molis-work-plugin-runtime");
   const directory = mkdtempSync(join(tmpdir(), "plugin-notifications-pr09-"));
-  const file = partitionDatabasePath(directory, DEMO_PROJECT_ID);
-  mkdirSync(dirname(file), { recursive: true });
   ensureStorageSpace(directory);
-  seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file);
-  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  t.after(() => { rmSync(directory, { recursive: true, force: true }); });
 
   const id = testPluginUuid("pr09-notifier");
   const manifest = {
     plugin_uuid: id, name: "pr09-notifier", publisher: { publisher_id: "example" },
-    entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],
+    entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }], notifications: { channels },
     permissions: [{ permission: "notifications:write", reason: "notify" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   };
@@ -192,7 +203,7 @@ test("PR-09 / P1-09: notifications.send awaits scope.caller.beforeEffect() and q
     grants: ["notifications:write"], requireGrant: () => {},
   } as never;
   const record = { install_id: "pr09-install", plugin_id: id, installation_generation: "1", state: "running" } as never;
-  const client = pluginNotificationsFor(manifest, context, store.db, DEMO_PROJECT_ID, () => {}, () => record)!;
+  const client = pluginNotificationsFor(manifest, context, directory, DEMO_PROJECT_ID, () => {}, () => record)!;
 
   let beforeEffectCalls = 0;
   const definition: ActionDefinition = {
@@ -218,10 +229,10 @@ test("PR-09 / P1-09: notifications.send awaits scope.caller.beforeEffect() and q
     /REVOKED_BEFORE_NOTIFY/,
   );
   assert.equal(beforeEffectCalls, 1);
-  assert.deepEqual(new PluginNotificationQueue(store.db).pending(DEMO_PROJECT_ID), []);
+  assert.equal(withPersonNotices(directory, false, ({ all }) => all.current().length) ?? 0, 0);
 });
 
-test("P1-09 notifications.send awaits caller.beforeEffect before writing or flushing", async t => {
+test("P1-09 notifications.send awaits caller.beforeEffect before writing", async t => {
   const f = fixture(t), a = await f.start("notifier");
   const events: string[] = [];
   await assert.rejects(
@@ -236,5 +247,5 @@ test("P1-09 notifications.send awaits caller.beforeEffect before writing or flus
     { code: "actions.forbidden" },
   );
   assert.deepEqual(events, ["beforeEffect"], "send() must await beforeEffect()");
-  assert.deepEqual(f.queued(), [], "refused beforeEffect() writes zero notifications");
+  assert.deepEqual(f.told(), [], "refused beforeEffect() writes zero notifications");
 });

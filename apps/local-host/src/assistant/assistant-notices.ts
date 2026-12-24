@@ -43,17 +43,23 @@ export class AssistantNotices {
     if (before === state) return;
     this.store.observed.set(this.actorId, work.work_id, state);
     if (before === null) return;
+    // The plugin whose time opened this conversation is who tells how that one round ended.
+    const rounds = this.store.rounds(work.work_id), partition = workPartition(work), asked = rounds.length === 1 ? work.told_as : undefined;
     // What it asked before is answered, or asked anew below. What waits in the approval queue is told, and over, from there.
     this.store.notices.over("confirm", `${work.work_id}:`);
     if (state === "running") {
       // The last round's end is old news once another starts; what a job, a sub-task or a plugin handed back stays until the person sees it.
       this.store.notices.settle({ work_id: work.work_id, kinds: ["stuck"] }, "over");
       this.store.notices.over("done", `${work.work_id}:`, `${work.work_id}:result:`);
+      if (work.told_as) this.store.notices.all.close({ owner_id: work.told_as.plugin_id, partition_id: partition, key_prefix: `work:${work.work_id}:` }, "over");
     }
     // One round may ask more than once: each time it comes to ask is told.
-    const round = this.store.rounds(work.work_id).at(-1)?.run_id ?? "none", asks = assistantAsksPerson(state) ? `:${this.now().toISOString()}` : "";
-    const raise = (kind: "confirm" | "stuck" | "done", key: `workbench.assistant-notice.${string}`) =>
-      this.store.notices.raise(kind, workPartition(work), { work_id: work.work_id, text: assistantWords(key, { title: work.title }) }, `${work.work_id}:${round}:${state}${asks}`);
+    const round = rounds.at(-1)?.run_id ?? "none", asks = assistantAsksPerson(state) ? `:${this.now().toISOString()}` : "";
+    const raise = (kind: "confirm" | "stuck" | "done", key: `workbench.assistant-notice.${string}`) => {
+      const notice = { work_id: work.work_id, text: assistantWords(key, { title: work.title }) }, once = `${work.work_id}:${round}:${state}${asks}`;
+      if (asked && kind !== "confirm") this.store.notices.say({ ...asked, partition_id: partition }, asked[kind], notice, `work:${once}`);
+      else this.store.notices.raise(kind, partition, notice, once);
+    };
     // A delegated work reports to the work that asked for it; only what the person must decide reaches them directly.
     if (work.delegated_by && !assistantAsksPerson(state)) return;
     if (work.delegated_by && state === "waiting-input") {

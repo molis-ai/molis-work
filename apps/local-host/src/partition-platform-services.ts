@@ -17,6 +17,7 @@ import { attentionOverviewNotificationRows } from "./attention-reader.js";
 import { dropHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey, hostLog } from "@molis-ai/molis-work-host-base";
 import { outlivesCall } from "./extension-host/marshal.js";
 import { onHostWake } from "./host-endpoint.js";
+import { overviewRemindersRead, ownReminderMoved } from "./notifications/reminders.js";
 import { liveObservation } from "./observation-live.js";
 import type { PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { assertOwnPartitionFile, partitionPluginScope, type PartitionPluginScope } from "./partition-plugin-scope.js";
@@ -307,6 +308,7 @@ export class PartitionPlatformServices {
 
   private *refreshReminders(library: OverviewLibrary, stage: Pick<OverviewIndexStage, "reminders" | "reminder">) {
     yield* this.due.reconcileOverview(library, stage);
+    overviewRemindersRead(this.home, library, key => stage.reminder(key));
     this.timer.arm();
   }
 
@@ -691,7 +693,9 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
     register(input) {
       assertActive();
       assertPluginActionCurrent(instance);
-      return entry(registerPartitionDue(home, owner, input));
+      const record = entry(registerPartitionDue(home, owner, input));
+      ownReminderMoved(home, owner, record.entry_key, record.due_at);
+      return record;
     },
     repeat(entryKey, timing) {
       assertActive();
@@ -703,7 +707,9 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
       assertActive();
       assertPluginActionCurrent(instance);
       const services = runningPartitionPlatformServices(home);
-      return services ? services.cancelDue(owner, entryKey) : withRegistry(registry => registry.cancel(owner, entryKey));
+      const removed = services ? services.cancelDue(owner, entryKey) : withRegistry(registry => registry.cancel(owner, entryKey));
+      ownReminderMoved(home, owner, entryKey);
+      return removed;
     },
     list(request) {
       return read((registry, reader) => registry.entries({ ...request, partition_id: owner.partition_id, install_id: owner.install_id, source: "plugin" }, reader));

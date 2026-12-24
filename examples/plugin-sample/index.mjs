@@ -60,7 +60,7 @@ export default definePlugin({
     const health = async () => ({ ok: true, status: "connected", message: "Local sample is ready" });
     // The declarations every plugin can make, the same as the built-in ones (batch 44 PEQ-05): a blank starting point, 「挂到…」 on its own
     // notes, a resume summary for outside Agents, a write the person confirms in the platform's decision, and a settings section.
-    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid, services.materials);
+    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid, services.materials, services.notifications);
     // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
     return {
       views: [{
@@ -116,7 +116,7 @@ export default definePlugin({
 const NOTE = "sample_note";
 
 /** The sample's notes, kept in its project database (or private KV fallback): `{ id, title, bindings }`, with a revision that moves on every write. */
-function sampleNotes(storage, projectDatabase, pluginId, materials) {
+function sampleNotes(storage, projectDatabase, pluginId, materials, notifications) {
   const read = () => {
     if (projectDatabase) {
       const row = projectDatabase.get("SELECT revision, notes_json FROM sample_notes_state WHERE id = 1");
@@ -190,7 +190,12 @@ function sampleNotes(storage, projectDatabase, pluginId, materials) {
       // Say so when only part of it was read (`coverage`); never pass a part off as the whole.
       return { ...await add(context, () => file_name, text), partial: coverage.truncated || coverage.processed_pages < coverage.total_pages };
     },
-    "helper.write": (context, input) => add(context, () => input.title),
+    // The note first, then what the person is told, under a kind the Manifest declares. The key is this one occurrence, so a repeat says nothing twice.
+    "helper.write": async (context, input) => {
+      const { note } = await add(context, () => input.title);
+      await notifications.send({ channel_id: "helper-done", key: "written:" + note.id, title: t.text("notes.notification.helper-wrote"), body: note.title, open: { surface: pluginId, id: note.id } });
+      return { note };
+    },
     // The plugin's own say on the helper's goal (`agent.conversation_board`), from what it keeps, never from what the model said.
     "helper.check": () => ({ status: read().notes.length ? "met" : "continue" }),
     // 「挂到…」: another object hung on one of the sample's notes, in the platform's relation shape (`definePlacementRelationAction`):
@@ -243,12 +248,10 @@ function sampleNotes(storage, projectDatabase, pluginId, materials) {
         target: { subject: { kind: NOTE, id: "all" }, version: String(state.revision) }, commands: { clear: {} } };
     },
     "notes.clear": async context => {
-      const cleared = await write(context, state => {
-        const count = state.notes.length;
-        state.notes = [];
-        return count;
-      });
-      return { cleared };
+      const cleared = await write(context, state => state.notes.splice(0).map(note => note.id));
+      // Nothing is left to open: what was said about these notes is over.
+      for (const id of cleared) await notifications.settle({ id });
+      return { cleared: cleared.length };
     },
     "settings.read": (_caller, input) => {
       const requested = input?.keys;

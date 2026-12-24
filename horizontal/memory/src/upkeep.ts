@@ -72,7 +72,7 @@ export function createMemoryUpkeep(ports: {
   projectExists?(projectId: string): Promise<boolean | null>;
   disableMemory(caller: MemoryCaller, memoryId: string): Promise<unknown>;
   recordChange(caller: MemoryCaller, input: { kind: MemoryChangeKind; spaces: MemorySpaces; memory_id: string; text: string;
-    by: MemoryActor; rule: null; reason: null; undo: MemoryUndoPlan | null; applied_version: number }): MemoryChangeRecord;
+    by: MemoryActor; rule: null; reason: null; undo: MemoryUndoPlan | null; applied_version: number; memory_kind: MemoryChangeRecord["memory_kind"] }): MemoryChangeRecord;
 }) {
   const startedAt = ports.startedAt ?? ports.now().toISOString();
   const pending = (caller: MemoryCaller) => pendingUpkeepSteps(ports.ledger, caller.actor_id);
@@ -273,7 +273,7 @@ export function createMemoryUpkeep(ports: {
         const by = !request ? "unknown" : Object.values(request.steps).some(step => step.kind === "promote" || step.kind === "settleInto") ? "policy" : request.by;
         const change = version === 1 ? "created" : MISSED_VERSION[one?.step.kind.split(":")[0] ?? ""] ?? "edited";
         ports.ledger.addRevision(memory_id, { version, change, by, at: new Date(entry.updated_at_ms).toISOString() });
-        if (request && kind) ports.recordChange({ ...caller, operation_id: request.id }, { kind, spaces: meta.spaces, memory_id,
+        if (request && kind) ports.recordChange({ ...caller, operation_id: request.id }, { kind, spaces: meta.spaces, memory_kind: meta.kind, memory_id,
           text: entry.text, by, rule: null, reason: null, applied_version: version, undo: undoing ? null : editUndo(decided!) });
         const undone = undoing ? ports.ledger.change(undoing) : null;
         if (undone) ports.ledger.saveChange({ ...undone, state: "undone", undone_by: by, undoable: false });

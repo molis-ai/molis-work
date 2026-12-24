@@ -512,7 +512,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
     deletingProject: () => undefined,
     forgettingPhase: () => { throw new Error("not read by session-only purge authorization"); },
     prefsIn: () => { throw new Error("not read by session-only purge authorization"); },
-    lastSpaces: () => [], bindableSpaces: () => { throw new Error("not read by session-only purge authorization"); },
+    lastKnown: () => ({ spaces: [] }), bindableSpaces: () => { throw new Error("not read by session-only purge authorization"); },
   };
   const runtimePolicy = memoryRuntimePolicy(() => policyOwner);
   const codingCaller = {

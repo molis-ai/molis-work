@@ -38,7 +38,7 @@ async function fixture(t: TestContext, onAuthorize?: (caller: AgentMemoryCaller,
   const owner: MemoryRuntimePolicyOwner = { alive: () => alive,
     forgettingPhase: () => service.forgettingPhase(),
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
-    lastSpaces: () => [], bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access }, automatic),
+    lastKnown: () => ({ spaces: [] }), bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access }, automatic),
     projectExists: id => projectCheck ? projectCheck(id) : Promise.resolve(projects.has(id)), deletingProject: () => undefined };
   const options = { ...memoryRuntimePolicy(() => registered ? owner : undefined), promotion: {
     policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,

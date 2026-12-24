@@ -747,7 +747,7 @@
   "tests/memory-reader-boundary.test.ts": 14,
   "tests/memory-formation-spaces.test.ts": 7,
   "tests/memory-read-authority.test.ts": 6,
-  "tests/memory-spaces-runtime-policy.test.ts": 5,
+  "tests/security-invariants-memory-runtime-policy.test.ts": 5,
   "tests/memory-classification-edit.test.ts": 7,
   "tests/memory-clear-restart.test.ts": 6,
   "tests/memory-command-context.test.ts": 12,

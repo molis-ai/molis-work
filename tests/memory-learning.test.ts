@@ -301,7 +301,7 @@ async function queuedLearning(t: test.TestContext) {
     forgettingPhase: () => service.forgettingPhase(),
     alive: () => memoryAlive,
     prefsIn: (space: string) => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
-    lastSpaces: () => [], bindableSpaces: (reader: Parameters<MemoryService["bindableSpaces"]>[0], automatic?: boolean) => service.bindableSpaces(reader, automatic),
+    lastKnown: () => ({ spaces: [] }), bindableSpaces: (reader: Parameters<MemoryService["bindableSpaces"]>[0], automatic?: boolean) => service.bindableSpaces(reader, automatic),
     projectExists: async (project: string) => project === "project-q4", deletingProject: () => undefined,
   };
   // Observe the capability actually bound by production backend.withCaller/withExecution, preserving every guard.

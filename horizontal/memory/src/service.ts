@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AgentMemorySourceRef, AgentMemorySourceSnapshot, AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type {
   MemoryApplies, MemoryBasis, MemoryBatchRequest, MemoryCandidate, MemoryChange, MemoryChangeKind,
-  MemoryChangeRecord, MemoryChangeRequest, MemoryChangeResult, MemoryEvidence, MemoryEvidenceInput,
+  MemoryChangeRecord, MemoryChangeRequest, MemoryChangeResult, MemoryEvidence, MemoryEvidenceInput, MemoryFormalKind,
   MemoryHistoryResponse, MemoryItem, MemoryKind, MemoryListRequest, MemoryListResponse,
   MemoryOperationsQuery, MemoryPageRequest, MemoryPageResponse, MemoryPair, MemoryPrefs,
   MemoryPrefsChange, MemoryPrefsView, MemoryPreset, MemoryRecallRequest, MemoryRecallResponse,
@@ -53,11 +53,13 @@ export class MemoryService {
     const date = (at?: string) => formatMemoryDate(ports.locale, ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, at ?? now());
     const recordChange = (caller: MemoryCaller, input: { kind: MemoryChangeKind; spaces: MemorySpaces; memory_id: string | null; text: string;
       by: MemoryChange["by"]; rule: string | null; policy?: MemoryChange["policy"]; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: MemoryUndoPlan | null; applied_version?: number;
-      content?: MemoryChangeRecord["content"] }): MemoryChangeRecord => {
+      content?: MemoryChangeRecord["content"]; memory_kind?: MemoryChangeRecord["memory_kind"] }): MemoryChangeRecord => {
+      // What a change does not touch is as it was last noted.
+      const memory_kind = input.memory_kind ?? (input.memory_id ? this.lastKnown(input.memory_id).kind : undefined);
       const record: MemoryChangeRecord = {
         change_id: caller.operation_id ? `change-${caller.operation_id}:${input.kind}:${input.memory_id ?? "all"}` : `change-${newId()}`,
         ...(caller.operation_id ? { operation_id: caller.operation_id } : {}), ...(input.applied_version !== undefined ? { applied_version: input.applied_version } : {}),
-        actor_id: caller.actor_id, kind: input.kind, memory_id: input.memory_id, spaces: input.spaces,
+        actor_id: caller.actor_id, kind: input.kind, memory_id: input.memory_id, spaces: input.spaces, ...(memory_kind ? { memory_kind } : {}),
         text: input.text, by: input.by, rule: input.rule,
         ...(input.policy ? { policy: input.policy } : {}), ...(input.trigger_evidence?.length ? { trigger_evidence: input.trigger_evidence } : {}),
         reason: input.reason, work: caller.work ?? null, at: now().toISOString(), undoable: !!input.undo, state: "active", undo: input.undo,
@@ -81,7 +83,7 @@ export class MemoryService {
       recordChange(caller, { kind: "cleared", spaces, memory_id: null, text: "", by: "person", rule: null, undo: null,
         reason: tryUiText("workbench.memory.change.cleared", { count: removed }) ?? `Cleared ${removed} memories` });
     };
-    const lastSpaces = (memoryId: string): MemorySpaces => ports.ledger.changesOf(memoryId)[0]?.spaces ?? [];
+    const lastSpaces = (memoryId: string): MemorySpaces => [...this.lastKnown(memoryId).spaces];
     const recordRemoved = (caller: MemoryCaller, memory_id: string): void => {
       recordChange(caller, { kind: "removed", spaces: lastSpaces(memory_id), memory_id, text: "", by: "person", rule: null, reason: null, undo: null });
     };
@@ -159,7 +161,10 @@ export class MemoryService {
   }
 
   /** Where a memory is used, as the log last recorded it; none for one it does not know. */
-  lastSpaces(memoryId: string): readonly string[] { return this.ports.ledger.changesOf(memoryId)[0]?.spaces ?? []; }
+  lastKnown(memoryId: string): { spaces: MemorySpaces; kind?: MemoryFormalKind } {
+    const last = this.ports.ledger.changesOf(memoryId)[0];
+    return { spaces: last?.spaces ?? [], ...(last?.memory_kind ? { kind: last.memory_kind } : {}) };
+  }
 
   prefsFor(actorId: string, scope: MemoryScope, projectId: string | null): MemoryPrefs { return this.preferences.prefsFor(actorId, scope, projectId); }
   prefs(caller: MemoryCaller, scope?: MemoryScope): MemoryPrefsView { return this.preferences.prefs(caller, scope); }

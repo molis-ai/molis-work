@@ -8,7 +8,7 @@ import { memoryRuntimePolicy } from "@molis-ai/molis-work-app-local-host";
 import { memoryServiceHome, STORE } from "./fixtures/memory-service-home.js";
 
 // The App is asked once per memory operation: whether this caller may still read every space it was bound to, or write where it works.
-// Which memory is used in which space is the store's own match on the memory's tags (memory-spaces.test.ts), never asked here.
+// Which memory is used in which space is the store's own match on the memory's tags (security-invariants-memory-spaces.test.ts), never asked here.
 type Policy = ReturnType<typeof memoryRuntimePolicy>;
 type Request = Parameters<Policy["authorize"]>[1];
 const PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -22,14 +22,14 @@ function request(operation: Request["operation"], options: { origin?: Request["o
 }
 async function fixture(t: TestContext) {
   const home = await memoryServiceHome(t, { projects: ["project-a"] }), service = await home.open();
-  const prefs = { personal: defaultPrefs(), project: defaultPrefs() }, off = new Set<string>(), usedIn = new Map<string, string[]>();
+  const prefs = { personal: defaultPrefs(), project: defaultPrefs() }, off = new Set<string>(), known = new Map<string, { spaces: string[]; kind?: string }>();
   let linked = false;
   const access = { mayUse: (space: string) => !off.has(space), crosses: () => linked, projects: () => ["project-a"] };
   const prefsIn = (space: string) => prefs[switchesOf(space).scope];
   const policy = memoryRuntimePolicy(() => ({ alive: () => true, forgettingPhase: () => service.forgettingPhase(), prefsIn,
-    lastSpaces: id => usedIn.get(id) ?? [], bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (_actor, scope) => prefs[scope], access }, automatic),
+    lastKnown: id => known.get(id) ?? { spaces: [] }, bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (_actor, scope) => prefs[scope], access }, automatic),
     projectExists: async id => id === "project-a", deletingProject: () => undefined }));
-  return { policy, off, usedIn, decide: (who: AgentMemoryCaller, one: Request) => policy.authorize(who, one),
+  return { policy, off, known, decide: (who: AgentMemoryCaller, one: Request) => policy.authorize(who, one),
     allowed: async (who: AgentMemoryCaller, one: Request) => (await policy.authorize(who, one)).allowed,
     link: (on: boolean) => { linked = on; }, set: (which: "personal" | "project", next: Partial<MemoryPrefs>) => { prefs[which] = { ...prefs[which], ...next }; } };
 }
@@ -111,9 +111,15 @@ test("a plugin's AI is closed to experiences in the store itself, and stores onl
   assert.deepEqual((await f.decide(agent, request("read", { id: null }))).restrictions, [{ kinds: ["experience", "habit", "project-decision"], read: "none" }]);
   assert.equal((await f.decide(caller, request("read", { id: null }))).restrictions, undefined);
   // Named, a memory is judged by where it is used: the person's own background stays closed though this project's facts are open.
-  const closed = async (id: string) => (await f.decide(agent, request("read", { id }))).restrictions?.[0]?.kinds;
-  f.usedIn.set("here", ["project-a"]); f.usedIn.set("own", ["*"]);
-  assert.deepEqual([await closed("here"), await closed("own"), await closed("unknown")], [["experience", "habit", "project-decision"], ["fact", "experience", "habit", "project-decision"], ["fact", "experience", "habit", "project-decision"]]);
+  const closed = async (...ids: string[]) => { const one = request("read", { id: null }), said = await f.decide(agent, { ...one, refs: ids.map(id => ({ kind: "memory", id, revision: 1 })) } as Request);
+    return said.allowed ? said.restrictions?.[0]?.kinds : "refused"; };
+  f.known.set("here", { spaces: ["project-a"], kind: "fact" }); f.known.set("own", { spaces: ["*"], kind: "fact" });
+  f.known.set("rule", { spaces: ["*"], kind: "convention" }); f.known.set("lesson", { spaces: ["project-a"], kind: "experience" });
+  assert.deepEqual([await closed("here"), await closed("rule"), await closed("unknown")], [["preference", "convention", "experience", "habit", "project-decision"],
+    ["preference", "fact", "experience", "habit", "project-decision"], ["fact", "experience", "habit", "project-decision"]]);
+  assert.deepEqual([await closed("own"), await closed("lesson"), await closed("rule", "own")], ["refused", "refused", "refused"]);
+  // Several asked for at once: one used everywhere does not close this project's facts beside it.
+  assert.deepEqual(await closed("rule", "here"), ["preference", "experience", "habit", "project-decision"]);
   const store = async (who: AgentMemoryCaller, meta: { kind: string; namespace?: string; spaces: string[] }) =>
     (await f.policy.authorize(who, request("save"), undefined, { meta: { kind: meta.kind, ...(meta.namespace ? { namespace: meta.namespace } : {}), applies_when: { spaces: meta.spaces } } } as never)).allowed;
   const plugin: AgentMemoryCaller = { ...agent, consumer: "plugin" };

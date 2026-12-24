@@ -300,7 +300,7 @@ Write gate → storage → recall → last use → view and undo in Settings. Me
 | 5 | Last use | `MemoryService.settleUses` | A Run's receipt of an answered request → one line for a memory and a piece of work, the latest 20 → "Recently used for" in Settings | The Host, from its own Run | — | The log of changes and uses holds no words of a memory; after a memory is deleted, its candidates and pairings are purged too |
 | 6 | View and undo | Settings page `apps/workbench/src/settings-capability-tabs.ts` → `/api/memory/overview`, `/api/memory/changes/<id>/undo` | Change → undo (a write is deleted, a replacement restored, a disabled or merged entry re-enabled) | Only the person can undo | `memoryErrors.invalid(...)` (this change cannot be undone) | The change is marked `undone` |
 
-**Tests that guard it**: `tests/memory-service.test.ts`, `tests/memory-actions.test.ts`, `tests/memory-spaces.test.ts`, `tests/memory-scopes.test.ts`, `tests/memory-mcp.test.ts`, `tests/memory-agent-runs.test.ts`, `tests/memory-learning.test.ts`, `tests/memory-upkeep.test.ts`, `tests/assistant-memory.test.ts`.
+**Tests that guard it**: `tests/memory-service.test.ts`, `tests/memory-actions.test.ts`, `tests/security-invariants-memory-spaces.test.ts`, `tests/memory-scopes.test.ts`, `tests/memory-mcp.test.ts`, `tests/memory-agent-runs.test.ts`, `tests/memory-learning.test.ts`, `tests/memory-upkeep.test.ts`, `tests/assistant-memory.test.ts`.
 
 **Current state and gaps**
 

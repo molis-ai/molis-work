@@ -753,6 +753,8 @@ export type MemoryUndoPlan = { action: "remove" } | { action: "restore"; version
  */
 export interface MemoryChangeRecord extends MemoryChange {
   operation_id?: string;
+  /** What kind the memory is after this change; absent on what names none. The store's question names a memory and says nothing of it. */
+  memory_kind?: MemoryFormalKind;
   /** The formal version this change actually applied; automatic undo never rebases onto a later edit. */
   applied_version?: number;
   actor_id: string;

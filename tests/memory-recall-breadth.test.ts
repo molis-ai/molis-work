@@ -29,7 +29,7 @@ test("the project memory that fits the task is found behind a thousand personal 
   let service!: MemoryService, offered: { position: number; text: string }[] = [];
   const owner: MemoryRuntimePolicyOwner = { alive: () => true, forgettingPhase: () => service.forgettingPhase(),
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(caller.actor_id, scope, project_id); },
-    lastSpaces: () => [], bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access: openAccess }, automatic),
+    lastKnown: () => ({ spaces: [] }), bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access: openAccess }, automatic),
     projectExists: async id => id === project, deletingProject: () => undefined };
   const choose: HostTextGeneration = async (prompt, options) => {
     await options?.beforeDispatch?.();

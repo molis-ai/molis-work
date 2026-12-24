@@ -26,6 +26,8 @@ export function beforeSendFailure(error: unknown, readText: ReadText): Error {
 interface Entry extends ComposerHeldMessage {
   /** The window that wrote it. Once that one is gone the next window takes it over. */
   readonly from: string;
+  /** The tab that window was in: loaded again, it comes back to its own draft first. */
+  readonly tab: string;
   readonly draft?: true;
   /** In a team space: what the box held before the person typed. Leaving the team gives back only what was added to it. */
   readonly base?: string;
@@ -37,7 +39,7 @@ interface EntryList {
   change(next: (now: readonly Entry[]) => readonly Entry[]): Promise<readonly Entry[]>;
 }
 /** Which windows are open now. */
-export interface OpenWindows { readonly id: string; others(): Promise<ReadonlySet<string>> }
+export interface OpenWindows { readonly id: string; readonly tab: string; others(): Promise<ReadonlySet<string>> }
 
 export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   write(text: string): Promise<unknown>;
@@ -143,40 +145,38 @@ function teamList(key: string, route: string, api: Api): EntryList {
  * `handedOver`: the draft before this one is still leaving the list for its conversation.
  */
 function createNewDraft(list: EntryList, windows: OpenWindows, evidence: boolean, handedOver?: Promise<unknown>): Draft {
-  // What the box was last given or saved, and the entry of this window that the next save replaces.
-  let saved: Entry | undefined, replaces: string | undefined;
+  // What the box was last given or saved, what it had before that, and what of this window's the list has.
+  let saved: Entry | undefined, previous: Entry | undefined, stored: string | undefined;
   // `unsaved`: the list does not have `saved` yet. `looked`: the box had words or was read, so another open window's draft stays out of it.
   let unsaved = false, unchanged = false, looked = false, queued = false, pending: Promise<unknown> | undefined;
   let typed: { value: string; base: string } | undefined;
   /** The messages kept or offered here. */
   const known = new Map<string, Entry>();
   const mine = (one: Entry) => Boolean(one.draft) && one.from === windows.id;
+  const owner = { from: windows.id, tab: windows.tab };
   /** What the box shows of the list. */
-  const shown = (now: readonly Entry[], others: ReadonlySet<string>) => now.find(mine) ?? now.find(one => one.id === saved?.id)
-    ?? lastDraft(now, one => !others.has(one.from) && !known.has(one.id)) ?? (looked ? undefined : lastDraft(now));
-  /** What was typed over: text put back without an input event is still what it was. */
-  const baseOf = (text: string) => {
-    if (typed?.value === text) return typed.base;
-    return [...known.values()].find(one => one.text === text)?.base;
+  const shown = (now: readonly Entry[], others: ReadonlySet<string>) => {
+    const left = now.filter(one => !others.has(one.from) && !known.has(one.id));
+    return now.find(mine) ?? now.find(one => one.id === saved?.id) ?? lastDraft(left, one => one.tab === windows.tab) ?? lastDraft(left) ?? (looked ? undefined : lastDraft(now));
   };
+  /** What was typed over: text put back without an input event is still what it was. */
+  const baseOf = (text: string) => typed?.value === text ? typed.base : [previous, ...known.values()].find(one => one?.text === text)?.base;
   /** A closed window's draft that is in the box now is this window's, unless another one was first. */
-  const takeOver = (left: Entry) => list.change(now => {
-    if (!now.some(one => one.id === left.id && one.from === left.from)) return now;
-    replaces = left.id;
-    return now.map(one => one.id === left.id ? { ...one, from: windows.id } : one);
-  });
+  const takeOver = (left: Entry) => list.change(now => now.some(one => one.id === left.id && one.from === left.from)
+    ? now.map(one => one.id === left.id ? { ...one, ...owner } : one) : now);
   const save = (text: string) => {
     const base = evidence ? baseOf(text) : undefined;
-    const edit = saved = text ? { id: crypto.randomUUID(), text, from: windows.id, draft: true, ...(base === undefined ? {} : { base }) } : undefined;
+    previous = saved;
+    const edit = saved = text ? { id: crypto.randomUUID(), text, ...owner, draft: true, ...(base === undefined ? {} : { base }) } : undefined;
     draft.savedEdit = saved?.id;
     looked = unsaved = true;
-    const written = () => { replaces = edit?.id; if (saved === edit) unsaved = false; };
+    const written = () => { stored = edit?.id; if (saved === edit) unsaved = false; };
     // Only the last of the edits made during a slow write is written after it.
     if (queued) { void pending!.then(written, () => undefined); return pending!; }
     queued = true;
     const writing = pending = list.change(now => {
       queued = false;
-      const rest = now.filter(one => !mine(one) && one.id !== replaces);
+      const rest = now.filter(one => !mine(one) && one.id !== stored);
       return saved && mine(saved) ? [...rest, saved] : rest.length === now.length ? now : rest;
     });
     writing.then(written, () => { queued = false; if (pending === writing) pending = undefined; });
@@ -188,10 +188,10 @@ function createNewDraft(list: EntryList, windows: OpenWindows, evidence: boolean
       if (draft.sending) return draft.left ?? "";
       // A refused send stays with this window's attachments across conversation switches, and words that could not be saved are only here.
       if (!unchanged && !unsaved) {
-        draft.reading = {};
+        const reading = draft.reading = {};
         const now = await list.read(), others = await windows.others();
-        // Taken away by the person writing here meanwhile.
-        if (draft.reading) {
+        // Another one when the person wrote here meanwhile, or came back again.
+        if (draft.reading === reading) {
           delete draft.reading;
           saved = shown(now, others);
           // Not waited for: from here on what the person writes comes after these words, not instead of them.
@@ -213,7 +213,8 @@ function createNewDraft(list: EntryList, windows: OpenWindows, evidence: boolean
       const sent = saved;
       unchanged = unsaved = false;
       saved = typed = undefined;
-      if (sent) await list.change(now => without(now, sent.id));
+      // An older version of it goes too, when the last one could not be saved. Words written since then stay.
+      if (sent) await list.change(now => now.filter(one => one.id !== sent.id && !(mine(one) && one.id !== saved?.id)));
     },
     // A closed window's draft is still a draft of a new conversation: it waits for the next one.
     async ownHeld() {
@@ -229,14 +230,14 @@ function createNewDraft(list: EntryList, windows: OpenWindows, evidence: boolean
         return held.map(asMessage);
       },
       keep(message) {
-        const base = evidence ? baseOf(message.text) : undefined, one = { ...asMessage(message), from: windows.id, ...(base === undefined ? {} : { base }) };
+        const base = evidence ? baseOf(message.text) : undefined, one = { ...asMessage(message), ...owner, ...(base === undefined ? {} : { base }) };
         known.set(one.id, one);
         return list.change(now => [...without(now, one.id), one]);
       },
       drop: id => list.change(now => without(now, id)),
     },
     ...(evidence ? { capture(text: string, before?: string) {
-      if (before !== undefined) typed = { value: text, base: typed?.value === before ? typed.base : before };
+      if (before !== undefined) typed = { value: text, base: baseOf(before) ?? before };
       else if (typed?.value !== text) typed = undefined;
       return save(text);
     } } : {}),

@@ -254,8 +254,9 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
       body: { key: "workflows.auto.notice.count", args: textArgs({ count: waitsIn(run).size || 1 }) }, open: { surface: WORKFLOWS_PLUGIN_ID, id: run.workflow_id } });
   };
 
-  /** What was said about a workflow is over: nothing of the run waits for the person any more, or it was stopped or deleted. */
+  /** The person dealt with something of a workflow: what was said about it is over, unless a run of its own still waits for them. */
   const dealt = async (workflowId: string): Promise<void> => {
+    if (ports.read(store => store.openRuns(workflowId)).some(run => goesByItself(run) && waitsIn(run).size > 0)) return;
     // What was done about it stands, also when taking down what was said does not work.
     await ports.notifications?.settle({ id: workflowId }).catch(() => undefined);
   };
@@ -315,7 +316,7 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
   /** Whether it starts by itself as it stands: what it began by itself may go on. */
   const starts = (workflowId: string): boolean => ports.read(store => startsIn(store, workflowId));
 
-  return { dealt, waits: (run: WorkflowRun): boolean => waitsIn(run).size > 0, view, starts, startsIn, edited, keep, look, review, open, close, stopOwn, due, recheck, begin, carriesOn, resume, agreedNow };
+  return { dealt, view, starts, startsIn, edited, keep, look, review, open, close, stopOwn, due, recheck, begin, carriesOn, resume, agreedNow };
 }
 export type Auto = ReturnType<typeof createAuto>;
 

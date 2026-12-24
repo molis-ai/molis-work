@@ -141,8 +141,9 @@ test("125-3a reading the overview again says whether a time already reached is g
   let now = new Date("2026-11-24T10:00:00.000Z");
   const due = openDueRegistry(home, { now: () => now });
   const read = (times: Record<string, string>) => {
-    const pages = due.reconcileOverview(A, { reminders: function* () { yield Object.entries(times).map(([entry_key, due_at]) => ({ entry_key, due_at })); }, reminder: key => times[key] ?? null });
-    for (;;) { const step = pages.next(); if (step.done) return step.value; }
+    let gone = false;
+    for (const _ of due.reconcileOverview(A, { reminders: function* () { yield Object.entries(times).map(([entry_key, due_at]) => ({ entry_key, due_at })); }, reminder: key => times[key] ?? null }, () => { gone = true; })) { /* one page */ }
+    return gone;
   };
   try {
     const first = "2026-11-24T10:30:00.000Z", second = "2026-11-24T11:00:00.000Z";

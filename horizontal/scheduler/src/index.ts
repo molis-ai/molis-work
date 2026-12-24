@@ -155,13 +155,12 @@ export class DueRegistry {
 
   /**
    * Reconcile bounded groups against the completed projection. A restarted refresh reads the actual outstanding entries and receipts.
-   * Answers whether a time already reached no longer stands: what it told is over.
+   * `gone` hears at once that a time already reached no longer stands, so that what it told can be taken down, also after a refresh that was cut short.
    */
-  *reconcileOverview(owner: DueEntryOwner, stage: Pick<OverviewIndexStage, "reminders" | "reminder">): Generator<void, boolean> {
+  *reconcileOverview(owner: DueEntryOwner, stage: Pick<OverviewIndexStage, "reminders" | "reminder">, gone?: () => void): Generator<void> {
     checkOwner(owner);
     const ids = [owner.install_id, owner.partition_id] as const;
     const scope = "install_id = ? AND partition_id = ? AND source = 'overview'", at = this.now().toISOString();
-    let over = false;
     for (const table of ["due_entries", "due_done"]) {
       const keys = this.db.prepare(`SELECT DISTINCT entry_key FROM ${table} WHERE ${scope} AND entry_key > ? ORDER BY entry_key LIMIT 200`);
       const prune = this.db.prepare(`DELETE FROM ${table} WHERE ${scope} AND entry_key = ? AND due_at IS NOT ? RETURNING due_at`);
@@ -172,7 +171,8 @@ export class DueRegistry {
           for (const { entry_key } of page) {
             cursor = String(entry_key);
             const desired = stage.reminder(cursor);
-            for (const gone of prune.all(...ids, cursor, desired === null ? null : iso(desired))) over ||= String(gone.due_at) <= at;
+            const pruned = prune.all(...ids, cursor, desired === null ? null : iso(desired));
+            if (pruned.some(row => String(row.due_at) <= at)) gone?.();
           }
         });
         if (page.length < 200) break;
@@ -193,7 +193,6 @@ export class DueRegistry {
         }
       });
     }
-    return over;
   }
 
   /** Clears an installation's entries, in one partition (it was disabled there) or in all of them (it was uninstalled). */

@@ -306,8 +306,12 @@ export class PartitionPlatformServices {
     running.bind(this.home, this);
   }
 
+  /** The libraries that lost a reminder time already reached, until what it told is taken down. */
+  private readonly toldOver = new Set<string>();
   private *refreshReminders(library: OverviewLibrary, stage: Pick<OverviewIndexStage, "reminders" | "reminder">) {
-    if (yield* this.due.reconcileOverview(library, stage)) overviewRemindersRead(this.home, library, key => stage.reminder(key));
+    const key = JSON.stringify([library.plugin_id, library.partition_id]);
+    yield* this.due.reconcileOverview(library, stage, () => { this.toldOver.add(key); });
+    if (this.toldOver.has(key) && overviewRemindersRead(this.home, library, entry => stage.reminder(entry))) this.toldOver.delete(key);
     this.timer.arm();
   }
 

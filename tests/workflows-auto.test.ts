@@ -127,6 +127,23 @@ test("a run that stops for the person tells them once and how much waits; what t
   assert.deepEqual(s.platform.settled, [id], "stopped: it waits for nobody");
 });
 
+test("what was said is taken down once the last thing that waited is dealt with, sent or read, and not while another run of its own still waits", async () => {
+  const sending = world(), { workflow_id: sends } = await made(sending, flow(letter));
+  await sending.open(sends); sending.people("1"); await sending.due(sends);
+  const one = await sending.last(sends), send = one.items[EACH]![0]!.steps[0]!.send!;
+  await sending.decide(w.send as never, { id: one.run.run_id, step: LETTER, item: "1", version: send.version, action: send.action, input: send.input }); await sending.settled();
+  assert.deepEqual([(await sending.last(sends)).run.state, sending.platform.settled], ["done", [sends]]);
+
+  const reading = world(), { workflow_id: reads } = await made(reading, flow({ step_id: "step-look1", type: "review", uses: [{ step: EACH, path: "item.name" }] }));
+  await reading.open(reads); reading.people("1"); await reading.due(reads);
+  const waits = await reading.last(reads), own = await reading.call(w.start, { id: reads });
+  await reading.settled();
+  await reading.call(w.stop, { id: own.run.run_id });
+  assert.deepEqual([(await reading.call(w.run, { id: waits.run.run_id })).run.state, reading.platform.settled], ["waiting", []], "the person's own run is another matter");
+  await reading.call(w.answer, { id: waits.run.run_id, step: "step-look1", item: "1", answer: "read" }); await reading.settled();
+  assert.deepEqual([(await reading.call(w.run, { id: waits.run.run_id })).run.state, reading.platform.settled], ["done", [reads]]);
+});
+
 test("what comes to wait after they dealt with something is told again", async () => {
   const s = world(), { workflow_id: id } = await made(s, flow(letter, { step_id: "step-look1", type: "review", uses: [{ step: EACH, path: "item.name" }] }));
   await s.open(id); s.people("1"); await s.due(id);

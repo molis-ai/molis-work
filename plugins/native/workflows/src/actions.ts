@@ -293,7 +293,6 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   const isLapsed = (runId: string): boolean => ports.read(store => lapsed(store, runId));
   /** Goes on after the person dealt with something: a run that is the workflow's own as the workflow, while that is on, any other as the person. */
   const goesOnAfter = async (run: WorkflowRun): Promise<void> => {
-    if (!auto.waits(run)) await auto.dealt(run.workflow_id);
     // Whatever carries it on, or is about to, takes this up as well.
     if (active.has(run.run_id) || handed.has(run.run_id)) return;
     // Decided at once: nobody may read the run in between and find it cut off.
@@ -490,6 +489,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         if (left) await ports.release(left).catch(() => undefined);
         if (theirs) await doneByPerson(answered, input.step);
         else if (answered.outer ? on : answered.state === "running") await goesOnAfter(on ?? answered);
+        await auto.dealt(answered.workflow_id);
         return view(answered.outer ? ports.read(store => store.run(input.id)) : answered);
       });
     }),
@@ -536,6 +536,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       executor.answered(input.id);
       // The person's nod was for this one send.
       await goesOnFrom(sent);
+      await auto.dealt(sent.workflow_id);
       return view(ports.read(store => store.run(input.id)));
     }),
     bind(workflowsActions.stop, async input => view(await halt(input.id))),

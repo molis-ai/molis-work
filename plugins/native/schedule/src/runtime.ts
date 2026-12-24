@@ -313,7 +313,8 @@ export class ScheduleRuntime {
   async remove(kind: TimerKind, id: string, authority: Pick<ScheduleAuthority, "beforeEffect">): Promise<void> {
     await this.write(authority, (tx, touched) => { touched(kind, id); if (kind === "operation") deleteOperation(tx, id); else deleteTask(tx, id); });
     this.stopOperation(id);
-    await this.services.notifications!.settle({ id });
+    // It is deleted, also when taking down what was said does not work.
+    await this.services.notifications!.settle({ id }).catch(() => undefined);
   }
 
   isRunning(id: string): boolean { return this.#running.has(id); }

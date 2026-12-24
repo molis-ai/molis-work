@@ -9,7 +9,7 @@ const DETAIL = {
   due: "workbench.notification.reminder-due", missed: "workbench.notification.reminder-missed",
   interrupted: "workbench.notification.reminder-interrupted", "interrupted-missed": "workbench.notification.reminder-interrupted-missed",
 } as const;
-/** The kind every plugin has for a time that came. */
+/** The kind of a reminder time in an overview, which a plugin that keeps one has by itself. */
 const REMINDER = { channel_id: REMINDER_CHANNEL_ID, recommended: "strong" } as const;
 
 /** The keys of what one due entry said, one for each of its times; the entry's own key is quoted, so none begins another. */
@@ -29,9 +29,9 @@ export function tellReminder(notices: PersonNotices, reminder: PartitionReminder
 }
 
 type Owner = Pick<NoticeSource, "plugin_id" | "partition_id">;
-const over = (home: string, run: (notices: PersonNotices) => void) => {
+const over = (home: string, run: (notices: PersonNotices) => void): boolean => {
   // Taking down what was told is a projection of the time that went: it cannot fail the write that moved it.
-  try { withPersonNotices(home, false, run); } catch (error) { hostLog.warn("notifications", "reminder_not_settled", error); }
+  try { withPersonNotices(home, false, run); return true; } catch (error) { hostLog.warn("notifications", "reminder_not_settled", error); return false; }
 };
 
 /** A plugin cancelled its own entry, or moved it to `dueAt`: what the entry said at another time is over. */
@@ -40,9 +40,9 @@ export function ownReminderMoved(home: string, { plugin_id, partition_id }: Owne
   over(home, notices => { notices.all.close({ owner_id: plugin_id, partition_id, key_prefix, ...(dueAt === undefined ? {} : { keep_prefix: key_prefix + dueAt }) }, "over"); });
 }
 
-/** A plugin's overview was read again: what was told for a row that has lost its reminder time, or has another, is over. */
-export function overviewRemindersRead(home: string, { plugin_id, partition_id }: Owner, timeOf: (entryKey: string) => string | null): void {
-  over(home, ({ all }) => {
+/** A plugin's overview was read again: what was told for a row that has lost its reminder time, or has another, is over. False when that could not be done now. */
+export function overviewRemindersRead(home: string, { plugin_id, partition_id }: Owner, timeOf: (entryKey: string) => string | null): boolean {
+  return over(home, ({ all }) => {
     const prefix = keysOf("overview");
     for (const told of all.standing(plugin_id, prefix)) {
       if (told.partition_id !== partition_id) continue;

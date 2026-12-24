@@ -150,7 +150,7 @@ export interface PartitionReminder extends Pick<PluginDueReminder, "interrupted"
   readonly late: boolean;
   /** Whether the time is a row's of its overview table or an entry it registered itself. */
   readonly source: "overview" | "plugin";
-  /** The declared kind it is told under; without it, the reminder kind every plugin has. */
+  /** The declared kind it is told under; without it, the platform's reminder kind. */
   readonly channel?: Pick<NotificationChannelDeclaration, "channel_id" | "recommended">;
   readonly title: string;
   readonly body?: OwnedTextRef;

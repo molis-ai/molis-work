@@ -188,6 +188,7 @@ export class ExecutorHandedWorks {
       ...(next === "waiting" && !recovery && conversation?.wait ? { held: conversation.wait } : {}), doing: doingOf(latest), files: filesOf([...rounds.flatMap(round => round.turn_changes ?? []), ...await conversation?.wrote(rounds.map(round => round.ref)) ?? []]), session: { kind: executor.provider.session_kind, id: handed!.session_id } };
   }
 
+  /** The person's own press: what is told as going on ends, the round they went on in there included (the user decided on 2026-12-24). */
   async stop(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ stopped: true }> {
     handingPlugin(caller);
     const { request, handed, found } = await this.#asked(requestId, project, caller);

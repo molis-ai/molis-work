@@ -42,6 +42,7 @@ export interface WebServerOptions {
   account?: AccountHostOptions;
   /** Installation-owned presentation: keep business inert until its account page joins the refresh barrier. */
   accountRegistration?: boolean;
+  /** The device's own space: opening it never forces the first run. */
   localWorkbench?: boolean;
   /** Trusted embedding/test port. Production uses the shared system directory chooser. */
   chooseDirectory?: DirectorySelection;

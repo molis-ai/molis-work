@@ -360,7 +360,6 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     ...networkCommands.host,
     async prepareModelNetwork(request) {
       const isModelCall = request.channel === "model" && !request.imageDownloadOf;
-      if (isModelCall) await dispatchGuards.getStore()?.beforeModel?.();
       const idleMs = isModelCall
         ? (request.idleTimeoutMs ?? (request.timeoutMs < MAX_TIMER_MS ? undefined : dispatchGuards.getStore()?.modelIdleMs))
         : undefined;

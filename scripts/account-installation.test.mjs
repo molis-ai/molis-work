@@ -29,8 +29,8 @@ async function browserCookie(){const result=await page.command('Network.getCooki
 // the product gives a window up to 30 s (account-cohort.ts). Background tabs are throttled on a loaded CI runner, so the waits for
 // that acknowledgement and for the navigation that follows it stay above that window (40 s, 45 s) instead of failing first.
 async function begin(){const state=await json('/api/personal/status?page=integration-owner');let prepared='';if(state.identity){const start=await json('/api/personal/prepare?action=start&page=integration-owner&intent=switch',{});await json('/api/personal/prepare?action=ack&page=integration-owner&id='+start.id,{});const deadline=Date.now()+40000;while(true){const state=await json('/api/personal/status?page=integration-owner');if(state.preparation&&state.preparation.id===start.id&&state.preparation.ready)break;assert.ok(Date.now()<deadline,'all open pages must save and acknowledge account switch');await new Promise(resolve=>setTimeout(resolve,50));}prepared='&page=integration-owner&preparation='+start.id;}const start=await json('/api/personal/'+(state.identity?'switch':'login')+'?returnTo=%2F'+prepared,{});const value=cookie.split('=');await page.command('Network.setCookie',{name:value[0],value:value[1],url:origin,httpOnly:true,sameSite:'Lax'});return start;}
-function navigationTo(matches){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{stop();reject(Error('Expected login navigation'));},45000);const stop=browser.on('Page.frameNavigated',(params,session)=>{if(session===page.sessionId&&!params.frame.parentId&&matches(new URL(params.frame.url))){clearTimeout(timer);stop();resolve();}});});}
-async function openEntry(){const arrived=navigationTo(url=>url.origin===origin&&!url.searchParams.has('accountLogin'));await page.command('Page.navigate',{url:origin});await arrived;await page.wait("document.body?.hasAttribute('data-local-workbench') && !document.body.inert && !!document.querySelector('#mw-account-menu')");}
+function navigationTo(matches,target=page){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{stop();reject(Error('Expected login navigation'));},45000);const stop=browser.on('Page.frameNavigated',(params,session)=>{if(session===target.sessionId&&!params.frame.parentId&&matches(new URL(params.frame.url))){clearTimeout(timer);stop();resolve();}});});}
+async function openEntry(target=page){const arrived=navigationTo(url=>url.origin===origin&&url.searchParams.get('accountEntry')==='1',target);await target.command('Page.navigate',{url:origin});await arrived;await target.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");}
 async function chooseSpace(from, to) {
  const selector='dialog[aria-labelledby="space-switcher-title"][open]';
  await page.wait("document.readyState==='complete' && !document.body.inert && !!document.querySelector('#mw-account-menu [data-personal-action=spaces]:not([hidden])')");
@@ -55,17 +55,15 @@ async function chooseSpace(from, to) {
  if(to==='local')control=rootToken;
  else await readControl();
  assert.equal((await json('/api/spaces')).current.kind,to);
- assert.equal(await page.evaluate("!!document.querySelector('meta[name=molis-local-workbench]')"),to==='local');
 }
-async function expectOtherSpace(other, kind) {
+async function expectSignedInTab(other) {
  const until=Date.now()+15000;
- // Both the login handoff and the space change may replace the background document.
+ // The login handoff replaces the background document.
  while(Date.now()<until){
-   const current=await other.evaluate(`!document.body?.inert && document.querySelector('[data-personal-action=spaces]')?.hidden===false && (document.querySelector('meta[name=molis-local-workbench]')?'local':'personal')`).catch(()=>null);
-   if(current===kind)return;
+   if(await other.evaluate(`!document.body?.inert && !document.body?.hasAttribute('data-account-entry') && document.querySelector('[data-personal-action=spaces]')?.hidden===false`).catch(()=>false))return;
    await new Promise(resolve=>setTimeout(resolve,100));
  }
- assert.fail('Background tab did not join the signed-in '+kind+' space');
+ assert.fail('The tab left on the sign-in page did not follow the sign-in');
 }
 async function login(phone,direct=false,other){await proxy.env.DB.prepare('UPDATE auth_rate_bucket SET expires_at=0').run();let started,previousPage;if(direct){
  // LOGIN-03 / LOGIN-09 Two cold page loads reserve no attempt. The first submit owns the new one.
@@ -75,13 +73,9 @@ async function login(phone,direct=false,other){await proxy.env.DB.prepare('UPDAT
  for(let n=0;n<2;n++){
    await openEntry();
    assert.equal(await page.evaluate("new URL(location.href).searchParams.has('accountLogin')"),false);
-   assert.equal(await page.evaluate("Boolean(document.querySelector('.account-dialog,[data-account-entry]'))"),false);
+   assert.equal(await page.evaluate("Boolean(document.querySelector('#mw-account-menu'))"),false,'nobody signed in: no workbench behind the form');
    assert.equal(startedCount,0);
  }
- await page.click('[data-account-link]');
- await page.click('#mw-account-menu [data-personal-action=login]');
- await page.wait("Boolean(document.querySelector('dialog.account-dialog input[name=password]'))");
- assert.equal(startedCount,0);
  server.off('request',countStarts);
  await page.evaluate(`{const call=window.molisWorkRequest;window.molisWorkRequest=Object.assign(async(...args)=>{const result=await call(...args);if(result?.loginAttempt)window.startedId=result.loginAttempt;return result;},call);}`);
 }else{started=await begin();previousPage=page;page=await browser.page();await page.command('Page.enable');await page.command('Network.enable');await page.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;window.fetch=async(...args)=>{const r=await original(...args);if(!r.ok)window.qaFailure={path:new URL(args[0],location.href).pathname,status:r.status,step:args[1]?.body?JSON.parse(args[1].body).step:undefined,body:await r.clone().json().catch(()=>null)};return r;};})()`});await page.viewport(1440,900);await page.command('Page.navigate',{url:started.loginUrl});}await page.command('Page.bringToFront');await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");if(direct)await page.screenshot(join(evidence,'direct-login.png'));const click=async text=>{await page.evaluate(`{const b=[...document.querySelectorAll('.account-dialog button')].find(b=>b.textContent===${JSON.stringify(text)}&&!b.disabled);if(!b)throw Error('Missing '+${JSON.stringify(text)});document.querySelectorAll('[data-qa]').forEach(b=>b.removeAttribute('data-qa'));b.dataset.qa='';}`);await page.click('[data-qa]');};await page.wait("!document.querySelector('.account-form').hasAttribute('aria-busy')");await click('手机验证');await page.fill('input[name=address]',phone.slice(3));await page.click('.account-form input[type=checkbox]');await page.click('.account-form button[type=submit]');await page.wait("Boolean(document.querySelector('input[name=code]'))");if(direct){
@@ -91,14 +85,12 @@ async function login(phone,direct=false,other){await proxy.env.DB.prepare('UPDAT
  assert.equal((await json('/api/personal/login',{})).loginUrl,started.loginUrl);
 }
 const sent=await proxy.env.DB.prepare('SELECT credential FROM auth_mock_delivery WHERE destination=? ORDER BY created_at DESC LIMIT 1').bind(phone).first();assert.ok(sent);await page.fill('input[name=code]',sent.credential);const completed=direct?navigationTo(url=>url.origin===origin&&!url.searchParams.has('accountLogin')):null;await page.click('.account-form button[type=submit]');if(completed)await completed;await page.wait(direct?"document.readyState==='complete' && !document.body.hasAttribute('data-account-entry')":"Boolean(document.querySelector('[data-account-login-complete]')) && !document.querySelector('.account-dialog')");await browserCookie();const status=await json('/api/personal/status?attempt='+started.loginAttempt);assert.equal(status.ready,true);assert.equal(status.loginCompleted,true);assert.equal(status.viewToken,undefined);
+await readControl();
 if(direct){
- assert.equal(status.space,'local');
- assert.equal((await json('/api/spaces')).current.kind,'local');
- assert.equal((await json('/api/sync')).loginRequired,false);
- if(other)await expectOtherSpace(other,'local');
- await chooseSpace('local','personal');
- if(other)await expectOtherSpace(other,'personal');
-}else await readControl();
+ assert.equal(status.space,'account');
+ assert.equal((await json('/api/spaces')).current.kind,'personal');
+ if(other)await expectSignedInTab(other);
+}
 const account=(await json('/api/account/session')).data;assert.equal(account.state,'AUTHENTICATED');assert.equal(account.user.userId,status.identity.userId);if(previousPage)await browser.command('Target.closeTarget',{targetId:previousPage.targetId});return status;}
 try{
  authOrigin=await listen(authServer);reserved=await reserveLoopbackPort();origin=reserved.origin;
@@ -108,26 +100,18 @@ try{
  configureLocalAccount('dev',{environmentId:'unified-local',environmentKind:'LOCAL',authOrigin,productOrigin:origin,applicationId:'molis-work-unified-local-app',clientId:'molis-work-unified-local',redirectAllowlist:[origin+'/account/callback'],providerMode:'MOCK',deliveryMode:'MOCK'},'installation-test','');
  const boot=()=>createDesktopWebHost({ptyClientFilePath:()=>resolve('dist/web/pty-client.js')})({homeDirectory:home,controlToken:rootToken});server=boot();await reserved.listen(server);
  browser=await ChromeHarness.start(join(home,'chrome'));assert.ok(browser);page=await browser.page();await page.command('Page.enable');await page.command('Network.enable');await page.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;window.fetch=async(...args)=>{const r=await original(...args);if(!r.ok)window.qaFailure={path:new URL(args[0],location.href).pathname,status:r.status,step:args[1]?.body?JSON.parse(args[1].body).step:undefined,body:await r.clone().json().catch(()=>null)};return r;};})()`});await page.viewport(1440,900);
- // LOCAL-03 The device workspace can start and save projects without contacting Auth.
- let authRequests=0;
- const countAuth=()=>{authRequests++;};authServer.on('request',countAuth);
+ // WUA-29 / ASR-02 With nobody signed in every page is the sign-in page, and the device's own space takes nothing.
  await openEntry();
- await page.wait("document.querySelector('#mw-account-menu [data-menu-name]')?.textContent==='未登录'");
- assert.equal(await page.evaluate("document.querySelector('.arrival-tools [data-personal-name]')?.textContent"),'未登录');
- const localProject=(await json('/api/settings/projects',{display_name:'Device only',user_confirmed:true},201)).project;
- assert.ok(existsSync(localProject.database_path));
- const syncPage=navigationTo(url=>url.origin===origin);
- await page.command('Page.navigate',{url:origin+'/settings/sync?desktop=1'});await syncPage;
- await page.wait("!!document.querySelector('[data-sync-login]:not([hidden])')");
- assert.equal(authRequests,0,'local startup, project creation and sync settings never contact Auth');
- await page.click('[data-sync-login]');
- await page.wait("!!document.querySelector('dialog.account-dialog input[name=password]')");
- assert.ok(authRequests>0);authServer.off('request',countAuth);
- await page.evaluate("document.querySelector('dialog.account-dialog').close()");
+ const settingsEntry=navigationTo(url=>url.origin===origin&&url.searchParams.get('accountEntry')==='1');
+ await page.command('Page.navigate',{url:origin+'/settings/sync?desktop=1'});await settingsEntry;
+ await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");
+ await json('/api/settings/projects',{display_name:'Nobody signed in',user_confirmed:true},401);
  assert.equal((await json('/api/personal/status')).identity,null);
  const a=await login('+8613800000611',true);
  await chooseSpace('personal','local');
- assert.ok((await json('/api/settings/projects')).projects.some(p=>p.project_id===localProject.project_id));
+ assert.deepEqual((await json('/api/settings/projects')).projects,[]);
+ const localProject=(await json('/api/settings/projects',{display_name:'Device only',user_confirmed:true},201)).project;
+ assert.ok(existsSync(localProject.database_path));
  await page.click('[data-account-link]');
  await page.click('#mw-account-menu [data-unified-account-link]');
  await page.wait("!!document.querySelector('dialog.account-dialog [data-personal-action=logout]')");
@@ -136,7 +120,6 @@ try{
  const syncSettings=navigationTo(url=>url.origin===origin);
  await page.command('Page.navigate',{url:origin+'/settings/sync?desktop=1'});await syncSettings;
  await page.wait("document.querySelector('[data-sync-status]')?.textContent==='请先切换到个人空间，再进行同步或复制。'");
- assert.equal(await page.evaluate("document.querySelector('[data-sync-login]').hidden"),true);
  const back=navigationTo(url=>url.origin===origin&&url.pathname==='/');
  await page.command('Page.navigate',{url:origin});await back;
  await chooseSpace('local','personal');
@@ -159,23 +142,22 @@ process.stdout.write('PASS installation login A\n');const firstAToken=control;co
  await page.command('Page.bringToFront');
  await page.click('[data-account-link]'); await page.click('#mw-account-menu [data-unified-account-link]');await page.wait("Boolean(document.querySelector('.account-dialog [data-personal-action=logout]'))");
  let cookieCleared=false;server.prependListener('request',(req,res)=>{if(req.url?.startsWith('/api/personal/logout'))res.once('finish',()=>{cookieCleared=String(res.getHeader('set-cookie')).includes('molis-work-session=;')&&String(res.getHeader('set-cookie')).includes('Max-Age=0');});});
- const signedOut=navigationTo(url=>url.origin===origin&&!url.searchParams.has('accountLogin'));await page.click('.account-dialog [data-personal-action=logout]');await signedOut;
- await page.wait("document.body?.hasAttribute('data-local-workbench') && !document.body.inert");
+ const signedOut=navigationTo(url=>url.searchParams.get('accountEntry')==='1');await page.click('.account-dialog [data-personal-action=logout]');await signedOut;
+ await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");
  assert.equal((await json('/api/personal/status',undefined,200,{'x-molis-work-control-token':rootToken})).identity,null);
  assert.equal(cookieCleared,true,'logout clears the authenticated cookie before the new anonymous login begins');
  const afterLogout=await page.command('Network.getCookies',{urls:[origin]});
- assert.equal(afterLogout.cookies.some(c=>c.name==='molis-work-session'),false,'the local workspace must not recreate a session cookie');
+ assert.equal(afterLogout.cookies.some(c=>c.name==='molis-work-session'),false,'the sign-in page must not recreate a session cookie');
  cookie='';assert.equal((await json('/api/personal/status',undefined,200,{'x-molis-work-control-token':rootToken})).identity,null);control=rootToken;
- assert.deepEqual((await json('/api/settings/projects')).projects.map(p=>p.project_id),[localProject.project_id]);
- process.stdout.write('PASS LOCAL-03 offline startup, sync prompt, device and account project isolation\n');
+ await json('/api/settings/projects',undefined,401);
+ process.stdout.write('PASS signed out: the device space is closed, its project is kept\n');
  const other=await browser.page();await other.command('Page.enable');
- await other.command('Page.navigate',{url:origin});
- await other.wait("document.body?.hasAttribute('data-local-workbench') && !document.body.inert && document.querySelector('#mw-account-menu [data-menu-name]')?.textContent==='未登录'");
+ await openEntry(other);
  await page.command('Page.bringToFront');
  await login('+8613800000611',true,other);
  await browser.command('Target.closeTarget',{targetId:other.targetId});
- process.stdout.write('PASS background local tab joins the same authenticated account and space\n');
- process.stdout.write('PASS WUA-29 direct entry, owner resume and real logout/relogin from device workspace\n');
+ process.stdout.write('PASS a tab left on the sign-in page follows a sign-in from another tab\n');
+ process.stdout.write('PASS WUA-29 direct entry, owner resume and real logout/relogin without account menu\n');
  // WUA-30: opening the home while another page prepares must recover without exposing raw JSON or starting a new login.
  await json('/api/personal/status?page=html-wait-owner');
  const waiting=await json('/api/personal/prepare?action=start&page=html-wait-owner&intent=logout',{});
@@ -188,6 +170,6 @@ process.stdout.write('PASS installation login A\n');const firstAToken=control;co
  const recoveryDeadline=Date.now()+10000;while(!recovered){assert.ok(Date.now()<recoveryDeadline,'waiting navigation must retry automatically');await new Promise(resolve=>setTimeout(resolve,50));}stopRecovery();
  await waitPage.wait("document.readyState==='complete' && !document.body.hasAttribute('data-account-entry')");
  process.stdout.write('PASS WUA-30 preparation page recovers automatically and never starts another login\n');
- process.stdout.write('PASS installation real browser logout: account cleared, cookie removed, stable local workspace\n');
+ process.stdout.write('PASS installation real browser logout: account cleared, cookie removed, stable login entry\n');
  process.stdout.write('PASS V2U-04/06/07 real Auth + installation Host + Chrome: same account/session, A/B/A data and credentials, popup, durable restart, old cookie refusal and native reattachment\n');
 }catch(error){process.stderr.write(JSON.stringify(pageEvents)+'\n');if(page){process.stderr.write(JSON.stringify(await page.evaluate('window.qaFailure').catch(()=>null))+'\n');process.stderr.write(String(await page.evaluate('document.body.innerText').catch(()=>''))+'\n');await page.screenshot(join(evidence,'failure.png')).catch(()=>undefined);}throw error;}finally{await reserved?.release();await browser?.close();if(server)await close(server);await close(authServer);await proxy?.dispose();rmSync(home,{recursive:true,force:true});}

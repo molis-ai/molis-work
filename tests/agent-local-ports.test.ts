@@ -150,7 +150,7 @@ test("S-command-sandbox P0-1a: in signed-out stored-owner mode, a sandboxed comm
   assert.equal((await completeInstallationLogin(authRequest, loginUrl, "alice@example.test")).status, 200);
   await closeServer(first);
 
-  // 2. Restart on the same Home without restoring in-memory auth: !ctx.account.current() && ctx.account.hasStoredOwner().
+  // 2. Restart on the same Home: an owner is stored, nobody is signed in to this process.
   let coreOpened = 0;
   let coreRequests = 0;
   const restarted = createSpaceWebServer({ homeDirectory: home, controlToken: rootToken }, options => {

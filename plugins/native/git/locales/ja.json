@@ -664,7 +664,7 @@
     "git.cap.notes-look.description": "次の新しいコメントを、ファイルを変更できるプラグインに渡します。",
     "git.permission.actions-delegate.reason": "プラットフォームのカードで確認して送信した内容を送り、「修正する」を押した内容をほかのプラグインに渡す",
     "git.permission.agent-run.reason": "「修正する」を押したとき、または「PR のコメントを聞く」がオンのとき、プロジェクトのファイルを変更できるプラグインに新しい会話で修正を任せる",
-    "git.project-deletion.data": "未送信の PR の内容",
+    "git.project-deletion.data": "未送信の PR の内容、修正の記録、対応したコメント",
     "git.sends.not-sent": "送信できませんでした。書いた内容は残っているので、もう一度送信できます。",
     "git.sends.refused": "GitHub に受け付けられませんでした。PR が更新された可能性があります。書いた内容は残っているので、最新の状態を確認してから送信してください。",
     "git.sends.signed-out": "GitHub のログイン期限が切れたか権限が足りないため、送信できませんでした。書いた内容は残っています。",

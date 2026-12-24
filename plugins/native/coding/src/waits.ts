@@ -14,7 +14,8 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
 import { readStart } from "./rounds.js";
 import type { CodingSessionRecord } from "./store.js";
-import { codingData, codingErrors, noticeFields, taskFields } from "./words.js";
+import { codingData } from "./model-data.js";
+import { codingErrors, noticeFields, taskFields } from "./words.js";
 
 /** A session view with its wait. */
 export type CodingWaitView = AgentCollaborationSessionView & { wait: AgentCollaborationWait };

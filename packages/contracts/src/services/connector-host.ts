@@ -94,6 +94,27 @@ export interface SourceMaterial {
   readonly published_at?: string;
 }
 
+/** One file a source's item came with, as the pull lists it. Its bytes are read only when something asks for the file (`ConnectorDriver.attachment`). */
+export interface SourceAttachment {
+  /** The provider's own stable id within the item: the same file keeps it on every pull. */
+  readonly attachment_id: string;
+  /** The name the sender gave it. Shown to the person; never used as a path. */
+  readonly name: string;
+  readonly media_type: string;
+  /** As the provider states it, before any download; `null` when it does not say. */
+  readonly byte_length: number | null;
+}
+
+/**
+ * Where the Host reads one file's bytes. The provider answers with an address of its declared origins and, for a service that wraps the
+ * file in JSON, the top-level text field that holds it; the Host downloads and decodes. `content_base64` is for a file so small that the
+ * service already sent it with the item. `refused` is the account being refused: the person has to connect it again.
+ */
+export type SourceAttachmentLocation =
+  | { readonly url: string; readonly json_field?: { readonly name: string; readonly encoding: "base64" | "base64url" } }
+  | { readonly content_base64: string }
+  | { readonly refused: "needs_auth" };
+
 export interface PollDetails {
   readonly outcome: "completed" | "partial" | "failed" | "cancelled" | "reconciliation_required";
   readonly requirement_met: boolean;
@@ -195,6 +216,8 @@ export interface ConnectorDriver {
   readonly driver_id: string;
   health(control: ConnectorCallControl): Promise<ConnectorHealth>;
   poll(input: { cursor: unknown; intent?: Record<string, unknown> }, control: ConnectorCallControl): Promise<ConnectorPollResult>;
+  /** Present when the source's items can come with files. Says where one is; it never downloads it. `null` when the item or the file is gone. */
+  attachment?(input: { item_id: string; attachment_id: string }, control: ConnectorCallControl): Promise<SourceAttachmentLocation | null>;
 }
 
 export interface ConnectorReceipt {

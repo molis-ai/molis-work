@@ -520,7 +520,8 @@ test("Long Goal and earlier words reach the directory reader in full, counting a
     return user.map(turn => turn.text);
   };
   const beforeRestart = await opening();
-  assert.deepEqual((await f.call(project, path(history) + "/compact", {})).body, { status: "nothing" }, "the person's words alone are never compacted");
+  // What the round opened with is shortened; the person's words never are, and a later round still finds them (below).
+  assert.deepEqual((await f.call(project, path(history) + "/compact", {})).body, { status: "compacted" });
   const before = f.providerRequests.length;
   await assert.rejects(invoke("run.start", { session_id: history, task: "plain", material_notice_offsets: [0] }), { code: "agent.capability_unavailable" });
   assert.equal(f.providerRequests.length, before, "a rejected input costs nothing");

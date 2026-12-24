@@ -141,6 +141,8 @@ export function feedItemRecord(item: ModuleFeedItemRecord): FeedItemRecord {
     source_updated_at: item.source_updated_at,
     imported_at: item.imported_at,
     updated_at: item.updated_at,
+    body_omitted: item.body_omitted,
+    attachments: item.attachments,
     materials: item.materials,
   };
 }

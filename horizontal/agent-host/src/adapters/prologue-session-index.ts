@@ -9,6 +9,7 @@ import type { PrologueRewindIntent } from "./prologue-checkpoints.js";
 import type { PrologueSubagentRoot } from "./prologue-subagents.js";
 import type { NodeHost } from "./prologue-node-kit.js";
 import { agentErrors } from "../errors.js";
+import type { ToldOpening } from "../rounds/openings.js";
 import type { PrologueEvent } from "./prologue-stream.js";
 
 /** The one number the index is written and read at: every writer takes it from here. */
@@ -58,7 +59,7 @@ export interface SessionIndex {
    * The conversation this one branched off, the finished round it branched after (absent: after all of them), and the rounds the runtime
    * carried over with it: those are its history, not rounds this session started.
    */
-  forked_from?: { session: string; run?: string; inherited: string[] };
+  forked_from?: { session: string; run?: string; inherited: string[]; /** What those rounds were told as they opened. */ told?: ToldOpening[] };
   /** The latest plan those earlier sessions put on the conversation's board: this session numbers its own after it. */
   earlier_plan?: number;
   /** The person asked to approve each next step of this conversation. Absent: rounds go from step to step. */
@@ -95,10 +96,13 @@ export interface SessionIndex {
     skill_read_pages?: import("./prologue-action-tools.js").SkillReadPages;
     /** What people call each capability this round used, as it was called then. */
     capability_words?: import("./prologue-stream-helpers.js").CapabilityWords;
+    step_subjects?: import("./prologue-stream-helpers.js").StepSubjects;
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */
     memory_context?: { class_restrictions?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryClassPolicy; consumer: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
     /** The round's after-write checks, by the SDK's key for each: which checker answered (prologue-write-checks.ts). */
     write_checks?: Record<string, AgentWriteCheckNote>;
+    /** The texts stored as this round opened, by the name each has in the conversation (`prologue-openings.ts`). References only. */
+    told?: ToldOpening[];
     /** Pending IDs of child information questions delivered to this attempt in its opening materials. */
     delivered_questions?: string[] }>;
   /** Host context only, without credentials, account labels or a second copy of what the person sent; `relayed` is what a page wrote for them. */

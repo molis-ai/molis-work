@@ -7,7 +7,9 @@ import type {
   ConnectorCallControl,
   ConnectorCheckObservation,
   ConnectorConnectionRecord,
+  ConnectorDriver,
   SourceAccountClient,
+  SourceAttachmentLocation,
 } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
 import type { ObservationOwnerSourceClass } from "@molis-ai/molis-work-contracts/services/observation";
@@ -18,6 +20,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/web-search";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import {
+  type AttachmentReceiver,
   type PluginConnectionTarget,
   type PluginConnectorPort,
   createSourceAccountClient,
@@ -34,6 +37,7 @@ import {
 } from "./access-transport.js";
 import type { ManagedConnectorView } from "./actions.js";
 import { agentMcpEndpoint } from "./agent-connector-ports.js";
+import { base64Field, givenContent, withoutCredentials } from "./attachment-stream.js";
 import { connectorHost, type ConnectorIntegrations, type RegisteredWebSearch } from "./connector-host.js";
 import { CUSTOM_MCP_SERVICE } from "./connector-permissions.js";
 import type { ConnectorSetupCheckScope } from "./directory.js";
@@ -61,7 +65,7 @@ import {
 // and never a connection or a reference.
 
 export const connectorSourcePullErrors = defineErrorCodes("connector.source_pull", { integration_unavailable: "invalid", connection_changed: "conflict",
-  provider_failed: "unavailable", provider_invalid: "invalid" });
+  provider_failed: "unavailable", provider_invalid: "invalid", account_unavailable: "conflict", attachment_gone: "not_found", attachment_refused: "upstream" });
 
 export interface ConnectorSourcePortOptions {
   readonly partitionId?: string;
@@ -88,23 +92,39 @@ function requireAccountSource(registry: ConnectorIntegrations, integration_id: s
   }
 }
 
-async function pullAccountSource(
-  options: ConnectorSourcePortOptions,
-  target: Parameters<PluginConnectorPort["pull"]>[0],
-  request: Parameters<PluginConnectorPort["pull"]>[1],
-  run: Parameters<PluginConnectorPort["pull"]>[2],
-): Promise<ConnectorPullReceipt> {
+type SourceRequest = { readonly integration_id: string; readonly settings?: Readonly<Record<string, string>> };
+type SourceRun = Parameters<PluginConnectorPort["pull"]>[2];
+
+/** One call on the account bound to a record, as `withAccountSource` hands it to the work it runs. */
+interface AccountSourceCall {
+  readonly connection_id: string;
+  readonly driver: ConnectorDriver;
+  readonly signal: AbortSignal;
+  readonly scope: NonNullable<ReturnType<ConnectorIntegrations["sourceAccount"]>>;
+  /** The call's own checks: the plugin's, the binding's and the integration's. What they refuse is `own`. */
+  readonly control: ConnectorCallControl;
+  /** Asked before anything of an answer is kept. */
+  current(): void;
+  /**
+   * Runs the provider's code. What the call's own checks refuse passes through as it is; anything else it throws is the provider's and may
+   * carry what it was sent (a token, a URL with credentials), so it leaves only as a fixed failure (C-02).
+   */
+  provider<T>(step: () => Promise<T>): Promise<T>;
+  /** The Host refused the declared origin because it resolves to this computer or a private network: the source's setup, not a passing fault (BL-1008). */
+  privateAddress(): boolean;
+  /** The Host could not use the account when the provider asked with it, however the provider then failed. */
+  accountRefused(): boolean;
+}
+
+/** Runs `work` on the account the person bound to this record, or answers `unbound` when it has none that can be used as it is. */
+async function withAccountSource<T>(options: ConnectorSourcePortOptions, target: PluginConnectionTarget, request: SourceRequest, run: SourceRun,
+  unbound: () => T, work: (call: AccountSourceCall) => Promise<T>): Promise<T> {
   const { home } = options;
   const registry = await options.registry(), source_id = target.record_key!;
   requireAccountSource(registry, request.integration_id, target.service_id);
   run.current();
-  const source = pullClass(request.cursor, request.intent);
   const account = accountOf(home, target);
-  if (!account) {
-    const receipt = refusal(request.integration_id);
-    recordPull(home, target, null, request.integration_id, source, receipt);
-    return receipt;
-  }
+  if (!account) return unbound();
   const marker = markerOf(account);
   // Register synchronously after reading the binding, before the first wait. A slot's ABA cannot revive this controller.
   return withConnectorRequest(home, account.connection_id, run.signal, async signal => {
@@ -120,12 +140,10 @@ async function pullAccountSource(
     const integration = await registry.bind(request.integration_id, "source", bindingOf(account, source_id, request.settings), run.retainProvider, target.project_id ?? undefined);
     // The provider's driver is called directly: the call's own signal ends it, and the Host adds no clock of its own. A cancelled pull
     // answers at once even when a driver is slow to notice its signal; whatever it returns later goes nowhere.
-    const driver = integration.connector_driver, started_at = new Date().toISOString();
+    const driver = integration.connector_driver;
     await run.beforeEffect(); current();
-    // What the call's own checks refuse passes through as it is; anything else a driver throws is the provider's and may carry what it
-    // was sent (a token, a URL with credentials), so it leaves only as a fixed failure (C-02).
     const ours = new WeakSet<object>();
-    const owned = <T>(step: () => T): T => {
+    const owned = <V>(step: () => V): V => {
       try {
         return step();
       } catch (error) {
@@ -144,46 +162,119 @@ async function pullAccountSource(
         owned(current);
       } };
     const accountClient = sourceAccountClientForScope(home, scope, account.connection_id, call, options.requests);
-    // The Host refusing the declared origin because it resolves to this computer or a private network is the source's setup, not a
-    // passing fault: noted here, on the Host's own side of the account, however the driver then fails (BL-1008).
-    let addressRefusal: Extract<ConnectorPullReceipt["result"], { ok: false }> | undefined;
-    const control = { ...call, account: Object.freeze({ ...accountClient,
+    let privateAddress = false, accountRefused = false;
+    const control: ConnectorCallControl = { ...call, account: Object.freeze({ ...accountClient,
       async request(input: Parameters<SourceAccountClient["request"]>[0]) {
         try {
           return await accountClient.request(input);
         } catch (error) {
-          if (error instanceof Error && privateAddressRefusals.has(error)) {
-            addressRefusal = { ok: false, mode: "live", failure: "configuration", message: readWorkbenchText("workbench.connectors.error.private-source"), action: readWorkbenchText("workbench.connectors.error.public-source") };
-          }
+          if (error instanceof Error && privateAddressRefusals.has(error)) privateAddress = true;
+          if (error instanceof ActionError && error.code === "connector.plugin_requests.connection_unavailable") accountRefused = true;
           throw error;
         }
       } }) };
-    const poll = () => runWithMolisWorkHome(home, () => untilAborted(driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control), signal));
-    // The integration stopping while the pull is out (switched off, uninstalled, its instance let go) ends the pull as the integration
-    // being gone, whichever way its driver then fails or answers: nothing of the answer is kept (RAC-2463).
-    const stopped = () => connectorSourcePullErrors.integration_unavailable("Source integration stopped during pull", { key: "workbench.connectors.error.source-stopped" });
+    return work({ connection_id: account.connection_id, driver, signal, scope, control, current, privateAddress: () => privateAddress, accountRefused: () => accountRefused,
+      async provider(step) {
+        try { return await runWithMolisWorkHome(home, () => untilAborted(step(), signal)); }
+        catch (error) {
+          if (signal.aborted) throw signal.reason;
+          if (error && typeof error === "object" && ours.has(error)) throw error;
+          // The integration stopping while its code is out (switched off, uninstalled, its instance let go) ends the call as the integration
+          // being gone, whichever way its driver then fails or answers: nothing of the answer is kept (RAC-2463).
+          if (!scope.live()) throw sourceStopped();
+          hostLog.warn("connections", "source_pull_provider_failed", undefined, { driver_id: driver.driver_id });
+          throw connectorSourcePullErrors.provider_failed("Untrusted source pull result", { key: "workbench.connectors.error.source-failed" });
+        }
+      } });
+  }, { scope_id: targetScope(target), plugin_id: target.plugin_id, slot_id: target.slot_id });
+}
+
+const sourceStopped = () => connectorSourcePullErrors.integration_unavailable("Source integration stopped during pull", { key: "workbench.connectors.error.source-stopped" });
+
+async function pullAccountSource(
+  options: ConnectorSourcePortOptions,
+  target: PluginConnectionTarget,
+  request: Parameters<PluginConnectorPort["pull"]>[1],
+  run: SourceRun,
+): Promise<ConnectorPullReceipt> {
+  const { home } = options, source = pullClass(request.cursor, request.intent);
+  return withAccountSource(options, target, request, run, () => {
+    const receipt = refusal(request.integration_id);
+    recordPull(home, target, null, request.integration_id, source, receipt);
+    return receipt;
+  }, async ({ connection_id, driver, scope, control, current, provider, privateAddress }) => {
+    const started_at = new Date().toISOString();
+    const poll = () => driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control);
+    const addressRefusal = (): Extract<ConnectorPullReceipt["result"], { ok: false }> =>
+      ({ ok: false, mode: "live", failure: "configuration", message: readWorkbenchText("workbench.connectors.error.private-source"), action: readWorkbenchText("workbench.connectors.error.public-source") });
     let result: ConnectorPullReceipt["result"];
-    try { result = source ? await withObservationSource(source, poll) : await poll(); }
+    try { result = await provider(() => source ? withObservationSource(source, poll) : poll()); }
     catch (error) {
-      if (signal.aborted) throw signal.reason;
-      if (error && typeof error === "object" && ours.has(error)) throw error;
-      if (!scope.live()) throw stopped();
-      if (!addressRefusal) {
-        hostLog.warn("connections", "source_pull_provider_failed", undefined, { driver_id: driver.driver_id });
-        throw connectorSourcePullErrors.provider_failed("Untrusted source pull result", { key: "workbench.connectors.error.source-failed" });
-      }
-      result = addressRefusal;
+      if (!privateAddress() || !(error instanceof ActionError) || error.code !== "connector.source_pull.provider_failed") throw error;
+      result = addressRefusal();
     }
     await run.beforeEffect(); current();
-    if (!scope.live()) throw stopped();
+    if (!scope.live()) throw sourceStopped();
     assertProviderEvents(result);
     // Providers may return a failed result instead of throwing the account error. Keep the Host's reason in either case.
-    if (!result.ok && addressRefusal) result = addressRefusal;
+    if (!result.ok && privateAddress()) result = addressRefusal();
     const receipt: ConnectorPullReceipt = { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: driver.driver_id, started_at, completed_at: new Date().toISOString(),
       result: structuredClone(result) };
-    recordPull(home, target, account.connection_id, request.integration_id, source, receipt);
+    recordPull(home, target, connection_id, request.integration_id, source, receipt);
     return receipt;
-  }, { scope_id: targetScope(target), plugin_id: target.plugin_id, slot_id: target.slot_id });
+  });
+}
+
+/**
+ * One file of an item, from the service to the plugin's own files (`saveAttachment`). The provider only says where it is; the Host asks for
+ * it on the declared origins with the account's credential, exactly as any source request (S-57, S-95), and hands `receive` the file as it
+ * arrives. The plugin and the provider never see the bytes on the way.
+ */
+async function saveAccountAttachment(options: ConnectorSourcePortOptions, target: PluginConnectionTarget,
+  request: Parameters<NonNullable<PluginConnectorPort["saveAttachment"]>>[1], run: SourceRun, receive: AttachmentReceiver): Promise<{ byte_length: number }> {
+  const unbound = (): never => { throw connectorSourcePullErrors.account_unavailable("No usable account is bound to the source", { key: "workbench.connectors.error.source-unbound" }); };
+  return withAccountSource<{ byte_length: number }>(options, target, request, run, unbound, async ({ connection_id, driver, signal, scope, control, current, provider, accountRefused }) => {
+    const { attachment } = driver;
+    if (!attachment) throw connectorSourcePullErrors.integration_unavailable("Source has no attachments", { key: "workbench.connectors.error.source-unavailable" });
+    const location = checkedLocation(await provider(() => attachment.call(driver, { item_id: request.item_id, attachment_id: request.attachment_id }, control))
+      .catch((error: unknown) => { if (accountRefused() && error instanceof ActionError && error.code === "connector.source_pull.provider_failed") return unbound(); throw error; }));
+    if ("refused" in location) return unbound();
+    const kept = async () => { await run.beforeEffect(); current(); if (!scope.live()) throw sourceStopped(); };
+    await kept();
+    let saved: { byte_length: number } | undefined;
+    if ("content_base64" in location) saved = await receive(givenContent(location.content_base64), kept);
+    else {
+      const { url, json_field } = location;
+      const response = await sourceRequestsForScope(options.home, scope, connection_id, options.requests).request({
+        url: new URL(url), method: "GET", headers: {}, signal, current: control.current, beforeEffect: control.beforeEffect,
+        async receive(body, secrets) {
+          const file = json_field ? base64Field(body, json_field.name, json_field.encoding) : body;
+          saved = await receive(withoutCredentials(file, secrets), kept);
+        } });
+      if (response.status === 404 || response.status === 410) throw attachmentGone();
+      if (response.status === 401) return unbound();
+      if (!saved) throw connectorSourcePullErrors.attachment_refused("Service refused the attachment", { key: "workbench.connectors.error.attachment-refused", args: { status: response.status } }, { status: response.status });
+    }
+    return saved;
+  });
+}
+
+const attachmentGone = () => connectorSourcePullErrors.attachment_gone("Attachment no longer exists at the service", { key: "workbench.connectors.error.attachment-gone" });
+
+/** What the provider's code answered, held to the contract: the address goes through the same origin check as every request after this. */
+function checkedLocation(value: SourceAttachmentLocation | null): SourceAttachmentLocation {
+  if (value === null) throw attachmentGone();
+  const text = (one: unknown): one is string => typeof one === "string" && one.length > 0;
+  if (value && typeof value === "object") {
+    if ("refused" in value && value.refused === "needs_auth") return { refused: "needs_auth" };
+    if ("content_base64" in value && typeof value.content_base64 === "string") return { content_base64: value.content_base64 };
+    if ("url" in value && text(value.url) && URL.canParse(value.url)) {
+      const { url, json_field } = value;
+      if (json_field === undefined) return { url };
+      if (json_field && text(json_field.name) && (json_field.encoding === "base64" || json_field.encoding === "base64url")) return { url, json_field: { name: json_field.name, encoding: json_field.encoding } };
+    }
+  }
+  throw connectorSourcePullErrors.provider_invalid("Invalid attachment location", { key: "workbench.connectors.error.source-failed" });
 }
 
 export function accountSources(options: ConnectorSourcePortOptions): Omit<PluginConnectorPort, "configure" | "pullConfigured"> {
@@ -209,6 +300,9 @@ export function accountSources(options: ConnectorSourcePortOptions): Omit<Plugin
     },
     pull(target, request, run) {
       return pullAccountSource(options, target, request, run);
+    },
+    saveAttachment(target, request, run, receive) {
+      return saveAccountAttachment(options, target, request, run, receive);
     },
     async adapt(target, integration_id, event) {
       const registry = await options.registry();
@@ -248,11 +342,12 @@ export function assertProviderEvents(result: ConnectorPullReceipt["result"]): vo
 
 /**
  * What a pull reads (design §3): with no cursor, what the account already held when the source was first connected; with a rebuilt cursor,
- * the changes a break missed, at their own times. Neither is new work done now, so neither may count as it. Any other pull is real.
+ * the changes a break missed, at their own times. Neither is new work done now, so neither may count as it. Any other pull is real. The later
+ * batches of either say which they go on with, since the cursor by then does not.
  */
 function pullClass(cursor: unknown, intent: Readonly<Record<string, unknown>> | undefined): ObservationOwnerSourceClass | undefined {
-  if (cursor === null || cursor === undefined) return "first_read";
-  return intent?.sync_mode === "rebuild_cursor" ? "catch_up" : undefined;
+  if (cursor === null || cursor === undefined || intent?.sync_mode === "first_read") return "first_read";
+  return intent?.sync_mode === "rebuild_cursor" || intent?.sync_mode === "catch_up" ? "catch_up" : undefined;
 }
 
 /** One pull from a bound account as a work record, in the call that asked for it; what the plugin made of the events is the plugin's. */
@@ -321,7 +416,19 @@ function sourceAccountClientForScope(
   call: ConnectorCallControl,
   requests?: PluginConnectionsPortOptions,
 ): SourceAccountClient {
-  const sending = sourceAccountRequests(home, {
+  const sending = sourceRequestsForScope(home, scope, connectionId, requests);
+  // A detached installation's account handle loses its grant even if the catalog now names a replacement for the same source.
+  const accountCall = { ...call, current() { requireAccountGrant(scope); call.current(); } };
+  const allowPost = scope.readMethods?.includes("POST") === true;
+  const includeOrigin = Boolean(scope.requestService?.tenant);
+  return allowPost || includeOrigin
+    ? createDeclaredSourceAccountClient(sending, accountCall, scope.readMethods ?? ["GET", "HEAD"], includeOrigin)
+    : createSourceAccountClient(sending, accountCall);
+}
+
+function sourceRequestsForScope(home: string, scope: NonNullable<ReturnType<ConnectorIntegrations["sourceAccount"]>>, connectionId: string,
+  requests?: PluginConnectionsPortOptions) {
+  return sourceAccountRequests(home, {
     connection_id: connectionId,
     service_id: scope.service_id,
     ...(scope.origins ? { origins: scope.origins } : {}),
@@ -330,13 +437,6 @@ function sourceAccountClientForScope(
     install_id: scope.install_id,
     granted: permission => scope.granted(permission),
   }, requests);
-  // A detached installation's account handle loses its grant even if the catalog now names a replacement for the same source.
-  const accountCall = { ...call, current() { requireAccountGrant(scope); call.current(); } };
-  const allowPost = scope.readMethods?.includes("POST") === true;
-  const includeOrigin = Boolean(scope.requestService?.tenant);
-  return allowPost || includeOrigin
-    ? createDeclaredSourceAccountClient(sending, accountCall, scope.readMethods ?? ["GET", "HEAD"], includeOrigin)
-    : createSourceAccountClient(sending, accountCall);
 }
 
 // ---------------------------------------------------------------------------

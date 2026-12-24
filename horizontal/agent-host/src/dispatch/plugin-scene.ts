@@ -50,7 +50,7 @@ export interface PluginDispatchPorts {
 /** What a round of a part is told. */
 type PartTold = Pick<AgentStartRequest, "task"> & Partial<Pick<AgentStartRequest, "text_materials" | "queued" | "resume_answer" | "original_input">>;
 /** How a round of a part is started beside what it is told. `request`: the key it starts under, once. `person`: their own words, which may use their fresh permission of the part. */
-interface PartStart { request?: string; round_instructions?: AgentStartAuthority["round_instructions"]; check?(): void; person?: NonNullable<AgentStartRequest["original_input"]> }
+interface PartStart { request?: string; task_instruction?: AgentStartAuthority["task_instruction"]; check?(): void; person?: NonNullable<AgentStartRequest["original_input"]> }
 
 /** Goes on by itself after a round that finished, or one the person stopped: what it handed out stands. */
 const mayGoOn = (_of: DispatchConversation, latest: AgentRunView | null) => latest !== null && ["completed", "stopped", "cancelled"].includes(latest.phase);
@@ -179,7 +179,7 @@ export class PluginDispatches {
     if (!queued) throw handoutChanged();
     const resume_answer = { run_id: run.run_id, pending_id: control.pending_id, queued_input_id: queued.input_id }, task = JSON.stringify({ event: "parked_question_answered" });
     if (taken) return this.#startThere(part, taken, { task, resume_answer }, {}, assertCurrent);
-    return (await this.#start(part, { task, queued: "carry", resume_answer }, { round_instructions: [PARKED_ANSWER] })).ref;
+    return (await this.#start(part, { task, queued: "carry", resume_answer }, { task_instruction: PARKED_ANSWER })).ref;
   }
 
   /** The person goes on with a part that ended, beside what it did (`placeRound`): in their own words, or once more with what it was handed. */
@@ -189,7 +189,7 @@ export class PluginDispatches {
     const given = { input_id: request_id, text: task, written_by: text === undefined ? "host" as const : "person" as const, occurred_at: new Date().toISOString() };
     const check = () => { requireSynchronous(control.assertCurrent()); }, { taken } = part;
     return this.dispatches.placeRound(part, control, async () => taken ? this.#startThere(part, taken, { task, original_input: given }, { person: given }, check)
-      : (await this.#start(part, { task, original_input: given }, { person: given, check })).ref);
+      : (await this.#start(part, { task, original_input: given }, { person: given, ...(text === undefined ? { task_instruction: ASSIGNMENT } : {}), check })).ref);
   }
 
   /** What a round of this session handed out, each as it stands now. `works_for`: the round it is at work for, if not for the person. */
@@ -316,7 +316,7 @@ export class PluginDispatches {
     const { original_input: _words, round_instructions: _told, executor_task: _task, startedBy: _starter, sidePanel: _panel, ...authority } = await this.ports.authorize();
     const current = (purpose?: "stop-record") => { this.ports.assertActive(); check(purpose); };
     const under: AgentStartAuthority = { ...authority, within: frozen, ...(authority.actions ? { actions: async (runtime, round) => ({ ...withinCharacter(await authority.actions!(runtime, round), frozen.character), reader: "work" as const }) } : {}),
-      round_instructions: [ASSIGNMENT, ...also.round_instructions ?? []],
+      ...(also.task_instruction ? { task_instruction: also.task_instruction } : {}),
       ...(also.person ? { original_input: { ...also.person, install_id: owner.install_id } } : {}),
       assertBeforeStart: () => {
         requireSynchronous(authority.assertBeforeStart?.()); this.ports.assertMayStart(); current(); also.check?.();
@@ -475,8 +475,9 @@ export class PluginDispatches {
         const told = { task: brief, original_input: { input_id: request, text: brief, written_by: "host" as const, occurred_at: new Date().toISOString() } };
         // What counts as done went with the conversation when it was opened there.
         if (part.taken) return this.#startThere(part, part.taken, { ...told, materials }, { request }, check);
-        return this.#start(part, { ...told, text_materials: [...(acceptance ? [planTextMaterial({ material_id: "assignment", title: "What counts as done", text: acceptance })] : []),
-          ...materials.map(({ title, text }, index) => planTextMaterial({ material_id: `delegated-${index + 1}`, title, text }))] }, { request, check });
+        // What it was handed holds for all of its rounds, and is given in this one alone.
+        return this.#start(part, { ...told, text_materials: [...(acceptance ? [planTextMaterial({ told_once: true, material_id: "assignment", title: "What counts as done", text: acceptance })] : []),
+          ...materials.map(({ title, text }, index) => planTextMaterial({ told_once: true, material_id: `delegated-${index + 1}`, title, text }))] }, { request, check, task_instruction: ASSIGNMENT });
       },
       startOf: (part, request, run) => run ? handouts.session(part.id)?.rounds.some(round => round.run_id === run) ? "this" : "other" : this.#sent.has(request) ? "other" : "none",
       stop: (part, assertCurrent) => this.#stopRound(part, checked(assertCurrent)),

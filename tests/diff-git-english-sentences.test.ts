@@ -47,7 +47,6 @@ test("VUX-40: Git’s fixed sentences keep names, paths and plural counts", () =
     ["git.host.conflicts", { count: 1, files: "notes.md" }],
     ["git.host.conflicts-more", { count: 9, files: "a、b、c、d、e、f、g、h" }],
     ["git.host.done-create", { name: "feature/x" }],
-    ["git.host.remote-local", { remote: "upstream", url: "/repo" }],
     ["git.host.sum-commit", { count: 1 }],
     ["git.host.sum-commit", { count: 3 }],
     ["git.host.sum-merge", { branch: "feature", into: "main" }],

@@ -455,7 +455,7 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
   }
 });
 
-test('LOCAL-01 first launch opens only this device’s workbench without a cloud session',async()=>{
+test('ASR-02 first launch shows the login entry and refuses an anonymous business workspace',async()=>{
   const home=mkdtempSync(join(tmpdir(),'molis-personal-local-'));
   const names=['MOLIS_WORK_ACCOUNT_CONFIG'];
   const old=names.map(name=>process.env[name]);
@@ -468,30 +468,27 @@ test('LOCAL-01 first launch opens only this device’s workbench without a cloud
   try{
     const first=await fetch(origin+'/?desktop=1',{redirect:'manual'});
     assert.notEqual(first.headers.get('location'),'/welcome?desktop=1');
-    const welcome=await fetch(origin+'/welcome',{redirect:'manual'});assert.equal(welcome.status,404);assert.equal(welcome.headers.get('location'),null);
+    const welcome=await fetch(origin+'/welcome',{redirect:'manual'});assert.equal(welcome.headers.get('location'),null);
+    assert.match(await welcome.text(),/<body[^>]*data-account-entry/,'the retired /welcome is no page of its own: like any other path, it shows the login entry');
     const entry=await fetch(origin+'/',{redirect:'manual'});
     assert.equal(entry.status,200);
     assert.equal(entry.headers.get('location'),null);
     assert.doesNotMatch(entry.headers.get('set-cookie')??'',/molis-work-session=/);
     const html=await entry.text();
-    assert.match(html,/name="molis-local-workbench"/);
-    assert.doesNotMatch(html,/<body[^>]*data-account-entry|<body[^>]*data-account-registering/);
-    assert.doesNotMatch(html,/url\.searchParams\.set\('accountEntry','1'\)/);
+    assert.match(html,/<body[^>]*data-account-entry/);
+    assert.doesNotMatch(html,/<body[^>]*data-account-registering/);
+    assert.doesNotMatch(html,/<(?:button|a)\b[^>]*\sdata-account-link\b/);
     assert.equal(first.status,200);
-    assert.match(await first.text(),/name="molis-local-workbench"/);
-    const localHeaders={Origin:origin,'x-molis-work-control-token':controlToken};
-    const device=await fetch(origin+'/api/spaces',{headers:localHeaders});
-    assert.equal(device.status,200);
-    const current=await device.json();
-    assert.equal(current.current.kind,'local');
-    assert.deepEqual(current.spaces,[current.current]);
-    const sync=await (await fetch(origin+'/api/sync',{headers:localHeaders})).json();
-    assert.equal(sync.available,false);
-    assert.equal(sync.loginRequired,true);
-    const accountBypass=await fetch(origin+'/api/account/session',{headers:localHeaders});
-    assert.equal(accountBypass.status,401);
-    const localProjects=await fetch(origin+'/api/settings/projects',{headers:localHeaders});
-    assert.equal(localProjects.status,200);
+    assert.match(await first.text(),/<body[^>]*data-account-entry/);
+    // Not even with the installation's control token or with the proof of the page that asks for the sign-in: the device's space stays shut.
+    const cookie=entry.headers.getSetCookie().map(value=>value.split(';')[0]).join('; '),page=html.match(/name="molis-work-page-session" content="([^"]+)"/)![1]!;
+    for(const held of [{'x-molis-work-control-token':controlToken},{Cookie:cookie,'x-molis-work-page-session':page}] as Record<string,string>[]){
+      for(const path of ['/api/spaces','/api/account/session','/api/settings/projects','/api/settings/diagnostics','/projects/personal/api/events'])
+        assert.equal((await fetch(origin+path,{headers:{Origin:origin,...held}})).status,401,path+' '+Object.keys(held).join());
+      const written=await fetch(origin+'/api/settings/projects',{method:'POST',headers:{Origin:origin,'content-type':'application/json','x-molis-work-idempotency-key':crypto.randomUUID(),...held},body:JSON.stringify({display_name:'Nobody signed in',user_confirmed:true})});
+      assert.equal(written.status,401);
+      assert.equal((await fetch(origin+'/api/sync',{headers:{Origin:origin,...held}})).status,403);
+    }
     const bad=await fetch(origin+'/api/personal/local',{method:'POST',headers:{Origin:'https://attacker.example'},body:'{}'});
     assert.equal(bad.status,403);
     for (const port of ['4173','4181']) {
@@ -508,8 +505,8 @@ test('LOCAL-01 first launch opens only this device’s workbench without a cloud
     assert.equal(choice.status,404);assert.equal(choice.headers.get('set-cookie'),null);
     const headers={};
     const status=await fetch(origin+'/api/personal/status',{headers});
-    assert.deepEqual(await status.json(),{configured:true,identity:null,accountChanged:false,accountGeneration:0,ready:false,switching:false});
-    const denied=await fetch(origin+'/api/settings/projects',{headers});assert.equal(denied.status,401,'a bare HTTP request never reaches local data');
+    assert.deepEqual(await status.json(),{configured:true,identity:null,accountChanged:false,ready:false,switching:false});
+    const denied=await fetch(origin+'/api/settings/projects',{headers});assert.equal(denied.status,401,'anonymous installation control never reaches business data');
     const account=await fetch(origin+'/account',{headers,redirect:'manual'});assert.equal(account.status,404);assert.equal(account.headers.get('location'),null);
     assert.equal(existsSync(join(home,'security','secrets.key')),false,'onboarding and local account must not open credentials');
     const next=await fetch(origin+'/',{headers,redirect:'manual'});assert.notEqual(next.headers.get('location'),'/welcome');
@@ -531,7 +528,7 @@ test('PTR-01 permanent cloud cleanup is refused before opening the sync service'
  try{
   for(const [i,path] of ['/api/sync/purge-trash','/api/sync/history/purge'].entries()){
    const response=await fetch(origin+path,{method:'POST',headers:{Origin:origin,'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'trial-refusal-'+i},body:JSON.stringify({namespace:'anything',key:'unique',revision:1,confirm:true})});
-   assert.equal(response.status,409);assert.match((await response.json()).error,/永久清理暂未开放/);
+   assert.equal(response.status,403);assert.equal((await response.json()).code,'host.request_refused','nobody is signed in');
   }
   assert.equal(existsSync(join(home,'security','secrets.json')),false,'refusal does not open credentials or a sync service');
  }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));rmSync(home,{recursive:true,force:true});}
@@ -1025,19 +1022,17 @@ test('D6-01 cold desktop restart with a stored owner serves account entry on `/`
     'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'cold-test-'+(++seq),...extra},...(post?{body:JSON.stringify(body)}:{})});
   try {
     // Sign in once so `secrets.json` holds a stored owner, then cold-restart the Host on the same port.
-    const started=await(await native('/api/personal/login?entry=1&space=local',true)).json();
+    const started=await(await native('/api/personal/login?entry=1',true)).json();
     assert.equal((await completeInstallationLogin((path,init)=>native(path,true,JSON.parse(String(init?.body)),Object.fromEntries(new Headers(init?.headers))),started.loginUrl,'cold-alice@example.test')).status,200);
     await close(server);
     server=createMolisWorkWebServer({homeDirectory:home,controlToken});
     await listen(server,bound.port);
 
-    // D6-01: the native WebView loads `/` without `?desktop=1`. Because a stored owner exists,
-    // the Host serves `accountEntry` (not the anonymous local workbench) with a login-session proof.
+    // D6-01: the native WebView loads `/` without `?desktop=1`. The Host serves `accountEntry` with a login-session proof.
     const entry=await request(bound.origin+'/');
     assert.equal(entry.status,200);
     const html=await entry.text();
     assert.match(html,/<body[^>]*data-account-entry/);
-    assert.doesNotMatch(html,/name="molis-local-workbench"/);
     const pageCookie=(entry.headers.getSetCookie?.()??[]).map(item=>item.split(';')[0]).join('; ');
     const pageToken=html.match(/name="molis-work-page-session" content="([^"]+)"/)?.[1];
     assert.ok(pageCookie&&pageToken,'accountEntry issues a page-session cookie and CSRF proof');

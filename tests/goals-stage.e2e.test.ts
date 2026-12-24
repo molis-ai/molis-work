@@ -5,7 +5,7 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { molisWorkHostProjectReference, openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
-import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { boardSnapshot, goalApplicationFor, seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";
@@ -503,4 +503,24 @@ for (const retryRead of [false, true]) test("the Goals frame confirms a tree and
   assert.equal(state.pending_decisions.length, 0);
   assert.deepEqual(state.current_decisions.map(row => [row.selected_option_id, row.conclusion]), [["keep", conclusion]]);
   assert.deepEqual(reviews, ["request", "decide", "request", "decide"]);
+});
+
+test("a Goal made elsewhere under the one that is open is on its page without a reload", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
+  assert.ok(b.localHost);
+  const { goals } = b, project_id = b.projectId!;
+  goalApplicationFor(b.store, project_id).goalEvents.createIntent({ project_id, goal_id: "LAUNCH", actor_kind: "user", actor_id: "web-user", title: "上线新首页", outcome: "周五对外可见", idempotency_key: "launch" });
+  const project = molisWorkHostProjectReference({ projectId: project_id, databasePath: b.databasePath });
+  const caller = await b.localHost.localPersonContext(project), actions = bindActionClient(b.localHost.actionClient(project), () => caller);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project_id + "/" }, b.sessionId));
+  await b.click(`[data-work-surface-open="${GOALS_PLUGIN_ID}"]`);
+  await goals.clientReady();
+  await goals.waitFor(`document.querySelector('.tree-node[data-select-goal="LAUNCH"]')`);
+  await goals.click('.tree-node[data-select-goal="LAUNCH"]');
+  await goals.waitFor("document.querySelector('[data-goal-event-document]')?.textContent.includes('周五对外可见')");
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-event-document]').textContent.includes('核对文案')"), false);
+  // The action names the new Goal and nothing else: the page has never heard of it, and it hangs from the one in front.
+  await actions.invoke(goalsActions.create, { title: "核对文案", outcome: "没有错别字", idempotency_key: "copy", parent_goal_id: "LAUNCH" });
+  await goals.waitFor("document.querySelector('[data-goal-event-document]')?.textContent.includes('核对文案')");
 });

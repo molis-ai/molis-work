@@ -779,7 +779,7 @@
     "git.cap.notes-look.description": "Hands the next new comment to a plugin that can change project files.",
     "git.permission.actions-delegate.reason": "Send what you read and approved on the platform's card, and hand what you pressed Fix on to another plugin",
     "git.permission.agent-run.reason": "When you press Fix it, or have “Listen to my PR comments” on, ask a plugin that can change project files to work on it in a new conversation",
-    "git.project-deletion.data": "Pull request messages not sent yet",
+    "git.project-deletion.data": "Unsent pull request messages, and records of fixes and of comments acted on",
     "git.sends.not-sent": "It didn't go out. What you wrote is still here, so you can send it again.",
     "git.sends.refused": "GitHub didn't accept it; the pull request may have just changed. What you wrote is still here. Look at the latest, then send again.",
     "git.sends.signed-out": "It didn't go out: your GitHub sign-in expired or lacks a permission. What you wrote is still here.",

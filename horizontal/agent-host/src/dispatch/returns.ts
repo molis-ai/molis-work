@@ -145,7 +145,7 @@ export class DispatchReturns {
     // A needs-check placeholder is not a receipt: the result it stands for is still to be handed over.
     for (const item of returned) if ("ending" in item && item.ending) (item.read ? told.delivered : told.unread).push(item.ending);
     for (const { pending } of [...helpers, ...back.flatMap(item => item.question ?? [])]) told.delivered.push(questionReceipt(pending));
-    return [planTextMaterial({ material_id: "handed-back", title: "Delegation results", text: JSON.stringify({ source: "delegate", results: [...returned, ...helpers].map(item => item.result) }) })];
+    return [planTextMaterial({ told_once: true, material_id: "handed-back", title: "Delegation results", text: JSON.stringify({ source: "delegate", results: [...returned, ...helpers].map(item => item.result) }) })];
   }
 
   /** A missing fact is still the same question. Its card shows with the conversation that handed the part out only after that one had a turn to answer. */

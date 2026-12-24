@@ -227,6 +227,7 @@ export function pollingSource({ manifest, createProvider, presentAccount, normal
             })),
           };
         },
+        ...(provider.attachment ? { attachment: (input, control) => provider.attachment!(input, control) } : {}),
       },
       signal_adapter: {
         adapter: {

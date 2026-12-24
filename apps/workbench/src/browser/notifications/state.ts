@@ -1,5 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
+import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
 import type { PersonNotification, PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { Display, Host, Session } from "../assistant/types.js";
@@ -119,15 +120,15 @@ export function createNotifications({ host, session, display, panel, openWork, o
   /** On a page of that project's workbench it opens in place; from anywhere else that page is gone to. */
   const isHere = ({ project_id }: Open) => host.openItem !== undefined && (project_id ?? PERSONAL_SPACE_PROJECT_ID) === here();
   const openPlace = (to: Open) => {
-    const { surface, id, title = "", project_id } = to, stays = isHere(to), project = project_id ?? PERSONAL_SPACE_PROJECT_ID, page = `/projects/${encodeURIComponent(project)}/`;
+    const { surface, id, title = "", project_id } = to, stays = isHere(to), project = project_id ?? PERSONAL_SPACE_PROJECT_ID;
     if (surface === "market" || surface === "discussion") {
-      if (!stays) location.assign(page + PLACE_HASH + encodeURIComponent(JSON.stringify([surface, id ?? ""])));
+      if (!stays) location.assign(`/projects/${encodeURIComponent(project)}/${PLACE_HASH}` + encodeURIComponent(JSON.stringify([surface, id ?? ""])));
       else if (surface === "discussion") openDiscussion(id ?? "");
       else document.dispatchEvent(new CustomEvent("molis-work:plugin-events-open"));
     } else if (id) {
       if (stays) host.openItem!(surface, id, title); else openOnItsPage({ surface, id }, title, project);
     } else if (stays) globalThis.molisWorkOpenPlugin?.(surface);
-    else location.assign(`${page}?openPlugin=${encodeURIComponent(surface)}`);
+    else location.assign(objectLink(project, { surface }));
   };
   const go = (notice: Notice) => {
     const kept = notice.unseen ? seen(notice).catch(() => { /* It stays unseen, and is seen the next time it is looked at. */ }) : Promise.resolve();

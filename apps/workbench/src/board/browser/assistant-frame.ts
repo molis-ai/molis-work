@@ -142,7 +142,7 @@ function answer(url: URL, method: string, body: string | null, signal?: AbortSig
     return json({ view: copy(view), binding: null, parent_subtask: false, input_unavailable: simulated() });
   }
   if (method === "GET" && view && parts[2] === "surroundings" && S.surroundings[id]) return json(copy(S.surroundings[id]));
-  if (method === "GET" && view && parts[2] === "recovery") return json(copy(S.recovery[id] ?? { blockers: [], rounds: [] }));
+  if (method === "GET" && view && parts[2] === "recovery") return json(copy(S.recovery[id] ?? { blockers: [], rounds: [], steps: [] }));
   if (method === "POST" && view && parts[2] === "recovery" && S.closed[id]) return moveOn(id, S.closed[id]!);
   if (method === "POST" && view && parts[2] === "answer") return answerQuestion(id, body);
   if (method === "POST" && view && parts[2] === "question-draft") return json({});

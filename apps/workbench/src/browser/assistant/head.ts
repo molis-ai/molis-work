@@ -322,8 +322,10 @@ function createHeadBar(options: Pick<Options, "display" | "side" | "island" | "r
     const projectLabel = session.project ? session.project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal");
     const place = session.currentWorkItem ? session.currentWorkItem.name + " · " + projectLabel : projectLabel;
     const live = about ? host.lineEvent?.(about.subject) : null;
+    // Answered and nothing left to do: the words themselves say so.
+    const stands = !work || work.state === "completed" && !work.pending_control ? "" : workLabel(work);
     const said = about ? { mark: (live || about).mark, title: live?.title || about.title, note: [live?.owner || about.owner, place].filter(Boolean).join(" · ") }
-      : own ? { mark: own.mark, title: own.title, note: workLabel(work!) } : work ? { mark: sparkle, title: work.title, note: workLabel(work!) }
+      : own ? { mark: own.mark, title: own.title, note: stands } : work ? { mark: sparkle, title: work.title, note: stands }
       : talk ? { mark: "", who: talk.title, title: talk.title, note: place } : { mark: sparkle, title: readText("workbench.assistant-tabs.new-work"), note: place };
     const next = JSON.stringify(said);
     if (headTitle) headTitle.parentElement!.dataset.about = session.curEvent ? "event:" + session.curEvent : session.curId || "new";

@@ -17,7 +17,7 @@ import {
   type FeedApplication, type FeedSourceRecord, type FeedDuePullDispatch, type FeedDuePullOutcome, type FeedSourceSyncAuthority, type FeedSourceService, type FeedSourceSyncLease,
 } from "@molis-ai/molis-work-plugin-feed";
 import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
-import { ListenerHost, SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
+import { askForAttachments, ListenerHost, SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
 
 // A Feed library arranged without the Plugin Runtime: the tests that need rows in a project library before (or beside) the Host starts the
 // plugin build them with these, over the same tables the Runtime Feed reads. The application and the source service are the demo seed's
@@ -85,7 +85,7 @@ export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: stri
   });
   const missingAccount = () => feedErrors.connector_failed("Source account is disconnected", { key: "feed.error.account-disconnected" });
   return new FeedConnectorSync({
-    feed, acquireSync: feedSourceSyncLease(db),
+    feed, acquireSync: feedSourceSyncLease(db), wantAttachments: itemId => askForAttachments(fromProjectConnection(feedDb), itemId, new Date().toISOString()),
     connectionAuthority(source) {
       const target = accountTarget(source);
       let original: ConnectorConnectionRecord | undefined;

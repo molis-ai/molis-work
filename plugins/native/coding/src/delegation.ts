@@ -5,7 +5,8 @@ import { type CodingSessionRecord, tellSessionChanged } from "./store.js";
 import type { CodingExecution } from "./routes.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import { asAttachment, isDelegation } from "./delegation-view.js";
-import { codingText, codingData } from "./words.js";
+import { codingData } from "./model-data.js";
+import { codingText } from "./words.js";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 /**

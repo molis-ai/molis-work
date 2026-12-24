@@ -4,7 +4,7 @@ import { characterRefKey, type CharacterRoleCatalog } from "@molis-ai/molis-work
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { internalPrompt, type PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { onDemandTextMaterial, planTextMaterial, type AgentActionClient, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { onDemandTextMaterial, unreadMaterial, UNREAD_NOW, planTextMaterial, type AgentActionClient, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { catalogueRoles, type RolePlaces } from "../dispatch/roles.js";
@@ -27,6 +27,9 @@ export type RoundDirectoryId = keyof typeof DIRECTORIES;
 export function roundDirectory(material_id: RoundDirectoryId, text: string): AgentTextMaterial {
   return onDemandTextMaterial({ material_id, title: DIRECTORIES[material_id], text });
 }
+
+/** Instead of a directory that could not be read for this round: what an earlier one was told of it stands. */
+export const unreadDirectory = (id: RoundDirectoryId): AgentTextMaterial => unreadMaterial(id, DIRECTORIES[id]);
 
 /** Capabilities named as not usable now are capped; the rest are counted, so the directory stays short. */
 const UNAVAILABLE_SHOWN = 12;
@@ -161,7 +164,7 @@ export const ROUND_CATALOGUE = internalPrompt("system:agent-host", "round-catalo
   readFileSync(new URL("../../prompts/round-catalogue.md", import.meta.url), "utf8").trimEnd());
 
 export interface RoundCatalogue extends Pick<RoundMethods, "handles" | "bindings"> {
-  /** What the round opens with, after the person's words: read again from the cache by every later call of this round, never by the next one. */
+  /** What the round opens with, after the person's words. It stays in the conversation, and a round whose choices have not changed is not told again. */
   readonly materials: readonly AgentTextMaterial[];
 }
 
@@ -174,9 +177,11 @@ export function roundCapabilities(offered: readonly ActionView[], unavailable: r
 /**
  * What a gateway round opens with, whichever plugin's Agent runs it. Everything is read as the round itself: an action or Skill it may not use
  * is not listed. `known`: Skills that are with the round already (the person's picks, its role's). A list that cannot be read costs that list,
- * never the round.
+ * never the round, which is told so.
  */
-export async function roundCatalogue(client: AgentActionClient, options: { readonly space: () => SpacePlugins | undefined;
+export async function roundCatalogue(client: AgentActionClient, options: {
+  /** Throws, as the services do, when it cannot be read now. */
+  readonly space: () => SpacePlugins;
   /** The services the person has a working account of, by service id. */
   readonly connectedServices: () => ReadonlySet<string>; readonly autoSkills: boolean;
   /** The roles of the space, for a round that hands work out; one that does not is shown none. */
@@ -188,21 +193,28 @@ export async function roundCatalogue(client: AgentActionClient, options: { reado
   const views = await client.discover();
   const { offered, unavailable } = agentActions(options.operate ? views : views.filter(view => view.action.effect === "read"));
   const known = new Set(options.known.map(skillSelectionKey));
-  const { directory, handles, bindings } = roundMethods(options.autoSkills ? await autoSkills(client) : [], entry => !known.has(skillSelectionKey(entry.ref)) && {});
+  const skills = options.autoSkills ? await autoSkills(client) : [];
+  const { directory, handles, bindings } = roundMethods(skills ?? [], entry => !known.has(skillSelectionKey(entry.ref)) && {});
   const roles = roundRoles(await options.roles?.());
   const directories = [...roundCapabilities(offered, unavailable, view => client.direct?.(view) === true), ...(directory ? [directory] : []), ...(roles ? [roles] : [])];
-  const space = spaceText(options.space(), offered, options.connectedServices);
+  const spaceNow = (): object | undefined => {
+    try {
+      const text = spaceText(options.space(), offered, options.connectedServices);
+      return text === undefined ? undefined : JSON.parse(text) as object;
+    } catch { return UNREAD_NOW; }
+  };
+  const space = spaceNow();
   const { body, use } = options.instruction, material_id = "round-catalogue";
   options.tag(material_id, 0, body.length, use);
   return { handles, bindings,
     materials: [planTextMaterial({ material_id, title: "What this space has", text: `${body}\n\n${JSON.stringify({ ...(options.operate ? {} : { only_reads: true }),
-      ...(space ? { space: JSON.parse(space) } : {}), directories: directories.map(({ material_id: id }) => id) })}` }), ...directories] };
+      ...(space ? { space } : {}), directories: directories.map(({ material_id: id }) => id) })}` }), ...directories, ...(skills ? [] : [unreadDirectory("methods")])] };
 }
 
-/** The Skills the round may take up by itself, as the catalog lists them to this round. */
-async function autoSkills(client: AgentActionClient): Promise<readonly SkillCatalogEntry[]> {
+/** The Skills the round may take up by itself, as the catalog lists them to this round; undefined when it could not be read. */
+async function autoSkills(client: AgentActionClient): Promise<readonly SkillCatalogEntry[] | undefined> {
   try {
     const { skills } = await client.invoke({ capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID }, { view: "model", states: ["auto"] }) as { skills: readonly SkillCatalogEntry[] };
     return skills.filter(entry => entry.availability.available && entry.state === "auto" && !entry.assembled);
-  } catch { return []; }
+  } catch { return undefined; }
 }

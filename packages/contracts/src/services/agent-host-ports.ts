@@ -311,7 +311,11 @@ export interface AgentScheduleCapability {
   handle(kind: string, run: (task: AgentScheduledTask) => Promise<void>): () => void;
 }
 
+export interface AgentStepOutcome { call_id: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }
+
 export interface AgentRecoveryCapability {
   inspect(session: AgentSessionRef): Promise<AgentRecoveryReport>;
+  /** What became of the steps of one round that ended without a known result, each by its own receipt. Reading only: nothing is sent again. */
+  checkSteps(run: AgentRunRef): Promise<AgentStepOutcome[]>;
   close(session: AgentSessionRef, runId: string, expectedVersion: number): Promise<AgentRecoveryReport>;
 }

@@ -170,6 +170,8 @@ export interface RoundMaterials {
   /** What its sub-tasks handed back, by receipt: kept once the round has started. */
   handedBack?: import("@molis-ai/molis-work-service-agent-host").HandedBackNow;
   assertResults?: () => void;
+  /** Whether the person can still read a source an earlier round of this work was told of. */
+  sourceStands?: import("@molis-ai/molis-work-service-agent-host").AgentStartAuthority["sourceStands"];
   /** Reads what this round lists of the text attached earlier. */
   earlierText?: import("./assistant-earlier-attachments.js").EarlierTextReader;
   instructions?: readonly import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt[];

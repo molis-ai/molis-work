@@ -116,7 +116,7 @@ test("PMAT-42 what the person, or a plugin's own code for them, reads in a round
   }
   const agent = await f.knowledge.read(f.access(round("start-1")), { subject, max_chars: 4_000 });
   assert.deepEqual([agent.text.length, agent.round_chars_left], [4_000, 1_000], "the agent's own reads in that operation still count, from zero");
-  assert.match(agent.ref ?? "", /^k[0-9a-f]{7}$/u, "a read names the piece's ref, to go on reading it with");
+  assert.equal(agent.ref, null, "a piece with no card has no ref, which could not be looked up: its subject names it");
 });
 
 test("PMAT-12 each read and each piece grep found lines in leaves a receipt: who, which round, which revision, how much", async t => {

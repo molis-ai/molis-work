@@ -1,3 +1,4 @@
+import "./test-mode.js";
 import { MolisWorkProjectCatalog } from "../../apps/local-host/src/project-catalog.ts";
 import { MolisWorkLocalHost } from "../../apps/local-host/src/project-host.ts";
 

@@ -100,6 +100,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     assertBeforeDispatch: execution?.assertBeforeDispatch,
     ...(execution?.revocationSignal ? { revocationSignal: execution.revocationSignal } : {}),
     ...(execution?.readHeldText ? { readHeldText: execution.readHeldText } : {}),
+    ...(execution?.goneSources ? { goneSources: execution.goneSources } : {}),
     ...(execution?.delivered_questions?.length ? { delivered_questions: [...execution.delivered_questions] } : {}),
     ...(execution?.delegation ? { delegation: structuredClone(execution.delegation) } : {}),
     disposeDispatch: execution?.disposeDispatch,

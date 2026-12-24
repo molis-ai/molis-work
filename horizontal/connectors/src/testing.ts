@@ -1,5 +1,6 @@
 /** Tests check single declarations, records, sign-in steps and MCP sessions through this entry. */
 export { readConnectorConnectionView, sourceAccountClientFor } from "./access-sources.js";
+export { base64Field, withoutCredentials } from "./attachment-stream.js";
 export { createDeclaredSourceAccountClient, pluginSlotScope, sourceAccountRequests } from "./access-transport.js";
 export { checkConnectorConnection, connectorReadFailure, mayUseInstallationSlot, readPluginIdentity } from "./access.js";
 export { materialOwner } from "./action-account.js";

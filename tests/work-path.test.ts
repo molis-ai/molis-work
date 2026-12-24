@@ -51,7 +51,7 @@ test("what comes by itself is ahead: a day, whoever is on it, a conversation tha
 });
 
 test("put off means put off as it stood: it goes ahead until its time and is back as soon as it asks something else", () => {
-  const asked = (decision: string) => [asks("one", -1, { decisions: [{ id: decision, ask: "可以吗", answers: [] }] })];
+  const asked = (decision: string) => [asks("one", -1, { decisions: [{ id: decision, ask: "可以吗", changes: [], answers: [] }] })];
   const putOffs = [{ object_id: "one", mark: waitingMark(asked("d1")), until: at(20) }];
   const off = read({ tasks: asked("d1"), putOffs });
   assert.deepEqual([off.now, off.ahead.map(step => step.way)], [[], [{ code: "put_off", at: at(20) }]]);

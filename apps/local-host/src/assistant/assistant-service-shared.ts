@@ -1,3 +1,4 @@
+import type { CapabilityStepReader } from "../action-words.js";
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { AgentSubjectReader, AgentHost, AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
@@ -79,10 +80,9 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   homeDirectory?: string;
   /** The person's own client in the work's partition, to drive the plugin that carries it as its page would; a dispatch's (a Send, a follow-up's round) is its own. */
   personActions?(work: Pick<StoredWork, "project_ref">, use?: "dispatch", handed?: ExecutorHanded, executorPluginId?: string): Promise<BoundActionClient>;
+  /** A run's capability steps with their titles in the reader's language (`capabilityStepReader`). */
+  stepWords?(work: StoredWork): Promise<CapabilityStepReader>;
   /** The person's own actions in a work's scope. An effect carries the current workbench decision. */
-  activityWords?(work: StoredWork, views: readonly ActionView[]): Promise<{
-    titles: ReadonlyMap<ActionView, string>; providers: ReadonlyMap<ActionView, string>;
-  }>;
   scopeActions?(work: Pick<StoredWork, "project_ref"> & Partial<Pick<StoredWork, "work_id">>, decision?: AssistantPersonDecision, signal?: AbortSignal): Promise<PersonActions>;
   prepareConnectionAnswer?(work: StoredWork, questions: readonly AgentQuestion[], answers: readonly AgentQuestionAnswer[] | undefined): Promise<() => void>;
   /**
@@ -317,7 +317,7 @@ export function roundGetsSidePanel(work: Pick<StoredWork, "delegated_by" | "repl
  * and how far it may go. The Host checks all of it again when it starts the round.
  */
 export function roundStartInput(work: StoredWork, round: {
-  maxTurns: number; actor_id: string; session: AgentSessionRef; role_id: string; task: MaterialText; text_materials: AgentTextMaterial[];
+  actor_id: string; session: AgentSessionRef; role_id: string; task: MaterialText; text_materials: AgentTextMaterial[];
   materials: readonly AssistantMaterial[]; reask?: true;
   original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef;
   resume_answer?: AgentStartRequest["resume_answer"];
@@ -343,7 +343,7 @@ export function roundStartInput(work: StoredWork, round: {
     // Pictures the person added: the Agent Host reads them from the platform's attachments and the runtime shows them to the model in this round (refused if the model cannot see).
     ...(materials.some(item => item.kind === "image") ? { image_materials: materials.filter(item => item.kind === "image" && item.image)
       .map(item => ({ material_id: item.material_id, title: item.title, attachment: structuredClone(item.image!.attachment), media_type: item.image!.media_type })) } : {}),
-    queued: round.queued ?? "carry", budget: { max_turns: round.maxTurns }, skills: [], ...(round.auto_skills === false ? { auto_skills: false as const } : {}), session_title: work.title,
+    queued: round.queued ?? "carry", skills: [], ...(round.auto_skills === false ? { auto_skills: false as const } : {}), session_title: work.title,
     // The chosen role really carries the round: the Host pins its version (the session's earlier one for the same choice) or refuses.
     ...(work.character ? { character: work.character.ref } : {}),
   };

@@ -625,7 +625,7 @@ export interface AgentMemoryTools {
    */
   remember?(input: { text: string; scope: "personal" | "project" | "character"; said: string; kind?: "preference" | "convention" | "fact" | "experience"; replaces?: string;
     /** A future ISO time when the person said it holds only for a while (today, this week…): kept short-term until then. Absent: long-term. */
-    expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; scope: "personal" | "project" | "character"; note?: "memoryCandidate" | "memoryDuplicate" | "memoryDisabled" | "memoryExpired"; candidate_id?: string }>;
+    expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; scope: "personal" | "project" | "character"; note?: "memoryCandidate" | "memoryWaits" | "memoryDuplicate" | "memoryDisabled" | "memoryExpired"; candidate_id?: string }>;
   /** What is kept and in effect, returned as the tool's own output; it is not admitted into the Run's memory Context and is not recorded as used. */
   list(control: AgentMemoryToolControl): Promise<Array<{ memory_id: string; scope: "personal" | "project" | "character"; text: string }>>;
   /** Switches one off (not a delete: the person can switch it on again or delete it in settings), as the Assistant's change. */
@@ -720,10 +720,12 @@ export interface AgentFrozenRole {
   character_skill_ids?: string[];
   subagent_workspaces?: AgentSubagentWorkspace[];
   /**
-   * Trusted Host composition only: the round may use the project's side panel (specs/archive/side-panel), under the person's switches;
-   * a round that may not operate only looks. Never from a plugin's start.
+   * Trusted Host composition only: the round may use the side panel's browser and the computer (specs/archive/side-panel), under the person's
+   * switches; a round that may not operate only looks. Asked again before each look and act: false once the person took the permission back.
    */
-  side_panel?: true;
+  side_panel?: () => boolean;
+  /** A job of the plugin starts the round, no action of the person's: with `side_panel`, only as it goes on from a round that had it. */
+  started_by_job?: true;
   /** Trusted Host composition only: where the round works, frozen into its record (`directories`). */
   directories?: RunDirectories;
   subagents?: AgentFrozenSubagentRole[];

@@ -206,6 +206,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         ...(attempt.timing ? { timing: attempt.timing } : {}),
         ...(attempt.tool_refusals ? { tool_refusals: attempt.tool_refusals } : {}),
         ...(attempt.skill_read_pages ? { skill_read_pages: attempt.skill_read_pages } : {}),
+        ...(attempt.capability_words ? { capability_words: attempt.capability_words } : {}),
         ...(attempt.desktop_target ? { desktop_target: attempt.desktop_target } : {}),
         ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}),
         ...(ref ? { terminal: true } : {}),
@@ -441,6 +442,8 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
     async closeGoal(ref) { await (await open(ref)).session.closeObjective(); },
     async setStepPause(ref, mode) {
       await index.update(ref.session_id, saved => { if (mode === "auto") delete saved.step_pause_mode; else saved.step_pause_mode = mode; });
+      // The question it stands at now is there because of the switch. Nobody is to be asked any more, so it goes, and no answer is written down as the person's.
+      if (mode === "auto") state.stepLets.get(ref.session_id)?.();
     },
     async setNetwork(ref, network) {
       const { saved } = await open(ref);

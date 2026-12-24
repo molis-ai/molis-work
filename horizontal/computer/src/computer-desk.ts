@@ -83,7 +83,7 @@ function wrapRiskAssessor(assessor: DesktopActionRiskAssessor, aborts: Set<Abort
 }
 
 /**
- * The person's Mac as one interface the Assistant may look at and act on (specs/computer-use). One desk per Home: one
+ * The person's Mac as one interface AI may look at and act on (specs/computer-use). One desk per Home: one
  * computer, so one work at a time holds it (the lease), and the person can pause, stop, take over and hand back at any
  * moment. This class owns the control state, the lease, the live view and the round's record; the look-and-act side is
  * its {@link ComputerDriver}, which reaches this state through a `DeskContext`.
@@ -161,6 +161,17 @@ export class ComputerDesk implements DeskContext {
     if (status && Object.values(status.permissions).some(granted => granted !== true)) throw refused("driver-unavailable", "System permissions revoked", { key: "workbench.computer.error.permissions" });
     const presence = presenceOf(status);
     if (presence.locked || presence.away) throw refused("screen-locked", "Screen locked or person absent", { key: "workbench.computer.error.locked" });
+  }
+
+  /**
+   * `control` asks for the computer: a round that has it and is no longer allowed to use it gives it up, and takes its turn again like
+   * anyone; what it saw before is void. A pause or takeover stays the person's to hand back (C-07).
+   */
+  makeRoom(control: HostSurfaceContext): void {
+    const lease = this.lease;
+    if (!lease || lease.control === control || this.mode !== "assistant" || !lease.control.withdrawn?.()) return;
+    this.takeoverCount += 1;
+    this.letGo(lease, "stopped");
   }
 
   assertReady(control: HostSurfaceContext): void {
@@ -273,10 +284,13 @@ export class ComputerDesk implements DeskContext {
 
   release(control: HostSurfaceContext, ended?: HostSurfaceRoundEnd): void {
     this.contexts.delete(control);
-    if (this.lease?.control !== control) return;
+    if (this.lease?.control === control) this.letGo(this.lease, ended ?? "stopped");
+  }
+
+  private letGo(lease: DeskLease, ended: HostSurfaceRoundEnd): void {
     this.abortAssessments(refused("driver-unavailable", "Computer lease released", { key: "workbench.computer.error.release" }));
-    if (this.lease.record_id) this.options.records.settle(this.lease.record_id, ended ?? "stopped");
-    if (this.mode === "assistant" || this.stopping === this.lease) { this.mode = "idle"; this.pausedReason = null; }
+    if (lease.record_id) this.options.records.settle(lease.record_id, ended);
+    if (this.mode === "assistant" || this.stopping === lease) { this.mode = "idle"; this.pausedReason = null; }
     this.lease = this.stopping = null;
     this.targetApp = null;
     this.activityNow = null;
@@ -297,8 +311,8 @@ export class ComputerDesk implements DeskContext {
     return { sessionId: this.lease.session_id, projectId: record?.project_id ?? null };
   }
 
+  /** Completes what `describeRound` kept, once the round has its run; asks for nothing, so it checks nothing. */
   noteRun(control: HostSurfaceContext, runId: string): void {
-    requireSynchronous(control.assertCurrent());
     const context = this.contexts.get(control);
     if (context) this.contexts.set(control, { ...context, run_id: runId });
   }
@@ -343,7 +357,6 @@ export class ComputerDesk implements DeskContext {
       const metadata = this.contexts.get(control);
       const record = this.options.records.start({ session_id: control.session_id, run_id: metadata?.run_id ?? null, project_id: metadata?.project_id ?? null, goal: metadata?.goal ?? "" });
       this.lease = { control, session_id: control.session_id, record_id: record.id };
-      this.contexts.delete(control);
       this.targetApp = null;
       this.mode = "assistant";
     }

@@ -1,5 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DEFAULT_ASSISTANT_BUDGETS, type AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
@@ -77,8 +77,8 @@ export function observationRetention(windowTokens: number | undefined): { microC
  * plan, budget and workspace. Recorded once and shown as history; nothing here is looked up again later.
  */
 export function freezeRunStart(input: { request: AgentStartRequest; role: NonNullable<AgentStartRequest["role"]>; model: PrologueModelConfiguration;
-  textMaterials: readonly AgentTextMaterial[]; imageMaterials: readonly AgentImageMaterial[]; defaultWindow: number | undefined; callId?: string; budgets?: AssistantBudgets }): AgentRunView["frozen"] {
-  const { budgets = DEFAULT_ASSISTANT_BUDGETS, request, role, model, textMaterials, imageMaterials, defaultWindow, callId } = input;
+  textMaterials: readonly AgentTextMaterial[]; imageMaterials: readonly AgentImageMaterial[]; defaultWindow: number | undefined; callId?: string }): AgentRunView["frozen"] {
+  const { request, role, model, textMaterials, imageMaterials, defaultWindow, callId } = input;
   // An effort goes out only to a model the person marked as taking one: otherwise the request is refused before it is sent.
   if (request.reasoning_effort !== undefined && !AGENT_REASONING_EFFORTS.includes(request.reasoning_effort)) throw new ActionError("actions.input_invalid", "Unknown reasoning effort", { text_key: "workbench.agent-host.error.effort-invalid" });
   if (request.reasoning_effort !== undefined && model.reasoning_effort !== true) {
@@ -139,7 +139,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
     ...(model.thinking ? { thinking: model.thinking } : {}),
     ...(request.reasoning_effort ? { reasoning_effort: request.reasoning_effort } : {}),
     ...(modelContext ? { model_context: modelContext } : {}),
-    budget: request.execution_plan ? { ...request.budget, max_turns: request.budget?.max_turns ?? Math.min(Number.MAX_SAFE_INTEGER, budgets.planBaseTurns + request.execution_plan.steps.length * budgets.planTurnsPerStep) } : request.budget ?? null,
+    budget: request.budget ?? null,
     ...(request.directory ? { directory: structuredClone(request.directory) } : {}),
   };
 }

@@ -9,6 +9,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sessionsReach } from "@molis-ai/molis-work-service-agent-host/testing";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { boardReport } from "./fixtures/board-report.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -53,6 +54,7 @@ test("sessions of one project write to each other: a request reaches a running r
       if (turn === 1) return takeUp("iface");
       if (turn === 2) { await holdA; return response("接口改到一半。"); }
       if (turn === 3) { asked = incomingRequest(messages).message_id; return response("", { name: "session-send", input: { to: ids.B, kind: "reply", inReplyTo: asked, body: "formatLabel 已加 options 参数", idempotencyKey: "a-reply" } }); }
+      if (turn === 4) return response("", boardReport(messages, "iface", "succeeded", "options 参数加好了"));
       return response("A 做完了。");
     }
     if (who === "A2") {
@@ -79,9 +81,13 @@ test("sessions of one project write to each other: a request reaches a running r
       if (turn === 4) return response("", { name: "session-send", input: { to: ids.stranger, kind: "notice", body: "别人的会话", idempotencyKey: "x-stranger" } });
       if (turn === 5) return response("", { name: "session-send", input: { to: "overlapping", kind: "notice", body: "没有交集", idempotencyKey: "x-none" } });
       if (turn === 6) return response("", { name: "session-send", input: { recipients: Object.values(ids), kind: "notice", body: "超额", idempotencyKey: "x-limit" } });
+      if (turn === 7) return response("", boardReport(messages, "send", "blocked", "都寄不出去"));
       return response("X 结束。");
     }
-    return response("B 接着做完了。");
+    // B's step waited for the answer, which is here: this round reads where its board stands and finishes the step.
+    const finished = boardReport(messages, "caller", "succeeded", "用上新参数了");
+    if (turn === 1) return response("", { name: "board-read", input: { board: finished.input.board } });
+    return turn === 2 ? response("", finished) : response("B 接着做完了。");
   });
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const open = async () => {
@@ -92,7 +98,11 @@ test("sessions of one project write to each other: a request reaches a running r
     return { adapter, host };
   };
   const ended = async (adapter: Awaited<ReturnType<typeof open>>["adapter"], ref: { session_id: string; run_id: string }) =>
-    until(`round ${ref.run_id} ends`, async () => ["completed", "failed", "cancelled"].includes((await adapter.read(ref)).phase));
+    until(`round ${ref.run_id} ends`, async () => {
+      const { phase, stop_reason } = await adapter.read(ref);
+      assert.ok(phase !== "failed" && phase !== "cancelled", stop_reason);
+      return phase === "completed";
+    });
   let { adapter, host } = await open();
   try {
     const sessionA = await adapter.createSession({ ...owner, title: "改接口" });
@@ -161,7 +171,7 @@ test("sessions of one project write to each other: a request reaches a running r
     assert.match(seen.X[4]!, /the app does not let this session write to it/);
     assert.match(seen.X[5]!, /no .*overlap/i);
     assert.match(seen.X[6]!, /at most 5 sessions/);
-    assert.deepEqual(receipts, [[0, 0, 0], [0, 0, 0], [1, 0, 0], [1, 0, 0], [1, 0, 0], [1, 1, 0], [1, 1, 1]]);
+    assert.deepEqual(receipts, [[0, 0, 0], [0, 0, 0], [1, 0, 0], [1, 0, 0], [1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 1, 1]]);
     assert.equal((await adapter.messages!.read("b", sessionX.session_id)).length, 0, "all rejected sends leave the outbox empty");
     assert.equal((await adapter.messages!.read("another")).length, 0, "nothing was recorded for the other project");
     assert.equal((await adapter.messages!.read("b", stranger.session_id)).length, 0, "nor for the other person's session");

@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, createPrologueNodeAdapter, SURFACE_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
+import { browserErrors } from "@molis-ai/molis-work-service-browser";
 import {
   PrologueApprovalBridge,
   createPrologueSurfaces,
@@ -66,7 +67,7 @@ const sdkTarget = { identity: "original-page", scope: "https://example.com", ass
 function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: HostSurfaceDriver) {
   const targets = new Map<string, SdkSurface>(), attached: Array<{ id: string; surface: SdkSurface }> = [];
   const closing = new Map<string, Promise<void>>();
-  let online = true;
+  let online = true, allowed = true;
   let beforeClose: (id: string) => Promise<void> = async () => {};
   let findDriver: SurfaceDeps[1]["driverFor"] = () => browser;
   let readText: SurfaceDeps[2] = async () => "private original text";
@@ -95,12 +96,13 @@ function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: H
   };
   const host = createPrologueSurfaces(() => runtime, { driverFor: owner => findDriver(owner), siteDecisions: () => [], ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref), () => online);
   t.after(() => host.close());
-  const attach = (id: string, control: ReviewDecisionControl = authority().control) => host.attach(session(id), "project", id, { readOnly: false, control });
+  const attach = (id: string, control: ReviewDecisionControl = authority().control) => host.attach(session(id), "project", id, { readOnly: false, allowed: () => allowed, control });
   return { host, attached, targets, attach,
     holdClose: (operation: typeof beforeClose) => { beforeClose = operation; },
     find: (operation: typeof findDriver) => { findDriver = operation; },
     read: (operation: typeof readText) => { readText = operation; },
     network: (open: boolean) => { online = open; },
+    allow: (given: boolean) => { allowed = given; },
   };
 }
 
@@ -140,27 +142,66 @@ test("APR-11: each Surface round gets a new target; delayed old close cannot cle
   assert.deepEqual(page.inputs, [nextContext]); assert.deepEqual(await f.host.redact(new Uint8Array([42])), new Uint8Array([42]));
 });
 
-test("APR-11: browser exclusivity starts at attach, before either Run is named", async t => {
-  const page = driver(), f = assembly(t, page.surface), gate = deferred();
-  f.find(async () => { await gate.promise; return page.surface; });
-  const one = f.attach("one"), two = f.attach("two"); gate.resolve();
-  const [first, second] = await Promise.all([one, two]);
-  assert.equal(f.attached.length, 1); assert.deepEqual(first.surfaces, ["browser"]); assert.deepEqual(second.tools, []);
-  assert.deepEqual(second.notices.map(note => note.prompt_id), ["browser.busy"]);
+/** As the real browser driver: the first round that looks has the page until it lets go. */
+function claimedOnFirstLook(surface: HostSurfaceDriver): HostSurfaceDriver {
+  let holder: HostSurfaceContext | undefined;
+  const { identity, release } = surface;
+  return Object.assign(surface, {
+    async identity(context: HostSurfaceContext) {
+      const found = await identity(context);
+      if (holder && holder !== context) throw browserErrors.busy("Another round holds the browser", { key: "workbench.prologue.error.surface-busy" });
+      holder = context; return found;
+    },
+    async release(context: HostSurfaceContext) { if (holder === context) holder = undefined; await release!(context); },
+  });
+}
+const busy = (error: unknown) => (error as { code?: string }).code === "UI_TARGET_UNAVAILABLE" && (error as Error).message.includes(SURFACE_PROMPTS.find(prompt => prompt.prompt_id === "browser.busy")!.body);
+
+test("APR-11: two rounds are offered the browser; the one that looks second is told it is taken, keeps its tools and gets it once the first ends", async t => {
+  const page = driver(), f = assembly(t, claimedOnFirstLook(page.surface)), old = authority();
+  const first = await f.attach("one", old.control), second = await f.attach("two");
+  for (const round of [first, second]) { assert.deepEqual(round.surfaces, ["browser"]); assert.deepEqual(round.notices, []); }
+  await f.attached[0]!.surface.identity();
+  await assert.rejects(async () => f.attached[1]!.surface.identity(), busy);
+  // A stop save that failed may take the first one's authority for a while; the page stays with it until it is released.
+  old.expire();
+  await assert.rejects(async () => f.attached[0]!.surface.identity(), /original authority expired/);
+  await assert.rejects(async () => f.attached[1]!.surface.identity(), busy);
+  assert.equal(page.releases.length, 0);
+  old.restore(); await first.release("stopped");
+  await f.attached[1]!.surface.identity();
+  second.noteRun("second-run"); assert.equal(f.host.current("second-run", "two", "browser"), true);
 });
 
-test("APR-11: temporary authority refusal keeps browser exclusivity until explicit release", async t => {
-  const page = driver(), f = assembly(t, page.surface), old = authority();
-  const first = await f.attach("old", old.control); first.noteRun("old-run"); old.expire();
-  assert.throws(() => f.attached[0]!.surface.assertCurrent!(), /original authority expired/);
-  const waiting = await f.attach("waiting");
-  assert.deepEqual(waiting.surfaces, []); assert.deepEqual(waiting.notices.map(note => note.prompt_id), ["browser.busy"]);
-  assert.equal(page.releases.length, 0); assert.equal(f.targets.size, 1);
-  old.restore(); await f.attached[0]!.surface.perform({ what: "key", keys: ["Enter"] }, sdkTarget);
-  assert.equal(page.inputs.length, 1);
-  await first.release("stopped");
-  const newer = await f.attach("new"); newer.noteRun("new-run");
-  assert.equal(f.attached.length, 2); assert.equal(f.host.current("new-run", "new", "browser"), true);
+test("S-surface-round a permission taken back refuses the next look and act on the browser and the computer, and given again it goes on", async t => {
+  const page = driver(), desk = driver("desktop"), f = assembly(t, page.surface, desk.surface);
+  const round = await f.attach("session"); round.noteRun("run");
+  for (const { surface } of f.attached) await surface.observe("dom", sdkTarget);
+  assert.deepEqual([page, desk].map(one => one.reads.at(-1)?.withdrawn?.()), [false, false]);
+  f.allow(false);
+  assert.deepEqual([page, desk].map(one => one.reads.at(-1)?.withdrawn?.()), [true, true], "the driver may give it to the next round that asks");
+  for (const { surface } of f.attached) {
+    await assert.rejects(async () => surface.observe("dom", sdkTarget), { code: "EFFECT_NOT_AUTHORIZED" });
+    await assert.rejects(async () => surface.perform({ what: "key", keys: ["Enter"] }, sdkTarget), { code: "EFFECT_NOT_AUTHORIZED" });
+  }
+  assert.equal(f.host.current("run", "session", "browser"), false, "a card already shown can no longer be approved");
+  assert.deepEqual([page.inputs, desk.inputs], [[], []]);
+  f.allow(true);
+  for (const { surface } of f.attached) await surface.observe("dom", sdkTarget);
+});
+
+test("S-surface-round a switch turned off between the attach and the start refuses the first look and leaves the round alone", async t => {
+  const f = assembly(t, driver().surface, driver("desktop").surface), round = await f.attach("session");
+  f.allow(false);
+  round.noteRun("run");
+  assert.equal(f.host.runOf("session"), "run");
+  for (const { surface } of f.attached) await assert.rejects(async () => surface.observe("dom", sdkTarget), { code: "EFFECT_NOT_AUTHORIZED" });
+});
+
+test("S-agent-network offline a round is offered the computer and no browser", async t => {
+  const f = assembly(t, driver().surface, driver("desktop").surface);
+  f.network(false);
+  assert.deepEqual((await f.attach("session")).surfaces, ["desktop"]);
 });
 
 test("APR-11: an original authority lost during driver discovery attaches nothing and frees its reservation", async t => {
@@ -259,7 +300,7 @@ test("APR-11: actual Adapter credential failure after attach releases that Surfa
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const original = await adapter.createSession({ ...owner, role_id: "helper", title: "Original Surface" });
-  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining"], side_panel: true as const };
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining"], side_panel: () => true };
   const request = { ...owner, session: original, role_id: role.role_id, role, task: "Read this page." };
   await assert.rejects(adapter.start(request), /credential temporarily unreadable/);
   assert.equal(modelCalls, 0); assert.equal(page.releases.length, 1); assert.throws(() => page.releases[0]!.assertCurrent(), { code: "agent.review_not_permitted" });
@@ -304,8 +345,8 @@ async function sdkFixture(t: TestContext, surface: HostSurfaceDriver, script: (b
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const original = await adapter.createSession({ ...owner, role_id: "helper", title: "Original Surface" });
-  // The round's trusted Host caller gave it the project's side panel (`side_panel`), as the Assistant's own conversation is.
-  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining"], side_panel: true as const };
+  // The Host gave the round the side panel (`side_panel`), as it gives the Assistant's own conversation.
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining"], side_panel: () => true };
   const request = { ...owner, session: original, role_id: role.role_id, role, task: "Use the attached interface.", budget: { max_turns: 8 } };
   const finished = (ref: Parameters<typeof adapter.read>[0]) => until(async () => {
     const view = await adapter.read(ref); return ["completed", "failed", "cancelled", "stopped"].includes(view.phase) ? view : undefined;
@@ -313,7 +354,7 @@ async function sdkFixture(t: TestContext, surface: HostSurfaceDriver, script: (b
   return { adapter, queue, owner, request, finished, root, calls: () => calls };
 }
 
-test("only a round its Host caller gave the side panel attaches it; a round that may not operate only looks; a round given nothing gets nothing", { timeout: 30_000 }, async t => {
+test("only a round the Host gave the side panel attaches it; a round that may not operate only looks; a round given nothing gets nothing", { timeout: 30_000 }, async t => {
   const page = driver(), offered: string[][] = [];
   const f = await sdkFixture(t, page.surface, body => {
     offered.push(Array.isArray(body.tools) ? body.tools.map(tool => tool.name) : []);
@@ -323,7 +364,7 @@ test("only a round its Host caller gave the side panel attaches it; a round that
   t.after(() => rm(directory, { recursive: true, force: true }));
   const folder = { ...f.request, role: { ...f.request.role, host_tools: ["read-file"] }, directory: { canonical_path: directory, realpath_verified: true } };
   const { side_panel: _given, ...withoutPanel } = folder.role;
-  // A folder round given the panel; the same round not given it (a plugin's own start can never ask for it); a text-edit round
+  // A folder round given the panel; the same round not given it (no start request can ask for it); a text-edit round
   // given it; and a round given nothing at all.
   for (const request of [folder, { ...folder, role: withoutPanel }, { ...folder, role: { ...folder.role, execution: "text-edit" as const } },
     { ...f.request, role: { ...withoutPanel, host_tools: [] } }]) {

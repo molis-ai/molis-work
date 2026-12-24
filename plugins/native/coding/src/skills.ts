@@ -139,8 +139,8 @@ export async function displayCatalog(actions: PluginActionClient | undefined, co
 }
 
 /**
- * The Skills the method menu lists: Coding's own, then the catalog's for Coding (an Assistant-only one is not among them, SKP-03) that
- * are on in this scope, read as this installation with its own `skills:read`. A host without the catalog lists only Coding's own.
+ * The Skills the method menu lists: Coding's own, then the catalog's that are on in this scope, those written for Coding first (SKP-03),
+ * read as this installation with its own `skills:read`. A host without the catalog lists only Coding's own.
  */
 export async function codingSkillChoices(a: CodingActivation, actions: PluginActionClient): Promise<CodingSkillChoice[]> {
   const own = ownSkillRefs(a.context).map(({ ref, skill }) => ({

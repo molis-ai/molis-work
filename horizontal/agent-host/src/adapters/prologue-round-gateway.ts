@@ -1,4 +1,5 @@
-import type { ToolFailureRecords } from "./prologue-stream-helpers.js";
+import type { SessionIndex } from "./prologue-session-index.js";
+import type { CapabilityWords, ToolFailureRecords } from "./prologue-stream-helpers.js";
 import { feedbackFor } from "../gateway-prompts.js";
 import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
 import { ActionError, exactBoundActionView, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -7,7 +8,7 @@ import type { AgentActionClient, AgentToolActivity } from "@molis-ai/molis-work-
 import type { EffectOrigin } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { childAnswerTool, gatewayProblem, isGatewayChange, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
-import { accountPostQuery } from "./prologue-action-invocation.js";
+import { accountPostQuery, offeredKey } from "./prologue-action-invocation.js";
 import { noteRefusalCode } from "./internal-ids.js";
 import { actionReaches } from "./prologue-network.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
@@ -46,33 +47,46 @@ export function roundGateway(
     active.assertAuthority();
     requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
   };
-  // A Host refusal is stored by call id when it happens (its label and its code), so the step never reads it back from its words.
-  // C-09 (P0-12): never write a refusal record after revocation, disablement, or stop.
-  const recordRefusal = async (origin: EffectOrigin | undefined, refusal: ToolFailureRecords[string]) => {
-    if (origin?.session !== input.session_id || !origin.run || !origin.toolCall) return;
-    const runId = origin.run;
-    try { assertCanPersistRefusal(runId); } catch { return; }
-    const issued = state.replyIds.get(runId);
-    if (issued) noteRefusalCode(issued, refusal.code);
+  // What the Host learns of a call is kept with the round's attempt. C-09 (P0-12): never after revocation, disablement, or stop.
+  const keepOnAttempt = async (runId: string, change: (attempt: SessionIndex["attempts"][number]) => void) => {
     if (!await deps.index.read(input.session_id)) return;
     try {
       await deps.index.update(input.session_id, saved => {
         assertCanPersistRefusal(runId);
         const attempt = saved.attempts.find(item => item.run_id === runId);
-        if (!attempt) return;
-        const id = origin.toolCall!;
-        const previous = attempt.tool_refusals && Object.hasOwn(attempt.tool_refusals, id) ? attempt.tool_refusals[id] : undefined;
-        attempt.tool_refusals = { ...attempt.tool_refusals, [id]: { ...previous, ...refusal } };
+        if (attempt) change(attempt);
       });
     } catch {
-      // Skip persisting refusals when authority is gone or the round is stopping (C-09).
+      // Nothing is kept when authority is gone or the round is stopping (C-09).
     }
+  };
+  // A Host refusal is stored by call id when it happens (its label and its code), so the step never reads it back from its words.
+  const recordRefusal = async (origin: EffectOrigin | undefined, refusal: ToolFailureRecords[string]) => {
+    if (origin?.session !== input.session_id || !origin.run || !origin.toolCall) return;
+    const runId = origin.run, id = origin.toolCall;
+    try { assertCanPersistRefusal(runId); } catch { return; }
+    const issued = state.replyIds.get(runId);
+    if (issued) noteRefusalCode(issued, refusal.code);
+    await keepOnAttempt(runId, attempt => {
+      const previous = attempt.tool_refusals && Object.hasOwn(attempt.tool_refusals, id) ? attempt.tool_refusals[id] : undefined;
+      attempt.tool_refusals = { ...attempt.tool_refusals, [id]: { ...previous, ...refusal } };
+    });
   };
   // The run each gateway call came from, as its hook saw it, so a refusal the tool itself raises later is stored on the same attempt.
   const callOrigins = new Map<string, EffectOrigin>();
   const refusedInTool = async (callId: string | undefined, refusal: ToolFailureRecords[string]) => {
     const origin = callId ? callOrigins.get(callId) : undefined;
     if (origin) await recordRefusal(origin, refusal);
+  };
+  // What people call each capability the round used, by its identity: read with its steps, kept once with the attempt.
+  const capability_words: CapabilityWords = Object.create(null);
+  const note = async (view: ActionView, callId: string | undefined) => {
+    const key = offeredKey(view), run = callId ? callOrigins.get(callId)?.run : undefined;
+    if (!run || Object.hasOwn(capability_words, key)) return;
+    const { action: { title, title_text }, provider: { provider_id, kind, title: named, title_text: named_text, title_args, text_prefix, plugin_id } } = view;
+    const words = capability_words[key] = { title, ...(title_text && { title_text }), provider: { provider_id, kind, title: named,
+      ...(named_text && { title_text: named_text }), ...(title_args && { title_args }), ...(text_prefix && { text_prefix }), ...(plugin_id && { plugin_id }) } };
+    await keepOnAttempt(run, attempt => { (attempt.capability_words ??= {})[key] = words; });
   };
   const reviews = new PrologueActionReviews(input.session_id, () => {
     if (stopping()) throw new Error("The original round is stopping.");
@@ -101,7 +115,7 @@ export function roundGateway(
   const client = input.action_gateway && networked(input.action_gateway.client);
   const actions = input.actions && { ...input.actions, client: networked(input.actions.client) };
   const suggests = input.character.tools.includes(SUGGEST_HOST_TOOL);
-  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, suggests,
+  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, suggests, note,
     client: work && work.permission.mode !== "original" ? { ...client, direct: undefined } : client } : input.action_gateway;
   const pinnedRevisions = bare ? undefined : pinnedMaterialRevisions(input.text_materials);
   const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes, async (id, page, check) => {
@@ -203,7 +217,7 @@ export function roundGateway(
       augmentedTools = { ...augmentedTools, tools, executors, names };
     }
     return {
-      actionController, results,
+      actionController, results, capability_words,
       actionTools: augmentedTools,
       reviews,
       parameterBranches: gatewayTools?.parameterBranches,

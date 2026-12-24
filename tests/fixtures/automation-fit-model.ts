@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { assistantServiceFor, offerProjectAutomation } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AutomationReport, AutomationSuggestion } from "@molis-ai/molis-work-contracts/services/automation-recommender";
+import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { cogniaScriptedResponse } from "./cognia-model-response.js";
 import { seedConfiguredModels } from "./configured-models.js";
-import type { TestHome } from "./test-home.js";
+import type { TestHome, TestProject } from "./test-home.js";
 
 export interface FitMaterials {
   readonly project_evidence: ReadonlyArray<{ ref: number; folder: string; path: string; dependencies?: readonly string[]; text?: string }>;
@@ -48,4 +53,35 @@ export async function automationFitModel(t: TestContext, fixture: TestHome, judg
   await seedConfiguredModels(fixture.home, [{ provider_id: "fit-fixture", model_id: "fixture-model" }], new URL(endpoint).origin,
     (options, use) => catalog.withCatalog(options, use));
   return { asked, envelopes };
+}
+
+/** Installed Skills are in use; the person turned these off. */
+export async function turnSkillsOff(fixture: TestHome, projectId: string | null, ids: readonly string[]): Promise<SkillCatalogEntry[]> {
+  const at = projectId ? `/projects/${projectId}` : "";
+  const { skills } = await fixture.web.post<{ skills: SkillCatalogEntry[] }>(at + "/api/skills/list", {});
+  const rows = ids.map(id => skills.find(row => row.ref.skill_id === id)!);
+  for (const { ref } of rows) await fixture.web.post(at + "/api/skills/set", { scope: projectId ? "project" : "home", install_id: ref.install_id, skill_id: ref.skill_id, state: "off" });
+  return rows;
+}
+
+/**
+ * The Assistant's card with these Skills on it, turned off first, beside the services a look at the project suggests. A look suggests no Skill, so
+ * a test of what a confirmed card may change places one here, through the same offer; it answers the work the card is in.
+ */
+export async function offerSkills(fixture: TestHome, project: TestProject, ids: readonly string[], offIn: string | null = project.project_id): Promise<string> {
+  const at = `/projects/${project.project_id}`, skills = await turnSkillsOff(fixture, offIn, ids);
+  const response = await fetch(fixture.origin + at + "/api/automation/recommendations", { headers: { "x-molis-work-control-token": fixture.controlToken } });
+  assert.equal(response.status, 200, await response.clone().text());
+  const report = await response.json() as AutomationReport;
+  const suggestions = skills.map(({ ref, name, description }): AutomationSuggestion => ({ id: createHash("sha256").update(ref.install_id + ref.skill_id).digest("hex"),
+    category: "skills", title: name, confidence: "high", reason: description, effect: "", requirements: [], risk: "", evidence: report.evidence.slice(0, 1), next: { kind: "skill", ref } }));
+  const { created_at } = await fixture.host.ensureWebCatalog(fixture.home, openMolisWorkProjectCatalog)
+    .withCatalog({ homeDirectory: fixture.home }, owner => owner.getProject(project.project_id));
+  await fixture.web.get(at + "/api/assistant/works"); // the Home's Assistant is there
+  const { service } = assistantServiceFor({ localHost: fixture.host, homeDirectory: fixture.home } as Parameters<typeof assistantServiceFor>[0]);
+  const offered = await offerProjectAutomation(fixture.home, { actor: LOCAL_PERSON_ACTOR_ID, project: project.project_id, incarnation: JSON.stringify([created_at, project.reference.storage_key]) },
+    { ...report, groups: [{ category: "skills", suggestions }, ...report.groups.filter(group => group.category === "connections")] },
+    { place: (input, assertBeforeStart) => service.offers.placeForPerson(input, { project_ref: project.reference, assertBeforeStart }), notify() {} }, () => {});
+  assert.ok(offered.offered);
+  return offered.work_id;
 }

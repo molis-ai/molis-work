@@ -221,7 +221,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const { island, panel, compose, input, thread, side, sideToggle, sideDot, blocks, titleEl, stateEl, nowEl, metaEl, empty, eventHint, usageBox, nextRow, workNav, worksToggle } = nodes;
   const targeting: Selection = { nextScope: session.project ? "project" : "personal", nextExec: "assistant", nextMode: "", talkDraft: "" };
   const display: Display = { drawerOpen: false, discussionMode: false, discussionThreadId: "" };
-  const editorState: Editor = { boundPage: null, declined: null, mountedEditor: null, draftRestoredMount: null, itemScopeDismissed: false, handedOver: false, sending: 0 };
+  const editorState: Editor = { boundPage: null, declined: null, mountedEditor: null, draftRestoredMount: null, itemScopeDismissed: false, handedOver: null, sending: 0 };
   const tray: Tray = { files: [], sel: null, background: null, materialRevision: 0, joined: new Set(), removed: new Set(), delegatedMaterials: new WeakSet() };
   const keyless = window.matchMedia ? window.matchMedia("(hover: none), (max-width: 600px)") : null;
   const { inPartition, workAddress, request, api, claimOrder } = createIslandApi(host, session, readText);
@@ -289,7 +289,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     draw: () => { board.draw(); display.stepRow?.paint(); }, render: () => renderer.render(), writing: () => Boolean(input.value) || composer.hasMaterials(), fold: () => setPanel(false),
     reveal: () => { if (layout.spacious() && !layout.sideOpen()) layout.setSide(true); } });
   const reviews = createReview({ kit, bindReviewCode: (...args) => conversation.bindReviewCode(...args) });
-  const conversation = createConversation({ terminal, paintJump: (state) => { reading.align(state); heading.paintJump(); }, reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll, render: () => renderer.render(), reload, input, showWorkError, connection, api, readText, redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
+  const conversation = createConversation({ terminal, paintJump: (state) => { reading.align(state); heading.paintJump(); }, reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll, render: () => renderer.render(), reload, refresh, input, showWorkError, connection, api, readText, redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
   const reading = readingPlaces(thread, panel, session, scoped, conversation.scrollOwner, lifetime.signal, () => renderer.earlierPage());
   const page: AssistantTaskPage = { root: el("section", "assistant-task-record"), input: el("div", "assistant-task-input"), back: () => records.back(), close: () => records.close(), activityLine: kit.activityLine,
     openSession(open, title, project) { if (host.openBeside && session.project?.id === project) { if (display.presentation?.on || !layout.spacious()) setPanel(false); host.openBeside(open.surface, open.id, title); } else conversation.openOnItsPage(open, title, project); } };

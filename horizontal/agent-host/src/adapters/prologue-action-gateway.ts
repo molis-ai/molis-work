@@ -22,9 +22,9 @@ import { STEP_PROGRESS_TOOL } from "../tool-catalog.js";
 import { type CapabilityArgs, gatewayInput, parseCapability, capabilityInput } from "./prologue-action-invocation.js";
 import { offerWords, roundOfferRecord } from "./prologue-gateway-review.js";
 
-/** A child of a gateway round gets the ordinary capability tools under its own execution, never Work/delegation/memory closures. */
+/** A child of a gateway round gets the ordinary capability tools under its own execution and, of memory, the look-up; never Work or delegation closures. */
 export function childGatewayTools(parentNames: readonly string[], execution: string): string[] {
-  const allowed: readonly string[] = execution === "operate" ? Object.values(GATEWAY_TOOLS) : [GATEWAY_TOOLS.find, GATEWAY_TOOLS.read];
+  const allowed: readonly string[] = [...(execution === "operate" ? Object.values(GATEWAY_TOOLS) : [GATEWAY_TOOLS.find, GATEWAY_TOOLS.read]), MEMORY_TOOLS.list];
   const tools = parentNames.filter(name => allowed.includes(name));
   if (tools.includes(GATEWAY_TOOLS.read)) tools.push(ROUND_TEXT_READER);
   return tools;
@@ -46,7 +46,7 @@ function lookupPage(args: Record<string, unknown>): PageRequest {
 
 export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change || name === GATEWAY_TOOLS.direct;
 
-type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { meet?(view: ActionView): void; declare?(view: ActionView): void; drop?(reference: ExactActionReference): void; feedback?: GatewayFeedback; suggests?: boolean };
+type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { /** The capability a call names was found: what people call it is kept for the step. */ note?(view: ActionView, callId: string | undefined): Promise<void>; meet?(view: ActionView): void; declare?(view: ActionView): void; drop?(reference: ExactActionReference): void; feedback?: GatewayFeedback; suggests?: boolean };
 
 const describe = (view: ActionView, direct = false) => {
   const identity = {
@@ -477,7 +477,7 @@ export function prologueActionGateway(
     }),
     // A proposal for the person: any capability this round may use, checked against it as it is now; runs nothing. The caller keeps it where
     // it has a place for suggestions of its own, else the run does.
-    [GATEWAY_TOOLS.suggest]: guarded(async (args, { signal, dispatchWrite }) => {
+    [GATEWAY_TOOLS.suggest]: guarded(async (args, { callId, signal, dispatchWrite }) => {
       const keep = gateway.client.offer;
       if (!maySuggest(gateway)) throw toolFeedback(new ActionError("actions.forbidden", feedback("noOffer"), { text_key: "common.error.forbidden" }));
       // The button's own words sit beside the identity; anything else there is refused with the capability's contract.
@@ -490,6 +490,7 @@ export function prologueActionGateway(
         if (view && blocked?.code === "actions.model_required") throw unavailableAction(view, blocked);
         throw toolFeedback(new ActionError("actions.unavailable", feedback("offerGone"), { text_key: "common.error.unavailable" }));
       }
+      await gateway.note?.(view, callId);
       try {
         const words = offerWords(args, feedback), reference = actionRefOf(view), input = gatewayInput(view, parsed);
         if (!keep) {
@@ -730,6 +731,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   }
   known?.add(view.capability_id).add(view.provider.provider_id); offered?.add(offeredKey(view));
   gateway.meet?.(view);
+  await gateway.note?.(view, review?.origin?.toolCall);
   if (!view.availability.available) { report?.("unavailable"); return refusal(view.availability.code, `${actionReasonForModel(view.provider, view.availability)}. ${feedback("unavailable")}`); }
   const reads = actionReads(view);
   if (isGatewayChange(toolName) && reads && !(toolName === GATEWAY_TOOLS.change && review && accountPostQuery(view))) return refusal("actions.gateway_mismatch", feedback("readRequired"));

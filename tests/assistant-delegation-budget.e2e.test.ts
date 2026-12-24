@@ -40,7 +40,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
-import { openWork, putInput, seedWork, waitWork } from "./fixtures/assistant-send-journey.js";
+import { openWork, putInput, readWork, seedWork, waitWork } from "./fixtures/assistant-send-journey.js";
 import { roundEvent, roundMaterial } from "./fixtures/round-parts.js";
 
 test("a queued survey leaves the conversation usable and returns one question and the final report to that page", { timeout: 120_000 }, async t => {
@@ -163,11 +163,14 @@ test("an SDK information request shares its draft with the original thread in bo
   await openWork(browser, id);
   await waitFor(`document.querySelector('${chat}')?.value === '上海市'`);
   assert.equal(child, 1);
+  const { rounds } = await readWork(browser, id);
   await click("[data-assistant-thread] [data-question] [data-ix-action=answer]");
+  // The answered card goes at once, not only when the conversation goes on with what the sub-task brings back.
+  await waitFor(`!document.querySelector('${chat}')`);
+  assert.equal((await readWork(browser, id)).rounds.length, rounds.length);
   await waitWork(browser, id, view => view.sdk_subtasks && "children" in view.sdk_subtasks
     ? view.sdk_subtasks.children.some(item => item.state === "completed") : false);
   assert.equal(child, 2);
-  assert.equal(await evaluate(`document.querySelectorAll('${chat}').length`), 0);
 });
 
 test("the Character chosen in the composer supplies a known fact while the person keeps chatting", { timeout: 120_000 }, async t => {

@@ -12,7 +12,7 @@ export type MadeStep = readonly [definition: ActionDefinition<never, unknown> | 
  */
 export function madeRecorder() {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const outcomes = new AssistantOutcomes(store, {} as never, "web-user", () => new Date(0), new Map(), { jobs: { follow: async () => {} } } as never);
+  const outcomes = new AssistantOutcomes(store, {} as never, "web-user", () => new Date(0), { jobs: { follow: async () => {} } } as never);
   const project_id = "made", work = store.create({ actor_id: "web-user", title: "Made", scope: project_id, origin: null, project_ref: { project_id } } as never);
   let rounds = 0, calls = 0;
   return {

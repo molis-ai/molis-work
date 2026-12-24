@@ -51,7 +51,7 @@ export interface AgentRoleDeclaration {
   prompts?: string[];
   /**
    * Skills from the shared catalog this role works with. Every round of the role lists them and reads one when its task needs it, whatever
-   * the Skill's `applies_to` or default state; one the person turned off stays off. The Plugin's own `agent.skills` are chosen per round instead.
+   * the Skill's default state; one the person turned off stays off. The Plugin's own `agent.skills` are chosen per round instead.
    */
   skills?: SkillRef[];
   /**

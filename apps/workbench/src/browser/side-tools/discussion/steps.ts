@@ -64,6 +64,9 @@ export async function askName(state: DiscussionState, setError: (message: string
   if (!state.member && !unread()) setError(globalThis.t.text("workbench.discussion.name-first"));
   return true;
 }
+/** Nobody is on anything in particular: the page has the focus, or the messages they pressed among. */
+export const atRest = (active: Element | null): boolean =>
+  !active || active === document.body || active.matches("[data-discussion-messages], [data-discussion-dock-messages]");
 /** A phone, where the lists on the right take the place of the messages while they are open. */
 export const onPhone = () => matchMedia("(max-width: 760px)").matches;
 /** Opens or folds the lists of topics and results on the right, which are a drawer of its own. */
@@ -125,11 +128,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
   /** Whether the person is still in the step, not writing somewhere else while it is on its way. */
   const attended = () => {
     const active = document.activeElement;
-    return (
-      !active ||
-      active === document.body ||
-      Boolean(document.querySelector(placeNow() + " [data-discussion-step]")?.contains(active))
-    );
+    return atRest(active) || Boolean(document.querySelector(placeNow() + " [data-discussion-step]")?.contains(active));
   };
 
   /** Takes the step off the page. Its words stay in the draft. */

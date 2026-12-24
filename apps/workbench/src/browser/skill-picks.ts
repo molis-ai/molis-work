@@ -101,8 +101,7 @@ export function mountSkillPicks(ports: Ports): void {
     };
     // 「换一个重做」 and 「选一个」: the other Skills this page's rounds can use here, each with what it is for.
     const others = (all: SkillCatalogEntry[], keep: SkillRedo["named"], back?: () => void) => {
-      const rows = all.filter(entry => entry.state !== "off" && entry.availability.available && (entry.applies_to === "both" || entry.applies_to === request.consumer)
-        && !request.picks.some(used => same(used.ref, entry.ref)));
+      const rows = all.filter(entry => entry.state !== "off" && entry.availability.available && !request.picks.some(used => same(used.ref, entry.ref)));
       show({}, [...(back ? [{ actions: [{ label: "‹ " + uiText.text("common.control.back"), run: back }] }] : []),
         { label: uiText.text("workbench.skill-picks.others"), empty: uiText.text("workbench.skill-picks.no-others"), actions: rows.map(entry => ({ label: entry.name, detail: (entry.state === "manual" ? uiText.text("workbench.skill-picks.state-manual") + " · " : "") + (entry.when_to_use || entry.description),
           run: () => { close(); redo(request, [...keep, { ref: entry.ref, name: entry.name }]); } })) }]);
@@ -129,7 +128,7 @@ export function mountSkillPicks(ports: Ports): void {
     };
     pop.addEventListener("toggle", event => { if ((event as ToggleEvent).newState === "closed") pop.remove(); });
     show({ note: uiText.text("workbench.skill-picks.loading") }, []); pop.showPopover(); place();
-    const load = () => api<{ skills: SkillCatalogEntry[] }>(false, "list").then(listed => { if (pop.isConnected) draw(listed.skills); }, cause => { if (pop.isConnected) { body.replaceChildren(); failed(cause, () => void load()); } });
+    const load = () => api<{ skills: SkillCatalogEntry[] }>(false, "list", { applies_to: request.consumer }).then(listed => { if (pop.isConnected) draw(listed.skills); }, cause => { if (pop.isConnected) { body.replaceChildren(); failed(cause, () => void load()); } });
     void load();
   };
   document.addEventListener("molis:skill-pick-open", event => {

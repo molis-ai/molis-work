@@ -23,12 +23,6 @@ export interface AgentSubagentReturn {
   child_run: AgentRunRef;
 }
 
-export interface AgentConversationReady {
-  taskboard_id: string;
-  request_key: string;
-  native?: readonly AgentSubagentReturn[];
-}
-
 export interface AgentCollaborationWait {
   wait_id: string;
   session_id: string;
@@ -141,8 +135,11 @@ export interface AgentCollaborationPort {
    * function withdraws it. Without one, every ask is answered `later` and the continuation stays eligible.
    */
   serveStarts(starter: AgentContinuationStarter): () => void;
-  /** An installation runs again: what may go on in its sessions is asked for once more, a refused start included. */
-  ownerRuns(owner: { project_id: string; plugin_id: string; install_id: string }): void;
+  /**
+   * The owner can start again, in one project or in every one: what may go on in its sessions is asked for once more, a refused start
+   * included. With a session, in that one alone: the person let it go on.
+   */
+  ownerRuns(owner: { project_id?: string; plugin_id: string; install_id: string }, session_id?: string): void;
   control(project: string, control: AgentCollaborationControl, actorId: string): Promise<AgentCollaborationSessionView>;
   /** A person changes a round's plan on the board. It applies to the graph as it is now; the step's own state guards it (decision 88 D6). */
   revise(run: AgentRunRef, amendment: AgentStepAmendment, actorId: string): Promise<AgentStepBoard>;
@@ -227,12 +224,15 @@ export interface AgentConversationBoardPort {
   end(input: { taskboard_id: string; node_id: string; note: string; actor_id?: string; if_ready?: true }): Promise<void>;
   /** Only the owner can revalidate a settled cross-session assignment on restart. No proof leaves the step untouched. */
   reconcileDelegations?(verify: (board: string, owner: string, step: AgentBoardCell, run: AgentRunRef) => Promise<(() => void) | undefined>): Promise<void>;
-  /** Invite the waiting parent to take up a factual question on an assigned step. */
-  question?(taskboard_id: string, node_id: string, check: () => void): Promise<void>;
+  /**
+   * A part has something for the work that no wait of it brings: it asks a question, or it came back as a round of the work was starting or
+   * under way and that round was not told what it brought. The work may go on now, as when a part ends.
+   */
+  goOn(taskboard_id: string, check: () => void): Promise<void>;
+  /** The sub-tasks of the work's latest round that came back, or ask, and that no round was told of: the Host's wait on the root leaves them none of their own. */
+  returned(taskboard_id: string): Promise<AgentSubagentReturn[]>;
   /** The person stopped the work: the wait the Host armed ends, and its continuation, if it may go on, is held for the person. */
   hold(input: { taskboard_id: string; note: string }): Promise<void>;
-  /** Each time a work's root may go on (the wait on it is over), and at once for each that may go on now. */
-  onReady(listener: (ready: AgentConversationReady) => void, taskboard_id?: string): () => void;
   /**
    * Follow a job the work started (§6.0o): a step `job.<key>` under the root that no session holds and no round runs,
    * ended by the Host's wait on `query` the way the job ended: done → succeeded; failed, or not done within

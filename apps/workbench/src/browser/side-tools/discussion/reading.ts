@@ -284,9 +284,12 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       button = stream && streams.get(stream);
     if (!stream || !button) return;
     const above = unreadAbove(stream);
-    button.hidden =
+    const gone =
       !state.messages.length ||
       (!above && atLatest() && (following(stream) || toBottom(stream) <= 1));
+    // It goes once they are there: the keyboard stays with the messages it led to.
+    if (gone && button === document.activeElement) stream.focus({ preventScroll: true });
+    button.hidden = gone;
     const text = above || unreadBelow(stream)
       ? globalThis.t.text("workbench.discussion.unread-count", { count: unread().length })
       : globalThis.t.text("workbench.discussion.back-latest");

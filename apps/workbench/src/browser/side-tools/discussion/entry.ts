@@ -46,7 +46,11 @@ function bindDockComposer(
   // older copy in this window never goes over what another one wrote since.
   dockInput.addEventListener("input", () => writeText(dockInput.value));
   dockInput.addEventListener("keydown", (event) => {
-    if (ime.isActive(event)) return;
+    if (ime.isActive(event)) {
+      // It breaks no line either. With Shift a line is what they ask for.
+      if (event.key === "Enter" && !event.shiftKey) event.preventDefault();
+      return;
+    }
     if (composerKey(event) !== "send") return;
     event.preventDefault();
     dockForm.requestSubmit();

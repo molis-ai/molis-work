@@ -87,8 +87,11 @@ export const pluginTurnAction = { capability_id: "context.turn.read", operation:
     output_schema: object({ value: nullable(object({ model_id: nullableText, reply_language: nullableText, time_zone: text })) }) },
 } as ActionDefinition<Record<string, never>, { value: PluginTurnFacts | null }>;
 
-/** The person's switches (`/api/settings/plugin-context`): for every plugin, for each one, and the items turned off for it. */
+/**
+ * The person's switches (`/api/settings/plugin-context`): for every plugin, for each one, and the items turned off for it; and, for a plugin
+ * that asks for it (`agent:side-panel`), whether its AI may use the side panel's browser and the computer.
+ */
 export interface PluginContextSettings {
   readonly enabled: boolean;
-  readonly plugins: readonly { readonly plugin_uuid: string; readonly title: string; readonly enabled: boolean; readonly off: readonly PluginContextItem[] }[];
+  readonly plugins: readonly { readonly plugin_uuid: string; readonly title: string; readonly enabled: boolean; readonly off: readonly PluginContextItem[]; readonly side_panel?: boolean }[];
 }

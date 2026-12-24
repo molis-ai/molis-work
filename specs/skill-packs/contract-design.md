@@ -225,7 +225,7 @@ interface SkillInstallPreview {
 
 `agent_bodies` 只留角色资料。方法都改成在 `skills` 里列，app 包派生出来的方法也一样，所以「方法」只有一种列法。这一步按 N35 原地改形状，刷新动作快照。
 
-**确认**：`plugins.install.confirm` 不变，不带启用参数：装上不等于启用。启用只走 `skills.settings.set@1`（第 7 节）。E 轨 2026-11-04 定的做法是：装完在同一处接着显示「启用到本项目」这一步，或在确认里放默认全关的开关，确认后由界面再调一次 `set`。哪种由用户在定样时选，两种都不用把启用并进安装动作。
+**确认**：`plugins.install.confirm` 不变，不带启用参数：装上就是 `auto`（用户 2026-12-23 改，原为装上不等于启用），要改只走 `skills.settings.set@1`（第 7 节）。E 轨 2026-11-04 定的做法是：装完在同一处接着显示「启用到本项目」这一步，或在确认里放默认全关的开关，确认后由界面再调一次 `set`。哪种由用户在定样时选，两种都不用把启用并进安装动作。
 
 **升级差异**：现在只比角色和方法的正文（第 2 节）。改成按 Skill 比：正文、资源摘要与 `version`，见 4.3。场景声明的整份差异（ONB-55）由第 20 批第 2 项接在同一个预览上。
 
@@ -265,8 +265,8 @@ A local import assembles a content-only plugin and records the local Skill sourc
 
 | 状态 | 意思 | 能不能被 AI 自己选 | 用户点名能不能用 |
 | --- | --- | --- | --- |
-| `off`（没启用，默认） | 装上、导入、看过都停在这里 | 不能 | 不能，提示先启用 |
-| `auto` | 启用后的默认 | 能：已启用、适用、具备必要能力与权限才进候选 | 能，点名优先 |
+| `auto`（默认，用户 2026-12-23 改） | 装上、导入就是这一档 | 能：具备必要能力与权限才进候选；写给别人用的也能选 | 能，点名优先 |
+| `off` | 本人关掉的，一直关着 | 不能 | 不能，提示先启用 |
 | `manual` | 仅手动 | 不能，已知精确引用也绕不过 | 能，沿原权限 |
 
 只按范围记，不按「人＋范围」记（E 轨 2026-11-04 同意）：一个 Home 只有一个人，「只有本人能改」由调用上下文的操作者保证。以后有多人时，按 `docs/system/CONTRACT-CHANGES.md` 再把操作者加进主键。
@@ -337,7 +337,6 @@ interface SkillCatalogEntry {
 | `requires_unmet` | 必要依赖不满足（`detail` 写哪一项） | 去添加那个插件 |
 | `connection_missing` | 正文用到的连接器类别在本范围没有连接（`detail` 写类别） | 去连接 |
 | `native_only` | 只有本地 Agent 能用，内置引擎用不了 | 换本地 Agent，或不用 |
-| `not_applicable` | `applies_to` 不含当前调用方（只在 user 看全部时出现） | 无 |
 
 `off` 不算不可用，它是状态，界面按状态给「启用」。
 
@@ -380,7 +379,7 @@ interface SkillCatalogEntry {
 | 位置 | 合同给的 | 组件板控件 |
 | --- | --- | --- |
 | 安装与导入的确认 | 只看不选：`scope`、展示版本、包里写的作者；每项 `SkillInstallPreview`（升级时 `change`、`state`）；坏包时逐条 `problems` | `mw-item` 加展开；「会执行」「仅手动会保留」用 `mw-badge` |
-| 确认后的启用步骤 | 每项 `state`，三档默认关；每项一次 `skills.settings.set@1`；「以后再说」不调动作 | 现有分段选择 |
+| 确认后的启用步骤 | 每项 `state`，三档默认自动；每项一次 `skills.settings.set@1`；「以后再说」不调动作 | 现有分段选择 |
 | 目录左边的列表行 | `name`、`pack.title`、`state`、`availability` | `mw-item`；状态用 `renderStatusMark` |
 | 目录右边的详情 | `description`、`when_to_use`、`when_not_to_use`、`applies_to`、`tools`、`resources`、`runs_scripts`、`connector_categories`、`last_used`、`pack`（版本、`publisher_label`、`scope`）、`excerpt` | `renderPreviewCard`；窄屏用 `renderSheet` |
 | 目录筛选 | 在用＝`state ≠ off` 且可用；没启用＝`off` 且可用；用不了＝不可用 | 由界面按目录项算，合同不另加字段 |
@@ -433,7 +432,7 @@ interface SkillCatalogEntry {
 | SKC-02 | 只有声明的插件能装、能启用、能停用、能卸载，不起进程、不挂路由、不进 MCP 工具表；正文或资源的摘要不符时不启用，并写明原因 | SKP-01、PLP-01 |
 | SKC-03 | 坏包整包被拒，不部分安装：正文缺失、重复 id、路径逃逸、超长、资源缺失、`applies_to` 非法、`tools` 不在 `SKILL_TOOLS` 里 | SKP-08 |
 | SKC-04 | 升级时正文或资源变了而 Skill 的 `version` 没有增加，就被拒；预览按 Skill 标出新增、正文变了、资源变了、移除 | SKP-07 |
-| SKC-05 | 装上、导入、打开看都是 `off`，安装与导入的确认都不启用任何一项；启用后默认 `auto`，目录回显启用的时间、操作者和范围；`manual` 在停用再启用、升级之后不变；卸载后再装从 `off` 开始 | SKP-10 |
+| SKC-05 | 装上、导入就是 `auto`（用户 2026-12-23 改），安装与导入的确认不写任何一项的设置；本人选过的，目录回显时间、操作者和范围；`off` 和 `manual` 在停用再启用、升级之后不变；卸载后再装从 `auto` 开始 | SKP-10 |
 | SKC-06 | `manual` 的 Skill 只在本轮冻结的点名名单里能读，模型在输入里写精确引用也读不到 | SKP-10 |
 | SKC-07 | 助理与 Coding 从同一个 `skills.catalog.list@1` 拿到同一份 `SkillRef` 和正文；只有内容的插件，助理也看得见 | SKP-02、SKP-04、G1 |
 | SKC-08 | `skills.body.read@1` 在插件停用、卸载、世代变化后被拒，不换成别的版本；正在跑的一轮在下一次读时停住 | SKP-06、SKP-07 |

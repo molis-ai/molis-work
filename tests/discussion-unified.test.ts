@@ -602,3 +602,27 @@ test("IM-12 nothing of the project just left is said of the one now chosen: not 
   assert.equal((await there).state, "failed");
   assert.equal(said.length, 1, "and not over another's");
 });
+
+test("IM-04 what was written for a project that is gone goes with it: the Host is asked about the project alone, and what it does not name stays", async () => {
+  const { page, storage } = await openDiscussion("hi"), D = "molis.discussion.draft:", asked: { path: string; keys: string[] }[] = [];
+  const mine = [D + "one:main", D + "kept:t-1", D + "gone:main", D + "gone:t-1:notes", D + "gone:main:sent:message:me", D + "home:main", "molis.jot-draft"];
+  for (const key of mine) storage.set(key, "words");
+  Object.defineProperty(page.localStorage, "length", { get: () => storage.size });
+  Object.assign(page.localStorage, { key: (at: number) => [...storage.keys()][at] ?? null });
+  const { sweepDrafts } = browserModule("side-tools/discussion/drafts", page) as { sweepDrafts(): Promise<void> };
+  const request = page.molisWorkRequest;
+  let answers = false;
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    const { keys } = options!.body as { keys: string[] };
+    asked.push({ path, keys: [...keys] });
+    if (!answers) throw new Error("away");
+    return { remove: keys.filter(key => key.includes(":gone:")) };
+  }, { show: request.show }) as never;
+  await sweepDrafts();
+  assert.deepEqual([...storage.keys()], mine, "not answered, nothing goes");
+  answers = true;
+  await sweepDrafts();
+  const about = (project: string) => `mw.composer.draft:${project}:workbench:discussion:main`;
+  assert.deepEqual(asked[1], { path: "/api/composer/drafts/sweep", keys: [about("kept"), about("gone")] }, "once for each, the open project not at all, and no topic is named");
+  assert.deepEqual([...storage.keys()], mine.filter(key => !key.includes(":gone:")));
+});

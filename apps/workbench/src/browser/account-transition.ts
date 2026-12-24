@@ -39,7 +39,8 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
   prefixEntry("draft", "molis-review-feedback:"),
   prefixEntry("draft", "molis-review-choice:"),
   { ...prefixEntry("draft", "molis.characters.drafts:"), emptyValue: "{}" },
-  prefixEntry("draft", "molis.discussion.draft:"),
+  // What is written in a project's discussion and not sent, or sent with its outcome not known, topics and conclusions begun included.
+  { ...prefixEntry("draft", "molis.discussion.draft:"), lasting: true },
   prefixEntry("draft", "molis-connectors-draft:"),
   { ...prefixEntry("draft", "molis.work-line.parked:"), emptyValue: "[]" },
   scopedNameEntry("draft", "molis.assistant.new-draft"),

@@ -436,7 +436,8 @@ export async function handleComposerSourcesHttp(
 
 /**
  * The composer's start-up sweep (§3.4, UIC-10): the Workbench document sends its draft keys (no text), and gets back those whose
- * project is no longer in the Home, or whose plugin is no longer in its project. Home drafts and the Workbench's own are not judged,
+ * project is no longer in the Home, or whose plugin is no longer in its project. A project in the recycle bin can come back, so its
+ * drafts wait for it. Home drafts and the Workbench's own are not judged,
  * nor is a plugin the catalog does not know (`undefined`): its drafts go with the live `molis-work:plugins-changed` event when it
  * is removed. A key that is not a draft is never named. Reads only; nothing is written on the host.
  */
@@ -444,16 +445,16 @@ export async function handleComposerDraftsHttp(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
-  home: { projects: () => readonly string[]; reach: (project: string) => Promise<(plugin: string) => boolean | undefined> },
+  home: { projects: () => readonly string[]; recycled: () => Promise<readonly string[]>; reach: (project: string) => Promise<(plugin: string) => boolean | undefined> },
 ): Promise<boolean> {
   if (url.pathname !== "/api/composer/drafts/sweep") return false;
   if (request.method !== "POST") { sendMethodNotAllowed(response, ["POST"]); return true; }
   try {
-    const body = await readBody(request), listed = new Set(home.projects()), judges = new Map<string, (plugin: string) => boolean | undefined>();
+    const body = await readBody(request), listed = new Set(home.projects()), recycled = new Set(await home.recycled()), judges = new Map<string, (plugin: string) => boolean | undefined>();
     const remove: string[] = [];
     for (const key of (Array.isArray(body.keys) ? body.keys : []).slice(0, COMPOSER_SWEEP_LIMIT)) {
       const place = typeof key === "string" ? parseComposerDraftKey(composerDraftInner(key) ?? "") : null;
-      if (!place || place.project === "home") continue;
+      if (!place || place.project === "home" || recycled.has(place.project)) continue;
       if (!listed.has(place.project)) { remove.push(key as string); continue; }
       if (place.install === "workbench") continue;
       if (!judges.has(place.project)) judges.set(place.project, await home.reach(place.project));

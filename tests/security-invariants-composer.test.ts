@@ -239,11 +239,13 @@ test("S-composer-source-call N42–N56: a pick the page let go of is cancelled a
 test("UIC-10 the start-up sweep names the drafts whose project or plugin is gone, and nothing else", async (t) => {
   const { f, project, mount } = await composerHome(t);
   const key = (place: string, install: string) => composerDraftKey({ project: place, install, entry: "comment", conversation: "c1" });
-  const kept = [key(project.project_id, mount.id), key(project.project_id, "workbench"), key("home", "69ce165b-6b5a-4034-98c5-bb64a975990b"), "mw.other:x", "unrelated"];
+  const recycled = await f.project("回收站里的");
+  await withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog => catalog.recycle.stageHidden(recycled.project_id));
+  const kept = [key(recycled.project_id, mount.id), key(recycled.project_id, "workbench"), key(project.project_id, mount.id), key(project.project_id, "workbench"), key("home", "69ce165b-6b5a-4034-98c5-bb64a975990b"), "mw.other:x", "unrelated"];
   const gone = [key("p-deleted", mount.id), key("p-deleted", "workbench"), `molis-plugin-page:h:${mount.id}:p-deleted:${key("p-deleted", mount.id)}`];
   const response = await f.request("/api/composer/drafts/sweep", { method: "POST", body: { keys: [...kept, ...gone, 7] } });
   assert.equal(response.status, 200, await response.clone().text());
-  assert.deepEqual(await response.json(), { remove: gone }, "a project no longer in the Home goes whole, a framed page's too; this project's plugin, the Workbench's own, Home drafts and other keys stay");
+  assert.deepEqual(await response.json(), { remove: gone }, "a project no longer in the Home goes whole, a framed page's too; one in the recycle bin keeps what it can come back to; this project's plugin, the Workbench's own, Home drafts and other keys stay");
   assert.equal((await f.request("/api/composer/drafts/sweep", { method: "GET" })).status, 405);
 });
 

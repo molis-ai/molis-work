@@ -94,8 +94,10 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   ...HOME_PLATFORM_SURFACE_ROUTES,
   { id: "composer-sources", handle: ({ request, response, url, localHost }) => handleComposerSourcesHttp(request, response, url,
     signal => bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS, { signal }), runningHomePluginText(localHost)) },
-  { id: "composer-drafts", handle: ({ request, response, url, localHost, projects }) => handleComposerDraftsHttp(request, response, url,
-    { projects: () => projects.map(project => project.project_id), reach: project => localHost.projectPluginReach(project) }) },
+  { id: "composer-drafts", handle: ({ request, response, url, localHost, projects, serverOptions, composition }) => handleComposerDraftsHttp(request, response, url, {
+    projects: () => projects.map(project => project.project_id), reach: project => localHost.projectPluginReach(project),
+    recycled: () => composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => catalog.recycle.list().map(project => project.project_id)),
+  }) },
   { id: "placement", handle: ({ request, response, url, localHost }) => handlePlacementHttp(request, response, url, () => homeActions(localHost)) },
   { id: "observation-ui", handle: ({ request, response, url, localHost }) => handleObservationShellHttp(request, response, url, localHost) },
   { id: "observation-api", handle: ({ request, response, url, localHost }) => handleObservationHttp(request, response, url, localHost) },

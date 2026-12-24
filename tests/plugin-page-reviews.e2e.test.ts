@@ -75,7 +75,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
       const { stalled, saw } = await pressed();
       assert.ok(stalled, `one press on the whole card is the decision (${saw})`);
       t.diagnostic(`the page stalled before press ${presses}, so the Host asked: ${saw}`);
-      assert.ok(presses < 5, "the page never left the card alone for one press");
+      assert.ok(presses < 5, "the page stalled before every one of five presses");
       await browser.click(`${asked} [type=button]`);
       await browser.waitFor(`!document.querySelector('${asked}')`);
     }

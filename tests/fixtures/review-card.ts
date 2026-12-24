@@ -28,7 +28,7 @@ export async function cardStandsUntilPressed(browser: { evaluate<T = unknown>(ex
     const look = () => {
       const now = performance.now(), found = document.querySelector(control)?.closest("[data-agent-review-item]") ?? null, at = found ? boxOf(found) : "";
       if (now - drawn > 400) { stalledAt = now; say("stalled for " + Math.round(now - drawn) + " ms"); }
-      if (found !== card) { say(found ? "a card drawn" : "no card"); words.disconnect(); if (found) words.observe(found.closest("[data-host-review-slot]") ?? found, { subtree: true, childList: true, characterData: true }); }
+      if (found !== card) { say(!found ? "no card" : card ? "another card in its place" : "the card"); words.disconnect(); if (found) words.observe(found.closest("[data-host-review-slot]") ?? found, { subtree: true, childList: true, characterData: true }); }
       else if (at !== box) say("moved to " + at);
       drawn = now; card = found; box = at;
     };
@@ -36,7 +36,7 @@ export async function cardStandsUntilPressed(browser: { evaluate<T = unknown>(ex
       if (!event.target.closest?.(control)) return;
       look(); say(event.type);
       if (event.type === "pointerdown") { downAt = performance.now(); return; }
-      for (const over of document.querySelectorAll(":is([data-toast], [data-molis-host-toast]).is-visible, .craft-tip")) say("shown too: " + over.className + " at " + boxOf(over));
+      for (const over of document.querySelectorAll(":is([data-toast], [data-molis-host-toast]).is-visible")) say("shown too: " + over.className + " at " + boxOf(over));
       // A card counts again once it has been there for half a second after the stall; the look that starts it can come 100 ms late.
       window.cardPress = { stalled: stalledAt > (downAt ?? performance.now()) - 600, saw: saw.join("; ") };
       words.disconnect(); for (const type of ["pointerdown", "click"]) window.removeEventListener(type, press, true);

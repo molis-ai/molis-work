@@ -227,7 +227,8 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     const geometry = geom.measureFrame();
     // On its way in it hangs a little out of the place it comes to stand in, which cuts that edge off. If nothing else is wrong it is refused because it moves.
     const arriving = () => { const place = rect(holder.getBoundingClientRect());
-      return surface.getAnimations().some(({ playState }) => playState !== "finished") && place.bottom - place.top > shown.bottom - shown.top - .5 && within(place, geometry.clip) && !covered(holder, surface, meet(shown, place), true); };
+      return surface.getAnimations().some(({ playState }) => playState !== "finished") && place.bottom - place.top > shown.bottom - shown.top - .5
+        && place.right - place.left > shown.right - shown.left - .5 && within(place, geometry.clip) && !covered(holder, surface, meet(shown, place), true); };
     if (entry.crossed || holder.hidden || holder.inert || !scope.visible || !visible() || !surface.checkVisibility({ visibilityProperty: true })
       || !frame.checkVisibility({ visibilityProperty: true }) || !within(shown, geometry.clip)) return arriving() ? { reason: "moved" } : { reason: "partial", reveal: true };
     if (!geom.controlInView(surface, control)) return { reason: "partial", reveal: false };

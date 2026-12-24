@@ -4,7 +4,7 @@ import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/projec
 import type { AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { markDispatchRefusal } from "../inference.js";
-import { materialOpening, type ToldOpening } from "../rounds/openings.js";
+import { goesUnder, type ToldOpening } from "../rounds/openings.js";
 import { addMaterialBytes } from "./prologue-frozen.js";
 import { stageTextResource } from "./prologue-node-kit.js";
 import type { SessionIndex } from "./prologue-session-index.js";
@@ -86,7 +86,7 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
     },
     /** Texts over the byte limits, or a runtime with no room left, refuse the round before it starts. */
     async stage(texts: readonly OpeningText[]): Promise<MountedOpening[]> {
-      for (const { name, unread: id } of texts) { if (name !== undefined) mounted.add(name); if (id !== undefined) unread.push(materialOpening(id)); }
+      for (const { name, unread: id } of texts) { if (name !== undefined) mounted.add(name); if (id !== undefined) unread.push(id); }
       return put(texts, given);
     },
     /**
@@ -95,7 +95,7 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
      */
     async end(none: string): Promise<MountedOpening[]> {
       await takeBack(endings);
-      const over = [...last.values()].filter(({ name, once, digest }) => !once && !mounted.has(name!) && digest !== digestOf(none) && !unread.some(id => name!.startsWith(id)));
+      const over = [...last.values()].filter(({ name, once, digest }) => !once && !mounted.has(name!) && digest !== digestOf(none) && !unread.some(id => goesUnder(id, name!)));
       return put(over.map(({ name }) => ({ text: none, name: name!, label: "agent-opening-none" })), endings);
     },
     /**

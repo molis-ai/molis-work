@@ -195,7 +195,7 @@ export async function roundCatalogue(client: AgentActionClient, options: {
   const known = new Set(options.known.map(skillSelectionKey));
   const skills = options.autoSkills ? await autoSkills(client) : [];
   const { directory, handles, bindings } = roundMethods(skills ?? [], entry => !known.has(skillSelectionKey(entry.ref)) && {});
-  const roles = roundRoles(await options.roles?.());
+  const listed = options.roles ? await options.roles().then(read => read ?? null, () => undefined) : null, roles = roundRoles(listed ?? undefined);
   const directories = [...roundCapabilities(offered, unavailable, view => client.direct?.(view) === true), ...(directory ? [directory] : []), ...(roles ? [roles] : [])];
   const spaceNow = (): object | undefined => {
     try {
@@ -208,7 +208,7 @@ export async function roundCatalogue(client: AgentActionClient, options: {
   options.tag(material_id, 0, body.length, use);
   return { handles, bindings,
     materials: [planTextMaterial({ material_id, title: "What this space has", text: `${body}\n\n${JSON.stringify({ ...(options.operate ? {} : { only_reads: true }),
-      ...(space ? { space } : {}), directories: directories.map(({ material_id: id }) => id) })}` }), ...directories, ...(skills ? [] : [unreadDirectory("methods")])] };
+      ...(space ? { space } : {}), directories: directories.map(({ material_id: id }) => id) })}` }), ...directories, ...(skills ? [] : [unreadDirectory("methods")]), ...(listed === undefined ? [unreadDirectory("roles")] : [])] };
 }
 
 /** The Skills the round may take up by itself, as the catalog lists them to this round; undefined when it could not be read. */

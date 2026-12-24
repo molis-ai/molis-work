@@ -159,8 +159,8 @@ export type AgentTextMaterial = MaterialNotices & {
    */
   this_round_only?: true;
   /**
-   * This text says that something could not be read for this round: what goes under the material ids that start with this. What the
-   * conversation was told under them stands as it was, for a failed read is no ending.
+   * This text says that something could not be read for this round: what goes under this material id, all its parts with it. What the
+   * conversation was told under it stands as it was, for a failed read is no ending.
    */
   unread?: string;
   /**
@@ -284,7 +284,7 @@ export function onDemandTextMaterial(material: AgentTextMaterial): AgentTextMate
 /** Said of what could not be read for a round: a failed read is no ending. */
 export const UNREAD_NOW = { unavailable: true, told_before: "stands" } as const;
 
-/** What a round is told instead of something that could not be read for it: what goes under the material ids that start with `under` (`AgentTextMaterial.unread`). */
+/** What a round is told instead of something that could not be read for it: what goes under the material id `under` (`AgentTextMaterial.unread`). */
 export const unreadMaterial = (under: string, title: string): AgentTextMaterial =>
   ({ material_id: `${under}:unread`, title, text: JSON.stringify(UNREAD_NOW), unread: under });
 

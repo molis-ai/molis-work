@@ -637,3 +637,14 @@ test("a round reads the past of its conversation for nothing when it waits for n
   await w.ended((await w.start("WRITE_THE_REPORT once more.")).ref);
   assert.deepEqual([returned.mock.callCount(), asking.mock.callCount()], [0, 1]);
 });
+
+test("roles that cannot be read cost a plugin's round that list alone: it is told so, and what it was told of them before stands", { timeout: 60_000 }, async t => {
+  const w = await world(t, { parent: [() => "Ready.", () => "Still ready."], part: [] });
+  await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+  assert.match(said(w.seen.parent[0]!), /given:roles/u);
+  w.holds({ roles: () => { throw new Error("The characters cannot be read"); } });
+  assert.equal((await w.ended((await w.start("WRITE_THE_REPORT again.")).ref)).phase, "completed");
+  const told = said(w.seen.parent.at(-1)!);
+  assert.match(told, /given:roles:unread.{0,600}told_before[^a-z]+stands/u);
+  assert.doesNotMatch(told, /Nothing is given under this name now/u);
+});

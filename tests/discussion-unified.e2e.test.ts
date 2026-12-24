@@ -1793,7 +1793,7 @@ test("IM-02 the bottom and the right side are one conversation: same place, one 
 });
 
 test("IM-02 IM-03 the discussion says whose space it is, and what is lit leads to what is new: its button, the key of the bar, and its line in the phone's menu", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page), tool = "[data-side-tool=discussion]", key = "[data-assistant-island] .work-expand";
+  const page = await discussion(t), kim = await colleague(t, page), tool = "[data-side-tool=discussion]", key = ".work-expand";
   await page.viewport(1440, 900);
   const topic = await page.evaluate<string>("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Mobile too?',body:'mine'}}).then(r => r.thread.id)");
   kim.say(["in the topic"], topic);

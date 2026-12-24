@@ -168,7 +168,7 @@ export function mountControlEvents(page: Page) {
     else if (!(related instanceof Node) || !row.contains(related)) row.removeAttribute("data-step-focus");
   });
   lifetime.listen(part(directory, "[data-coding-search]"), "input", () => renderDirectory(page));
-  // Late growth (a review card loading, a group opening) keeps a following reader at the newest line.
+  // Late growth (a group opening) keeps a following reader at the newest line. For a review card the platform does that, where it gives it its room.
   lifetime.observe(new MutationObserver(() => { if (!s.reportRun) s.follow.pin(); }), turns, { childList: true, subtree: true, characterData: true });
   lifetime.listen(q("[data-coding-method-search]"), "input", () => renderMethods(page));
   lifetime.listen(q("[data-coding-goal-search]"), "input", () => renderGoalRows(page));

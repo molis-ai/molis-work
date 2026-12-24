@@ -298,10 +298,11 @@ export function gitActionHandlers(context: PluginStartContext, platform: GitPlat
   const services = context.services!;
   const scope = createActionScope(platform), pulls = gitPulls(platform), signing = gitSigning(platform), sends = gitPullSends(platform, pulls), fixes = gitPullFixes(platform, pulls), notes = gitPullNotes(platform, pulls, fixes, () => scope.workspace());
   const browsing = [projectDirectoryActions.get], reading = [...browsing, workspaceReadActions.file];
-  // What Git's page and its list read names no dependencies: the platform would ask this plugin about them again at every step, several times for
-  // each run of git, and everything else in the Host waits for each answer. That was most of the time a refresh took. The calls stay checked: the
-  // project's folders are asked for before and after each read, every run of git finds its folder anew, and the Host itself holds the caller to
-  // the owner and to the permissions. Only the directory of actions no longer says beforehand that a Host has no project folders: the call does.
+  // What Git's page and its list read, and what it prepares for the person's approval, names no dependencies: the platform would ask this plugin
+  // about them again at every step, several times for each run of git, and everything else in the Host waits for each answer. That was most of the
+  // time a refresh took. The calls stay checked: the project's folders are asked for before and after each read, and before and in the check of each
+  // preparation, every run of git finds its folder anew, and the Host itself holds the caller to the owner and to the permissions. Only the directory
+  // of actions no longer says beforehand that a Host has no project folders: the call does.
   let selectionSequence = 0;
   return [
     bindOwnerPluginAction(context, gitActions.inspect, async input => inspectRepository(platform, input), reading),
@@ -339,7 +340,7 @@ export function gitActionHandlers(context: PluginStartContext, platform: GitPlat
     bindOwnerPluginAction(context, gitActions.prepareIndex, async (input, beforeWrite) => {
       const current = await scope.workspace(input.workspace_id);
       return prepareIndexReview(platform, { ...input, workspace_id: current.workspace_id }, beforeWrite);
-    }, reading),
+    }),
     bindOwnerPluginAction(context, gitActions.summary, async input => {
       const current = await scope.workspace(input.workspace_id), value = await scope.read({ workspace_id: current.workspace_id, kind: "summary" });
       if (value.result.outcome !== "summary") return { workspace: current, summary: null, message: "message" in value.result ? value.result.message : gitSays("git.error.status-unreadable") };
@@ -409,11 +410,11 @@ export function gitActionHandlers(context: PluginStartContext, platform: GitPlat
     bindOwnerPluginAction(context, gitActions.prepareOperation, async (input, beforeWrite) => {
       const current = await scope.workspace(input.workspace_id);
       return prepareOperationReview(platform, pushes, { workspace_id: current.workspace_id, operation_id: input.operation_id, revision: input.revision, operation: gitOperation(input.operation) }, beforeWrite);
-    }, reading),
+    }),
     bindOwnerPluginAction(context, gitActions.prepareRemoteOperation, async (input, beforeWrite) => {
       const current = await scope.workspace(input.workspace_id);
       return prepareOperationReview(platform, pushes, { workspace_id: current.workspace_id, operation_id: input.operation_id, revision: input.revision, operation: gitOperation(input.operation) }, beforeWrite);
-    }, reading),
+    }),
     bindOwnerPluginAction(context, gitActions.pushesFollow, async (input, beforeWrite) => { await pushes.follow(input.operation, beforeWrite); return { followed: true as const }; }),
     bindOwnerPluginAction(context, gitActions.directoryList, async ({ limit }) => {
       const current = await scope.findWorkspace();

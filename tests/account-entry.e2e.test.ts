@@ -67,8 +67,13 @@ const red = `(() => {
   probe.remove();
   return same;
 })()`;
-/** The other ways to sign in: the one in use is pressed. */
-const alternatives = "[...document.querySelectorAll('.login-methods button[aria-pressed=false], .login-methods [data-method]')].filter(button => button.checkVisibility())";
+/** The other ways to sign in, as the person sees them: the one in use is not among them. */
+const alternatives = "[...document.querySelectorAll('.login-methods button')].filter(button => button.checkVisibility())";
+/** What belongs in a field sits inside its box, level with it. */
+const inside = (part: string) => `(() => {
+  const box = document.querySelector('.account-input:has(${part}) .mw-input').getBoundingClientRect(), own = document.querySelector('${part}').getBoundingClientRect();
+  return own.left >= box.left && own.right <= box.right && Math.abs((own.top + own.bottom - box.top - box.bottom) / 2) < 1;
+})()`;
 
 test("standalone sign-in retries an unavailable method list and uses only the offered methods", { timeout: 60_000 }, async t => {
   let methods: string[] = [];
@@ -88,6 +93,7 @@ test("standalone sign-in retries an unavailable method list and uses only the of
   await page.wait("document.querySelector('.account-form button[type=submit]')?.disabled === false");
   assert.equal(await page.evaluate("document.querySelector('dialog[open], input[type=password]')"), null);
   assert.equal(await page.evaluate(alternatives + ".length"), 0);
+  assert.equal(await page.evaluate("document.querySelector('.login-methods').checkVisibility()"), false, "with one way to sign in there are no others to head");
   assert.equal(await page.evaluate("document.querySelector('.account-message').textContent"), "");
   assert.equal(await page.evaluate("document.querySelector('.account-message').hasAttribute('data-error')"), false);
   await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
@@ -122,8 +128,10 @@ test("standalone sign-in offers the other methods beside the one in use", { time
   await page.wait("document.querySelector('.account-form input[type=password]')?.checkVisibility() && document.querySelector('.account-form button[type=submit]')?.disabled === false");
   const switchMethod = ".account-modes button:not([hidden])[aria-pressed=false]";
   assert.equal(await page.evaluate(alternatives + ".length"), 1, "only the alternative is offered");
+  assert.equal(await page.evaluate(inside(".account-reveal")), true, "the eye is in the password field");
   await page.click(switchMethod);
   await page.wait("document.activeElement?.matches('.account-form input[type=tel]')");
+  assert.equal(await page.evaluate(inside(".account-prefix")), true, "+86 is in the phone field");
   assert.equal(await page.evaluate(alternatives + ".length"), 1);
   await page.click(switchMethod);
   await page.wait("document.querySelector('.account-form input[type=password]')?.checkVisibility()");

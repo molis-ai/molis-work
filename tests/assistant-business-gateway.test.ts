@@ -585,6 +585,36 @@ test("a round says what it made: two rounds that touch one document each say so,
   } finally { await f.close(); }
 });
 
+test("a step says which object it was asked to act on, declined ones too, and a creation names none (134-4)", { timeout: 60_000 }, async t => {
+  const provider_id = "51356ef3-5972-4da7-acd6-9636384c01f1", at = { provider_id };
+  const define = (capability_id: string, input: ActionDefinition["action"]["input_schema"], extra: Partial<ActionDefinition["action"]> = {}): ActionDefinition => ({ capability_id, operation: "command", action: { title: capability_id, description: capability_id, kind: "operation", effect: "local_write", scope: "project",
+    audiences: ["agent"], permissions: ["documents:write"], subject_kinds: ["fixture_document"], input_schema: input, output_schema: { type: "object" }, ...extra } });
+  const text = { type: "string" } as const;
+  const rename = define("fixture.documents.rename", { type: "object", properties: { id: text, title: text } }), add = define("fixture.documents.add", { type: "object", properties: { title: text } });
+  // Its number is a folder's, and it says so: nothing takes it for a document.
+  const file = define("fixture.folders.rename", { type: "object", properties: { id: text, title: text } }, { result_subject: false });
+  const call = (action: ActionDefinition, input: Record<string, unknown>) => () => reply({ name: "change-capability", input: { capability_id: action.capability_id, ...at, input } });
+  const f = await fixture(t, [() => reply({ name: "find-capabilities", input: {} }), call(rename, { id: "d1", title: "A" }), call(rename, { id: "d1", title: "B" }), call(add, { title: "C" }), call(file, { id: "f1", title: "D" }), () => reply(undefined, "Done.")]);
+  f.local.actionRegistry(f.project).registerProvider({ provider: { ...at, kind: "plugin", title: "Documents" }, definitions: [rename, add, file],
+    handlers: [rename, add, file].map(action => ({ ...action, handle: (_context: unknown, input: unknown) => ({ id: (input as { id?: string }).id ?? "new" }) })) });
+  try {
+    const sent = await f.service.send({ text: "Rename it", request_id: "req-subject-0001" }, { project_ref: f.project }), work_id = sent.work.work_id;
+    let asked = 0;
+    const view = await until(async () => {
+      const now = await f.service.read(work_id), review = now.reviews[0];
+      if (review) await f.service.outcomes.decide(work_id, { review_id: review.review_id, version: review.version, decision: asked++ ? "approve" : "reject" });
+      return now.work.state === "completed" ? now : undefined;
+    }, "the turn ends");
+    const said = (of: typeof view) => of.rounds[0]!.activity.filter(item => item.verb === "change").map(item => [item.capability_id, item.state, item.reason ?? null, item.subject ?? null]);
+    const expected = [["fixture.documents.rename", "failed", "declined", { kind: "fixture_document", id: "d1" }], ["fixture.documents.rename", "completed", null, { kind: "fixture_document", id: "d1" }],
+      ["fixture.documents.add", "completed", null, null], ["fixture.folders.rename", "completed", null, null]];
+    assert.deepEqual(said(view), expected);
+    assert.deepEqual(view.rounds[0]!.made?.map(item => item.subject.id), ["d1", "new"], "what is not a document is not listed as one");
+    await f.reopen();
+    assert.deepEqual(said(await f.service.read(work_id)), expected, "after a restart");
+  } finally { await f.close(); }
+});
+
 test("an action the person switched off for the Assistant is neither found nor run", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
     () => reply({ name: "find-capabilities", input: {} }),
@@ -890,6 +920,8 @@ test("an authorized system change losing its receipt cannot repeat or pass its d
     assert.equal(end.work.state, "needs-check");
     assert.equal(end.rounds[0]!.phase, "reconcile-required");
     assert.deepEqual(end.rounds[0]!.activity.map(item => item.state), ["unknown"]);
+    // 134-4: what checking finds names the step it is about, so the page can answer on that very step.
+    assert.deepEqual((await f.service.recovery(sent.work.work_id, sent.run_id!)).steps, [{ call_id: end.rounds[0]!.activity[0]!.call_id, outcome: "unknown" }]);
     assert.deepEqual(f.notes.prepare("SELECT * FROM notes").all().map(row => row.body), ["one note"]);
     assert.equal(f.requests.length, 1);
     assert.ok(!JSON.stringify(f.requests).includes("LOCAL_ONLY_AFTER_WRITE"));
@@ -1170,6 +1202,7 @@ async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "re
     const change = stopped.rounds[0]!.activity.find(item => item.verb === "change")!;
     assert.deepEqual([change.state, change.reason], ["unknown", undefined]);
     assert.deepEqual(stopped.unsettled?.map(item => [item.title, item.state]), [["Slow · Save slowly", "pending"]]);
+    assert.deepEqual([stopped.unsettled![0]!.step, change.settled], [{ run_id: sent.run_id, call_id: change.call_id }, "pending"], "it says which step it was, and the step says it waits");
     const reviewId = held.reviews[0]!.review_id;
     await f.queue.refresh(f.project.project_id);
     assert.ok(f.queue.receipt(reviewId)?.effect_uncertain);
@@ -1272,6 +1305,9 @@ async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "re
     }
     const settled = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.unsettled?.[0]?.state === "completed" ? v : undefined; }, "the owner's late answer");
     assert.ok(settled.unsettled![0]!.settled_at);
+    assert.equal(settled.rounds[0]!.activity.find(item => item.verb === "change")!.settled, "completed");
+    if (!carry) assert.deepEqual((await f.service.recovery(sent.work.work_id, sent.run_id!)).steps, [{ call_id: change.call_id, outcome: "completed" }], "checking reads the same receipt");
+    await assert.rejects(f.service.recovery(sent.work.work_id, "another-run"), { code: "assistant.scope" });
     assert.equal(settled.work.state, "stopped", "the owner's late receipt does not restart this work");
     assert.equal(settled.work.archived, carry, "a late receipt preserves the original conversation's archive state");
     if (successor) {
@@ -1320,6 +1356,7 @@ async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "re
     await f.service.send(nextRequest, {});
     const next = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.rounds.length === 2 && v.work.state === "completed" ? v : undefined; }, "next round");
     assert.equal(next.unsettled, undefined, "told, so no longer listed");
+    assert.equal(next.rounds.find(round => round.run_id === sent.run_id)!.activity.find(item => item.verb === "change")!.settled, "completed", "the step keeps its owner's answer after another round");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1, "exactly one effect");
   } finally { finish(); await f.close(); }
 }

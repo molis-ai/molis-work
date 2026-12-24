@@ -3,7 +3,7 @@ import { assistantWords, reportedTask, scheduledMessage, assistantErrors, whenTh
 import { readWorkbenchRef, readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { type RelatedInput, storedCharacter, ownerOf, sessionProblem, RUNTIME, sessionRef, workPartition, readWorkSubject, whereNow, type AssistantServicePorts, pendingAssistantControl, characterSelectionView } from "./assistant-service-shared.js";
 import { textArgs, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { type AssistantMethodSelection, type AssistantMethod, type AssistantPendingReview, type AssistantRound, type AssistantWork, type AssistantWorkState, type AssistantWorkView, type AssistantRelatedWork, type AssistantWorkObject, type AssistantDiagnostics, type AssistantRoundDiagnostics, assistantChildActivity } from "@molis-ai/molis-work-contracts/services/assistant";
+import { type AssistantMethodSelection, type AssistantMethod, type AssistantPendingReview, type AssistantRound, type AssistantWork, type AssistantWorkState, type AssistantWorkView, type AssistantRelatedWork, type AssistantWorkObject, type AssistantDiagnostics, type AssistantRoundDiagnostics, type AssistantActivity, type AssistantUnsettledChange, assistantChildActivity } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillPick, SkillBodyReadResult, SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -57,7 +57,7 @@ const WORK_VIEW_PAGE = 30;
  * collaborators come through `link`.
  */
 export class AssistantWorkReads {
-  constructor(private readonly store: Pick<AssistantStore, "get" | "objectTitle" | "approvalTitle" | "rememberObjectTitle" | "relations" | "rounds" | "roundsSince">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantWorkReadsLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "get" | "objectTitle" | "approvalTitle" | "rememberObjectTitle" | "relations" | "rounds" | "roundsSince" | "unsettled">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantWorkReadsLinks) {}
   /** A failing state read is logged once per failing spell of each work. */
   private readonly stateReads = repeatingFailure("assistant", "state_unreadable");
 
@@ -344,7 +344,7 @@ export class AssistantWorkReads {
   }
 }
 
-type WorkReadsStore = Pick<AssistantStore, "get" | "objectTitle" | "approvalTitle" | "rememberObjectTitle" | "relations" | "rounds" | "roundsSince">;
+type WorkReadsStore = Pick<AssistantStore, "get" | "objectTitle" | "approvalTitle" | "rememberObjectTitle" | "relations" | "rounds" | "roundsSince" | "unsettled">;
 
 async function readAssistantPart(
   store: WorkReadsStore,
@@ -375,9 +375,10 @@ async function readAssistantPart(
     const key = methodKey(method);
     labels.set(key, labels.has(key) ? undefined : method.kind === "skill" ? method.skill.name : method.name);
   }
-  const rounds: AssistantRound[] = page.map(round => ({ ...projectRoundView(link, round, views.get(round.run_id), stepWords, labels), executor: "assistant" as const }));
+  const late = store.unsettled(actorId, work.work_id);
+  const rounds: AssistantRound[] = page.map(round => ({ ...projectRoundView(link, round, views.get(round.run_id), stepWords, labels, late), executor: "assistant" as const }));
   const last = page.at(-1), current = last && views.get(last.run_id);
-  if (last && current) capture?.({ run: current, project: view => projectRoundView(link, last, view, stepWords, labels) });
+  if (last && current) capture?.({ run: current, project: view => projectRoundView(link, last, view, stepWords, labels, late) });
   const earlier = start > 0 ? { earlier_rounds: stored[start]!.run_id } : {};
   const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
   const memory = new Map([...views].filter(([, view]) => view.memory_recalled).map(([runId, view]) => [runId, view.memory_recalled!]));
@@ -482,12 +483,22 @@ async function readPendingReviews(store: WorkReadsStore, actorId: string, host: 
   });
 }
 
+/** What an owner answered after the round had stopped waiting stands on the step that asked. A call id the round used twice names neither. */
+function withLateAnswers(activity: AssistantActivity[], run_id: string, late: readonly Pick<AssistantUnsettledChange, "step" | "state">[]): AssistantActivity[] {
+  const mine = late.filter(change => change.step?.run_id === run_id);
+  return mine.length ? activity.map(item => {
+    const change = mine.find(one => one.step!.call_id === item.call_id);
+    return change && item.state === "unknown" && activity.filter(other => other.call_id === item.call_id).length === 1 ? { ...item, settled: change.state } : item;
+  }) : activity;
+}
+
 function projectRoundView(
   link: Pick<AssistantWorkReadsLinks, "holdsImage">,
   round: StoredRound,
   view: AgentRunView | undefined,
   stepWords: CapabilityStepReader | undefined,
   labels?: ReadonlyMap<string, string | undefined>,
+  late: readonly Pick<AssistantUnsettledChange, "step" | "state">[] = [],
 ): AssistantRound {
   const character = storedCharacter(round.character);
   const text = openingText(round);
@@ -501,7 +512,7 @@ function projectRoundView(
       const name = rest.method && labels?.get(methodKey(rest.method));
       return rest.method && name ? { ...rest, title: name, method: { ...rest.method, name } } : rest;
     }),
-    phase: view?.phase ?? "unknown", turns, activity: presentActivity(stepWords?.(activity) ?? activity, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials),
+    phase: view?.phase ?? "unknown", turns, activity: withLateAnswers(presentActivity(stepWords?.(activity) ?? activity, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials), round.run_id, late),
     ...(round.made?.length ? { made: round.made.map(({ maybe_new: _kept, ...item }) => item) } : {}), awaiting_input: view?.awaiting_input ?? [],
     ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view, view.frozen?.budget?.max_turns) } : {}),
     ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),

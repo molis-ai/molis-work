@@ -668,7 +668,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       ...(surface.desktop_target ? [surface.desktop_target] : [])])];
     return { ...roundHandle(deps, input, { started, session, compactionConnection, attemptIndex, actionController, surface, stopping, onAborted, actionReviews, idleRun: () => idleRun, hostStop: lifecycle.hostStop }),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}),
-      skill_read_pages: gateway.results.skill_read_pages, capability_words: gateway.capability_words,
+      skill_read_pages: gateway.results.skill_read_pages, capability_words: gateway.capability_words, step_subjects: gateway.step_subjects,
       ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}), ...(instructions ? { instructions } : {}), ...(code_intelligence ? { code_intelligence } : {}) };
   } catch (error) {
     runDone.abort();

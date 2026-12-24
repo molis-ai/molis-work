@@ -1,8 +1,8 @@
 import type { SessionIndex } from "./prologue-session-index.js";
-import type { CapabilityWords, ToolFailureRecords } from "./prologue-stream-helpers.js";
+import type { CapabilityWords, StepSubjects, ToolFailureRecords } from "./prologue-stream-helpers.js";
 import { feedbackFor } from "../gateway-prompts.js";
 import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
-import { ActionError, exactBoundActionView, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionInputSubject, exactBoundActionView, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentActionClient, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
@@ -78,11 +78,18 @@ export function roundGateway(
     const origin = callId ? callOrigins.get(callId) : undefined;
     if (origin) await recordRefusal(origin, refusal);
   };
-  // What people call each capability the round used, by its identity: read with its steps, kept once with the attempt.
+  // What people call each capability the round used, by its identity, and the object each call was asked to act on: read with its steps, kept once with the attempt.
   const capability_words: CapabilityWords = Object.create(null);
-  const note = async (view: ActionView, callId: string | undefined) => {
+  const step_subjects: StepSubjects = Object.create(null);
+  const note = async (view: ActionView, callId: string | undefined, args: unknown) => {
     const key = offeredKey(view), run = callId ? callOrigins.get(callId)?.run : undefined;
-    if (!run || Object.hasOwn(capability_words, key)) return;
+    if (!run) return;
+    const subject = actionInputSubject(view.action, args);
+    if (subject && !Object.hasOwn(step_subjects, callId!)) {
+      step_subjects[callId!] = subject;
+      await keepOnAttempt(run, attempt => { (attempt.step_subjects ??= {})[callId!] = subject; });
+    }
+    if (Object.hasOwn(capability_words, key)) return;
     const { action: { title, title_text }, provider: { provider_id, kind, title: named, title_text: named_text, title_args, text_prefix, plugin_id } } = view;
     const words = capability_words[key] = { title, ...(title_text && { title_text }), provider: { provider_id, kind, title: named,
       ...(named_text && { title_text: named_text }), ...(title_args && { title_args }), ...(text_prefix && { text_prefix }), ...(plugin_id && { plugin_id }) } };
@@ -217,7 +224,7 @@ export function roundGateway(
       augmentedTools = { ...augmentedTools, tools, executors, names };
     }
     return {
-      actionController, results, capability_words,
+      actionController, results, capability_words, step_subjects,
       actionTools: augmentedTools,
       reviews,
       parameterBranches: gatewayTools?.parameterBranches,

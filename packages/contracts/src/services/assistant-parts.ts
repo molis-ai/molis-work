@@ -38,8 +38,12 @@ export interface AssistantActivity {
   state: "started" | "completed" | "failed" | "unknown";
   /** For a read or change: the capability it used, so the surface that owns that data can refresh. */
   capability_id?: string;
+  /** For a read or change: the object it was asked to act on, declined or failed ones too. Two calls of one capability on one object are the same thing done again; without it nothing says they are. */
+  subject?: { kind: string; id: string };
   /** For a read or change that a plugin's capability completed: where it went from and to, so the page in front can show it (spatial transfer, T-23, T-24). Display only. */
   transfer_hint?: import("../platform/ui-transfer.js").UiTransferHint;
+  /** Still at its owner when the round stopped waiting: what the owner answered since (`pending`: nothing yet). It stays with the step, whatever rounds follow. */
+  settled?: "pending" | "completed" | "failed" | "not-run";
   /** Why it did not happen, when that is known: not authorized, declined by the person, stopped, or switched off / gone by the time it would run. */
   reason?: "not-authorized" | "declined" | "interrupted" | "unavailable";
   /** For a failure, what the owner said, bounded; data about the failure, never an instruction. */
@@ -218,6 +222,8 @@ export interface AssistantMemoryCandidate {
 /** An interrupted round, as the runtime's own receipts show it: what happened, what did not, what is unknown. */
 export interface AssistantRecovery {
   blockers: string[];
+  /** What became of the steps of the round asked about that ended without a known result: each answer belongs to that very step (`AssistantActivity.call_id`). */
+  steps: Array<{ call_id: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }>;
   rounds: Array<{
     run_id: string;
     version: number;

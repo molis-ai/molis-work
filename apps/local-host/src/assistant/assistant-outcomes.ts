@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { actionDotPathValue, actionResultSubject, type ActionSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionInputSubject, actionResultSubject, type ActionSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { folderQuestion, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
 import { changeIdentity, type AssistantStore, type StoredRoundResult, type StoredWork } from "./assistant-store.js";
@@ -54,7 +54,7 @@ export interface AssistantAnswerExecution {
  * nor a creation entry's may be new: that is kept, so a later edit in the round is not taken for a change to one that was there.
  */
 function changeOf(action: ActionView["action"], { subject, revision }: { subject: ActionSubject; revision: string | null }, input: unknown): Pick<StoredRoundResult, "change" | "maybe_new"> {
-  if (actionDotPathValue(input, action.input_subject?.id ?? "id") === subject.id) return action.result_subject?.revision && revision !== null ? { change: "updated" } : {};
+  if (actionInputSubject(action, input)?.id === subject.id) return action.result_subject && action.result_subject.revision && revision !== null ? { change: "updated" } : {};
   return action.intake?.item_kind === subject.kind ? { change: "created" } : { maybe_new: true };
 }
 
@@ -259,7 +259,7 @@ export class AssistantOutcomes {
     const revision = result.revision ?? kept ?? null;
     this.store.relations.link(identity(work), "result", { kind, id, revision },
       `${view.provider.title} · ${view.action.title}`);
-    const title = titleIn(output, id);
+    const title = titleIn(output, id, view.action.result_subject ? view.action.result_subject.id : undefined);
     if (title) this.store.rememberObjectTitle(this.actorId, workPartition(work), result.subject, title);
     // Only the runtime says which round it was. Without its word the object stays the work's, under no round.
     if (step?.run_id) this.store.madeInRound(work.work_id, step.run_id, { subject: result.subject, revision: result.revision, call_ids: [step.call_id],

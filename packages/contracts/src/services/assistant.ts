@@ -799,6 +799,8 @@ export interface AssistantUndoable {
 export interface AssistantUnsettledChange {
   change_id: string;
   work_id: string;
+  /** The step it was, in its round; absent when the runtime did not say. */
+  step?: { run_id: string; call_id: string };
   /** The capability as the person reads it: provider · title. */
   title: string;
   started_at: string;

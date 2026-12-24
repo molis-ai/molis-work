@@ -282,12 +282,15 @@ export class AssistantService {
   }
 
   /** What an interrupted round really did, from the runtime's receipts. Nothing is replayed. */
-  async recovery(workId: string): Promise<AssistantRecovery> {
+  async recovery(workId: string, runId?: string): Promise<AssistantRecovery> {
     const work = this.store.get(this.actorId, workId);
-    if (!work.session_id) return { blockers: [], rounds: [] };
+    if (!work.session_id) return { blockers: [], rounds: [], steps: [] };
+    if (runId !== undefined && !this.store.rounds(work.work_id).some(round => round.run_id === runId)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     if (!adapter.recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
-    return recoveryView(await adapter.recovery.inspect(sessionRef(work)));
+    const steps = runId === undefined ? [] : await adapter.recovery.checkSteps({ session_id: work.session_id, run_id: runId });
+    if (steps.some(step => step.outcome !== "unknown")) this.dispatcher.settleSteps(work, await adapter.read({ session_id: work.session_id, run_id: runId! }), steps);
+    return recoveryView(await adapter.recovery.inspect(sessionRef(work)), steps);
   }
 
   /** The person has checked the outcome: close the interrupted round so the work can go on. Never re-runs it. */

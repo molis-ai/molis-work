@@ -38,8 +38,8 @@ const lingguangSearchActions = {
   entries: { ...searchEntriesDef, action: { ...searchEntriesDef.action, search_source: { kinds: searchKinds, refresh: {} } } },
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
-/** A spark's version as every reader, result and page names it: a change of text or of status is a new version. */
-const revisionOf = (spark: Pick<LingguangSpark, "updated_at" | "status">) => `${spark.updated_at}:${spark.status}`;
+/** A spark's version as every reader, result and page names it: a change of text or of status moves its time on. */
+const revisionOf = (spark: Pick<LingguangSpark, "updated_at">) => spark.updated_at;
 const sparkTitle = (title: string) => title || t.text("lingguang.untitled");
 const searchTitle = (title: string, raw: string) => title || searchText(raw, 80) || t.text("lingguang.untitled");
 
@@ -66,7 +66,9 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   output: ActionSchema, permissions: readonly string[], execution?: ActionDefinition["action"]["execution"]) => {
   return createActionDefinition<InferActionInput<S>, O>(`lingguang.${name}`, operation, { title, description, ...(execution ? { execution } : {}),
     ...(operation === "query" ? {} : { invalidates: name.startsWith("conversation.") ? ["self"] : name === "material.read" || name === "source.read" ? [] : sparkTopics,
-      ...(name === "create" || name === "update" ? { result_subject: { id: "spark.id", revision: "spark.updated_at" } } : {}) }),
+      ...(name === "create" || name === "update" ? { result_subject: { id: "spark.id", revision: "spark.updated_at" } }
+        // It answers with a conversation about sparks, or with text read from elsewhere: neither is a spark.
+        : name.startsWith("conversation.") || name === "material.read" || name === "source.read" ? { result_subject: false as const } : {}) }),
     audiences: ["user", "workflow", "agent", "mcp"],
     permissions, subject_kinds: ["lingguang_spark"], input_schema: input, output_schema: output,
     // A reply waits on a model, and reading a file or page on its source: neither holds the project's queue.

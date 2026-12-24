@@ -311,8 +311,8 @@ function inputSubjectProblems(source: Declared): string[] {
  */
 function resultSubjectProblems(source: Declared): string[] {
   const declared = source.action.result_subject;
-  if (declared === undefined || declared === null) return [];
-  if (!isRecord(declared)) return [`能力 ${source.key} 的结果对象声明必须是对象，写明 id（可加 revision）在输出里的路径`];
+  if (declared === undefined || declared === null || declared === false) return [];
+  if (!isRecord(declared)) return [`能力 ${source.key} 的结果对象声明必须是对象，写明 id（可加 revision）在输出里的路径；结果不是这种对象就写 false`];
   const positions = declared.revision === undefined ? [declared.id] : [declared.id, declared.revision];
   return positions.flatMap(position => {
     if (typeof position !== "string") return [`能力 ${source.key} 的结果对象位置必须写成输出里的路径`];

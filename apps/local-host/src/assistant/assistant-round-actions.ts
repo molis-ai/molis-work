@@ -37,9 +37,9 @@ function publishResult(publish: () => void, assertCurrent: () => void, capabilit
 }
 
 function observeUnsettledCommand(view: ActionView | undefined, call: Promise<unknown>, signal: AbortSignal | undefined,
-  unsettled: ((view: Omit<ActionView, "availability">, call: Promise<unknown>) => void) | undefined): void {
+  unsettled: ((view: Omit<ActionView, "availability">, call: Promise<unknown>, step?: AgentActionStep) => void) | undefined, step?: AgentActionStep): void {
   if (!view || view.operation !== "command" || !unsettled || !signal || signal.aborted) return;
-  const left = () => unsettled(view, call);
+  const left = () => unsettled(view, call, step);
   signal.addEventListener("abort", left, { once: true });
   call.then(() => signal.removeEventListener("abort", left), () => signal.removeEventListener("abort", left));
 }
@@ -127,7 +127,7 @@ export function assistantRoundActions(
   /** Hands independent sub-tasks to separate works (absent for a delegated work: one level deep). */
   delegation?: AgentDelegation,
   /** Told of a change its owner was still running when the round stopped or ran out of time, to learn how it ended. */
-  unsettled?: (view: Omit<ActionView, "availability">, call: Promise<unknown>) => void,
+  unsettled?: (view: Omit<ActionView, "availability">, call: Promise<unknown>, step?: AgentActionStep) => void,
   /** Remember, list and forget for the person (absent when forming memories is switched off). */
   memory?: AgentMemoryTools,
   /** Changes the person wants confirmed each time even though they could be undone (action keys). */
@@ -408,7 +408,7 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
 
 async function invokeRoundAction(deps: RoundActionCallBase & {
   validate: (() => void | Promise<void>) | undefined;
-  unsettled?: (view: Omit<ActionView, "availability">, call: Promise<unknown>) => void;
+  unsettled?: (view: Omit<ActionView, "availability">, call: Promise<unknown>, step?: AgentActionStep) => void;
   dispatched?: (view: ActionView) => void;
   changed?: (view: ActionView, input: unknown, output: unknown, step?: AgentActionStep) => void;
 }, action: ActionReference, input: unknown, signal: AbortSignal | undefined, memorySelection: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[3], review: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[4], holdRead: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[5], step?: AgentActionStep) {
@@ -418,7 +418,7 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
   const stoppedBeforeDispatch = (view: Omit<ActionView, "availability">) => {
     const refused = Promise.reject(Object.assign(actionCancelledBeforeDispatch("Turn stopped before dispatch", review), { text_key: "common.error.cancelled" }));
     refused.catch(() => undefined);
-    unsettled?.(view, refused);
+    unsettled?.(view, refused, step);
     return refused;
   };
   let caller: ActionCallContext;
@@ -453,7 +453,7 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
   const call = accountChoice(action, input, () => service().invoke({ ...caller, account_visible, reviewed_account: review?.reviewedAccount,
     ...(holdRead && caller.skill_round ? { skill_round: { ...caller.skill_round, hold_read: holdRead } } : {}),
     ...(memorySelection ? { memory_context_selection: memorySelection } : {}), assert_authority_current: assertCurrent }, action, input), supplemented);
-  observeUnsettledCommand(view, call, signal, unsettled);
+  observeUnsettledCommand(view, call, signal, unsettled, step);
   const output = await call;
   if (view?.operation === "command" && changed && !signal?.aborted) publishResult(() => changed(view, input, output, step),
     () => requireSynchronous(assertCurrent(action, view.action.permissions), "Final authority check must be synchronous"), view.capability_id);

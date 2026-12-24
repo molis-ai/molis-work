@@ -46,7 +46,7 @@ function lookupPage(args: Record<string, unknown>): PageRequest {
 
 export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change || name === GATEWAY_TOOLS.direct;
 
-type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { /** The capability a call names was found: what people call it is kept for the step. */ note?(view: ActionView, callId: string | undefined): Promise<void>; meet?(view: ActionView): void; declare?(view: ActionView): void; drop?(reference: ExactActionReference): void; feedback?: GatewayFeedback; suggests?: boolean };
+type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { /** The capability a call names was found: what people call it, and the object its input names, are kept for the step. */ note?(view: ActionView, callId: string | undefined, input: unknown): Promise<void>; meet?(view: ActionView): void; declare?(view: ActionView): void; drop?(reference: ExactActionReference): void; feedback?: GatewayFeedback; suggests?: boolean };
 
 const describe = (view: ActionView, direct = false) => {
   const identity = {
@@ -490,7 +490,7 @@ export function prologueActionGateway(
         if (view && blocked?.code === "actions.model_required") throw unavailableAction(view, blocked);
         throw toolFeedback(new ActionError("actions.unavailable", feedback("offerGone"), { text_key: "common.error.unavailable" }));
       }
-      await gateway.note?.(view, callId);
+      await gateway.note?.(view, callId, parsed.input);
       try {
         const words = offerWords(args, feedback), reference = actionRefOf(view), input = gatewayInput(view, parsed);
         if (!keep) {
@@ -731,7 +731,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   }
   known?.add(view.capability_id).add(view.provider.provider_id); offered?.add(offeredKey(view));
   gateway.meet?.(view);
-  await gateway.note?.(view, review?.origin?.toolCall);
+  await gateway.note?.(view, review?.origin?.toolCall, parsed.input);
   if (!view.availability.available) { report?.("unavailable"); return refusal(view.availability.code, `${actionReasonForModel(view.provider, view.availability)}. ${feedback("unavailable")}`); }
   const reads = actionReads(view);
   if (isGatewayChange(toolName) && reads && !(toolName === GATEWAY_TOOLS.change && review && accountPostQuery(view))) return refusal("actions.gateway_mismatch", feedback("readRequired"));

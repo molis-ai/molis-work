@@ -286,7 +286,7 @@ async function openGitHost(t: TestContext, clean = false) {
   const probe = registerProbe(host.actionRegistry(reference), "project");
   t.after(() => store.close());
   return {
-    host, reference, probe, git, projectId, workspaceId, root: f.root, reviewRuntime: () => f.agent.pluginReviews.runtime(), reviews: f.agent.agentHost.reviews, worktrees: f.worktrees,
+    host, reference, probe, git, projectId, workspaceId, root: f.root, reviewRuntime: () => f.agent.pluginReviews.runtime(), reviews: f.agent.agentHost.reviews, worktrees: f.worktrees, repo: f.repo,
     stage: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, files: [{ path: ["README.md"], revision }], action: "stage" as const, operation_id }),
     branch: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, operation_id, revision, operation: { action: "branch-create" as const, name: "fixture-branch", checkout: false } }),
     worktree: (operation_id: string) => ({ workspace_id: workspaceId, operation_id }),
@@ -419,16 +419,18 @@ test("S-35 S-50 PG035-GIT-04 a staging, branch or push review whose call is with
   await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "Call withdrawn", { text_key: "common.error.cancelled" }); } }), { code: "actions.cancelled" });
   const aborted = new AbortController(); aborted.abort();
   await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-aborted"), { signal: aborted.signal, beforeEffect: async () => {} }), { name: "AbortError" });
-  // The calling installation stops while the review reads the project's folders: its last check refuses, and no review is published.
+  // The calling installation stops while the file is read for the review: no review is published.
   h.duringRead(1, () => holder.runtime.stop(holder.install_id, { preserve_enabled: true }));
   await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-stopped")), CALLER_STOPPED);
-  // Withdrawn, aborted, or their caller stopped while the review reads the project's folders, a local operation and a push are not created either.
+  // The same on the way, as the review looks up its folder: withdrawn, aborted or its caller stopped there, it is not created. Taking a file out of
+  // the index reads none from the folder, so for all three the first lookup from here on is the review's own.
+  await writeFile(join(h.repo, "other.txt"), "other\n"); h.git("add", "other.txt");
   h.git("init", "-q", "--bare", join(h.root, "remote.git")); h.git("remote", "add", "origin", join(h.root, "remote.git"));
   const push = (operationRevision: string, operation_id: string) => ({ workspace_id: h.workspaceId, operation_id, revision: operationRevision, operation: { action: "push" as const, remote: "origin", set_upstream: true } });
-  for (const name of ["staging", "branch", "push"] as const) {
-    const caller = await h.start(`holder-${name}`, [...GIT_ACTION_GRANTS, READ]), revision = await h.revisions(caller.actions);
-    const ask = (id: string, control?: Parameters<typeof caller.actions.invoke>[2]): Promise<{ review_id: string }> => name === "staging" ? caller.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, id), control)
-      : name === "branch" ? caller.actions.invoke(gitActions.prepareOperation, h.branch(revision.operation, id), control) : caller.actions.invoke(gitActions.prepareRemoteOperation, push(revision.operation, id), control);
+  for (const name of ["unstage", "branch", "push"] as const) {
+    const caller = await h.start(`holder-${name}`, [...GIT_ACTION_GRANTS, READ]), { operation } = await h.revisions(caller.actions);
+    const ask = (id: string, control?: Parameters<typeof caller.actions.invoke>[2]): Promise<{ review_id: string }> => name === "unstage" ? caller.actions.invoke(gitActions.prepareIndex, { workspace_id: h.workspaceId, action: "unstage", files: [{ path: ["other.txt"] }], operation_id: id }, control)
+      : name === "branch" ? caller.actions.invoke(gitActions.prepareOperation, h.branch(operation, id), control) : caller.actions.invoke(gitActions.prepareRemoteOperation, push(operation, id), control);
     let withdrawn = false, reached = 0;
     h.duringRead(1, async () => { reached++; withdrawn = true; });
     await assert.rejects(ask(`${name}-withdrawn`, { beforeEffect: async () => { if (withdrawn) throw new ActionError("actions.cancelled", "Call withdrawn", { text_key: "common.error.cancelled" }); } }), { code: "actions.cancelled" }, name);
@@ -441,6 +443,7 @@ test("S-35 S-50 PG035-GIT-04 a staging, branch or push review whose call is with
   }
   assert.deepEqual(h.reviews.list(h.projectId), []);
   assert.equal(h.git("show", ":README.md"), "fixture\n");
+  assert.equal(h.git("diff", "--cached", "--name-only"), "other.txt\n");
 });
 
 test("PG035-GIT-05 PG035-WRITER-05 a plugin's dependency check asks whether an action it calls is there and ready, not whether it may call it", { timeout: 60_000 }, async t => {

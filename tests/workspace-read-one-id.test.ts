@@ -254,7 +254,7 @@ test("one read action serves everyone: the whole file is for plugins, and a call
       [gitActions.prepareIndex.capability_id]: { workspace_id: "workspace-bare", action: "stage", operation_id: "stage-bare" },
       [gitActions.prepareOperation.capability_id]: { workspace_id: "workspace-bare", operation_id: "merge-abort-bare", revision: "none", operation: { action: "merge-abort" } },
       [gitActions.prepareRemoteOperation.capability_id]: { workspace_id: "workspace-bare", operation_id: "pull-bare", revision: "none", operation: { action: "pull" } } };
-    // Neither are what it prepares for approval, for the same reason.
+    // What it prepares for approval names none either, for the same reason.
     for (const definition of [...reading, gitActions.prepareIndex, gitActions.prepareOperation, gitActions.prepareRemoteOperation]) {
       await assert.rejects(bare.actionClient(bareReference).invoke({ ...person(everything), project_id: "project-bare" }, definition as ActionDefinition<unknown, unknown>, inputs[definition.capability_id] ?? {}),
         { code: "actions.service_unavailable" }, definition.capability_id);

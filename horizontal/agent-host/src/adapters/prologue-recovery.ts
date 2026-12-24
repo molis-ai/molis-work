@@ -206,6 +206,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         ...(attempt.timing ? { timing: attempt.timing } : {}),
         ...(attempt.tool_refusals ? { tool_refusals: attempt.tool_refusals } : {}),
         ...(attempt.skill_read_pages ? { skill_read_pages: attempt.skill_read_pages } : {}),
+        ...(attempt.capability_words ? { capability_words: attempt.capability_words } : {}),
         ...(attempt.desktop_target ? { desktop_target: attempt.desktop_target } : {}),
         ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}),
         ...(ref ? { terminal: true } : {}),

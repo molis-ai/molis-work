@@ -1,6 +1,6 @@
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
-import { resolveActionLibraryWords } from "../action-words.js";
+import { capabilityStepReader } from "../action-words.js";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { hostWorkTitler, AssistantService, type AssistantServicePorts } from "./assistant-service.js";
 import { ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden } from "./assistant-attachments.js";
@@ -279,9 +279,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     // The person's Home, for the reminders they set in Plugins.
     homeActions: async () => personClient(undefined),
     // Reading related objects back from their owners, as the person (in the work's partition), and a material they handed in.
-    activityWords: async (work, views) => resolveActionLibraryWords(views, {
-      host: ports.localHost, projectReaders: await projectActionLocaleReaders(ports.localHost, work.project_ref),
-    }),
+    stepWords: async work => capabilityStepReader({ host: ports.localHost, projectReaders: await projectActionLocaleReaders(ports.localHost, work.project_ref) }),
     scopeActions: async (work, decision, signal) => personClient(work.project_ref, decision, work.work_id, signal), readMaterial: personMaterialReader(ports.localHost),
     prepareConnectionAnswer: (work, questions, answers) => prepareWorkConnectionAnswer(ports.homeDirectory, store, work, questions, answers),
     // A landing's object, read again from its owner as the person before a round hears of it (H3's reader).

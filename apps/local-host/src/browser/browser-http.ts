@@ -41,11 +41,12 @@ export function browserSurfacesFor(owner: object): BrowserSurfaceProvider | unde
 const PERSON_CALLER: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: null };
 const HOME_SCOPE = { kind: "home" } as const;
 const BROWSER_SUBJECT_PREFIX = "browser:";
-const ASSISTANT_SUBJECT = subjectKeyOf({ kind: "assistant" });
+/** The switch covers every AI, the Assistant's and any plugin's. It is kept under the key it always had, so what the person turned off stays off. */
+const AI_SUBJECT = subjectKeyOf({ kind: "assistant" });
 const SITE_ORIGIN_PATTERN = /^https?:\/\/[^/?#\s]+$/u;
 
 /**
- * Sites the person allowed without asking or blocked outright, and the Assistant-browser switch.
+ * Sites the person allowed without asking or blocked outright, and the switch for whether AI may use the browser at all.
  * Stored solely in UnifiedPermissionService (`permission_grants`, Decision 70 / D-26 · zero legacy migration):
  * any leftover `browser/sites.json` on disk is ignored so revoked grants cannot resurrect across restarts (`C-09`).
  */
@@ -56,20 +57,20 @@ export class BrowserSiteDecisions {
     return homePermissionServiceFor(this.homeDirectory);
   }
 
-  get assistantEnabled(): boolean {
+  get enabled(): boolean {
     const denies = this.service().listGrantsSync({
       scopeKey: "home",
-      subjectKey: ASSISTANT_SUBJECT,
+      subjectKey: AI_SUBJECT,
       capabilityPrefix: capability.operateBrowser,
       effect: "deny",
     });
     return !denies.some(row => row.capability === capability.operateBrowser);
   }
 
-  setAssistantEnabled(enabled: boolean): void {
+  setEnabled(enabled: boolean): void {
     this.service().patchToggleSync(PERSON_CALLER, {
       scope: HOME_SCOPE,
-      subjectKey: ASSISTANT_SUBJECT,
+      subjectKey: AI_SUBJECT,
       capability: capability.operateBrowser,
       enabled,
     });
@@ -160,21 +161,21 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
     writeNativePluginJsonResponse(response, { status: 200, body: { selected: search.selected()?.id ?? null, engines: search.choices } });
     return true;
   }
-  if (url.pathname === "/api/browser/assistant" && ports.sites) {
-    // Whether the Assistant may use the side panel browser at all; its next round reads this when it starts.
-    if (request.method === "GET") { writeNativePluginJsonResponse(response, { status: 200, body: { enabled: ports.sites.assistantEnabled } }); return true; }
+  if (url.pathname === "/api/browser/ai" && ports.sites) {
+    // Whether AI may use the side panel browser at all; the next round reads this when it starts, one under way before each look and act.
+    if (request.method === "GET") { writeNativePluginJsonResponse(response, { status: 200, body: { enabled: ports.sites.enabled } }); return true; }
     if (request.method === "POST") {
       try {
         const body = await readNativePluginJsonBody(request, 1_000);
         if (typeof body.enabled !== "boolean") throw new ActionError("actions.input_invalid", "Expected a boolean browser setting", { text_key: "common.error.invalid" });
-        ports.sites.setAssistantEnabled(body.enabled);
-        writeNativePluginJsonResponse(response, { status: 200, body: { enabled: ports.sites.assistantEnabled } });
+        ports.sites.setEnabled(body.enabled);
+        writeNativePluginJsonResponse(response, { status: 200, body: { enabled: ports.sites.enabled } });
       } catch (error) { fail(error); }
       return true;
     }
   }
   if (url.pathname === "/api/browser/sites" && ports.sites) {
-    // Sites the Assistant may use without asking, or never; read and changed only by the local person.
+    // Sites AI may use without asking, or never; read and changed only by the local person.
     if (request.method === "GET") { writeNativePluginJsonResponse(response, { status: 200, body: { sites: ports.sites.list() } }); return true; }
     if (request.method === "POST") {
       try {
@@ -275,8 +276,8 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
 
 interface BrowserSocketOptions {
   readonly projectExists: (projectId: string) => boolean | Promise<boolean>;
-  /** The person started using the page while the assistant drove it (spec D09): the assistant pauses first. */
-  readonly onTakeover?: (page: BrowserPage) => void | Promise<void>;
+  /** The person gave the page back to the round of this session, which they had taken it from. */
+  readonly onHandback?: (sessionId: string) => void;
 }
 
 const sendSocketMessage = (ws: WebSocket, message: BrowserServerMessage) => {
@@ -294,42 +295,38 @@ interface BrowserSocketSession {
   readonly enqueueInput: (task: () => Promise<void>) => Promise<void>;
 }
 
-async function takeoverFirst(page: BrowserPage, onTakeover?: (page: BrowserPage) => void | Promise<void>): Promise<void> {
-  if (page.controlMode !== "assistant") return;
-  page.setControl({ mode: "taken-over", work_id: page.snapshot().control.work_id, activity: null });
-  await onTakeover?.(page);
+/** The person uses the page while AI drives it (spec D09): the AI yields first. */
+function takeOver(page: BrowserPage): void {
+  if (page.controlMode === "assistant") page.setControl({ ...page.snapshot().control, mode: "taken-over", activity: null });
 }
 
 async function dispatchBrowserSocketMessage(session: BrowserSocketSession, activePage: BrowserPage, message: BrowserClientMessage): Promise<void> {
   const { ws, browsers, options, listener, isClosed, authorityValid, currentPage, enqueueInput } = session;
-  const takeover = async (): Promise<boolean> => {
-    await takeoverFirst(activePage, options.onTakeover);
-    if (isClosed()) return false;
-    if (!authorityValid()) { ws.close(); return false; }
-    return true;
-  };
   switch (message.type) {
     case "visible": activePage.setVisible(listener, !!message.visible); return;
     case "resize": await activePage.resize(message.viewport); return;
     case "navigate": {
-      if (!await takeover()) return;
+      takeOver(activePage);
       if (message.search_engine !== undefined) browsers().search.select(message.search_engine);
       const result = await activePage.navigate(message.input);
       if (result?.query !== undefined) sendSocketMessage(ws, { type: "choose-search-engine", input: message.input, engines: browsers().search.choices });
       return;
     }
-    case "history": if (await takeover()) await activePage.history(message.delta === 1 ? 1 : -1); return;
-    case "reload": if (await takeover()) await activePage.reload(); return;
+    case "history": takeOver(activePage); await activePage.history(message.delta === 1 ? 1 : -1); return;
+    case "reload": takeOver(activePage); await activePage.reload(); return;
     case "stop": await activePage.stop(); return;
     case "restart": await browsers().restart(); return;
     case "popup-close": await activePage.closePopup(); return;
     case "takeover":
-      activePage.setControl({ mode: "taken-over", work_id: activePage.snapshot().control.work_id, activity: null });
-      await options.onTakeover?.(activePage);
+      activePage.setControl({ ...activePage.snapshot().control, mode: "taken-over", activity: null });
       return;
-    case "handback":
-      if (activePage.controlMode === "taken-over") activePage.setControl({ mode: "person", work_id: null, activity: null });
+    case "handback": {
+      if (activePage.controlMode !== "taken-over") return;
+      const { work_id } = activePage.snapshot().control;
+      activePage.setControl({ mode: "person", work_id: null, activity: null });
+      if (work_id) options.onHandback?.(work_id);
       return;
+    }
     case "mouse": case "key": case "text": case "compose": case "copy": case "lift":
       // An immediate copy follows the input that created its selection, even across async page calls.
       await enqueueInput(async () => {
@@ -345,9 +342,7 @@ async function dispatchBrowserSocketMessage(session: BrowserSocketSession, activ
           if (what) { sendSocketMessage(ws, { type: "lifted", held: true, ...what }); return; }
         }
         if (message.type === "mouse" && message.event === "move" && activePage.controlMode === "assistant") return;
-        await takeoverFirst(activePage, options.onTakeover);
-        if (isClosed() || currentPage() !== activePage) return;
-        if (!authorityValid()) { ws.close(); return; }
+        takeOver(activePage);
         await activePage.input(message.type === "lift" ? message.key : message);
       });
       return;

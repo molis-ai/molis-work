@@ -50,6 +50,11 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "read-text": "coding.call.read-text",
     "mcp-list": "coding.call.mcp-list",
     "mcp-read": "coding.call.mcp-read",
+    "surface-list": "coding.call.surface-list",
+    "browser-look": "coding.call.browser-look",
+    "browser-act": "coding.call.browser-act",
+    "computer-look": "coding.call.computer-look",
+    "computer-act": "coding.call.computer-act",
   } as const;
   const DOING = {
     ask: "coding.call.ask.doing",
@@ -90,6 +95,11 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "read-text": "coding.call.read-text.doing",
     "mcp-list": "coding.call.mcp-list.doing",
     "mcp-read": "coding.call.mcp-read.doing",
+    "surface-list": "coding.call.surface-list.doing",
+    "browser-look": "coding.call.browser-look.doing",
+    "browser-act": "coding.call.browser-act.doing",
+    "computer-look": "coding.call.computer-look.doing",
+    "computer-act": "coding.call.computer-act.doing",
   } as const;
   const COUNT: Partial<Record<keyof typeof VERB | "other", string>> = {
     ask: "coding.call.ask.count",
@@ -114,6 +124,10 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "mcp-read": "coding.call.mcp-read.count",
     "read-capability": "coding.call.read-capability.count",
     "change-capability": "coding.call.change-capability.count",
+    "browser-look": "coding.call.browser-look.count",
+    "browser-act": "coding.call.browser-act.count",
+    "computer-look": "coding.call.computer-look.count",
+    "computer-act": "coding.call.computer-act.count",
   };
   type CallKind = {
     readonly key: keyof typeof VERB | "other";
@@ -159,6 +173,10 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     [ROUND_TEXT_READER]: kind("read-text", "file", "aside"),
     "list-mcp-resources": kind("mcp-list", "list", "aside"),
     "read-mcp-resource": kind("mcp-read", "file"),
+    // The side panel's browser. The same tools reach the computer's applications (`ON_COMPUTER`).
+    "surface-list": kind("surface-list", "search", "aside"),
+    "surface-observe": kind("browser-look", "globe"),
+    "surface-act": kind("browser-act", "globe"),
     "start-command": kind("start-command", "terminal"),
     "command-output": kind("command-output", "terminal"),
     "command-stop": kind("command-stop", "terminal"),
@@ -170,6 +188,7 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "sleep-wait": kind("sleep", "clock"),
     "model-switch": kind("model-switch", "sparkles"),
   };
+  const ON_COMPUTER: Record<string, CallKind> = { "surface-observe": kind("computer-look", "system"), "surface-act": kind("computer-act", "system") };
   /*
    * The code-intelligence tool is scoped per round (`coding.find-symbol-<scope>`, so one Runtime can hold more than one
    * pack); the timeline shows what it does, never the internal name with the scope in it.
@@ -179,6 +198,8 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
   /** A call the timeline has no words for reads as its own name. */
   const other = (name: string): CallKind =>
     ({ key: "other", icon: "activity", tally: "calls", verb: name, get doing() { return uiText.text("coding.call.other.doing", { name }); } });
+  const kindOf = ({ name, surface }: { readonly name: string; readonly surface?: string }): CallKind =>
+    (surface === "desktop" ? ON_COMPUTER[name] : undefined) ?? KIND[name] ?? named(name);
   /** "读取 4 个文件" / "Files read: 4" for a run of one kind; a kind that is not counted is just its verb. */
   const tally = (entry: CallKind, count: number) => entry.tally === "" || entry.tally === "aside" ? entry.verb
     : readText(COUNT[entry.key]!, { count, name: entry.verb });
@@ -194,5 +215,5 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
       : code === "RESOURCE_CAPACITY_FULL" ? uiText.text("coding.tool-hint.room")
       : "";
   };
-  return { KIND, explainFailure, toolHint, other, named, tally, t: readText };
+  return { KIND, kindOf, explainFailure, toolHint, other, named, tally, t: readText };
 }

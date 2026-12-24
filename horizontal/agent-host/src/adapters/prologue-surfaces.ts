@@ -44,7 +44,6 @@ interface SurfaceBinding {
   readonly context: HostSurfaceContext;
   readonly target: ExactRef<"ui-target">;
   invalidate(): void;
-  held(): boolean;
   current(): boolean;
   detach(ended?: HostSurfaceRoundEnd): Promise<void>;
   checked<T>(operation: () => Promise<T>, expected?: UiExpectedTarget): Promise<T>;
@@ -53,8 +52,8 @@ interface SurfaceBinding {
 
 /** One SDK target holds one exact context. Cleanup may outlive it, but cannot act on the next binding. */
 function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], driver: HostSurfaceDriver,
-  session: ExactRef<"session">, sessionId: string, control: ReviewDecisionControl,
-  readResourceText: (ref: ExactRef<"resource">) => Promise<string>, retired: () => void, selectPrompt?: SelectPrompt): SurfaceBinding {
+  session: ExactRef<"session">, sessionId: string, control: ReviewDecisionControl, whose: Pick<HostSurfaceContext, "plugin_id" | "withdrawn">,
+  readResourceText: (ref: ExactRef<"resource">) => Promise<string>, selectPrompt?: SelectPrompt): SurfaceBinding {
   let live = true, ended: HostSurfaceRoundEnd | undefined, released = false;
   let releasing: Promise<void> | undefined;
   let target: ExactRef<"ui-target"> | undefined;
@@ -62,9 +61,9 @@ function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], driver: Host
   // SDK assessment and dispatch receive the very same action held by the original plan.
   const pointerAssessments = new WeakMap<UiAction, HostSurfacePointerTarget>();
   const resourceKey = (ref: ExactRef<"resource">) => JSON.stringify([ref.kind, ref.id, ref.revision]);
-  const invalidate = () => { if (live) { live = false; textApprovals.clear(); retired(); } };
+  const invalidate = () => { live = false; textApprovals.clear(); };
   const context: HostSurfaceContext = {
-    session_id: sessionId,
+    session_id: sessionId, ...whose,
     assertCurrent() {
       if (!live) throw agentErrors.review_not_permitted("Round surface released", { key: "workbench.prologue.error.surface-released" });
       requireSynchronous(control.assertCurrent());
@@ -93,6 +92,8 @@ function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], driver: Host
     catch (error) {
       const failure = refusal(error);
       if (surfaceRefusalOf(failure) || isPrologueError(failure)) throw failure;
+      // The browser's driver answers so while another round holds the page: nothing ran, and this round goes on.
+      if (failure instanceof ActionError && failure.code === "browser.busy") throw createPrologueError("UI_TARGET_UNAVAILABLE", toolReply(SURFACE_BUSY, selectPrompt));
       if (failure instanceof ActionError && failure.code === "actions.forbidden") {
         throw createPrologueError("EFFECT_NOT_AUTHORIZED", toolReply(SURFACE_DENIED, selectPrompt));
       }
@@ -148,7 +149,6 @@ function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], driver: Host
       requireSynchronous(original.assertCurrent());
       textApprovals.set(resourceKey(body), { target: original, focus });
     },
-    held: () => live,
     current() { try { context.assertCurrent(); return true; } catch { return false; } },
     detach(reason) { ended ??= reason; invalidate(); return surfaces.detach(target!); },
   };
@@ -174,7 +174,7 @@ export interface PrologueSurfacePorts {
   /** The person's standing site decisions, read when the runtime starts; later changes arrive through the adapter. */
   siteDecisions(): readonly SurfaceSiteDecision[];
   /**
-   * The one desktop desk, when the person turned the Assistant's use of the computer on; null when it is off or this
+   * The one desktop desk, when the person turned AI's use of the computer on; null when it is off or this
    * process has no desk (specs/computer-use). One computer per Home, so the same driver is offered to every round.
    */
   desktop?(): HostSurfaceDriver | null;
@@ -208,7 +208,7 @@ export function surfaceRules(): PolicyRule[] {
 
 function siteApprovals(scope: string): PolicyRule[] {
   return SITE_ALLOWED_ACTIONS.map(action => ({ source: "user" as const, effect: "allow" as const, standing: true as const,
-    match: { what: "surface" as const, scope, action }, why: "The person lets the Assistant act on this site without asking." }));
+    match: { what: "surface" as const, scope, action }, why: "The person lets AI act on this site without asking." }));
 }
 
 export interface SurfaceAttachment {
@@ -230,10 +230,10 @@ export interface SurfaceAttachment {
 export interface PrologueSurfaces {
   /**
    * Attach the surfaces this round may use: the owner's browser page, the one desktop desk, or both. A read-only round
-   * only looks; a browser page another live session holds is not shared, and the round is told so rather than silently
-   * getting nothing. The desktop is one per computer; whether another work holds it is decided by its own readiness.
+   * only looks. Attaching takes neither: the driver gives its page or computer to the first round that looks, until that round
+   * ends, and tells any other that it is taken. `allowed` is asked again before each look and act.
    */
-  attach(session: { readonly ref: ExactRef<"session"> }, owner: string, sessionId: string, options: { readonly readOnly: boolean; readonly control: ReviewDecisionControl; readonly goal?: string; readonly projectId?: string | null; readonly selectPrompt?: SelectPrompt }): Promise<SurfaceAttachment>;
+  attach(session: { readonly ref: ExactRef<"session"> }, owner: string, sessionId: string, options: { readonly readOnly: boolean; readonly allowed: () => boolean; readonly pluginId?: string; readonly control: ReviewDecisionControl; readonly goal?: string; readonly projectId?: string | null; readonly selectPrompt?: SelectPrompt }): Promise<SurfaceAttachment>;
   /** Capture the SDK's original plan and its exact attached driver once for this card. */
   review(runId: string, sessionRefId: string, effect: ExactRef<"effect">,
     subject: { readonly surface: "browser" | "desktop"; readonly scope: string; readonly action: string }): SurfaceReviewTarget;
@@ -241,10 +241,8 @@ export interface PrologueSurfaces {
   redact(bytes: Uint8Array): Promise<Uint8Array>;
   /** The person changed a standing decision about a site. */
   decide(decision: SurfaceSiteDecision | { readonly scope: string; readonly decision: "forget" }): void;
-  /**
-   * The person allowed the Assistant to act in one desktop app for the rest of this round (spec D06): a remembered
-   * approval bound to this run, dropped when it ends, never persisted, only for reversible local actions.
-   */
+  /** The live run of this session that was given the panel. */
+  runOf(sessionRefId: string): string | undefined;
   /** Whether this run still holds its original binding. Review decisions additionally require the exact effect. */
   current(runId: string, sessionRefId: string, kind: "browser" | "desktop"): boolean;
   close(): Promise<void>;
@@ -283,7 +281,8 @@ function surfaceRound(session: string, control: ReviewDecisionControl,
       round.assertCurrent();
       if (run && run !== runId) throw agentErrors.review_not_permitted("Cannot rebind an existing surface to another run", { key: "common.error.forbidden" });
       run = runId; named(round);
-      for (const binding of bindings) { binding.context.assertCurrent(); binding.driver.noteRun?.(binding.context, runId); }
+      // Only the round itself is asked about: a switch turned off since the attach refuses its next look, not the round.
+      for (const binding of bindings) binding.driver.noteRun?.(binding.context, runId);
     },
     release(ended) {
       live = false; retired(round);
@@ -337,25 +336,27 @@ function surfaceReviewTarget(binding: SurfaceBinding, expected: UiExpectedTarget
 export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: PrologueSurfacePorts,
   readText: (ref: ExactRef<"resource">) => Promise<string>, networkOpen: (sessionId: string) => boolean): PrologueSurfaces {
   const sessions = new Map<string, SurfaceRound>(), runs = new Map<string, SurfaceRound>();
-  const rounds = new Set<SurfaceRound>(), browserOwners = new Map<HostSurfaceDriver, SurfaceBinding>();
+  const rounds = new Set<SurfaceRound>();
   let closed = false;
   const requireOpen = () => { if (closed) throw agentErrors.review_not_permitted("Surface control is closing", { key: "workbench.prologue.error.surface-closing" }); };
-  const attachDriver = (round: SurfaceRound, driver: HostSurfaceDriver, session: ExactRef<"session">, sessionId: string, selectPrompt?: SelectPrompt) => {
+  const attachDriver = (round: SurfaceRound, driver: HostSurfaceDriver, session: ExactRef<"session">, sessionId: string,
+    { allowed, pluginId, selectPrompt }: { readonly allowed: () => boolean; readonly pluginId?: string; readonly selectPrompt?: SelectPrompt }) => {
     round.assertCurrent();
-    let binding: SurfaceBinding | undefined;
-    // The browser is the network: each look and act asks the person's switch again (115-2). The desktop's applications follow their own grants.
-    const control: ReviewDecisionControl = driver.kind !== "browser" ? round : {
+    // Each look and act asks again: whether the round may still use the panel and, as the browser is the network, the person's switch for
+    // that (115-2). The desktop's applications follow their own grants.
+    const refused = (): OwnedPrompt | undefined => !allowed() ? SURFACE_DENIED
+      : driver.kind === "browser" && !networkOpen(session.id) ? GATEWAY_FEEDBACK.networkOff : undefined;
+    const control: ReviewDecisionControl = {
       beforeEffect: () => round.beforeEffect(),
       assertCurrent() {
         round.assertCurrent();
-        if (!networkOpen(session.id)) throw createPrologueError("EFFECT_NOT_AUTHORIZED", toolReply(GATEWAY_FEEDBACK.networkOff, selectPrompt));
+        const why = refused();
+        if (why) throw createPrologueError("EFFECT_NOT_AUTHORIZED", toolReply(why, selectPrompt));
       },
     };
-    binding = createSurfaceBinding(runtime().surfaces, driver, session, sessionId, control, readText, () => {
-      if (binding && browserOwners.get(driver) === binding) browserOwners.delete(driver);
-    }, selectPrompt);
+    const binding = createSurfaceBinding(runtime().surfaces, driver, session, sessionId, control,
+      { ...(pluginId ? { plugin_id: pluginId } : {}), withdrawn: () => refused() !== undefined }, readText, selectPrompt);
     round.bindings.push(binding);
-    if (driver.kind === "browser") browserOwners.set(driver, binding);
     return binding;
   };
   return {
@@ -372,21 +373,20 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       sessions.set(session.ref.id, round); rounds.add(round);
       try {
         await round.beforeEffect();
-        const browser = await ports.driverFor(owner); round.assertCurrent();
-        // Temporary authority loss (including a stop save that may fail) does not transfer this lease.
-        const held = !!(browser && browserOwners.get(browser)?.held());
-        const browserBinding = browser && !held ? attachDriver(round, browser, session.ref, sessionId, options.selectPrompt) : undefined;
+        // Offline there is no browser to offer, and the computer stays the round's.
+        const browser = networkOpen(session.ref.id) ? await ports.driverFor(owner) : null; round.assertCurrent();
+        const browserBinding = browser ? attachDriver(round, browser, session.ref, sessionId, options) : undefined;
         const readObservation = browserBinding?.driver.readObservationText;
         const readObservationText: SurfaceAttachment["readObservationText"] = browserBinding && readObservation
           ? async (id, offset, length) => browserBinding.driver.holdsObservationText?.(id) === false ? undefined
             : browserBinding.checked(() => readObservation(id, offset, length, browserBinding.context))
           : undefined;
         const desktop = ports.desktop?.(); round.assertCurrent();
-        const desk = desktop ? attachDriver(round, desktop, session.ref, sessionId, options.selectPrompt) : undefined;
+        const desk = desktop ? attachDriver(round, desktop, session.ref, sessionId, options) : undefined;
         if (desk) desk.driver.describeRound?.(desk.context, { run_id: null, project_id: options.projectId ?? null, goal: options.goal ?? "" });
         round.assertCurrent();
         const present = round.bindings.map(binding => binding.driver.kind);
-        const notices = [...(held ? [SURFACE_BUSY] : []), ...(present.length && options.readOnly ? [SURFACE_READONLY] : [])];
+        const notices = present.length && options.readOnly ? [SURFACE_READONLY] : [];
         return { tools: !present.length ? [] : options.readOnly ? SURFACE_TOOL_NAMES.filter(name => name !== "surface-act") : SURFACE_TOOL_NAMES,
           notices, surfaces: present, ...(desk ? { desktop_target: desk.target.id } : {}),
           ...(readObservationText ? { readObservationText } : {}),
@@ -410,6 +410,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       }
       return surfaceReviewTarget(binding, original.expected);
     },
+    runOf: sessionRefId => sessions.get(sessionRefId)?.run,
     current(runId, sessionRefId, kind) {
       const round = runs.get(runId);
       return !!round && round.session === sessionRefId && round.current()

@@ -4,7 +4,7 @@ import { homePermissionServiceFor } from "../permission-host.js";
 import { computerErrors, tierOf, type ComputerSettingsView } from "@molis-ai/molis-work-service-computer";
 
 /**
- * The person's settings for the Assistant's use of this Mac (specs/computer-use + Decision 70),
+ * The person's settings for AI's use of this Mac, the Assistant's and any plugin's (specs/computer-use + Decision 70),
  * stored solely in UnifiedPermissionService (`permission_grants`) per Home (zero legacy migration:
  * leftover `computer/settings.json` files are ignored so revoked grants cannot resurrect across restarts, C-09).
  */
@@ -12,7 +12,8 @@ interface ComputerForbiddenApp { readonly bundle_id: string; readonly name: stri
 
 const PERSON_CALLER: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: null };
 const HOME_SCOPE = { kind: "home" } as const;
-const ASSISTANT_SUBJECT = subjectKeyOf({ kind: "assistant" });
+/** The switch covers every AI. It is kept under the key it always had, so what the person decided still holds. */
+const AI_SUBJECT = subjectKeyOf({ kind: "assistant" });
 const DESKTOP_SUBJECT_PREFIX = "desktop_app:";
 const BUNDLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9.-]{0,199}$/u;
 
@@ -30,7 +31,7 @@ export class ComputerSettings implements ComputerSettingsView {
   get enabled(): boolean {
     const rows = this.service().listGrantsSync({
       scopeKey: "home",
-      subjectKey: ASSISTANT_SUBJECT,
+      subjectKey: AI_SUBJECT,
       capabilityPrefix: capability.operateComputer,
     }).filter(row => row.capability === capability.operateComputer);
     return rows.some(row => row.effect === "allow") && !rows.some(row => row.effect === "deny");
@@ -68,7 +69,7 @@ export class ComputerSettings implements ComputerSettingsView {
   setEnabled(enabled: boolean): void {
     this.service().patchToggleSync(PERSON_CALLER, {
       scope: HOME_SCOPE,
-      subjectKey: ASSISTANT_SUBJECT,
+      subjectKey: AI_SUBJECT,
       capability: capability.operateComputer,
       enabled,
     });

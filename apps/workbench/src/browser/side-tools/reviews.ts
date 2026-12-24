@@ -5,6 +5,14 @@ import {
   type AgentToolOperationReviewDocument,
   type AgentToolReviewField,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { readClientPluginTitles } from "../../client-directory.js";
+
+/** Whose AI asks or acts here, by the name the person knows it by. */
+export function aiName(plugin_id: string | undefined): string {
+  if (plugin_id === ASSISTANT_PLUGIN_ID) return globalThis.t.text("workbench.common.assistant");
+  return (plugin_id && readClientPluginTitles(document)[plugin_id]) || "AI";
+}
 
 /** A panel can be restored or closed without an explicit target. */
 export type SideShown<T = never> = CustomEvent<{

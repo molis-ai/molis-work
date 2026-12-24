@@ -163,7 +163,7 @@ export const DESKTOP_GUIDANCE = internalPrompt("system:computer", "desktop", [
 ].join("\n"));
 
 export const SURFACE_BUSY = internalPrompt("system:computer", "browser.busy",
-  "Another task holds the project's side-panel browser. It is unavailable this round.");
+  "Another task is using the project's side-panel browser, so nothing ran. Go on with the work that does not need it and look again later. If only this work is left, tell the person and stop there.");
 
 export const SURFACE_READONLY = internalPrompt("system:computer", "surface.read-only",
   "This round can observe attached surfaces but cannot operate them.");
@@ -177,7 +177,11 @@ export const SURFACE_DENIED = internalPrompt("system:computer", "surface.denied"
 export const SURFACE_FAILURE = internalPrompt("system:computer", "surface.failure",
   "The driver could not confirm the result. Do not repeat an action automatically. Check the current target and outcome only while authorized. If uncertain, stop and tell the person.");
 
-export const SURFACE_PROMPTS = [SURFACE_GUIDANCE, DESKTOP_GUIDANCE, SURFACE_BUSY, SURFACE_READONLY, SURFACE_UNAVAILABLE, SURFACE_DENIED, SURFACE_FAILURE];
+/** The person took the page over and gave it back while the round goes on. */
+export const SURFACE_HANDED_BACK = internalPrompt("system:computer", "browser.handed-back",
+  "The person handed the side-panel browser back to you. The page may have changed: observe it again before you act there, then go on with the work that needs it.");
+
+export const SURFACE_PROMPTS = [SURFACE_GUIDANCE, DESKTOP_GUIDANCE, SURFACE_BUSY, SURFACE_READONLY, SURFACE_UNAVAILABLE, SURFACE_DENIED, SURFACE_FAILURE, SURFACE_HANDED_BACK];
 
 /** Shared by the plugin agents that opt in; the assistant says what it needs of them in its own instructions (assistant-base.md). Each edit has its own key and revision and grants no tools. */
 export const WORK_POLICIES = ([

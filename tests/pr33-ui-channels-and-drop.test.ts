@@ -198,7 +198,7 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
   const checkbox = {
     nodeType: 1,
     checked: false,
-    matches: (sel: string) => sel === "input[data-browser-assistant]",
+    matches: (sel: string) => sel === "input[data-browser-ai]",
   };
   const toggleEv = new Event("change", { bubbles: true });
   Object.defineProperty(toggleEv, "target", { value: checkbox });

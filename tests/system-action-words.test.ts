@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { connectorMcpResourceCapabilityId, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { evaluationActions, EVALUATION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { localizeCallRecords, resolveActionLibraryWords } from "../apps/local-host/dist/action-words.js";
+import { capabilityStepName, type AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { TODO_PLUGIN_ID, todoManifest } from "@molis-ai/molis-work-plugin-todo";
+import { capabilityStepReader, localizeCallRecords, resolveActionLibraryWords } from "../apps/local-host/dist/action-words.js";
 import { assistantPanelActions } from "../apps/local-host/dist/assistant/assistant-http.js";
 import { SYSTEM_LIBRARY_WORDS } from "../apps/local-host/dist/system-action-words.js";
 import { callerPlugin, startProjectPlugins } from "./fixtures/plugin-callers.js";
@@ -72,4 +76,25 @@ test("the same logged page command and failed query show the reader’s language
     });
     assert.equal(new Set(labels).size, labels.length, target.capability_id);
   }
+});
+
+test("2A-2 a step that used a plugin's capability reads by its titles in the reader's language, and a step read again is the same entry", () => {
+  installHostUiText();
+  const pack = (locale: string) => JSON.parse(readFileSync(new URL(`../plugins/native/todo/locales/${locale}.json`, import.meta.url), "utf8"));
+  const reader = { owner: TODO_PLUGIN_ID, textOwner: pluginTextOwner(todoManifest), default: "zh", pack }, projectReaders = new Map([[TODO_PLUGIN_ID as string, reader]]);
+  const create = todoManifest.actions!.find(action => action.capability_id === "todo.items.create")!.action;
+  const step = (capability?: AgentToolActivity["capability"]): AgentToolActivity => ({ call_id: "c", name: "change-capability", activity_kind: "capability-change", target: "todo.items.create",
+    state: "completed", summary: "", at: null, ...(capability ? { capability } : {}) });
+  // The provider's words as the Plugin Runtime stamps them, with their owner.
+  const name = todoManifest.name_text!; assert.ok("key" in name);
+  const used = step({ title: create.title, title_text: create.title_text, provider: { provider_id: TODO_PLUGIN_ID, kind: "plugin", plugin_id: TODO_PLUGIN_ID, title: todoManifest.name,
+    title_text: { owner: TODO_PLUGIN_ID, key: name.key } } });
+  const names = ["zh", "en", "ja"].map(locale => {
+    const read = capabilityStepReader({ locale, projectReaders }), [shown] = read([used]), { messages } = pack(locale);
+    assert.equal(capabilityStepName(shown!), `${messages["todo.directory.name"]} · ${messages["todo.actions.items-create.title"]}`, locale);
+    assert.equal(read([used])[0], shown, "an open page is not sent it again");
+    return capabilityStepName(shown!);
+  });
+  assert.equal(new Set(names).size, names.length);
+  assert.equal(capabilityStepName(capabilityStepReader({ locale: "en", projectReaders })([step()])[0]!), "", "a capability the Host did not find shows no id");
 });

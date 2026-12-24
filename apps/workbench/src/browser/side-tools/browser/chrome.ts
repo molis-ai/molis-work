@@ -5,7 +5,7 @@ import type {
   BrowserPageProblem,
   BrowserPageState,
 } from "@molis-ai/molis-work-contracts/services/browser";
-import { reviewFieldText, reviewWordsText, surfaceReviews, type SurfaceReview } from "../reviews.js";
+import { aiName, reviewFieldText, reviewWordsText, surfaceReviews, type SurfaceReview } from "../reviews.js";
 
 export const browserButton = (action: string, label: string, kind = "secondary", scope?: string) =>
   '<button class="mw-btn mw-btn--' +
@@ -262,11 +262,12 @@ function paintBrowserControl(
   const mode = state.control?.mode || "person",
     activity = state.control?.activity;
   if (mode === "assistant") {
+    const working = globalThis.t.text("workbench.side-panel-browser.assistant-working-here", { who: aiName(state.control.plugin_id) });
     els.control.hidden = false;
     els.control.dataset.mode = mode;
     els.control.innerHTML =
       "<p><strong>" +
-      esc(globalThis.t.text("workbench.side-panel-browser.assistant-working-here")) +
+      esc(working) +
       "</strong> · " +
       esc(activity?.summary || state.origin) +
       "</p>" +
@@ -278,7 +279,7 @@ function paintBrowserControl(
       els.marker.style.top = activity.point.y * scaleY + "px";
       els.marker.hidden = false;
     } else els.marker.hidden = true;
-    say(activity?.summary || globalThis.t.text("workbench.side-panel-browser.assistant-working-here"));
+    say(activity?.summary || working);
   } else if (mode === "taken-over") {
     els.control.hidden = false;
     els.control.dataset.mode = mode;
@@ -490,7 +491,7 @@ function sitesMarkup(here: string, rows: Site[], enabled: boolean): string {
     '<p class="side-browser-cover-copy">' +
     esc(globalThis.t.text("workbench.side-panel-browser.uploading-file-always-asks-first")) +
     "</p>" +
-    '<label class="side-browser-toggle"><input type="checkbox" data-browser-assistant' +
+    '<label class="side-browser-toggle"><input type="checkbox" data-browser-ai' +
     (enabled ? " checked" : "") +
     "> " +
     esc(globalThis.t.text("workbench.side-panel-browser.let-assistant-use-side-panel-browser")) +
@@ -511,7 +512,7 @@ export function bindSites(
     let rows: Site[], enabled: boolean;
     try {
       rows = (await molisWorkRequest<{ sites: Site[] }>(sitesUrl)).sites || [];
-      enabled = (await molisWorkRequest<{ enabled: boolean }>("/api/browser/assistant")).enabled !== false;
+      enabled = (await molisWorkRequest<{ enabled: boolean }>("/api/browser/ai")).enabled !== false;
     } catch (error) {
       if (request !== sitesRender || sitesBox.hidden) return;
       sitesBox.innerHTML =
@@ -528,10 +529,10 @@ export function bindSites(
   };
   sitesBox.addEventListener("change", async (event) => {
     const target = event.target as HTMLInputElement | null;
-    if (target?.nodeType !== 1 || !target.matches("input[data-browser-assistant]")) return;
+    if (target?.nodeType !== 1 || !target.matches("input[data-browser-ai]")) return;
     const enabled = target.checked;
     try {
-      await molisWorkRequest("/api/browser/assistant", { body: { enabled } });
+      await molisWorkRequest("/api/browser/ai", { body: { enabled } });
     } catch (error) {
       target.checked = !enabled;
       fail(error, globalThis.t.text("workbench.side-panel-browser.not-saved"));
@@ -604,7 +605,7 @@ function approvalHtml(
   const summary = reviewWordsText(doc.summary_text);
   const html =
     '<h2 id="side-browser-approval-title" tabindex="-1">' +
-    esc(globalThis.t.text("workbench.side-panel-browser.assistant-asks-confirm")) +
+    esc(globalThis.t.text("workbench.side-panel-browser.assistant-asks-confirm", { who: aiName(row.request.plugin_id) })) +
     "</h2>" +
     '<div class="side-browser-approval-copy" role="group" aria-labelledby="side-browser-approval-title" tabindex="0">' +
     note +
@@ -688,7 +689,7 @@ export function bindBrowserReviews({ routePrefix, approval, tool, visible, curre
       (next?.getClientRects().length ? next : fallback).focus({ preventScroll: true });
     }
     if (!visible()) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "browser" } }));
-    say(globalThis.t.text("workbench.side-panel-browser.assistant-asks-confirm-what", { what: summary }), true);
+    say(globalThis.t.text("workbench.side-panel-browser.assistant-asks-confirm-what", { who: aiName(row.request.plugin_id), what: summary }), true);
   };
   const readReviews = async (visibleOnly = false) => {
     const read = ++reviewRead;

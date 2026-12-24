@@ -111,7 +111,9 @@ export const LOOKUPS = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot",
 export async function externalChecks(t: TestContext, script: (turn: number, messages: string, tools: readonly OfferedTool[]) => ModelReply, live?: LiveModel,
   more: { readonly lookups?: number; readonly eagerToolSchemas?: number; readonly cancelEffect?: "external_send"; /** The status query reaches an outside service. */ readonly statusExternal?: true; readonly owned?: NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"];
     /** The Home's Skill catalog for the Skills Coding's roles carry, as the product lists and reads them (the 127-3 eval). */
-    readonly roleSkills?: boolean } = {}) {
+    readonly roleSkills?: boolean;
+    /** The side panel, for the rounds `authority.sidePanel` gives it to. */
+    readonly surfaces?: PrologueNodeAdapterOptions["surfaces"] } = {}) {
   const root = await mkdtemp(join(tmpdir(), "molis-external-checks-"));
   await writeFile(join(root, "README.md"), "sandbox\n");
   // A writers round needs one authorized directory per write subtask, apart from the main one.
@@ -204,7 +206,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   });
   const open = () => createPrologueNodeAdapter({ budgets: { ...DEFAULT_ASSISTANT_BUDGETS, ...(more.eagerToolSchemas ? { eagerToolSchemas: more.eagerToolSchemas } : {}) }, permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "2c342280-e644-4e4d-b4bb-45dd2c676308", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: live?.model ?? "fixture", credential_ref: live ? "live:minimax" : "fixture" }),
-    resolveCredential: () => live ? live.key() : "test-only", checks: { owned: more.owned, directoryAuthorized: async (projectId, directory) => switches.directoryAuthorized && projectId === "p" && directory === root,
+    resolveCredential: () => live ? live.key() : "test-only", ...(more.surfaces ? { surfaces: more.surfaces } : {}), checks: { owned: more.owned, directoryAuthorized: async (projectId, directory) => switches.directoryAuthorized && projectId === "p" && directory === root,
       // A job a work follows (§6.0o) is looked at with that work's own action client, taken back with the same switch.
       workAuthority: async () => ({ actions: { client: await authority.actions!("prologue") } }) } });
   const adapter = await open();
@@ -242,7 +244,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     while (started.length < ready.length) started.push(await start(task, extra));
     return started;
   };
-  return { root, prompts, requests, replies, said, usage, reviewed, switches, calls, adapter, session, start, wait, continuation, spent, wake, refs: { status: ref(status), cancel: ref(cancel), judge: ref(judge), summary: ref(summary), lookups: lookups.map(ref) }, reopen: open,
+  return { root, authority, prompts, requests, replies, said, usage, reviewed, switches, calls, adapter, session, start, wait, continuation, spent, wake, refs: { status: ref(status), cancel: ref(cancel), judge: ref(judge), summary: ref(summary), lookups: lookups.map(ref) }, reopen: open,
     writerWorkspaces: [{ worktree_id: "writer-0", directory: { canonical_path: writer, realpath_verified: true } }] };
 }
 

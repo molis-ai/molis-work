@@ -610,7 +610,7 @@ test("P1-17 C-09: assistant run subscribes to UPS subjectKey 'assistant' and abo
   await permissions.patchToggle(human, {
     scope: { kind: "partition", partitionId: owner.project_id },
     subjectKey: assistantSubject,
-    capability: capability.operateComputer,
+    capability: capability.spacePush("another-project"),
     enabled: true,
   });
 
@@ -665,13 +665,19 @@ test("P1-17 C-09: assistant run subscribes to UPS subjectKey 'assistant' and abo
   });
   await new Promise(resolve => setTimeout(resolve, 40));
   assert.equal(aborted, false, "per-action assistant:disabled:* toggle does not kill unrelated live round");
+  // The switches for the side panel are asked before each look and act there: turned off, the round goes on without it.
+  for (const name of [capability.operateBrowser, capability.operateComputer]) for (const enabled of [true, false]) {
+    await permissions.patchToggle(human, { scope: { kind: "home" }, subjectKey: assistantSubject, capability: name, enabled });
+  }
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(aborted, false, "the browser or the computer turned off does not stop the live round");
   assert.equal(isTerminalAgentPhase((await adapter.read(handle.ref)).phase), false);
 
   // Revoking an assistant capability on subjectKey 'assistant' immediately aborts the live Assistant round.
   await permissions.patchToggle(human, {
     scope: { kind: "partition", partitionId: owner.project_id },
     subjectKey: assistantSubject,
-    capability: capability.operateComputer,
+    capability: capability.spacePush("another-project"),
     enabled: false,
   });
   const view = await until(async () => { const v = await adapter.read(handle.ref); return isTerminalAgentPhase(v.phase) ? v : undefined; }, "assistant run stopped on assistant UPS revocation");

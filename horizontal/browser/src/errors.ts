@@ -10,6 +10,7 @@ export const browserErrors = defineErrorCodes("browser", {
   invalid: "invalid",
   project_missing: "not_found",
   page_missing: "conflict",
+  busy: "conflict",
   download_missing: "not_found",
 });
 

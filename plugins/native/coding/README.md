@@ -16,7 +16,7 @@ Package name: `@molis-ai/molis-work-plugin-coding`.
 
 ## What it does not own
 
-Models and credentials (Host settings), approval decisions (the person makes them in the Host review surface), workspace folders (the Host gives them after granting), and command execution (it goes through the Agent Host approval path).
+Models and credentials (Host settings), approval decisions (the person makes them in the Host review surface), workspace folders (the Host gives them after granting), command execution (it goes through the Agent Host approval path), and the side panel's browser and the computer (the Host gives them to its conversations while the person lets Coding use them, `agent:side-panel`).
 
 ## Key conventions
 

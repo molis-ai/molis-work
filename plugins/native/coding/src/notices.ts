@@ -12,7 +12,7 @@ import { sessionTitleFor } from "./words.js";
 /** The job that tells the person. It alone holds `notifications:write`: a round is followed all the same once that is taken back. */
 export const CODING_TELL_JOB = "tell";
 
-type Run = Pick<AgentRunView, "ref" | "phase" | "awaiting_input" | "stop_reason_code" | "stop_category">;
+type Run = Pick<AgentRunView, "ref" | "phase" | "awaiting_input" | "stop_reason_code" | "error_code">;
 type Host = Pick<PluginStartContext, "services">;
 
 const about = (session: CodingSessionRecord, key: `coding.notice.${string}`) => {
@@ -22,12 +22,12 @@ const about = (session: CodingSessionRecord, key: `coding.notice.${string}`) => 
 
 /**
  * What there is to tell of a round as it stands: the question it is stopped on, or how it ended. One the person stopped is no news to them, and one
- * to be checked first has not ended: it ends as `interrupted` when they close it. `cancelled` is not the person's stop, which reads `stopped`: the app closed or Coding was turned off while it went on.
+ * to be checked first has not ended: it ends as `RUN_INTERRUPTED` when they close it. `cancelled` is not the person's stop, which reads `stopped`: the app closed or Coding was turned off while it went on.
  */
 function newsOf(run: Run): WorkExecutorNews | undefined {
   const asked = run.phase === "awaiting-input" ? run.awaiting_input[0] : undefined;
   if (asked) return { what: "asks", key: `asks:${run.ref.run_id}:${asked.pending_id}:${asked.pending_revision ?? 0}` };
-  const done = run.phase === "completed", unfinished = run.phase === "failed" && run.stop_category !== "interrupted" || run.phase === "cancelled" || run.phase === "stopped" && run.stop_reason_code === "host";
+  const done = run.phase === "completed", unfinished = run.phase === "failed" && run.error_code !== "RUN_INTERRUPTED" || run.phase === "cancelled" || run.phase === "stopped" && run.stop_reason_code === "host";
   return done || unfinished ? { what: done ? "done" : "unfinished", key: `round-done:${run.ref.run_id}` } : undefined;
 }
 
@@ -91,11 +91,11 @@ export function sessionNotices(context: Host, sessionId: string, read: () => Cod
       if (asking !== undefined) await over();
       if (post && await tell(post)) asking = post.key;
     },
-    /** What it waited for is over, and only they can have it go on (`heldForThem`). It is told like a question: once for each wait, however often it comes to that. */
-    async held(open: CodingWaitView, why: PluginNotificationPost["body"]): Promise<void> {
+    /** What it waited for is over, and only they can have it go on (`heldForThem`). It is told like a question: once for each wait, however often it comes to that. Whether that is done with. */
+    async held(open: CodingWaitView, why: PluginNotificationPost["body"]): Promise<boolean> {
       const { wait_id, run_id } = open.wait;
-      if (run_id !== undefined && elsewhere(context, { ref: { session_id: open.session_id, run_id } }, "asks")) return;
-      await tell({ channel_id: "asks", key: `held:${wait_id}`, ...about(read(), "coding.notice.held"), ...(why === undefined ? {} : { body: why }) });
+      if (run_id !== undefined && elsewhere(context, { ref: { session_id: open.session_id, run_id } }, "asks")) return true;
+      return tell({ channel_id: "asks", key: `held:${wait_id}`, ...about(read(), "coding.notice.held"), ...(why === undefined ? {} : { body: why }) });
     },
     /** The round ended and nothing of it goes on by itself. */
     async ended(run: Run): Promise<void> {

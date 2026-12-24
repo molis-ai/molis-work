@@ -135,6 +135,8 @@ test("S-executor-handed stopped by the person after a restart, a round that had 
     await call(executorHandedActions.stop, {}, PERSON.principal);
     assert.deepEqual([(await read()).state, (await rounds()).map(([, open]) => open)], ["failed", [0]]);
     await until("its question is still told", () => told().length === 0);
+    // Coding looks at its conversations every five seconds: how the round ended is not told then either.
+    for (const last = Date.now() + 6_000; Date.now() < last; await new Promise(resolve => setTimeout(resolve, 100))) assert.deepEqual(told(), []);
   });
 });
 

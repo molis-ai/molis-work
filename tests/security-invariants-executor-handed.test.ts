@@ -334,3 +334,22 @@ test("S-executor-handed a round the person queued there hides no role still at w
   parts = [part("a", "run-2", "completed"), part("b", undefined, "running")];
   assert.deepEqual([(await look()).next, (await look()).busy], [null, false]);
 });
+
+test("C-09 S-executor-handed of the rounds that are to end, one that runs is stopped whatever became of the others, and one a restart cut off is closed unless something is left to check", async () => {
+  const phases: Record<string, string> = { done: "completed", cut: "awaiting-input", unknown: "awaiting-input", live: "running" }, did: string[] = [];
+  let readable = true;
+  const runtime = {
+    collaboration: { read: async () => [{ session_id: "s" }], lastStarted: async () => ({ started: "done", latest: "live" }) },
+    readSession: async () => ({ owner: { plugin_id: "coder" }, runs: [] }),
+    read: async (run: { run_id: string }) => ({ ref: run, phase: phases[run.run_id], ended_at: null }), observe: () => () => {},
+    control: async ({ run_id }: { run_id: string }) => { if (run_id !== "live") throw Object.assign(new Error("no handle"), { code: "agent.capability_unavailable" }); did.push("stop live"); phases.live = "stopped"; },
+    recovery: { inspect: async () => { if (!readable) throw new Error("unreadable"); return { runs: [{ run_id: "cut", version: 3, live: false, can_close: true }, { run_id: "unknown", version: 1, live: false, can_close: false }] }; },
+      close: async (_session: unknown, run_id: string, version: number) => { did.push(`close ${run_id}@${version}`); } },
+  };
+  const end = async () => (await handedConversation(runtime as never, "p", "coder", "s", "done", "person", () => undefined))!.end(Object.keys(phases).map(run_id => ({ session_id: "s", run_id })));
+  await end();
+  assert.deepEqual(did.splice(0), ["close cut@3", "stop live"]);
+  readable = false; phases.live = "running";
+  await assert.rejects(end(), /unreadable/u);
+  assert.deepEqual(did, ["stop live"], "what cannot be read keeps nothing else going");
+});

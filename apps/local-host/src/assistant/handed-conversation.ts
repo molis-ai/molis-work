@@ -54,9 +54,11 @@ export async function handedConversation(runtime: ConversationRuntime, projectId
   };
   /** One that was cut off as the computer was restarted has nothing going to be stopped: it is closed, and the question it waited on with it. What cannot be closed yet is for the person to check there. */
   const stopped = async (run: AgentRunRef) => {
-    const cut = (await runtime.recovery?.inspect(at))?.runs.find(({ run_id, live }) => run_id === run.run_id && !live);
-    if (!cut) await stopOriginalRun(runtime as AgentRuntimeAdapter, run, DECIDED);
-    else if (cut.can_close) await runtime.recovery!.close(at, run.run_id, cut.version);
+    try { await stopOriginalRun(runtime as AgentRuntimeAdapter, run, DECIDED); } catch (error) {
+      const cut = (await runtime.recovery?.inspect(at))?.runs.find(({ run_id, live }) => run_id === run.run_id && !live);
+      if (!cut) throw error;
+      if (cut.can_close) await runtime.recovery!.close(at, run.run_id, cut.version);
+    }
   };
   return {
     next: starting || busy && !view ? "running" : !view ? null : held(view) ? "waiting" : "running", busy, came, started: rounds?.started, latest: rounds?.latest,

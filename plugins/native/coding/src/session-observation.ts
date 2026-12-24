@@ -59,7 +59,7 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
         record = persist ? await execution.sessions.setState(write, projectId, record.session_id, "queued", record.updated_at, guard) : { ...record, state: "queued" };
         if (persist) await tellMoved(a, execution, record, was, actions);
       }
-      if (persist && !record.archived) await tellHeld(a, record, wait);
+      if (persist && !record.archived) await tellHeld(a, execution, record, wait);
       return { ...record, background_unreadable, checkpoint_busy: false, ...(steps ? { steps } : {}), queued: a.waits.waitView(wait),
         goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
     }
@@ -89,10 +89,9 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
 }
 
 /** What a session waited for is over, and only the person can have it go on: they are told, once for each wait. */
-async function tellHeld(a: CodingActivation, { session_id }: CodingSessionRecord, open: CodingWaitView): Promise<void> {
+async function tellHeld(a: CodingActivation, execution: CodingExecution, { session_id }: CodingSessionRecord, open: CodingWaitView): Promise<void> {
   if (!heldForThem(open) || a.heldTold.has(open.wait.wait_id)) return;
-  a.heldTold.add(open.wait.wait_id);
-  await sessionNotices(a.context, session_id, () => a.execution.sessions.get(a.projectId, session_id)).held(open, a.waits.heldWhy(open));
+  if (await sessionNotices(a.context, session_id, () => execution.sessions.get(a.projectId, session_id)).held(open, a.waits.heldWhy(open))) a.heldTold.add(open.wait.wait_id);
 }
 
 /**
@@ -107,7 +106,9 @@ async function tellMoved(a: CodingActivation, execution: CodingExecution, record
   // A question is over once it no longer waits (to be checked is how one reads after a restart), an end once another round goes on. An end its
   // follower just told stands: taken down, it could not be told again.
   const ended = ["done", "failed", "stopped", "cancelled"].includes(state);
-  if (was === "waiting-answer" || was === "reconcile-required" && ended || !ended && state !== "waiting-answer") await notices.over();
+  if (was === "waiting-answer" || was === "queued" || was === "reconcile-required" && ended || !ended && state !== "waiting-answer") await notices.over();
+  // What it waited for was given up elsewhere, as by Stop on Git's page: how that came to an end is no news.
+  if (was === "queued" && ended) return;
   if (!runtime_session_id || !ended && state !== "waiting-answer") return;
   const run = await actions.invoke(agent.readSession, [{ runtime_id, session_id: runtime_session_id }]).then(view => view.latest_run, error => { rethrowIfCancelledOrDenied(error); return null; });
   if (!run || followed()) return;

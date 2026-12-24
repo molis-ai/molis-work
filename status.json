@@ -1,6 +1,6 @@
 {
   "revision": "0fc92b6a5116551f93bad81b69cecbbdd07ca34c",
-  "generatedAt": "2026-12-24T10:47:55Z",
+  "generatedAt": "2026-12-24T10:53:34Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -10117,6 +10117,10 @@
     {
       "number": 3954,
       "title": "fix(sessions,local-host): check scope before spawning/retrying handoffs, use homeTransaction in SessionTexts & narrow board port"
+    },
+    {
+      "number": 3955,
+      "title": "Git 页：打开什么就留在什么上，审批了结后不再停在原地"
     }
   ]
 }

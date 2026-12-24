@@ -10,7 +10,8 @@ import { declarationText, directoryWordResolver } from "../ui-text-provider.js";
 type WordKey = `workbench.notification.${string}`;
 interface KindWords { readonly name: WordKey; readonly about: WordKey }
 
-export const PLATFORM = "system.platform", ASSISTANT = "system.assistant", DISCUSSIONS = "system.discussions";
+export const PLATFORM = "system.platform", ASSISTANT = "system.assistant";
+const DISCUSSIONS = "system.discussions";
 
 /** The kinds the platform has of its own, each with its owner and the level it starts at (125.md, plan-125-3a). */
 export const OWN_KINDS = {

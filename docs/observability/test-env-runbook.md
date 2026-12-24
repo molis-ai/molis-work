@@ -15,7 +15,7 @@ pnpm test:server
 ```
 
 - 本地代码与全部验收门禁（施工文档第 8 节）通过后再进入云端步骤。
-- 三仓职责与干净隔离环境初始化/部署顺序：`molis-billing`（`main`）在干净隔离 D1 依次执行 `worker/migrations/0001`–`0004` 迁移与测试套餐种子并部署 Worker → `auth`（`main`）部署同源 BFF（`/api/account/platform/billing/*` 管理接口与 `/api/account/billing/*` 用户账单）及账务与毛利后台前端 → `molis-work`（`codex/personal-main` 派生的隔离分支）执行 `0005` 迁移并部署 AI Gateway / DO 与客户端。未修改公共 `contracts/unified-account` 的 `PlatformCapability` 枚举及消费方快照。
+- 三仓职责与干净隔离环境初始化/部署顺序：`molis-billing`（`main`）在干净隔离 D1 依次执行 `worker/migrations/0001`–`0004` 迁移与测试套餐种子并部署 Worker → `auth`（`main`）部署同源 BFF（`/api/account/platform/billing/*` 管理接口与 `/api/account/billing/*` 用户账单）及账务与毛利后台前端 → `molis-work`（`main`）执行 `0005` 迁移并部署 AI Gateway / DO 与客户端。未修改公共 `contracts/unified-account` 的 `PlatformCapability` 枚举及消费方快照。
 - 财务口径固定为 **10% 净毛利目标**（`target_margin_bps=1000`、`markup_bps=11500`）与 **0.6% 模拟支付手续费**（`fee_minor` 按人民币分四舍五入）。
 
 ## Step 1 — 准备环境密钥

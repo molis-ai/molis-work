@@ -89,6 +89,9 @@ test("a reminder under a kind of the plugin's own carries that kind's level and 
   const body = { owner: builtinPluginUuid("todo"), key: "todo.notification.nudge-reply" };
   assert.equal(tell(store, reminder({ channel: { channel_id: "nudge", recommended: "gentle" }, body })), true);
   assert.deepEqual(store.notices.all.current().map(row => [row.channel_id, row.level, row.content.detail]), [["nudge", "gentle", body]]);
+  // A plugin that only keeps reminder times says nothing of where to open one: its page is.
+  tell(store, reminder({ entry_key: "task:plain", open: null }));
+  assert.deepEqual(toldNow(store.notices)[0]!.open, { surface: builtinPluginUuid("todo"), project_id: "project-a" });
 });
 
 // Decision 91: the entry's name as the person wrote it is kept whole in the saved notice text and the open target (a page shortens it on screen only).

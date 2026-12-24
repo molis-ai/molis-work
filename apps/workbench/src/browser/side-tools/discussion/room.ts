@@ -380,6 +380,8 @@ async function fetchRoomMessages(
       away = Boolean(locate) && (replace || !state.messages.some((message) => message.id === locate));
     const visit = away ? await readPageOf(locate, { page: initial, back }, read, current) : null;
     if (!current()) return;
+    // They read on meanwhile, past a message that could not be read before (`reading.ts`): this is a refresh now, and moves nobody.
+    if (locate && !state.locate) return fetchRoomMessages(state, roomPath, view, reading);
     // A later page joined meanwhile: this answer ends where the stretch ended before, and would cut that page off again.
     if (back !== state.back) return fetchRoomMessages(state, roomPath, view, reading);
     // Join what is already here, or go back to where the person stopped, so nothing in between is missing. A message found on
@@ -396,7 +398,8 @@ async function fetchRoomMessages(
     if (!kept.length) state.older = older;
     if (visit) state.back = visit.back;
     const missing = away && !visit;
-    state.locate = "";
+    // Asked for while this was read, it is for the read that follows.
+    if (state.locate === locate) state.locate = "";
     state.stale = false;
     state.loaded = true;
     state.error = missing ? globalThis.t.text("workbench.discussion.message-unavailable") : state.waiting;
@@ -497,6 +500,11 @@ export function createRoom(
     refreshInFlight = false,
     refreshPending = false;
   let loadingMore = ""; // the conversation whose earlier or later messages are being read
+  /**
+   * The message they asked for that could not be read. The next read still takes them there, until they read on by themselves
+   * (`reading.ts`); after that only asking again does, however often it has failed since. Any read that succeeds ends it.
+   */
+  let wanted: { key: string; id: string } | null = null;
 
   const closeEvents = () => {
     if (refreshTimer) {
@@ -518,7 +526,10 @@ export function createRoom(
 
   const roomPath = (threadId = state.target.threadId) =>
     "/rooms/" + encodeURIComponent(state.room!.id) + (threadId ? "/threads/" + encodeURIComponent(threadId) : "");
-  const refreshMessages = () => fetchRoomMessages(state, roomPath, view, reading);
+  const refreshMessages = async () => {
+    await fetchRoomMessages(state, roomPath, view, reading);
+    if (!state.retryRefresh) wanted = null;
+  };
   /** Adds a page on one side of the messages here. After a failure it waits for the person to retry. */
   const loadMore = async (side: 0 | -1, add: (current: () => boolean) => Promise<void>): Promise<void> => {
     const key = conversationKey(state),
@@ -584,6 +595,7 @@ export function createRoom(
     if (state.back.length) await loadMore(-1, addNewer);
   };
   const openLatest = () => {
+    wanted = null;
     state.back = [];
     state.locate = "";
     state.stale = true;
@@ -595,7 +607,14 @@ export function createRoom(
       forgetRoom(state);
       reading.reset();
     }
-    setError({ cause: error }, retryRead);
+    const key = conversationKey(state);
+    if (state.locate) wanted = { key, id: state.locate };
+    // Somewhere else: what an earlier read was for is no longer what this one is about.
+    else if (!state.retryRefresh || wanted?.key !== key || accessEnded(error)) wanted = null;
+    setError({ cause: error }, () => {
+      if (wanted?.key === conversationKey(state)) state.locate = wanted.id;
+      return retryRead();
+    });
     paintAll();
   };
   const refreshRoom = async () => {
@@ -753,7 +772,11 @@ export function createRoom(
     void loading.catch((error) => {
       if (key !== conversationKey(state) || request !== state.seq) return;
       if (accessEnded(error)) readFailed(error);
-      else setError(globalThis.t.text("workbench.discussion.sent-refresh-failed"), reloadAfterSend);
+      else {
+        setError(globalThis.t.text("workbench.discussion.sent-refresh-failed"), reloadAfterSend);
+        // Nor can what was saved just before be seen.
+        view.paintNotices();
+      }
     });
   };
   return {

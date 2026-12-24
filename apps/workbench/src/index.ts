@@ -26,7 +26,7 @@ export {
 } from "./ui-composition.js";
 export type { ProjectSettingsFoldId } from "./project-settings-folds.js";
 export { createWorkbenchRenderer, type WorkbenchRendererPorts, type WorkbenchRenderer, renderOwnerUnavailablePage } from "./renderer.js";
-export { renderAssistantNoticeText, renderAssistantSavedText } from "./assistant-text-html.js";
+export { renderAssistantSavedText } from "./assistant-text-html.js";
 export { hostSurfaceDirectory, pluginMarketCards, pluginTabTitles, islandEntries, railEntries, settingsEntries, sideOpenedPlugins, sideOpenedItemPlugins, sidePlaces, pluginDirectoryFor, extendPluginIds } from "./plugin-catalog.js";
 export { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 export { clientPluginDirectory, renderPluginDirectoryData, renderPluginTabTitlesData, sanitizePluginDirectory, scriptJson, type PluginDirectoryEntry, pluginFrameDeclarations } from "./plugin-directory.js";

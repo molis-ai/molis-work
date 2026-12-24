@@ -17,6 +17,8 @@ import {
   readConnectorAuthorizationPresentation, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
+import { notificationSettings } from "./notifications/http.js";
+import { installedPagesPort, pageChoices } from "./notifications/quiet-pages.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { pluginSlotRows } from "./plugin-connection-slots-http.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
@@ -123,6 +125,8 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     });
     return { evaluation_models: models, ...(draft ? { evaluation_draft: draft } : {}) };
   },
+  notifications: async ({ ctx: { composition, serverOptions: { homeDirectory: home } } }) => home
+    ? { notifications: notificationSettings(home, pageChoices(await installedPagesPort(composition.withCatalog, home)(), home)) } : {},
   authorizations: ({ ctx: { url } }) => url.searchParams.get("view") === "project-rules" ? { show_project_approval_rules: true } : {},
   characters: charactersSettings,
   projects: async ({ ctx: { serverOptions: { homeDirectory } } }) => ({

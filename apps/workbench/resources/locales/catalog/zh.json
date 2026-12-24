@@ -3068,6 +3068,13 @@
     "workbench.catalog-onboarding.spoken": "助理说一句，下面选一样",
     "workbench.catalog-onboarding.plan": "一段话里能改的字",
     "workbench.catalog-onboarding.ticks": "原地打勾：好了、正在弄、还没开始、没成",
-    "workbench.catalog-onboarding.mini": "小工作台，摆好一样亮一样"
+    "workbench.catalog-onboarding.mini": "小工作台，摆好一样亮一样",
+    "workbench.catalog.notifications.list": "新的和早些时候",
+    "workbench.catalog.notifications.none": "没有通知",
+    "workbench.catalog.notifications.lost": "连不上时",
+    "workbench.catalog.notifications.menu": "一条的菜单",
+    "workbench.catalog.notifications.banner": "横幅",
+    "workbench.catalog.notifications.later": "用「稍后」拿开的",
+    "workbench.catalog.notifications.settings": "设置 › 通知"
   }
 }

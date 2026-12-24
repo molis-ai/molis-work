@@ -6,7 +6,7 @@ import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-ide
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { AgentMemoryCandidateEntry, AgentMemoryCapability, AgentMemoryEntry, AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLedgerPort, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
-import { MemoryService, memoryErrors, purgeProjectMemories, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { isUnreadableRow, MemoryService, memoryErrors, purgeProjectMemories, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { hasStorageBusinessFiles, rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
 import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "../board-permission.js";
@@ -212,8 +212,7 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
         const found = await memory.candidates.get({ ...input, scope: prologueScope(input.scope) }).catch((error: unknown) => {
           // Proposal intake checks ledger IDs omitted by the candidate list. Keep that scan's bad-row isolation
           // for those lookups only. Management and formation receipts still report a corrupt record.
-          if (caller?.candidate_access?.purpose === "proposal-check" && error instanceof Error && "code" in error
-            && (error.code === "MEMORY_NOT_ACCEPTED" || error.code === "MEMORY_META_INVALID" || error.code === "REGISTRY_SHAPE_AHEAD")) return undefined;
+          if (caller?.candidate_access?.purpose === "proposal-check" && isUnreadableRow(error)) return undefined;
           throw error;
         });
         return found ? candidateView(found) : undefined;

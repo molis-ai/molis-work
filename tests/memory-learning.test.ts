@@ -114,6 +114,21 @@ test("only once, only inferred, a background fact, words the person never said, 
 });
 
 // MEM-12: independent repetition verifies a source; it does not make an experience eligible for automatic approval.
+test("an automatic save that stopped after its note was written keeps its condition, and the retry finishes it", { timeout: 60_000 }, async t => {
+  const { service, sources, learn, env } = await memoryHome(t), caller: MemoryCaller = { ...inWork("work-stopped", "Weekly report"), operation_id: "stopped" };
+  service.savePrefs(person, "project", "assisted");
+  const said = [riskFirst.text, riskFirst.text], originals = said.map((text, index) => sources.add(`stopped:${index}`, text));
+  const again = () => learn(caller, { said, sources: originals, proposals: [{ ...riskFirst, quote: riskFirst.text }] });
+  const ledger = env.ledger(), save = ledger.saveCandidate.bind(ledger);
+  const stopped = t.mock.method(ledger, "saveCandidate", (note: Parameters<typeof save>[0]) => { save(note); throw Object.assign(new Error("Stopped after the note"), { code: "memory.conflict" }); });
+  assert.deepEqual(await again(), []);
+  assert.equal((await service.candidates(person, { scope: "project" })).length, 1);
+  stopped.mock.restore();
+  assert.deepEqual((await again()).map(one => one.outcome), ["written"]);
+  assert.deepEqual((await service.list(person, { scope: "project" })).items.map(item => [item.text, item.source, item.applies]), [[riskFirst.text, "auto", { task: riskFirst.applies_when }]]);
+  assert.deepEqual(await service.candidates(person, { scope: "project" }), []);
+});
+
 test("an experience repeated in independent originals remains pending until the person accepts it", { timeout: 60_000 }, async t => {
   const { service, sources, learn } = await memoryHome(t);
   const proposal = { text: "记住预热缓存后发布告警通常更少", kind: "experience" as const, scope: "project" as const, basis: "explicit" as const, quote: "记住预热缓存后发布告警通常更少" };

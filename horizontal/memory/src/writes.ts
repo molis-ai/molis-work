@@ -523,7 +523,6 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
             ports.ledger.addRevision(memoryId, { version: entry.version, change: "edited", by: memoryActor(holder), at: ports.now().toISOString() });
             ports.recordChange(holder, { kind: "disabled", scope: located.scope, owner: located.owner, project_id: located.project ?? record.project_id ?? null, memory_id: memoryId, text: entry.text,
               applied_version: entry.version, by: memoryActor(holder), rule: null, reason: null, undo: null });
-            ports.ledger.saveChange({ ...record, state: "undone", undone_by: memoryActor(holder), undoable: false });
           });
         } else await applyChange(holder, { memory_id: memoryId, action: plan.action, expected_version: undoMark!.expected_version }, true);
       }

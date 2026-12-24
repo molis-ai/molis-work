@@ -761,72 +761,9 @@ export const DIRECTORY_NOTICE_KEYS = {
   },
 } as const satisfies Record<string, Record<DirectoryReadOrigin, string>>;
 
-/**
- * `material`: new items elsewhere (Feed, Inbox…) that share a Goal with the work — a light notice, merged per work.
- * `reminder`: a reminder the person set in a Plugin came due (a time on a to-do); it belongs to no work.
- * `directory-read`: a Plugin read a local directory the person authorized (PG-049); the source is kept as a fact and named when shown.
- * `connection`: one of the person's service connections needs them (ASC-53, ASC-58): it must be logged in again, its key or permission was
- * refused more than once, or it kept failing; raised once for one problem of one connection version, never for a connection the person
- * disconnected, disabled or removed, and settled once the problem is gone. It belongs to no work; `settings_path` opens the connection settings of its service (the settings have no
- * address for one account of a service). The connection's own name remains as given.
- * `plugin`: one of the person's preinstalled plugins is no longer included with the app (129-6 ②): told once for each release that left it
- * out; its data stays until they uninstall it. It belongs to no work; `settings_path` opens the plugin settings, where its row says the same. */
-export type AssistantNoticeKind = "failed" | "needs-decision" | "completed" | "result" | "material" | "reminder" | "directory-read" | "connection" | "plugin";
 type AssistantTextKey = Extract<OwnedTextRef, { readonly key: string }>;
 /** Host words stay a bound key; an original refusal, receipt or other text is kept without a display length limit. */
 export type AssistantSavedText = AssistantTextKey | { readonly original: string; readonly label?: AssistantTextKey };
-export interface AssistantNotice {
-  notice_id: string;
-  kind: AssistantNoticeKind;
-  /** The conversation it is about; absent when it is about none (a reminder, a connection, a directory read, a task told by notice only). */
-  work_id?: string;
-  /** The work's title, or for a reminder the Plugin that holds it. */
-  work_title: string;
-  /** A partition reminder names its original installation in the reader's language. */
-  reminder_source?: { plugin_id: string; install_id: string };
-  text: AssistantSavedText;
-  directory_origin?: DirectoryReadOrigin;
-  /** Other new items of the same work, projected with the newest material notice. */
-  additional_count?: number;
-  created_at: string;
-  /**
-   * For a `connection` or `plugin` notice: the settings address that opens the settings it is about, a same-origin path that starts with
-   * `/settings/` (such as `/settings/connectors?connector=<service_id>`), never a full URL, another origin or any other path. The Host checks it before it writes the
-   * notice and the page checks it again before it opens it; a notice whose path fails either check offers no way to open it.
-   */
-  settings_path?: string;
-  /** For a reminder: where the person opens the item (its project, or null for the personal space). */
-  open?: { surface: string; id: string; title: string; project_id: string | null };
-  /**
-   * Held by one of the person's rules while its condition holds (shown once it no longer does): which rule, what kind it is, and
-   * how the person put it when they did (`label`); a page names a rule without one by its kind.
-   */
-  held?: { rule_id: string; kind: AssistantRule["kind"]; label?: string };
-}
-
-/**
- * The person's own rules for when the Assistant may draw their attention. Evaluated by the Host exactly as written —
- * never guessed by a model. `quiet` holds notices while one of `surfaces` (plugin rail ids; empty = anywhere) is on
- * show; `pause` holds them until `until`. `except` still comes through (e.g. a failed round).
- */
-export interface AssistantRule {
-  rule_id: string;
-  kind: "quiet" | "pause";
-  surfaces: string[];
-  except: AssistantNoticeKind[];
-  /** When it ends (required for a pause; optional for a quiet rule). */
-  until?: string;
-  /**
-   * How the person put it, when they did (a rule the Assistant added from their words keeps them), shown back to them as its name.
-   * Display only: a rule is told apart by `kind`, never by this. Absent for a rule made from the settings form, which the page
-   * names from `kind`, `surfaces` and `except`.
-   */
-  label?: string;
-  enabled: boolean;
-  created_at: string;
-}
-export type AssistantRuleInput = Pick<AssistantRule, "kind" | "surfaces" | "except" | "label"> & { until?: string; enabled?: boolean };
-
 /**
  * A standing request the person gave a work: at a time (once, daily or weekly) the Assistant starts a round of it with
  * these words. It runs only while Molis Work runs on this computer; a time missed while it was not running is

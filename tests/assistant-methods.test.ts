@@ -106,7 +106,7 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
-  const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, projectReference: testProjectReference(h.host, h.home), agentHost, agentReady: async () => {}, projectTitle: async () => "方法实操", pages: async () => [] });
+  const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, projectReference: testProjectReference(h.host, h.home), agentHost, agentReady: async () => {}, projectTitle: async () => "方法实操", });
   const methods = observeRoundCatalog(t, agentHost, "methods");
   const offered = async () => (await service.reads.methods(h.reference)).flatMap(item => item.kind === "skill" && item.skill.ref.source.plugin_id === CONTENT_PLUGIN_ID ? [item.skill] : []);
   try {
@@ -206,7 +206,7 @@ test("SKC-07 reading 20 offered roles and Skills reads the install records once 
   const roles = Array.from({ length: 20 }, (_, index) => ({ install_id: `r${index}`, owner_id: `o${index}`, source: { kind: "plugin" as const, plugin_id: `o${index}`, title: "包" },
     role_id: `role-${index}`, name: `角色 ${index}`, purpose: "p", offered: true }));
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { personalSpace, pages: async () => [], host: async () => { throw new Error("no round"); }, authority: async () => { throw new Error("no round"); },
+  const service = new AssistantService(store, { personalSpace, host: async () => { throw new Error("no round"); }, authority: async () => { throw new Error("no round"); },
     methods: {
       roles: async () => { counts.bind++; counts.bound += roles.length; return roles.map(role => ({ role, project_id: null, assertCurrent: () => {} })); },
       readRole: () => { throw new Error("not read"); }, recordSkillUse: () => {},
@@ -301,8 +301,7 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
   const service = new AssistantService(store, {
     personalSpace,
-    pages: async () => [],
-    host: async () => { throw new Error("no round"); },
+        host: async () => { throw new Error("no round"); },
     authority: async () => { throw new Error("no round"); },
     timeZone: "America/Los_Angeles",
     methods: {
@@ -459,7 +458,7 @@ test("BL-1002 a named method from an installed code package reaches the SDK read
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
   const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, projectReference: testProjectReference(h.host, h.home),
-    agentHost, agentReady: async () => {}, projectTitle: async () => "审稿", pages: async () => [] });
+    agentHost, agentReady: async () => {}, projectTitle: async () => "审稿", });
   t.after(async () => { service.continuations.close(); await adapter.close(); await h.close(); });
   await h.install(methodBundle(packageAuthor(), { bodies: { "skills/proofread/SKILL.md": body } }));
   const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
@@ -532,7 +531,7 @@ test(`M3: Assistant reads automatic and named Skill resources by compact handle 
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
-  const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, projectReference: testProjectReference(h.host, h.home), agentHost, agentReady: async () => {}, projectTitle: async () => "句柄实测", pages: async () => [] });
+  const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, projectReference: testProjectReference(h.host, h.home), agentHost, agentReady: async () => {}, projectTitle: async () => "句柄实测", });
   try {
     await h.install(contentBundle(author, { skills: [{ ...MEETING_NOTES, resources: {
       "references/template.md": `## 议程\n${paged ? "x".repeat(DEFAULT_ASSISTANT_BUDGETS.observationBytes) : "meeting".repeat(6_000)}${lastLine}`,
@@ -631,8 +630,7 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
   }) as typeof agentHost.start;
   const service = new AssistantService(store, {
     personalSpace,
-    pages: async () => [],
-    host: async () => agentHost,
+        host: async () => agentHost,
     authority: async () => ({
       manifest: { roles: [{ role_id: "assistant", name: "个人工作助理", execution: "operate", prompts: [], host_tools: [] }], prompts: [] },
       authorizedDirectories: [],
@@ -700,8 +698,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
   }) as typeof agentHost.start;
   const service = new AssistantService(store, {
     personalSpace,
-    pages: async () => [],
-    host: async () => agentHost,
+        host: async () => agentHost,
     authority: async () => ({
       manifest: { roles: [{ role_id: "assistant", name: "个人工作助理", execution: "operate", prompts: [], host_tools: [] }], prompts: [] },
       authorizedDirectories: [],

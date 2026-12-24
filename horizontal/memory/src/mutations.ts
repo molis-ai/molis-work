@@ -273,6 +273,8 @@ export function createMemoryMoves(ports: {
           operations.committed(caller, move, { memory_id: created.entry.memory_id, version: created.entry.version });
           if (!ledger.revisions(created.entry.memory_id).some(one => one.version === created.entry.version))
             ledger.addRevision(created.entry.memory_id, { version: created.entry.version, change: "created", by: memoryActor(caller), at: stamp.at });
+          // It says what those messages said: forgetting it later has to keep them from being learned again.
+          ledger.addSources(caller.actor_id, created.entry.memory_id, ledger.sources(caller.actor_id, source.entry.memory_id), stamp.at);
         });
       } catch (error) { unfinished(error); }
     }

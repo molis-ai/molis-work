@@ -1,6 +1,6 @@
 import type { AssistantContribution } from "@molis-ai/molis-work-contracts/services/assistant";
 import { element as el } from "../elements.js";
-import { assistantRows, bindComputer, bindPreferences, bindRules, readMemorySummary, refreshUsage } from "./sections.js";
+import { assistantRows, bindComputer, bindPreferences, readMemorySummary, refreshUsage } from "./sections.js";
 
 interface Capability {
   capability_id: string;
@@ -301,7 +301,6 @@ export function mount(root: HTMLElement) {
   );
   search.addEventListener("input", paint);
   contributionsFold.addEventListener("toggle", () => { if (contributionsFold.open) void loadContributions(); });
-  bindRules(root);
   readMemorySummary(root, project);
   bindPreferences(root);
   void refreshUsage(root);

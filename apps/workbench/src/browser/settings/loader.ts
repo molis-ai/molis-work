@@ -35,6 +35,10 @@ function bindUsage(container: SettingsContainer = document) {
   const root = findPage(container, "[data-usage-settings]");
   if (root) load("usage", root, (client) => client.mount(root));
 }
+function bindNotifications(container: SettingsContainer = document) {
+  const root = findPage(container, "[data-notification-settings]");
+  if (root) load("notifications", root, (client) => client.mount(root));
+}
 globalThis.molisWorkBindPluginTrustSettings = (container = document) => {
   const selector = "[data-plugin-trust-settings]";
   const roots =
@@ -72,7 +76,10 @@ globalThis.molisWorkBindStorageSettings();
 document.addEventListener("molis-work:settings-embed", (event) =>
   globalThis.molisWorkBindPluginTrustSettings((event as CustomEvent<{ root?: HTMLElement }>).detail?.root),
 );
-document.addEventListener("molis-work:settings-embed", event => bindUsage((event as CustomEvent<{ root?: HTMLElement }>).detail?.root));
-const start = () => { globalThis.molisWorkBindPluginTrustSettings(); bindUsage(); };
+document.addEventListener("molis-work:settings-embed", event => {
+  const root = (event as CustomEvent<{ root?: HTMLElement }>).detail?.root;
+  bindUsage(root); bindNotifications(root);
+});
+const start = () => { globalThis.molisWorkBindPluginTrustSettings(); bindUsage(); bindNotifications(); };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
 else start();

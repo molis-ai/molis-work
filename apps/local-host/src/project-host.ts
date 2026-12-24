@@ -236,7 +236,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
       this.surfaceOperation = position; this.surfacePosition = projectSurfacePosition(position); this.surfaceSearch = projectSurfaceSearch(position); this.surfaceNames = projectSurfaceNames(position); this.surfaceSources = projectSurfaceSources(position);
       if (home) {
         const { pages, release } = retainHostPluginPages(home);
-        const unbind = pages.events.bindSubjectReader(shellSubjectReader(this));
+        const unbind = pages.events.bindSubjectReader(shellSubjectReader(this, home));
         const attention = onAttentionChangeOf(project => pages.events.attention(project));
         const platformChanges = onPlatformChange(home, topic => pages.events.platform(topic));
         this.stopShellEvents = () => { attention(); platformChanges(); unbind(); release(); };

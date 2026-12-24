@@ -544,6 +544,14 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
   };
   return {
     handleImRequest,
+    /** For the owner of each project here: in its main discussion and in each topic, the newest message of someone else they have not read. */
+    unreadByOwners: (): ImUnread[] => (db.prepare(`SELECT p.id AS project_id, COALESCE(t.title, p.title) AS title, m.thread_id, m.id AS message_id, a.display_name AS author,
+        CASE WHEN m.body <> '' THEN m.body ELSE COALESCE(shared.body, '') END AS body
+      FROM im_messages m JOIN im_rooms r ON r.id = m.room_id JOIN mw_projects p ON p.id = r.project_id JOIN mw_members a ON a.id = m.author_id
+      LEFT JOIN im_threads t ON t.id = m.thread_id LEFT JOIN im_messages shared ON shared.id = m.shared_message_id
+      WHERE m.sequence = (SELECT MAX(n.sequence) FROM im_messages n WHERE n.room_id = m.room_id AND n.thread_id IS m.thread_id AND n.author_id <> p.owner_id)
+        AND m.sequence > COALESCE((SELECT q.sequence FROM im_read_positions q WHERE q.member_id = p.owner_id AND q.room_id = m.room_id AND q.target = COALESCE(m.thread_id, '')), 0)
+      ORDER BY m.sequence`).all() as unknown as ImUnread[]).map(row => ({ ...row })),
     assertRoomMember: (roomId: string, memberId: string): void => { assertRoomMember(db, roomId, memberId); },
     discussionProject,
     discussionReferences(projectId: string, roomId: string, session: ImSession, views: readonly DiscussionMessagePart[]) {
@@ -553,5 +561,8 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
     },
   };
 }
+
+/** `title`: the topic's, or the project's for its main discussion (`thread_id` null). */
+export interface ImUnread { project_id: string; title: string; thread_id: string | null; message_id: string; author: string; body: string }
 
 export type ImDomain = ReturnType<typeof createImDomain>;

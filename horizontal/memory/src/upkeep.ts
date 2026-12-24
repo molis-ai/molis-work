@@ -167,18 +167,20 @@ export function createMemoryUpkeep(ports: {
   const allowed = (preview: Promise<unknown>): Promise<boolean> => preview.then(() => true, error => { if (isErrorCode(error, "MEMORY_SCOPE_DENIED")) return false; throw error; });
   /**
    * The memory has changed since, or may not be changed any more: this step will never apply. A duplicate it had already
-   * switched off comes back first, as nothing else would remember which memory took it in; while it may not, the step stays open.
+   * switched off comes back first, as nothing else would remember which memory took it in; while it may not, the step stays
+   * open: `false`.
    */
-  const giveUp = async (caller: MemoryCaller, step: Step): Promise<void> => {
+  const giveUp = async (caller: MemoryCaller, step: Step): Promise<boolean> => {
     const drop = step.drop, backend = ports.backend.withCaller(caller);
     const twin = drop && (await backend.list(step.scope, step.owner)).find(entry => entry.memory_id === drop.memory_id);
     if (twin && isMergedAway(twin) && !forgotten(twin.memory_id)) {
-      if (!await allowed(backend.previewMutation({ ...conditionOf(step, caller), memory_id: twin.memory_id, expected_version: twin.version, operation_id: `${drop!.operation_id}:back`, mutation: { kind: "resume" } }))) return;
+      if (!await allowed(backend.previewMutation({ ...conditionOf(step, caller), memory_id: twin.memory_id, expected_version: twin.version, operation_id: `${drop!.operation_id}:back`, mutation: { kind: "resume" } }))) return false;
       // Attributed before it exists: stopped here, the next run still knows the version it meets.
       for (const version of [twin.version, twin.version + 1]) ports.ledger.addRevision(twin.memory_id, { version, change: "edited", by: "maintenance", at: step.at });
       await backend.resume({ ...conditionOf(step, caller), memory_id: twin.memory_id, expected_version: twin.version, operation_id: `${drop!.operation_id}:back` });
     }
     saveStep(caller, { ...step, phase: "closed" });
+    return true;
   };
   /** One step from its beginning. Cut short, it is set aside for the rest of this run. */
   const applyNew = (caller: MemoryCaller, step: Step, aside: Set<string>) => applyStep(caller, step).catch(error => { aside.add(step.operation_id); throw error; });
@@ -300,26 +302,27 @@ export function createMemoryUpkeep(ports: {
         caller.signal?.throwIfAborted();
         await work().catch(error => { caller.signal?.throwIfAborted(); failures.push(error); });
       };
-      const aside = new Set<string>();
-      for (const step of pending(caller)) {
-        // Put in the trash, or deleted, since it was cut short.
-        const project = projectOf(step.scope, step.owner, step.authority.project_id);
-        if (project && await ports.projectExists?.(project) === false) aside.add(step.operation_id);
-      }
-      /** Its own step is still open: another one about it would only wait beside that. */
-      const waiting = (one: Located) => pending(caller).some(step => step.memory_id === one.entry.memory_id || step.drop?.memory_id === one.entry.memory_id);
+      const aside = new Set<string>(), forGood = new Set<string>();
+      const gone = async (project: string | null) => !!project && await ports.projectExists?.(project) === false;
+      // Put in the trash, or deleted, since it was cut short.
+      for (const step of pending(caller)) if (await gone(projectOf(step.scope, step.owner, step.authority.project_id))) aside.add(step.operation_id);
+      /** Its own step is still open: another one about it would only wait beside that. A merge open for good is only there for the duplicate. */
+      const waiting = (one: Located) => pending(caller).some(step => step.memory_id === one.entry.memory_id && !forGood.has(step.operation_id) || step.drop?.memory_id === one.entry.memory_id);
       for (const where of scopes) {
         caller.signal?.throwIfAborted();
         if (!ports.scopes.prefsAt(caller.actor_id, where).enabled) continue;
         const holder: MemoryCaller = { ...caller, project_id: where.project ?? caller.project_id, person: true, purpose: "management" };
-        for (const step of pending(holder)) if (step.scope === where.scope && step.owner === where.owner) await attempt(async () => {
+        for (const step of pending(holder)) if (step.scope === where.scope && step.owner === where.owner && !aside.has(step.operation_id)) await attempt(async () => {
           try { await applyStep(holder, step); report[step.count] += 1; }
           catch (error) {
             aside.add(step.operation_id);
             const denied = isErrorCode(error, "MEMORY_SCOPE_DENIED");
-            if (denied || isErrorCode(error, "STORAGE_CONFLICT") || isErrorCode(error, "memory.conflict")) await giveUp(holder, step);
+            // Switched off, or put in the trash, just now: it goes on once that is over.
+            if (denied && (!ports.scopes.prefsAt(caller.actor_id, where).enabled || await gone(where.project))) return;
+            const closed = denied || isErrorCode(error, "STORAGE_CONFLICT") || isErrorCode(error, "memory.conflict") ? await giveUp(holder, step) : undefined;
+            if (closed === false) forGood.add(step.operation_id);
             // Ended or out of reach since: there is nothing left to do about it.
-            if (!denied) throw error;
+            if (!denied && closed !== false) throw error;
           }
         });
       }

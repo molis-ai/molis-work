@@ -384,6 +384,8 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   if (pluginConsent) return deny("explicit_deny", "consent_not_held");
   if (pluginDir) return held.allow ? allowed(held.allow) : deny("explicit_deny", "directory_not_held");
   if (operateComputer) return deny("explicit_deny", "computer_disabled");
+  // Work with nobody there runs on what the person agreed to on the platform's card, and there is nobody to ask (decision 119).
+  if (capability === capabilities.runsByItself) return deny("explicit_deny", "not_turned_on");
   // A platform service that runs a command, sends out or deletes (batch 113 P3) passes only on the lasting allow the person's install, enable
   // or add recorded: one in this space passed at step 2; one in the Home scope, kept only for a service that reaches this computer itself,
   // passes here (step 1 already refused a disabled plugin, C-09, and a deny). It is never the scope's default and never asked. A service that

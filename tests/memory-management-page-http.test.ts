@@ -55,6 +55,20 @@ test("the overview counts every memory only when asked to", { timeout: 20_000 },
   assert.deepEqual([(await counts("&counts=1"))?.personal, await counts("")], [2, undefined]);
 });
 
+test("one unreadable memory does not take the memory page down", { timeout: 20_000 }, async t => {
+  const env = await serveHomeRuntime(t), client = bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS)), ids: string[] = [];
+  for (const text of ["Answer in short sentences", "Keep a formal tone in letters"]) ids.push((await client.invoke(memoryActions.write, { scope: "personal", text, kind: "preference" }) as MemoryWriteResult).memory!.memory_id);
+  const system = ensureSystemAgentService(env.host, env.home); await system.ready;
+  const memory = system.agentHost.adapter("prologue").memory!, bind = memory.withCaller.bind(memory);
+  const damaged = (bound: AgentMemoryCapability): AgentMemoryCapability => ({ ...bound, withCaller: caller => damaged(bound.withCaller(caller)),
+    ...(bound.withExecution ? { withExecution: control => damaged(bound.withExecution!(control)) } : {}),
+    history: async input => { if (input.memory_id === ids[0]) throw Object.assign(new Error("That stored memory does not match its identity or shape."), { code: "MEMORY_NOT_ACCEPTED" }); return bound.history(input); } });
+  t.mock.method(memory, "withCaller", (caller: Parameters<AgentMemoryCapability["withCaller"]>[0]) => damaged(bind(caller)));
+  const response = await env.request("/api/memory/overview?scope=personal"), shown = await response.json() as { changes: Array<{ memory_id: string; text: string; text_unreadable?: true }> };
+  assert.equal(response.status, 200, JSON.stringify(shown));
+  assert.deepEqual(shown.changes.map(change => [change.memory_id, change.text, change.text_unreadable]), [[ids[1], "Keep a formal tone in letters", undefined], [ids[0], "", true]]);
+});
+
 test("page Action denies a non-person before the Service, drops an injected owner and rejects invalid cursor changes", { timeout: 20_000 }, async t => {
   const env = await serveHomeRuntime(t); let calls = 0; const page = MemoryService.prototype.page;
   t.mock.method(MemoryService.prototype, "page", function(this: MemoryService, ...args: Parameters<MemoryService["page"]>) { calls++; return page.apply(this, args); });

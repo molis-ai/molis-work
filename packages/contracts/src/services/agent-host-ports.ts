@@ -245,6 +245,8 @@ export interface AgentSubagentsCapability {
   resumeQueued?(parent: AgentRunRef, id: string, attempt: AgentRunRef, control: AgentSubagentControl): Promise<AgentRunRef>;
   /** Trusted Host lookup of settled attempt candidates for the caller's parent Sessions. Confirm each with the original Run view. */
   resultCandidates?(parentSessionIds: ReadonlySet<string>): readonly { parent_run: AgentRunRef; subagent_id: string; attempt_run_id: string }[];
+  /** The session a child's session works for, when it is one. */
+  parentSession?(childSession: string): string | undefined;
   conversation?(run: AgentRunRef, subagentId: string): Promise<AgentSubagentConversation>;
   /** Trusted synchronous effect fence against the original child attempt and retained ancestor authority. */
   assertCurrent?(run: AgentRunRef, subagentId: string, childRun: AgentRunRef, answered?: { pending_id: string; revision: number; by: string }): void;

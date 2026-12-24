@@ -91,7 +91,7 @@ async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []
     const host = local, catalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
     const agents = ensureSystemAgentService(host, home, catalog);
     const { service, store } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: agents.agentHost, agentReady: () => agents.ready,
-      pages: async () => [PAGES_PLUGIN_ID], projectTitle: async () => "Permission project", projectReference: async () => reference });
+      projectTitle: async () => "Permission project", projectReference: async () => reference });
     const caller: ActionCallContext = { actor_id: person, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
       user_action: { source: "web", conversation_ref: `web:${projectId}`, message_ref: "web:test:work-permission" }, permissions: [...PAGES_ACTION_PERMISSIONS, ...TODO_ACTION_PERMISSIONS] };
     const actions = host.actionClient(reference);

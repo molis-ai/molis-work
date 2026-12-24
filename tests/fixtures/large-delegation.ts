@@ -43,7 +43,7 @@ export async function largeDelegation(t: TestContext) {
   const project = await f.createProject("Large authorization");
   const agent = ensureSystemAgentService(f.host, f.home);
   const { store } = assistantServiceFor({ localHost: f.host, homeDirectory: f.home, projectReference: testProjectReference(f.host, f.home),
-    agentHost: agent.agentHost, agentReady: () => agent.ready, projectTitle: async () => project.display_name, pages: async () => [] });
+    agentHost: agent.agentHost, agentReady: () => agent.ready, projectTitle: async () => project.display_name, });
   const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "Review many documents", origin: null,
     scope: project.project_id, project_ref: project.reference });
   const client = bindActionClient(f.host.actionClient(project.reference), () => ({ audience: "user", actor_id: LOCAL_PERSON_ACTOR_ID,

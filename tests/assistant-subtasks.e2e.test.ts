@@ -67,15 +67,14 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
     await browser.waitFor("[...document.querySelectorAll('.assistant-msg--note')].some(node=>node.textContent.includes('Child answer 1'))", 15_000);
     const report = await browser.evaluate<{ folded: boolean; call: string }>(`(() => {
       const note = [...document.querySelectorAll('.assistant-msg--note')].find(el => el.textContent.includes('Child answer 1'));
-      const process = note.closest('.assistant-steps');
-      return { folded: Boolean(process && !process.open && !note.checkVisibility()), call: note.closest('[data-mw-step], .assistant-steps')?.getAttribute('data-entry') };
+      const process = note.closest('.mw-process details');
+      return { folded: Boolean(process && !process.open && !note.checkVisibility()), call: note.closest('.mw-process__step')?.dataset.readingKey };
     })()`);
     assert.ok(report.folded, "an original subagent report stays available inside the one process summary");
     const currentRun = (await read()).rounds.at(-1)!;
     const child = currentRun.activity.find(item => item.verb === "child")!;
     assert.equal(currentRun.turns.find(turn => turn.text.includes("Child answer 1") && turn.kind === "notice")?.report_for, child.call_id);
-    assert.equal(report.call, currentRun.activity.length === 1 ? "g:work" : "a:" + child.sequence + ":" + child.call_id,
-      "a report belongs to the only step or to its exact child row in a larger process");
+    assert.equal(report.call, child.sequence + ":" + child.call_id, "a report belongs to its exact child row");
     const peer = await browser.evaluate<string[]>("[...document.querySelectorAll('.assistant-msg--note')].map(node=>node.textContent)");
     assert.doesNotMatch(peer.join("\n"), /resume: subagent|board-report|A person added input to subagent/, "SAI-07: parent notices show the original report summary, without model protocol");
   }

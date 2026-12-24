@@ -331,9 +331,9 @@ const UI_TEXT = Symbol.for("molis.work.ui-text.v1");
 /** One ended round read the way the conversation draws it: the line before the answer and what stands under it. */
 function readRound(activity: AssistantActivity[]): { process: string; after: string } {
   const page = Object.defineProperty({ t: uiText, format }, UI_TEXT, { get: () => Reflect.get(globalThis, UI_TEXT) });
-  const { assistantTurn, drawTurn } = assistantModule("reading", page);
+  const { drawRound } = assistantModule("reading", page);
   const round = { run_id: "r-1", phase: "completed", started_at: "2026-12-13T00:00:00.000Z", ended_at: "2026-12-13T00:00:04.000Z", turns: [], activity, materials: [], awaiting_input: [] };
-  return drawTurn(assistantTurn(round, activity, { objects: [], surface: () => "", glyph: () => "file", asked: new Map(), reports: new Map(), dismissedAiRead: new Set() }));
+  return drawRound(round, activity, { objects: [], surface: () => "", glyph: () => "file", asked: new Map(), reports: new Map(), dismissedAiRead: new Set() });
 }
 
 test("a web search refused because the free quota is used up says so in the step and links to where the search is chosen", () => {

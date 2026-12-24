@@ -363,8 +363,8 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
 .surface-slot-body>[data-framed-scroll]{overflow:auto;display:grid;align-content:start;gap:6px;padding-inline:4px}
 .surface-slot-edge{display:flex;align-items:center;gap:6px;min-height:8px;padding-inline:4px}
 .surface-slot-edge:not(:empty){padding-block:4px}
-.assistant-attention-objects,.assistant-conversation-objects{display:grid;gap:6px;min-width:0}
-.assistant-attention-objects:empty,.assistant-conversation-objects:empty{display:none}
+.assistant-attention-objects{display:grid;gap:6px;min-width:0}
+.assistant-attention-objects:empty{display:none}
   .immersive-plugin-stage > .immersive-home, .tab-pane-body > .immersive-home { padding: 0; min-block-size: 0; block-size: 100%; overflow: hidden; display: flex; flex-direction: column; position: relative; }
   /* The first page: one column to read and a margin of sources (the parts and their styles are the SDK's, FIRST_PAGE_STYLES). */
   .immersive-home .home-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 34px 24px 48px; }

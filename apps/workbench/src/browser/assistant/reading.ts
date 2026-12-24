@@ -142,7 +142,7 @@ function madeRow(round: Round, made: AssistantRoundResult, own: ReadonlySet<stri
 const PHASE: Readonly<Record<string, ReadingTurn["phase"]>> = { "awaiting-review": "waiting", "awaiting-input": "waiting", paused: "paused", completed: "ended", stopped: "stopped", cancelled: "stopped", failed: "broken", "reconcile-required": "ended", unknown: "broken" };
 
 /** A round as both ends read one. `activity` is its own steps with its background sub-tasks' latest word joined to them. */
-export function assistantTurn(round: Round, activity: readonly AssistantActivity[], context: ReadingContext): ReadingTurn {
+function assistantTurn(round: Round, activity: readonly AssistantActivity[], context: ReadingContext): ReadingTurn {
   const phase = round.phase === "reconcile-required" && round.stop_reason_code === "person" ? "stopped" : round.phase === "stopped" && round.stop_reason_code === "host" ? "broken" : PHASE[round.phase] ?? "live";
   const over = phase === "ended" || phase === "stopped" || phase === "broken", own = new Set(activity.map(item => item.call_id));
   const made = (round.made ?? []).flatMap(item => { const row = madeRow(round, item, own, context); return row ? [{ item, row }] : []; });
@@ -154,4 +154,9 @@ export function assistantTurn(round: Round, activity: readonly AssistantActivity
 }
 
 /** The markup of a round's own parts, either empty when there is nothing to say, and whether one of its steps is still in doubt. */
-export const drawTurn = (turn: ReadingTurn) => { const parts = readTurn(turn); return { ...renderTurn(parts), unsettled: parts.unsettled.length > 0 }; };
+export function drawRound(round: Round, activity: readonly AssistantActivity[], context: ReadingContext) {
+  const turn = assistantTurn(round, activity, context), parts = readTurn(turn);
+  // The round's own line says that it failed and why; with no step to tell of, saying it broke off as well is the same thing twice.
+  const said = !turn.steps.length && (round.phase === "failed" || round.phase === "unknown");
+  return { ...renderTurn(said ? { ...parts, process: null } : parts), unsettled: parts.unsettled.length > 0 };
+}

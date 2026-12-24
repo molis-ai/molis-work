@@ -193,6 +193,8 @@ test("CUI-28 while a turn goes on or waits, nothing under the answer moves yet a
   const live = readTurn(turn([step("看资料", "done"), running], { phase: "live", tail: ["✔ 1"], made }));
   assert.deepEqual([live.process?.text, live.process?.tail, live.made.length], ["正在跑单测", ["✔ 1"], 0]);
   assert.equal(readTurn(turn([step("看资料", "done")], { phase: "live", writing: true, tail: ["old"] })).process?.text, "正在写回答");
+  assert.equal(readTurn(turn([], { phase: "live" })).process?.text, "正在处理");
+  for (const now of [{ phase: "live", writing: true }, { phase: "ended" }] as const) assert.equal(readTurn(turn([], now)).process, null, "nothing was done: from its first word on, only the answer");
   assert.equal(readTurn(turn([step("看资料", "done")], { phase: "live", tail: ["old"] })).process?.tail, undefined, "a finished command's lines go with it");
   assert.equal(readTurn(turn([], { phase: "waiting" })).process?.state, "waiting");
 }));

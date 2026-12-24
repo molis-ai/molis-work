@@ -6,7 +6,7 @@ import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-gro
 import { createMaterialTitle } from "./attachments.js";
 import type { createConnection } from "./connection.js";
 import { folderReceipt, questionEditors } from "./question-editors.js";
-import { assistantTurn, drawTurn, type ReadingContext } from "./reading.js";
+import { drawRound, type ReadingContext } from "./reading.js";
 import type { createReceipts } from "./receipts.js";
 import type { createReview } from "./review.js";
 import { answerSources, materialKindLabel } from "./side-context.js";
@@ -496,7 +496,7 @@ export function createConversation(options: Options) {
     let { carried, sourcesChanged } = renderRoundHeader(node, round, session.view, options, pending, attachmentChip, update, opening, put);
     const run = entries.flatMap(entry => entry.turn ? [] : [entry.item]);
     let terminalPut = false;
-    const parts = drawTurn(assistantTurn(round, run, options.reading(reports)));
+    const parts = drawRound(round, run, options.reading(reports));
     const slot = (name: string, markup: string) => {
       const box = keyed(node, "data-entry", name, () => el("div", "assistant-reading"));
       paintReading(box, markup); box.hidden = !markup; put(box);

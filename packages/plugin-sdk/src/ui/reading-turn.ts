@@ -138,8 +138,9 @@ export function readTurn(given: ReadingTurn): ReadingParts {
   const text = turn.phase === "waiting" ? t.text("common.reading.waiting") : turn.phase === "paused" ? t.text("common.reading.paused") : over ? endedLine(turn, good)
     : running ? running.words.doing : t.text(turn.writing ? "common.reading.writing" : "common.reading.working");
   const declined = over ? refusal(turn.steps, good) : undefined;
-  // A turn that did nothing and ended in its answer has no line at all; one the person stopped, or that broke, says so.
-  const process: MwProcessLineOptions | null = over && turn.phase === "ended" && !turn.steps.length ? null
+  // A turn that did nothing has no line at all once its answer is there: the words arriving say enough, and the line going away at the end would
+  // move what is being read. One the person stopped, or that broke, says so.
+  const process: MwProcessLineOptions | null = !turn.steps.length && (turn.phase === "ended" || turn.phase === "live" && turn.writing) ? null
     : { state: turn.phase === "waiting" || turn.phase === "paused" || turn.phase === "live" ? turn.phase : "ended", text, ...(declined ? { declined } : {}), ...(over && turn.seconds !== undefined ? { time: readingTime(turn.seconds) } : {}),
       steps: turn.steps.map(step => stepLine(step, good.has(step))), ...(running && turn.tail?.length ? { tail: turn.tail } : {}), attrs: { "data-reading-key": `process:${turn.id}` } };
   if (!over) return { process, made: [], results: [], unsettled: [] };

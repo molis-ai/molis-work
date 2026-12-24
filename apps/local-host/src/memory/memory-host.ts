@@ -9,7 +9,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
-  isMemorySessionBindingAction, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions, type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryListResponse, type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryRound, type MemoryTidied,
+  isMemorySessionBindingAction, isMemorySessionScene, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions, type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryListResponse, type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryRound, type MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
@@ -536,7 +536,9 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
         return session ? { ...caller, memory_session: session } : caller;
       };
       if (parts[0] === "sessions") {
-        const parsed = parseMemorySessionRoute(parts, url);
+        const named = parseMemorySessionRoute(parts, url), carrier = named.kind === "assistant" ? ports.assistantBinding?.(named.id).carried_by : undefined;
+        const scene = carrier && projectRef ? pluginMemoryScene(carrier.plugin_id, undefined, projectRef.project_id) : undefined;
+        const parsed: ReturnType<typeof parseMemorySessionRoute> = carrier && scene && isMemorySessionScene(scene) ? { kind: scene, pluginId: carrier.plugin_id, id: carrier.session_id, rest: named.rest } : named;
         parts = parsed.rest;
         if (!parts.length && method === "GET") parts = ["overview"];
         const reading = method === "GET" || parts[0] === "recall";

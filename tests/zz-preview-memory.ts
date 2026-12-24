@@ -1,0 +1,38 @@
+import "./fixtures/own-home.js";
+import { rmSync } from "node:fs";
+import { MolisWorkLocalHost, resolveWebControlToken, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { createProject, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
+import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
+
+const home = "/private/tmp/claude-501/s/021128905184/scratchpad/preview-home-116-3-page", port = 4231;
+rmSync(home, { recursive: true, force: true });
+const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+const server = createSingleHomeTestWebServer({ homeDirectory: home, localHost: host as never });
+server.listen(port, "127.0.0.1", async () => {
+  const web = new LocalHostHttpClient({ origin: `http://127.0.0.1:${port}`, controlToken: resolveWebControlToken({ homeDirectory: home }) });
+  const river = await createProject(web, "河岸放映会"), boat = await createProject(web, "纸船工作室");
+  await ensureSystemAgentService(host as never, home).ready;
+  const id = (one: unknown) => (one as { project_id: string }).project_id, R = id(river), B = id(boat), A = "system.assistant/conversation";
+  const { categories } = await web.get<{ categories: { category_id: string; name: string; cards: { card_id: string; name: string }[] }[] }>("/api/memory/cards");
+  console.log(categories.map(one => [one.category_id, one.cards.map(card => card.card_id)]));
+  const post = <T,>(path: string, body: object) => web.post<T>("/api/memory" + path, body);
+  const add = (text: string, spaces: string[], card_id?: string, extra: object = {}) => post<{ memory: { memory_id: string } }>("/items", { text, spaces, kind: "convention", ...(card_id ? { card_id } : {}), ...extra });
+  await add("先说时间、入口和雨天安排", ["*"], A + "/notices"); await add("用短句，不要套话", ["*"], A + "/notices"); await add("英文用美式拼写", [R], A + "/notices");
+  await add("出了问题先找原因，不靠加规定去挡", [R], A + "/working"); await add("尽量坐地铁", [R], A + "/getting-around");
+  await add("沿河步道封闭，请观众早十分钟出门", [R], A + "/getting-around", { expires_at: "2027-01-20T15:59:59.000Z" });
+  const old = await add("去年的入场路线：从西门进", [R], A + "/getting-around"); await post("/change", { memory_id: old.memory.memory_id, action: "disable" });
+  const films = (await post<{ id: string }>("/cards", { action: "add-category", name: "放映", keeps: "放映会的场地、设备、人和流程。", open_when: "安排放映时。" })).id;
+  const venue = (await post<{ id: string }>("/cards", { action: "add-card", category_id: films, name: "场地", keeps: "场地怎么进、能坐多少、有什么要注意。" })).id;
+  await add("露台最多坐 100 人", [R], venue); await add("从东门进，离地铁口走八分钟", [R], venue); await add("露台侧门的密码是 2580", [R, B], venue, { kind: "fact" });
+  await add("周三下午一般不开会", ["personal"]);
+  const service = memoryHostFor(host as never)!.service, ai = (operation_id: string) => ({ operation_id, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: R, consumer: "assistant" as const, current_scene: "assistant" as const });
+  const short = (await service.list({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true })).items.find(one => one.text === "用短句，不要套话")!;
+  await service.propose(ai("seed-1"), { text: "通知用短句，活动名写全称", kind: "convention", basis: "inferred", why: "最近三份通知你都把活动名改成了全称", from: "work", supersedes: short.memory_id, card_id: A + "/notices" } as never).catch(error => console.log("seed-1", String(error)));
+  await service.propose(ai("seed-2"), { text: "志愿者排班先排入口", kind: "convention", basis: "inferred", why: "你说过两次", from: "work", new_card: { beside: A + "/notices", name: "排班", keeps: "怎么排志愿者。", open_when: "排志愿者时。" } } as never).catch(error => console.log("seed-2", String(error)));
+  console.log("ready", port, R, B);
+});
+process.on("SIGTERM", () => { server.close(); void host.close().finally(() => process.exit(0)); });

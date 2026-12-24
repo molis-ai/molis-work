@@ -15,6 +15,8 @@ import { isMemorySessionScene } from "@molis-ai/molis-work-contracts/services/me
 
 export interface AssistantMemoryBindingProjection {
   session_id: string | null; project_ref: LocalHostProjectReference; archived: boolean;
+  /** The plugin's own conversation that carries the work now: what is said and kept is said and kept there. */
+  carried_by?: { plugin_id: string; session_id: string };
 }
 export type AssistantMemoryBindingReader = (id: string) => AssistantMemoryBindingProjection;
 export interface MemorySessionOwnerView {

@@ -10,6 +10,7 @@ import { assertSubtaskWork, controlAssistantWork } from "./assistant-work-contro
 import { changeAssistantSessionLifecycle, assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { CHARACTER_UNAVAILABLE_KEYS, characterIdOf, parseCharacterChoiceRef, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { assertStoredCharacter, catalogChoice, roleKey, storedCharacter, sentOriginal, workPartition, workReference, RUNTIME, sessionRef, checkText, assertSendCurrent, type AssistantServicePorts, type AssistantSendCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
+import type { AssistantMemoryBindingProjection } from "../memory/memory-session-binding.js";
 import { memoryInputSource } from "../memory/memory-plugin-scene.js";
 import { assistantFailure, assistantErrors } from "./assistant-errors.js";
 import { AssistantContinuations } from "./assistant-continuations.js";
@@ -142,9 +143,10 @@ export class AssistantService {
   }
 
   /** The same business owner, without reading a Run, an executor or conversation contents. */
-  memorySessionBinding(workId: string): { session_id: string | null; project_ref: LocalHostProjectReference; archived: boolean } {
-    const work = this.store.get(this.actorId, workId);
-    return { session_id: work.session_id, project_ref: { ...workReference(work) }, archived: work.archived };
+  memorySessionBinding(workId: string): AssistantMemoryBindingProjection {
+    const work = this.store.get(this.actorId, workId), { executor } = work;
+    return { session_id: work.session_id, project_ref: { ...workReference(work) }, archived: work.archived,
+      ...(executor.kind === "plugin" && executor.session_id ? { carried_by: { plugin_id: executor.plugin_id, session_id: executor.session_id } } : {}) };
   }
 
   objects(workId: string, request: PageRequest) { return this.reads.workObjectPage(this.store.get(this.actorId, workId), request); }

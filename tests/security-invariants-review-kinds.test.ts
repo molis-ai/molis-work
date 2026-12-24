@@ -1012,3 +1012,87 @@ test("Decision 97: post-approval review check/execute callbacks enforce pluginRe
     await host.close();
   }
 });
+
+test("P2-1a resolveReviewPlace enforces dir:write for writes_workspace review kinds when explicitly denied while allowing read-only kinds", { timeout: 60_000 }, async t => {
+  const host = await openHost(t, { served: true });
+  try {
+    const executed: string[] = [];
+    const name = "dirwrite";
+    const id = pluginId(name);
+    const own = askerActions(name, executed, host.workspaceId);
+    const permissions: PluginManifest["permissions"] = [
+      { permission: `${name}:ask`, reason: "Request reviews" },
+      { permission: "review:write-op", reason: "Workspace write review" },
+      { permission: "review:read-op", reason: "Workspace read-only review" },
+    ];
+    const manifest: PluginManifest = {
+      plugin_uuid: id,
+      name,
+      publisher: { publisher_id: "example" },
+      entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions,
+      capabilities: { provides: [] },
+      artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [] },
+      actions: [...own.definitions],
+      reviews: {
+        kinds: [
+          { kind: "write-op", document: "operation", title_text: { key: `${name}.review.write` }, writes_workspace: true },
+          { kind: "read-op", document: "operation", title_text: { key: `${name}.review.read` }, writes_workspace: false },
+        ],
+      },
+    };
+    const { install } = host.runtime.install({
+      deployment: "local",
+      grants: permissions.map(entry => entry.permission),
+      definition: { manifest, async start(context) { return { actions: [...own.handlers(context)] }; } },
+    });
+    await host.runtime.start(install.install_id);
+    t.after(async () => { await host.runtime.stop(install.install_id).catch(() => {}); });
+
+    const person = { principal: { kind: "human", entry: "workbench" }, project_id: host.projectId } as const;
+    // Enable workspace directoryAccess tracking in UPS, then explicitly deny dir:write for this plugin.
+    await host.permissions.setDirectoryAccess(person, host.projectId, host.workspaceId, "read-write");
+    const { grantId: writeDenyId } = await host.permissions.recordGrant(person, {
+      scope: { kind: "partition", partitionId: host.projectId },
+      subjectKey: `plugin:${id}`,
+      capability: capability.dirWrite(host.workspaceId),
+      origin: "explicit_grant",
+      effect: "deny",
+    });
+
+    const ask = (kind: "write-op" | "read-op", operation_id: string) =>
+      host.asPerson(own.ask, { kind, operation_id }, [`${name}:ask`]);
+    const approve = (review_id: string) =>
+      host.reviews.respond({ review_id, version: host.reviews.get(review_id)!.reference.version, decision: "approve", actor_id: "web-user" });
+
+    // 1. writes_workspace: true is refused at prepare time when dir:write is explicitly denied.
+    await assert.rejects(ask("write-op", "op-write-denied"), { code: "actions.forbidden", text_key: "common.error.forbidden" });
+    assert.deepEqual(host.reviews.list(host.projectId), [], "refused write review must not publish a card");
+
+    // 2. writes_workspace: false still passes when only dir:write is denied (dir:read remains allowed).
+    const readTicket = await ask("read-op", "op-read-allowed");
+    const readReceipt = await approve(readTicket.review_id);
+    assert.equal(readReceipt.status, "approved");
+    assert.equal(readReceipt.effect_settled, true);
+    assert.deepEqual(executed, ["op-read-allowed"]);
+
+    // 3. Revoking the dir:write deny allows prepare; re-denying before approval blocks post-approval execution.
+    await host.permissions.revoke(person, writeDenyId);
+    const writeTicket = await ask("write-op", "op-write-revoked-later");
+    await host.permissions.recordGrant(person, {
+      scope: { kind: "partition", partitionId: host.projectId },
+      subjectKey: `plugin:${id}`,
+      capability: capability.dirWrite(host.workspaceId),
+      origin: "explicit_grant",
+      effect: "deny",
+    });
+    const lateReceipt = await approve(writeTicket.review_id);
+    assert.equal(lateReceipt.status, "approved");
+    assert.equal(lateReceipt.effect_settled, false);
+    assert.ok(lateReceipt.effect_error, "post-approval dir:write denial reports an effect error");
+    assert.deepEqual(executed, ["op-read-allowed"], "denied write review never executes");
+  } finally {
+    await host.close();
+  }
+});

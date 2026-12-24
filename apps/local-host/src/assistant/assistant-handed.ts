@@ -3,7 +3,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { assistantHandedActions, type AssistantHandedRunInput, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
-import { hostedOutcome, openHostedWork, type HoldFolder, type HostedPorts } from "./assistant-hosted.js";
+import { goesOnWithIt, hostedOutcome, openHostedWork, type HoldFolder, type HostedPorts } from "./assistant-hosted.js";
 import { workPartition } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
@@ -52,8 +52,8 @@ export class AssistantHandedWorks {
 export function asHanded(store: Pick<AssistantStore, "rounds">, work: StoredWork, hostStarted: boolean): StoredWork {
   if (!work.handed_for) return work;
   const [first, ...later] = store.rounds(work.work_id);
-  // The Host goes on with it by itself, after an answer or a part handed back, for as long as nobody wrote there.
-  if (!first || hostStarted && later.every(round => round.written_by === "host")) return work;
+  // The Host goes on with it by itself, after an answer or a part handed back, and so does the Assistant in a part it handed out, for as long as the person wrote nothing there.
+  if (!first || hostStarted && later.every(goesOnWithIt)) return work;
   const { handed_for: _theirs, ...own } = work;
   return own;
 }
@@ -62,8 +62,7 @@ export function asHanded(store: Pick<AssistantStore, "rounds">, work: StoredWork
  * The plugin that hands the work over, on behalf of the person. The Assistant's call, an external tool's, or one the Host makes for a time or a
  * scene, would reach through it everything the person's Assistant may do (C-11), so it is refused.
  */
-export function handingPlugin(caller: ActionExecutionContext): string {
-  const { availability } = handing;
+export function handingPlugin(caller: ActionExecutionContext, { availability }: { availability(caller: ActionCallContext): ActionAvailability } = handing): string {
   const answer = availability(caller);
   if (!answer.available) throw actionErrorFromAvailability(answer);
   return caller.delegated_by!;

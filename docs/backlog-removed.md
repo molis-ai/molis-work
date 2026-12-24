@@ -6,6 +6,7 @@
 
 | 编号 | 处置 | 依据 / 替代 |
 | --- | --- | --- |
+| BL-043 | 已实现并删除 | 2026-12-23，[#3759](https://github.com/molis-ai/molis-work/pull/3759) 结清：[#3734](https://github.com/molis-ai/molis-work/pull/3734) 工作流重构已支持只读查询独立作为步骤，后续步骤可引用前面任意步骤的输出。 |
 | BL-discussion-recipient-without-room | 实测不成立并删除 | 2026-12-23，第 132 批：选择项目页装着讨论。在那一页用「发给」选「项目主讨论」，历史读得出，写的话也发得出去。 |
 | BL-memory-contract-residues | 已清完并删除 | 2026-12-23，第 116-2 批：合同里的旧字段说明和 `used` 状态都已去掉，剩下两处注释改成现在的说法。 |
 | BL-342 | 已取消 | 2026-12-20 一骏决定，Coding 不增加答题模式，助理移除该模式。聊天框始终发消息，问卷在卡内填写。见[交互 AC-03](../specs/ai-interaction-experience/spec.md)。 |

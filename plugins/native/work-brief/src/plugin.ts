@@ -43,7 +43,9 @@ export function createWorkBriefPlugin(): PluginDefinition {
           if (change === "version" || brief.scope === "topic") topics.push("home"); // Lede, topic ordering or waiting count.
           if (change === "version" && brief.scope === "home") topics.push("overview");
         }
-        context.services?.ui?.invalidate({ topics, subjects: [{ kind: BRIEF_KIND, id: brief.brief_id }] });
+        context.services?.ui?.invalidate({ topics, subjects: [{ kind: BRIEF_KIND, id: brief.brief_id }],
+          // A pin is kept beside the brief, which stays as it was.
+          ...(change === "pin" ? { objects: "same" as const } : {}) });
       } };
     return { views: [workBriefUiContribution], actions: [...createBriefHandlers(ports), ...createNextHandlers(ports), ...createPresentationHandlers(ports),
       ...createFixHandlers(ports, context.services?.fixedVersions!)] };

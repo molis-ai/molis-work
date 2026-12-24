@@ -118,7 +118,7 @@ async function ask(page: WorkflowsPage, hands: StartHands): Promise<void> {
 }
 
 async function close(page: WorkflowsPage, hands: StartHands): Promise<void> {
-  const { ui } = page, own = ui.run && ["running", "waiting", "held", "checking"].includes(ui.run.run.state) && ui.run.run.by && !ui.run.imported;
+  const { ui } = page, own = ui.run && ["running", "waiting", "held", "checking"].includes(ui.run.run.state) && ui.run.run.by && !ui.run.run.by.taken && !ui.run.imported;
   await page.api(`/${encodeURIComponent(ui.flow!.workflow_id)}/auto/close`, {});
   await hands.reread();
   page.host.showToast(own ? t.text("workflows.start.closed-stopped") : t.text("workflows.start.closed"));

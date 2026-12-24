@@ -13,11 +13,13 @@ interface Entry {
   from?: SendCardContent["input"];
   /** Set for the card that lets work run with nobody there; it is only read and answered, never written in. */
   readonly grants?: true; grant?: GrantCardContent & { readonly shown: unknown };
-  readonly id: number; readonly target: UiSendCardTarget; readonly area: FramedArea; readonly heights: { narrow: number; wide: number };
+  /** Leaving it is for good, and its button says so. */
+  readonly drops?: true;
+  readonly id: number; readonly target: Pick<UiSendCardTarget, "action" | "request_id">; readonly area: FramedArea; readonly heights: { narrow: number; wide: number };
   box: FrameBox | null; stage: SendCardStage; note: string; failure?: unknown; content?: Read; key?: string; arrives?: boolean;
 }
 
-function sendTarget(value: unknown): UiSendCardTarget | null {
+function sendTarget(value: unknown): Required<Pick<UiSendCardTarget, "action" | "request_id">> | null {
   const { action, request_id, ...more } = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
   return typeof action === "string" && action && action.length <= 200 && typeof request_id === "string" && request_id && request_id.length <= 256 && !Object.keys(more).length ? { action, request_id } : null;
 }
@@ -139,7 +141,7 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
     else if (name === "again") void read(own);
     else if (name === "later") settle(own, "declined");
   };
-  const open = (id: number, value: unknown, grants: boolean) => {
+  const open = (id: number, value: unknown, { grants = false, drops = false }) => {
     const target = sendTarget(value);
     if (!target || !scope.visible) { send("done", id, { error: UNAVAILABLE }); return; }
     close("AbortError");
@@ -169,13 +171,13 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
       own.content = { ...own.content!, input: withSendValue(own.content!.input, at, value) }; own.key = undefined;
       if (own.stage === "failed" || own.note || blank !== sendIsBlank(own.content)) say(own, "ready");
     };
-    const own: Entry = entry = { ...(grants ? { grants: true as const } : {}), id, target, area, heights, box: null, stage: "asking", note: "" };
+    const own: Entry = entry = { ...(grants ? { grants: true as const } : {}), ...(drops ? { drops: true as const } : {}), id, target, area, heights, box: null, stage: "asking", note: "" };
     send("shown", id, grants ? { grants } : {});
     void read(own);
   };
   return (message: SendCardUp) => {
     if (!message || !isSafePositiveId(message.id)) return;
-    if (message.type === "send-card-open") { open(message.id, message.target, message.grants === true); return; }
+    if (message.type === "send-card-open") { open(message.id, message.target, { grants: message.grants === true, drops: message.drops === true }); return; }
     if (!entry || entry.id !== message.id) return;
     // A send on its way is not taken back by the page going on: the plugin's own record says what became of it.
     if (message.type === "send-card-close") close();
@@ -188,7 +190,7 @@ export function childSendCard(port: MessagePort, scope: FrameScope) {
   type Asked = UiSendCardTarget & { readonly grants?: true };
   const ask = childFramedAreaRequest<Asked, UiSendCardOutcome, SendCardUp, SendCardDown>(port, scope, {
     prefix: "send-card-", unavailable: UNAVAILABLE, closedMessage: "Card closed", replaceAll: true, restoreLabel: true,
-    makeOpen: (id, { action, request_id, grants }) => ({ type: "send-card-open", id, target: { action, request_id }, ...(grants ? { grants } : {}) }),
+    makeOpen: (id, { action, request_id, grants, drops }) => ({ type: "send-card-open", id, target: { action, request_id }, ...(grants ? { grants } : {}), ...(drops ? { drops } : {}) }),
     makeLayout: (id, box) => ({ type: "send-card-layout", id, box }),
     makeClose: id => ({ type: "send-card-close", id }),
     onShown: (element, { grants }) => { element.setAttribute("role", "note"); element.setAttribute("aria-label", globalThis.t.text(grants ? "workbench.grant-card.place" : "workbench.send-card.place")); },

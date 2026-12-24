@@ -2,7 +2,8 @@ import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { RealtimeRoom } from "@molis-ai/molis-work-plugin-sdk/realtime-room";
 import { onPictureArrived, pictureArrived } from "./editor-pictures.js";
 import type { PagesPictures } from "./editor-pictures.js";
-import { dataPicture, isPictureRef } from "./picture-refs.js";
+import { sha256OfBase64 } from "./picture-digest.js";
+import { dataPicture, isPictureRef, pictureDigest } from "./picture-refs.js";
 
 /**
  * The pictures of a shared document. Everyone in the room has a library of their own, and an edit carries only a reference, so the bytes
@@ -71,7 +72,8 @@ export function createRoomPictures(room: Pick<RealtimeRoom, "submit">, pictures:
         if (known.every(item => item !== undefined)) {
           const src = known.join("");
           partial.delete(ref);
-          if (dataPicture(src)) {
+          const parsed = dataPicture(src);
+          if (parsed && sha256OfBase64(parsed.base64) === pictureDigest(ref)) {
             complete.add(ref);
             if (!ready) early.set(ref, src);
             else if (!acknowledged.has(id)) void keep(ref, src);

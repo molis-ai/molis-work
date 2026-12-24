@@ -298,6 +298,8 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
   const checkSubject = async (linked: ActionSubject, caller: ActionCallContext): Promise<void> => {
     try { await ports.readSubject(linked, caller); }
     catch (error) {
+      // Work with nobody there is told that this waits for the person, not that the object is wrong.
+      if (caller.principal?.kind === "workflow" && isActionError(error, "actions.forbidden")) throw error;
       if (isActionError(error) && (error.code === "actions.forbidden" || error.code === "actions.dependency_missing"
         || error.code === "actions.missing" || error.code.endsWith(".not_found")))
         throw riskErrors.invalid("Linked subject is missing or unreadable", { key: "risk.error.link-unreadable" }, { subject: linked });

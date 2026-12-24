@@ -38,7 +38,7 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-node[data-mark="running"] { position: relative; background: none; color: var(--accent); }
   ${W} .wf-node[data-mark="running"]::after { content: ""; position: absolute; inset: 0; border: 1.6px solid color-mix(in srgb, var(--accent) 20%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: wf-turning 0.9s linear infinite; }
   ${W} .wf-step[data-lit] > .wf-node { background: var(--accent-soft); color: var(--accent); }
-  ${W} .wf-step[data-skipped] :is(.wf-node, .wf-say, .wf-ask) { opacity: 0.45; }
+  ${W} .wf-step[data-skipped] :is(.wf-node, .wf-say, .wf-ask) { opacity: 0.7; }
   ${W} .wf-body { min-width: 0; }
   ${W} .wf-say { color: var(--ink); font-size: 15px; line-height: 1.8; overflow-wrap: anywhere; }
   ${W} .wf-word { display: inline; margin: 0 3px; padding: 0; border: 0; border-bottom: 1.5px solid var(--line-strong); background: none; color: inherit; font: inherit; font-weight: 600; line-height: 1.35; text-align: left; cursor: pointer; transition: border-color var(--wf-turn); }
@@ -67,7 +67,7 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-path > .wf-steps > .wf-step:last-child { padding-bottom: 4px; }
   ${W} .wf-path .wf-step { grid-template-columns: minmax(24px, max-content) minmax(0, 1fr); }
   ${W} .wf-path .wf-node { width: auto; min-width: 24px; padding: 0 3px; border-radius: 12px; font-size: 11px; }
-  ${W} .wf-path[data-aside] { opacity: 0.45; }
+  ${W} .wf-path[data-aside] { opacity: 0.7; }
   ${W} .wf-path[data-aside] .wf-step[data-skipped] :is(.wf-node, .wf-say, .wf-ask) { opacity: 1; }
   ${W} .wf-split { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; margin-top: 4px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; transition: color var(--wf-turn); }
   ${W} .wf-split:hover, ${W} .wf-split[data-open] { color: var(--ink); }
@@ -81,6 +81,9 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-item__row:hover .wf-item__title { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
   ${W} .wf-item__row:focus-visible { outline: var(--focus-stroke, 1px solid var(--ink)); outline-offset: 2px; border-radius: 4px; }
   ${W} .wf-item__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  ${W} .wf-item__title > small { margin-left: 10px; color: var(--muted); font-size: 12px; }
+  /* Opened, the same words stand whole under it. */
+  ${W} .wf-item__row[aria-expanded="true"] .wf-item__title > small { display: none; }
   ${W} .wf-item__state { color: var(--muted); font-size: 12px; white-space: nowrap; }
   ${W} .wf-item__state[data-you] { color: var(--tone-attention-ink, var(--ink)); font-weight: 600; }
   ${W} .wf-steps .wf-item__row > .wf-node { opacity: 1; }
@@ -162,15 +165,18 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-pick { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 5px 10px; border: 0; border-radius: 9px; background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: background-color var(--wf-turn); }
   ${W} .wf-pick:hover, ${W} .wf-pick:focus-visible { outline: none; background: var(--nav-hover); }
   ${W} .wf-pick > svg { flex: none; width: 15px; height: 15px; color: var(--muted); }
-  ${W} .wf-pick > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  ${W} .wf-pick > small { flex: none; max-width: 45%; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  ${W} .wf-pick > span { flex: 1 1 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  ${W} .wf-pick > small { flex: 0 1 auto; max-width: 70%; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
   ${W} .wf-pick > small svg { display: block; width: 14px; height: 14px; color: var(--ink); }
   ${W} .wf-pick[aria-disabled] { color: var(--muted); cursor: default; }
   ${W} .wf-pick--back { font-weight: 600; }
+  ${W} .wf-rest > summary { padding: 8px 10px; border-radius: 9px; color: var(--muted); font-size: 12px; cursor: pointer; }
+  ${W} .wf-rest > summary:focus-visible { outline: var(--focus-stroke, 1px solid var(--ink)); outline-offset: -2px; }
   ${W} .wf-group { padding: 10px 10px 4px; color: var(--muted); font-size: 12px; }
   ${W} .wf-quiet { margin: 8px 10px; font-size: 13px; line-height: 1.6; }
   ${W} .wf-type { display: flex; align-items: center; gap: 6px; padding: 6px; }
-  ${W} .wf-type > :is(input, select) { flex: 1 1 0; min-width: 0; }
+  /* The platform puts a select in a box of its own. */
+  ${W} .wf-type > :is(input, select, .mw-select-picker) { flex: 1 1 0; min-width: 0; }
   ${W} .wf-type > button { flex: none; }
   ${W} .wf-picker[data-inline] .wf-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 0 34px; }
   ${W} .wf-columns--flow { display: grid; grid-template-columns: 1fr 1fr; gap: 0 34px; }

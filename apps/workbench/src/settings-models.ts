@@ -320,12 +320,12 @@ function usableTextModels(model: ModelSettingsModel): Array<{ provider: ModelPro
 /**
  * 备用模型 (104-1): off unless the person picks one, and picking one asks them, on one screen, to confirm where their materials would
  * go. The script reads the saved choice and writes it through the model preferences; with fewer than two usable models there is
- * nothing to fall back to, so there is no row.
+ * nothing to fall back to, so there is no row. Nor while platform credits are on: a call to the platform's model has no backup.
  */
 function renderFallback(model: ModelSettingsModel): string {
   const { primitives: p } = model;
   const [primary, ...others] = usableTextModels(model);
-  if (!primary || others.length === 0) return "";
+  if (model.managed?.active_track === "managed" || !primary || others.length === 0) return "";
   const name = (choice: { provider: ModelProviderRecord; model: ModelRecord }) => `${choice.provider.display_name} · ${choice.model.display_name ?? choice.model.model_id}`;
   const options = others.map((choice) => `<option value="${p.escape(JSON.stringify([choice.provider.provider_id, choice.model.model_id]))}"
     data-origin="${p.escape(new URL(choice.provider.base_url).origin)}" data-service="${p.escape(choice.provider.display_name)}">${p.escape(name(choice))}</option>`).join("");
@@ -551,7 +551,8 @@ function reachability(health: ModelProviderHealth | undefined, _p: ModelSettings
 
 /**
  * A saved provider in four plain rows (§13.1): whose key it uses, whether it answers, what it can do, who uses it. The default
- * provider is the first one that can run, in the order listed, the order the Host resolves a run that names no model.
+ * provider is the first one that can run, in the order listed, the order the Host resolves a run that names no model; while platform credits
+ * are on none of them is, since the platform's model is used there.
  */
 function renderFacts(provider: ModelProviderRecord, health: ModelProviderHealth | undefined, model: ModelSettingsModel): string {
   const { primitives: p } = model;
@@ -565,7 +566,7 @@ function renderFacts(provider: ModelProviderRecord, health: ModelProviderHealth 
   const ready = (one: ModelProviderRecord) => model.health.find((entry) => entry.provider_id === one.provider_id)?.status === "ready";
   const sharing = model.providers.filter((one) => one.provider_id !== provider.provider_id && key && keys[one.provider_id] === key.connection_id).map((one) => one.display_name);
   const users = !ready(provider) ? uiText.text("workbench.settings-models.nothing-can-use-right-now")
-    : model.providers.find(ready)?.provider_id === provider.provider_id ? uiText.text("workbench.settings-models.default-used-wherever-no-model-chosen") : uiText.text("workbench.settings-models.used-only-where-chosen");
+    : model.managed?.active_track !== "managed" && model.providers.find(ready)?.provider_id === provider.provider_id ? uiText.text("workbench.settings-models.default-used-wherever-no-model-chosen") : uiText.text("workbench.settings-models.used-only-where-chosen");
   return renderCard({ className: "model-facts", body: [
     row(uiText.text("workbench.settings-models.key"), uiText.text("workbench.settings-models.encrypted-computer-neither-page-nor-assistant-sees"), `<strong>${provider.auth_mode === "none" ? uiText("workbench.settings-models.no-key-needed")
       : key ? p.escape(key.display_name) : uiText("workbench.settings-models.no-key-yet")}</strong>`),

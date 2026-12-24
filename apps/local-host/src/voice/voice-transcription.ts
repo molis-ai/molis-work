@@ -72,6 +72,7 @@ export function voiceChoice(home: string): VoiceChoice {
   // One recording keeps this object through every try: once it was on its way, no later refusal may say that it was not sent.
   const recorded = { sending: false };
   return { title: choice.title, host: new URL(choice.origin).host, max_bytes: TRANSCRIPTION_MAX_BYTES,
+    stillAgreed: () => agreed(home)?.grant_id === agreement.grant_id,
     transcribe: (recording, language, signal) => transcribe(home, agreement.grant_id, recorded, recording, language, signal) };
 }
 

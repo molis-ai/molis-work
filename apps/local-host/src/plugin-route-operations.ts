@@ -46,7 +46,7 @@ export function settledInvalidation(manifest: PluginManifest, capability_id: str
  * (`result_subject`), when it answers with a new version of it, or that it deletes (`removes_subject`). An action that leaves that open says nothing
  * here; its plugin still can, where it writes (`services.ui.invalidate`).
  */
-export function settledChange(manifest: PluginManifest, capability_id: string, input: unknown, output: unknown): { readonly subject: ActionSubject; readonly gone: boolean } | undefined {
+export function settledChange(manifest: PluginManifest, capability_id: string, input: unknown, output: unknown): { readonly subject: ActionSubject; readonly gone?: true; readonly revision?: string } | undefined {
   const definition = manifest.actions?.find(item => item.capability_id === capability_id);
   if (definition?.operation !== "command" || definition.action.effect === "read") return undefined;
   const { removes_subject, input_subject, result_subject, subject_kinds: [kind] } = definition.action;
@@ -56,16 +56,17 @@ export function settledChange(manifest: PluginManifest, capability_id: string, i
   }
   const made = result_subject && actionResultSubject(definition.action, input, output);
   // Named without a version: a snapshot of it, a run started from it, or nothing to change left it as it was.
-  return made && made.revision !== null ? { subject: made.subject, gone: false } : undefined;
+  return made && made.revision !== null ? { subject: made.subject, revision: made.revision } : undefined;
 }
 
 export function settledPluginRefresh(home: string, pages: PluginPageAuthority, caller: ActionCallContext, action: CallDescription, observation: CallObservation): void {
-  if (!action.plugin || !observation.outcome.ok || observation.aborted) return;
+  if (!action.plugin || !observation.outcome.ok) return;
   const live = pages.refreshOwner(action.plugin.uuid, action.plugin.partition);
-  const settled = live && settledInvalidation(live.manifest, action.capability_id, observation.input, observation.result);
+  const settled = live && !observation.aborted && settledInvalidation(live.manifest, action.capability_id, observation.input, observation.result);
   if (settled) pages.events.invalidate(live.owner, settled.target, commandFromPluginPage(caller, action.plugin.uuid)?.origin_page, settled.onlyIfChanged);
+  // What was changed stays changed when whoever asked is gone by the time it ends.
   const changed = live && action.plugin.partition !== null && settledChange(live.manifest, action.capability_id, observation.input, observation.result);
-  if (changed) partitionObjectsChanged(home, action.plugin.partition!, action.plugin.uuid, [changed.subject], caller, changed.gone);
+  if (changed) partitionObjectsChanged(home, action.plugin.partition!, action.plugin.uuid, [changed.subject], caller, changed);
 }
 
 /**
@@ -432,7 +433,7 @@ export async function answerPluginRoute(target: RoutedInstallation, request: Inc
   if (result.bytes !== undefined) {
     const bytes = Buffer.from(result.bytes);
     const etag = `"${createHash("sha256").update(bytes).digest("hex")}"`;
-    const raster = ["image/png", "image/jpeg", "image/webp"].includes(result.mime ?? "");
+    const raster = ["image/png", "image/jpeg", "image/webp", "image/gif"].includes(result.mime ?? "");
     const disposition = raster && result.disposition === "inline" ? "inline" : "attachment";
     response.writeHead(result.status, { etag, "content-type": raster ? result.mime! : "application/octet-stream",
       "content-disposition": disposition + "; filename*=UTF-8''" + encodeURIComponent(result.filename ?? "material"),

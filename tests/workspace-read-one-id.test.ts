@@ -204,6 +204,8 @@ test("one read action serves everyone: the whole file is for plugins, and a call
       gitActions.integrationPrepare, gitActions.integrationResults,
       // Which repository a folder's pull requests are in is read from its remotes; they take an account as well.
       gitActions.pullsList, gitActions.pullsHere, gitActions.pullsRead, gitActions.pullsDiscussion, gitActions.pullsFile, gitActions.pullsAsk, gitActions.pullsSends, gitActions.pullsFix, gitActions.pullsFixes,
+      // Whether a note on one of those pull requests was not acted on yet asks which repository it is, too.
+      gitActions.notesReview, gitActions.notesOpen, gitActions.notesCheck, gitActions.notesWake, gitActions.notesFind, gitActions.notesLook,
       // Whether a branch told as not pushed is on its remote by now.
       gitActions.pushesFollow,
       // Who a commit here will be by is read from the repository's configuration.
@@ -340,10 +342,11 @@ test("Git and Coding read the linked folder through the one action in a real Hos
 
 test("a Home that installed Git and Coding before the read permission existed moves onto the new release's package and holds it, without asking", () => {
   for (const manifest of [gitManifest, codingManifest] as readonly PluginManifest[]) {
-    // The Manifest as the Home last saw it: no read permission, no read dependency on any action, no read id consumed, and no
-    // subscription to the Host's workspace broadcast, which needs that permission (BL-379).
+    // The Manifest as the Home last saw it: no read permission, not on a background job either, no read dependency on any action, no read id
+    // consumed, and no subscription to the Host's workspace broadcast, which needs that permission (BL-379).
     const before: PluginManifest = { ...manifest, permissions: manifest.permissions.filter(item => item.permission !== "workspace:read"),
       ...(manifest.events ? { events: { ...manifest.events, subscribes: manifest.events.subscribes.filter(item => item.event_type_id !== HOST_WORKSPACE_CHANGED_EVENT) } } : {}),
+      ...(manifest.background ? { background: { ...manifest.background, jobs: manifest.background.jobs.map(job => ({ ...job, permissions: job.permissions.filter(permission => permission !== "workspace:read") })) } } : {}),
       actions: (manifest.actions ?? []).map(({ action, ...rest }) => {
         const { required_actions: _required, ...kept } = action;
         return { ...rest, action: { ...kept, permissions: action.permissions.filter(permission => permission !== "workspace:read") } };

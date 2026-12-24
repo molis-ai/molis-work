@@ -229,8 +229,12 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
 }
 
 export function settlePlace(page: GitPage): void {
-  if (page.directoryItem) return;
   const { reopen, resultSelection: selection } = page;
+  if (page.directoryItem) {
+    // The pick opens next. One that is gone leads back to where the review was opened from, once that is settled and has nothing more to show.
+    if (selection.kind === "review" && !page.waiting) page.reopen ??= selection.back;
+    return;
+  }
   page.reopen = null;
   if (reopen) { void openPlace(page, reopen); return; }
   if (selection.kind === "review") {

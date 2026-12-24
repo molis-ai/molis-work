@@ -12,7 +12,8 @@ function accessOf(folder: AssistantFolder, say: ReadText) {
 }
 
 export function folderReceipt(folder: AssistantFolder, say: ReadText) {
-  return el("span", "assistant-folder-receipt", folder.default ? say("workbench.composer.folder-default", { access: readOrWrite(folder, say) }) : say("workbench.composer.folder-receipt", { name: folder.name, access: accessOf(folder, say) }));
+  const access = readOrWrite(folder, say);
+  return el("span", "assistant-folder-receipt", folder.default ? say("workbench.composer.folder-default", { access }) : say("workbench.composer.folder-receipt", { name: folder.name, access }));
 }
 
 /** Kept in this composer instance, never in drafts, attachments, page messages or history. */

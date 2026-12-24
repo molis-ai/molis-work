@@ -213,9 +213,12 @@ export class AssistantRoundMaterials {
     // Pictures are only visible in the round they were attached to.
     const history = this.store.rounds(work.work_id);
     const pictured = [...new Set(history.flatMap(round => round.materials.filter(item => item.kind === "image").map(item => item.title)))];
+    // Paths said earlier are in the folder of the round before, which may be another one: the person chose one, or changed the default.
+    const last = history.filter(round => round.folder).at(-1)?.folder;
     // The day and where the week starts are said, not worked out: a model that counts them wrong reports on the wrong week.
     const situation = { timestamp, zone, ...dayOfWeek(now, zone, this.ports.lastLocale?.()), work: title, scope: where, page: work.delegated_by ? undefined : work.origin?.title ?? work.origin?.surface,
-      ...(folder && { folder: "unavailable" in folder ? folder : { name: folder.name, access: folder.access, chosen_by: folder.default ? "nobody: the default folder" : "the person" } }),
+      ...(folder && { folder: "unavailable" in folder ? folder : { name: folder.name, access: folder.access, chosen_by: folder.default ? "nobody: the default folder" : "the person",
+        ...(last && last.workspace_id !== folder.workspace_id ? { before: last.name } : {}) } }),
       previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered) };
     const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];

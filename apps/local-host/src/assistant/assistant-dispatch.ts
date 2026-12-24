@@ -356,16 +356,18 @@ export class AssistantDispatch {
 
   /**
    * The folder a round works in when its start named none (user decisions 2026-12-23). What the person says themselves in the workbench works
-   * in the default one. What the Host goes on with, by itself or because the person had it asked or done again, stays in the folder of the round
-   * it goes on with, one the person chose included, until they speak again. It is held and checked anew each time; one that cannot be used now
-   * is said, never swapped for another. A plugin page's words take none (S-assistant-round-folder).
+   * in the default one. What the Host goes on with, by itself or because the person had it asked or done again, stays with the round it goes on
+   * with: in the default folder, as the person has it set now, or in the one they chose for it, until they speak again. It is held and checked
+   * anew each time; one that cannot be used now is said, never swapped for another. A plugin page's words take none (S-assistant-round-folder).
    */
   private inFolder(work: StoredWork, intent: SendIntent | undefined, writtenBy: StoredRound["written_by"]): SendIntent | undefined {
     if (intent?.folder || intent?.report_only || assistantRoleOf(work) !== ASSISTANT_ROLE_ID || !this.ports.defaultFolder) return intent;
-    const from = intent?.default_folder ? undefined : intent?.goes_on_run ? this.store.rounds(work.work_id).find(round => round.run_id === intent.goes_on_run)
-      : writtenBy === "host" ? this.store.rounds(work.work_id, 1)[0] : undefined;
+    const rounds = this.store.rounds(work.work_id);
+    // The rounds up to the one it goes on with. A round of the Host's own that could not use the folder is looked past: the next may again.
+    const end = intent?.default_folder ? 0 : intent?.goes_on_run ? rounds.findIndex(round => round.run_id === intent.goes_on_run) + 1 : writtenBy === "host" ? rounds.length : 0;
+    const from = rounds.slice(0, end).filter(round => round.folder || round.report_only || round.written_by !== "host").at(-1);
     if (!intent?.default_folder && (!from?.folder || from.report_only)) return intent;
-    const chosen = from?.folder?.default ? undefined : from?.folder;
+    const chosen = from?.folder?.default || rounds.slice(end).some(round => !round.written_by) ? undefined : from?.folder;
     const folder = chosen ? this.ports.chosenFolder?.(ownerOf(work), chosen.workspace_id) : this.ports.defaultFolder(ownerOf(work));
     return { ...intent, ...(folder ? { folder } : { no_folder: chosen?.name ?? "the default folder" }) };
   }

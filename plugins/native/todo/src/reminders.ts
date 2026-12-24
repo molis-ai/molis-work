@@ -11,7 +11,7 @@ import type { TodoStore } from "./store.js";
  */
 export const NUDGE_CHANNEL_ID = "nudge";
 const TASK = "task:", FOLLOW = "follow:";
-const MINUTE_MS = 60_000, HALF_DAY_MS = 12 * 3_600_000;
+const HALF_DAY_MS = 12 * 3_600_000;
 
 /** The todos whose follow-up a committed change may have moved, each with the time it had before. */
 export type FollowUpChanges = Map<string, string | null>;
@@ -26,20 +26,18 @@ const standsApart = (item: TodoItem | null, rowTime: string | null): boolean => 
   const { own, follow } = ringTimes(item);
   return follow !== null && (own !== null || rowTime === null);
 };
-/** Whether two times are for the same day to follow up: the minute one was put off by, or the zone the computer was in then, makes no other day of it. */
+/** Whether two times are for the same day to follow up: the zone the computer was in then makes no other day of it. */
 const sameFollowUp = (at: string, follow: string): boolean => Math.abs(Date.parse(at) - Date.parse(follow)) < HALF_DAY_MS;
 
 /** Puts the entries of these todos right, from what is stored now. Cancelling or moving one also takes down what it told. */
 export function keepFollowUps(due: PluginDueClient, db: Pick<TodoSql, "get">, changes: FollowUpChanges, now: Date): void {
   for (const [id, was] of changes) {
-    const item = findTodo(db, id), { own, follow } = ringTimes(item), entry_key = FOLLOW + id;
+    const item = findTodo(db, id), { follow } = ringTimes(item), entry_key = FOLLOW + id;
     if (follow === null || !standsApart(item, overviewRemindAt(db, id))) {
       if (was !== null) due.cancel(entry_key);
       continue;
     }
-    // At the very same time as the person's own reminder one of the two would be lost.
-    const at = Date.parse(follow) + (own !== null && Date.parse(own) === Date.parse(follow) ? MINUTE_MS : 0);
-    if (at > now.getTime()) due.register({ entry_key, due_at: new Date(at).toISOString() });
+    if (Date.parse(follow) > now.getTime()) due.register({ entry_key, due_at: follow });
     // One whose day has come is left as it is: what it told holds for as long as the wait does.
     else if (was !== null && !sameFollowUp(was, follow)) due.cancel(entry_key);
   }

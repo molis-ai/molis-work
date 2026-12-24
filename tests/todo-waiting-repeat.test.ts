@@ -302,17 +302,17 @@ test("follow-up: a day to follow up says so at nine, nudged or not, with who is 
   assert.equal(f.stands().length, 2, "an edit that moves neither time leaves it standing");
 });
 
-test("follow-up: the person's own reminder stays theirs and both ring, a minute apart when they fall together", async t => {
+test("follow-up: the person's own reminder stays theirs and both ring, also when they fall together", async t => {
   const f = await running(t);
   const apart = await waitFor(f, "露台借用时间", "2026-12-19", { remind_at: at("2026-12-18", "15:00") });
   const together = await waitFor(f, "电源在哪一侧", "2026-12-19");
   await f.me.invoke(actions.update, { id: together.id, remind_at: at("2026-12-19", "09:00") });
-  assert.deepEqual([...f.own], [[`follow:${apart.id}`, at("2026-12-19", "09:00")], [`follow:${together.id}`, at("2026-12-19", "09:01")]]);
+  assert.deepEqual([...f.own], [[`follow:${apart.id}`, at("2026-12-19", "09:00")], [`follow:${together.id}`, at("2026-12-19", "09:00")]]);
   const { items } = await f.me.invoke(todoNudgeActions.record, { ids: [apart.id], follow_up_on: "2026-12-20" });
   assert.equal(items[0]!.remind_at, at("2026-12-18", "15:00"), "nudging sets no reminder over it");
-  assert.deepEqual(await f.until(local("2026-12-19", "09:00")), [["露台借用时间", undefined], ["电源在哪一侧", undefined]]);
+  assert.deepEqual(await f.until(local("2026-12-19", "09:00")), [["露台借用时间", undefined], ["电源在哪一侧", undefined], ["电源在哪一侧", "nudge"]]);
   await f.restart();
-  assert.deepEqual(await f.until(local("2026-12-20", "10:00")), [["电源在哪一侧", "nudge"], ["露台借用时间", "nudge"]], "waking for the first keeps the one a minute later");
+  assert.deepEqual(await f.until(local("2026-12-20", "10:00")), [["露台借用时间", "nudge"]]);
 });
 
 test("follow-up: seeing, clearing or putting off the person's reminder afterwards neither repeats what the follow-up said nor takes it down", async t => {

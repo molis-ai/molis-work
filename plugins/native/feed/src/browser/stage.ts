@@ -1,5 +1,5 @@
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
-import { composing, isCraftStill, readStoredJson, reflow, waitForMotion, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, INTERACTION_CREDENTIAL_TTL_MS, isCraftStill, readStoredJson, reflow, waitForMotion, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { FEED_PAGE_SIZE, GOALS_PLUGIN_ID } from "../constants.js";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedStageData, FeedReaderData } from "../query-actions.js";
@@ -53,6 +53,9 @@ function feedDetail(host: FeedHost, reply: UiPageData<unknown>): string {
 const ENTRY = "[data-feed-entry-id]";
 /** How long typing in search pauses before the list is read again (the same pause as Todo's search). */
 const SEARCH_PAUSE_MS = 250;
+
+/** How long after a press a file can still be handed to the computer's program: what the shell allows, less the time the press and the call take. */
+const OPENS_WITHIN_MS = INTERACTION_CREDENTIAL_TTL_MS - 1_000;
 
 /** What a reader button's write is said to have done once the person is no longer looking at the message. */
 const ACTION_DONE: Readonly<Record<string, string>> = Object.freeze({
@@ -341,13 +344,14 @@ export function feedStage(page: FeedPage) {
   };
   /**
    * 「问」 puts the file in the message box at once, and nothing of it is read before the person sends; the original is fetched meanwhile when it
-   * is not here yet. 「打开」 fetches it first, then shows it beside the page or in the computer's own program.
+   * is not here yet. 「打开」 fetches it first, then shows it beside the page or in the computer's own program. The shell opens a program only
+   * within a few seconds of a press, so after a longer download the person is told that the file is here and presses once more.
    */
   const useAttachment = async (button: HTMLButtonElement): Promise<void> => {
     const row = button.closest<HTMLElement>("[data-feed-attachment]");
     if (!row || button.disabled) return;
     const { feedAttachment, feedItemId, feedSubject, feedName, feedFile, feedOpens, feedState } = row.dataset as Record<string, string>;
-    const asks = button.dataset.feedAttachmentAction === "ask", check = page.guard(), subject = { kind: "feed_attachment", id: feedSubject! };
+    const pressed = performance.now(), asks = button.dataset.feedAttachmentAction === "ask", check = page.guard(), subject = { kind: "feed_attachment", id: feedSubject! };
     if (asks) document.dispatchEvent(new CustomEvent("molis:assistant-open", { cancelable: true, detail: { materials: [{ title: feedName, subject }], open: false, ask: true } }));
     const status = q("[data-feed-action-status]", row.closest("[data-feed-detail]") || host.root);
     button.disabled = true; row.setAttribute("aria-busy", "true");
@@ -362,7 +366,8 @@ export function feedStage(page: FeedPage) {
       if (asks || !page.holds(check)) return;
       const native = host.nativeFiles;
       if (feedOpens === "beside") document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "files", target: { subject, title: feedName }, focus: false } }));
-      else if (native) await native.open(feedFile!);
+      else if (native && performance.now() - pressed < OPENS_WITHIN_MS) await native.open(feedFile!);
+      else if (native) host.showToast(uiText.text("feed.attachment.open-again", { name: feedName! }));
       else page.error(new Error(uiText.text("feed.attachment.open-in-desktop")), status);
     } catch (error) { page.failed(check, error, () => page.error(error, status)); }
     finally {

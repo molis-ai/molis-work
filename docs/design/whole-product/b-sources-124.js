@@ -113,7 +113,7 @@ REG.fsend = {
 const art0 = ART, ARTS = () => [...art0(), ["art:5", L("布景清单，请查收", "Set list attached", "セットリストを添付します"), L("5 个附件", "5 files", "添付 5 件"), [L("附件里是布景、价格、合同和搭建录像，麻烦周四前确认。", "Attached are the set list, prices, the contract and a build video. Please confirm by Thursday.", "セット、見積、契約書、設営動画を添付しました。木曜までにご確認ください。")]]];
 const ATT = () => [
   ["doc", L("布景清单.pdf", "set-list.pdf", "セットリスト.pdf"), "1.2 MB", 1, 1],
-  ["table", L("报价.xls", "quote.xls", "見積.xls"), "86 KB", 1, 1],
+  ["table", L("报价.xls", "quote.xls", "見積.xls"), L("86 KB，可能带程序，不在这里打开", "86 KB, may hold a program, not opened here", "86 KB、プログラムを含むことがあるため、ここでは開きません"), 0, 1],
   ["doc", L("合同扫描.pdf", "contract-scan.pdf", "契約書スキャン.pdf"), "40 MB", 1, 1],
   ["play", L("搭建录像.mov", "build.mov", "設営動画.mov"), L("18 MB，视频不转文字", "18 MB, video, not transcribed", "18 MB、動画は文字にしません"), 1, 0],
   ["term", L("灯光控制.exe", "lights.exe", "照明制御.exe"), L("3 MB，程序，不打开、不运行", "3 MB, a program, never opened or run", "3 MB、プログラム。開かず実行もしません"), 0, 0]

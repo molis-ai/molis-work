@@ -108,7 +108,8 @@ test("a failed later Gmail page leaves the watermark uncommitted and a retry inc
 
 test("a first sync goes on from its page; a page Google has forgotten, or another range, begins it again", async () => {
   const listed: (string | null)[] = [], known = new Set(["p2"]);
-  const provider = (scope?: string) => createGmailProvider({ accessToken: "token", ...(scope ? { scope } : {}), fetchImpl: async input => {
+  let now = Date.parse("2026-12-24T08:00:00.000Z");
+  const provider = (scope?: string) => createGmailProvider({ accessToken: "token", getNowMs: () => now, ...(scope ? { scope } : {}), fetchImpl: async input => {
     const url = new URL(input);
     if (url.pathname.endsWith("/profile")) return Response.json({ historyId: "400", emailAddress: "me@example.test" });
     if (!url.pathname.endsWith("/messages")) return Response.json({ id: url.pathname.split("/").at(-1), labelIds: ["INBOX", "UNREAD"], snippet: "x", payload: { headers: [] } });
@@ -122,9 +123,14 @@ test("a first sync goes on from its page; a page Google has forgotten, or anothe
   const other = await provider("in:inbox").sync({ cursor: first.cursor }, connectorControl()); assert.ok(other.ok);
   assert.deepEqual(other.items.map(item => item.externalId), ["gmail-msg-new"]);
   known.clear();
+  // Refused right after it was listed, the page was not forgotten: beginning again would list and be refused the same way for ever.
+  const refused = await provider().sync({ cursor: first.cursor }, connectorControl());
+  assert.equal(refused.ok, false);
+  assert.deepEqual(listed.splice(0), [null, "p2", null, "p2"]);
+  now += 26 * 60 * 60 * 1_000;
   const forgotten = await provider().sync({ cursor: first.cursor }, connectorControl()); assert.ok(forgotten.ok);
   assert.deepEqual([forgotten.items.map(item => item.externalId), forgotten.more], [["gmail-msg-new"], true]);
-  assert.deepEqual(listed, [null, "p2", null, "p2", null]);
+  assert.deepEqual(listed, ["p2", null]);
 });
 
 test("P1-27 C-04 all Gmail fetch calls set redirect: 'error' across health, full sync, and history sync", async () => {

@@ -8,7 +8,7 @@ export const read = <T>(path: string): Promise<T> => molisWorkRequest<T>(BASE + 
 export const send = <T>(path: string, body: object): Promise<T> => molisWorkRequest<T>(BASE + path, { body: { ...body, operation_id: crypto.randomUUID() } });
 
 /** Memories the person just forgot: their rows stay where they were, with the way back, until the minute is over. */
-interface Leaving { id: string; rows: MemoryBoardRow[]; until: number; timer: number }
+interface Leaving { id: string; rows: MemoryBoardRow[]; until: number; timer: number; asked?: boolean }
 
 type Listener = () => void;
 const listeners = new Set<Listener>(), leaving = new Map<string, Leaving>();
@@ -75,7 +75,8 @@ export async function forget(ids: readonly string[]): Promise<void> {
 
 export async function takeBack(id: string): Promise<void> {
   const one = store.leaving(id);
-  if (!one) return;
+  if (!one || one.asked) return;
+  one.asked = true;
   try {
     await send("/forget/" + encodeURIComponent(one.id) + "/undo", {});
     window.clearTimeout(one.timer);
@@ -83,7 +84,7 @@ export async function takeBack(id: string): Promise<void> {
     if (board) board = { ...board, rows: [...board.rows, ...one.rows] };
     changed();
     // Refused or unanswered, the row and its way back stay for the rest of the minute: the timer takes them away, as the Host does.
-  } catch (error) { failed(error); }
+  } catch (error) { one.asked = false; failed(error); }
 }
 
 interface Change { memory_id: string; action: string; [field: string]: unknown }

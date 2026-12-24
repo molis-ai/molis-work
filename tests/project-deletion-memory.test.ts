@@ -88,9 +88,13 @@ test("deleting a project clears its memories and its Characters' from the store 
   assert.notEqual(ledger.prefs(LOCAL_PERSON_ACTOR_ID, "project:project-gone"), null);
   assert.ok(changesOf("project-gone").length > 0);
 
+  // Forgotten a moment ago, it could still be taken back: it goes with the project all the same.
+  const leaving = await keep(service, person("project-gone"), { spaces: ["project-gone"], text: "周报用蓝色标题", said: "周报用蓝色标题" });
+  await service.forget({ ...person("project-gone"), operation_id: "forget-just-now" }, [leaving.memory!.memory_id]);
+
   const purged = await purge("project-gone");
 
-  assert.equal(purged.removed, 2, "the project's memory and the Character's");
+  assert.equal(purged.removed, 3, "the project's memory, the Character's, and the one just forgotten");
   await reopen();
   assert.deepEqual(texts((await service.list(person("project-gone"))).items), ["周报用要点列表"], "only the personal memory is left");
   assert.equal((await service.candidates(person("project-gone"), { spaces: ["project-gone"] })).length, 0, "the held suggestion is gone from the box and the ledger");

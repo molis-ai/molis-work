@@ -19,7 +19,7 @@ test("the page is one read: every memory once with its cards and places, the pro
   assert.deepEqual(board.rows.map(row => [row.memory_id, row.text, row.cards, row.spaces]).sort(), [[kept.memory_id, "通知先写时间", [NOTICES], [project.project_id]], [loose.memory_id, "周三不开会", [], [PERSONAL_SPACE_PROJECT_ID]]].sort());
   assert.deepEqual(board.projects, [{ project_id: project.project_id, display_name: "河岸放映会" }], "the personal space is a choice of its own");
   assert.deepEqual(board.waiting?.map(one => [one.text, one.card_id]), [["通知用短句", NOTICES]]);
-  assert.deepEqual((await f.web.get<{ sections: { rows: { id: string; title: string }[] }[] }>("/api/memory/cards") as unknown as { categories: { category_id: string }[] }).categories.map(one => one.category_id), [TALK, `${CODING}/coding`]);
+  assert.deepEqual(board.categories.map(one => one.category_id), [TALK, `${CODING}/coding`]);
 });
 
 test("forgotten, it is off the page at once and back within the minute; what was tidied lists only what the person did not do", { timeout: 60_000 }, async t => {

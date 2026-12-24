@@ -12,6 +12,7 @@ import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
+import { MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 
 test("A4-M binding: Coding accepts one execution identity and retains it after a competing first binding and reopen", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-session-binding-coding-"));
@@ -53,6 +54,12 @@ test("A4-M binding: Assistant's own session is single-assignment without freezin
   db.close(); db = new DatabaseSync(file); store = new AssistantStore(db);
   assert.deepEqual(store.get("person", work.work_id), executor);
 });
+
+/** Several at once: the person's own Action, on a project's page. */
+async function batchIn(f: Awaited<ReturnType<typeof import("./fixtures/coding-product-host.js").codingProductHost>>, { operation_id, ...input }: { action: string; operation_id: string; items: { memory_id: string; expected_version: number }[] }) {
+  const ref = { project_id: f.project.project_id, storage_key: f.project.database_path };
+  return await f.host.actionClient(ref).invoke({ ...await f.host.localPersonContext(ref), memory_operation_id: operation_id }, { capability_id: memoryActions.batch.capability_id, provider_id: MEMORY_PROVIDER_ID }, input) as { complete: boolean; items: unknown[] };
+}
 
 test("a Home Assistant session writes partition memory in the personal space and an ordinary project cannot read it", { timeout: 60_000 }, async t => {
   const { codingProductHost } = await import("./fixtures/coding-product-host.js");
@@ -124,8 +131,8 @@ test("A4-M protected Coding and Assistant manage only their canonical Session an
     spaces: ["*"], text: "助理本会话保留内容", kind: "preference", classification: { scenes: ["assistant"], lifecycle: "session" }, operation_id: crypto.randomUUID() });
   assert.equal(own.status, 200, JSON.stringify(own.body)); assert.equal(own.body.outcome, "written");
   const overview = await f.call<{ changes: Array<{ memory_id: string | null }> }>(project, assistant + "/overview?scope=project");
-  const batch = await f.call(project, "/api/memory/batch", { action: "disable", operation_id: crypto.randomUUID(), items: [{ memory_id: memory.memory_id, expected_version: again.body.memory.version }] });
-  assert.ok(overview.status === 200 && !overview.body.changes.some(one => one.memory_id === memory.memory_id) && batch.status !== 200,
+  const batch = await batchIn(f, { action: "disable", operation_id: crypto.randomUUID(), items: [{ memory_id: memory.memory_id, expected_version: again.body.memory.version }] }).then(() => null, (error: { code?: string }) => error.code);
+  assert.ok(overview.status === 200 && !overview.body.changes.some(one => one.memory_id === memory.memory_id) && batch === "memory.forbidden",
     JSON.stringify({ overview: overview.body, batch }));
   const ref = { project_id: project, storage_key: f.project.database_path };
   await f.host.actionClient(ref).invoke(await f.host.localPersonContext(ref), { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: id, archive: true });
@@ -170,10 +177,10 @@ test("A4-M global selected-remove and scope-clear retain their existing person s
     spaces: ["*"], text: "Personal outside project scope remains", kind: "preference", operation_id: crypto.randomUUID() });
   assert.equal(outside.status, 200, JSON.stringify(outside.body));
   const selected = await write("Global selected Session removal");
-  const applied = await f.call<{ complete: boolean; items: unknown[] }>(project, "/api/memory/batch", {
+  const applied = await batchIn(f, {
     action: "remove", operation_id: crypto.randomUUID(), items: [{ memory_id: selected.memory_id, expected_version: selected.version }] });
-  assert.equal(applied.status, 200, JSON.stringify(applied.body)); assert.equal(applied.body.complete, true);
-  assert.deepEqual(applied.body.items, [{ memory_id: selected.memory_id, outcome: "completed", forgetting: "accepted", cleanup: "complete" }]);
+  assert.equal(applied.complete, true);
+  assert.deepEqual(applied.items, [{ memory_id: selected.memory_id, outcome: "completed", forgetting: "accepted", cleanup: "complete" }]);
   const afterBatch = await rows(); assert.equal(afterBatch.some(one => one.memory_id === selected.memory_id), false);
   assert.ok(afterBatch.some(one => one.memory_id === keep.memory_id)); assert.ok(afterBatch.some(one => one.memory_id === long.memory_id));
   const batchFact = inspectMemoryForgetting(f.home).decisions.find(one => one.memories.some(item => item.memory_id === selected.memory_id))!;
@@ -184,8 +191,7 @@ test("A4-M global selected-remove and scope-clear retain their existing person s
     expected_version: old.version, kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, operation_id: crypto.randomUUID() });
   assert.equal(moved.status, 200, JSON.stringify(moved.body));
   for (let retry = 0; retry < 2; retry++) {
-    const refused = await f.call<{ code: string }>(project, "/api/memory/batch", disable);
-    assert.equal(refused.status, 403, JSON.stringify(refused.body)); assert.equal(refused.body.code, "memory.forbidden");
+    await assert.rejects(batchIn(f, disable), { code: "memory.forbidden" });
   }
   assert.equal((await rows()).find(one => one.memory_id === old.memory_id)!.version, moved.body.memory!.version);
   const later = await write("Global scope Session removal");
@@ -261,7 +267,7 @@ test(`bound single remove resumes ${failure} after reopening without forgotten r
   await assert.rejects(reopened.change({ ...who, memory_session: { ...who.memory_session!, target: { ...who.memory_session!.target, id: "other-business" } } }, request), { code: "memory.conflict" });
 });
 
-test("accepted bound removal is discoverable on its bound page, the reopened Home finishes it, and only its original request is answered again", { timeout: 60_000 }, async t => {
+test("accepted bound removal is told in the settings, the reopened Home finishes it, and only its original request is answered again", { timeout: 60_000 }, async t => {
   const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
   const { ensureSystemAgentService, MolisWorkLocalHost, workspaceRefFor } = await import("@molis-ai/molis-work-app-local-host");
   const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop"), { createSingleHomeTestWebServer } = await import("./fixtures/local-web-core.js");
@@ -282,8 +288,8 @@ test("accepted bound removal is discoverable on its bound page, the reopened Hom
   const failed = await f.call(project, base + "/change", body); fault.mock.restore(); assert.notEqual(failed.status, 200); assert.equal(refuse, false);
   const fact = inspectMemoryForgetting(f.home).decisions.find(one => one.operation_id === body.operation_id)!;
   assert.equal(fact.selection_mode, "related"); assert.deepEqual(fact.memories, [{ memory_id: memory.memory_id, version: memory.version }]);
-  const bound = await f.call<{ items: Array<{ kind: string; operation_id: string; request?: unknown }> }>(project, base + "/operations");
-  assert.equal(bound.status, 200, JSON.stringify(bound.body)); assert.equal(bound.body.items.find(one => one.operation_id === body.operation_id)?.kind, "remove");
+  const left = await f.call<{ unfinished: number }>(project, "/api/memory/choices?scope=project");
+  assert.deepEqual([left.status, left.body.unfinished], [200, 1], "the settings say that something is not removed yet");
   await f.close(); await f.close();
   const host: InstanceType<typeof MolisWorkLocalHost> = new MolisWorkLocalHost({ homeDirectory: f.home,
     workspacesFor: projectId => withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog => catalog.listWorkspaceDirectory(projectId)),
@@ -303,7 +309,7 @@ test("accepted bound removal is discoverable on its bound page, the reopened Hom
     assert.equal(response.status, 200, path); return await response.json() as T;
   };
   // Nobody asks again: the Host carries on with the accepted removal once the store is there, as the person and under the original operation.
-  await untilSetup(async () => (await read<{ items: unknown[] }>(prefix + "/api/memory/operations?scope=project")).items.length === 0 || undefined, "the accepted removal is finished after the restart");
+  await untilSetup(async () => (await read<{ unfinished: number }>(prefix + "/api/memory/choices?scope=project")).unfinished === 0 || undefined, "the accepted removal is finished after the restart");
   const continued = await web.post<{ memory: unknown }>(prefix + "/api/memory/change", body); assert.equal(continued.memory, null);
   assert.deepEqual((await web.post<{ memory: unknown }>(prefix + base + "/change", body)).memory, null);
   // Only the original request continues: the same operation cannot change its action. The version it saw is only what it observed
@@ -353,6 +359,8 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const project = f.project.project_id;
   const projectRef = { project_id: project, storage_key: f.project.database_path };
   const codingPrefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  // Asked about each: whose suggestion is seen where is what this looks at.
+  assert.equal((await f.call(project, "/api/memory/prefs", { scope: "project", preset: "reviewed" })).status, 200);
   const system = ensureSystemAgentService(f.host, f.home);
   await system.ready;
   const schedule = system.agentHost.adapter("prologue").schedule!;
@@ -408,7 +416,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.equal((await waitTask(altQueued.task_key)).state, "done");
   assert.equal(extractions, 2, "both plugins formed memories through real durable learning");
 
-  // 2. Cross-plugin pending candidate isolation: Alt Coder repeating Coding's still-pending wish NEVER receives Coding's runtime session_id in its callback and fails closed.
+  // 2. Cross-plugin isolation: Alt Coder repeating what was said to Coding is drawn out of its own message alone, and NEVER receives Coding's runtime session_id in its callback.
   const altSameRes = await f.call<{ session_id: string; runtime_session_id: string; run: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef }>(
     project, `${altPrefix}/sessions/alt-cross-check/runs`,
     { task: codingWish, directory: f.directory, original_input: { input_id: randomUUID(), text: codingWish } },
@@ -420,8 +428,8 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
     { capability_id: ALT_CODER_ACTIONS.learn.capability_id, provider_id: altProviderId },
     { session_id: altSameText.run.session_id, run_id: altSameText.run.run_id }) as { outcome: string; task_key: string | null };
   assert.equal(altCrossQueued.outcome, "queued");
-  assert.equal((await waitTask(altCrossQueued.task_key!)).state, "failed", "mixed-owner pending source refuses whole formation without dropping sources");
-  assert.equal(extractions, 2, "mixed-owner formation dispatches zero model extraction");
+  assert.equal((await waitTask(altCrossQueued.task_key!)).state, "done");
+  assert.equal(extractions, 3, "what waits from Coding is not part of it");
   assert.equal(alt.checkedSourceSessions.includes(codingRun.body.run.ref.session_id), false, "Alt Coder callback never sees Coding's runtime session_id");
 
   // 3. Exact provider disambiguation on protected session memory HTTP routes (even with identical scene and identical business session_id!).

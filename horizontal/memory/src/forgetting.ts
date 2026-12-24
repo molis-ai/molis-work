@@ -383,12 +383,13 @@ export function createSpaceClear(ports: {
   ledger: MemoryLedgerPort; backend: MemoryBackendPort; operations: MemoryOperations; forgetting: MemoryForgettingApi;
   now(): Date; beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
 }) {
-  const select = async (caller: MemoryCaller, spaces: readonly string[]): Promise<SpaceClearPlan> => {
+  /** `whole`: the project itself goes, and with it what the person forgot a moment ago and could still take back. */
+  const select = async (caller: MemoryCaller, spaces: readonly string[], whole: boolean): Promise<SpaceClearPlan> => {
     const backend = ports.backend.withCaller(caller), plan: SpaceClearPlan = { spaces: [...spaces], memories: [], candidates: [], kept: [] };
-    const merged = new Set<string>();
+    const merged = new Set<string>(), { leaving } = ports.ledger.forgetting.read();
     for (const entry of await backend.list()) {
       const used = entry.meta.applies_when?.spaces ?? [], left = used.filter(space => !spaces.includes(space));
-      if (left.length === used.length || ports.forgetting.hidden("memory", entry.memory_id)) continue;
+      if (left.length === used.length || ports.forgetting.hidden("memory", entry.memory_id) && !(whole && leaving.includes(entry.memory_id))) continue;
       if (left.length) plan.kept.push({ memory_id: entry.memory_id, version: entry.version, spaces: left });
       // A merged duplicate goes with the memory it was merged into.
       else if (isMergedAway(entry)) merged.add(entry.memory_id);
@@ -402,7 +403,7 @@ export function createSpaceClear(ports: {
     const { ledger, operations } = ports, actor = caller.actor_id, id = caller.operation_id!;
     let row = ledger.task(kind, actor, id);
     if (!row) {
-      const plan = await select(caller, spaces);
+      const plan = await select(caller, spaces, kind === "project-clear");
       await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
       row = ledger.transaction(() => {
         const existing = ledger.task(kind, actor, id);

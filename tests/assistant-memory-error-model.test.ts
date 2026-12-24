@@ -13,6 +13,8 @@ import { MemoryService, memoryErrors, openMemoryLedger } from "@molis-ai/molis-w
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { testProjectReference, openTestHome, type TestHome } from "./fixtures/test-home.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
+import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
+import { person } from "./fixtures/home-runtime.js";
 
 const memoryToolControl = () => ({ operation_id: crypto.randomUUID(), signal: new AbortController().signal });
 
@@ -50,9 +52,8 @@ test("Memory's scope keeps its owner code, a stale selection applies to the live
     expected_version: memory.version, text: "回答用简短编号列表", operation_id: randomUUID() });
   assert.equal(edit.status, 200);
   // D6 (decision 88): a local batch names the memories, not a version lock; the version it saw being older applies to the live one (last write wins).
-  const stale = await answer(home, "/api/memory/batch", { action: "remove", operation_id: randomUUID(),
+  await home.host.homeActionClient().invoke({ ...person(MEMORY_PERMISSIONS), memory_operation_id: randomUUID() }, { capability_id: memoryActions.batch.capability_id, provider_id: MEMORY_PROVIDER_ID }, { action: "remove",
     items: [{ memory_id: memory.memory_id, expected_version: memory.version }] });
-  assert.equal(stale.status, 200, JSON.stringify(stale.body));
   const overview = await answer(home, "/api/memory/overview?scope=personal");
   assert.equal(overview.status, 200); assert.ok(Array.isArray(overview.body.items));
   assert.deepEqual(overview.body.items.map(item => item.text), ["邮件保持正式语气"], "the selected fact is removed at its live version; the other stays");

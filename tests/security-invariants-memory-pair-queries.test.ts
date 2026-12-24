@@ -73,7 +73,7 @@ test("QEA-59 · failed and cancelled actual owner reads preserve pair decisions;
   await entered.promise; controller.abort(); release.resolve(); await cancelled;
   assert.deepEqual(ledger.pairs(LOCAL_PERSON_ACTOR_ID), original);
   mode = "ok";
-  assert.deepEqual(await home.web.get("/api/memory/pairs?scope=personal"), initial);
+  assert.deepEqual(await query(), initial);
   await home.web.post("/api/memory/change", { memory_id: a.memory_id, expected_version: a.version, action: "remove" });
   assert.deepEqual((await query()).pairs, []);
   assert.deepEqual(ledger.pairs(LOCAL_PERSON_ACTOR_ID), [], "existing forgetting cleanup removes the pair, without a query write");

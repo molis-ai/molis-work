@@ -130,10 +130,10 @@ interface MemoryHostPorts {
 /** The original runtime queue owns learning and upkeep; both stop with ordinary Memory business. */
 function memoryBackgroundWork(input: {
   ports: MemoryHostPorts; service: MemoryService; servicePorts: MemoryServicePorts;
-  store(): Promise<AgentMemoryCapability>; businessAlive(): boolean; assertBusiness(): void;
+  store(): Promise<AgentMemoryCapability>; businessAlive(): boolean; assertBusiness(): void; refreshProjects(): Promise<void>;
   shutdownSignal: AbortSignal;
 }) {
-  const { ports, service, servicePorts, store, businessAlive, assertBusiness, shutdownSignal } = input;
+  const { ports, service, servicePorts, store, businessAlive, assertBusiness, shutdownSignal, refreshProjects } = input;
   const { ledger } = servicePorts;
   // Drawing out memories, and daily upkeep: tasks of the runtime's own durable queue (one runner for each kind).
   const LEARN_KIND = "memory.learn", UPKEEP_KIND = "memory.upkeep";
@@ -180,6 +180,8 @@ function memoryBackgroundWork(input: {
   const runLearning = async (task: AgentScheduledTask) => {
     try {
       assertBusiness();
+      // What a round read across was bound when it began; which projects there are is asked again, the first time after a start above all.
+      await refreshProjects();
       if (task.payload.source_kind === "plugin-run") { await pluginLearning.run(task); return; }
       const outcome = await learnFromQueuedWork(ports.homeDirectory, task, { adapter: ports.agentHost.adapter(RUNTIME), service,
         ports: servicePorts, backend: control => prologueMemoryBackend(store, control),
@@ -304,7 +306,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   /** A call in the personal space may read across to the projects there are now. */
   const reading = async (context: ActionExecutionContext) => { if ((context.project_id ?? PERSONAL_SPACE_PROJECT_ID) === PERSONAL_SPACE_PROJECT_ID) await refreshProjects(); return forCall(context); };
   const caller = memoryCaller;
-  const { upkeepNow, learnLater, pluginLearning, removeAfter } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness, shutdownSignal: shutdown.signal });
+  const { upkeepNow, learnLater, pluginLearning, removeAfter } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness, refreshProjects, shutdownSignal: shutdown.signal });
   // Only words known to carry a provider's key: the store's code also stands for a changed retry and a damaged row, whose outcome is not known.
   const vendorKeyInWords = (error: unknown): never => {
     if (error instanceof ActionError && error.details?.outcome === "refused") throw memoryErrors.invalid(error.message, { key: "workbench.memory.refused.vendor-key" }, error.details);
@@ -570,11 +572,6 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       };
       const pageLabels = async (page: MemoryPageResponse) => ({ objects: await objectTitles(ports.localHost, projectRef,
         page.items.flatMap(item => item.applies.objects ?? []), await context()).catch(() => ({})) });
-      if (method === "GET" && parts.length === 1 && parts[0] === "operations") {
-        const query = { ...(url.searchParams.has("limit") ? { limit: Number(url.searchParams.get("limit")) } : {}),
-          ...(url.searchParams.get("cursor") ? { cursor: url.searchParams.get("cursor")! } : {}) };
-        return { status: 200, body: await call(memoryActions.operations, query) };
-      }
       if (method === "GET" && parts.length === 1 && parts[0] === "page") {
         const encoded = url.searchParams.get("input") ?? "{}";
         if (encoded.length > 70000) throw memoryErrors.invalid("Memory page query exceeds the input limit", { key: "workbench.memory.error.query-too-long" });
@@ -648,10 +645,7 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
         if (!item) throw memoryErrors.not_found("Memory not found in the current scope", { key: "workbench.memory.error.not-found" });
         return { status: 200, body: { item } };
       }
-      if (method === "GET" && parts.length === 1 && parts[0] === "cards") return { status: 200, body: await call(memoryActions.cards, {}) };
       if (method === "GET" && parts.length === 1 && parts[0] === "card-readers") return { status: 200, body: await call(memoryActions.cardReaders, { card_id: url.searchParams.get("card") ?? "" }) };
-      if (method === "GET" && parts.length === 1 && parts[0] === "pairs") return { status: 200,
-        body: await call(memoryActions.pairs, { spaces: spacesOf(scope(url.searchParams.get("scope")) ?? (projectRef ? "project" : "personal")) }) };
       if (method === "GET" && parts.length === 3 && parts[0] === "items" && parts[2] === "history") return { status: 200, body: await call(memoryActions.history, { memory_id: parts[1] }) };
       if (method !== "POST") return null;
       // 无痕 for this conversation: the person's choice, beside what the conversation was given.
@@ -667,7 +661,6 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       if (parts.length === 1 && parts[0] === "cards") return { status: 200, body: await call(memoryActions.changeCards, body) };
       if (parts.length === 1 && parts[0] === "card-readers") return { status: 200, body: await call(memoryActions.saveCardReader, body) };
       if (parts.length === 1 && parts[0] === "items") return { status: 200, body: await call(memoryActions.write, body) };
-      if (parts.length === 1 && parts[0] === "batch") return { status: 200, body: await call(memoryActions.batch, body) };
       // One page route for every change of a memory; deleting is its own action (`memory.remove`, destructive).
       if (parts.length === 1 && parts[0] === "change") return { status: 200, body: await call(body.action === "remove" ? memoryActions.remove : memoryActions.change, body) };
       if (parts.length === 1 && parts[0] === "prefs") {

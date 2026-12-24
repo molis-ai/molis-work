@@ -44,8 +44,8 @@ test("overview and filtered HTTP pages share the real bounded Action and never f
   const search = await empty.json() as MemoryPageResponse;
   assert.equal(empty.status, 200, JSON.stringify(search)); assert.deepEqual(search.items, []); assert.equal(search.exhausted, true); assert.equal(search.cursor, undefined);
   assert.deepEqual(search.total, { kind: "exact", value: 0 }); assert.equal(search.scanned, 43, "a search that found nothing read on to the end and says how many records it looked at"); assert.equal(fullLists, 0);
-  const pairs = await env.request("/api/memory/pairs?scope=personal"), pairResult = await pairs.json() as { pairs: Array<{ pair_id: string }> };
-  assert.equal(pairs.status, 200, JSON.stringify(pairResult)); assert.deepEqual(pairResult.pairs.map(pair => pair.pair_id), ["actual-pending-pair"]);
+  const pairResult = await bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS)).invoke(memoryActions.pairs, { spaces: ["*", "personal"] });
+  assert.deepEqual(pairResult.pairs.map(pair => pair.pair_id), ["actual-pending-pair"]);
   assert.ok(fullLists > 0, "only the explicit pair query retains its existing full-read behavior");
 });
 
@@ -129,18 +129,15 @@ test("HTTP saves keep reclassified memories separate and deduplicate identical t
   assert.deepEqual(new Set(items.map(identity)), new Set(expected.map(identity)));
 });
 
-test("B4 selected batch and discovery use the actual protected HTTP Actions and drop foreign owner input", { timeout: 30_000 }, async t => {
+test("B4 selected batch and discovery are the person's own Actions and drop foreign owner input", { timeout: 30_000 }, async t => {
   const env = await serveHomeRuntime(t), client = bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
   const saved = (await client.invoke(memoryActions.write, { spaces: ["*"], text: "HTTP选中批量真实正文", kind: "preference" })).memory!;
   const input = { action: "disable", items: [{ memory_id: saved.memory_id, expected_version: saved.version }] };
-  const response = await env.request("/api/memory/batch", { method: "POST", body: { ...input, owner: "someone-else", operation_id: crypto.randomUUID() } });
-  const done = await response.json() as { complete: boolean; items: { memory_id: string; outcome: string }[] };
-  assert.equal(response.status, 200, JSON.stringify(done));
+  const done = await client.invoke(memoryActions.batch, { ...input, owner: "someone-else" } as never);
   assert.equal(done.complete, true);
   assert.deepEqual(done.items.map(item => [item.memory_id, item.outcome]), [[saved.memory_id, "completed"]]);
   assert.equal(JSON.stringify(done).includes("someone-else"), false);
-  const operations = await env.request("/api/memory/operations?scope=personal");
-  assert.equal(operations.status, 200); assert.equal(JSON.stringify(await operations.json()).includes(saved.text), false);
+  assert.equal(JSON.stringify(await client.invoke(memoryActions.operations, {})).includes(saved.text), false);
   const agent = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", principal: { kind: "assistant" } }));
   await assert.rejects(agent.invoke(memoryActions.operations, {}), { code: "actions.forbidden" });
 });

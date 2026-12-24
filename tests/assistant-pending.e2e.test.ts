@@ -329,9 +329,20 @@ test("CUI-18: right after a question from the search founds a conversation the b
 
 test("CUI-18: a question from the search that was refused after founding its conversation is put back there, with the reason", { timeout: 90_000 }, async t => {
   const browser = await projectPage(t, false); if (!browser) return;
-  await newWords(browser, "not sent yet");
-  await askFromSearch(browser, "xyzzy plugh");
-  await browser.waitFor(`${CURRENT_WORK} && ${idle} && ${field}.value === "xyzzy plugh" && document.querySelector('.assistant-problem')?.checkVisibility()`);
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
+  try {
+    await newWords(browser, "not sent yet");
+    await askFromSearch(browser, "xyzzy plugh");
+    const post = await barrier.next();
+    assert.equal(post.responseStatusCode, 503);
+    // The same refusal without a way on that the send itself would show: only the one who asked can tell the reason.
+    const { body, base64Encoded } = await browser.command<{ body: string; base64Encoded: boolean }>("Fetch.getResponseBody", { requestId: post.requestId }, browser.sessionId);
+    const { details: { work } } = JSON.parse(base64Encoded ? Buffer.from(body, "base64").toString() : body);
+    await browser.command("Fetch.fulfillRequest", { requestId: post.requestId, responseCode: 409, responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+      body: Buffer.from(JSON.stringify({ code: "assistant.stale", error: "原先的工作已变化", details: { work } })).toString("base64") }, browser.sessionId);
+  } finally { await barrier.close(); }
+  await browser.waitFor(`${CURRENT_WORK} && ${idle} && ${field}.value === "xyzzy plugh"`);
+  await browser.waitFor("document.querySelector('.assistant-problem')?.innerText.includes('原先的工作已变化')");
   await newConversation(browser, "not sent yet");
 });
 

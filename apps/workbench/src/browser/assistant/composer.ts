@@ -251,10 +251,19 @@ export function createComposer(options: Options) {
     return input.value || kept;
   };
   const hasMaterials = () => Boolean(composer?.files().length || composer?.materials().length || materials.includedSelection() || materials.sendMaterials().length);
-  const say = (text: string, extra: Extra) => { const mount = editorState.mountedEditor, asked = session.askedIn; editorState.sending += 1;
-    // Its own conversation may have been founded for it, and has the box then.
-    const here = () => !session.signal.aborted && (mount === editorState.mountedEditor || session.askedIn !== asked && session.askedIn === editorState.mountedEditor);
-    return sender.post(text, extra).catch(error => { if (!here()) return; if (!extra.written_by && !input.value.trim()) starters.setWords(text); showError(error); }).finally(() => { editorState.sending -= 1; syncComposer(); if (here()) composer?.refresh("lines"); }); };
+  const say = (text: string, extra: Extra) => {
+    let mount = editorState.mountedEditor;
+    const here = () => !session.signal.aborted && mount === editorState.mountedEditor;
+    editorState.sending += 1;
+    return sender.post(text, extra).catch((error: SendError) => {
+      // Refused after its conversation was founded: that one has the box now.
+      const founded = error.body?.details?.work?.work_id;
+      if (founded && founded === editorState.mountedEditor) mount = founded;
+      if (!here()) return;
+      if (!extra.written_by && !input.value.trim()) starters.setWords(text);
+      showError(error);
+    }).finally(() => { editorState.sending -= 1; syncComposer(); if (here()) composer?.refresh("lines"); });
+  };
   /** False when nothing took them. */
   const addFiles = (chosen: File[]): boolean => { toAssistant(); if (island.dataset.receiver === "discussion") return false; if (editorState.boundPage) { host.showToast?.(readText("workbench.side-panel-browser.files-were-not-given-page"), true); return false; } composer?.attach(chosen); return !!composer; };
   globalThis.molisBarReceiverChanged = syncComposer; session.signal.addEventListener("abort", () => { if (globalThis.molisBarReceiverChanged === syncComposer) globalThis.molisBarReceiverChanged = undefined; }, { once: true });

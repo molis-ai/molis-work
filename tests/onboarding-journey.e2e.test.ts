@@ -8,6 +8,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { pressReadLost } from "@molis-ai/molis-work-test-kit/browser";
 import { ARRANGEMENT_PROVIDER_ID, arrangementActions as tools } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
+import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { contentBundle } from "./fixtures/content-package.js";
@@ -668,6 +669,63 @@ test("RAC-2251 the name of a new project keeps a long paste of two-unit characte
   assert.equal(await evaluate("document.querySelector('#ob-title-word').textContent"), wide);
   // A name that runs over several lines of the sentence: the box around it holds the words that follow it on its last line.
   await page.everyWidth("plan-long-name", ({ kind, a, b }) => kind === "overlap" && !!a?.startsWith("span#ob-title-word") && !!b?.startsWith("button.ob-token"));
+});
+
+test("118-4 a project is kept as a setup where it stands, put in order in the list, and a new project starts from it with the same panes", { timeout: 240_000 }, async t => {
+  const page = await openPage(t);
+  if (!page) return;
+  const { go, waitFor, evaluate, click, press, write, web, command, sessionId, navigate } = page;
+  const project = await createProject(web, "河岸放映会"), home = `/projects/${project.project_id}/`;
+  for (const id of [pages, dataset]) await addProjectPlugin(web, project.project_id, id);
+  const kept = () => evaluate<string[]>("fetch('/api/blueprints/library').then(answer => answer.json()).then(({ packs }) => packs.filter(pack => pack.source.kind === 'saved').map(pack => pack.title.literal))");
+  const back = "!document.querySelector('.su-save') && !document.querySelector('.app').hasAttribute('data-setup-save') && !document.querySelector('.app > .immersive-workspace').inert";
+  const look = async () => { await go(home + "?save-setup"); await waitFor("!!document.querySelector('.su-save [data-setup-tick]') && document.activeElement?.id === 'su-save-name'", 20_000); };
+
+  // Two panes, so there is something to come back to.
+  await go(home);
+  await waitFor(`!!document.querySelector('.plugin-rail-item[data-plugin-id="${pages}"]')`);
+  await evaluate(`document.querySelector('.plugin-rail-item[data-plugin-id="${pages}"]').click()`);
+  await evaluate(`document.querySelector('[data-rail-beside="${dataset}"]').click()`);
+  await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2");
+
+  await look();
+  assert.equal(await evaluate("document.querySelector('.app > .immersive-workspace').inert"), true, "the work stands back until this is decided");
+  await press("Escape");
+  await waitFor(back);
+
+  // Whoever leaves while it is still being kept is back at work, and it is kept all the same.
+  await look();
+  await evaluate("document.querySelector('#su-save-name').select()"); await write("#su-save-name", "放映活动");
+  const held: string[] = [], stop = page.on("Fetch.requestPaused", ({ requestId }) => { held.push(requestId as string); });
+  await command("Fetch.enable", { patterns: [{ urlPattern: "*/api/blueprints/save" }] }, sessionId);
+  await press("Enter");
+  for (const end = Date.now() + 10_000; !held.length; await new Promise(done => setTimeout(done, 25))) assert.ok(Date.now() < end, "the setup was sent");
+  await press("Escape"); await waitFor(back);
+  await command("Fetch.continueRequest", { requestId: held[0] }, sessionId); await command("Fetch.disable", {}, sessionId); stop();
+  await waitFor("[...document.querySelectorAll('button')].some(button => button.checkVisibility() && button.textContent.trim() === '撤销')");
+  await waitFor(back);
+  assert.deepEqual(await kept(), ["放映活动"]);
+
+  // In the list a name is changed where it stands, and the very next press is not lost to it.
+  await go(NEW); await waitFor(on("ask"));
+  assert.equal(await evaluate(text(".su-pick strong")), "放映活动");
+  await page.everyWidth("setup-pick");
+  await click("#su-sort"); await waitFor("!!document.querySelector('[data-setup-name]')");
+  await page.everyWidth("setup-sort");
+  await evaluate("document.querySelector('[data-setup-name]').select()"); await write("[data-setup-name]", "放映活动 二");
+  await click("[data-setup-copy]");
+  for (const end = Date.now() + 10_000; (await kept()).length < 2; await new Promise(done => setTimeout(done, 50))) assert.ok(Date.now() < end, "the copy was made");
+  assert.ok((await kept()).every(name => name.startsWith("放映活动 二")), JSON.stringify(await kept()));
+  await click("#su-sort"); await waitFor("document.querySelectorAll('.su-pick').length > 2 && !document.querySelector('[data-setup-name]')");
+
+  await evaluate("[...document.querySelectorAll('.su-pick')].find(one => one.querySelector('strong').textContent === '放映活动 二').click()");
+  await waitFor(on("plan"), 20_000);
+  assert.equal(await evaluate("!document.querySelector('#ob-first-word')"), true, "it brought no first task, so none is made up");
+  await press("Enter"); await enter(page);
+  await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2", 20_000);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => [...pane.querySelectorAll('.tab-item-name')].map(name => name.textContent.trim()).at(-1))"), ["Pages", "Dataset"]);
+  await navigate(() => evaluate("setTimeout(() => location.reload())"));
+  await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2", 20_000);
 });
 
 test("in English every step lays out cleanly too: longer words, the same room", { timeout: 120_000 }, async t => {

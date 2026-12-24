@@ -36,10 +36,12 @@ const everyStep = (steps: readonly WorkflowStep[], change: (step: WorkflowStep) 
   return next.type === "judge" && next.paths ? { ...next, paths: next.paths.map(path => ({ ...path, steps: everyStep(path.steps, change) })) } : next;
 });
 
-/** What was picked by name (`label`), names one thing by its id, or fills the blank its action keeps for an object. */
+/** Blanks that hold several things, by the handbook's names for them: `material_ids`, `material_refs`. */
+const NAMES_SEVERAL = /(?:^|_)(?:ids|refs?)$/u;
+/** What was picked by name (`label`), names one thing or several by their ids, or fills the blank its action keeps for an object. */
 const picked = (step: AbilityStep, name: string, source: ValueSource, named: readonly string[]): boolean =>
   // By how a blank is called only ever leaves more behind: an owner that declares nothing still names its blanks for an account or an id this way.
-  !isStepValue(source) && "value" in source && (source.label !== undefined || name === "account" || namesOnly(name) || named.includes(name) || step.subject !== undefined && source.value === step.subject.id);
+  !isStepValue(source) && "value" in source && (source.label !== undefined || name === "account" || namesOnly(name) || NAMES_SEVERAL.test(name) || named.includes(name) || step.subject !== undefined && source.value === step.subject.id);
 
 export function carriedOf({ title, steps, start }: Pick<Workflow, "title" | "steps" | "start">, named: NamedBlanks): CarriedWorkflow {
   const kept = everyStep(steps, step => {
@@ -108,6 +110,7 @@ export function createCarried({ projectId, titleOf, read, write }: CarriedPorts)
         return left ? uiText.text("workflows.carried.step-left", { step: text }) : text;
       };
       return { name: workflow.title || uiText.text("workflows.flow.untitled"), body, lines: [
+        ...(workflow.start?.watch ? [uiText.text("workflows.carried.watch")] : []),
         ...(body.time ? [uiText.text("workflows.carried.time", { time: recurrenceTimingText(body.time) })] : []),
         ...flatSteps(body.steps).map(line),
       ] };

@@ -131,12 +131,12 @@ export function bindActions(host: ActionHost) {
     if (data.choose) { opening = "openFolder" in data; document.getElementById("ob-pick-" + data.choose)?.click(); }
     else if (data.bring) void run(() => bringing(data.bring as SourceKind, "openFolder" in data), data.bring === "browser" ? "ob-page-text" : "ob-wish");
     else if (data.remove) void run(() => change(() => removeSource(data.remove as SourceKind)), "ob-wish");
-    else if (data.pack) { const settle = carryName(button); void run(() => flow.choosePack(data.pack!)).then(settle, settle); }
+    else if (data.pack) { const settle = carryName(button); void run(async () => { await flow.setups.kept(); await flow.choosePack(data.pack!); }).then(settle, settle); }
     else if (data.setupOpen !== undefined) flow.setups.open(data.setupOpen);
     else if (data.setupTick !== undefined) flow.setups.tick(data.setupTick.split(" "), button.getAttribute("aria-checked") === "true");
-    else if (data.setupTrim) void run(() => flow.setups.trim(data.setupTrim!));
-    else if (data.setupCopy) void run(() => flow.setups.copy(data.setupCopy!));
-    else if (data.setupDelete) void run(() => flow.setups.remove(data.setupDelete!));
+    else if (data.setupTrim) void flow.setups.trim(data.setupTrim);
+    else if (data.setupCopy) void flow.setups.copy(data.setupCopy);
+    else if (data.setupDelete) void flow.setups.remove(data.setupDelete);
     else if (data.wish) { selection.journey!.wish = data.wish; void run(() => flow.begin()); }
     else if (data.group) { toggleGroup(host, data.group); void run(() => saves.save()); }
     else if (data.secret) void run(() => flow.decideSecret(data.secret!, data.decision as "strip" | "exclude"));
@@ -205,7 +205,10 @@ export function bindActions(host: ActionHost) {
   host.frame.addEventListener("focusin", event => { const { setupName } = (event.target as HTMLElement).dataset; if (setupName) flow.setups.point(setupName); });
   host.frame.addEventListener("focusout", event => {
     const field = event.target as HTMLInputElement, id = field.dataset?.setupName;
-    if (id && field.value.trim() !== field.defaultValue) void run(() => flow.setups.rename(id, field.value));
+    if (!id) return;
+    // An empty name is no name: the one it has is back.
+    if (!field.value.trim()) field.value = field.defaultValue;
+    else if (field.value.trim() !== field.defaultValue) void flow.setups.rename(id, field.value);
   });
   host.frame.addEventListener("focusout", event => { if ((event.target as Element).matches?.(".ob-token.is-editable")) render(); });
   host.frame.addEventListener("change", event => {

@@ -76,6 +76,12 @@ test("saved setups are changed one after another, each change kept, and each can
   setups.tick(["p0", "p1", "p2", "c1", "r1"], true); await setups.trim("one");
   assert.equal(kept.get("one")!.parts.length, 4, "the last thing stays: a setup with nothing in it is none");
 
+  // Taking the new name back takes only the name back.
+  setups.tick(["c1"], true); await setups.kept();
+  await toasts.at(-1)!.undo();
+  assert.deepEqual([kept.get("one")!.title, kept.get("one")!.parts.length], [words("放映活动"), 3]);
+  setups.tick(["c1"], false); await setups.rename("one", "放映活动 二");
+
   await setups.remove("one");
   assert.deepEqual([[...kept.keys()], page.sorting?.at], [["two"], "two"]);
   await toasts.at(-1)!.undo();

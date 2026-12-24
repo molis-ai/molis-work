@@ -35,7 +35,7 @@ test("what the person picked, their account and what it watches stay; steps, jud
   assert.deepEqual(said.time, time);
   assert.deepEqual(carriedOf({ ...said, start: { time } }, () => []), said, "taking it along twice changes nothing");
   // A blank its owner declares for an object counts even when nobody named it; so does one that is called an id, or is the picked object itself.
-  const loose = [{ ...steps[0], subject: undefined, input: { form: { value: "f-1" }, sheet_id: { value: "s-1" }, title: { value: "照旧" } } }] as unknown as WorkflowStep[];
+  const loose = [{ ...steps[0], subject: undefined, input: { form: { value: "f-1" }, sheet_id: { value: "s-1" }, material_ids: { value: ["m-1", "m-2"] }, material_refs: { value: [{ id: "m-1", revision: 1 }] }, title: { value: "照旧" } } }] as unknown as WorkflowStep[];
   assert.deepEqual((carriedOf({ title: "", steps: loose }, () => ["form"]).steps[0] as { input: unknown }).input, { title: { value: "照旧" } });
 });
 

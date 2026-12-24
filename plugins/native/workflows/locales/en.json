@@ -109,6 +109,7 @@
     "workflows.carried.step-left": "{step} (what it works on is chosen again there)",
     "workflows.carried.step-says": "{number}. {step}: {words}",
     "workflows.carried.time": "{time} (starts by itself only once you turn it on)",
+    "workflows.carried.watch": "It started when something it watched changed. What to watch is chosen again there",
     "workflows.check.done-hint": "It was cut off partway. It won’t be done again on its own. Check at the source first.",
     "workflows.check.done-title": "Not sure whether it was done",
     "workflows.check.not-done": "It wasn’t. Do it again",

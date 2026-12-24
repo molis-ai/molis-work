@@ -100,15 +100,20 @@ function open(host: SetupSaveHost): void {
     saving = true; error.hidden = true; settle();
     try {
       const { setup } = await molisWorkRequest<BlueprintSetupSaveResult>("/api/blueprints/save", { body: { blueprint: { ...blueprint, title: { literal: title } } } });
-      const { x, y, width, height } = work!.getBoundingClientRect(), to = landing();
-      close(false);
-      requestTransfer({ to, from: { layout: "card", title, icon: "columns", rect: { x, y, width, height } } });
+      // Whoever left while it was being kept is back at work already: it is only said.
+      if (leave) {
+        const { x, y, width, height } = work!.getBoundingClientRect(), to = landing();
+        close(false);
+        requestTransfer({ to, from: { layout: "card", title, icon: "columns", rect: { x, y, width, height } } });
+      }
       window.molisToast?.(say("workbench.setups.saved", { name: title }), { undo: async () => {
         try { await molisWorkRequest("/api/blueprints/delete", { body: { setup_id: setup.source.setup_id } }); }
         catch (problem) { window.molisToast?.(molisWorkRequest.text(problem), { tone: "error" }); }
       } });
     } catch (problem) {
-      saving = false; error.textContent = molisWorkRequest.text(problem); error.hidden = false; settle();
+      const why = molisWorkRequest.text(problem);
+      if (!leave) { window.molisToast?.(why, { tone: "error" }); return; }
+      saving = false; error.textContent = why; error.hidden = false; settle();
     }
   }
   function keys(event: KeyboardEvent) {

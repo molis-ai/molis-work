@@ -109,6 +109,7 @@
     "workflows.carried.step-left": "{step}（选好的对象到时重选）",
     "workflows.carried.step-says": "{number}. {step}：{words}",
     "workflows.carried.time": "{time}（打开后才会自己跑）",
+    "workflows.carried.watch": "原来是盯着一样东西、有变化就开始；到时重新选盯什么",
     "workflows.check.done-hint": "做到一半断了。不会自己再做一遍，先去原处看一眼。",
     "workflows.check.done-title": "不知道做成没有",
     "workflows.check.not-done": "确认没做，再做一次",

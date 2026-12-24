@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Blueprint, BlueprintProposal, BlueprintSource } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { blueprintActions as a, type BlueprintAdoptionApplyResult, type BlueprintAdoptionPreviewResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { blueprintProvider, type AdoptionAccess, type ContentOwner } from "@molis-ai/molis-work-service-blueprints";
 import { workflowsActions } from "@molis-ai/molis-work-plugin-workflows";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -27,7 +29,7 @@ async function inSpace({ host, home, withCatalog }: Pick<Served, "host" | "home"
   const reference = molisWorkHostProjectReference({ projectId, databasePath }), client = host.actionClient(reference);
   // What the person may do here changes with the plugins that are open, so each call is made as they are then, as the pages do.
   const invoke = (async (action: never, input: never) => { const caller = await host.localPersonContext(reference); return bindActionClient(client, () => caller).invoke(action, input); }) as BoundActionClient["invoke"];
-  return { invoke };
+  return { invoke, reference };
 }
 
 /** A project with Pages and Workflows open, Risk open and closed again, one role, one Skill set by hand and one workflow that role does. */
@@ -89,6 +91,34 @@ test("118-4 a project is read as it stands, saved under a name, and another proj
   assert.deepEqual(new Set(Object.values(states(undone.undo.steps as never))), new Set(["restored", "detached"]), JSON.stringify(undone.undo.steps));
   assert.deepEqual([(await second.inside.invoke(characterRoleActions.list, {})).members.length, await skills(second.inside) === "off"], [0, false]);
   assert.equal((await first.inside.invoke(characterRoleActions.list, {})).members.length, 1, "the other project keeps its own");
+});
+
+test("118-4 a plugin from outside brings its own project setting along, also where the very press that opens it sets it up", { timeout: 120_000 }, async t => {
+  const at = (path: string) => new URL("../examples/plugin-sample/" + path, import.meta.url), definition: PluginDefinition = { ...(await import(at("index.mjs").href)).default, prompt_bodies: { "notes-helper": readFileSync(at("prompts/notes-helper.md"), "utf8") } };
+  const words = pluginLocaleReader(definition.manifest, path => readFileSync(at(path), "utf8")), sample = definition.manifest.plugin_uuid, { read, write } = definition.manifest.settings_entries!;
+  const hosted = await hostWithProject(t, { pluginFixtures: { project: [{ definition, localePacks: () => words }] } }), user = await inSpace(hosted, hosted.project.project_id), served = { ...hosted, user };
+  await user.invoke(partitionPluginActions.set, { changes: [{ plugin_id: sample, enabled: true }], request_id: randomUUID() } as never);
+  const call = (who: Served["user"], { capability_id }: { capability_id: string }, input: object) => who.invoke({ capability_id, provider_id: sample } as never, input as never) as Promise<{ values: { value: unknown; revision: string }[] }>;
+  const { values: [now] } = await call(user, read, { keys: ["greeting"] });
+  await call(user, write, { key: "greeting", layer: "project", change: { set: "各位晚上好" }, expected_revision: now!.revision, request_id: "greet" });
+
+  const { blueprint } = await user.invoke(a.setupCapture, {});
+  assert.deepEqual(blueprint.parts.flatMap(({ proposal }) => proposal.kind === "setting" ? [[proposal.key, proposal.value]] : []), [["greeting", "各位晚上好"]]);
+  const { setup } = await user.invoke(a.setupSave, { blueprint: { ...blueprint, title: { literal: "带问候" } } }), { inside, steps } = await startFrom(served, setup.source, blueprint.parts.map(part => part.part_id), "下一场");
+  assert.ok(steps.every(step => step.state === "applied"), JSON.stringify(steps));
+  assert.equal((await call(inside, read, { keys: ["greeting"] })).values[0]!.value, "各位晚上好");
+
+  // What a call reaches is settled when it begins. Where the plugin was not there yet, its setting waits for the same request made again, and is never given up.
+  const { web } = served, part_ids = blueprint.parts.map(part => part.part_id), greeting = blueprint.parts.find(({ proposal }) => proposal.kind === "setting")!.part_id;
+  const { preview_id } = await web.post<BlueprintAdoptionPreviewResult>("/api/blueprints/preview", { source: setup.source, target: { kind: "new_project", display_name: "再下一场" }, part_ids });
+  const request = { preview_id, part_ids, request_id: randomUUID() }, made = await web.post<BlueprintAdoptionApplyResult>("/api/blueprints/apply", request);
+  assert.ok(made.target.kind === "project");
+  const { reference, invoke } = await inSpace(served, made.target.project_id), caller = await served.host.localPersonContext(reference);
+  assert.ok(caller.allowed_actions?.some(action => action.provider_id === sample));
+  const early = { ...caller, allowed_actions: caller.allowed_actions!.filter(action => action.provider_id !== sample) };
+  const standing = ({ steps }: BlueprintAdoptionApplyResult) => [sample, greeting].map(id => steps.find(step => step.part_id === id)!.state);
+  assert.deepEqual(standing(await bindActionClient(served.host.actionClient(reference), () => early).invoke(a.apply, request)), ["applied", "not_started"]);
+  assert.deepEqual(standing(await invoke(a.apply, request)), ["applied", "applied"]);
 });
 
 test("118-4 what is saved is the person's: renamed, copied, deleted and put back, never another person's, and refused without a name or with an account in it", async t => {

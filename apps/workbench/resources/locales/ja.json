@@ -14523,7 +14523,7 @@
     "workbench.settings-sync.collection.surfaces": "表示構成とレイアウト",
     "workbench.settings-sync.collection.home-layouts": "ホームの配置",
     "workbench.settings-sync.collection.prompt-overrides": "プロンプトのカスタマイズ",
-    "workbench.settings-sync.collection.blueprints": "個人用ブループリント下書き",
+    "workbench.settings-sync.collection.blueprints": "保存した配置とシーンの下書き",
     "workbench.settings-sync.collection.judgment-rules": "個人の判断ルール",
     "workbench.settings-sync.collection.person-settings": "プラグインの個人設定",
     "workbench.settings-sync.collection.attention": "確認事項と処理履歴",

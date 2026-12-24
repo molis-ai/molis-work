@@ -18,29 +18,34 @@ export function createSetups({ page, render, packs, readPacks, words }: SetupsHo
   const save = (blueprint: Blueprint, setup_id?: string) => api<BlueprintSetupSaveResult>(at + "save", { blueprint, ...(setup_id && { setup_id }) });
   const own = () => packs().filter(isSaved);
   const settled = async (focus?: string) => { await readPacks(); render(focus); };
-  const said = (text: string, before: BlueprintSetup) => window.molisToast?.(text, { undo: async () => {
-    try {
-      await save(before.blueprint, before.source.setup_id);
-      if (page.sorting) page.sorting = { at: before.source.setup_id, trim: null };
-      await settled();
-    } catch (error) { page.error = keepFailure(error); render(); }
-  } });
-  /** One change after another, in the order they were made: each reads what the one before it left. */
-  let last: Promise<unknown> = Promise.resolve();
-  const inTurn = <T>(work: () => Promise<T>): Promise<T> => { const next = last.then(work, work); last = next; return next; };
+  let last = Promise.resolve();
+  /** One change after another, in the order they were made: each reads what the one before it left, and none is dropped because another is still being saved. */
+  const inTurn = (work: () => Promise<void> | void): Promise<void> => last = last.then(async () => {
+    page.error = "";
+    try { await work(); } catch (error) { page.error = keepFailure(error); render(); }
+  });
+  const said = (text: string, takeBack: () => Promise<void>) => window.molisToast?.(text, { undo: () => inTurn(takeBack) });
+  /** A new name on what is stored now, whatever else was changed about it. */
+  const named = async (id: string, title: Blueprint["title"]) => {
+    const { blueprint } = await read(id);
+    await save({ ...blueprint, title }, id);
+    if (page.sorting?.trim?.id === id) page.sorting.trim.whole = { ...page.sorting.trim.whole, title };
+    await settled();
+    return blueprint.title;
+  };
   return {
+    /** Once every change made so far is kept: a plan made from one of these is of what it is now. */
+    kept: () => last,
     sort() {
       page.sorting = page.sorting ? null : { at: own()[0]?.source.setup_id ?? "", trim: null };
       render(page.sorting ? "su-name-" + page.sorting.at : "su-sort");
     },
     point(id: string) { if (page.sorting && page.sorting.at !== id) { page.sorting = { at: id, trim: page.sorting.trim && { ...page.sorting.trim, open: "" } }; render(); } },
     rename: (id: string, name: string) => inTurn(async () => {
-      const before = await read(id), literal = name.trim();
-      if (!literal || literal === words(before.blueprint.title)) return render();
-      await save({ ...before.blueprint, title: { literal } }, id);
-      if (page.sorting?.trim?.id === id) page.sorting.trim.whole = { ...page.sorting.trim.whole, title: { literal } };
-      await settled();
-      said(say("workbench.setups.renamed", { name: literal }), before);
+      const literal = name.trim();
+      if (!literal) return;
+      const before = await named(id, { literal });
+      if (words(before) !== literal) said(say("workbench.setups.renamed", { name: literal }), async () => { await named(id, before); });
     }),
     copy: (id: string) => inTurn(async () => {
       const { blueprint } = await read(id), { setup } = await save({ ...blueprint, title: { literal: say("workbench.setups.copy-name", { name: words(blueprint.title) }) } });
@@ -54,7 +59,11 @@ export function createSetups({ page, render, packs, readPacks, words }: SetupsHo
       const [next] = own();
       page.sorting = next ? { at: next.source.setup_id, trim: null } : null;
       render(next ? "su-name-" + next.source.setup_id : undefined);
-      said(say("workbench.setups.deleted", { name: words(gone.blueprint.title) }), gone);
+      said(say("workbench.setups.deleted", { name: words(gone.blueprint.title) }), async () => {
+        await save(gone.blueprint, id);
+        if (page.sorting) page.sorting = { at: id, trim: null };
+        await settled();
+      });
     }),
     trim: (id: string) => inTurn(async () => {
       const { trim } = page.sorting ?? {};
@@ -72,7 +81,7 @@ export function createSetups({ page, render, packs, readPacks, words }: SetupsHo
       void inTurn(async () => {
         // A name given while this waited is kept.
         await save({ ...next, title: trim.whole.title }, trim.id); await settled();
-      }).catch(error => { page.error = keepFailure(error); render(); });
+      });
     },
   };
 }

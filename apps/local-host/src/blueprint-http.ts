@@ -164,12 +164,13 @@ export function hostBlueprints(home: string, host: HostPersonEntry, catalog: () 
       }
       if (state) inactive(state.list(), true);
     }
-    // A scene can open a plugin and set it up in one go, so what an installed plugin declares is offered before this space has opened it.
+    // A scene can open a plugin and set it up in one go, so what an installed plugin declares is offered before this space has opened it, and is
+    // known to be on its way while the call that opened it cannot reach it yet.
     const installed = installedProjectPlugins(home).flatMap(({ record, manifest }) => record && manifest && isAvailableInstallState(record) ? [{ record, manifest }] : []);
     const switchedOff = project ? readPartitionReachSync(home, project)?.disabled ?? new Set<string>() : new Set<string>();
     const closed = installed.filter(({ manifest }) => !discovered.some(item => item.text_owner === manifest.plugin_uuid)
       && !directory.some(({ provider }) => provider.plugin_id === manifest.plugin_uuid));
-    for (const { record, manifest } of preview ? closed : []) {
+    for (const { record, manifest } of closed) {
       const declaration = manifest.settings_entries;
       const scope = declaration && manifest.actions?.find(action => action.capability_id === declaration.read.capability_id)?.action.scope;
       if (declaration) add(binding(resolveActionProviderId(record), scope === "project", declaration, record), declaration, manifest.plugin_uuid, "owner_disabled", "owner_disabled");

@@ -8,6 +8,7 @@ import { defaultPrefs, MemoryService, openMemoryLedger, purgeProjectMemories, ty
 import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { memoryServiceHome, observeMemoryBackend, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
+import { noteUse } from "./fixtures/memory-uses.js";
 
 // What the person decided and a stop cut short is finished without them (specs/memory-redesign §4.3), and what they turned
 // down does not come back by itself (MR-06).
@@ -555,4 +556,141 @@ test("the Home's database keeps no words of a suggestion or of a pair, and both 
   } finally { db.close(); }
   assert.deepEqual((await service.candidates(person())).map(item => [item.candidate_id, item.text, item.why, item.applies]), [[candidate.candidate_id, TEXT, why, { task: "shipping a hotfix" }]]);
   assert.deepEqual((await service.pairs(person())).map(pair => [pair.a.text, pair.b.text, pair.why]), [[other, "Friday is the day to deploy", "They disagree"]]);
+});
+
+/** A session of a plugin whose memory page the person is on. */
+async function onSessionPage(f: Awaited<ReturnType<typeof fixture>>, operation_id: string): Promise<MemoryCaller> {
+  const plugin_id = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id, install_id: "coding", role_id: "coding", title: "Business" });
+  return { ...person(operation_id), session_id: session.session_id, current_scene: "coding",
+    memory_session: { session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id, provider_id: plugin_id } } };
+}
+
+test("a batch given up on a session's page is finished though the plugin it was asked in is gone since", async t => {
+  const f = await fixture(t), who = await onSessionPage(f, "decided"), agent: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "agent", purpose: "task", current_scene: "common" };
+  await f.write("Keep me", "keep");
+  const { memory_id } = (await f.service().write({ ...who, operation_id: "write" }, { scope: "project", text: TEXT, kind: "convention", classification: { scenes: ["coding"], lifecycle: "session" } })).memory!;
+  await assert.rejects(f.stopping(() => cutShort).changeBatch(who, { scope: "project", action: "remove", items: [{ memory_id }] }), { code: "memory.unavailable" });
+  // An uninstalled plugin with a scene of its own leaves the plan naming a scene this Home no longer has.
+  const row = f.ledger().task("batch", LOCAL_PERSON_ACTOR_ID, "decided")!;
+  f.ledger().saveTask("batch", LOCAL_PERSON_ACTOR_ID, "decided", JSON.parse(JSON.stringify(row.body).replaceAll("coding", "plugin-gone")), row.at);
+  const service = await f.reopen();
+  assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 1, waiting: 0, failures: [] });
+  assert.deepEqual([await f.left(), await f.waiting()], [["Keep me"], []]);
+  assert.deepEqual((await service.recall(agent, { scopes: ["project"] })).items.map(item => item.text), ["Keep me"], "the others can be read again");
+});
+
+for (const how of ["move", "erase"] as const) test(`${how} that stopped once the original was gone gets its line at the next start, once`, async t => {
+  const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!, save = f.ledger().saveChange.bind(f.ledger()), kind = how === "move" ? "moved" : "edited";
+  const saving = t.mock.method(f.ledger(), "saveChange", (record: Parameters<typeof save>[0]) => { if (record.kind === kind) throw new Error("stopped"); return save(record); });
+  await assert.rejects(f.service().change(person("decided"), how === "move" ? { action: "move", memory_id: memory.memory_id, to: "personal" } : { action: "erase", memory_id: memory.memory_id, passage: "full smoke test" }), how === "move" ? /stopped/ : { code: "memory.unavailable" });
+  saving.mock.restore();
+  const service = await f.reopen(), lines = async () => (await service.changes(person(), { scope: "all" })).filter(change => change.kind === kind).map(change => [change.text, change.by]);
+  assert.deepEqual([f.ledger().removed(memory.memory_id), await lines()], [true, []]);
+  await service.resumeUnfinished(person(), ["project-a"]);
+  assert.deepEqual(await lines(), [[how === "move" ? TEXT : "Deploys wait for the ••••", "person"]]);
+  assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 0, waiting: 0, failures: [] });
+  assert.equal((await lines()).length, 1);
+});
+
+for (const action of ["update", "disable", "enable"] as const) test(`an undo of ${action} that stopped while it was written down is not offered again after the next start`, async t => {
+  const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!, service = f.service();
+  if (action === "enable") await service.change(person("off"), { action: "disable", memory_id: memory.memory_id });
+  const done = (await service.change(person("asked"), { action, memory_id: memory.memory_id, ...(action === "update" ? { text: "Something else" } : {}) })).change;
+  const ledger = f.ledger(), save = ledger.saveChange.bind(ledger);
+  const saving = t.mock.method(ledger, "saveChange", (record: Parameters<typeof save>[0]) => { if (record.change_id === done.change_id && record.state === "undone") throw new Error("stopped"); return save(record); });
+  await assert.rejects(service.undo(person("undo"), done.change_id), /stopped/); saving.mock.restore();
+  const next = await f.reopen(); await next.resumeUnfinished(person(), ["project-a"]);
+  const changes = await next.changes(person(), { scope: "project" });
+  assert.deepEqual(changes.filter(change => change.change_id === done.change_id).map(change => [change.state, change.undoable]), [["undone", false]]);
+  assert.equal(changes.length, action === "enable" ? 4 : 3, "and the undo has its own line, once");
+});
+
+for (const having of ["nothing more", "a message it came from", "a suggestion about it", "a pause it was imported with", "a version nothing recorded"] as const) test(`a deleted project's memories all go, though one it had named, with ${having}, was removed meanwhile`, async t => {
+  const originals = originalMemorySources(["project-a"]), f = await memoryServiceHome(t, { projects: ["project-a"], sources: originals.port }), service = await f.open();
+  let one = (await service.write(person("one"), { scope: having === "a pause it was imported with" ? "personal" : "project", text: "One", kind: "convention" }, having === "a message it came from" ? { sources: [originals.add("session:x:one", "One")] } : {})).memory!;
+  if (having === "a pause it was imported with") {
+    await service.change(person("off"), { action: "disable", memory_id: one.memory_id });
+    await service.importScope(person("import"), "project", await service.exportScope(person(), "personal"));
+    one = (await service.list(person(), { scope: "project" })).items[0]!;
+  }
+  if (having === "a version nothing recorded") await f.raw().setMeta({ scope: "project", owner: "project-a", memory_id: one.memory_id, expected_version: one.version, operation_id: "unrecorded", meta: (await f.raw().list("project", "project-a"))[0]!.meta });
+  await service.write(person("two"), { scope: "project", text: "Two", kind: "convention" });
+  if (having === "a suggestion about it") await service.propose(person("suggest"), { scope: "project", text: "One, but better", kind: "convention", basis: "inferred", why: "Seen", from: "work", supersedes: one.memory_id });
+  const deletion = (backend: MemoryBackendPort) => purgeProjectMemories({ backend, ledger: f.ledger(), caller: person("delete-project") }, "project-a"), left = async () => (await f.raw().list("project", "project-a")).map(entry => entry.text);
+  await assert.rejects(deletion(observeMemoryBackend(f.raw(), bound => ({ ...bound, previewMutation: stop }))), /stopped/);
+  await service.change(person("removed"), { action: "remove", memory_id: one.memory_id });
+  await deletion(f.raw());
+  assert.deepEqual([await left(), await f.raw().candidates.list("project", "project-a")], [[], []]);
+});
+
+test("a memory saved after a project's deletion named what goes still stops it, before anything is decided", async t => {
+  const f = await fixture(t), deletion = (backend: MemoryBackendPort) => purgeProjectMemories({ backend, ledger: f.ledger(), caller: person("delete-project") }, "project-a");
+  await f.write("One", "one");
+  await assert.rejects(deletion(observeMemoryBackend(f.raw(), bound => ({ ...bound, previewMutation: stop }))), /stopped/);
+  await f.write("Two", "two");
+  await assert.rejects(deletion(f.raw()), { code: "memory.conflict" });
+  assert.deepEqual([(await f.left()).sort(), f.ledger().forgetting.read().decisions], [["One", "Two"], []]);
+});
+
+test("an accepted suggestion that clearing its session took away may be suggested again; one the person turned down may not", async t => {
+  const sourceSession = (ref: { event_id: string }) => ref.event_id.startsWith("session:") ? ref.event_id.split(":")[1] : undefined, originals = originalMemorySources(["project-a"]);
+  const f = { ...await memoryServiceHome(t, { projects: ["project-a"], sources: originals.port, sourceSession }) }, service = await f.open();
+  const who = await onSessionPage({ ...f } as Awaited<ReturnType<typeof fixture>>, "clear"), suggest = (id: string, text: string, session: string) => service.propose(person(id),
+    { scope: "personal", text, kind: "preference", basis: "inferred", why: "Said in this work", from: "extraction" }, { sources: [originals.add(`session:${session}:${id}`, text)] });
+  // One waiting beside it with the same words is settled with it.
+  const first = await suggest("first", "Reports start with the risks", who.session_id!);
+  f.ledger().saveCandidate({ ...f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(note => note.candidate_id === first.candidate_id)!, candidate_id: "twin" });
+  const accepted = await service.accept(person("accept"), first.candidate_id);
+  f.ledger().saveCandidate({ ...f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(note => note.candidate_id === "twin")!, state: "discarded", memory_id: accepted.memory!.memory_id });
+  await service.discard(person("no"), (await suggest("second", "Reports end with a joke", who.session_id!)).candidate_id);
+  assert.equal((await service.sessionClear.clear(who)).complete, true);
+  assert.equal((await suggest("again", "Reports start with the risks", "other")).state, "pending");
+  await assert.rejects(suggest("again-no", "Reports end with a joke", "other"), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" });
+});
+
+test("a memory moved or partly erased still answers for the messages it came from: forgotten later, they do not bring it back", async t => {
+  const originals = originalMemorySources(["project-a"]), f = await memoryServiceHome(t, { projects: ["project-a"], sources: originals.port }), service = await f.open();
+  for (const [how, request, scope, owner] of [["move", { action: "move", to: "personal" }, "personal", LOCAL_PERSON_ACTOR_ID], ["erase", { action: "erase", passage: "short" }, "project", "project-a"]] as const) {
+    const text = `Answer in short sentences (${how})`, said = originals.add(`session:x:${how}`, text), refs = [{ event_id: said.event_id, version: said.version }];
+    const memory = (await service.write(person(`write-${how}`), { scope: "project", text, kind: "preference" }, { sources: [said] })).memory!;
+    const copy = (await service.change(person(how), { memory_id: memory.memory_id, ...request })).memory!;
+    assert.deepEqual(f.ledger().sources(LOCAL_PERSON_ACTOR_ID, copy.memory_id), refs);
+    await service.change(person(`forget-${how}`), { action: "remove", memory_id: copy.memory_id });
+    assert.equal(service.sourceAllowed(LOCAL_PERSON_ACTOR_ID, scope, owner, refs), false, how);
+  }
+});
+
+test("a paused memory whose import stopped before the pause is paused when the same package is imported again; one the person switched on since stays on", async t => {
+  const f = await fixture(t), service = f.service(), saved = (await f.write(TEXT, "write")).memory!;
+  await service.change(person("off"), { action: "disable", memory_id: saved.memory_id });
+  const pack = await service.exportScope(person(), "project"), states = async () => (await f.raw().list("personal", LOCAL_PERSON_ACTOR_ID)).map(entry => entry.disabled?.reason ?? "active");
+  await assert.rejects(f.stopping(() => ({ disable: stop })).importScope(person("import"), "personal", pack), { code: "memory.conflict" });
+  assert.deepEqual(await states(), ["active"]);
+  assert.deepEqual([await service.importScope(person("again"), "personal", pack), await states()], [{ written: 0, skipped: 1, refused: 0 }, ["person"]]);
+  await service.change(person("on"), { action: "enable", memory_id: (await f.raw().list("personal", LOCAL_PERSON_ACTOR_ID))[0]!.memory_id });
+  assert.deepEqual([(await service.importScope(person("once-more"), "personal", pack)).skipped, await states()], [1, ["active"]]);
+});
+
+test("an import pauses nothing that is in use: not an active entry of the same package, nor one another package brought", async t => {
+  const f = await fixture(t), service = f.service(), states = async () => (await f.raw().list("personal", LOCAL_PERSON_ACTOR_ID)).map(entry => entry.disabled?.reason ?? "active");
+  const memory = (await f.write(TEXT, "write")).memory!, active = await service.exportScope(person(), "project");
+  await service.change(person("off"), { action: "disable", memory_id: memory.memory_id });
+  const paused = await service.exportScope(person(), "project"), both = { ...active, entries: [...active.entries, ...paused.entries] };
+  assert.deepEqual([await service.importScope(person("both"), "personal", both), await states()], [{ written: 1, skipped: 1, refused: 0 }, ["active"]]);
+  assert.deepEqual([(await service.importScope(person("both-again"), "personal", both)).skipped, (await service.importScope(person("paused"), "personal", paused)).skipped, await states()], [2, 1, ["active"]]);
+});
+
+test("an AI of one project is told neither what a memory was used for in another nor how many were kept where it may not read", async t => {
+  const f = await fixture(t), service = f.service(), agent: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "agent", current_scene: "common" };
+  const memory = (await service.write(person("write"), { scope: "personal", text: TEXT, kind: "preference" })).memory!;
+  noteUse(f.ledger(), memory.memory_id, { work_id: "elsewhere", title: "Acquisition of Contoso" });
+  assert.match((await service.list(person(), { scope: "personal" })).items[0]!.last_used!.title, /Contoso/);
+  for (const answer of [await service.list(agent, { scope: "all" }), await service.write(agent, { scope: "personal", text: TEXT, kind: "preference", said: TEXT }, { originals: [TEXT] })]) {
+    assert.ok(JSON.stringify(answer).includes(memory.memory_id)); assert.doesNotMatch(JSON.stringify(answer), /Contoso|elsewhere/);
+  }
+  f.ledger().saveChange({ ...f.ledger().changesOf(memory.memory_id)[0]!, change_id: "automatic", kind: "auto_kept" });
+  const kept = async (caller: MemoryCaller) => (await service.list(caller, { scope: "all" })).counts.auto_this_week;
+  assert.equal(await kept(agent), 1);
+  service.savePrefs(person(), "personal", { consumers: { agent: false } });
+  assert.deepEqual([await kept(agent), await kept(person())], [0, 1]);
 });

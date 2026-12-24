@@ -107,7 +107,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "blueprints", handle: ({ request, response, url, serverOptions, localHost, controlToken, composition }) =>
     handleBlueprintHttp(request, response, url, localHost, controlToken, composition, undefined, serverOptions.assertAccountCurrent) },
   { id: "onboarding", handle: ({ request, response, url, serverOptions, projectCount, localHost, controlToken, composition }) =>
-    composition.handleOnboarding(request, response, url, serverOptions.homeDirectory, projectCount, localHost, controlToken, serverOptions.assertAccountCurrent) },
+    composition.handleOnboarding(request, response, url, serverOptions.homeDirectory, projectCount, localHost, controlToken, serverOptions.assertAccountCurrent, serverOptions.chooseDirectory) },
   { id: "component-board", handle: ({ request, response, url, composition }) => handleComponentBoardHttp(request, response, url, composition.PAGE_CSP, composition.appearance) },
   { id: "settings-home", handle: ({ request, response, url }) => {
     if (!(request.method === "GET" && url.pathname === "/settings")) return false;

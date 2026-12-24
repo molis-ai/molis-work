@@ -457,6 +457,7 @@ test("PR-35 P1-43 S3-3-P1-14 custom-page block refresh releases surface_text gra
     async offerApi() { return {}; },
     offers: () => ({ refresh() {}, clear() {} }),
     async words() {},
+    async keepWords() {},
     async read(_suffix, body) {
       sentBodies.push(body);
       if (body && typeof body === "object" && "release_text" in (body as Record<string, unknown>)) return {} as never;

@@ -17,7 +17,7 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { AssistantRelations } from "./assistant-relations.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
-import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -26,6 +26,7 @@ import { attentionChanged } from "../attention-reader.js";
 import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
 import { PersonNotices } from "../notifications/person-notices.js";
 import { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE } from "../home-plugin-store.js";
+import type { TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { isDeepStrictEqual } from "node:util";
 
@@ -155,6 +156,8 @@ export interface StoredCard {
   reference: { capability_id: string; provider_id: string };
   input: unknown;
   input_schema: Record<string, unknown>;
+  /** The plugin whose dictionary names the input's fields, as the card was drafted (`draftActionCard`). */
+  text_owner?: TextOwner;
   editable: string[];
   missing: Array<{ field: string; question: string }>;
   status: "ready" | "needs-input" | "running" | "done" | "failed" | "unknown" | "stale" | "dismissed";
@@ -346,9 +349,6 @@ class AssistantStoreEntries {
     return local?.title ?? (rows.length ? String(rows[0]!.value) : null);
   }
 
-  rules(actorId: string): AssistantRule[] { return JSON.parse(this.setting(actorId, "attention_rules") ?? "[]") as AssistantRule[]; }
-
-  setRules(actorId: string, rules: readonly AssistantRule[]): void { this.setSetting(actorId, "attention_rules", JSON.stringify(rules)); }
 }
 
 export class AssistantStore extends AssistantStoreEntries {

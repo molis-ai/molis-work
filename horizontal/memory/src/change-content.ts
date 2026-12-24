@@ -2,7 +2,7 @@ import type { MemoryChangeRecord } from "@molis-ai/molis-work-contracts/services
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fromEntryMeta } from "./facts.js";
 import type { MemoryForgettingApi } from "./forgetting.js";
-import { isErrorCode, optSignal, refusedAsNothing, withoutContent, type MemoryBackendEntry, type MemoryBackendPort } from "./support.js";
+import { isErrorCode, isUnreadableRow, optSignal, refusedAsNothing, withoutContent, type MemoryBackendEntry, type MemoryBackendPort } from "./support.js";
 
 type Version = Pick<MemoryBackendEntry, "version" | "text" | "meta">;
 
@@ -23,12 +23,16 @@ export const mergedReason = (text: string | undefined): string => text === undef
  */
 export async function readChangeContent(ports: { backend: MemoryBackendPort; forgetting: Pick<MemoryForgettingApi, "readPhase"> },
   changes: readonly MemoryChangeRecord[], signal?: AbortSignal): Promise<MemoryChangeRecord[]> {
-  const kept = new Map<string, readonly Version[]>();
+  const kept = new Map<string, readonly Version[]>(), unreadable = new Set<string>();
   for (const { content, memory_id, merged, scope, owner } of changes) for (const id of content ? [memory_id, merged?.memory_id] : []) {
     if (!id || kept.has(id)) continue;
-    // Removed since the log was read: nothing is left to read back. Any other failure stands.
+    // Removed since the log was read: nothing is left to read back. One damaged memory leaves the other changes as they are. Any other failure stands.
     kept.set(id, await refusedAsNothing(ports.backend.history({ scope, owner, memory_id: id, ...optSignal(signal) }).then(page => page.revisions,
-      error => { if (isErrorCode(error, "agent.memory_missing")) return []; throw error; })));
+      error => {
+        if (isUnreadableRow(error)) unreadable.add(id);
+        else if (!isErrorCode(error, "agent.memory_missing")) throw error;
+        return [];
+      })));
   }
   signal?.throwIfAborted();
   const forgetting = ports.forgetting.readPhase();
@@ -41,9 +45,9 @@ export async function readChangeContent(ports: { backend: MemoryBackendPort; for
     const own = at(memory_id, change.applied_version);
     const evidence = own && fromEntryMeta({ memory_id, scope: change.scope, owner: change.owner, meta: own.meta, created_at_ms: 0, updated_at_ms: 0 })?.evidence || [];
     const quoted = evidence.filter(item => item.kind === (content.reason === "said" ? "said" : "work")).at(-1)?.text;
-    return { ...change, ...(own ? { text: own.text } : kept.get(memory_id)?.length ? { text_expired: true as const } : {}),
+    return { ...change, ...(own ? { text: own.text } : kept.get(memory_id)?.length ? { text_expired: true as const } : unreadable.has(memory_id) ? { text_unreadable: true as const, undoable: false } : {}),
       ...(content.evidence && evidence.length ? { trigger_evidence: evidence } : {}),
-      ...(merged && gone(merged.memory_id) ? { undoable: false } : {}),
+      ...(merged && (gone(merged.memory_id) || unreadable.has(merged.memory_id)) ? { undoable: false } : {}),
       reason: content.reason === "merged" ? mergedReason(merged && at(merged.memory_id, merged.version)?.text)
         : content.reason && quoted !== undefined ? (content.reason === "said" ? saidReason : basisReason)(quoted) : change.reason };
   });

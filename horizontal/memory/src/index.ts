@@ -3,7 +3,7 @@ export {
   type MemoryBackendPort, type MemoryCaller, type MemoryServicePorts, type MemoryProposal, type MemoryLearned,
 } from "./service.js";
 export { memoryDuplicateState } from "./mutations.js";
-export { memoryErrors } from "./support.js";
+export { isUnreadableRow, memoryErrors } from "./support.js";
 export { purgeProjectMemories, type MemoryForgettingPhase } from "./forgetting.js";
 export { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_GATE_RULE, MEMORY_UPKEEP_RULE,
   callerClassAllowed, memoryClassReadAllowed, memoryClassReadPossible, memoryClassFormationAllowed } from "./policy.js";

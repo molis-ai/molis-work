@@ -59,7 +59,7 @@ function sourceWord(ui: Ui, steps: readonly WorkflowStep[], source: ValueSource 
 }
 
 /** One underlined word. `about` is what its menu changes; the step a value comes from is named so pointing at the word can light it. */
-const word = (step: string, about: string, inner: string, from?: string) => `<button type="button" class="wf-word" data-wf="word" data-step="${esc(step)}" data-about="${esc(about)}"${from ? ` data-from="${esc(from)}"` : ""}`
+export const word = (step: string, about: string, inner: string, from?: string) => `<button type="button" class="wf-word" data-wf="word" data-step="${esc(step)}" data-about="${esc(about)}"${from ? ` data-from="${esc(from)}"` : ""}`
   + ` aria-haspopup="dialog"${inner ? "" : " data-empty"}>${inner || t("workflows.say.choose")}</button>`;
 
 const valueWord = (ui: Ui, steps: readonly WorkflowStep[], step: WorkflowStep, field: string, source: ValueSource | undefined) =>

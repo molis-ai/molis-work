@@ -169,6 +169,8 @@ export interface MolisWorkSettingsView {
   /** 评测: the text models a round can use, the Assistant's own first. */
   /** The text models a round can be done with; `default`: the one the Assistant uses when none is named. */
   evaluation_models?: readonly { readonly provider_id: string; readonly provider_name: string; readonly model_id: string; readonly default?: boolean }[];
+  /** 通知: every kind that can reach the person, the levels they chose and their quiet times. */
+  notifications?: import("@molis-ai/molis-work-contracts/services/notifications").NotificationSettings;
   /** Project plugins enabled for the settings context. */
   enabled_plugins?: readonly string[];
   /** The plugins this Home and the context project run, then the market's; a page that points at a plugin finds it here. */

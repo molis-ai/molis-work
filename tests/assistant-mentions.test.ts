@@ -63,7 +63,7 @@ test("an object picked with “@” is checked with its owner and read by it bef
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => agentHost,
+  const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => agentHost,
     authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user")),
     // The person's own authority in the work's scope, as the web Host gives it.
     scopeActions: async work => {

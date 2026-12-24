@@ -1,3 +1,4 @@
+import { toldNow } from "./fixtures/told-now.js";
 import { personalPartition } from "./fixtures/assistant-partition.js";
 import { testProjectReference } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
@@ -47,7 +48,7 @@ async function fixture(t: TestContext) {
     await rm(home, { recursive: true, force: true });
   });
   const ports: AssistantHttpPorts = { localHost: local, homeDirectory: home, projectReference: testProjectReference(local, home), agentHost: agents.agentHost,
-    agentReady: async () => {}, projectTitle: async () => null, pages: async () => [] };
+    agentReady: async () => {}, projectTitle: async () => null, };
   return { home, local, agents, ports, entries, warnings };
 }
 
@@ -147,7 +148,7 @@ test("RAC-116: rule action registration refusal logs once, keeps the cached serv
   let attempts = 0;
   const rejected = t.mock.method(f.local, "actionRegistry", () => ({
     registerProvider: (input: Parameters<typeof register>[0]) => {
-      if (input.definitions.some(definition => definition.capability_id === "assistant.rules.list")) { attempts++; throw failure; }
+      if (input.definitions.some(definition => definition.capability_id === "assistant.followups.list")) { attempts++; throw failure; }
       return register(input);
     },
   }));
@@ -164,7 +165,7 @@ test("RAC-116: rule action registration refusal logs once, keeps the cached serv
   assert.notEqual(fresh, entry);
   assert.deepEqual(await fresh.service.list(), []);
   const views = await f.local.homeActionClient().discover({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["assistant:read"] });
-  assert.ok(views.some(view => view.capability_id === "assistant.rules.list"), "the next fresh service registers its real rule actions");
+  assert.ok(views.some(view => view.capability_id === "assistant.followups.list"), "the next fresh service registers its real rule actions");
   assert.equal(f.entries.filter(item => item.event === "rule_actions_registration_failed").length, 1);
   assert.deepEqual(f.warnings, []);
 });
@@ -225,28 +226,28 @@ async function questionnaire(t: TestContext, f: Awaited<ReturnType<typeof httpFi
 test("RAC-116-01: a settlement storage failure keeps the real HTTP notice and logs once; the next request settles it once and empty reads are quiet", { timeout: 60_000 }, async t => {
   const f = await httpFixture(t);
   try {
-    const empty = await f.request("/api/assistant/notices"); assert.equal(empty.status, 200); assert.deepEqual((await empty.json()).notices, []);
+    const empty = await f.request("/api/attention"); assert.equal(empty.status, 200); assert.deepEqual((await empty.json()).notifications.items, []);
     const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     await f.service.list();
-    assert.ok(f.store.notices.raise("done", personalPartition.project_id, { work_id: work.work_id, work_title: PRIVATE_TEXT, kind: "completed", text: { original: PRIVATE_TEXT } }, "catch-notice"));
-    const [notice] = f.store.notices.open();
+    assert.ok(f.store.notices.raise("done", personalPartition.project_id, { work_id: work.work_id, text: { literal: PRIVATE_TEXT } }, "catch-notice"));
+    const [notice] = toldNow(f.store.notices);
     assert.ok(notice);
     // Only the result owner's observation is supplied; the settlement service, its failed write and persisted notice are real.
     t.mock.method(f.service.reads, "workObjects", async () => [{ relation: "result", subject: { kind: "note", id: "result" }, title: "result", recorded_revision: "1",
-      current_revision: "2", recorded_at: notice.created_at, state: "changed" }]);
+      current_revision: "2", recorded_at: notice.arrived_at, state: "changed" }]);
     const settle = f.store.notices.settle.bind(f.store.notices), failure = privateFailure();
     let refuse = true, attempts = 0, failureCallId: string | undefined;
     t.mock.method(f.store.notices, "settle", (...args: Parameters<typeof settle>) => { attempts++; if (refuse) { failureCallId = currentCallId(); throw failure; } return settle(...args); });
-    const failed = await f.request("/api/assistant/notices"); assert.equal(failed.status, 200);
-    assert.deepEqual((await failed.json()).notices.map((item: { notice_id: string }) => item.notice_id), [notice.notice_id]);
+    const failed = await f.request("/api/attention"); assert.equal(failed.status, 200);
+    assert.deepEqual((await failed.json()).notifications.items.map((item: { notification_id: string }) => item.notification_id), [notice.notification_id]);
     assert.equal(attempts, 1, "the catch does not retry the settlement");
-    assert.equal(f.store.notices.open().length, 1, "the failed write did not settle anything");
+    assert.equal(toldNow(f.store.notices).length, 1, "the failed write did not settle anything");
     assert.ok(failureCallId, "the actual HTTP storage failure has an open call scope");
     warning(f.entries, "assistant", "handled_notices_settlement_failed", failure, failureCallId);
     refuse = false;
-    const recovered = await f.request("/api/assistant/notices"); assert.equal(recovered.status, 200); assert.deepEqual((await recovered.json()).notices, []);
-    assert.equal(attempts, 2); assert.deepEqual(f.store.notices.open(), []);
-    const again = await f.request("/api/assistant/notices"); assert.equal(again.status, 200); assert.deepEqual((await again.json()).notices, []);
+    const recovered = await f.request("/api/attention"); assert.equal(recovered.status, 200); assert.deepEqual((await recovered.json()).notifications.items, []);
+    assert.equal(attempts, 2); assert.deepEqual(toldNow(f.store.notices), []);
+    const again = await f.request("/api/attention"); assert.equal(again.status, 200); assert.deepEqual((await again.json()).notifications.items, []);
     assert.equal(attempts, 2, "the one notice is not settled twice");
     assert.equal(f.entries.filter(entry => entry.event === "handled_notices_settlement_failed").length, 1);
     assert.deepEqual(f.warnings, []);

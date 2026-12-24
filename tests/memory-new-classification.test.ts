@@ -20,7 +20,7 @@ const caller = (operation_id: string, extra: Partial<MemoryCaller> = {}): Memory
 
 async function fixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-new-classification-"));
-  // A current Home has its forgetting file before its ledger.
+  // A current Home had its storage owner before its ledger.
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   storageOwner.release();
   let ledger = openMemoryLedger({ homeDirectory: home });

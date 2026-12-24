@@ -93,6 +93,11 @@ export type LocalPermissionService = UnifiedPermissionService & {
   applySync(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void;
   /** Updates non-authorizing audit metadata (`coverage_json`) on an existing stored allow row; returns false if the grant no longer exists. */
   updateGrantCoverageSync(grantId: string, update: (current: Readonly<Record<string, unknown>> | undefined) => Readonly<Record<string, unknown>>): boolean;
+  /**
+   * Ends what a person let run by itself (`capability.runsByItself`), and nothing else, without the person: its plugin says that the work is no
+   * longer what they agreed to, or is gone. It only takes away (C-05 is about who may give); `onRevoked` hears it like any other (C-09).
+   */
+  endUnattended(grantId: string): Promise<void>;
   /** Monotonic revocation counter bumped on every committed revocation (`C-09`), so in-flight calls reject same-value regrants without leaking listeners. */
   revocationEpoch(): number;
   /** Whether `(scopeKey, subjectKey, capability)` saw any committed revocation strictly after `epoch`. */
@@ -632,6 +637,11 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
         rememberRow(state, { ...row, coverage_json: nextCoverage });
       }
       return true;
+    }),
+    endUnattended: grantId => confirmWithdrawal(pending => {
+      ensureLoaded(state);
+      if (state.byId.get(grantId)?.capability !== capabilities.runsByItself) return;
+      writeGrants(state, db => { applyRevokeInTx(state, db, grantId); }, pending);
     }),
     revocationEpoch: () => state.revocationSeq,
     revokedSince: (epoch, scopeKey, subjectKey, capability) => (state.lastRevokedAt.get(keyOf(scopeKey, subjectKey, capability)) ?? 0) > epoch,

@@ -19,7 +19,7 @@ test("every registered system action, including page-only and installation-speci
   await agent.ready;
   await host.shelf?.ready();
   assistantServiceFor({ localHost: host, homeDirectory: home, projectReference: testProjectReference(host, home),
-    agentHost: agent.agentHost, agentReady: () => agent.ready, projectTitle: async () => project.display_name, pages: async () => [] });
+    agentHost: agent.agentHost, agentReady: () => agent.ready, projectTitle: async () => project.display_name, });
 
   // A connection supplies the resource, but the Host names the operation that reads it. No server is contacted.
   const connectionId = randomUUID();

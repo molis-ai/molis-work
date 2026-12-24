@@ -177,6 +177,7 @@ async function loadRecoveryEvents(c: EventRecoveryCtx, reselect = false) {
       fallback: globalThis.t.text("workbench.plugin-event-recovery.could-not-load-plugin-notifications-please-refresh"),
     });
     if (epoch !== c.seq) return;
+    const before = c.rows.length;
     c.rows = body.pending || [];
     paintEventRecoveryLists(c.root, c.rows, body.history || []);
     c.stat.classList.remove("mw-loading");
@@ -190,7 +191,8 @@ async function loadRecoveryEvents(c: EventRecoveryCtx, reselect = false) {
     }
     c.fresh = true;
     syncRecoveryControls(c);
-    document.dispatchEvent(new CustomEvent("molis-work:plugin-events", { detail: { pending: c.rows.length } }));
+    // What is said about them is over, or says something else, once the page looks at what waits again.
+    if (c.rows.length !== before) document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
     revealRecoveryList(c);
   } catch (cause) {
     if (epoch === c.seq && !signal?.aborted && c.life.alive) {

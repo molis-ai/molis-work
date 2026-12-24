@@ -11,6 +11,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability, mcpActionReference, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { UnattendedCoverage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import {
   AGENT_AUTHORIZATIONS_PROVIDER_ID,
@@ -427,6 +428,18 @@ function voiceTranscriptionAuthorization(grant: PermissionGrantRecord): Authoriz
   };
 }
 
+/** Work of a plugin the person let run with nobody there (S-unattended-work): what it may do by itself, each action by its title. */
+function unattendedAuthorization(ports: AuthorizationManagementPorts, grant: PermissionGrantRecord): AuthorizationEntry {
+  const coverage = grant.coverage as unknown as UnattendedCoverage, { subjectLabel } = grant, projectId = grant.scope.kind === "partition" ? grant.scope.partitionId : null;
+  return {
+    owner: "unattended-work", id: grant.grantId, expected: grant.grantId, project_id: projectId,
+    title: subjectLabel && "literal" in subjectLabel && subjectLabel.literal ? subjectLabel.literal : grant.subjectKey, actor: coverage.plugin_uuid,
+    scope: [...new Set(coverage.uses.map(({ action }) => actionTitle(ports, action, projectId)))],
+    mode: "automatic", lifetime: "ongoing", expires_at: null, status: "active", source: personSource(grant), recent_use_at: null, changes: ["revoke"],
+  };
+}
+
+const unattendedQuery = { capabilityPrefix: capability.runsByItself, effect: "allow" as const };
 const voiceQuery = { scopeKey: "home" as const, capabilityPrefix: capability.voiceTranscription, effect: "allow" as const };
 const unsandboxedQuery = { scopeKey: "home" as const, capabilityPrefix: capability.commandsWithoutSandbox, effect: "allow" as const };
 
@@ -451,8 +464,11 @@ async function actionTitles(ports: AuthorizationManagementPorts, ref: LocalHostP
 
 function grantTitle(ports: AuthorizationManagementPorts, grant: PermissionGrantRecord): string | undefined {
   const target = mcpActionReference(grant.capability);
-  if (!target) return undefined;
-  const projectId = grantProjectId(grant);
+  return target ? actionTitle(ports, target, grantProjectId(grant)) : undefined;
+}
+
+/** What an action is called where the project has it running, else as its installed plugin declares it; no project is opened to say so. */
+function actionTitle(ports: AuthorizationManagementPorts, target: ExactActionReference, projectId: string | null): string {
   const ref = projectId ? ports.projects.get(projectId) : undefined;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   const live = ports.host.inspectActionMetadata(caller, ref).find(view => view.capability_id === target.capability_id && view.provider.provider_id === target.provider_id)?.action.title;
@@ -528,6 +544,7 @@ async function listAuthorizations(ports: AuthorizationManagementPorts, filter: A
     "voice-transcription": async () => service
       ? (await service.listGrants(caller, voiceQuery)).items.filter(row => row.capability === capability.voiceTranscription).map(voiceTranscriptionAuthorization)
       : [],
+    "unattended-work": async () => service ? (await service.listGrants(caller, unattendedQuery)).items.map(row => unattendedAuthorization(ports, row)) : [],
   };
   const owners = AUTHORIZATION_OWNERS.filter(owner => !filter.owners?.length || filter.owners.includes(owner));
   const results = await Promise.allSettled(owners.map(owner => reads[owner]()));
@@ -574,23 +591,25 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
     case "browser":
     case "command":
     case "unsandboxed-commands":
-    case "voice-transcription": {
+    case "voice-transcription":
+    case "unattended-work": {
       const service = ports.host.permissions?.service;
       if (!service) throw missing();
       const query = key.owner === "command" ? { capabilityPrefix: "exec:cmd:", effect: "allow" as const }
         : key.owner === "unsandboxed-commands" ? unsandboxedQuery : key.owner === "voice-transcription" ? voiceQuery
-          : { scopeKey: "home" as const, capabilityPrefix: capability.operateSurface };
+          : key.owner === "unattended-work" ? unattendedQuery : { scopeKey: "home" as const, capabilityPrefix: capability.operateSurface };
       const grant = (await service.listGrants(caller, query)).items.find(row =>
         row.grantId === key.id
         && (key.owner === "command" || key.owner === "unsandboxed-commands" && row.capability === capability.commandsWithoutSandbox
-          || key.owner === "voice-transcription" && row.capability === capability.voiceTranscription
+          || key.owner === "voice-transcription" && row.capability === capability.voiceTranscription || key.owner === "unattended-work"
           || row.capability === capability.operateSurface && row.subjectKey.startsWith(key.owner === "desktop-app" ? "desktop_app:" : "browser:")));
       if (!grant) throw missing();
-      const recent = key.owner === "browser" || key.owner === "unsandboxed-commands" || key.owner === "voice-transcription" ? undefined
+      const recent = key.owner !== "command" && key.owner !== "desktop-app" ? undefined
         : await ports.agents().then(host => host.reviews.recentAuthorizationUses()).catch(() => undefined);
       const current = key.owner === "desktop-app" ? desktopAppAuthorization(grant, recent)
         : key.owner === "browser" ? browserSiteAuthorization(grant)
           : key.owner === "unsandboxed-commands" ? unsandboxedCommandsAuthorization(grant) : key.owner === "voice-transcription" ? voiceTranscriptionAuthorization(grant)
+            : key.owner === "unattended-work" ? unattendedAuthorization(ports, grant)
             : commandAuthorization(grant, recent);
       if (!canManage(ports, current.project_id)) throw missing();
       const actorTitle = SELF_NAMED.has(key.owner) ? current.actor

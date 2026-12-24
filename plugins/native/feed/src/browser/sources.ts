@@ -24,6 +24,7 @@ const RUN_FAILURE: Readonly<Record<FeedRunFailure, string>> = Object.freeze({
   not_feed: "feed.run.not-rss-atom",
   unusable: "feed.run.unusable-response",
   unavailable: "feed.run.source-unavailable",
+  search_quota: "feed.run.search-quota",
 });
 
 function showSyncResult(host: FeedPage["host"], { created, deduped, run }: SyncAnswer): void {

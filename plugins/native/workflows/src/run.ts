@@ -1,7 +1,7 @@
 import type { ActionMetadata, ActionResultPresentation, BackgroundJobStep, DeclaredUndo, EntityRef, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
-import { OPEN_RUN_STATES, type EachStep, type RunState, type WorkflowStep } from "./shape.js";
+import { OPEN_RUN_STATES, type EachStep, type RunState, type StartedBy, type WorkflowStart, type WorkflowStep } from "./shape.js";
 import type { StepResults } from "./steps.js";
 import { definitionAt, flatSteps, laneSteps } from "./tree.js";
 
@@ -78,6 +78,8 @@ export interface WorkflowRun {
   readonly workflow_id: string;
   readonly title: string;
   readonly state: RunState;
+  /** Set when it started by itself. */
+  readonly by?: StartedBy;
   /** The steps as they were when it started; later edits to the workflow do not rewrite it. */
   readonly definition: readonly WorkflowStep[];
   /** One for every step it goes through, those inside paths too, in the order of `laneSteps`. */
@@ -91,6 +93,7 @@ export interface Workflow {
   readonly workflow_id: string;
   readonly title: string;
   readonly steps: readonly WorkflowStep[];
+  readonly start?: WorkflowStart;
   readonly revision: number;
   readonly created_at: string;
   readonly updated_at: string;
@@ -115,8 +118,8 @@ export const resultsOf = (run: Pick<WorkflowRun, "steps" | "outer">): StepResult
 /** All the steps of the workflow, for a run or for one thing in it. */
 export const wholeOf = (run: WorkflowRun): readonly WorkflowStep[] => (run.outer?.run ?? run).definition;
 
-export function newRun(workflow: Pick<Workflow, "workflow_id" | "title" | "steps">, run_id: string, at: string): WorkflowRun {
-  return { run_id, workflow_id: workflow.workflow_id, title: workflow.title, state: "running", definition: workflow.steps,
+export function newRun(workflow: Pick<Workflow, "workflow_id" | "title" | "steps">, run_id: string, at: string, by?: StartedBy): WorkflowRun {
+  return { run_id, workflow_id: workflow.workflow_id, title: workflow.title, state: "running", ...(by ? { by } : {}), definition: workflow.steps,
     steps: queued(workflow.steps), created_at: at, updated_at: at };
 }
 const queued = (steps: readonly WorkflowStep[]): RunStep[] => laneSteps(steps).map(step => ({ step_id: step.step_id, state: "queued" }));
@@ -216,6 +219,9 @@ export function stoppedRun(run: WorkflowRun, at: string): WorkflowRun {
   return { ...run, state: stoodAt(run) ?? (currentStep(run) < 0 ? "done" : "stopped"), steps: run.steps.map(({ back, ...step }): RunStep => back ? { ...step, state: "done" } : PASSED.includes(step.state) ? step
     : step.attempted_at ? { ...step, state: "checking" } : { ...step, state: "skipped", ended_at: at }) };
 }
+
+/** Whether it is the workflow's own to go on with: nobody pressed for it, and the person has not taken it up since. */
+export const goesByItself = ({ by }: Pick<WorkflowRun, "by">): boolean => !!by && !by.taken;
 
 /** The Home closed, or the app quit, while it ran: a step that had called something that changes things is to be checked, any other is tried again. */
 export function interruptedRun(run: WorkflowRun): WorkflowRun {

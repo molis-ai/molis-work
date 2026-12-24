@@ -1,5 +1,6 @@
 import type { CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { EntityRef, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 
 /** What a workflow is made of: steps in order, each one a thing to do. Shapes and the few rules the page shares with the actions: nothing here needs a runtime. */
 
@@ -66,6 +67,11 @@ export interface ReviewStep extends StepBase { readonly type: "review"; readonly
  */
 export interface EachStep extends StepBase { readonly type: "each"; readonly uses: readonly StepValue[]; readonly all?: true; readonly steps: readonly WorkflowStep[] }
 export type WorkflowStep = AbilityStep | AiStep | JudgeStep | ReviewStep | EachStep;
+
+/** When a workflow starts besides the person's own press. Anyone who edits it may write this down; only the person turns it on (`workflows.auto.open`). */
+export interface WorkflowStart { readonly time?: RecurrenceTiming }
+/** What started a run that nobody pressed for. */
+export interface StartedBy { readonly kind: "time"; readonly at: string; /** The person took it up once the workflow was off: from then on it goes on as them, and no longer as the workflow. */ readonly taken?: true }
 
 export const isStepValue = (source: ValueSource | string): source is StepValue => typeof source === "object" && "step" in source;
 

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { serveTestHost } from "./fixtures/test-home.js";
-import type { AssistantNotice, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
+import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -78,7 +79,7 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
     const peer = await browser.evaluate<string[]>("[...document.querySelectorAll('.assistant-msg--note')].map(node=>node.textContent)");
     assert.doesNotMatch(peer.join("\n"), /resume: subagent|board-report|A person added input to subagent/, "SAI-07: parent notices show the original report summary, without model protocol");
   }
-  const notices = () => browser.evaluate<{ notices: AssistantNotice[] }>(`fetch(${JSON.stringify(base + "/notices")}).then(r=>r.json())`);
+  const notices = async () => (await browser.evaluate<{ notifications: PersonNotifications }>(`fetch("/api/attention").then(r=>r.json())`)).notifications.items.filter(one => one.unseen && one.channel_id === "done");
   await notices();
   await browser.evaluate(`fetch(${JSON.stringify(base + "/notices")},{method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({work_id:${JSON.stringify(sent.work.work_id)},state:'seen'})}).then(r=>r.json())`);
   const entry = ".assistant-board button.mw-task-line:not([data-board-group])";
@@ -213,17 +214,17 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   await browser.click("[data-assistant-panel-close]");
   assert.equal(await browser.evaluate("document.querySelector('[data-assistant-panel]').hidden"), true, "minimize closes the parent before the reply arrives");
   followUp.resolve();
-  let updates: AssistantNotice[] = [];
+  let updates: PersonNotifications["items"] = [];
   for (const end = Date.now() + 15_000; Date.now() < end;) {
-    updates = (await notices()).notices.filter(one => one.work_id === sent.work.work_id && one.kind === "result");
+    updates = (await notices()).filter(one => one.work_id === sent.work.work_id);
     if (updates.length) break;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.equal(updates.length, 1, "a closed task tab still leaves the new result at the parent entry");
   assert.ok("key" in updates[0]!.text && updates[0]!.text.key === "workbench.assistant-notice.subtask-result");
   assert.equal((await read()).rounds.length, source === "work" ? 2 : 1, "result observation never restarts the parent");
-  await browser.evaluate(`fetch(${JSON.stringify(base + "/notices")},{method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({notice_id:${JSON.stringify(updates[0]!.notice_id)},state:'seen'})}).then(r=>r.json())`);
-  assert.equal((await notices()).notices.filter(one => one.work_id === sent.work.work_id && one.kind === "result").length, 0, "original result replay preserves the read state");
+  await browser.evaluate(`fetch("/api/notifications",{method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({notification_id:${JSON.stringify(updates[0]!.notification_id)},state:'seen'})}).then(r=>r.json())`);
+  assert.equal((await notices()).filter(one => one.work_id === sent.work.work_id).length, 0, "original result replay preserves the read state");
   if (place === "project" && workPath) {
     // Lose both the actual stop response and the automatic check. An explicit
     // check after reopening the child must address the same request exactly once.

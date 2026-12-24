@@ -163,6 +163,8 @@ export interface ContextJourney {
   /** What the person wrote before the conversation started, exactly as typed, and the ready-made scene they picked instead. */
   wish?: string;
   pick?: ScenePick;
+  /** The folder the person chose for the code of what they are setting up, from the system's own window. None: the default folder. */
+  code_folder?: string;
   /** Set only for a workbench selection. Its original read authorization also binds review and adoption after restart. */
   session_keys?: string[];
   session_revision?: string;
@@ -178,7 +180,7 @@ export interface ContextJourney {
   secret_decisions?: Record<string, SecretSendDecision>;
   /**
    * `take`: the person's own code folder, made the project's output and handed to the plugin they picked among those that declare they
-   * take one (ONB-44, batch12-design §7); `code_root` is the folder as this round read it, never a path from a request.
+   * take one (ONB-44, batch12-design §7); `code_root` is the folder this round was given or read (`codeRoot`), never a path from a request.
    */
   adoption?: {
     title: string; body: string; blank: boolean;
@@ -190,8 +192,8 @@ export interface ContextJourney {
     documents?: { plugin_id: string };
     take?: { plugin_id: string; surface: string; code_root: string; default_set?: true };
   };
-  /** What that plugin answered: where the person goes on, and how many of the round's materials went with the folder; `not_taken` when nothing was handed (the plugin gone, the output no longer the folder, or the plugin refused). */
-  take_result?: { open: { item_id: string; title: string } | null; materials: number; of: number; not_taken?: "unavailable" | "moved" | "refused" };
+  /** What that plugin answered: where the person goes on, and how many of the round's materials went with the folder; `not_taken` when nothing was handed (the folder could not become the space's default one, the plugin gone, the output no longer the folder, or the plugin refused). */
+  take_result?: { open: { item_id: string; title: string } | null; materials: number; of: number; not_taken?: "not_default" | "unavailable" | "moved" | "refused" };
   /** The plugin the person chose to draft from the materials, when more than one can (contract-design §2.5); with one, that one. */
   drafts_taker?: string;
   /**
@@ -227,6 +229,9 @@ export async function timedCall<T>(timing: CallTiming, call: () => Promise<T>): 
   timing.ms += Date.now() - started; timing.calls++;
   return result;
 }
+
+/** What the Assistant proposed, while that is what the round is for: a ready-made scene the person picked says everything itself. */
+export const proposalOf = (journey: Pick<ContextJourney, "arrangement" | "pick">): ArrangementProposal | null => journey.pick ? null : journey.arrangement?.proposal ?? null;
 
 /** The page still receives strings. Only this projection supplies them, after the saved checkpoint was read. */
 export function presentContextJourney(journey: ContextJourney): ContextJourney {
@@ -302,7 +307,7 @@ class ContextJourneyStore {
       ORDER BY updated_at DESC, rowid DESC LIMIT 1`).get(projectId ?? null, projectId ?? null) as { body: string } | undefined;
     if (!row) return null;
     const j = JSON.parse(row.body) as ContextJourney;
-    return { id: j.id, phase: j.phase, updated_at: j.updated_at, title: j.adoption?.title ?? j.arrangement?.proposal?.title ?? j.wish?.trim() ?? j.summary?.title ?? null };
+    return { id: j.id, phase: j.phase, updated_at: j.updated_at, title: j.adoption?.title ?? proposalOf(j)?.title ?? j.wish?.trim() ?? j.summary?.title ?? null };
   }
   /** Only the two most recent pointers for this project. Reopened (cancelled) selections never resume on their own. */
   sessionJourneys(projectId: string) {

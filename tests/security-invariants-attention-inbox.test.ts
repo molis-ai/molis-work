@@ -666,7 +666,7 @@ test("RAC-807 (a)(e) an owner's own library: refused attention:write by the pers
   for (const install_id of [install.install_id, "another"]) told.post({ owner_id: f.owner.id, install_id, partition_id: f.space.project_id, channel_id: "nudge", recommended: "gentle", key: install_id, content: { text: "Look" } });
   // An uninstall that keeps the owner's data keeps the handling with its entries; one that removes the data forgets the handling too.
   await platform.runtime.uninstall(install.install_id, { retain_private_data: false });
-  assert.deepEqual(told.unseen().map(row => row.install_id), ["another"], "what it told the person went with its data");
+  assert.deepEqual(told.current().map(row => row.install_id), ["another"], "what it told the person went with its data");
   assert.deepEqual(await partitionAttention(f), { entries: [], handled: [] }, "(e) removed: nothing shown and the person's handling forgotten");
 });
 

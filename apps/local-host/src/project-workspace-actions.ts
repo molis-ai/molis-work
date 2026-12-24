@@ -11,7 +11,7 @@ import type { MaterialOriginQuery, MaterialPin, RecentMaterial } from "@molis-ai
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { attentionChanged } from "./attention-reader.js";
 import { writeDirectoryAccess } from "./directory-access.js";
-import type { pickLocalDirectory } from "./directory-picker.js";
+import { pickedDirectory, type pickLocalDirectory } from "./directory-picker.js";
 import { MaterialRecentUses, readMaterialOrigins, type MaterialRecentCaller } from "@molis-ai/molis-work-service-materials";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
 import { endPluginTerminalsInProject } from "./plugin-terminal-service.js";
@@ -416,11 +416,8 @@ async function pickWorkspace(context: ProjectWorkspaceHttpContext) {
   // A body that is not JSON or too large is refused like on every other route, by the Host's exit.
   await context.readBody();
   try {
-    const picked = await context.pickDirectory();
-    if (picked.status === "picked") context.respond(200, { path: picked.path });
-    else if (picked.status === "cancelled") context.respond(200, { cancelled: true });
-    else if (picked.status === "busy") throw new ActionError("actions.conflict", "Directory picker already open", { text_key: "workbench.project.error.picker-open" });
-    else throw new ActionError("actions.service_unavailable", "Directory picker unavailable", { text_key: "workbench.settings-skills.directory-unavailable" });
+    const path = pickedDirectory(await context.pickDirectory());
+    context.respond(200, path === null ? { cancelled: true } : { path });
   } catch (error) {
     respondLocalWebRefusal(context, error);
   }

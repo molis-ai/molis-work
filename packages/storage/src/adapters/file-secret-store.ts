@@ -4,7 +4,7 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
  *
  * Backend selection (first match):
  *  1. MOLIS_WORK_ENCRYPTION_KEY env → env-key + AES-GCM file map
- *  2. darwin + keychain available → master key in Keychain, ciphertext in secrets.json
+ *  2. darwin + keychain available, outside tests and CI → master key in Keychain, ciphertext in secrets.json
  *  3. otherwise → install key file (0600) + AES-GCM secrets.json
  *
  * Only the current AES-GCM format is read. Another format is refused and never converted (zero migration, decision 70):
@@ -112,8 +112,9 @@ function preferKeychain(): boolean {
   if (backend === "file") return false;
   if (backend === "keychain") return true;
   if (backend === "env") return false;
-  // Tests / CI: avoid interactive keychain prompts unless forced
-  if (process.env.NODE_ENV === "test" || process.env.CI === "true") return false;
+  // Tests and CI stay out of the person's Keychain unless they ask for it. `node --test <file>` sets only NODE_TEST_CONTEXT, which the
+  // processes a test starts inherit.
+  if (process.env.NODE_ENV === "test" || process.env.NODE_TEST_CONTEXT || process.env.CI === "true") return false;
   return process.platform === "darwin";
 }
 

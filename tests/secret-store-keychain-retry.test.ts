@@ -418,6 +418,33 @@ test("QEA-89 Host evidence.get unlocks the original key and subsequent automatic
   assert.deepEqual(calls(), ["find-generic-password", "find-generic-password"], "subsequent capture and shutdown use the existing unlocked cache");
 }, "exit 36", true));
 
+test("a test run on its own, with no secret backend set, keeps its key in a file and never starts the security program", () => {
+  const root = mkdtempSync(join(tmpdir(), "molis-keychain-direct-")), bin = join(root, "bin"), calls = join(root, "calls"), file = join(root, "direct.test.mjs");
+  try {
+    mkdirSync(bin);
+    writeFileSync(join(bin, "security"), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${calls}'\nexit 44\n`, { mode: 0o700 });
+    const storage = new URL("../packages/storage/dist/index.js", import.meta.url).href;
+    writeFileSync(file, `import { writeFileSync } from "node:fs";
+      import test from "node:test";
+      import { createFileSecretStore } from ${JSON.stringify(storage)};
+      Object.defineProperty(process, "platform", { value: "darwin" }); // so CI on Linux asks the same question
+      test("opens a store", () => writeFileSync(process.env.KIND_FILE, createFileSecretStore().backend().kind));`);
+    // Only these variables: whatever isolates this file (NODE_ENV, CI, a backend) must not decide the answer.
+    const run = (name: string, extra: Record<string, string>, args = ["--test"]) => {
+      const kind = join(root, `${name}-kind`);
+      rmSync(calls, { force: true });
+      execFileSync(process.execPath, [...args, file], { stdio: "pipe", timeout: 30_000,
+        env: { PATH: bin, HOME: root, TMPDIR: root, MOLIS_WORK_HOME: join(root, name), KIND_FILE: kind, ...extra } });
+      return { kind: readFileSync(kind, "utf8"), asked: existsSync(calls), keyFile: existsSync(join(root, name, "security", "secrets.key")) };
+    };
+    assert.deepEqual(run("direct", {}), { kind: "aes-gcm-file", asked: false, keyFile: true });
+    assert.equal(run("chosen", { MOLIS_WORK_SECRET_BACKEND: "keychain" }).asked, true, "a test that names the Keychain still gets it");
+    assert.equal(run("product", {}, []).asked, true, "outside a test macOS still uses the Keychain");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 for (const backend of ["env", "file"] as const) test(`QEA-89 passive credential access retains the original ${backend} backend across cache reset`, async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-passive-"));
   const previous = { MOLIS_WORK_SECRET_BACKEND: process.env.MOLIS_WORK_SECRET_BACKEND, MOLIS_WORK_ENCRYPTION_KEY: process.env.MOLIS_WORK_ENCRYPTION_KEY };

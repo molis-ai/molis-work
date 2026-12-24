@@ -1,7 +1,8 @@
 import type { AgentConversationBoardPort, AgentHandout, AgentHandoutPending } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { assertAssignedRole } from "./roles.js";
-import { boardsOf, checked, handoutChanged as changed, handoutOf, handoutRequest, inHandoutEffect, WAITS_FOR_PARTS } from "./parts.js";
+import { savedRefusal } from "../adapters/prologue-refusals.js";
+import { assertAssignedRole, dispatchRole } from "./roles.js";
+import { boardsOf, checked, handoutChanged as changed, handoutOf, handoutRequest, inHandoutEffect, openSteps, WAITS_FOR_PARTS } from "./parts.js";
 import type { DispatchConversation, DispatchInput, DispatchScene } from "./port.js";
 
 /** A part that waits for its turn is already assigned on the board. Its record holds just the input nobody has taken up yet. */
@@ -18,8 +19,9 @@ export class DispatchStarts {
   private update(boards: AgentConversationBoardPort, parent: DispatchConversation, part: DispatchConversation, change: (now: AgentHandout) => AgentHandout, check?: () => void) {
     return boards.handouts.write(parent.session_id!, part.id, now => now && change(now), check);
   }
-  private drop(boards: AgentConversationBoardPort, parent: DispatchConversation, part: DispatchConversation, check?: () => void) {
-    return this.update(boards, parent, part, ({ pending: _taken, ...rest }) => rest, check);
+  /** Its input is nobody's to send any more. `unstarted`: nothing of it ran, and why. */
+  private drop(boards: AgentConversationBoardPort, parent: DispatchConversation, part: DispatchConversation, check?: () => void, unstarted?: AgentHandout["unstarted"]) {
+    return this.update(boards, parent, part, ({ pending: _taken, ...rest }) => ({ ...rest, ...(unstarted ? { unstarted } : {}) }), check);
   }
 
   /** The check a round of a part runs under. Only an explicit new send of the person's may use their fresh permission of the part, never a queued or resumed round. */
@@ -34,10 +36,16 @@ export class DispatchStarts {
     } };
   }
 
+  /** A part does the work as the role it was handed to, on the two permissions it was handed out under. */
+  async guard(parent: DispatchConversation, part: DispatchConversation, also?: () => void, renewed?: string) {
+    const check = await this.permits(parent, part, also, renewed);
+    if (part.role) assertAssignedRole(await this.scene.roles?.(parent) ?? null, part.role);
+    return check;
+  }
+
   /** Recheck the same two permissions at each asynchronous boundary, including cleanup. */
-  async guard(parent: DispatchConversation, part: DispatchConversation, also: () => void = () => {}, renewed?: string) {
+  private async permits(parent: DispatchConversation, part: DispatchConversation, also: () => void = () => {}, renewed?: string) {
     const { scene } = this, issuer = await scene.permission(parent), recipient = await scene.permission(part);
-    if (part.role) assertAssignedRole(await scene.roles?.(parent) ?? null, part.role);
     const { boards } = await this.boards(parent);
     const check = (purpose?: "stop-record") => {
       // Only the runtime's personal stop receipt may outlive a stopped execution grant.
@@ -96,7 +104,7 @@ export class DispatchStarts {
       const sent = this.scene.startOf(part, handoutRequest(pending.node_id), step?.attempt_run);
       // The process died between the round and this input's removal. The round keeps the input: only the ordinary recovery of a
       // run applies from here, wherever a restart put the step.
-      if (sent === "this") { await this.drop(boards, parent, part); return; }
+      if (sent === "this" || step && !step.attempted && !openSteps([step]).length) { await this.drop(boards, parent, part); return; }
       if (!step || step.generation !== pending.generation || step.session_id !== part.session_id || step.attempted || sent !== "none" || step.state !== "ready") throw changed();
       this.enqueue(id, pending);
     } catch (error) {
@@ -122,7 +130,7 @@ export class DispatchStarts {
     if (this.slots.closed) return;
     if (handout?.pending?.node_id !== node_id) { this.slots.forget(id); return; }
     const read = async () => (await boards.read(parent.board!)).find(node => node.node_id === node_id);
-    const step = await read(), held = await scene.holdParent(parent), guard = await this.guard(parent, part, held);
+    const step = await read(), held = await scene.holdParent(parent), guard = await this.permits(parent, part, held);
     const check = () => {
       const current = scene.conversation(id);
       if ((current?.role?.id ?? null) !== handout.role || handoutOf(boards, parent, part)?.pending?.node_id !== node_id) throw changed();
@@ -142,6 +150,10 @@ export class DispatchStarts {
     }
     if (step.state !== "ready") throw changed();
     try {
+      if (part.role) {
+        const catalog = await scene.roles?.(parent) ?? null;
+        dispatchRole(catalog, part.role.id); assertAssignedRole(catalog, part.role);
+      }
       await scene.start(part, pending, request, check);
     } catch (error) {
       // A revoked authority cannot close the step or send a fresh notice. An uncertain dispatch cannot be repeated.
@@ -149,7 +161,12 @@ export class DispatchStarts {
       if (scene.startOf(part, request) !== "none") throw error;
       const ready = await read();
       if (!ready || ready.state !== "ready" || ready.attempted || ready.session_id !== part.session_id || ready.generation !== generation) throw changed();
-      await inHandoutEffect(adapter, effect, () => boards.end({ taskboard_id: parent.board!, node_id, note: "Queued assignment could not start", if_ready: true }));
+      // Why is written down before the step ends: the conversation goes on then, and is told so.
+      const { words: _theirs, ...failure } = savedRefusal(error), unstarted = { node_id, failure };
+      await inHandoutEffect(adapter, effect, () => this.update(boards, parent, part, now => ({ ...now, unstarted }), check));
+      await inHandoutEffect(adapter, effect, () => boards.end({ taskboard_id: parent.board!, node_id, note: "Queued assignment could not start", if_ready: true, outcome: true }));
+      // The conversation goes on past this input's removal, so only on the permissions it was handed out under.
+      await inHandoutEffect(adapter, checked(guard), () => boards.goOn(parent.board!, node_id, guard));
       check();
       await scene.hold(part);
       await this.drop(boards, parent, part);
@@ -161,8 +178,11 @@ export class DispatchStarts {
     await this.drop(boards, parent, part);
   }
 
-  /** The person stops a part that has not started. One that may have started is never refused a stop: the caller stops its run, if there is one, and that run frees its own place. */
-  async withdraw(part: DispatchConversation, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">) {
+  /**
+   * The person stops a part that has not started, or the conversation that handed it out does (`by: "conversation"`). One that may have started
+   * is never refused a stop: the caller stops its run, if there is one, and that run frees its own place.
+   */
+  async withdraw(part: DispatchConversation, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, by: "person" | "conversation" = "person") {
     const parent = this.scene.parentOf(part);
     if (!parent?.board) return;
     const { adapter, boards } = await this.boards(parent), pending = handoutOf(boards, parent, part)?.pending;
@@ -175,6 +195,6 @@ export class DispatchStarts {
     if (untouched) this.slots.forget(part.id);
     await this.scene.hold(part);
     // Its input is dropped all the same, so nothing can send it a second time.
-    await this.drop(boards, parent, part);
+    await this.drop(boards, parent, part, undefined, untouched && by === "conversation" ? { node_id: pending.node_id } : undefined);
   }
 }

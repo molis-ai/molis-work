@@ -669,6 +669,8 @@
     "workbench.assistant.error.work-closed": "This work was archived or taken back.",
     "workbench.assistant.error.work-detached": "The work was archived, transferred or taken back. Check the original work.",
     "workbench.agent-host.error.handout-elsewhere": "This delegated task was given to someone else. You can’t add to it here.",
+    "workbench.agent-host.error.handout-withdrawn": "This subtask was withdrawn before it started. Hand it out again if you need it.",
+    "workbench.agent-host.error.handout-not-started": "This subtask couldn’t start. Hand it out again if you need it.",
     "workbench.agent-host.error.handout-stopped": "You stopped this subtask. Open it to go on with it.",
     "workbench.agent-host.error.handout-ended": "The original work has ended or been handed over.",
     "workbench.assistant.error.work-inaccessible": "The work is missing or you don’t have access to it.",

@@ -451,6 +451,7 @@ export function registerAgentHostCapabilities<Context>(
       caller: pluginFor, assertOwner: assertSessionOwner, denied,
       check: async (context: Call) => { await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent(); },
       assertCurrent: (context: Call) => context.invocation.assertAuthorityCurrent(),
+      endParts: async (context: Call, owner, session) => { await ports.agentHost(context).dispatches(owner)?.end(session.session_id, { beforeEffect: () => context.invocation.beforeEffect(), assertCurrent: () => context.invocation.assertAuthorityCurrent() }); },
     }),
     register(agentHostCapabilities.readFinishedRuns, async (context, [sessions]) => {
       const host = ports.agentHost(context), live = new Set(host.descriptors().map(runtime => runtime.runtime_id));
@@ -483,10 +484,9 @@ export function registerAgentHostCapabilities<Context>(
         }
       };
       await assertIdle();
-      const store = host.workDelegations(session.runtime_id);
-      if (!store) return;
       const control = { beforeEffect: assertIdle, assertCurrent: () => context.invocation.assertAuthorityCurrent() };
-      await store.endSessionWork(owner, session.session_id, control);
+      await host.dispatches(owner)?.end(session.session_id, control);
+      await host.workDelegations(session.runtime_id)?.endSessionWork(owner, session.session_id, control);
     }),
 
     register(agentHostCapabilities.readSessionStatuses, async (context, [runtimeId, sessionIds]) => {
@@ -552,6 +552,8 @@ function registerLifecycleActions<Context>(register: <Input, Output>(definition:
   caller(context: Context): HostPluginCaller | undefined;
   assertOwner(context: Context, owner: AgentSessionView["owner"]): void;
   denied(): Error; check(context: Context): Promise<void>; assertCurrent(context: Context): void;
+  /** What the conversation handed out and is not done ends before it is put away, whichever plugin's it is. */
+  endParts(context: Context, owner: AgentSessionView["owner"], session: AgentSessionRef): Promise<void>;
 }) {
   const operations = [["read", agentHostCapabilities.readSessionLifecycle], ["archive", agentHostCapabilities.archiveSession],
     ["unarchive", agentHostCapabilities.unarchiveSession]] as const;
@@ -561,6 +563,7 @@ function registerLifecycleActions<Context>(register: <Input, Output>(definition:
     if (!capability || !adapter.withEffect) throw agentErrors.capability_unavailable("Runtime does not support session lifecycle changes", { key: "common.error.invalid" });
     const current = await capability.read(session); ports.assertOwner(context, current.owner);
     await ports.check(context);
+    if (command === "archive") await ports.endParts(context, current.owner, session);
     if (command !== "read") await capability[command](session);
     const result = await capability.read(session);
     ports.assertOwner(context, result.owner); ports.assertCurrent(context);
@@ -572,8 +575,9 @@ function registerLifecycleActions<Context>(register: <Input, Output>(definition:
       if (!ports.caller(context)) throw ports.denied();
       const capability = ports.adapter(context, session.runtime_id).sessionLifecycle;
       if (!capability) throw agentErrors.capability_unavailable("Runtime has no conversation board", { key: "common.error.invalid" });
-      ports.assertOwner(context, (await capability.read(session)).owner);
+      const { owner } = await capability.read(session); ports.assertOwner(context, owner);
       await ports.check(context);
+      await ports.endParts(context, owner, session);
       return capability[command](session);
     }));
   return [...lifecycle, ...conversation];

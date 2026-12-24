@@ -431,7 +431,7 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
   return {
     async read(ref) {
       const { saved, session } = await open(ref), goal = goalOf(await session.objective()), at = (session_id: string) => ({ ...ref, session_id });
-      return { session: { ...ref }, step_pause_mode: saved.step_pause_mode ?? "auto", network: saved.network_off ? "off" : "on", ...(goal ? { goal } : {}),
+      return { session: { ...ref }, step_pause_mode: saved.step_pause_mode ?? "auto", network: await deps.network.switchedOff(ref.session_id) ? "off" : "on", ...(goal ? { goal } : {}),
         ...(saved.continues ? { continues: at(saved.continues) } : {}), ...(saved.continued_by ? { continued_by: at(saved.continued_by) } : {}),
         ...(saved.forked_from ? { forked_from: forkOrigin(ref, saved.forked_from) } : {}) };
     },
@@ -448,7 +448,7 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
     },
     async setNetwork(ref, network) {
       const { saved } = await open(ref);
-      if (saved.parent_run) throw agentErrors.session_unknown("A sub-task follows its conversation's network switch", { key: "common.error.invalid" });
+      if (saved.parent_run || saved.handed_from) throw agentErrors.session_unknown("A sub-task follows its conversation's network switch", { key: "common.error.invalid" });
       await deps.network.setConversation(ref.session_id, network === "on");
     },
     async continue(ref, writes) {
@@ -470,7 +470,7 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
       const ids = checkFirst.map(item => item.effect.id);
       if (!await index.read(next.id)) await index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title: saved.title, owner: saved.owner, attempts: [], conversation, continues: saved.ref.id,
         earlier_plan: latestPlan(saved), ...(saved.step_pause_mode ? { step_pause_mode: saved.step_pause_mode } : {}), ...(saved.network_off ? { network_off: true as const } : {}), ...(ids.length ? { handoff_effects: ids } : {}),
-        ...(saved.handed_out ? { handed_out: saved.handed_out } : {}), ...(saved.handed_back ? { handed_back: saved.handed_back } : {}) });
+        ...(saved.handed_out ? { handed_out: saved.handed_out } : {}), ...(saved.handed_back ? { handed_back: saved.handed_back } : {}), ...(saved.handed_from ? { handed_from: saved.handed_from } : {}) });
       await boards.moved(saved.ref.id, next.id);
       await index.update(saved.ref.id, held => { held.continued_by = next.id; });
       state.sessions.set(next.id, next);
@@ -486,7 +486,7 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
       });
       try {
         const after = receipt.inherited.at(-1);
-        await index.save({ schema: SESSION_INDEX_SCHEMA, ref: branch.ref, title: saved.title, owner: saved.owner, attempts: [], ...(saved.network_off ? { network_off: true as const } : {}),
+        await index.save({ schema: SESSION_INDEX_SCHEMA, ref: branch.ref, title: saved.title, owner: saved.owner, attempts: [], ...(await deps.network.switchedOff(saved.ref.id) ? { network_off: true as const } : {}),
           forked_from: { session: saved.ref.id, ...(after ? { run: after.id } : {}), inherited: receipt.inherited.map(run => run.id) } });
       } catch (error) {
         // A branch no owner record names is no one's: it goes again with the conversation it copied, as a new session would.

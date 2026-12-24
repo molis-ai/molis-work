@@ -59,3 +59,32 @@ test("a role Coding's AI chose works in a conversation of its own, asks the pers
   assert.equal(next.phase, "completed", next.stop_reason);
   assert.ok(back.length, "what the role found opens the round that goes on");
 });
+
+test("a Coding conversation put away ends the part a role still works on first, and no round of it starts", { timeout: 180_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  let member = "", turn = 0, working = false;
+  const f = await codingProductHost(t, async request => {
+    if (!request.tools?.length) return cogniaScriptedResponse(undefined, "{}");
+    const said = JSON.stringify(request.messages);
+    if (said.includes("CHECK_RELEASE_NOTES") && !said.includes("PREPARE_THE_RELEASE")) { working = true; await held.promise; return cogniaScriptedResponse(undefined, "Too late."); }
+    turn++;
+    if (turn === 1) return cogniaScriptedResponse({ name: "board-open", input: { id: "notes", title: "Check the notes", onFailure: "block-for-human" } });
+    if (turn === 2) return cogniaScriptedResponse({ name: "delegate-work", input: { title: "Release notes", brief: "CHECK_RELEASE_NOTES against the change list.", acceptance: "Every fix is in the notes.", role: member } });
+    return cogniaScriptedResponse(undefined, "The proofreader is checking the notes.");
+  }, { memoryExtractAside: true });
+  const projectId = f.project.project_id, sessions = `/api/plugins/${builtinPluginUuid("coding")}/sessions`, people = openCharacters(f.home, LOCAL_PERSON_ACTOR_ID);
+  member = `project:${people.service.roles.addMember(projectId, people.service.create({ title: "Proofreader", instructions: "You read every line of a text.", host_tools: ["read-file"] }).character_id).current.member_id}`;
+  people.close();
+  const { session } = (await f.call<{ session: { session_id: string } }>(projectId, sessions, {})).body, at = `${sessions}/${session.session_id}`;
+  const { status, body } = await f.call<{ run: { ref: AgentRunRef } }>(projectId, `${at}/runs`, { task: "PREPARE_THE_RELEASE", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal((await f.ended(body.run.ref)).phase, "completed");
+  // The page shows it waiting for the part by now.
+  await until(async () => working && (await f.call<{ items: Array<{ state: string }> }>(projectId, sessions + "?archived=false")).body.items[0]!.state === "queued");
+  const put = await f.call(projectId, at, { archive: true }, undefined, "PATCH");
+  assert.equal(put.status, 200, JSON.stringify(put.body));
+  type View = { runs: AgentRunView[]; subagents: Array<{ children: Array<{ state: string }> }> };
+  const { runs, subagents } = (await f.call<View>(projectId, `${at}/runs`)).body;
+  assert.deepEqual([runs.length, subagents.flatMap(group => group.children.map(child => child.state))], [1, ["cancelled"]], "over by the time it is away, and nothing goes on");
+});

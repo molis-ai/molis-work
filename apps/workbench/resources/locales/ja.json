@@ -639,6 +639,8 @@
     "workbench.assistant.error.work-closed": "この作業はアーカイブされたか、引き戻されました。",
     "workbench.assistant.error.work-detached": "作業がアーカイブされたか、引き継ぎまたは引き戻しが行われました。元の作業を確認してください。",
     "workbench.agent-host.error.handout-elsewhere": "このサブタスクは別の担当に渡されたため、ここからは追加できません。",
+    "workbench.agent-host.error.handout-withdrawn": "このサブタスクは開始前に取り消されました。必要な場合は、もう一度依頼してください。",
+    "workbench.agent-host.error.handout-not-started": "このサブタスクは開始できませんでした。必要な場合は、もう一度依頼してください。",
     "workbench.agent-host.error.handout-stopped": "このサブタスクは停止しました。続ける場合は、サブタスクを開いて進めてください。",
     "workbench.agent-host.error.handout-ended": "元の作業は終了したか、引き継がれました。",
     "workbench.assistant.error.work-inaccessible": "作業が見つからないか、閲覧権限がありません。",

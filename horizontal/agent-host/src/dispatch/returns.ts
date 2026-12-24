@@ -3,7 +3,7 @@ import type { AgentBoardCell, AgentConversationBoardPort, AgentHandedBack, Agent
 import { planTextMaterial, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { factualQuestion, questionInformation, verifiedAnswer } from "../delegation-facts.js";
 import { agentErrors } from "../errors.js";
-import { boardsOf, checked, handoutChanged, handoutOf, inHandoutEffect, lastEnded, NO_LONGER_HANDED, openSteps, partSteps, personsOwn, receiptOf } from "./parts.js";
+import { boardsOf, checked, handoutChanged, handoutOf, inHandoutEffect, lastEnded, NO_LONGER_HANDED, openSteps, partSteps, personsOwn, receiptOf, unstartedOf } from "./parts.js";
 import type { DispatchConversation, DispatchFacts, DispatchScene } from "./port.js";
 import type { DispatchStarts } from "./starts.js";
 
@@ -90,6 +90,10 @@ export class DispatchReturns {
     const back = async (part: DispatchConversation, handout: AgentHandout, steps: readonly AgentBoardCell[], spokenTo: boolean): Promise<Returned | undefined> => {
       const active = openSteps(steps), step = active[0] ?? lastEnded(steps);
       if (!step) return;
+      const handed = (now = this.scene.conversation(part.id)) => Boolean(now && !now.gone && !now.taken_back && now.session_id === part.session_id && now.handed_on === parent.board);
+      // Nothing of it ever ran. That it could not be started is told once; what the conversation withdrew itself it knows.
+      const unstarted = unstartedOf(handout, steps);
+      if (unstarted) return unstarted.failure && !read.has(receiptOf(step)) ? { part, handout, step, state: unstarted.state, check: () => { if (!handed()) throw handoutChanged(); } } : undefined;
       // On restart the runtime hands an unfinished step back to its owner. Only the original, settled run may report.
       if (step.session_id !== part.session_id && (active.length || step.session_id !== parent.session_id
         || !step.attempt_run || step.settled_session !== part.session_id || step.ended_by_person || this.scene.latestRun(part) !== step.attempt_run)) return;
@@ -97,10 +101,7 @@ export class DispatchReturns {
       if (active.length ? !question || !outstanding && read.has(questionReceipt(question.pending)) : !step.ended_at || read.has(receiptOf(step)) || triedAgain(receiptOf(step))) return;
       // A person's next turn may see that their assignment was stopped. No payload or renewed execution right crosses that boundary.
       if (step.state === "cancelled") {
-        const stopped = () => {
-          const now = this.scene.conversation(part.id);
-          return Boolean(now && !now.gone && !now.taken_back && now.held === "stopped" && now.session_id === part.session_id && now.handed_on === parent.board);
-        };
+        const stopped = () => handed() && this.scene.conversation(part.id)?.held === "stopped";
         return outstanding && stopped() ? { part, handout, step, state: "stopped", check: () => { if (!stopped()) throw handoutChanged("Stopped assignment changed"); } } : undefined;
       }
       try {
@@ -135,6 +136,7 @@ export class DispatchReturns {
     const returned = await Promise.all(back.map(async ({ part, handout, state, question, step }) => {
       if (question) return { result: { work_id: part.id, title: part.title, state, information: question.information } };
       if (state === "stopped") return { ending: receiptOf(step), read: true, result: { title: part.title, state } };
+      if (state === "not-started") return { ending: receiptOf(step), read: true, result: { title: part.title, state, reason: handout.unstarted?.failure?.code } };
       const reply = await partReply(this.scene, part, step.attempt_run), facts: DispatchFacts = await this.scene.facts?.(part) ?? {};
       return { ending: receiptOf(step), read: reply !== undefined, result: { title: part.title, state: reply ? state : "needs-check", ...(personsOwn(step) ? { asked_by: "person" } : { acceptance: handout.acceptance }), delegate_reply: reply?.text, ...facts.for_result } };
     }));

@@ -512,7 +512,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       return { kind: "deny" as const, why: toolReply(TOOL_PROMPTS.authorityLost, active.selectPrompt) };
     }
   } });
-  const roundNetwork = network = createRoundNetwork({ permissions: options.permissions, index, state, commands: networkCommands,
+  const roundNetwork = network = createRoundNetwork({ permissions: options.permissions, index, state, commands: networkCommands, conversationOf: board => conversationBoards.conversationOf(board),
     sandboxed: () => runtime.capabilities.sandbox === "present", toolAttempt: options.toolAttempt });
   const closeNetwork = onFailureClose(() => roundNetwork.close());
   runtime.hooks.register({ id: "molis-network", event: "tool-before", blocking: true, handler: context => roundNetwork.toolVerdict(context) });

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout, AgentUnstartedReason } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import type { DispatchConversation, DispatchScene } from "./port.js";
@@ -29,6 +29,16 @@ export const personsOwn = (step: AgentBoardCell) => /\.r\d+$/.test(step.node_id)
 export const personStep = (node_id: string, steps: readonly AgentBoardCell[]) => `${node_id}.r${steps.filter(personsOwn).length + 1}`;
 
 export const lastEnded = (steps: readonly AgentBoardCell[]) => steps.filter(step => step.ended_at).sort((a, b) => a.ended_at!.localeCompare(b.ended_at!)).at(-1);
+
+/**
+ * How a part stands whose last step ended before anything ran on it, and not by the person: withdrawn by the conversation that handed it
+ * out, or not to be started. Once anything else happened to it, that is how it stands.
+ */
+export function unstartedOf(handout: Pick<AgentHandout, "unstarted">, steps: readonly AgentBoardCell[]): { state: "withdrawn" | "not-started"; failure?: AgentUnstartedReason } | undefined {
+  const { unstarted } = handout, last = lastEnded(steps);
+  if (!unstarted || !last || last.node_id !== unstarted.node_id || last.attempt_run || openSteps(steps).length) return undefined;
+  return unstarted.failure ? { state: "not-started", failure: unstarted.failure } : { state: "withdrawn" };
+}
 
 /** What a round keeps to say this ending was handed to it: the attempt, or the step itself when it ended before any attempt. */
 export const receiptOf = (step: AgentBoardCell) => step.attempt_run ?? step.node_id;

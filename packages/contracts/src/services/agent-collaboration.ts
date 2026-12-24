@@ -220,11 +220,18 @@ export interface AgentHandout {
   role: string | null;
   /** The round whose instruction it carries out: a fact the person wrote there may answer a question of the part. */
   instruction_run?: string;
+  /** The session that round was in: the conversation may have gone on in a fresh one since (`agent.conversation.continue`). */
+  instruction_session?: string;
   /** The two permissions it was handed out under. A later grant of either never takes it up. */
   parent_version: string;
   child_version: string;
   pending?: AgentHandoutPending;
+  /** This step of it ended before anything ran on it, and not by the person: whoever handed it out withdrew it, or it could not be started (`failure`: why, for the person to read). */
+  unstarted?: { node_id: string; failure?: AgentUnstartedReason };
 }
+
+/** Why a part could not be started, by the platform's own words for it; a refusal of another owner has its kind alone. */
+export type AgentUnstartedReason = Pick<import("../platform/action-errors-and-client.js").ActionError, "code" | "kind" | "text_key" | "text_args">;
 
 /** Endings and questions, by receipt, that a round was handed (`delivered`), or told of without being able to read them (`unread`). */
 export interface AgentHandedBack { delivered: string[]; unread: string[] }
@@ -237,7 +244,7 @@ export interface AgentHandedFrom {
   role_id: string;
   /** The role it does the work as: its catalogue id, whose content that is, and its name as it was then; null for the plugin's own. */
   as: { id: string; character_id: string; title: string } | null;
-  /** The person stopped it, or it could not start: nothing of it goes on until they go on with it themselves. */
+  /** The person stopped it: nothing of it goes on until they go on with it themselves. */
   stopped?: true;
 }
 
@@ -304,9 +311,10 @@ export interface AgentConversationBoardPort {
   /**
    * End a step that is not done: as the person `actor_id` did, or (without one) as its holder gave it up. With `if_ready`,
    * only while no round has started on it (`ready`): the state is checked and the step ended against the same read of
-   * the board, so a step a round took up in between is left to that round, and a change in between fails the end.
+   * the board, so a step a round took up in between is left to that round, and a change in between fails the end. The step above no longer
+   * waits for one nobody ran, whose end wakes nothing, unless that is an `outcome` it is to go on from (`goOn`): it could not be started.
    */
-  end(input: { taskboard_id: string; node_id: string; note: string; actor_id?: string; if_ready?: true }): Promise<void>;
+  end(input: { taskboard_id: string; node_id: string; note: string; actor_id?: string; if_ready?: true; outcome?: true }): Promise<void>;
   /** Only the owner can revalidate a settled cross-session assignment on restart. No proof leaves the step untouched. */
   reconcileDelegations?(verify: (board: string, owner: string, step: AgentBoardCell, run: AgentRunRef) => Promise<(() => void) | undefined>): Promise<void>;
   /**
@@ -316,7 +324,7 @@ export interface AgentConversationBoardPort {
   goOn(taskboard_id: string, node_id: string, check: () => void): Promise<void>;
   /** The sub-tasks of the work's latest round that came back, or ask, and that no round was told of: the Host's wait on the root leaves them none of their own. */
   returned(taskboard_id: string): Promise<AgentSubagentReturn[]>;
-  /** The person stopped the work: the wait the Host armed ends, and its continuation, if it may go on, is held for the person. */
+  /** The person stopped the work, or put the conversation away: the waits the Host armed for its parts end, and what may go on from them is held for the person. */
   hold(input: { taskboard_id: string; note: string }): Promise<void>;
   /**
    * Follow a job the work started (§6.0o): a step `job.<key>` under the root that no session holds and no round runs,

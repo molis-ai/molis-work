@@ -57,7 +57,7 @@ function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" 
     olderPlanEntries: [], olderSubagents: [], olderViews: new Map(), pageLoading: false, paintFrame: 0, phases: phaseWords(readText), planEntries: [],
     progressSaving: false, progressTicket: 0, progressView: null, questionDrafts: new Map(), queuedInputs: undefined, queuedKey: "",
     records: [], record: "", talkPlace: null, recovery: false, recoveryBusy: false, recoveryKey: "", recoveryLoading: false, renderedText: new WeakMap(),
-    reportItem: "", reportOutput: null, reportRun: "", reportSaving: false, reportTicket: 0, reportTrigger: undefined, reviewsOf: "",
+    reportItem: "", reportOutput: null, reportRun: "", reportSaving: false, reportTicket: 0, reportTrigger: undefined, read: null, reviewsOf: "",
     runtimeSessionId: null, selectionTask: undefined, sending: false, sendingSessions: new Set(), sessionOnShow: false,
     state: { sessions: [], models: [], runtimes: [], workspaces: [] }, stateLoaded: false, stateNext: null, stateRead: null, statusKey: "",
     subagentGroups: [], viewSignal: undefined, windowRuns: [], workspaceId: "", worktree: null,

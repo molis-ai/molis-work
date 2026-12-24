@@ -9,7 +9,7 @@ import { boardActions, boardHtml, paintBoard, type OpenedStages } from "./task-l
 /**
  * What the workbench hands Coding's bundle when it mounts a root: the shell's ports and the Host's review actions (`reviews`).
  */
-export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "showToast" | "scope" | "route" | "projectId" | "mount" | "runs" | "boards" | "messages" | "side"> {
+export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "showToast" | "scope" | "route" | "projectId" | "mount" | "runs" | "boards" | "messages" | "side" | "recordSelected"> {
   readonly root: HTMLElement;
   readonly mountPluginClient: CodingHost["mountPluginClient"];
   /** What a page says when the router refused a read for who-may-read reasons; empty for any other failure. */
@@ -60,6 +60,7 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
     readInstructions: () => host.workspaces.readInstructions(),
     selectWorkspace: async () => undefined, invokeAction: host.invokeAction,
     openItem: (plugin: string, id: string, title?: string) => host.openItem?.(plugin, id, title),
+    recordSelected: (id: string, title: string) => host.recordSelected?.(id, title),
     openBeside: (plugin: string, id: string, title?: string) => host.openBeside?.(plugin, id, title),
     surfaceFor: host.surfaceFor,
   });

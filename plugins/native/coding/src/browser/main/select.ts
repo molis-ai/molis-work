@@ -110,6 +110,8 @@ export async function openCodingItem(page: Page, itemId: string) {
       closeReport(page);
       changeReview.close();
       renderArtifacts(page);
+      // Whoever opened this tab may have known the session by an older name.
+      if (s.read?.id === itemId) page.host.recordSelected?.(itemId, s.read.title);
     }
     return;
   }

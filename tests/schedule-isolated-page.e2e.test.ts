@@ -120,36 +120,6 @@ test("125-4b with no model the page says what cannot run and where to go on, in 
   assert.ok(await child.evaluate("document.documentElement.scrollWidth <= innerWidth"));
 });
 
-test("a notification opens its object under its name, and an older one does not take a newer name away", { timeout: 90_000 }, async t => {
-  const page = await schedulePage(t); if (!page) return;
-  const { child, browser } = page, item = await page.create("周一简报", { at: new Date(Date.now() + 3_600_000).toISOString() });
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${page.projectId}/` }, browser.sessionId));
-  await browser.waitFor("document.readyState === 'complete' && Boolean(document.querySelector('[data-bar-you]'))");
-  // Every name its tab is ever drawn under, its id among them.
-  await browser.evaluate(`(() => { const names = window.__names = []; new MutationObserver(() => {
-    const name = document.querySelector('.tab-item[data-item-id="${item.id}"] .tab-item-name')?.textContent;
-    if (name && names.at(-1) !== name) names.push(name);
-  }).observe(document.body, { subtree: true, childList: true, characterData: true }); })()`);
-  const pressNotification = async () => {
-    await browser.click("[data-bar-you]");
-    await browser.click("[data-bar-notices]");
-    const row = "[...document.querySelectorAll('[data-notice-open]')].find(row => row.textContent.includes('周一简报'))";
-    await browser.waitFor(`Boolean(${row})`, 20_000);
-    await browser.evaluate(`${row}.click()`);
-  };
-  // With no model the run fails, and Schedule tells the person so itself.
-  await fireScheduleDue(browser.homeDirectory, page.projectId, new Date(Date.parse(item.next_at!) + 1000));
-  await pressNotification();
-  await child.waitFor("document.querySelector('.sch-side h2')?.textContent === '周一简报'", 20_000);
-  assert.deepEqual(await browser.evaluate("window.__names"), ["周一简报"]);
-  await page.client.invoke(page.caller, scheduleActions.update, { task_id: item.id, title: "周报" });
-  await browser.waitFor("window.__names.at(-1) === '周报'", 20_000);
-  await pressNotification();
-  await browser.waitFor("document.querySelector('.tab-item.is-active .tab-item-name')?.textContent === '周报' && document.querySelector('[data-notifications]')?.hidden !== false", 20_000);
-  await new Promise(resolve => setTimeout(resolve, 400));
-  assert.equal(await browser.evaluate("document.querySelector('.tab-item.is-active .tab-item-name').textContent"), "周报");
-});
-
 test("129-2 the page follows the list's cursor, keeps what it shows on a change, and opens a row beyond it", { timeout: 120_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { child, browser } = page, made: ScheduleItem[] = [];

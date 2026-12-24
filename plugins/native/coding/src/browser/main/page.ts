@@ -144,6 +144,8 @@ export interface State {
   reportTrigger: HTMLElement | undefined;
   /** Tells when a round of the conversation has been laid out (round-heights.ts). */
   roundSizes: ResizeObserver;
+  /** The session last read here and its name, which its tab carries. */
+  read: { readonly id: string; readonly title: string } | null;
   /** What the approvals on show were last asked for (run-block.ts). */
   reviewsOf: string;
   runtimeSessionId: string | null;

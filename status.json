@@ -1,6 +1,6 @@
 {
-  "revision": "976afe39c1e2d7c3bbfec129dfdadb1ec6acb311",
-  "generatedAt": "2026-12-24T04:24:20Z",
+  "revision": "c63919bdeaeabe25f5880fe09eaf6d86f7ba1c89",
+  "generatedAt": "2026-12-24T04:28:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -8947,7 +8947,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/976afe39c1e2d7c3bbfec129dfdadb1ec6acb311/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/c63919bdeaeabe25f5880fe09eaf6d86f7ba1c89/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10093,10 +10093,6 @@
     {
       "number": 3888,
       "title": "115-9 同类修复 · 插件页上平台画的卡，被提示条盖住时按了不算"
-    },
-    {
-      "number": 3899,
-      "title": "134-3 补 · 官方插件的动作说清哪些是「已更新」"
     },
     {
       "number": 3908,

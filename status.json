@@ -1,6 +1,6 @@
 {
-  "revision": "2f52125291ae141684ab24f6317b0746a551e50d",
-  "generatedAt": "2026-12-24T09:02:07Z",
+  "revision": "6f31652430426fa1ac09628cd23fc5c2983717e9",
+  "generatedAt": "2026-12-24T09:17:19Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8955,7 +8955,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2f52125291ae141684ab24f6317b0746a551e50d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/6f31652430426fa1ac09628cd23fc5c2983717e9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10099,10 +10099,6 @@
       "title": "保存自己的模型服务，不再关掉平台积分"
     },
     {
-      "number": 3935,
-      "title": "平台的卡刚滑进来时，第一次按就算数"
-    },
-    {
       "number": 3941,
       "title": "新对话的草稿按窗口各存各的，正在发的话不被别的窗口带走"
     },
@@ -10125,6 +10121,10 @@
     {
       "number": 3948,
       "title": "信刚被插件改过时按「发送」，按「什么时候按下」算"
+    },
+    {
+      "number": 3949,
+      "title": "批准卡：已经消失的提示条不再算遮挡"
     }
   ]
 }

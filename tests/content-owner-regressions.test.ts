@@ -36,7 +36,7 @@ async function owners(t: TestContext, completion?: Completion) {
   const provider = (manifest: Pick<typeof pagesManifest, "plugin_uuid" | "name">) => ({ provider_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin" as const, project_id: project });
   service.registerProvider({ provider: provider(pagesManifest), definitions: pagesManifest.actions!, handlers: [
     ...createPagesActionHandlers({ ...ownPartitionStores(run => run(pages)), modelAvailability, ...(completion ? { complete: async (prompt, options) => ({ text: await completion(prompt, options), validateResult: () => {} }) } : {}), prepareImport: async () => { throw new Error("Import is not used by this fixture"); } }),
-    ...createPagesContentHandlers(bindActionClient(service, () => caller)),
+    ...createPagesContentHandlers(ownPartitionStores(run => run(pages))),
   ] });
   service.registerProvider({ provider: provider(formManifest), definitions: Object.values(formActions),
     handlers: createFormActionHandlers({ ...ownPartitionStores(run => run(forms)), modelAvailability }) });

@@ -44,9 +44,14 @@ test("Pages auto-registers all business contracts; HTTP and workflow use the sam
     assert.equal((await bound.invoke(content.receive, delivery)).subject.id, received.subject.id, "W4-6-02 the same request id returns the document it made");
     const receivedDocument = await bound.invoke(actions.get, { id: received.subject.id });
     assert.match(JSON.stringify(receivedDocument.document.body), /Actual content/);
+    // Decision 119 ⑦: whoever was let take something in needs no other action for it, and still reaches no other.
     const receiver = (await bound.discover()).find(view => view.capability_id === content.receive.capability_id)!;
-    await assert.rejects(client.invoke({ ...caller, allowed_actions: [{ capability_id: receiver.capability_id, provider_id: receiver.provider.provider_id }] }, content.receive,
-      { title: "Bypass", body: "Denied", request_id: "workflow:workflow-1:2" }), { code: "actions.forbidden" });
+    const only = { ...caller, allowed_actions: [{ capability_id: receiver.capability_id, provider_id: receiver.provider.provider_id }] };
+    const alone = await client.invoke(only, content.receive, { title: "Alone", body: "Taken in", request_id: "workflow:workflow-1:2" });
+    assert.equal((await bound.invoke(actions.get, { id: alone.subject.id })).document.title, "Alone");
+    await bound.invoke(actions.delete, { id: alone.subject.id });
+    await assert.rejects(client.invoke(only, actions.create, { title: "Beside" }), { code: "actions.forbidden" });
+    await assert.rejects(client.invoke({ ...only, permissions: ["pages:read"] }, content.receive, { title: "Denied", body: "No", request_id: "workflow:workflow-1:3" }), { code: "actions.forbidden" });
     const updated = (await bound.invoke(actions.update, { id: document.id, body: body("Edited"), read_version: document.version })).document;
     // Roadmap item 75 (保存合并): was "a save on an older read is refused (pages.conflict)". Now it lands on the latest body:
     // its block stands where the block it read stood, which another writer changed since, so both are kept, theirs marked as a copy.

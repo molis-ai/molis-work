@@ -82,9 +82,14 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     const received = await bound.invoke(content.receive, delivery);
     assert.equal((await bound.invoke(content.receive, delivery)).subject.id, received.subject.id, "W4-6-02 the same request id returns the spark it made");
     assert.equal((await bound.invoke(actions.get, { id: received.subject.id })).spark.body, "Written via business action");
+    // Decision 119 ⑦: whoever was let take something in needs no other action for it, and still reaches no other.
     const receiver = (await bound.discover()).find(view => view.capability_id === content.receive.capability_id)!;
-    await assert.rejects(client.invoke({ ...caller, allowed_actions: [{ capability_id: receiver.capability_id, provider_id: receiver.provider.provider_id }] }, content.receive,
-      { title: "Bypass", body: "Must not write", request_id: "workflow:workflow-1:2" }), { code: "actions.forbidden" });
+    const only = { ...caller, allowed_actions: [{ capability_id: receiver.capability_id, provider_id: receiver.provider.provider_id }] };
+    const alone = await client.invoke(only, content.receive, { title: "Alone", body: "Taken in", request_id: "workflow:workflow-1:2" });
+    assert.equal((await bound.invoke(actions.get, { id: alone.subject.id })).spark.title, "Alone");
+    await bound.invoke(actions.discard, { ids: [alone.subject.id] });
+    await assert.rejects(client.invoke(only, actions.create, { title: "Beside" }), { code: "actions.forbidden" });
+    await assert.rejects(client.invoke({ ...only, permissions: ["lingguang:read"] }, content.receive, { title: "Denied", body: "No", request_id: "workflow:workflow-1:3" }), { code: "actions.forbidden" });
     assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
     const edited = (await bound.invoke(actions.update, { id: spark.id, body: "Edited" })).spark;
     // D6: the last save stands and returns `previous` for undo.

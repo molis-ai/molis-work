@@ -82,7 +82,7 @@ for (const mode of ["cancelled", "revoked", "replaced"] as const) for (const pre
           if (pause) { entered.resolve(); await release.promise; }
           return prepared;
         },
-      }), ...createPagesContentHandlers(bindActionClient(service, () => caller()))].map(within) });
+      }), ...createPagesContentHandlers(stores)].map(within) });
     let dispose = register(), pending: Promise<unknown> | undefined;
     const caller = (): ActionCallContext => ({ actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "a", permissions: PAGES_ACTION_PERMISSIONS, signal: controller.signal,
       validate_permissions() { if (!permitted) throw new ActionError("actions.revoked", "权限已撤销", { text_key: "" }); } });

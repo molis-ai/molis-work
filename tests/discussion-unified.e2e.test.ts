@@ -2118,6 +2118,7 @@ test("IM-06 a message refused after the right side was closed opens it again, an
 
 test("IM-06 IM-07 a topic that waits for the last one is no longer told to once that one is let go", { timeout: 90_000 }, async t => {
   const page = await discussion(t), line = "document.querySelector('[data-discussion-dock-status]').textContent";
+  await holdOffers(page);
   const start = async (title: string) => {
     await page.click("[data-discussion-dock-topics-toggle]");
     await page.click(`${rail} [data-discussion-new-topic]`);
@@ -2132,47 +2133,78 @@ test("IM-06 IM-07 a topic that waits for the last one is no longer told to once 
   await page.wait(`${line} === t.text('workbench.discussion.check-first')`);
   await page.evaluate(`[...document.querySelectorAll('${rail}${noticeButton}')].find(n => n.textContent === t.text('workbench.discussion.stop-checking')).click()`);
   await page.wait(`${line} === '' && ${railNotice}.hidden`);
+  await page.evaluate("offers.at(-1).undo()");
+  await page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.topic-unconfirmed')) && ${railNotice}.textContent.includes('One')`);
 });
 
-test("IM-06 what the person lets go of before it is settled is gone from this device, says so, and comes back whole when undone, never in the place of the next one", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), words = "tell everyone about Friday";
-  const settle = (label: string) => page.evaluate(`[...document.querySelectorAll('${rail}${noticeButton}')].find(n => n.textContent === t.text('workbench.discussion.${label}')).click()`);
-  const stored = () => page.evaluate<boolean>(`Object.values(localStorage).some(value => value.includes('${words}'))`);
-  const waiting = (text: string) => page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.unconfirmed')) && ${railNotice}.textContent.includes('${text}')`);
+/** What is offered back, kept within reach however slow the machine is. */
+const holdOffers = (page: Page) => page.evaluate(`(() => {
+  const show = molisToast;
+  globalThis.offers = [];
+  globalThis.molisToast = (said, options) => { offers.push({ said, undo: options?.undo }); show(said, { ...options, duration: 30_000 }); };
+})()`);
+
+test("IM-06 what the person lets go of before it is settled leaves this device, says so, and comes back whole when undone, never in the place of the next one", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), words = "tell everyone about Friday", next = "and on Saturday too", undo = ".mw-toast__action";
+  await page.viewport(1440, 900);
+  await holdOffers(page);
+  const act = (label: string) => page.evaluate(`[...document.querySelectorAll('${rail}${noticeButton}')].find(n => n.textContent === t.text('workbench.discussion.${label}')).click()`);
+  const stored = (text: string) => page.evaluate<boolean>(`Object.values(localStorage).some(value => value.includes('${text}'))`);
+  const told = (label: string) => page.evaluate<boolean>(`offers.at(-1)?.said === t.text('workbench.discussion.${label}')`);
+  const waits = (text: string, why = "unconfirmed") => page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.${why}')) && ${railNotice}.textContent.includes('${text}')`);
+  const confirmed = () => page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.checked-sent'))`);
   await page.evaluate(loseAnswer());
   await page.fill(railInput, words);
   await page.click("[data-discussion-dock-send]");
-  await waiting(words);
-  // Each offer to undo stays within reach here, however slow the machine is.
-  await page.evaluate("globalThis.offers = []; const show = molisToast; globalThis.molisToast = (said, options) => { offers.push({ said, undo: options?.undo }); show(said, options); }");
-  const told = (label: string) => page.evaluate<boolean>(`offers.at(-1)?.said === t.text('workbench.discussion.${label}')`);
+  await waits(words);
 
-  await settle("stop-checking");
-  await page.wait(`${railNotice}.hidden && document.querySelector('.mw-toast__action')?.checkVisibility()`);
+  await act("stop-checking");
+  await page.wait(`${railNotice}.hidden && document.querySelector('${undo}')?.checkVisibility()`);
   assert.ok(await told("stopped-checking"));
-  assert.equal(await stored(), false, "it does not come back by itself after a restart");
-  await page.click(".mw-toast__action");
-  await waiting(words);
-  assert.equal(await stored(), true);
+  assert.equal(await stored(words), false, "it does not come back by itself after a restart");
+  await page.click(undo);
+  await waits(words);
+  assert.equal(await stored(words), true);
+  assert.ok(await page.evaluate(`document.activeElement === document.querySelector('${railInput}')`));
 
-  await settle("stop-checking");
+  await act("stop-checking");
   await page.wait(`${railNotice}.hidden`);
-  await page.fill(railInput, "and on Saturday too");
+  await page.fill(railInput, next);
   await page.click("[data-discussion-dock-send]");
-  await waiting("and on Saturday too");
-  await page.evaluate("offers.at(-1).undo()");
+  await waits(next);
+  await page.click(undo);
   assert.ok(await told("undo-later"));
-  await waiting("and on Saturday too");
+  await waits(next);
   await page.evaluate("globalThis.answered = true");
-  await settle("check-send");
-  await page.wait("readMessages().then(said => said.length === 2)");
-  await page.wait(`!${railNotice}.textContent.includes('and on Saturday too') || ${railNotice}.textContent.includes(t.text('workbench.discussion.checked-sent'))`);
-  await page.evaluate("offers.at(-1).undo()");
-  await waiting(words);
+  await act("check-send");
+  await confirmed();
+  await page.click(undo);
+  await waits(words);
   // It had arrived all along: asked again under its own receipt, it is not written twice.
-  await settle("check-send");
-  await page.wait(`!${railNotice}.textContent.includes(t.text('workbench.discussion.unconfirmed'))`);
-  assert.deepEqual(await page.evaluate("readMessages()"), [words, "and on Saturday too"]);
+  await act("check-send");
+  await confirmed();
+  const [first, second, ...again] = await page.evaluate<string[]>("sentIds");
+  assert.deepEqual(again, [second, first]);
+  assert.deepEqual(await page.evaluate("readMessages()"), [words, next]);
+
+  // One that was refused after they began another leaves the same way.
+  await page.evaluate(`globalThis.gate = Promise.withResolvers(); globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path === roomPath + '/messages' && options?.body) { await gate.promise; throw Object.assign(Error('not taken'), {status:422, code:'im.invalid'}); }
+    return imRequest(path, options);
+  }, imRequest)`);
+  await page.fill(railInput, "not like this");
+  await page.click("[data-discussion-dock-send]");
+  await page.wait(`document.querySelector('${railInput}').value === ''`);
+  await page.fill(railInput, "begun since");
+  await page.evaluate("gate.resolve()");
+  await waits("not like this", "not-sent");
+  await act("discard");
+  await page.wait(`${railNotice}.hidden`);
+  assert.ok(await told("discarded"));
+  assert.equal(await stored("not like this"), false);
+  await page.click(undo);
+  await waits("not like this", "not-sent");
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "begun since");
 });
 
 test("IM-08 at the bottom Escape goes back one step too, what is open over a message closes first, and a quote is followed while the messages are folded away", { timeout: 120_000 }, async t => {

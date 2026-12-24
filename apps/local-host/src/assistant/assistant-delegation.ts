@@ -64,8 +64,8 @@ const receiptOf = (step: AgentBoardCell) => step.attempt_run ?? step.node_id;
 const mayGoOn = (work: StoredWork, latest: AgentRunView | null) => latest !== null && (latest.phase === "completed"
   || work.stopped_reply === latest.ref.run_id && (latest.phase === "cancelled" || latest.phase === "stopped"));
 
-/** What a round's opening materials say of the endings behind them, by receipt. */
-export interface ToldDelegations { delivered: string[]; unread: string[] }
+/** What a round's opening materials say of the endings and child questions behind them, by receipt. */
+export interface ToldDelegations { delivered: string[]; unread: string[]; questions: string[] }
 
 /** What delegation needs from the Assistant service: its store and the round starts, state reads and checks it already has. */
 export interface DelegationPorts {
@@ -318,7 +318,10 @@ export class AssistantDelegations {
     }
     // A needs-check placeholder is not a receipt: the result it stands for is still to be handed over.
     for (const item of returned) if (item.ending) (item.read ? told.delivered : told.unread).push(item.ending);
-    for (const { pending } of [...native, ...back.flatMap(item => item.question ?? [])]) told.delivered.push(questionReceipt(pending));
+    for (const { pending } of [...native, ...back.flatMap(item => item.question ?? [])]) {
+      told.delivered.push(questionReceipt(pending));
+      told.questions.push(pending.pending_id);
+    }
     return [planTextMaterial({ material_id: "handed-back", title: "Delegation results", text: JSON.stringify({ source: "delegate", results }) })];
   }
 

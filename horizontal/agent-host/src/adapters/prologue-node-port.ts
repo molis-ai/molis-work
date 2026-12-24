@@ -369,11 +369,12 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
   const SETTLED_WAIT_CODES: ReadonlySet<string> = new Set([
     "TASKBOARD_CONFLICT", "TASKBOARD_CONTINUATION_CONFLICT", "TASKBOARD_NOT_FOUND", "TASKBOARD_STALE_GENERATION",
   ]);
-  /** Cancel every active wait across `S1..Sk` synchronously (both board-step and session-scoped waits). */
-  const cancelConversationWaits = async (chain: readonly SessionIndex[]) => {
-    for (const entry of chain) {
-      for (const wait of deps.runtime.waits.list({ session: entry.ref.id, states: ["waiting"] })) {
-        await deps.runtime.waits.cancel(wait.ref.id, "这段对话已结束").catch((error: unknown) => {
+  /** Cancel every active wait across the given sessions synchronously (both board-step and session-scoped waits). */
+  const cancelSessionWaits = async (sessionIds: Iterable<string>) => {
+    const note = tryUiText("workbench.agent-host.board.closed-cancelled") ?? "This conversation ended and unfinished work was cancelled";
+    for (const sessionId of sessionIds) {
+      for (const wait of deps.runtime.waits.list({ session: sessionId, states: ["waiting"] })) {
+        await deps.runtime.waits.cancel(wait.ref.id, note).catch((error: unknown) => {
           const code = (error as { code?: string })?.code ?? "";
           if (SETTLED_WAIT_CODES.has(code) && deps.runtime.waits.get(wait.ref.id)?.state !== "waiting") return;
           throw error;
@@ -381,17 +382,78 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       }
     }
   };
-  /** The round running in the conversation stops first; only then are its cells and waits cancelled (the board never stops a run). */
+  /** Stop every live or queued descendant subagent belonging to this conversation chain (`C-09`). */
+  const stopConversationSubagents = async (chain: readonly SessionIndex[]) => {
+    const owners = new Set(chain.map(entry => entry.ref.id));
+    const childSessions = new Set<string>();
+    const cancelled = new Set<string>();
+    for (;;) {
+      const all = deps.runtime.subagents.list();
+      let expanded = true;
+      while (expanded) {
+        expanded = false;
+        for (const child of all) {
+          if (owners.has(child.parentSession.id) && !owners.has(child.session.id)) {
+            owners.add(child.session.id);
+            childSessions.add(child.session.id);
+            expanded = true;
+          }
+        }
+      }
+      const active = all.filter(child => owners.has(child.parentSession.id)
+        && !cancelled.has(child.ref.id)
+        && (child.state === "running" || child.queued !== undefined));
+      if (!active.length) break;
+      await cancelSessionWaits(childSessions);
+      const isQueued = (child: typeof active[number]) =>
+        child.queued !== undefined || deps.state.childSlots.get(child.session.id)?.waiting() === true;
+      // Withdraw queued/waiting descendants from admission queues first so releasing an active sibling's slot cannot launch them.
+      for (const child of active) {
+        if (!isQueued(child)) continue;
+        const slot = deps.state.childSlots.get(child.session.id);
+        if (slot) {
+          deps.state.childSlots.delete(child.session.id);
+          slot.release();
+        }
+      }
+      const ordered = [...active].sort((a, b) => Number(isQueued(b)) - Number(isQueued(a)));
+      for (const child of ordered) {
+        cancelled.add(child.ref.id);
+        deps.state.childActionControllers.get(child.session.id)?.abort();
+        try {
+          await deps.runtime.subagents.cancel(child.ref);
+        } catch (error) {
+          const code = (error as { code?: string })?.code;
+          const current = deps.runtime.subagents.get(child.ref);
+          if (code === "SUBAGENT_NOT_RUNNING" && (!current || (current.state !== "running" && current.queued === undefined))) continue;
+          throw error;
+        } finally {
+          const slot = deps.state.childSlots.get(child.session.id);
+          if (slot) {
+            deps.state.childSlots.delete(child.session.id);
+            slot.release();
+          }
+        }
+      }
+    }
+    if (childSessions.size) await cancelSessionWaits(childSessions);
+  };
+  /** The round running in the conversation and any surviving child subagents stop first; only then are its cells and waits cancelled (the board never stops a run). */
   const end = async (ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef) => {
     const { index, session } = await open(ref);
     // A session the conversation went on from holds nothing any more: its board, goal and inputs are the later session's.
     if (index.continued_by) return { cancelled: [] };
     const chain = await conversationChain(index);
+    const chainIds = chain.map(entry => entry.ref.id);
     const ended = await deps.conversationBoards.end(ref.session_id, async () => {
-      const run = deps.state.liveSessions.get(ref.session_id), active = run ? deps.state.activeRuns.get(run) : undefined;
-      if (active?.live()) await active.stop?.();
+      for (const entry of chain) {
+        const run = deps.state.liveSessions.get(entry.ref.id), active = run ? deps.state.activeRuns.get(run) : undefined;
+        if (active?.live()) await active.stop?.();
+      }
+      await cancelSessionWaits(chainIds);
+      await stopConversationSubagents(chain);
     });
-    await cancelConversationWaits(chain);
+    await cancelSessionWaits(chainIds);
     if (session.state === "active") await session.closeObjective();
     return ended;
   };

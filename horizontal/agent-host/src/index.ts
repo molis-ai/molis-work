@@ -167,6 +167,8 @@ export interface AgentStartAuthority {
   revocationSignal?: AbortSignal;
   /** Told as the round is handed to the runtime, after every check made before the hand-off (`AgentStartExecution.handing`). */
   handing?(): void;
+  /** Host-delivered child question pending IDs included in this round's opening materials, for durable delivery receipts. */
+  delivered_questions?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["delivered_questions"];
   /** Stable work identity resolved by the protected work owner. The request carries no such authority. */
   delegation?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["delegation"];
   /** The original activation, used only after the runtime verified the session and selected role. */
@@ -643,6 +645,7 @@ export class AgentHost implements AgentHostApi {
       },
     }), assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(authority.readHeldText ? { readHeldText: authority.readHeldText } : {}),
+      ...(authority.delivered_questions?.length ? { delivered_questions: [...authority.delivered_questions] } : {}),
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request, context, memory).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),

@@ -192,15 +192,8 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
     if (!stepBoard) input.selectPrompt?.(PLAN_OPEN);
     blocks.push({ text: digest, label: "agent-board-digest" });
   }
-  // The board as the round starts on it goes right after where the plan stands, once the round knows where it stands (`roundFocus`).
+  // The board focus and board ids go right after where the plan stands, once the round knows where it stands (`roundBinding`).
   const boardAt = blocks.length;
-  // Where this conversation's board and its project's board are: the project board has a cell for every conversation with
-  // unfinished work, and that cell's id is the conversation's board, which a round names to hand work to it.
-  if (onBoard && !index.parent_run) {
-    const ids = await conversationBoards.ids(session.ref.id);
-    input.selectPrompt?.(BOARD_IDS);
-    blocks.push({ text: fillPrompt(BOARD_IDS.body, { conversation: ids.conversation, project: ids.project }), label: "agent-boards" });
-  }
   let goal: ReturnType<typeof goalOf>;
   const keepAtSteps = onBoard && !index.parent_run ? stepKeeper(runtime, session, () => conversationBoards.read(session.ref.id), stepBoard?.prefix, reports) : undefined;
   if (keepAtSteps) {
@@ -263,6 +256,16 @@ export async function stageMaterials(runtime: Runtime, blocks: ReadonlyArray<{ r
 export async function roundBinding(deps: RunDeps, index: SessionIndex, session: Session, onBoard: boolean, wait?: string) {
   if (index.parent_run || !onBoard) return undefined;
   return deps.workGraphs.binding(session.ref.id, index.owner.actor_id ?? "user", wait);
+}
+
+/**
+ * Where this round's board and its project's board are: a delegated part round stands on its parent work's board
+ * (`binding.board`), so `Conversation board` names that board rather than the part's own empty conversation board.
+ */
+export async function roundBoardIds(deps: RunDeps, input: PrologueStartInput, session: Session, binding: { readonly board: string }): Promise<string> {
+  const ids = await deps.conversationBoards.ids(session.ref.id);
+  input.selectPrompt?.(BOARD_IDS);
+  return fillPrompt(BOARD_IDS.body, { conversation: binding.board, project: ids.project });
 }
 
 /**

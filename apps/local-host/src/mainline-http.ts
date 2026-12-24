@@ -3,7 +3,8 @@ import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   ActionError,
-  type ActionDefinition, type ActionReference, type ActionSubject, type BoundActionClient, type OpenTarget, type WorkEventCollection, type WorkEventWindow,
+  type defineWorkEventsAction,
+  type ActionDefinition, type ActionReference, type ActionSubject, type BoundActionClient, type OpenTarget,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -313,7 +314,7 @@ async function wholeEventText(host: HostPersonEntry, project: LocalHostProjectRe
   const actions = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal });
   const view = (await actions.discover()).find(one => isWorkEventSource(one) && one.availability.available && one.capability_id === source.capability_id && one.provider.provider_id === source.provider_id);
   if (!view) return undefined;
-  const { events } = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id } as unknown as ActionDefinition<WorkEventWindow, WorkEventCollection>, workbenchLineWindow());
+  const { events } = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id } as unknown as ReturnType<typeof defineWorkEventsAction>, workbenchLineWindow());
   const found = events.find(one => one.event_id === event_id);
   return found && [title, found.content, typeof address === "string" ? address : ""].filter(Boolean).join("\n");
 }

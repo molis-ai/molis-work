@@ -1792,6 +1792,91 @@ test("IM-02 the bottom and the right side are one conversation: same place, one 
   assert.equal((await view(page, side)).first, moved.first, "after a reload too");
 });
 
+test("IM-02 IM-03 the discussion says whose space it is, and what is lit leads to what is new: its button, the key of the bar, and its line in the phone's menu", { timeout: 150_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page), tool = "[data-side-tool=discussion]", key = ".work-expand";
+  await page.viewport(1440, 900);
+  const topic = await page.evaluate<string>("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Mobile too?',body:'mine'}}).then(r => r.thread.id)");
+  kim.say(["in the topic"], topic);
+  await reload(page);
+  const head = () => page.evaluate<string[]>("['title', 'meta'].map(name => document.querySelector('[data-discussion-dock-' + name + ']').textContent)");
+  const [main, place, hint] = await page.evaluate<string[]>("[t.text('workbench.discussion.main-title'), 'Discussion · ' + t.text('workbench.discussion.just-you-now'), t.text('workbench.discussion.write-in', { name: 'Discussion' })]");
+  await page.wait(`molisWorkDiscussion.unread()['${topic}']`);
+  assert.deepEqual(await head(), [main, place], "a page that opens with the discussion beside it stays where it was");
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').placeholder`), hint);
+  assert.match(await page.evaluate<string>("document.querySelector('[data-discussion-dock-empty]').textContent"), /Discussion/);
+
+  await page.click(tool);
+  await page.wait(`!document.querySelector('${side}').checkVisibility()`);
+  await page.click(tool);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && document.querySelector('${side}').textContent.includes('in the topic')`);
+  await page.wait(`!molisWorkDiscussion.unread()['${topic}']`);
+  assert.deepEqual(await head(), ["Mobile too?", place]);
+
+  // Both have something new. What is in view counts as read at once, and is no reason to be taken on to the other.
+  for (const opening of ["a page that has the discussion", "a page that just opened"]) {
+    await page.click(tool);
+    await page.wait(`!document.querySelector('${side}').checkVisibility()`);
+    if (opening.endsWith("opened")) {
+      await page.command("Page.navigate", { url: await page.evaluate<string>("(window.beforeReload = true, location.href)") });
+      await page.wait(`!window.beforeReload && globalThis.molisWorkDiscussion && document.readyState === 'complete' && document.querySelector('${tool}').checkVisibility()`);
+    }
+    const stays = await page.evaluate<string>("molisWorkDiscussion.target().threadId"), other = stays ? null : topic;
+    kim.say(["where they are, for " + opening], stays || null);
+    kim.say(["elsewhere, for " + opening], other);
+    await page.click(tool);
+    await page.wait(`document.querySelector('${side}').textContent.includes('where they are, for ${opening}') && !molisWorkDiscussion.unread()['${stays}'] && molisWorkDiscussion.unread()['${other ?? ""}']`);
+    await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    assert.equal(await page.evaluate("molisWorkDiscussion.target().threadId"), stays, opening);
+    await page.click(tool);
+    await page.wait(`!document.querySelector('${side}').checkVisibility()`);
+    await page.click(tool);
+    await page.wait(`molisWorkDiscussion.target().threadId === '${other ?? ""}' && document.querySelector('${side}').textContent.includes('elsewhere, for ${opening}')`);
+  }
+  await page.evaluate(`document.querySelector('[data-discussion-dock-drawer]').hidden && document.querySelector('[data-discussion-dock-topics-toggle]').click()`);
+  await page.click(`[data-discussion-dock-topics] [data-discussion-topic="${topic}"]`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}'`);
+
+  // Folded at the bottom, the bar still names the conversation, and its key tells of that one alone.
+  await returnToBottom(page);
+  assert.equal(await page.evaluate("document.querySelector('[data-composer-receiver]').textContent"), "Discussion · Mobile too?");
+  assert.equal(await page.evaluate("document.querySelector('[data-assistant-head-note]').textContent"), place);
+  // One box for every conversation of the discussion: it says, and is called by, the one it writes to now.
+  const says = (name: string) => `[document.querySelector('${bottomInput}').placeholder, document.querySelector('${bottomInput}').ariaLabel].every(words => words === t.text('workbench.discussion.write-in', { name: '${name}' }))`;
+  for (const [to, name] of [["", "Discussion"], [topic, "Mobile too?"]] as const) {
+    await page.click("[data-composer-receiver]");
+    await page.click(`[data-assistant-send-to]:popover-open [data-discussion-target="${to}"]`);
+    await page.wait(`molisWorkDiscussion.target().threadId === '${to}' && ${says(name)}`);
+  }
+  await page.click(key);
+  await page.wait(`!document.querySelector('${bottom}').checkVisibility()`);
+  const lit = `document.querySelector('${key} [data-work-expand-dot]').checkVisibility()`, refresh = `molisWorkDiscussion.openInBottom('${topic}')`;
+  kim.say(["in the main discussion"]);
+  await page.evaluate(refresh);
+  await page.wait("molisWorkDiscussion.unread()['']");
+  assert.equal(await page.evaluate(lit), false, "what is new is not behind this key");
+  kim.say(["and in the topic"], topic);
+  await page.evaluate(refresh);
+  await page.wait(lit);
+  await page.click(key);
+  await page.wait(`document.querySelector('${bottom}').textContent.includes('and in the topic') && !molisWorkDiscussion.unread()['${topic}']`);
+  await page.click(key);
+  await page.wait(`!document.querySelector('${bottom}').checkVisibility()`);
+  assert.equal(await page.evaluate(lit), false, "seen");
+  kim.say(["once more"], topic);
+  await page.evaluate(refresh);
+  await page.wait(lit);
+  await page.click("[data-assistant-composer] .mw-composer__to [data-tag-remove]");
+  await page.wait(`document.querySelector('[data-assistant-island]').dataset.receiver !== 'discussion' && !${lit}`);
+
+  await page.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 780, mobile: true, deviceScaleFactor: 2 });
+  await page.wait(`!document.querySelector('${tool}').checkVisibility()`);
+  assert.deepEqual(await page.evaluate(`(() => {
+    Object.assign(document.querySelector('${tool}'), { ariaDescription: 'new' }).dataset.dot = 'news';
+    document.querySelector('[data-side-more]').click();
+    return [...document.querySelectorAll('.side-tools-menu [role=menuitemcheckbox]')].filter(item => item.dataset.dot).map(item => [item.textContent.trim(), item.ariaDescription]);
+  })()`), [[await page.evaluate(`document.querySelector('${tool}').ariaLabel`), "new"]]);
+});
+
 test("IM-03 a long absence opens at the first unread message, and earlier history joins without moving it", { timeout: 120_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
   await page.viewport(1440, 900);
@@ -4038,6 +4123,7 @@ test("IM-12 on the list of projects another one chosen puts the discussion of th
   await page.click(places);
   await page.wait(`document.querySelector('${bottom}').checkVisibility() && document.querySelector('[data-discussion-empty]').checkVisibility()`);
   assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "");
+  assert.deepEqual(await page.evaluate(`[document.querySelector('${bottomInput}').placeholder, document.querySelector('[data-discussion-empty]').textContent, document.querySelector('[data-composer-receiver]').textContent].map(words => words.includes('Second'))`), [true, true, true], "nor is the project it goes to left out");
   await page.click(bottomInput);
   await page.command("Input.insertText", { text: "for the second" });
   await page.click("[data-assistant-composer] [data-composer-send]");

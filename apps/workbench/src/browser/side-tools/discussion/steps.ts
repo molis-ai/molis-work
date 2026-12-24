@@ -373,6 +373,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
 
   return {
     paint,
+    open: () => open !== null,
     /** Back to the messages: something else in the discussion was asked for. */
     leave: clear,
     share: (reply: ImMessage) => {

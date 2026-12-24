@@ -12,6 +12,7 @@ import {
   renderStackCard, renderStackLook, renderStackOtherItems, renderStateGlyph, workListName,
   type LineEventState, type LineEventView, type LineOwnerView, type WorkListId,
 } from "../work-line-parts.js";
+import type { ConversationKey } from "./assistant/types.js";
 import { afterPress } from "./browser-utils.js";
 import { createPutOffs, type Waiting, waitingOf } from "./notifications/put-offs.js";
 import { installAcceptance, installEventCards, type EventCardHandle, type EventCardOpen, type PositionViews } from "./work-acceptance.js";
@@ -44,7 +45,7 @@ export interface WorkBarHost {
 
 export interface WorkBarHandle {
   focus(subject: ActionSubject | null): void;
-  conversation(state: { unread: boolean }): void;
+  conversation(state: ConversationKey): void;
   event(subject: ActionSubject): (LineEventPress & { group: WorkListId | "you" }) | null;
   events(): LineEventPress[];
   placed(task: { subject: ActionSubject; title: string; serves: readonly ActionSubject[]; own: boolean }): string;
@@ -324,6 +325,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const projectCache = `molis.work-line.last:${document.body.dataset.projectId ?? ""}`;
   let events = new Map<string, WorkLineEvent>(), issues: readonly MainlineIssue[] = [], shown = "", focused = "", pressing = "", paged = "", followed = false;
   let activeItemId: string | null = null, otherItemsWaiting = 0, knownAt: string | null = null, unread = false, tasksReady = false;
+  let discussion: boolean | null = null;
   let taskItems: Readonly<Record<string, { readonly item_id: string; readonly name: string }>> = {};
   const itemScope = () => Boolean(activeItemId && document.body.dataset.workLineScope !== "project");
   const cacheKey = () => itemScope() ? projectCache + ":item:" + activeItemId : projectCache;
@@ -360,9 +362,10 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     groups: () => (["now", "next", "done"] as const).map(id => ({ id, n: wing(id).length, rows: list.rows(id) })), issues: renderIssues, later: putOffs.rows,
   });
 
+  // Its dot is about what it opens: the assistant's conversation, or the one of the discussion while the bar is set to that.
+  const paintKey = () => { if (!dialog.hidden && discussion === null) unread = false; paintExpand(discussion ?? unread); };
   const paintExpand = bindWorkBarDialog(keys, dialog, host, () => {
-    if (!dialog.hidden) unread = false;
-    paintExpand(unread);
+    paintKey();
     cardStack.paint(dialog.hidden ? [...events.values()].find(one => keyOf(one.subject) === focused)?.id : undefined);
   });
 
@@ -456,12 +459,18 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     paintScopeToggle(scopeGroup, activeItemId); list.draw(); cardStack.paint();
   });
   const [waiting, goWaiting] = createWaitingLog(tasks, () => activeItemId, () => tasksReady, id => events.get(id), openPressed);
-  restoreScopeLine(); paintExpand(unread);
+  restoreScopeLine(); paintKey();
   return {
     event(subject) { const found = eventOf(subject); return found ? { ...pressOf(found, focused), group: groupOf(found) } : null; },
     card: cards.mount, events: () => [...events.values()].map(ev => pressOf(ev, focused)),
     placed: task => renderPlacedReply(events, task), place: subject => tasks.place(subject), waiting, goWaiting,
     focus(subject) { focused = subject ? keyOf(subject) : ""; try { sessionStorage.setItem(focusKey(), focused); } catch { /* window only */ } pressing = ""; list.draw(); cardStack.paint(); },
-    conversation(st) { if (st.unread && dialog.hidden) unread = true; paintExpand(unread); cardStack.paint(); },
+    conversation(now) {
+      // Told of every change in the discussion, most of which are nothing to the bar.
+      if (now.discussion !== null && now.discussion !== undefined && now.discussion === discussion) return;
+      if (now.discussion !== undefined) discussion = now.discussion;
+      if (now.unread && dialog.hidden) unread = true;
+      paintKey(); cardStack.paint();
+    },
   };
 }

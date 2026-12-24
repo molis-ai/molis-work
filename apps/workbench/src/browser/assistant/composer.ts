@@ -22,6 +22,8 @@ import type { Api, Display, Editor, Host, ReadText, Selection, Session } from ".
 
 interface Options {
   api: Api; permissions: ReturnType<typeof createPermissions>; refreshDiscussion: () => void;
+  /** The bar is set to something else now: the head and what is marked as new follow. */
+  look: () => void;
   switchTo: (id: string | null) => Promise<void>; scopeLabel: (scope: AssistantWork["scope"], title?: string) => string;
   info: ReturnType<typeof createInfo>; targeting: Selection; choices: ReturnType<typeof createChoosers>;
   openSendTo: () => void; newDraftKey: () => string; heading: ReturnType<typeof createHead>;
@@ -46,7 +48,7 @@ function buildReceiverAndControls(opts: Options, leaveDiscussion: () => void, st
     const work = getWork();
     const open = globalThis.molisBarReceivers?.front() || session.project ? openSendTo : openConversation;
     if (display.discussionMode) {
-      return { open, icon: "message" as const, label: globalThis.molisWorkDiscussion?.activeTitle?.() || readText("workbench.discussion.main-title"), reset: () => { leaveDiscussion(); input.focus(); }, resetLabel: readText("workbench.assistant-dock.ask-assistant-instead") };
+      return { open, icon: "message" as const, label: globalThis.molisWorkDiscussion?.address() ?? readText("workbench.discussion.main-title"), reset: () => { leaveDiscussion(); input.focus(); }, resetLabel: readText("workbench.assistant-dock.ask-assistant-instead") };
     }
     const place = session.project && targeting.nextScope !== "project" ? readText("workbench.assistant-island.personal") + " · " : "";
     const about = heading.eventOf();
@@ -120,7 +122,7 @@ function bindComposerEvents(
 }
 
 export function createComposer(options: Options) {
-  const { api, permissions, refreshDiscussion, switchTo, targeting, choices, openSendTo, newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo, isLive, paintItemPill, sender, starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, materials, panel, display, island, setPanel, input } = options;
+  const { api, permissions, refreshDiscussion, look, switchTo, targeting, choices, openSendTo, newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo, isLive, paintItemPill, sender, starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, materials, panel, display, island, setPanel, input } = options;
   const mac = isMacPlatform(), words = assistantComposerLabels(readText, mac), assistantWords = assistantComposerLabels(readText, mac, "conversations");
   const folders = folderPicker(api, readText, () => {
     const work = getWork();
@@ -129,17 +131,17 @@ export function createComposer(options: Options) {
   });
   const withFiles = new WeakSet<Draft>(), attachments = new WeakMap<Draft, ReturnType<typeof createAttachments>>();
   const enterDiscussion = (threadId = "") => { const page = globalThis.molisBarReceivers?.front() || null; if (page) editorState.declined = page; display.discussionMode = true; display.discussionThreadId = threadId || ""; setPanel(true); heading.drawHead(); paintAim(true); void globalThis.molisWorkDiscussion?.openInBottom?.(display.discussionThreadId); materials.paintMats(); };
-  const leaveDiscussion = () => { if (!display.discussionMode) return; display.discussionMode = false; globalThis.molisWorkDiscussion?.leaveBottom?.(); heading.drawHead(); paintAim(true); materials.paintMats(); };
+  const leaveDiscussion = () => { if (!display.discussionMode) return; display.discussionMode = false; globalThis.molisWorkDiscussion?.leaveBottom?.(); look(); paintAim(true); materials.paintMats(); };
   const startNew = () => { void heading.startNew(); input.focus(); };
   const openConversation = () => { if (getWork()) { setPanel(true); reload().then(poll); return true; } if (session.works.length) { setPanel(true); options.setWorks(true); return true; } return false; };
   document.addEventListener("molis:discussion-return-bottom", (event) => { const here = display.discussionMode; enterDiscussion((event as CustomEvent<{ threadId?: string }>).detail?.threadId || ""); if (!here) input.focus(); }, { signal: session.signal });
   document.addEventListener("molis:discussion-state", (event) => {
-    const detail = (event as CustomEvent<{ target?: { threadId: string }; showUnreadDot?: boolean; dockedRight?: boolean; bottomActive?: boolean }>).detail || {};
+    const detail = (event as CustomEvent<{ target?: { threadId: string }; dockedRight?: boolean; bottomActive?: boolean }>).detail || {};
     // The discussion has one place to write in. Opened on the right, it leaves this one to the assistant, and takes along the panel that
     // was open for it, unless a conversation of the assistant's is there to be seen or its first message is on its way.
     if (display.discussionMode && detail.dockedRight && !detail.bottomActive) { leaveDiscussion(); if (!session.curId && !session.curEvent && !island.querySelector("[data-posting]")) setPanel(false); syncComposer(); }
-    if (display.discussionMode) { display.discussionThreadId = detail.target?.threadId || ""; heading.drawHead(); syncComposer(); }
-    if (detail.showUnreadDot) host.lineConversation?.({ unread: true });
+    // The box goes by the open conversation too, and is not mounted anew for each: what it says and is called follow here.
+    if (display.discussionMode) { display.discussionThreadId = detail.target?.threadId || ""; heading.drawHead(); paintAim(true); refreshComposerWords(); }
     refreshDiscussion();
   }, { signal: session.signal });
   const { receiverNow, controlsNow, deliveryNow } = buildReceiverAndControls(options, leaveDiscussion, startNew, openConversation);
@@ -180,7 +182,7 @@ export function createComposer(options: Options) {
   };
   const carrying = () => display.discussionMode && Boolean(globalThis.molisWorkDiscussion?.carrying());
   const shown = () => JSON.stringify([folders.current()?.workspace_id, permissions.needsPermission(), display.discussionMode, display.discussionThreadId, carrying(), receiverNow()?.label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
-  const assistantInputName = () => attr(input, "aria-label", display.discussionMode ? readText("workbench.discussion.write-placeholder") : words.input);
+  const assistantInputName = () => attr(input, "aria-label", display.discussionMode ? globalThis.molisWorkDiscussion?.writeHint() ?? "" : words.input);
   let refreshComposerWords = assistantInputName;
   /** One box, mounted for one receiver after another: files are taken only where the mount that follows says so. */
   const takesNoFiles = (reason?: string) => { const box = compose.querySelector(".mw-composer__box"); if (box) markNoFiles(box, reason); };

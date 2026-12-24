@@ -398,7 +398,7 @@ function mountAssistantAndSurfaces(
     linePlace: (subject) => workLine?.place(subject),
     lineCard: workLine ? (slot, card) => workLine.card(slot, card as Parameters<typeof workLine.card>[1]) : undefined,
     lineConversation: (now) => workLine?.conversation(now),
-    lineAttention: () => workLine?.conversation({ unread: false }),
+    lineAttention: () => workLine?.conversation({}),
     openBeside: (plugin, id, title) => tw?.openBeside(plugin, id, title),
     openItem: (plugin, id, title) => tw?.openItem(plugin, id, title),
     pluginTitle: (plugin) => tw?.pluginTitle(plugin)!,

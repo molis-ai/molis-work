@@ -616,6 +616,9 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
       const delegation = !intent?.report_only && host.workDelegations?.(RUNTIME) ? assistantWorkPermission(work) : undefined;
       const event = inputEvent(intent, text);
       const directives = [...ready.instructions ?? []];
+      // What a round is held to goes with its own rules and is gone with it: a report only reads, and the person's next round does not. What to
+      // do with a task the Host wrote stands with that task.
+      if (event && intent?.report_only) directives.push(event.prompt);
       if (intent?.schedule_label) directives.push(intent.report_only ? SCHEDULED_CONVERSATION : SCHEDULED_REQUEST);
       const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
       const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
@@ -625,7 +628,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
         ...(intent?.report_only ? { report_only: true as const } : {}) }),
         { ...authority, ...intent?.folder?.authority, ...(delegation ? { delegation } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: () => true } : {}),
           ...(ready.handedBack ? { delivered_questions: askedNow(ready.handedBack) } : {}),
-          round_instructions: directives, ...(event ? { task_instruction: event.prompt } : {}), prompt_materials: work.thread_round ? undefined : intent?.roles,
+          round_instructions: directives, ...(event && !intent?.report_only ? { task_instruction: event.prompt } : {}), prompt_materials: work.thread_round ? undefined : intent?.roles,
           handing: () => intent?.handed?.() });
       handoff.accepted(started.ref.run_id); return started;
     });

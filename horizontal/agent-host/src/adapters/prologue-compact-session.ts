@@ -90,7 +90,7 @@ export async function compactConversation(deps: RunDeps, { session_id }: AgentSe
     // that ran: one on its way has a record already, and what it brings is its own.
     if (starting()) throw busy();
     await withdrawTold(runtime, { ...index, attempts: index.attempts.filter(attempt => attempt.run_id || attempt.refused) }, execution.goneSources);
-    await prepareDispatch().then(fence => fence());
+    assertCurrent();
     signal.throwIfAborted();
     // From this check to the runtime's own hold on the session nothing is awaited: a round on its way registers the same Character.
     if (starting()) throw busy();

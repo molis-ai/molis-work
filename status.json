@@ -1,6 +1,6 @@
 {
   "revision": "0fc92b6a5116551f93bad81b69cecbbdd07ca34c",
-  "generatedAt": "2026-12-24T10:44:50Z",
+  "generatedAt": "2026-12-24T10:47:55Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -10113,6 +10113,10 @@
     {
       "number": 3953,
       "title": "fix(voice): cancel cold helper calls, guard Swift tasks, and release revoked takes"
+    },
+    {
+      "number": 3954,
+      "title": "fix(sessions,local-host): check scope before spawning/retrying handoffs, use homeTransaction in SessionTexts & narrow board port"
     }
   ]
 }

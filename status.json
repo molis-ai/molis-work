@@ -1,6 +1,6 @@
 {
-  "revision": "b259f722427e7870da2226c0799bc7550641a311",
-  "generatedAt": "2026-12-24T18:02:08Z",
+  "revision": "8b4774cd1a6656883043eec2456425ed2ad2b60f",
+  "generatedAt": "2026-12-24T18:14:50Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -13,8 +13,8 @@
   "groups": {
     "active": [
       "118-4",
+      "120-3",
       "122-2",
-      "123-6",
       "124-6",
       "125-3",
       "134-5"
@@ -30,7 +30,7 @@
       "114-1",
       "115-2A",
       "116-3",
-      "120-3",
+      "123-6",
       "124-8"
     ],
     "design": [],
@@ -7004,17 +7004,20 @@
       "batch": "120",
       "title": "消息、任务和材料能追到对应的回执",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
+      "condition": "",
+      "group": "active",
       "prs": [
-        "2193"
+        "2193",
+        "4007"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4007"
+      ],
       "parts": [],
-      "who": "",
-      "note": "原53-1小件 BL-959 随 #2193 合入 main；对象关联回执主体未做",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4007 lane/120-3-input-receipt。此前原53-1小件 BL-959 随 #2193 合入 main；对象关联回执主体未做",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7154,19 +7157,17 @@
       "batch": "123",
       "title": "文稿和数据整体验收",
       "kind": "验收运维",
-      "status": "待评审",
-      "progressText": "待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "3985"
       ],
-      "openPrs": [
-        "3985"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3985 lane/123-6-plugin-eval",
+      "who": "",
+      "note": "已完成隔离环境产品路径实测、六题基线与复测和实验账本，待一骏本人试用签认。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8994,7 +8995,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/b259f722427e7870da2226c0799bc7550641a311/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/8b4774cd1a6656883043eec2456425ed2ad2b60f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10131,24 +10132,12 @@
       "title": "116-3 · 插件能带记忆分类和默认卡，写明要读谁的记忆（合同）"
     },
     {
-      "number": 3989,
-      "title": "115-9 小修 · AI 停下来等你决定时会通知你并说清原因；重启后「停下」不再报错"
-    },
-    {
       "number": 3991,
       "title": "124-8 · 外来插件也用得上：授权编号不再撞，来回触发认得出，要本人来点的写明"
     },
     {
       "number": 3995,
       "title": "装回来的插件，收回过的权限看得到、能在原处打开"
-    },
-    {
-      "number": 3998,
-      "title": "修好完整测试里两处一直红的测试：探针插件的引用、同步 Worker 的计费应答"
-    },
-    {
-      "number": 3999,
-      "title": "任务栏里「等你」的那一步，按下去键盘真的到问题卡上"
     },
     {
       "number": 4003,
@@ -10161,6 +10150,22 @@
     {
       "number": 4005,
       "title": "116-3 · 范围：每条记忆写明在哪里能用，谁能用归统一权限服务（决定 122）"
+    },
+    {
+      "number": 4006,
+      "title": "项目列表重做：片尾字幕的排法，一处「找」，输入框自己标出归哪个项目"
+    },
+    {
+      "number": 4008,
+      "title": "固定版本用例跟上问卷答卷新给出的问答全文"
+    },
+    {
+      "number": 4009,
+      "title": "登录页：眼睛按钮回到密码框里，其他登录方式不再列正在用的"
+    },
+    {
+      "number": 4010,
+      "title": "Git 页点暂存、提交、推送，批准卡不再等上三四秒"
     }
   ]
 }

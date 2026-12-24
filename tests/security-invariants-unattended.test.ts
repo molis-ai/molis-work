@@ -99,8 +99,10 @@ test("C-08 S-irreversible-callers S-unattended-work a letter waits for the perso
   await s.fire();
   const run = await until(async () => (await s.runs(workflow_id))[0], "a run begins");
   assert.deepEqual((await s.settled(run.run_id)).run.steps.map(step => step.state), ["done", "waiting"]);
-  // Nobody was looking: the platform tells the person, once.
+  // Nobody was looking: the platform tells the person, once. The run is written down as waiting first and the person is told after that, so
+  // a run that already waits does not mean they were told yet.
   const told = () => (withPersonNotices(s.home, false, ({ all }) => all.current()) ?? []).filter(row => row.owner_id === WORKFLOWS_PLUGIN_ID);
+  await until(() => told().length > 0, "the person is told");
   assert.deepEqual(told().map(row => [row.partition_id, row.channel_id, row.level, row.content.text, row.content.open]), [[s.projectId, "waits", "gentle",
     { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.auto.notice.waits", args: [{ name: "title", kind: "text", text: "早上发传单" }] }, { surface: WORKFLOWS_PLUGIN_ID, id: workflow_id, project_id: s.projectId }]]);
   // The kernel refuses it to such a caller whatever the caller says it holds.
@@ -108,6 +110,7 @@ test("C-08 S-irreversible-callers S-unattended-work a letter waits for the perso
   await assert.rejects(s.client.invoke(itself, deskRef(LEAFLET), { title: "传单" }), { code: "actions.person_required" });
   assert.deepEqual(s.reached.map(row => row.capability_id), [NOTE.capability_id]);
 
+  assert.equal(told().length, 1, "nothing more was said since");
   await s.ok("POST", `/workflows/runs/${run.run_id}/stop`);
   assert.deepEqual(told(), [], "stopped: nothing waits for the person any more");
   for (const effect of ["external_send", "destructive"] as const) {

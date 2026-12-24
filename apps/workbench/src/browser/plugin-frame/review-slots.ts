@@ -3,6 +3,16 @@ import type { AgentReviewDecisionInput, AgentReviewReceipt } from "@molis-ai/mol
 import { childPlaces } from "./over-frame.js";
 import type { FrameDown, FrameScope, FrameUp, SurfaceSlotDown, SurfaceSlotUp } from "./types.js";
 
+/**
+ * The room a review card takes in the page. A conversation that follows its newest line has grown by it, and nothing it says changed to tell it: without
+ * this the card stands cut off at its foot until something else is drawn there, and then moves up under the person about to press it.
+ */
+function takeRoom(element: HTMLElement, height: number): void {
+  element.style.height = Math.max(0, height) + "px";
+  const conversation = element.closest<HTMLElement>("[data-follow=following]");
+  if (conversation) window.molisFollow?.(conversation).pin();
+}
+
 /** The page owns only the empty slot. Review text, controls and receipts never cross this channel. */
 export function childReviews(port: MessagePort, scope: FrameScope): UiPageReviews<HTMLElement> {
   let sequence = 0;
@@ -21,7 +31,7 @@ export function childReviews(port: MessagePort, scope: FrameScope): UiPageReview
     const message = event.data;
     if (message.type !== "review-size" && message.type !== "review-shown" && message.type !== "review-decided") return;
     const entry = slots.get(message.id); if (!entry) return;
-    if (message.type === "review-size") entry.element.style.height = Math.max(0, message.height) + "px";
+    if (message.type === "review-size") takeRoom(entry.element, message.height);
     else if (message.type === "review-decided") entry.onDecision?.(message.outcome);
     else {
       places.resend(message.id);

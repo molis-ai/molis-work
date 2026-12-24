@@ -12,6 +12,7 @@ import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { cardBroke, cardStands } from "./fixtures/review-card.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 // 115-2: the platform's network menu on the place Coding keeps in a conversation's header, and the card's choice for the same command on
@@ -56,25 +57,29 @@ test("115-2: the network menu switches a conversation and its project off, lists
     await page.command("Page.navigate", { url: home.origin + `/locale?lang=${lang}&next=` + encodeURIComponent("/projects/" + project + "/?openPlugin=" + CODING_PLUGIN_ID) });
     const link = '[data-coding-session="' + session.session_id + '"]';
     await frame.waitFor(`document.querySelector(${JSON.stringify(link)})?.checkVisibility()`, 90_000);
+    // The round's clock stands still here: it writes in the conversation each second, which brought a card cut off at its foot into view a moment late.
+    await frame.evaluate(`(() => { const words = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
+      Object.defineProperty(Node.prototype, "textContent", { ...words, set(value) { if (!(this instanceof Element && this.hasAttribute("data-coding-elapsed"))) words.set.call(this, value); } }); })()`);
     await frame.click(link);
     await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
 
     // The command waits for the person. Inside a working sandbox its card offers the same command on another file of the folder.
-    await page.wait("!!document.querySelector('[data-deck-card] [data-deck-choice=approve]')", { timeoutMs: 30_000 });
+    const approve = "[data-deck-card] [data-deck-choice=approve]";
+    await page.wait(`!!document.querySelector('${approve}')`, { timeoutMs: 30_000 });
+    // The conversation makes room for it and goes along, so its foot is above the bar without anything else being drawn.
+    await page.wait(`(() => { const card = document.querySelector('${approve}').closest("[data-agent-review-item]"), at = card.getBoundingClientRect();
+      return card.contains(document.elementFromPoint(at.x + at.width / 2, at.bottom - 6)) && card.contains(document.elementFromPoint(at.x + at.width / 2, at.top + 6)); })()`);
+    await cardStands(page, approve);
     if (process.platform === "darwin") {
       const choice = "[data-deck-card] [data-deck-choice=files]";
       assert.match(await page.evaluate<string>(`document.querySelector('${choice}').textContent`), /tests\/.*\.test\.js|\.test\.js.*tests\//);
-      await page.evaluate(`document.querySelector('${choice}').scrollIntoView({ block: "center" })`);
       await shot("card");
       await page.click(choice);
     } else {
       // One press on the whole card is the decision here too, among all that Coding draws around it (S-47).
-      const approve = "[data-deck-card] [data-deck-choice=approve]";
-      await page.evaluate(`document.querySelector('${approve}').scrollIntoView({ block: "center" })`);
-      await new Promise(resolve => setTimeout(resolve, 900));
       await page.click(approve);
       await page.wait(`document.querySelector('[data-page-dialog=confirm][open]') || !document.querySelector('${approve}')?.checkVisibility()`, { timeoutMs: 30_000 });
-      assert.equal(await page.evaluate("document.querySelector('[data-page-dialog=confirm][open]') === null"), true, "the Host did not ask again");
+      if (await page.evaluate("document.querySelector('[data-page-dialog=confirm][open]') !== null")) assert.fail(`one press on the whole card is the decision: ${await cardBroke(page)}`);
       await service.recordGrant(person, { scope: { kind: "partition", partitionId: project }, subjectKey: "plugin:" + CODING_PLUGIN_ID, capability: "exec:cmd:files:fixture", origin: "explicit_grant", source: "approval_card",
       coverage: { kind: "command", command: "node", args: ["--test", "tests/signup.test.js"], cwd: home.directory, file: { argument: 1, directory: "tests", suffix: ".test.js" } } });
     }

@@ -1,10 +1,10 @@
 import type { PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/notifications";
-import type { WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { WorkExecutorNews, WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CODING_PLUGIN_ID } from "./contract.js";
-import { callerTells } from "./rounds.js";
+import { readStart } from "./rounds.js";
 import type { CodingSessionRecord } from "./store.js";
 import { sessionTitleFor } from "./words.js";
 
@@ -19,24 +19,44 @@ const about = (session: CodingSessionRecord, key: `coding.notice.${string}`) => 
   return { title: { key, args: textArgs({ title }) }, open: { surface: CODING_PLUGIN_ID, id: session.session_id, title } };
 };
 
-/** The question a round is stopped on, while the session itself is marked as waiting for an answer. */
-function question(session: CodingSessionRecord, run: Run): PluginNotificationPost | undefined {
+/**
+ * What there is to tell of a round as it stands: the question it is stopped on, or how it ended. One the person stopped is no news to them, and one
+ * to be checked first has not ended. `cancelled` is not the person's stop, which reads `stopped`: the app closed or Coding was turned off while it went on.
+ */
+function newsOf(run: Run): WorkExecutorNews | undefined {
   const asked = run.phase === "awaiting-input" ? run.awaiting_input[0] : undefined;
-  if (!asked) return undefined;
-  // A single question is told as it was asked; several, by why they are asked.
-  const words = asked.questions?.length === 1 ? asked.questions[0]!.prompt : asked.prompt;
-  return { channel_id: "asks", key: `asks:${run.ref.run_id}:${asked.pending_id}:${asked.pending_revision ?? 0}`,
-    ...about(session, "coding.notice.asking"), ...(words.trim() ? { body: words } : {}) };
+  if (asked) return { what: "asks", key: `asks:${run.ref.run_id}:${asked.pending_id}:${asked.pending_revision ?? 0}` };
+  const done = run.phase === "completed", unfinished = run.phase === "failed" || run.phase === "cancelled" || run.phase === "stopped" && run.stop_reason_code === "host";
+  return done || unfinished ? { what: done ? "done" : "unfinished", key: `round-done:${run.ref.run_id}` } : undefined;
 }
 
 /**
- * How a round ended. One the person stopped is no news to them, and one to be checked first has not ended. `cancelled` is not the
- * person's stop, which reads `stopped`: the app closed or Coding was turned off while it went on.
+ * Of a round another handed over through the executor protocol (the Assistant, or a plugin through it), and of what goes on from it, whoever handed it
+ * over tells what it said it would (`caller_tells`). The rest is told here, as of a round the person starts in that session.
  */
+const elsewhere = (context: Host, run: Run, what: WorkExecutorTelling): boolean =>
+  (readStart(context.services?.storage, run.ref)?.caller_tells as readonly WorkExecutorTelling[] | undefined)?.includes(what) === true;
+
+/** What would be told here of a round as it stands, but is left to whoever handed it over. */
+export function newsForCaller(context: Host, run: Run): WorkExecutorNews | null {
+  const news = newsOf(run);
+  return news && elsewhere(context, run, news.what === "asks" ? "asks" : "end") ? news : null;
+}
+
+/** The question a round is stopped on, while the session itself is marked as waiting for an answer. */
+function question(session: CodingSessionRecord, run: Run): PluginNotificationPost | undefined {
+  const news = newsOf(run), asked = run.awaiting_input[0];
+  if (news?.what !== "asks" || !asked) return undefined;
+  // A single question is told as it was asked; several, by why they are asked.
+  const words = asked.questions?.length === 1 ? asked.questions[0]!.prompt : asked.prompt;
+  return { channel_id: "asks", key: news.key, ...about(session, "coding.notice.asking"), ...(words.trim() ? { body: words } : {}) };
+}
+
+/** How a round ended. */
 function result(session: CodingSessionRecord, run: Run): PluginNotificationPost | undefined {
-  const done = run.phase === "completed";
-  if (!done && run.phase !== "failed" && run.phase !== "cancelled" && !(run.phase === "stopped" && run.stop_reason_code === "host")) return undefined;
-  return { channel_id: "round-done", key: `round-done:${run.ref.run_id}`, ...about(session, done ? "coding.notice.finished" : "coding.notice.unfinished") };
+  const news = newsOf(run);
+  if (!news || news.what === "asks") return undefined;
+  return { channel_id: "round-done", key: news.key, ...about(session, news.what === "done" ? "coding.notice.finished" : "coding.notice.unfinished") };
 }
 
 /**
@@ -49,16 +69,13 @@ export function sessionNotices(context: Host, sessionId: string, read: () => Cod
   const quietly = async (work: () => Promise<unknown> | undefined) => { try { await work(); return true; } catch { return false; } };
   const tell = (post: PluginNotificationPost) => quietly(() =>
     context.services!.background!.keep(CODING_TELL_JOB, async () => { await context.services!.notifications!.send(post); }).done);
-  // Of a round another handed over through the executor protocol (the Assistant, or a plugin through it), and of what goes on from it, whoever
-  // handed it over tells what it said it would. The rest is told here, as of a round the person starts in that session.
-  const elsewhere = (run: Run, what: WorkExecutorTelling) => callerTells(context.services?.storage, run.ref).includes(what);
   /** What was said of the session is over: it was answered, stopped or put away, or another round began. */
   const over = async () => { asking = undefined; await quietly(() => context.services?.notifications?.settle({ id: sessionId })); };
   return {
     over,
     /** Asked again each time the round changes: a new question is told, an answered one taken down. */
     async asks(run: Run): Promise<void> {
-      if (elsewhere(run, "asks")) return;
+      if (elsewhere(context, run, "asks")) return;
       const post = question(read(), run);
       if (post?.key === asking) return;
       if (asking !== undefined) await over();
@@ -66,7 +83,7 @@ export function sessionNotices(context: Host, sessionId: string, read: () => Cod
     },
     /** The round ended and nothing of it goes on by itself. */
     async ended(run: Run): Promise<void> {
-      if (elsewhere(run, "end")) return;
+      if (elsewhere(context, run, "end")) return;
       const post = result(read(), run);
       if (post) await tell(post);
     },

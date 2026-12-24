@@ -17,8 +17,11 @@ import { findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, typ
 import type { PersonActions } from "./assistant-executor.js";
 
 const SUBTASK_RESULT = "workbench.assistant-notice.subtask-result";
+/** What is told of a round, by the platform's kind. */
+const NEWS = { confirm: "workbench.assistant-notice.waiting-input", stuck: "workbench.assistant-notice.failed", done: "workbench.assistant-notice.completed" } as const;
+type NewsKind = keyof typeof NEWS;
 
-export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "tells" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "asksParent"> };
+export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "news" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "asksParent"> };
 
 /**
  * What a conversation has to tell the person: its change of state, new material elsewhere (one look at a time), and the timed work the Host attaches to when it starts. Only its ports reach the Host; the
@@ -40,47 +43,81 @@ export class AssistantNotices {
   notice(work: StoredWork, state: AssistantWorkState): void {
     // A state that could not be read says nothing happened: no notice is raised or settled, and the last seen state stays.
     if (assistantStateUnknown(state)) return;
+    if (work.executor.kind === "plugin") { this.#carried(work, state); return; }
     const before = this.store.observed.of(this.actorId, work.work_id);
     if (before === state) return;
     this.store.observed.set(this.actorId, work.work_id, state);
     if (before === null) return;
-    // The plugin whose time opened this conversation is who tells how that one round ended.
-    const rounds = this.store.rounds(work.work_id), partition = workPartition(work), asked = rounds.length === 1 ? work.told_as : undefined;
+    const rounds = this.store.rounds(work.work_id);
     // What it asked before is answered, or asked anew below. What waits in the approval queue is told, and over, from there.
     this.store.notices.over("confirm", `${work.work_id}:`);
-    if (state === "running") {
-      // The last round's end is old news once another starts; what a job, a sub-task or a plugin handed back stays until the person sees it.
-      this.store.notices.settle({ work_id: work.work_id, kinds: ["stuck"] }, "over");
-      this.store.notices.over("done", `${work.work_id}:`, `${work.work_id}:result:`);
-      if (work.told_as) this.store.notices.all.close({ owner_id: work.told_as.plugin_id, partition_id: partition, key_prefix: `work:${work.work_id}:` }, "over");
-    }
+    if (state === "running") this.#goesOn(work);
     // One round may ask more than once: each time it comes to ask is told.
     const round = rounds.at(-1)?.run_id ?? "none", asks = assistantAsksPerson(state) ? `:${this.now().toISOString()}` : "";
-    const raise = (kind: "confirm" | "stuck" | "done", key: `workbench.assistant-notice.${string}`) => {
-      const notice = { work_id: work.work_id, text: assistantWords(key, { title: work.title }) }, once = `${work.work_id}:${round}:${state}${asks}`;
-      if (asked && kind !== "confirm") this.store.notices.say({ ...asked, partition_id: partition }, asked[kind], notice, `work:${once}`);
-      else this.store.notices.raise(kind, partition, notice, once);
-    };
-    // A round the person started on the page of the plugin that carries this work is told by that plugin, and is no word of theirs here.
-    if (!this.link.tells(work, assistantAsksPerson(state) ? "asks" : "end")) return;
+    const raise = (kind: NewsKind) => { this.#tell(work, kind, `${work.work_id}:${round}:${state}${asks}`); };
     // A delegated work reports to the work that asked for it; only what the person must decide reaches them directly.
     if (work.delegated_by && !assistantAsksPerson(state)) return;
     if (work.delegated_by && state === "waiting-input") {
-      // Not knowing whether the delegating work can answer is no reason to keep the question from the person.
-      void this.link.delegations.asksParent(work).catch(() => false).then(handled => {
-        if (!handled && !this.lifetime.aborted && this.store.observed.of(this.actorId, work.work_id) === state
-          && this.store.rounds(work.work_id).at(-1)?.run_id === round) raise("confirm", "workbench.assistant-notice.waiting-input");
-      }).catch(() => undefined);
+      this.#unlessParentAnswers(work, () => this.store.observed.of(this.actorId, work.work_id) === state && this.store.rounds(work.work_id).at(-1)?.run_id === round, () => raise("confirm"));
       return;
     }
-    if (state === "failed") raise("stuck", "workbench.assistant-notice.failed");
+    if (state === "failed") raise("stuck");
     // An approval, the question before a next step included, is told from the platform's queue (`notifications/reviews.ts`).
-    else if (state === "waiting-input") raise("confirm", "workbench.assistant-notice.waiting-input");
-    else if (state === "completed" && assistantRoundOpen(before)) raise("done", "workbench.assistant-notice.completed");
+    else if (state === "waiting-input") raise("confirm");
+    else if (state === "completed" && assistantRoundOpen(before)) raise("done");
     // What the person said in this work may hold a standing wish worth keeping: the platform memory decides (a sub-task's
     // words are the delegating work's, not the person's, so it never learns from those).
-    if (state === "completed" && before !== "completed" && !work.delegated_by && round !== "none")
-      void this.link.assistantPart(work).then(part => part.sourceViews, () => []).then(views => this.ports.learnFromRound?.({ work, run_id: round, ...memoryLearningSources(views) }));
+    if (state === "completed" && before !== "completed" && !work.delegated_by && round !== "none") this.#learn(work, round);
+  }
+
+  /** What was last looked at of each plugin-carried work: its state, and the news the plugin left to the Assistant with it. */
+  readonly #looked = new Map<string, string>();
+
+  /**
+   * A plugin-carried work: the plugin says what there is to tell of its session's latest round and is the Assistant's to tell
+   * (`WorkExecutorSession.for_caller`), so each is told once and by one of the two: nothing of a round the person started on its page, and no
+   * end while the round only waits to go on.
+   */
+  #carried(work: StoredWork, state: AssistantWorkState): void {
+    const id = work.work_id, news = this.link.news.get(id) ?? null, look = `${state} ${news?.key ?? ""}`;
+    if (this.#looked.get(id) === look) return;
+    this.#looked.set(id, look);
+    const before = this.store.observed.of(this.actorId, id);
+    if (before !== state) this.store.observed.set(this.actorId, id, state);
+    // What it asked before is answered, unless it is what it asks now: after a restart that still waits.
+    this.store.notices.over("confirm", `${id}:`, news?.what === "asks" && state !== "running" ? `${id}:${news.key}` : undefined);
+    if (state === "running") { if (before !== state) this.#goesOn(work); return; }
+    if (!news) return;
+    const kind = news.what === "asks" ? "confirm" : news.what === "done" ? "done" : "stuck", tell = () => this.#tell(work, kind, `${id}:${news.key}`);
+    if (work.delegated_by) { if (kind === "confirm") this.#unlessParentAnswers(work, () => this.link.news.get(id)?.key === news.key, tell); return; }
+    const round = this.store.rounds(id).at(-1)?.run_id;
+    if (tell() && kind === "done" && round) this.#learn(work, round);
+  }
+
+  /** Once another round starts, the last one's end is old news; what a job, a sub-task or a plugin handed back stays until the person sees it. */
+  #goesOn(work: StoredWork): void {
+    this.store.notices.settle({ work_id: work.work_id, kinds: ["stuck"] }, "over");
+    this.store.notices.over("done", `${work.work_id}:`, `${work.work_id}:result:`);
+    if (work.told_as) this.store.notices.all.close({ owner_id: work.told_as.plugin_id, partition_id: workPartition(work), key_prefix: `work:${work.work_id}:` }, "over");
+  }
+
+  /** Whether it was told now: an end is told once, also when the work has another title since. */
+  #tell(work: StoredWork, kind: NewsKind, once: string): boolean {
+    // The plugin whose time opened this conversation is who tells how that one round ended.
+    const { notices } = this.store, partition = workPartition(work), notice = { work_id: work.work_id, text: assistantWords(NEWS[kind], { title: work.title }) };
+    if (kind === "confirm") return notices.raise(kind, partition, notice, once);
+    const asked = this.store.rounds(work.work_id).length === 1 ? work.told_as : undefined;
+    if (!asked) return !notices.told(partition, once) && notices.raise(kind, partition, notice, once);
+    return !notices.all.told(asked.plugin_id, partition, `work:${once}`) && notices.say({ ...asked, partition_id: partition }, asked[kind], notice, `work:${once}`).outcome !== "same";
+  }
+
+  /** Not knowing whether the delegating work can answer is no reason to keep the question from the person. */
+  #unlessParentAnswers(work: StoredWork, still: () => boolean, tell: () => void): void {
+    void this.link.delegations.asksParent(work).catch(() => false).then(handled => { if (!handled && !this.lifetime.aborted && still()) tell(); }).catch(() => undefined);
+  }
+
+  #learn(work: StoredWork, run_id: string): void {
+    void this.link.assistantPart(work).then(part => part.sourceViews, () => []).then(views => this.ports.learnFromRound?.({ work, run_id, ...memoryLearningSources(views) }));
   }
 
   /**

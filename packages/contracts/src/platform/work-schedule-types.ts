@@ -436,8 +436,8 @@ export interface WorkExecutorSession {
   queued_inputs?: import("../services/agent-inputs.js").AgentQueuedInput[];
   /** An interrupted operation the person checks on the executor's own page before anything else is sent. */
   recovery: { message: string } | null;
-  /** What the caller tells the person of the latest round, as its start said (`WorkExecutorRunStart`); none of a round the person started there: the executor tells of that. */
-  caller_tells: WorkExecutorTelling[];
+  /** What there is to tell the person of the latest round now, where its start left that to the caller (`WorkExecutorRunStart.caller_tells`). Null for all else: the executor tells it, or there is nothing to tell. */
+  for_caller: WorkExecutorNews | null;
   workspace_id?: string | null;
   mcp_tools?: AgentMcpToolRef[];
 }
@@ -445,6 +445,11 @@ export interface WorkExecutorSessionUpdate { session_id: string; mode: string }
 /** What there is to tell the person of a round: a question it stops on, and how it ends. Approvals are the platform's to tell. */
 export const WORK_EXECUTOR_TELLINGS = ["asks", "end"] as const;
 export type WorkExecutorTelling = (typeof WORK_EXECUTOR_TELLINGS)[number];
+/**
+ * The question a round stopped on, or how it ended: `unfinished` when it failed or was cut off. One that waits to go on by itself has not ended, one
+ * to be checked first neither, and one the person stopped is no news to them. `key`: another for each.
+ */
+export interface WorkExecutorNews { key: string; what: "asks" | "done" | "unfinished" }
 /** A new round: the executor applies the session's own settings, else its defaults, and refuses in its own words when it cannot. */
 export interface WorkExecutorRunStart extends MaterialNotices {
   /** Full text carried with this request, exposed to this run alone through its range reader. */
@@ -487,7 +492,6 @@ const nullable = (schema: Record<string, unknown>) => ({ anyOf: [{ type: "null" 
 const list = (items: Record<string, unknown>) => ({ type: "array", items });
 const MODE = { type: "string", minLength: 1, maxLength: 64, pattern: "^[a-z][a-z0-9_-]*$" } as const;
 const round = { session_id: executorId, run_id: executorId };
-const CALLER_TELLS = { type: "array", uniqueItems: true, items: { enum: [...WORK_EXECUTOR_TELLINGS] } } as const;
 const control = (kind: string, extra: Record<string, unknown> = {}, required: readonly string[] = Object.keys(extra)) =>
   closed<Record<string, unknown>, readonly string[]>({ ...round, kind: { const: kind }, ...extra }, ["session_id", "run_id", "kind", ...required]);
 const answer = { pending_id: words, pending_revision: { type: "integer", minimum: 1 } };
@@ -524,14 +528,14 @@ export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecu
   // A run is an `AgentRunView` (services/agent-host); its own fields are the Agent Host's contract, not this protocol's.
   "session.read": role("session.read", "query", inputSchemaFor<WorkExecutorSessionReadInput>()(closed({ session_id: executorId, window: { type: "integer", minimum: 1 } }, ["session_id"])),
     closed({ session_id: executorId, title: { type: "string" }, mode: nullable(MODE), runs: list({ type: "object", required: ["ref", "phase", "turns"] }),
-      runtime_session_id: nullable(executorId), recovery: nullable(closed({ message: words })), caller_tells: CALLER_TELLS, workspace_id: nullable(executorId),
+      runtime_session_id: nullable(executorId), recovery: nullable(closed({ message: words })), for_caller: nullable(closed({ key: executorId, what: { enum: ["asks", "done", "unfinished"] } })), workspace_id: nullable(executorId),
       queued_inputs: list({ type: "object", required: ["input_id", "text", "source"] }),
-      mcp_tools: list({ type: "object", required: ["server", "tool", "version", "configuration_version"] }) }, ["session_id", "title", "mode", "runs", "runtime_session_id", "recovery", "caller_tells"])),
+      mcp_tools: list({ type: "object", required: ["server", "tool", "version", "configuration_version"] }) }, ["session_id", "title", "mode", "runs", "runtime_session_id", "recovery", "for_caller"])),
   "session.update": role("session.update", "command", inputSchemaFor<WorkExecutorSessionUpdate>()(closed({ session_id: executorId, mode: MODE })), closed({ session_id: executorId, mode: MODE })),
   "run.start": role("run.start", "command", inputSchemaFor<WorkExecutorRunStart>()(closed({ session_id: executorId, task: words, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA,
     material: closed({ material_id: executorId, title: words, text: words, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA }, ["material_id", "title", "text"]),
     resume_answer: closed({ run_id: executorId, pending_id: executorId, queued_input_id: executorId }),
-    caller_tells: CALLER_TELLS,
+    caller_tells: { type: "array", uniqueItems: true, items: { enum: [...WORK_EXECUTOR_TELLINGS] } },
     skills: { type: "array", items: skillSelectionSchema } }, ["session_id", "task"])), closed({ run_id: executorId })),
   // A questionnaire answer's items are the Agent Host's answer shape; the executor checks them against the question it asked.
   // So its input is not held to `WorkExecutorRunControl`: the interface says more than `{ type: "object" }` does.

@@ -1,5 +1,4 @@
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ReaskRef } from "./interaction-data.js";
 import type { AgentImageMaterial, AgentPickedMaterial, AgentRunView, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -96,10 +95,6 @@ export function readStart(storage: Storage | undefined, ref: AgentRunView["ref"]
   if (saved) try { return JSON.parse(saved) as Record<string, unknown>; } catch { /* Unreadable record. */ }
   return undefined;
 }
-
-/** What whoever handed a round over tells the person of it themselves; nothing of one the person started. */
-export const callerTells = (storage: Storage | undefined, ref: AgentRunView["ref"] | undefined): readonly WorkExecutorTelling[] =>
-  (ref && readStart(storage, ref)?.caller_tells as readonly WorkExecutorTelling[] | undefined) ?? [];
 
 /** The run with its Coding records attached. */
 export function withRound(context: Pick<PluginStartContext, "services">, run: AgentRunView): CodingRunView {

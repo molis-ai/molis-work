@@ -28,7 +28,7 @@ async function bench(t: TestContext) {
     if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false, workspace_id: world.workspace_id };
     if (role === "session.open") { await world.gate; return { session_id: `session-${called.filter(one => one.role === "session.open").length}` }; }
     if (role === "session.read" && world.deleted) throw new ActionError("coding.session_unknown", "Session not found", { kind: "not_found", text_key: "common.error.not-found" });
-    if (role === "session.read") return { session_id: input.session_id, title: "", mode: null, runs: world.runs, runtime_session_id: null, recovery: world.recovery, caller_tells: [] };
+    if (role === "session.read") return { session_id: input.session_id, title: "", mode: null, runs: world.runs, runtime_session_id: null, recovery: world.recovery, for_caller: null };
     if (role === "run.control") return { accepted: true };
     if (role === "run.start") { world.accepts?.(); if (world.refuse) throw world.refuse; return { run_id: world.begins }; }
     throw new Error(role);

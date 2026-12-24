@@ -54,7 +54,7 @@ function executorPlugin() {
     if (name !== "state" && name !== "session.read") await context.beforeEffect();
     if (name === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false };
     if (name === "session.open") { const id = `session-${sessions.size + 1}`; sessions.add(id); return { session_id: id }; }
-    if (name === "session.read") return { session_id: String(input.session_id), title: "会话", mode: null, runs: [], runtime_session_id: null, recovery: null, caller_tells: [] };
+    if (name === "session.read") return { session_id: String(input.session_id), title: "会话", mode: null, runs: [], runtime_session_id: null, recovery: null, for_caller: null };
     if (name === "session.update") return { session_id: String(input.session_id), mode: String(input.mode) };
     if (name === "run.start") { runs.push(String(input.task)); return { run_id: `run-${runs.length}` }; }
     return { accepted: true };

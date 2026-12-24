@@ -87,6 +87,7 @@ class TestElement {
     return [...all.entries()].map(([name, value]) => ({ name, value }));
   }
   get childNodes(): TestElement[] { return this.children; }
+  get isConnected(): boolean { return this.parentElement !== null; }
   get firstElementChild(): TestElement | null { return this.children[0] ?? null; }
   get lastChild(): TestElement | null { return this.children.at(-1) ?? null; }
   get nextElementSibling(): TestElement | null {
@@ -273,6 +274,9 @@ class TestElement {
 function matchesSingle(node: TestElement, selector: string): boolean {
   let rest = selector.trim();
   if (!rest) return false;
+  const held: string[] = [];
+  rest = rest.replace(/:has\(([^)]+)\)/g, (_, inner: string) => { held.push(inner.trim()); return ""; });
+  if (held.some(inner => !node.querySelector(inner))) return false;
   const negations: string[] = [];
   rest = rest.replace(/:not\(([^)]+)\)/g, (_, inner: string) => { negations.push(inner.trim()); return ""; });
   if (negations.some(inner => matchesSingle(node, inner))) return false;
@@ -941,17 +945,18 @@ test("R3-6c browser account script marks inline errors with data-error and shows
     const entry = new TestElement("div"); entry.className = "login-body";
     const trigger = new TestElement("button"); trigger.setAttribute("data-unified-account-link", "");
     const status = new TestElement("p"); status.setAttribute("data-account-entry-status", "");
-    const retry = new TestElement("button"); retry.setAttribute("data-account-entry-retry", ""); retry.hidden = true;
-    entry.append(trigger, status, retry);
+    entry.append(trigger, status);
 
     const ctx: Record<string, unknown> = {
       Element: TestElement,
+      HTMLDialogElement: class {},
       document: {
         visibilityState: "visible",
         body: entry,
         createElement: (tag: string) => new TestElement(tag),
+        createElementNS: (_namespace: string, tag: string) => new TestElement(tag),
         createTextNode: (text: string) => text,
-        querySelector: (selector: string) => selector === "[data-unified-account-link]" ? trigger : null,
+        querySelector: (selector: string) => selector === "[data-unified-account-link]" ? trigger : selector === ".login-body" ? entry : null,
         querySelectorAll: () => [],
         addEventListener: (type: string, fn: (event: any) => void) => (docListeners.get(type) ?? docListeners.set(type, []).get(type)!).push(fn),
       },
@@ -988,7 +993,6 @@ test("R3-6c browser account script marks inline errors with data-error and shows
     return {
       panel,
       status,
-      retry,
       message: panel.querySelector(".account-message")!,
       form: panel.querySelector("form")!,
       social: panel.querySelector(".account-social")!,
@@ -996,11 +1000,11 @@ test("R3-6c browser account script marks inline errors with data-error and shows
     };
   }
 
-  // Empty methods in entry mode -> coded account.invalid_configuration + data-error + retry revealed.
+  // Empty methods in entry mode -> coded account.invalid_configuration + data-error + 重试 and nothing else in the form.
   const empty = await mountAccount({ methods: [] });
   assert.equal(empty.message.hasAttribute("data-error"), true);
   assert.equal(empty.message.textContent, pageText("en")("workbench.account.account-service-not-configured"));
-  assert.equal(empty.retry.hidden, false);
+  assert.deepEqual(empty.form.children.map(child => child.textContent), [pageText("en")("common.control.retry")]);
 
   // Popup blocked -> data-error set + localized text; password mismatch -> data-error set; mode switch clears data-error.
   const interactive = await mountAccount({ methods: ["ACCOUNT_PASSWORD", "EMAIL_CODE", "GOOGLE"], popupReturnsNull: true });

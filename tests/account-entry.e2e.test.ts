@@ -57,6 +57,16 @@ const arrive = ({ browser, page, origin }: NonNullable<Awaited<ReturnType<typeof
   browser.event("Page.frameNavigated", ({ frame }) => new URL((frame as { url: string }).url).searchParams.get("accountEntry") === "1"),
   page.command("Page.navigate", { url: origin + "/" }),
 ]);
+/** The line under the form has the colour an error has everywhere else. */
+const red = `(() => {
+  const probe = document.createElement('i');
+  probe.style.color = 'var(--red)';
+  const message = document.querySelector('.account-message');
+  message.after(probe);
+  const same = getComputedStyle(message).color === getComputedStyle(probe).color;
+  probe.remove();
+  return same;
+})()`;
 /** The other ways to sign in: the one in use is pressed. */
 const alternatives = "[...document.querySelectorAll('.login-methods button[aria-pressed=false], .login-methods [data-method]')].filter(button => button.checkVisibility())";
 
@@ -67,6 +77,7 @@ test("standalone sign-in retries an unavailable method list and uses only the of
   const { page } = entry;
   await arrive(entry);
   await page.wait("document.querySelector('.account-message')?.textContent && document.querySelector('.account-form button')?.checkVisibility()");
+  assert.equal(await page.evaluate(red), true, "what went wrong is told in red");
   assert.equal(await page.evaluate("document.querySelectorAll('.account-form button').length"), 1);
   assert.equal(await page.evaluate("document.activeElement?.matches('.account-form button')"), true);
   assert.equal(await page.evaluate("document.querySelector('.account-form input')"), null);
@@ -78,6 +89,7 @@ test("standalone sign-in retries an unavailable method list and uses only the of
   assert.equal(await page.evaluate("document.querySelector('dialog[open], input[type=password]')"), null);
   assert.equal(await page.evaluate(alternatives + ".length"), 0);
   assert.equal(await page.evaluate("document.querySelector('.account-message').textContent"), "");
+  assert.equal(await page.evaluate("document.querySelector('.account-message').hasAttribute('data-error')"), false);
   await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
   await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape" });
   await page.fill(".account-form input[type=tel]", "13800000000");
@@ -163,6 +175,7 @@ test("a sign-in that did not go through leaves the form usable after a reload, a
   await page.command("Network.setBlockedURLs", { urls: ["*/api/account/auth/login/password*"] });
   await submit();
   await page.wait("document.querySelector('.account-message')?.textContent");
+  assert.equal(await page.evaluate(red), true);
   await page.command("Network.setBlockedURLs", { urls: [] });
   await Promise.all([entry.browser.event("Page.loadEventFired"), page.command("Page.reload")]);
   await page.wait(ready);

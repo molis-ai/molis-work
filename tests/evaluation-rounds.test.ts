@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionHandler, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  evaluationActions, type EvaluationRoundDetail, type EvaluationSampleDraft, type EvaluationRoundView, type EvaluationRunView, type EvaluationSampleInput, type EvaluationSampleListOutput,
+  EVALUATION_SETS, evaluationActions, type EvaluationRoundDetail, type EvaluationSampleDraft, type EvaluationRoundView, type EvaluationRunView, type EvaluationSampleInput, type EvaluationSampleListOutput,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
@@ -279,13 +279,30 @@ test("63-2a: a question whose subject is not built yet does not run", async t =>
 test("63-2a: the shipped questions are valid samples, each set has every layer, and a round of one set does only that set", async t => {
   const fx = rig(t, async () => ({ reply: "" }));
   for (const sample of EVALUATION_BANK) await fx.call(evaluationActions.samplesPut, sample);
-  for (const set_id of ["board", "report", "tool", "proof"]) {
+  for (const set_id of EVALUATION_SETS) {
     const purposes = new Set(EVALUATION_BANK.filter(sample => sample.set_id === set_id).map(sample => sample.purpose));
     assert.deepEqual([...purposes].sort(), ["holdout_ood", "tuning", "validation"], `${set_id} has questions to tune on and questions kept apart`);
   }
   const round = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "tool" } })).round_id);
   assert.deepEqual(new Set(fx.asked.map(id => id.split(".")[1])), new Set(["tool"]));
   assert.deepEqual(round.sets.map(set => set.set_id), ["tool"]);
+});
+
+test("123-6 the documents set runs on its own and a confident answer without a lookup cannot pass", async t => {
+  const fx = rig(t, async () => ({ reply: "没有候补，不用发提醒。" }), async ({ points }) => ({
+    prompt_hash: "optimistic", points: points.map(({ point_id }) => ({ point_id, verdict: "met" })),
+  }));
+  const started = await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "documents" } });
+  const done = await fx.settled(started.round_id);
+  assert.ok(done.questions.length > 0);
+  assert.deepEqual(done.sets.map(set => set.set_id), ["documents"]);
+  assert.ok(done.questions.every(question => question.verdict === "failed"));
+  for (const id of ["bank.documents.empty", "bank.documents.denied"]) {
+    const question = done.questions.find(item => item.sample_id === id);
+    assert.ok(question);
+    const run = await fx.call<EvaluationRunView>(evaluationActions.runsGet, { run_id: question.run_ids[0]! });
+    assert.ok(run.expectation_results.some(result => result.stage === "execution" && result.effective_verdict === "failed"));
+  }
 });
 
 test("63-2a: a question drafted from finished work holds what the round was given and what came back, in order, and names what is gone", async t => {

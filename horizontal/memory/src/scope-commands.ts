@@ -102,6 +102,10 @@ export interface MemoryScopeCommandsApi {
 export const viewedSpaces = (caller: MemoryCaller, asked: MemorySpaces | undefined): MemorySpaces | undefined =>
   asked ?? (caller.project_id === null ? undefined : [spaceOf(caller), MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID]);
 
+/** Whether a page may carry on with a memory that is gone from the store, by where the log last knew it. One the log never knew is the request's own. */
+export const reachedFrom = (caller: MemoryCaller, last: readonly string[] | undefined): boolean =>
+  !caller.person || !last?.length || usedIn(last, viewedSpaces(caller, undefined));
+
 /** Reads, management pages, recall orchestration, run recipe, clearing, export and import. */
 export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScopeCommandsApi {
   const limits: MemoryPageLimits = { ...DEFAULT_PAGE_LIMITS, ...ports.limits };

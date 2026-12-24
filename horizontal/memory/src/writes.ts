@@ -19,7 +19,7 @@ import { createMemoryDuplicates, createMemoryEdits, createMemoryErase } from "./
 import { editUndo, type MemoryOperations, type MemoryPurgeTarget } from "./operations.js";
 import { assertFormationFacts, assertManagedMemorySession, automaticMemoryHold, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, newMemoryClassification, requestedMemoryClassification } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
-import { viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
+import { reachedFrom, viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { DO_NOT_REMEMBER, theirMessage, uncheckedReason, unsaidReason } from "./spoken.js";
 import { newMemorySpaces, sameSpaces, spaceOf, switchesOf, usedIn } from "./spaces.js";
 import { signalSpacePrefix } from "./storage/memory-ledger.js";
@@ -353,7 +353,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
       }
       const old = ports.operations.find(caller, `purge:${request.memory_id}`);
       if (request.action !== "remove" || !old || !isErrorCode(error, "memory.not_found")
-        || caller.person && !usedIn(lastSpaces(request.memory_id), viewedSpaces(caller, undefined))) throw error;
+        || !reachedFrom(caller, lastSpaces(request.memory_id))) throw error;
       if (caller.memory_session && !isDeepStrictEqual(ports.operations.find(caller, "change-request")?.session_binding, caller.memory_session)) throw error;
       const target = ports.operations.purgeRecovery(caller, request.memory_id, `change:${request.memory_id}`, "remove");
       return (await removed(caller, target, target.entry.version, "person"))!;

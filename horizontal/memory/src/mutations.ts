@@ -12,8 +12,8 @@ import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations, MemoryPurgeTarget } from "./operations.js";
 import { assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
-import { viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
-import { covers, sameSpaces, usedIn } from "./spaces.js";
+import { reachedFrom, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
+import { covers, sameSpaces } from "./spaces.js";
 import { isErrorCode, memoryErrors, optSignal, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
 import { sameRestatement } from "./text.js";
 
@@ -244,7 +244,7 @@ export function createMemoryErase(ports: {
     caller = { ...caller, change: "erase", erase_target: memory_id, purpose: "management" };
     if (located) { assertManagedMemorySession(caller, located.entry.meta); check(located); }
     else if (!operations.find(caller, `change:${memory_id}`)
-      || caller.person && !finishing && !usedIn(ledger.changesOf(memory_id)[0]?.spaces ?? [], viewedSpaces(caller, undefined))) throw unreadable();
+      || !finishing && !reachedFrom(caller, ledger.changesOf(memory_id)[0]?.spaces)) throw unreadable();
     const source: MemoryPurgeTarget = located ?? operations.purgeRecovery(caller, memory_id, `change:${memory_id}`, "erase");
     if (located) ports.bindTarget?.({ spaces: located.meta.spaces });
     const stamp = located ? operations.begin(caller, `change:${memory_id}`, { kind: "erase",

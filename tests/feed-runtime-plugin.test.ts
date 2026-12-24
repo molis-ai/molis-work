@@ -158,6 +158,8 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     home: platformHome, installDatabase: homeInstalls.db, partitionScope: scope,
+    ...(options.goals ? { dependencyCheck: reference => reference.capability_id === goalPluginActions.contract.capability_id ? { available: true }
+      : { available: false, code: "actions.dependency_missing", reason: "Only the Goals stand-in is here" } } : {}),
     sourcePullIntegrations: async () => registry, ...(options.fetch ? { sourcePullFetch: options.fetch } : {}), ...(options.git ? { sourcePullGit: options.git } : {}) });
   const goalsRunning = options.goals ? createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: HOST_ACTOR, db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),

@@ -8,7 +8,7 @@
 
 工作区从 75 包收敛为实盘 **66 个 pnpm 工作区包**（**65 个运行/核心/插件包** + **1 个开发专用 `tooling/design-board`**，另含非 pnpm 包 `server/`、`apps/sync-worker/`、`plugins/content/`）：
 
-- **已物理删除（5 包 + 1 非 pnpm 包）**：`packages/plugin-sandbox`、`packages/im-ui`、`horizontal/home`、`horizontal/evidence`、`horizontal/connector-host`（收拢为 `apps/local-host/src/connectors/` 8 个 DAG 模块），以及非 pnpm `packages/system-skills`（并入 `plugins/content`）；服务端 `server/src/continuity/` 已删除。
+- **已物理删除（5 包 + 1 非 pnpm 包）**：`packages/plugin-sandbox`、`packages/im-ui`、`horizontal/home`、`horizontal/evidence`、`horizontal/connector-host`（第 113 批先收拢为 `apps/local-host/src/connectors/`，后于 `62-4B-2f` `#3706` 拆出为 `horizontal/connectors`），以及非 pnpm `packages/system-skills`（并入 `plugins/content`）；服务端 `server/src/continuity/` 已删除。
 - **已并入宿主的单消费者包（2 包）**：`horizontal/person-settings` 与 `horizontal/automation-recommender` 已并入 `apps/local-host/src/{person-settings,automation-recommender}/`（`BLIND-28`）。
 - **官方集成 4 合 1（净减 3 包）**：`plugins/official-integrations/{github,gmail,rss}` 合并为 `plugins/official-integrations/catalog`（运行期 ExtensionHost 集成包）。
 - **已改名（1 包）**：`horizontal/project-approvals` → `horizontal/permissions`（唯一 `UnifiedPermissionService`）。
@@ -27,7 +27,7 @@
 | --- | --- | --- | --- |
 | `apps/cli` | 终端参数到公开操作 | 无 | 删死命令 `demo`、`home rollback`、`home restore --recover`（`BLIND-28`、`SLIM-14`） |
 | `apps/desktop` | macOS 外壳、生命周期、原生桥、发布工具 | 无 | 保留首跑向导与二进制更新全屏确认页（`D-40` B）；补落盘日志/代理 CA/缩放/窗口记忆/单实例锁/`mailto:`/Dock 全屏/原生选择器，去 Home 升级等待态（`BLIND-01..08`） |
-| `apps/local-host` | 唯一本机业务装配根与唯一写入者；`/api/internal/action-service` 唯一内部网关；`PartitionPluginHost` + 单 `ExtensionHost` 装配；单条复用 SSE 推送端 | 凭据（只给引用）、本机 IO、调用记录；授权事实已迁至 `horizontal/permissions` | 6 条内部网关合 1；删 `installed-*` 重复宿主与 `HomePluginHost`；吸收 `person-settings` 与 `automation-recommender`；68 个 `connector*.ts` 收拢为 `src/connectors/` 8 个 DAG 模块 + 统一 `outbound-mcp.ts`；Home 4 块存储（`home`/`observation`/`search`/`sync`）；`113.1` 拆清 `assistant-authority.ts` 并回退 `U-01`/`U-03` |
+| `apps/local-host` | 唯一本机业务装配根与唯一写入者；`/api/internal/action-service` 唯一内部网关；`PartitionPluginHost` + 单 `ExtensionHost` 装配；单条复用 SSE 推送端 | 凭据（只给引用）、本机 IO、调用记录；授权事实已迁至 `horizontal/permissions` | 6 条内部网关合 1；删 `installed-*` 重复宿主与 `HomePluginHost`；吸收 `person-settings` 与 `automation-recommender`；68 个 `connector*.ts` 先收拢为 `src/connectors/`（后于 `62-4B-2f` `#3706` 迁至 `horizontal/connectors`）+ 统一 `outbound-mcp.ts`；Home 4 块存储（`home`/`observation`/`search`/`sync`）；`113.1` 拆清 `assistant-authority.ts` 并回退 `U-01`/`U-03` |
 | `apps/mcp` | MCP 工具形状与受众适配，经唯一动作网关 | 无 | 去 3 路分流；工具名去 `@1`/`__vN`，同名以 `__<uuid8>` 区分；恢复 `workspace_default` 与自动解析（`BLIND-14`） |
 | `apps/server` | 本机/开发启动 `server/` 服务的入口包装（`BLIND-25` 保留） | 无 | 剥离对 Goals 的本机接续耦合，仅服务云同步与团队讨论启动 |
 | `apps/workbench` | 本机产品界面外壳与页面组合；统一按需懒加载 `srcdoc` 插件帧；单一聊天底座 | 界面文字目录 | 吸收 `packages/im-ui`；Tab/图标/深链/侧栏改运行期动态目录投影；设置收 3 层 + 个人空间「空间配置」跨空间开关；删 `?desktop=1` 穿透；`/ __ui/catalog` 剥离进 `tooling/design-board` |
@@ -107,7 +107,7 @@
 | `packages/system-skills`（非 pnpm） | 已删；并入 `plugins/content` | `113-5` |
 | `horizontal/evidence` | 已删；统一收口 `packages/storage` Home CAS | `113-4` |
 | `horizontal/home` | 已删；并入 `horizontal/surfaces` 唯一声明式首页 | `113-6` |
-| `horizontal/connector-host` | 已删；收拢为 `apps/local-host/src/connectors/` 8 个 DAG 模块 | `113-5` |
+| `horizontal/connector-host` | 已删；第 113 批先收拢至宿主，后于 `62-4B-2f`（`#3706`）拆出为 `horizontal/connectors` | `113-5` / `62-4B-2f` |
 | `horizontal/person-settings` | 已并入 `apps/local-host/src/person-settings/`（`BLIND-28`） | `113-8` |
 | `horizontal/automation-recommender` | 已并入 `apps/local-host/src/automation-recommender/`（`BLIND-28`） | `113-8` |
 | `plugins/official-integrations/{github,gmail,rss}` | 4 合 1 并入 `plugins/official-integrations/catalog` | `113-5` |

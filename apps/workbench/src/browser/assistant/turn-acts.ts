@@ -16,7 +16,6 @@ export const OPENING_CHOICES: readonly OpeningChoice[] = ["mix", "peek", "open"]
 interface Options {
   thread: HTMLElement; panel: HTMLElement; session: Session; api: Api; host: Host; readText: ReadText; store: Store;
   kit: Pick<ReturnType<typeof createSideKit>, "surfaceName" | "objectGlyph">;
-  scoped(name: string): string;
   showObject(object: Pick<AssistantWorkObject, "subject" | "title" | "open">): void;
   adoptView(id: string, view: View): boolean; reload(): Promise<void>; render(): void;
   /** The person is about to read something here: the page lets go of the end of the conversation. */
@@ -33,7 +32,7 @@ const SIDE = { workspace_id: "", workspace_name: "", path: "", source_plugin_id:
  * handing it over go through the position's own guarded list (`/surfaces`); opening it is the page's ordinary way there.
  */
 export function createTurnActs(options: Options) {
-  const { thread, panel, session, api, host, readText, store, kit, scoped, showObject, adoptView, reload, render, release } = options;
+  const { thread, panel, session, api, host, readText, store, kit, showObject, adoptView, reload, render, release } = options;
   const asked = new Map<string, StepAnswer>(), dismissedAiRead = new Set<string>();
   let listed: ReturnType<NonNullable<NonNullable<Host["positions"]>["objects"]>> | undefined, listedWork: string | null = null, signature = "";
   const work = (): AssistantWork | undefined => session.view?.work.work_id === session.curId ? session.view?.work : undefined;
@@ -50,7 +49,8 @@ export function createTurnActs(options: Options) {
     if (next !== signature) { signature = next; listed?.invalidate(); }
   };
 
-  const choiceKey = () => scoped("opening");
+  /** For all of the project's conversations: the ones beside a work item too. */
+  const choiceKey = () => "molis.assistant.opening" + (session.project ? ":" + session.project.id : "");
   const choice = (): OpeningChoice => { const kept = store.get(choiceKey()) as OpeningChoice | null; return kept && OPENING_CHOICES.includes(kept) ? kept : "mix"; };
   const choose = (next: OpeningChoice) => { store.set(choiceKey(), next === "mix" ? null : next); };
 

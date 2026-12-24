@@ -7,7 +7,7 @@ import { type MethodHandoff, carriesPrivateSessionInput, chosenFile, sourceMater
 import { threadReplyMaterials } from "./assistant-threads.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import { agentActions, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
-import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentActionStep, type AgentStepOutcome, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, type AgentActionReviewControl, type AgentActionStep, type AgentStepOutcome, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { requireSynchronous, WORK_EXECUTOR_TELLINGS, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkObject, type AssistantWorkView, type AssistantHandover, type AssistantExecutorOffer, assistantRoundOpen, assistantStateUnknown } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -19,6 +19,7 @@ import { identity } from "./assistant-relations.js";
 import { changeIdentity, type AssistantStore, type StoredRound, type StoredWork } from "./assistant-store.js";
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
 import { assistantErrors, controlRefused, reaskBusy, savedFailure, assistantFailure } from "./assistant-errors.js";
+import { doubtfulStep } from "./assistant-present.js";
 import { assertStoredCharacter, ownerOf, roundGetsSidePanel, roundStartInput, recoveryAction, RUNTIME, sessionRef, assertSendCurrent, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import { randomUUID } from "node:crypto";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
@@ -424,13 +425,13 @@ export class AssistantDispatch {
     });
   }
 
-  /** The person checked, and receipts say what became of steps that had ended without a known result: kept with each step, and the next round is told. A step nobody can name by its capability only has its answer shown. */
+  /** The person checked, and receipts say what became of steps that had ended without a known result: kept with each step, and the next round is told. A step nobody can name by its capability only has its answer shown, and one whose end was seen needs no other word. */
   settleSteps(work: StoredWork, run: AgentRunView, steps: readonly AgentStepOutcome[]): void {
-    const kept = this.store.unsettled(this.actorId, work.work_id);
+    const kept = this.store.unsettled(this.actorId, work.work_id), ended = isTerminalOrReconcilingAgentPhase(run.phase);
     for (const { call_id, outcome } of steps) {
       const step = { run_id: run.ref.run_id, call_id }, before = kept.find(change => change.step?.run_id === step.run_id && change.step.call_id === call_id);
       const [item, twice] = run.activity.filter(one => one.call_id === call_id);
-      if (outcome === "unknown" || before && before.state !== "pending" || twice || !item?.capability || item.provider_id === undefined) continue;
+      if (outcome === "unknown" || before && before.state !== "pending" || twice || !item?.capability || item.provider_id === undefined || !before && !doubtfulStep(item, ended)) continue;
       const known = before ?? { change_id: `chg-${randomUUID()}`, work_id: work.work_id, step, action: { provider_id: item.provider_id, capability_id: item.target },
         title: `${item.capability.provider.title} · ${item.capability.title}`, started_at: item.at ?? this.now().toISOString() };
       this.store.saveUnsettled(this.actorId, { ...known, state: outcome === "not-dispatched" ? "not-run" : outcome, settled_at: this.now().toISOString() });

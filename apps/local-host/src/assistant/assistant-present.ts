@@ -261,6 +261,11 @@ function readTarget(id: string | undefined, materials?: StoredRound["materials"]
   return `${item.title} · ${label}`;
 }
 
+/** A step whose end nobody saw: sent without an answer, or still going when its round was over. It may have happened, so it is neither done nor a failure to retry. */
+export function doubtfulStep(item: Pick<AgentToolActivity, "state" | "error_code">, ended: boolean): boolean {
+  return item.state === "unknown" || item.state === "failed" && (item.error_code === "EFFECT_RECONCILE_REQUIRED" || item.error_code === "actions.outcome_unknown") || ended && item.state === "started";
+}
+
 /** Activity in the person's terms: what was looked up, read or changed — not the tool log. */
 export function presentActivity(activity: readonly AgentToolActivity[], ended = false, materials?: StoredRound["materials"]): AssistantActivity[] {
   return activity.flatMap(item => {
@@ -272,12 +277,9 @@ export function presentActivity(activity: readonly AgentToolActivity[], ended = 
     const capabilityName = !source && !item.skill ? capabilityStepName(item) : undefined, isCapability = capabilityName !== undefined, provider = isCapability ? item.capability?.provider : undefined;
     const compaction = compactionActivityWords(item);
     const target = item.skill ? item.skill.name ?? "" : source ? readTarget(item.read_material_id, materials) : isCapability ? capabilityName : compaction ? compaction.target : item.target;
-    // Sent and not finished: it may have happened, so it is neither done nor a failure to retry.
-    const uncertain = item.state === "failed" && (item.error_code === "EFFECT_RECONCILE_REQUIRED" || item.error_code === "actions.outcome_unknown");
-    const reason = item.state === "failed" && !uncertain ? (item.failure_reason ?? failureReason(item)) : undefined;
-    // A step without a receipt is unknown when its round ends. Background child
-    // receipts arrive independently, joined by attempt in assistantChildActivity.
-    const state = uncertain || (ended && item.state === "started") ? "unknown" as const : item.state;
+    // Background child receipts arrive independently, joined by attempt in assistantChildActivity.
+    const uncertain = doubtfulStep(item, ended), reason = item.state === "failed" && !uncertain ? (item.failure_reason ?? failureReason(item)) : undefined;
+    const state = uncertain ? "unknown" as const : item.state;
     // invoke-skill can return the inline method body even when the invocation
     // itself failed. Only an actual tool error is a diagnostic in that case.
     const { detail, failure } = item.skill && !item.error_code ? {} : compaction

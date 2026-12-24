@@ -713,7 +713,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const unsettled = store.unsettled(actorId, work.work_id, true).map(({ action: _action, failure, ...view }) =>
       failure ? { ...view, detail: readWorkbenchRef(failure) } : view);
     const jobs = await link.jobs.views(work);
-    const undoable = store.undos(actorId, work.work_id).slice(-10).map(({ work_id: _work, action: _action, reference, input: _input, told: _told, failure, ...view }) =>
+    const undoable = store.undos(actorId, work.work_id).map(({ work_id: _work, action: _action, reference, input: _input, told: _told, failure, ...view }) =>
       ({ ...view, capability_id: reference.capability_id, ...(failure ? { detail: readWorkbenchRef(failure) } : {}) }));
     const memory_candidates = await link.memory.memoryCandidates(work.work_id).catch(() => null);
     const { changes: memory_changes } = await link.memory.memoryTrail(work, rounds, assistant?.memory ?? new Map()).catch(() => ({ changes: [] as MemoryChange[] }));

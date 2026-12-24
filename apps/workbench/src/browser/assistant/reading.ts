@@ -151,7 +151,7 @@ function madeRow(round: Round, made: AssistantRoundResult, own: ReadonlySet<stri
   return { verb: madeVerb(made.change), icon: context.glyph(made) as PluginIconName, name: title,
     meta: [context.surface(open?.surface), places ? say("workbench.assistant-reading.places", { n: places }) : "", state].filter(Boolean).join(" · "), ...(state && !later && !taken ? { attention: true } : {}),
     ...(open ? { open: { "data-made-open": "", ...at }, more: { label: say("workbench.assistant-dock.more"), attrs: { "data-made-more": "", ...at } } } : {}),
-    ...(made.changed && object && !gone && !all ? { changes: { id: `${id}@${made.revision ?? ""}`, label: say("workbench.assistant-reading.see-changes"), closeLabel: say("workbench.assistant-reading.hide-changes") } } : {}),
+    ...(made.changed && object && !gone && !all ? { changes: { id: `${id}@${made.revision ?? ""}:${taken}`, label: say("workbench.assistant-reading.see-changes"), closeLabel: say("workbench.assistant-reading.hide-changes") } } : {}),
     attrs: { "data-reading-key": id } };
 }
 

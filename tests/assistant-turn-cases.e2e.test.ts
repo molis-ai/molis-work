@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { openWork } from "./fixtures/assistant-send-journey.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
 
 /**
@@ -101,6 +102,13 @@ test("CUI-27: how names open is this person's choice in this project, can be tak
   await click(`${list} label:has(input[value=peek])`);
   await waitFor(`document.querySelector('${list} input:checked').value === "peek" && document.querySelector('${list} [data-library-reset]')`);
   const kept = await evaluate<string[]>("Object.keys(localStorage).filter(key => key.includes('.opening'))");
+  // Pressing the key of an open list puts it away. Beside a work item it is the same project, and the same choice.
+  await click("[data-assistant-library-key]"); await settle(page);
+  assert.equal(await evaluate(`document.querySelector('${list}').matches(':popover-open')`), false);
+  await evaluate(`document.dispatchEvent(new CustomEvent("molis-work:work-item-changed", { detail: { item_id: "item-1" } })); true`);
+  await openWork(page, page.workId); await waitFor("document.querySelector('[data-assistant-library-key]').checkVisibility()");
+  await settings();
+  assert.equal(await evaluate(`document.querySelector('${list} input:checked').value`), "peek");
   assert.equal(kept.length, 1); assert.ok(kept[0]!.includes(String(page.projectId)), "kept for this project: " + kept[0]);
   await shot(page, "case-settings");
   await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, page.sessionId);
@@ -177,4 +185,13 @@ test("CUI-29: a round that is no longer among the latest keeps what it made, and
   await evaluate(`sample.undoable = [{ undo_id: "u1", title: "更新文档", state: "undone", capability_id: "pages.update", made: { run_id: "case-3", kind: "pages_document", id: "d3" } }]; snapshot()`);
   await waitFor("one('[data-round=case-3] .mw-made__item').innerText.includes('已撤销')");
   assert.deepEqual(await evaluate("[!!one('[data-round=case-3] [data-made-changes]'), !!one('[data-round=case-2] [data-made-changes]')]"), [false, true], "there is nothing left of it to look at");
+  // One of two edits taken back while the comparison is open: what is shown no longer is what the round did, so it closes and is read again.
+  await evaluate(`(() => { const before = window.molisWorkUiTransport; window.molisWorkUiTransport = (input, init) => new URL(input, location.href).pathname.endsWith("/changes") ? Promise.resolve(new Response(JSON.stringify({ changes: [{ name: "正文", before: "旧句", after: "新句" }] }), { headers: { "content-type": "application/json" } })) : before(input, init);
+    sample.rounds[0].made[0].call_ids = ["c2", "c2b"]; snapshot(); })()`);
+  const open2 = "[data-round=case-2] [data-made-changes]";
+  await page.click(open2);
+  await waitFor("one('[data-round=case-2] .mw-made__changes .mw-diff')");
+  await evaluate(`sample.undoable.push({ undo_id: "u2", title: "更新文档", state: "undone", capability_id: "pages.update", made: { run_id: "case-2", kind: "pages_document", id: "d2" } }); snapshot()`);
+  await waitFor("!one('[data-round=case-2] .mw-made__changes .mw-diff')");
+  assert.equal(await evaluate(`one(${JSON.stringify(open2)}).getAttribute("aria-expanded")`), "false");
 });

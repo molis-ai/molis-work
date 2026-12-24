@@ -51,7 +51,7 @@ export function createSummary({ pickable, api, adoptView, confirmMemoryRemoval, 
     const node = blocks.results;
     if (!node) return;
     const results = work && session.view!.objects ? session.view!.objects.filter((o) => o.relation === "result") : [];
-    const undoable = work && session.view!.undoable ? session.view!.undoable : [];
+    const undoable = work && session.view!.undoable ? session.view!.undoable.slice(-10) : []; // The latest here; every round says its own.
     const jobs = work && session.view!.jobs ? session.view!.jobs : [];
     const unsettled = work && session.view!.unsettled ? session.view!.unsettled : [];
     const kept = work && session.view!.memory_changes ? session.view!.memory_changes : [];

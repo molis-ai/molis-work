@@ -132,8 +132,13 @@ export function createConversationMaterials({ island, thread, session, readText,
     });
     box.addEventListener("change", event => { const input = event.target as HTMLInputElement; if (input.name === "assistant-opening") { acts.choose(input.value as OpeningChoice); paint(); } });
   }
-  const open = () => {
+  // A press outside an open list puts it away before the click comes: the press on its own key is then the one that closed it.
+  let pressedOpen = false;
+  key.addEventListener("pointerdown", () => { pressedOpen = pop.matches(":popover-open"); }, { signal: session.signal });
+  const open = (event: MouseEvent) => {
+    const closing = event.detail > 0 && pressedOpen; pressedOpen = false;
     if (pop.matches(":popover-open")) { pop.hidePopover(); return; }
+    if (closing) return;
     settings = false; paint(); pop.showPopover();
     const box = holder().getBoundingClientRect();
     pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, box.right - pop.offsetWidth)) + "px"; pop.style.top = box.bottom + 6 + "px";

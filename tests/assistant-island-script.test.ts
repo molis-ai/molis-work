@@ -539,6 +539,10 @@ test("CUI-19: the assistant page cursor keeps opened history alongside a refresh
   assert.deepEqual(Array.from(combined.rounds, (row: { run_id: string }) => row.run_id),
     ["older-than-opened", "opened-early", "before", "boundary", "new", "latest"]);
   assert.equal(replaceWindow(null, inserted), inserted);
+  // The same thing made in an earlier round and only given now is two relations: the earlier round keeps its own.
+  const subject = { kind: "pages_document", id: "d1" }, early = { ...pinned, made: [{ subject }] };
+  const both = replaceWindow({ ...previous, rounds: [early, boundary], objects: [{ relation: "result", subject }], earlier_rounds: pinned.run_id }, { ...latest, rounds: [boundary], earlier_rounds: boundary.run_id, objects: [{ relation: "material", subject }] });
+  assert.deepEqual(Array.from(both.objects, (object: { relation: string }) => object.relation), ["material", "result"]);
   assert.equal(replaceWindow(previous, { ...latest, work: { ...work, work_id: "other" } }).rounds.length, 1);
 });
 

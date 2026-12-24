@@ -50,9 +50,9 @@ export function replaceWindow(previous: View | null, view: View) {
   if (!earlier.length) return view;
   const rounds = [...earlier, ...view.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at));
   // The new view has the objects of its own rounds. What the earlier ones were given and made stays with them, as it was last read.
-  const nameOf = ({ kind, id }: { kind: string; id: string }) => JSON.stringify([kind, id]), known = new Set(view.objects.map(object => nameOf(object.subject)));
+  const nameOf = ({ kind, id }: { kind: string; id: string }) => JSON.stringify([kind, id]), related = (object: View["objects"][number]) => object.relation + nameOf(object.subject), known = new Set(view.objects.map(related));
   const theirs = new Set(earlier.flatMap(round => [...(round.made ?? []).map(item => nameOf(item.subject)), ...round.materials.flatMap(item => item.object ? [nameOf(item.object)] : [])]));
-  const objects = [...view.objects, ...previous.objects.filter(object => theirs.has(nameOf(object.subject)) && !known.has(nameOf(object.subject)))];
+  const objects = [...view.objects, ...previous.objects.filter(object => theirs.has(nameOf(object.subject)) && !known.has(related(object)))];
   return { ...view, rounds, objects, earlier_rounds: previous.earlier_rounds };
 }
 

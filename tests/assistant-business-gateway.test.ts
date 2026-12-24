@@ -960,6 +960,11 @@ test("an authorized system change losing its receipt cannot repeat or pass its d
     // 134-4: what checking finds names the step it is about, so the page can answer on that very step.
     assert.deepEqual((await f.service.checkSteps(sent.work.work_id, sent.run_id!, { beforeEffect() {}, assertCurrent() {} })).steps, [{ call_id: end.rounds[0]!.activity[0]!.call_id, outcome: "unknown" }]);
     assert.deepEqual((await f.service.recovery(sent.work.work_id)).steps, [], "only looking asks about no step");
+    // The receipts answer for every approved step of the round: only the one whose end nobody saw is kept as answered late.
+    const run = await f.adapter.read({ session_id: f.store.get("web-user", sent.work.work_id).session_id!, run_id: sent.run_id! }), doubtful = run.activity.find(item => item.capability)!;
+    f.service.dispatcher.settleSteps(f.store.get("web-user", sent.work.work_id), { ...run, activity: [{ ...doubtful, call_id: "seen", state: "completed", error_code: undefined }, { ...doubtful, call_id: "refused", state: "failed", error_code: "actions.missing" }, doubtful] },
+      ["seen", "refused", doubtful.call_id].map(call_id => ({ call_id, outcome: "completed" as const })));
+    assert.deepEqual(f.store.unsettled("web-user", sent.work.work_id).map(change => [change.step?.call_id, change.state]), [[doubtful.call_id, "completed"]]);
     assert.deepEqual(f.notes.prepare("SELECT * FROM notes").all().map(row => row.body), ["one note"]);
     assert.equal(f.requests.length, 1);
     assert.ok(!JSON.stringify(f.requests).includes("LOCAL_ONLY_AFTER_WRITE"));

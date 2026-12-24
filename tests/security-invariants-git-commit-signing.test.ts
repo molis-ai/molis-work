@@ -256,6 +256,21 @@ test("a project's choice is what the review says and what the approved commit ca
   assert.match(f.git("cat-file", "commit", "HEAD"), /^gpgsig -----BEGIN SSH SIGNATURE-----/mu);
   assert.deepEqual(await git.invoke(gitActions.withdrawOperation, { review_id: second.review_id }), { withdrawn: false }, "what was approved stands");
 
+  // One review for a commit and its push shows its files, and says and does the same.
+  const bare = path.join(f.root, "remote.git"), branch = f.git("symbolic-ref", "--short", "HEAD").trim();
+  f.git("init", "-q", "--bare", bare); f.git("remote", "add", "origin", bare);
+  await writeFile(path.join(f.repo, "README.md"), "pushed\n");
+  const read = await git.invoke(gitActions.inspect, { workspace_id: f.workspaceId, kind: "summary" });
+  assert.ok(read.outcome === "summary");
+  const { review_id: both } = await git.invoke(gitActions.prepareOperation, { workspace_id: f.workspaceId, operation_id: "operation-both", revision: read.revision, operation: { action: "commit-push", paths: ["README.md"], message: "both", remote: "origin" } });
+  const card = reviews.get(both)!.document;
+  assert.ok(card.kind === "file-changes");
+  assert.deepEqual(card.fields!.slice(-2).map(field => field.value ?? (field.value_text && "key" in field.value_text ? field.value_text.key : null)), ["Molis Bot <bot@example.test>", "workbench.review.signed-ssh"]);
+  assert.equal((await approve(both)).effect_error, null);
+  assert.equal(f.git("log", "-1", "--format=%an <%ae>|%s").trim(), "Molis Bot <bot@example.test>|both");
+  assert.match(f.git("cat-file", "commit", "HEAD"), /^gpgsig -----BEGIN SSH SIGNATURE-----/mu);
+  assert.equal(f.git("--git-dir", bare, "rev-parse", branch), f.git("rev-parse", "HEAD"));
+
   // What the review says of Git's own settings must still hold when it runs.
   await git.invoke(gitActions.signingSet, { how: "git", identity: null });
   const third = await ask("operation-third"), head = f.git("rev-parse", "HEAD");

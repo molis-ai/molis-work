@@ -101,6 +101,8 @@ test("C-08 S-irreversible-callers S-unattended-work a letter waits for the perso
   assert.deepEqual((await s.settled(run.run_id)).run.steps.map(step => step.state), ["done", "waiting"]);
   // Nobody was looking: the platform tells the person, once.
   const told = () => (withPersonNotices(s.home, false, ({ all }) => all.current()) ?? []).filter(row => row.owner_id === WORKFLOWS_PLUGIN_ID);
+  // The notice is written after the run stands: wait for it, then see that it is the only one.
+  await until(() => told().length > 0, "the person is told");
   assert.deepEqual(told().map(row => [row.partition_id, row.channel_id, row.level, row.content.text, row.content.open]), [[s.projectId, "waits", "gentle",
     { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.auto.notice.waits", args: [{ name: "title", kind: "text", text: "早上发传单" }] }, { surface: WORKFLOWS_PLUGIN_ID, id: workflow_id, project_id: s.projectId }]]);
   // The kernel refuses it to such a caller whatever the caller says it holds.

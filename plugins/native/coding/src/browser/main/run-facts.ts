@@ -1,4 +1,4 @@
-import { catalogLabels, materialLabels, methodLabel } from "../../words.js";
+import { catalogLabels, isRoundDirectory, materialLabels, methodLabel } from "../../words.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { format, listArg, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingUsageSummary } from "../../words.js";
@@ -19,17 +19,15 @@ function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] }
     const label = catalogLabels(page.s.state.skills ?? []);
     values.push([readText("coding.facts.methods"), format.list.text(f.skills.map(skill => skill.origin === "own" ? methodLabel(skill) : label(skill)))]);
   } else unused.push(readText("coding.attach.method"));
-  if ((f.action_tools || []).length) values.push([readText("coding.facts.actions"), format.list.text((f.action_tools || []).map(ref => ref.capability_id + " · " + ref.provider_id))]);
-  else unused.push(readText("coding.attach.actions"));
-  if (f.mcp_tools?.length) values.push([readText("coding.facts.mcp"), format.list.text(f.mcp_tools.map(tool => (tool.server_label || tool.server) + " / " + tool.tool + " · " + readText("coding.facts.configuration", { version: tool.configuration_version }) + " · " + tool.version))]);
-  else unused.push("MCP");
+  // Everything on in the space reaches a round; its Character may leave some of it out.
+  if (f.action_gateway) values.push([readText("coding.facts.actions"), readText(f.character?.action_tools ? "coding.facts.actions-limited" : "coding.facts.actions-open")]);
   if ((f.mcp_sources || []).length) values.push([uiText.text("coding.facts.mcp-sources"), format.list.text((f.mcp_sources || []).map(source => (source.server_label || source.server) + " · " + uiText.text("coding.facts.configuration", { version: source.configuration_version })))]);
   else unused.push(uiText.text("coding.facts.mcp-source-kind"));
   if (f.character) values.push([uiText.text("coding.facts.character"), f.character.title], [uiText.text("coding.facts.host-tools"), format.list.text(f.host_tools ?? []) || uiText.text("coding.facts.no-host-tools")]);
   else unused.push(uiText.text("coding.attach.character"));
   // Each piece with the version this round read; a round from before that was kept says so rather than guessing from the file now.
-  const labels = materialLabels(f.text_materials);
-  if (f.text_materials.length) values.push([uiText.text("coding.facts.materials"), format.list.text(f.text_materials.map((material, at) => {
+  const materials = f.text_materials.filter(material => !isRoundDirectory(material)), labels = materialLabels(materials);
+  if (materials.length) values.push([uiText.text("coding.facts.materials"), format.list.text(materials.map((material, at) => {
     if (material.source_version_uuid !== undefined) return labels[at] || uiText.text("coding.turn.material");
     const name = labels[at] || material.material_id;
     return material.read_revision ? uiText.text("coding.facts.material-read", { name, version: material.read_revision.startsWith("size:") ? material.read_revision : material.read_revision.slice(0, 12) })

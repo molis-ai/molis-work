@@ -37,6 +37,25 @@ test("CUI-25: a step the person declined is not counted among what did not succe
   assert.deepEqual([both.failed, both.mark], [1, "failed"], "a real failure beside it still is");
 });
 
+test("2A-2 what the round used of the space reads in words: looked up, queried, run, and which directory or material it opened", () => {
+  const frozen = { text_materials: [{ material_id: "capabilities", title: "Capability directory" }, { material_id: "page:1", title: "退款规则" }] };
+  const only = (item: Step) => line(round([item], { frozen })).text;
+  assert.equal(only(step("f", "find-capabilities", "")), "查找能力");
+  assert.equal(only(step("c", "change-capability", "todo.items.create")), "执行操作 todo.items.create");
+  assert.equal(only(step("d", "read-round-text", "", "completed", { read_material_id: "capabilities" })), "读取资料 可用能力", "a directory by its own name, never the id the model reads it with");
+  assert.equal(only(step("m", "read-round-text", "", "completed", { read_material_id: "page:1" })), "读取资料 退款规则");
+  assert.equal(line(round([step("f", "find-capabilities", ""), step("a", "read-capability", "todo.items.list"), step("b", "read-capability", "todo.items.get"), step("c", "change-capability", "todo.items.create")])).text,
+    "查询 2 次 · 执行操作 1 次", "looking up is its own housekeeping, not counted as work");
+  assert.match(now(round([step("c", "change-capability", "todo.items.create", "started")])).text, /^正在执行操作/);
+});
+
+test("2A-2 the round's directories are not counted among its materials", () => {
+  const frozen = { text_materials: ["round-catalogue", "capabilities", "readers", "methods"].map(material_id => ({ material_id, title: "x", delivery: "on-demand" })) };
+  const prepared = (more: object[]) => inChinese(() => roundPrepLine(round([], { phase: "completed", frozen: { text_materials: [...frozen.text_materials, ...more] } }), null));
+  assert.doesNotMatch(prepared([])?.text ?? "", /材料/);
+  assert.match(prepared([{ material_id: "page:1", title: "退款规则", delivery: "inline" }]).text, /1 份材料/);
+});
+
 test("28 steps are one line of what was done and what went wrong, and the live line says what is happening beside the same failures", () => {
   const run = round(LONG), running = now(run), soFar = line(run);
   assert.equal(LONG.length, 28);

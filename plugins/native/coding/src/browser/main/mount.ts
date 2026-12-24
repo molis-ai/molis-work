@@ -22,7 +22,7 @@ import type { Page } from "./page.js";
 import type { SessionConfiguration } from "./shapes.js";
 import { createCitations, closeReport } from "./report.js";
 import { createCodingCodePaint } from "./code-paint.js";
-import { actionsClient } from "../actions.js";
+import { cardRenderer } from "../actions.js";
 import { changesetClient } from "../changeset.js";
 import { characterChoice } from "../composer-model.js";
 import { plansClient } from "../plans.js";
@@ -241,8 +241,7 @@ async function executePlan(page: Page, revision: number, versionUuid: string) {
     ...(intent === "parallel" ? { writer_assignments: structuredClone(s.configurations.get(id)?.writer_assignments || []) } : {}),
     // The session's Skills, and the same list in the naming envelope: on Coding's own page, resending them is the person naming them (§2.3).
     skills: structuredClone(s.methodSelections.get(id) || []), named_skills: structuredClone(s.methodSelections.get(id) || []), materials: structuredClone(s.materialSelections.get(id) || []), character: structuredClone(s.characterSelections.get(id) ?? null),
-    character_skill_ids: s.characterSkills.get(id), action_tools: structuredClone(s.actionSelections.get(id) || []), mcp_tools: structuredClone(s.mcpSelections.get(id) || []),
-    mcp_sources: structuredClone(s.mcpSourceSelections.get(id) || []),
+    character_skill_ids: s.characterSkills.get(id), mcp_sources: structuredClone(s.mcpSourceSelections.get(id) || []),
   };
   (s.sendingSessions ??= new Set()).add(id);
   controls(page);
@@ -276,16 +275,12 @@ function mountReview(page: Page) {
   });
 }
 
-/** What the round's choices are made with: the Host's actions as operation cards, and the Character. */
+/** What a round suggests, as operation cards, and the choice of the next round's Character. */
 function mountChoices(page: Page) {
   const { readText, host, lifetime, q, refs, s } = page;
   s.materialTicket = 0;
-  const actions = actionsClient({
-    ...s.ports, selections: s.actionSelections, save: refs.draft.saveChoices, controls: () => controls(page), interaction: (node, options) => host.interaction(node, options),
-    make: tag => document.createElement(tag), sessionPath, readCurrent: () => readCurrent(page), intent: () => s.intent,
-  });
-  refs.renderCards = actions.renderCards;
-  refs.openActions = actions.open;
+  refs.renderCards = cardRenderer({ ...s.ports, interaction: (node, options) => host.interaction(node, options),
+    make: tag => document.createElement(tag), sessionPath, readCurrent: () => readCurrent(page) });
   refs.openCharacter = characterChoice({
     ...s.ports, lifetime, translate: readText, q, selections: s.characterSelections, titles: s.characterTitles, skillSelections: s.characterSkills, save: refs.draft.saveChoices, controls: () => controls(page),
   }).open;

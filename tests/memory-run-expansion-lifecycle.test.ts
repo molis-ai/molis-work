@@ -1,4 +1,3 @@
-import { offeredAction } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -29,7 +28,7 @@ async function start(f: Fixture, task: string, definition: MemorySearchAction = 
   const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions", { title: task });
   assert.equal(created.status, 200, JSON.stringify(created.body));
   const result = await f.call<{ run: AgentRunView }>(f.project.project_id, `/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${created.body.session.session_id}/runs`, {
-    intent: "discuss", task, workspace_id: f.workspaceId, action_tools: [action], provider_id: "fixture", model_id: "fixture-model",
+    intent: "discuss", task, workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body.run;
 }
@@ -41,10 +40,8 @@ function scripted(seen: Request[], definition: MemorySearchAction = memoryAction
     seen.push(request);
     if (seen.length === 1) await beforeFirst?.();
     if (seen.length <= count) {
-      const tool = offeredAction(request.tools, MEMORY_PROVIDER_ID, definition.capability_id);
-      assert.ok(tool);
-      return cogniaScriptedResponse({ name: tool.name, input: definition.capability_id === memoryActions.list.capability_id
-        ? { scope: "project", query: "EXPLICIT_PAYLOAD" } : { scopes: ["project"], query: "EXPLICIT_PAYLOAD" } });
+      return cogniaScriptedResponse({ name: "read-capability", input: { ...actionRef(definition), input: definition.capability_id === memoryActions.list.capability_id
+        ? { scope: "project", query: "EXPLICIT_PAYLOAD" } : { scopes: ["project"], query: "EXPLICIT_PAYLOAD" } } });
     }
     return cogniaScriptedResponse(undefined, "已核对完成。");
   };

@@ -67,8 +67,8 @@ function adoptHeader(page: Page, id: string, data: SessionData) {
 function adoptChoices(page: Page, id: string, data: SessionData, fresh: boolean, asOf: number) {
   const { s } = page, before = s.configurations.get(id);
   const taken = page.refs.draft.adoptChoices(id, {
-    action_tools: data.action_tools || [], character: data.character ?? null, character_skill_ids: data.character_skill_ids, configuration: data.configuration ?? undefined,
-    materials: data.materials || [], mcp_sources: data.mcp_sources || [], mcp_tools: data.mcp_tools || [], skills: data.skills || [],
+    character: data.character ?? null, character_skill_ids: data.character_skill_ids, configuration: data.configuration ?? undefined,
+    materials: data.materials || [], mcp_sources: data.mcp_sources || [], skills: data.skills || [],
   }, asOf);
   // Older than a save of this page's: read once more, so nothing changed elsewhere meanwhile is missed.
   if (!taken) s.readAgain = true;

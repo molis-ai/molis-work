@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -172,6 +173,23 @@ test("115-9 commit-push commits only the named files as the card shows them, lea
   assert.equal(await git("rev-parse", "HEAD^"), base);
   assert.equal((await exec("git", ["--git-dir", bare, "rev-parse", "feature"])).stdout.trim(), await git("rev-parse", "HEAD"));
   assert.equal(await git("status", "--porcelain"), "M  mine.txt\n M other.txt", "the person's own work is as they left it");
+
+  // A branch may follow another one, as one made from `origin/main` does: the card goes by what the remote has of this one.
+  await git("push", "-q", "origin", `${base}:refs/heads/main`); await git("branch", "-q", "--set-upstream-to", "origin/main");
+  await write("fix.txt", "six\n");
+  const others = async () => { const found = (await ask(["fix.txt"])).document!.fields!.find(field => labelOf(field) === "推送的提交"); return found && valueOf(found); };
+  assert.equal(await others(), undefined, "all of it is there already");
+  await git("commit", "-q", "--no-verify", "--allow-empty", "-m", "beside", "--", "fix.txt"); await write("fix.txt", "seven\n");
+  assert.equal(await others(), "这一个，和本机还没推送的 1 个");
+  // What came in by a merge goes out as well, and what the remote had is not missing for being its second parent.
+  const alone = await git("rev-parse", "HEAD"), tree = await git("rev-parse", "HEAD^{tree}"), on = async (...parents: string[]) => git("commit-tree", tree, ...parents.flatMap(parent => ["-p", parent]), "-m", randomUUID());
+  const there = await git("rev-parse", "origin/feature"), theirs = await on(there), merged = await on(alone, await on(await on(there)));
+  await git("update-ref", "refs/remotes/origin/feature", theirs); await git("update-ref", "HEAD", merged);
+  await assert.rejects(others(), refused("git.error.commit-files.behind"));
+  await git("update-ref", "HEAD", await on(merged, theirs));
+  assert.equal(await others(), "这一个，和本机还没推送的 5 个");
+  await git("update-ref", "refs/remotes/origin/feature", there); await git("update-ref", "HEAD", alone);
+  await git("reset", "-q", "--soft", "HEAD^"); await git("restore", "--staged", "--worktree", "fix.txt"); await git("branch", "-q", "--set-upstream-to", "origin/feature");
 
   // A hook that commits whatever it finds: that is not what the card showed, so it goes no further than this computer.
   const pushed = (await exec("git", ["--git-dir", bare, "rev-parse", "feature"])).stdout.trim();

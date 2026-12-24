@@ -176,6 +176,8 @@ export const codingManifest: PluginManifest = {
     { permission: KNOWLEDGE_READ_PERMISSION, reason: "读取你为下一轮选定的项目资料", reason_text: { key: "coding.permission.knowledge-read.reason" } },
     { permission: PROMPT_COMMANDS_READ_PERMISSION, reason: "可选：列出你自己在家目录 .molis/commands 与 .claude/commands 里写的命令；命令只是一段提示文字，不带任何权限", reason_text: { key: "coding.permission.prompt-commands-read.reason" } },
     { permission: SKILLS_READ_PERMISSION, reason: "列出能力库里供 Coding 使用的技能，并按本轮选择读取正文", reason_text: { key: "coding.permission.skills-read.reason" } },
+    // Web search and connected MCP servers name this service; a round reaches them through the platform, and what sends out asks first.
+    { permission: "connections:use", reason: "做事时使用你连接的账号和 MCP 服务，例如网页搜索；要对外发送时会先问你", reason_text: { key: "coding.permission.connections-use.reason" } },
     { permission: "storage:private", reason: "保存编码会话的未发送草稿与会话设置", reason_text: { key: "coding.permission.storage-private.reason" } },
     // Coding drives Git's actions that run git or gh, so it holds vcs:run itself; with no `vcs` it has no git service of its own (batch 113
     // #2627, coordinator ruling 12-05, not the user's words).
@@ -270,7 +272,6 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.save-plan", method: "POST", path: "/sessions/:sessionId/plan" },
     { route_id: "coding.confirm-plan", method: "POST", path: "/sessions/:sessionId/plan/confirm" },
     { route_id: "coding.characters", method: "GET", path: "/sessions/:sessionId/characters" },
-    { route_id: "coding.actions", method: "GET", path: "/sessions/:sessionId/actions" },
     { route_id: "coding.read-changeset", method: "GET", path: "/sessions/:sessionId/runs/:runId/changeset" },
     { route_id: "coding.save-changeset", method: "POST", path: "/sessions/:sessionId/runs/:runId/changeset" },
     { route_id: "coding.changeset-feedback", method: "POST", path: "/sessions/:sessionId/runs/:runId/changeset/feedback" },

@@ -41,7 +41,7 @@ test("S-13 a passage from elsewhere is kept unsent, reaches the round fenced and
   assert.equal(found.length, 1);
   const envelope = pickEnvelope(found[0]!, "knowledge.read");
   assert.deepEqual([envelope.text, envelope.clipped], [text, false], "every character as it was chosen, inside the fence");
-  assert.deepEqual(run.frozen.text_materials[0]!.material_ref, kept.body.ref, "the round's record names what it read");
+  assert.deepEqual(run.frozen.text_materials.flatMap(item => item.material_ref ? [item.material_ref] : []), [kept.body.ref], "the round's record names what it read");
 
   // It is this project's: a session of another one cannot carry it.
   const foreign = await start(other.project_id, await open(other.project_id), [{ ref: kept.body.ref, title: kept.body.title }]);

@@ -6,13 +6,13 @@ import { withRound } from "./rounds.js";
 import { confirmedPlan, planFromRun, planMaterial, planLine, portableCodingPlan } from "./plans.js";
 import { parseCodingPlan } from "./active-steps.js";
 import { type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
-import { bodyOf, savedActions, codingActions, codingActionControl, projectFolders } from "./route-entry.js";
+import { bodyOf, codingActions, codingActionControl, projectFolders } from "./route-entry.js";
 import { filled, text } from "./run-inputs.js";
 import { libraryRuntime, limitsCharacters, runtimeDirectory, supports } from "./runtime-choice.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, type AgentRunView, type AgentMcpServerInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isDeepStrictEqual } from "node:util";
-import { codingErrors, codingRefusalText, codingText } from "./words.js";
+import { codingErrors, codingRefusalText } from "./words.js";
 import { currentGoalDirectory, readCurrentGoalSnapshot, currentGoalContext, savedGoalContext, saveGoalContext } from "./goal-context.js";
 import { savedRoundReport } from "./routes-changesets.js";
 import { GOALS_ACTIONS } from "./goals-actions.js";
@@ -21,33 +21,11 @@ import { nextUpdatedAt } from "./store.js";
 import { GIT_ACTIONS, gitAnswers } from "./executor.js";
 import { chunkedJsonRoute } from "@molis-ai/molis-work-plugin-sdk";
 
-/** Coding routes for what the next round takes: materials, action tools, MCP, plans, Characters, and the files, folders and definitions named with @. */
+/** Coding routes for what the next round takes: materials, MCP servers, plans, Characters, and the files, folders and definitions named with @. */
 
 type RouteMaker = (a: CodingActivation) => PluginRouteBinding | PluginRouteBinding[];
 
 const ROUTES: RouteMaker[] = [
-  (a) => {
-    const { context, route } = a;
-    return route("coding.actions", async (request, _api, execution, beforeWrite) => {
-      const record = selected(a, request, execution), runtimes = await codingActions(context, beforeWrite).invoke(agent.listRuntimes, []);
-      const tools = runtimes.some(runtime => runtime.runtime_id === record.runtime_id && runtime.supports_action_tools)
-        ? await codingActions(context, beforeWrite).invoke(agent.listActions, [record.runtime_id]) : [];
-      const saved = savedCharacter(context, record.session_id), characterRef = saved && saved !== "unreadable" ? saved.ref : null;
-      // The tools the session's Character allows: none when it sets no limit; Characters' own refusal (the version is off, gone) is shown beside each action.
-      let characterTools: Awaited<ReturnType<typeof execution.characters.actionTools>>;
-      let character_error: string | undefined;
-      const say = codingText;
-      try {
-        if (saved === "unreadable") throw codingErrors.invalid("Saved character is unreadable", { key: "coding.server.character-gone" });
-        if (characterRef) characterTools = await execution.characters.actionTools(characterRef, codingActionControl(beforeWrite));
-      }
-      catch (error) { beforeWrite.assert_current(); character_error = codingRefusalText(error, "coding.server.character-gone"); }
-      return { actions: tools.map(view => ({ ...view, availability: character_error
-        ? { available: false, code: "agent.character_unavailable", reason: character_error }
-        : characterTools && !characterTools.some(ref => ref.capability_id === view.capability_id && ref.provider_id === view.provider.provider_id)
-          ? { available: false, code: "agent.character_scope", reason: say("coding.server.character-scope") } : view.availability })), selected: savedActions(context, record.session_id) };
-    });
-  },
   (a) => {
     const { context, route } = a;
     return route("coding.save-mcp", async (request, api, _execution, beforeWrite) => {

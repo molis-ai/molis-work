@@ -6,11 +6,11 @@ import { visibleCharacters, visibleText } from "@molis-ai/molis-work-plugin-sdk/
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { gitErrors, gitRefusal, gitSays, vcsUnavailable } from "./errors.js";
 import { parsePorcelainStatus } from "./porcelain.js";
-import { fixBlock, type FixBlock } from "./pull-fix-block.js";
+import { checkOf, fixBlock, type FixBlock } from "./pull-fix-block.js";
 import type { PullFix, PullFixes } from "./pull-fix-schemas.js";
 import type { PullCheck, PullDetail, PullMessage, PullThread } from "./pull-schemas.js";
 import type { gitPulls } from "./pulls.js";
-import { folder, headCommit, optionalGit, runGit, statusWithoutHelpers, type GitPlatform } from "./vcs.js";
+import { apartFrom, COMMITS_BACK, folder, headCommit, optionalGit, reaches, remoteBranch, runGit, statusWithoutHelpers, type GitPlatform } from "./vcs.js";
 
 type Asked = Pick<PullFix, "kind" | "target">;
 /** A file that was written, as it was left then (SHA-256). */
@@ -22,10 +22,8 @@ interface Row extends Asked {
   /** What earlier tries at the same thing wrote and nobody committed yet. */
   readonly earlier: readonly Written[];
 }
-interface Folder { readonly local: PullFixes["local"]; readonly changed: readonly string[]; /** Commits here the remote does not have; `null` when the branch follows none. */ readonly ahead: number | null }
+interface Folder { readonly local: PullFixes["local"]; readonly changed: readonly string[]; /** The remote is known to have every commit of it. */ readonly out: boolean }
 
-/** How far back a commit that holds a fix is looked for. */
-const COMMITS_BACK = 50;
 /** How long who does it, and in which folder, is taken as read. */
 const TAKER_MS = 30_000;
 const REFUSED: Readonly<Record<FixBlock, string>> = { rules: "git.fix.block.rules", unread: "git.fix.block.unread", fork: "git.fix.block.fork", taker: "git.fix.block.taker", folder: "git.fix.block.folder", branch: "git.fix.block.branch", merging: "git.fix.block.merging", behind: "git.fix.block.behind" };
@@ -71,13 +69,17 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     known = taker?.problem === null ? { taker, at: Date.now() } : null;
     return taker;
   };
-  /** Where the folder stands, the files in it that hold changes, and whether everything committed here is on the remote. */
+  /**
+   * Where the folder stands, and the files in it that hold changes. `upstream` is the branch of the same name where the pull request is, which need not
+   * be the one the local branch follows: one made from `origin/main` follows that.
+   */
   const localOf = async (workspaceId: string, remote: string | null): Promise<Folder> => {
     const client = vcs(), where = folder(workspaceId);
     const status = parsePorcelainStatus({ stdout: await statusWithoutHelpers(client, workspaceId, ["--porcelain=v1", "-z", "--branch", "--untracked-files=all"]) });
     const [head, merging, upstream] = await Promise.all([headCommit(client, workspaceId), optionalGit(client, where, ["rev-parse", "-q", "--verify", "--end-of-options", "MERGE_HEAD"], 1),
-      status.upstream ? optionalGit(client, where, ["rev-parse", "-q", "--verify", "--end-of-options", `refs/remotes/${status.upstream.name}`], 1) : null]);
-    return { local: { head, upstream: upstream?.trim() ?? null, behind: status.upstream?.behind ?? 0, merging: merging !== null, remote }, ahead: status.upstream?.ahead ?? null,
+      remote !== null && status.head.kind === "branch" ? remoteBranch(client, workspaceId, remote, status.head.name) : null]);
+    const apart = head === null || upstream === null ? null : await apartOf(workspaceId, head, upstream), behind = apart ? apart.behind > 0 : upstream !== null && (head === null || !await holds(workspaceId, head, upstream));
+    return { local: { head, upstream, behind, merging: merging !== null, remote }, out: apart?.ahead === 0,
       changed: [...new Set([...status.staged, ...status.unstaged, ...status.untracked, ...status.conflicted].map(change => change.path.join("/")))] };
   };
   /** A file as it is now, the way a written one is known; "" where it cannot be read. */
@@ -86,19 +88,19 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     return "fingerprint" in read && read.fingerprint || "";
   };
   /**
-   * The last commit since `began` that touches one of the files, and how many came after it; `apart` where `began` is not among what the folder is on,
+   * The last commit since `began` that touches one of the files; `apart` where `began` is not among what the folder is on,
    * as on another branch or after a rebase: nothing there says what became of the fix. A commit never changes, so what was found once holds.
    */
-  const kept = new Map<string, { readonly id: string; readonly after: number } | "apart" | null>();
+  const kept = new Map<string, { readonly id: string } | "apart" | null>();
   const commitOf = async (workspaceId: string, began: string | null, head: string | null, files: readonly string[]) => {
     if (!head || head === began) return null;
     const key = JSON.stringify([began, head, files]), known = kept.get(key);
     if (known !== undefined) return known;
-    let found: { readonly id: string; readonly after: number } | "apart" | null = null;
+    let found: { readonly id: string } | "apart" | null = null;
     let id: string | null = head;
-    for (let after = 0; after < COMMITS_BACK && id && id !== began; after++) {
+    for (let steps = 0; steps < COMMITS_BACK && id && id !== began; steps++) {
       const parent: string | undefined = (await runGit(vcs(), folder(workspaceId), ["log", "-1", "--format=%P", "--end-of-options", id])).trim().split(" ")[0];
-      if (!found && parent && await runGit(vcs(), folder(workspaceId), ["diff", "--raw", "-z", "--end-of-options", parent, id, "--", ...files])) found = { id, after };
+      if (!found && parent && await runGit(vcs(), folder(workspaceId), ["diff", "--raw", "-z", "--end-of-options", parent, id, "--", ...files])) found = { id };
       id = parent || null;
     }
     if (id !== began) found = "apart";
@@ -106,6 +108,17 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     kept.set(key, found);
     return found;
   };
+  /** What was found of two commits, neither of which changes: the answer holds. */
+  const keeping = <T>(find: (workspaceId: string, from: string, other: string) => Promise<T>) => {
+    const known = new Map<string, T>();
+    return async (workspaceId: string, from: string, other: string): Promise<T> => {
+      const key = `${from} ${other}`, found = known.has(key) ? known.get(key)! : await find(workspaceId, from, other);
+      if (known.size > 200) known.clear();
+      known.set(key, found);
+      return found;
+    };
+  };
+  const holds = keeping((workspaceId, from, earlier) => reaches(vcs(), workspaceId, from, earlier)), apartOf = keeping((workspaceId, head, other) => apartFrom(vcs(), workspaceId, head, other));
   /** How it goes, with everything written for it so far. */
   const workOf = async (row: Row) => {
     const { files, ...work } = await directory().invoke<ExecutorHandedWork>(executorHandedActions.read, { request_id: row.request_id }), wrote = new Map(row.earlier.map(file => [file.path, file]));
@@ -113,15 +126,15 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     return { row, work, wrote: [...wrote.values()] };
   };
   type Work = Awaited<ReturnType<typeof workOf>>;
-  const told = async ({ row, work, wrote }: Work, all: readonly Work[], workspaceId: string, { local, changed, ahead }: Folder): Promise<PullFix> => {
+  const told = async ({ row, work, wrote }: Work, all: readonly Work[], workspaceId: string, { local, changed, out }: Folder): Promise<PullFix> => {
     const { id, kind, target, head_sha, executor, began } = row, { state, doing, session } = work, files = wrote.map(file => file.path);
     const committed = files.length ? await commitOf(workspaceId, began.head, local.head, files) : null, left: string[] = [];
     // Once a commit holds a file of it, or nobody can tell, a change in that file is somebody's later one, unless it is still as the fix left it.
-    for (const { path, digest } of wrote) if (changed.includes(path) && (!committed || !await commitOf(workspaceId, began.head, local.head, [path]) || await digestOf(workspaceId, path) === digest)) left.push(path);
+    for (const { path, digest } of wrote) if (changed.includes(path) && (!committed || committed !== "apart" && !await commitOf(workspaceId, began.head, local.head, [path]) || await digestOf(workspaceId, path) === digest)) left.push(path);
     const commit = left.length || committed === "apart" ? null : committed, written = new Set(all.flatMap(one => one.wrote.map(file => file.path)));
     return { id, kind, target, head_sha, executor, state, doing, files, mixed: wrote.filter(file => file.mixed).map(file => file.path), session, left,
       beside: state === "running" || state === "waiting" || !left.length ? [] : changed.filter(path => !began.changed.includes(path) && !written.has(path)),
-      commit: commit && { id: commit.id, pushed: ahead !== null && commit.after >= ahead } };
+      commit: commit && { id: commit.id, pushed: local.upstream !== null && (out || await holds(workspaceId, local.upstream, commit.id)) } };
   };
 
   /** What it is about, as GitHub has it now: something settled meanwhile is not worked on. */
@@ -129,8 +142,8 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     const { number } = pull, gone = () => gitRefusal("What was to be fixed is not there any more", { key: "git.fix.error.gone" }, gitErrors.changed);
     const given = (title: string, task: string, about: string) => ({ title, task, text: `Pull request #${number}: ${named(pull.title)}\nBranch: ${named(pull.head)}, commit ${pull.head_sha}\n\n${about}` });
     if (kind === "check") {
-      const row = pull.check_rows.find(check => check.name === target && check.state === "failed");
-      if (!row) throw gone();
+      const row = checkOf(pull.check_rows, target);
+      if (row?.state !== "failed") throw gone();
       const check: PullCheck = row.kind === "run" ? { ...await pulls.check(row.id), name: row.name } : { id: row.id, name: row.name, state: row.state, title: row.note, summary: null, text: null, url: row.url, failed_steps: [], places: [], places_total: 0 };
       return given(gitSays("git.fix.title-check", { name: named(row.name) }), gitSays("git.fix.task-check", { number }), aboutCheck(check));
     }
@@ -172,7 +185,12 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
       await beforeWrite();
       // Kept before it is handed over, so one that began is never lost sight of; one that was refused reads as gone.
       await stores().write(store => store.save(row, repository, number));
-      await directory().invoke(executorHandedActions.run, { request_id: row.request_id, plugin_id: taker.plugin_id, workspace_id: workspaceId, title, text: task, material: { title, text } });
+      try { await directory().invoke(executorHandedActions.run, { request_id: row.request_id, plugin_id: taker.plugin_id, workspace_id: workspaceId, title, text: task, material: { title, text } }); }
+      catch (error) {
+        // Nothing is known to have begun: what the last try left is still there to be committed. When that cannot be asked, this one stays.
+        if (last && (await workOf(row).catch(() => null))?.work.state === "gone") await stores().write(store => store.save(last.row, repository, number));
+        throw error;
+      }
       const begun = await workOf(row);
       return told(begun, [begun], workspaceId, now);
     },

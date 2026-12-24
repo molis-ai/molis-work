@@ -1,3 +1,4 @@
+import type { PluginIntegrationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { existsSync, mkdirSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -217,6 +218,11 @@ export class PartitionPluginHost {
   plugins(): readonly string[] {
     syncInstalledEntries(this.state);
     return [...this.state.entries.keys()];
+  }
+
+  /** The plugins whose Manifests declare such an integration. The integration registry knows one only while its plugin runs somewhere. */
+  declaring(declares: (integration: PluginIntegrationDeclaration) => boolean): readonly string[] {
+    return this.plugins().filter(id => this.state.entries.get(id)?.definition.manifest.integrations?.some(declares));
   }
 
   /** Whether this partition is currently held open by the Host. */

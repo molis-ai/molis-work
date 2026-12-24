@@ -1,3 +1,4 @@
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { managedAccountLease, markManagedRetryClient, runManagedWithRetry, hostTextOrigin, modelPriceEstimator } from "@molis-ai/molis-work-service-models";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import { executorDelivery } from "./assistant/assistant-action-policy.js";
@@ -18,6 +19,7 @@ import { readConversationAttachment } from "@molis-ai/molis-work-service-materia
 import { hostErrors } from "@molis-ai/molis-work-host-base";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { createExternalMcpDirectory } from "@molis-ai/molis-work-service-connectors";
+import { connectedAccountServices, spacePlugins } from "./plugin-directory.js";
 import { authorizeMcpAction, authorizeMcpActions, prepareMcpActionReview } from "./mcp-action-client.js";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import {
@@ -599,6 +601,14 @@ async function startAuthority(
     // The person's picks for a round are read as the plugin itself would read them: the same two actions, with its own call and grants.
     ...(caller && asPlugin ? { materialReaders: pluginMaterialReaders(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, ...(readSignal ? { signal: readSignal } : {}) })), readSignal) } : {}),
     mcp_owner: { project_id: runtime.project_id, plugin_id: pluginId },
+    space: () => {
+      try { return spacePlugins(runtime.project_id, homeDirectory ?? resolveConfiguredHome()); }
+      catch (error) { hostLog.warn("agent-host", "space_plugins_unreadable", error, { project_id: runtime.project_id }); return undefined; }
+    },
+    connectedServices: () => {
+      try { return connectedAccountServices(homeDirectory ?? resolveConfiguredHome()); }
+      catch (error) { hostLog.warn("agent-host", "connected_services_unreadable", error, { project_id: runtime.project_id }); return new Set<string>(); }
+    },
     actions: async (runtimeId, { validate, session, skillRound, memory, context } = {}) => {
       const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, class_restrictions: structuredClone(memory.class_restrictions) } : undefined;
       // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision

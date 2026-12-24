@@ -13,7 +13,6 @@ import type {
   AgentRunUsage,
   AgentMcpServerView as McpServer,
   AgentMcpSourceRef as McpSourceRef,
-  AgentMcpToolRef as McpToolRef,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -27,7 +26,7 @@ import type { PlanEntry } from "../dom.js";
 import type { SubagentGroup } from "../subagents.js";
 
 /** The Host's own shapes, under the names this page uses: an exact Skill the Host checks when a round starts, and an MCP server with its tools and sources. */
-export type { McpServer, McpSourceRef, McpToolRef, SkillSelection };
+export type { McpServer, McpSourceRef, SkillSelection };
 
 /** The JSON the Coding routes answer, as far as the main page reads it (src/routes-*.ts write it). */
 
@@ -150,10 +149,10 @@ export interface FrozenSetup {
   /** Where the round ran, as the Host froze it: the project's output, or one of the Host's worktrees of it (by id). */
   readonly directories?: { readonly execution: { readonly kind: "folder"; readonly workspace_id: string } | { readonly kind: "worktree"; readonly worktree_id: string } };
   readonly skills: readonly Pick<AgentFrozenSkill, "name" | "origin" | "ref">[];
-  readonly action_tools?: readonly { readonly capability_id: string; readonly provider_id: string }[];
-  readonly mcp_tools?: readonly { readonly server: string; readonly server_label?: string; readonly tool: string; readonly version: string; readonly configuration_version: number }[];
   readonly mcp_sources?: readonly { readonly server: string; readonly server_label?: string; readonly configuration_version: number }[];
-  readonly character?: { readonly title: string };
+  /** The round used what the space has on, through the platform. */
+  readonly action_gateway?: true;
+  readonly character?: { readonly title: string; readonly action_tools?: readonly unknown[] | null };
   readonly host_tools?: readonly string[];
   readonly text_materials: readonly {
     readonly material_id: string;
@@ -297,8 +296,6 @@ export interface SessionData extends UsageData {
   readonly checkpoint_busy?: boolean;
   readonly configuration?: SessionConfiguration | null;
   readonly mcp_sources?: readonly McpSourceRef[];
-  readonly mcp_tools?: readonly McpToolRef[];
-  readonly action_tools?: readonly { readonly capability_id: string; readonly provider_id: string }[];
   readonly materials?: readonly unknown[];
   readonly character?: CharacterRef | null;
   readonly character_title?: string;
@@ -375,8 +372,6 @@ export interface RoundSelection {
   /** The Host's worktree of that folder the round runs in, when the session was pointed at one. */
   readonly worktree_id?: string;
   readonly skills: readonly SkillSelection[];
-  readonly action_tools?: readonly unknown[];
-  readonly mcp_tools: readonly McpToolRef[];
   readonly mcp_sources: readonly McpSourceRef[];
   readonly materials: readonly unknown[];
   readonly character: CharacterRef | null;

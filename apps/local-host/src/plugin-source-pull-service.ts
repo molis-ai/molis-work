@@ -13,6 +13,8 @@ import type { SnapshotGit } from "./configured-sources.js";
 import { accountSources, type ConnectorSourcePortOptions } from "@molis-ai/molis-work-service-connectors";
 import { pullWebQuery, webQueryFingerprint } from "./web-search-actions.js";
 import { homeIntegrationRegistry, type IntegrationRegistry } from "./integration-registry.js";
+import { withDeclaringPlugins } from "./partition-plugin-hosts.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 
 type FetchPort = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -63,7 +65,14 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions & 
       throw error;
     }
   }
-  return { ...accountSources(options), ...configuredSources({ ...options, requireKey: () => requireKey(content), write }) };
+  const port: PluginConnectorPort = { ...accountSources(options), ...configuredSources({ ...options, requireKey: () => requireKey(content), write }) };
+  const from = <T>(id: string, run: () => Promise<T>) => withDeclaringPlugins(options.home, options.partitionId ?? PERSONAL_SPACE_PROJECT_ID, one => one.integration_id === id, run);
+  return { ...port,
+    configure: (request, retain) => from(request.integration_id, () => port.configure(request, retain)),
+    pullConfigured: (request, run) => from(request.integration_id, () => port.pullConfigured(request, run)),
+    open: (serviceId, integrationId) => from(integrationId, () => port.open(serviceId, integrationId)),
+    pull: (target, request, run) => from(request.integration_id, () => port.pull(target, request, run)),
+    adapt: (target, integrationId, event) => from(integrationId, () => port.adapt(target, integrationId, event)) };
 }
 
 /**

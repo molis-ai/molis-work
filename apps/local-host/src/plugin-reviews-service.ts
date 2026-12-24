@@ -148,7 +148,7 @@ function parsePrepareRequest(request: PluginReviewRequest, declaration: PluginRe
     throw invalid("Removal requires a reserved worktree and a discard decision");
   }
   const commitAs = request.commit_as === undefined ? undefined : commitAsOf(request.commit_as);
-  if (commitAs && (!declaration.writes_workspace || document.kind !== "operation")) throw invalid("Only a write operation can say who its commits are by");
+  if (commitAs && !declaration.writes_workspace) throw invalid("Only a review that writes can say who its commits are by");
   const sourceRun = request.source_run === undefined ? undefined : sourceRunOf(request.source_run);
   return {
     operation_id: request.operation_id,
@@ -332,7 +332,7 @@ async function preparePluginReview<Result>(
         boundary_text: { owner: "workbench", key: parsed.removal.discard_changes ? "workbench.review.discard-worktree" : "workbench.review.clean-worktree" },
       };
     }
-    if (parsed.commitAs && document.kind === "operation") document = { ...document, fields: [...document.fields, ...await commitAsFields(runtime.options.vcs, parsed.workspace_id, parsed.commitAs)] };
+    if (parsed.commitAs) document = { ...document, fields: [...document.fields ?? [], ...await commitAsFields(runtime.options.vcs, parsed.workspace_id, parsed.commitAs)] };
     assertCallCurrent();
     const operation: AgentPluginOperation = {
       operation_id: parsed.operation_id, workspace_id: parsed.workspace_id, kind: declaration.kind, writes_workspace: declaration.writes_workspace,

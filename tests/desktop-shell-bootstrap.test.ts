@@ -39,7 +39,7 @@ function bootstrap(native: boolean, initialFullscreen = false) {
   return { dataset, properties, warnings, navigations, invocations, accountCalls,
     measureTitlebar: (context as typeof context & { molisWorkMeasureTitlebar?: (zoom?: number) => [number, number] }).molisWorkMeasureTitlebar,
     accountFetch: (context as typeof context & { molisWorkPersonalAccountFetch?: (path: string, options?: unknown) => Promise<Response> }).molisWorkPersonalAccountFetch,
-    systemNotices: (context as typeof context & { molisWorkSystemNotices?: Record<"state" | "sample" | "openSettings" | "pressed", () => Promise<unknown>> }).molisWorkSystemNotices,
+    systemNotices: (context as typeof context & { molisWorkSystemNotices?: Record<"state" | "sample" | "openSettings" | "pressed" | "onPressed", () => Promise<unknown>> }).molisWorkSystemNotices,
     openExternal: (context as typeof context & { molisWorkOpenExternalUrl?: (url: string) => Promise<void> }).molisWorkOpenExternalUrl,
     resize: async (value: boolean) => { fullscreen = value; await resized(); } };
 }
@@ -562,4 +562,6 @@ test("the system's banners are asked about only in the desktop's own window, and
   const page = bootstrap(true), calls = notices(page)!;
   await calls.state(); await calls.sample(); await calls.openSettings(); await calls.pressed();
   assert.deepEqual(page.invocations, ["system_notices", "system_notices_try", "system_notices_open_settings", "system_notice_pressed"].map(command => ({ command, url: undefined })));
+  // This bridge has no events: that is refused, and does not throw at the page that asks.
+  await assert.rejects(calls.onPressed(), TypeError);
 });

@@ -21,10 +21,11 @@ export function toInput(page: Page, node?: HTMLElement | null) {
   (node || page.input).focus({ preventScroll: true });
 }
 
-/** Over once there is a hand on this page: what the person does here next is theirs. */
+/** Over once there is a hand on this page: what the person does here next is theirs. A modifier alone (switching windows) does nothing here. */
 export function untilHand({ lifetime }: Page): AbortController {
-  const over = new AbortController(), { signal } = over;
-  for (const hand of ["pointerdown", "keydown"]) lifetime.listen(document, hand, () => over.abort(), { capture: true, signal });
+  const over = new AbortController(), options = { capture: true, signal: over.signal };
+  lifetime.listen(document, "pointerdown", () => over.abort(), options);
+  lifetime.listen(document, "keydown", event => { if (!["Alt", "Control", "Meta", "Shift"].includes((event as KeyboardEvent).key)) over.abort(); }, options);
   return over;
 }
 

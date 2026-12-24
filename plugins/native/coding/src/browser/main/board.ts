@@ -1,4 +1,4 @@
-import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase, type AgentBoardChange, type AgentBoardChangeResult, type AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { UI_ITEM_TITLE_LIMIT, type UiPageMessage, type UiSideContext } from "@molis-ai/molis-work-contracts/platform/ui";
 import { followConversationBoard, t as uiText, type BoardHand, type ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { BoardAnswer, BoardAsk } from "../workbench.js";
@@ -9,6 +9,7 @@ import { loadEarlier, readCurrent } from "./read.js";
 import type { Page } from "./page.js";
 import { api, focusWhenHere, roundActive, sessionPath, status, untilHand } from "./helpers.js";
 import { continueRound } from "./configuration.js";
+import { closeReport } from "./report.js";
 import type { SessionData } from "./shapes.js";
 
 /** The conversation's task board as the page follows it (91-2T), and the right column that shows it. */
@@ -131,9 +132,9 @@ async function loadRound(page: Page, run: string) {
 export async function openTask(page: Page, id: string, asks?: string): Promise<void> {
   const { s } = page, session = s.current;
   s.taskPress?.abort();
-  const press = s.taskPress = untilHand(page);
+  const press = s.taskPress = untilHand(page), gone = () => press.signal.aborted || s.current !== session;
   // What waits for the person is decided on its own card in the conversation.
-  if (asks && await reachCard(page, asks, press.signal)) return;
+  if (asks && await reachCard(page, asks, gone)) return;
   const task = tasksOf(page).find(one => one.id === id);
   if (!task || !boardVerified(page)) return;
   // A session of another tool is on the platform's page for those; the board only says where it stands.
@@ -146,15 +147,15 @@ export async function openTask(page: Page, id: string, asks?: string): Promise<v
     // The board hears of a subtask before the page's last read of its session can: read again, then look in the rounds not loaded yet.
     if (!parentOf()) await readCurrent(page);
     // The subtasks of a round not loaded yet come with it.
-    for (let held = -1; !parentOf() && s.current === session && held !== s.olderViews.size;) { held = s.olderViews.size; await loadEarlier(page); }
+    for (let held = -1; !parentOf() && !gone() && held !== s.olderViews.size;) { held = s.olderViews.size; await loadEarlier(page); }
     const run = parentOf();
-    if (s.current !== session) return;
+    if (gone()) return;
     if (run) { await page.refs.hooks.openRecord(page, { kind: "child", run, child }, task.title, { task: id }); return; }
   }
   const run = attempt?.session_id === s.runtimeSessionId ? attempt.run_id : undefined;
   if (run) await loadRound(page, run);
-  if (s.current !== session) return;
-  if (task.state === "waiting" && run && run !== asks && await reachCard(page, run, press.signal)) return;
+  if (gone()) return;
+  if (task.state === "waiting" && run && run !== asks && await reachCard(page, run, gone)) return;
   const plan = planOf(page, id);
   if (plan) { await page.refs.hooks.openRecord(page, { kind: "plan", run: plan.run }, task.title, { task: id, step: plan.step }); return; }
   if (run) { await page.refs.hooks.openRecord(page, { kind: "round", run }, task.title, { task: id }); return; }
@@ -167,18 +168,22 @@ export async function openTask(page: Page, id: string, asks?: string): Promise<v
  * To the card a round waits on. The board hears of the question before a read of the session brings its card: read again, then look.
  * False when there is none; true when it is on show, or the person went on to something else meanwhile.
  */
-async function reachCard(page: Page, run: string, press: AbortSignal): Promise<boolean> {
-  const { s } = page, session = s.current;
+async function reachCard(page: Page, run: string, gone: () => boolean): Promise<boolean> {
   await loadRound(page, run);
-  if (s.current === session && !press.aborted && toCard(page, run)) return true;
+  if (gone() || toCard(page, run)) return true;
+  // A step that waits after its round ended (blocked) asks nothing: no read would bring a card.
+  const known = page.s.allRuns.find(item => item.ref.run_id === run);
+  if (known && isTerminalOrReconcilingAgentPhase(known.phase)) return false;
   await readCurrent(page);
-  return s.current !== session || press.aborted || toCard(page, run);
+  return gone() || toCard(page, run);
 }
 
 /** Brings the question or the approval a round waits on into view, in the conversation. */
 function toCard(page: Page, run: string): boolean {
   const { s, turns } = page, find = () => turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(run)}"] :is([data-coding-question], [data-coding-inline-review])`), card = find();
   if (!card) return false;
+  // A report stands over the conversation, where the card is.
+  if (s.reportRun) closeReport(page);
   page.refs.hooks.showRecord(page, "");
   s.follow.release();
   card.scrollIntoView({ block: "center" });

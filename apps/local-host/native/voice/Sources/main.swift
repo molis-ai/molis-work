@@ -20,22 +20,23 @@ func argument(_ name: String) -> String? {
     return CommandLine.arguments[at + 1]
 }
 
-/// One recording at a time. What waits for the person, a download or the recognizer (`waits`) runs beside the rest, so letting go never waits.
+/// One recording at a time. What waits for the person, a download or the recognizer (`prepare`, `recognize`) starts on the actor in request
+/// order and awaits off-actor, so letting go cancels it at once and a stale task can never act on a newer take.
 actor Dictation {
-    static let waits: Set<String> = ["prepare", "recognize"]
     private let channel: Channel
+    private var generation: UInt64 = 0
     private var recorder: Recorder?
     private var reports: Task<Void, Never>?
+    private var preparing: Task<Void, Error>?
     private var recognizing: Task<String, Error>?
+    private var file: Data?
 
     init(_ channel: Channel) { self.channel = channel }
 
-    func answer(_ op: String, _ params: [String: Any]) async throws -> [String: Any] {
+    func answer(_ op: String, _ params: [String: Any]) throws -> [String: Any] {
         switch op {
-        case "prepare": return try await prepare(language: params["language"] as? String ?? "", device: params["device"] as? Bool ?? false)
         case "start": return try start(compressed: params["compressed"] as? Bool ?? false)
         case "stop": return try stop()
-        case "recognize": return try await recognize(language: params["language"] as? String ?? "")
         case "read": return try read(offset: params["offset"] as? Int ?? 0, length: params["length"] as? Int ?? 0)
         case "discard": discard(); return [:]
         case "open_settings": openSettings(); return [:]
@@ -43,32 +44,54 @@ actor Dictation {
         }
     }
 
-    private func prepare(language: String, device: Bool) async throws -> [String: Any] {
-        guard await AVCaptureDevice.requestAccess(for: .audio) else { throw HelperError("voice.microphone_denied", "the microphone is not allowed") }
-        if device {
-            guard #available(macOS 26.0, *) else { throw HelperError("voice.recognizer", "needs macOS 26") }
-            let channel = channel
-            try await Recognizer.prepare(language) { channel.send(["event": "fetching_language"]) }
+    func beginPrepare(language: String, device: Bool) -> (generation: UInt64, task: Task<Void, Error>) {
+        preparing?.cancel()
+        generation &+= 1
+        let expected = generation, channel = channel
+        let task = Task<Void, Error> {
+            guard await AVCaptureDevice.requestAccess(for: .audio) else {
+                throw HelperError("voice.microphone_denied", "the microphone is not allowed")
+            }
+            try Task.checkCancellation()
+            guard self.isCurrent(expected) else { throw CancellationError() }
+            if device {
+                guard #available(macOS 26.0, *) else { throw HelperError("voice.recognizer", "needs macOS 26") }
+                try await Recognizer.prepare(language) {
+                    if !Task.isCancelled { channel.send(["event": "fetching_language"]) }
+                }
+            }
+            try Task.checkCancellation()
+            guard self.isCurrent(expected) else { throw CancellationError() }
         }
+        preparing = task
+        return (expected, task)
+    }
+
+    func finishPrepare(_ expected: UInt64, result: Result<Void, Error>) throws -> [String: Any] {
+        if generation == expected { preparing = nil }
+        guard generation == expected else { throw HelperError("voice.cancelled", "discarded") }
+        try result.get()
         return [:]
     }
 
     private func start(compressed: Bool) throws -> [String: Any] {
         discard()
+        let expected = generation
         let made = Recorder(compressed: compressed), channel = channel
-        try made.start { channel.send(["event": "interrupted"]) }
+        try made.start {
+            Task { if await self.isCurrent(expected) { channel.send(["event": "interrupted"]) } }
+        }
         recorder = made
         reports = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(REPORT_INTERVAL))
                 if Task.isCancelled { return }
+                guard self.isCurrent(expected) else { return }
                 channel.send(["event": "level", "seconds": made.seconds, "level": made.loudness, "bytes": made.byteCount])
             }
         }
         return [:]
     }
-
-    private var file: Data?
 
     private func stop() throws -> [String: Any] {
         guard let recorder else { throw HelperError("voice.empty", "nothing was recorded") }
@@ -77,13 +100,24 @@ actor Dictation {
         return ["seconds": recorder.seconds]
     }
 
-    private func recognize(language: String) async throws -> [String: Any] {
+    func beginRecognize(language: String) throws -> (generation: UInt64, task: Task<String, Error>) {
         guard let recorder else { throw HelperError("voice.empty", "nothing was recorded") }
         guard #available(macOS 26.0, *) else { throw HelperError("voice.recognizer", "needs macOS 26") }
-        let speech = recorder.speech(), task = Task { try await Recognizer.text(of: speech, language: language) }
+        recognizing?.cancel()
+        generation &+= 1
+        let expected = generation, speech = recorder.speech()
+        let task = Task<String, Error> { try await Recognizer.text(of: speech, language: language) }
         recognizing = task
-        return ["text": try await task.value]
+        return (expected, task)
     }
+
+    func finishRecognize(_ expected: UInt64, result: Result<String, Error>) throws -> [String: Any] {
+        if generation == expected { recognizing = nil }
+        guard generation == expected else { throw HelperError("voice.cancelled", "discarded") }
+        return ["text": try result.get()]
+    }
+
+    func isCurrent(_ expected: UInt64) -> Bool { generation == expected }
 
     /// The recording for a service, a piece at a time: one line never holds all of it.
     private func read(offset: Int, length: Int) throws -> [String: Any] {
@@ -95,6 +129,9 @@ actor Dictation {
     }
 
     private func discard() {
+        generation &+= 1
+        preparing?.cancel()
+        preparing = nil
         reports?.cancel()
         reports = nil
         recognizing?.cancel()
@@ -126,12 +163,12 @@ channel.send(["event": "hello", "token": token, "status": status()])
 
 struct Request: @unchecked Sendable { let id: Any; let op: String; let params: [String: Any] }
 
-@Sendable func reply(_ request: Request) async {
-    do { channel.send(["id": request.id, "ok": true, "result": try await dictation.answer(request.op, request.params)]) }
-    catch let error as HelperError { channel.send(["id": request.id, "ok": false, "error": ["code": error.code, "message": error.message]]) }
-    catch { channel.send(["id": request.id, "ok": false, "error": ["code": "voice.recognizer", "message": String(describing: error)]]) }
-    // A running process may keep the answer about the microphone it started with; the next press starts one that reads the new one.
-    if request.op == "open_settings" { exit(0) }
+func sendReply(_ id: Any, _ result: Result<[String: Any], Error>) {
+    switch result {
+    case .success(let value): channel.send(["id": id, "ok": true, "result": value])
+    case .failure(let error as HelperError): channel.send(["id": id, "ok": false, "error": ["code": error.code, "message": error.message]])
+    case .failure(let error): channel.send(["id": id, "ok": false, "error": ["code": "voice.recognizer", "message": String(describing: error)]])
+    }
 }
 
 // In the order they were asked: a `discard` sent after a `start` finds the recording that `start` made, and never the next one.
@@ -146,7 +183,33 @@ let requests = AsyncStream<Request> { asked in
 }
 Task {
     for await request in requests {
-        if Dictation.waits.contains(request.op) { Task { await reply(request) } } else { await reply(request) }
+        switch request.op {
+        case "prepare":
+            let started = await dictation.beginPrepare(language: request.params["language"] as? String ?? "", device: request.params["device"] as? Bool ?? false)
+            Task {
+                let outcome: Result<Void, Error>
+                do { try await started.task.value; outcome = .success(()) } catch { outcome = .failure(error) }
+                do { sendReply(request.id, .success(try await dictation.finishPrepare(started.generation, result: outcome))) }
+                catch { sendReply(request.id, .failure(error)) }
+            }
+        case "recognize":
+            do {
+                let started = try await dictation.beginRecognize(language: request.params["language"] as? String ?? "")
+                Task {
+                    let outcome: Result<String, Error>
+                    do { outcome = .success(try await started.task.value) } catch { outcome = .failure(error) }
+                    do { sendReply(request.id, .success(try await dictation.finishRecognize(started.generation, result: outcome))) }
+                    catch { sendReply(request.id, .failure(error)) }
+                }
+            } catch {
+                sendReply(request.id, .failure(error))
+            }
+        default:
+            do { sendReply(request.id, .success(try await dictation.answer(request.op, request.params))) }
+            catch { sendReply(request.id, .failure(error)) }
+            // A running process may keep the answer about the microphone it started with; the next press starts one that reads the new one.
+            if request.op == "open_settings" { exit(0) }
+        }
     }
 }
 NSApplication.shared.setActivationPolicy(.accessory)

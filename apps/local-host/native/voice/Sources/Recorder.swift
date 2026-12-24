@@ -193,7 +193,7 @@ final class MemoryAudioFile {
         }, kAudioFileM4AType, format.streamDescription, [], &file))
         guard let file else { throw HelperError("voice.encoder", "no audio file") }
         do {
-            if let cookie { try check(cookie.withUnsafeBytes { AudioFileSetProperty(file, kAudioFilePropertyMagicCookieData, UInt32($0.count), $0.baseAddress!) }) }
+            if let cookie, !cookie.isEmpty { try check(cookie.withUnsafeBytes { AudioFileSetProperty(file, kAudioFilePropertyMagicCookieData, UInt32($0.count), $0.baseAddress!) }) }
             var count = UInt32(sound.packets.count)
             try sound.bytes.withUnsafeBytes { bytes in try check(AudioFileWritePackets(file, false, UInt32(bytes.count), sound.packets, 0, &count, bytes.baseAddress!)) }
         } catch { AudioFileClose(file); throw error }

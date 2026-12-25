@@ -20,7 +20,7 @@ export const GOAL_VERIFIER = "molis.conversation-goal";
 
 /**
  * Kept with the runtime's objective: the task that measures the goal, or the tasks already on the board when it was set, which do not, and
- * what else the plugin holds its goals to: `files` written since `set_at` (an empty list: any), `checks` run in the round that reaches it.
+ * when it was set, and what else the plugin holds its goals to: `files` written since (an empty list: any), `checks` run in the round that reaches it.
  * `own`: nobody set a goal, and the objective only keeps the AI at the steps it listed itself; `plan` names the plan this round executes.
  */
 export interface GoalScope { readonly task?: string; readonly before?: readonly string[]; readonly set_at?: string; readonly files?: readonly string[]; readonly checks?: readonly AgentDoneCheck[];
@@ -49,7 +49,7 @@ export function goalObjective(goal: AgentGoalInput, board: Board, held: Objectiv
   const label = [GOAL_CHECK.body, ...(files ? [files.length ? fillPrompt(GOAL_FILES.body, { paths: files.join(", ") }) : GOAL_ANY_FILE.body] : []),
     ...(checks ? [fillPrompt(GOAL_COMMANDS.body, { commands: checks.map(commandLine).join(", ") })] : [])].join("; ");
   return { description: goal.description, ...(stuck_after === undefined ? {} : { maxStalledTurns: stuck_after }), conditions: [{ kind: "verifier", verifierId: GOAL_VERIFIER, label,
-    params: { ...(goal.task_id ? { task: goal.task_id } : { before: [...before ?? board.nodes.map(node => node.id)] }), ...(files ? { set_at, files: [...files] } : {}),
+    params: { ...(goal.task_id ? { task: goal.task_id } : { before: [...before ?? board.nodes.map(node => node.id)] }), set_at, ...(files ? { files: [...files] } : {}),
       ...(checks ? { checks: checks.map(({ command, args }) => ({ command, args: [...args ?? []] })) } : {}) } }] };
 }
 

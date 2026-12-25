@@ -8,14 +8,14 @@ import { DEVICE_PREFERENCES_CLIENT_SCRIPT, renderIconSprite } from "@molis-ai/mo
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { escapeHtml, frameUiLanguage, NO_FAVICON_LINK, safeJsonScriptLiteral } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderStudioSandboxPreviewSrcdoc, type StudioSandboxCall, studioSandboxPreviewSources } from "@molis-ai/molis-work-plugin-studio";
-import { checkedReference } from "./plugin-action-query.js";
-import { resolveOpenView } from "./plugin-page-authority.js";
-import { previewContribution, STUDIO_SANDBOX_PARTITION, type StudioSandboxPreviewMeta, studioSandboxPreviewHandle } from "./plugin-studio-sandbox.js";
-import { codeClientRequest } from "./project-plugin-http.js";
-import { projectHomeStageLocation } from "./project-plugin-stages.js";
-import { projectTextPacks } from "./ui-text-provider.js";
-import { readLocalWebBody, requestAbortSignal, respondLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
-import { currentLocale, htmlLang, webLanguage } from "./web-locale.js";
+import { checkedReference } from "../plugin-action-query.js";
+import { resolveOpenView } from "../plugin-page-authority.js";
+import { previewContribution, STUDIO_SANDBOX_PARTITION, type StudioSandboxPreviewMeta, studioSandboxPreviewHandle } from "./sandbox.js";
+import { codeClientRequest } from "../project-plugin-http.js";
+import { projectHomeStageLocation } from "../project-plugin-stages.js";
+import { projectTextPacks } from "../ui-text-provider.js";
+import { readLocalWebBody, requestAbortSignal, respondLocalWebRefusal, sendLocalWebJson } from "../web-http.js";
+import { currentLocale, htmlLang, webLanguage } from "../web-locale.js";
 
 /**
  * Dedicated HTTP routes for the Plugin Studio Isolated Test Sandbox preview (spec §5.5 Pillar 3, 3b `sandbox_preview`):

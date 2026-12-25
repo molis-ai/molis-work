@@ -2,13 +2,13 @@ import type { PluginIntegrationDeclaration } from "@molis-ai/molis-work-contract
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { existsSync, mkdirSync } from "node:fs";
 import { ActionError, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AGENT_ROUNDS_ALONE, type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { withDefaults } from "@molis-ai/molis-work-service-agent-host";
+import { mayGoOnAlone } from "@molis-ai/molis-work-service-agent-host";
 import { servesSyncCollection } from "./declared-plugin-sync.js";
 import { pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
@@ -230,6 +230,11 @@ export class PartitionPluginHost {
     return this.state.installing.has(JSON.stringify([pluginId, partitionId])) || this.plugins().includes(pluginId) && switchedOnIn(this.state, pluginId, partitionId);
   }
 
+  /** Whether its Manifest, as it is installed now, asks for that permission. Undefined in the moment it is in no installation, as while it is updated. */
+  asksFor(pluginId: string, permission: string): boolean | undefined {
+    return entryOf(this.state, pluginId)?.definition.manifest.permissions.some(asked => asked.permission === permission);
+  }
+
   plugins(): readonly string[] {
     syncInstalledEntries(this.state);
     return [...this.state.entries.keys()];
@@ -301,8 +306,8 @@ export class PartitionPluginHost {
       const platform = this.platform(owner.plugin_id, project_id);
       if (!platform) throw new ActionError("actions.plugin_unavailable", "Plugin is not running in this partition", { text_key: "common.error.plugin-unavailable" });
       const agent = platform.supervisor.manifest(owner.plugin_id)?.agent;
-      if (stopped) return { refused: { code: "agent.stopped_by_person" } };
-      if (!queued && rounds_alone >= (agent ? withDefaults(agent).conversation.rounds_alone : AGENT_ROUNDS_ALONE)) return { refused: { code: "agent.auto_round_cap" } };
+      const refused = mayGoOnAlone({ rounds_alone, queued, stopped }, agent);
+      if (refused) return refused;
       // What the plugin's Agent handed to a role is a conversation the platform carries on; the plugin is only woken for its grant.
       const parts = agents?.dispatches({ project_id, ...owner });
       if (await parts?.carries(session.session_id)) return await parts!.goOn(session);

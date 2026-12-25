@@ -97,7 +97,7 @@ export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
 export { agentActions, capabilityDirectory, ROUND_CATALOGUE, roundCapabilities, roundRoles, roundDirectory, roundMethods, spaceText, unreadDirectory, subjectReaderDirectory, type RoundDirectoryId, type SpacePlugin, type SpacePlugins } from "./rounds/catalogue.js";
 import { ROUND_CATALOGUE, roundCatalogue, type SpacePlugins } from "./rounds/catalogue.js";
 import { type AgentDeclaration, completed, standingRole, withDefaults } from "./rounds/declaration.js";
-export { withDefaults, type AgentConversationRules, type AgentDeclaration } from "./rounds/declaration.js";
+export { mayGoOnAlone, withDefaults, type AgentConversationRules, type AgentDeclaration } from "./rounds/declaration.js";
 export type { SuppliedWords } from "./agent-actions.js";
 export { goOn, nextRound } from "./rounds/going-on.js";
 import { roundMemory } from "./rounds/memory.js";
@@ -164,7 +164,7 @@ export interface AgentStartAuthority {
   startedBy?: "person" | "job";
   /** Throws once the person does not let the plugin start rounds: asked beside `assertBeforeStart` for all that has it work, and never for a stop. */
   assertMayStart?(): void;
-  /** The round belongs to one call of the plugin's, which ends with its answer: it cannot wait past that call, and nothing goes on from it. */
+  /** The round answers one call of the plugin's (`services.agents`, a role that only reads or reports) and is all of it: it asks nobody, leaves nothing waiting, and nothing goes on from it. */
   one_call?: true;
   /** Whoever handed this round's work over tells the person these things of it itself (`frozen.caller_tells`). One that goes on from another round has that from there. */
   caller_tells?: readonly import("@molis-ai/molis-work-contracts/platform/actions").WorkExecutorTelling[];
@@ -582,7 +582,8 @@ export class AgentHost implements AgentHostApi {
       title: "Earlier in this conversation", text: await conversationText(adapter, continues) }));
     const { delegation, childSlot } = sessionBinding(this, authority, session, role.role_id);
     const { character, hostTools: heldTools } = selectStartCharacter(role, request, authority);
-    const characterTools = authority.one_call ? heldTools.filter(tool => tool !== "board-wait") : heldTools;
+    // One of a single call of the plugin's ends with its answer: it leaves nothing waiting, and nobody opens it to answer a question there.
+    const characterTools = authority.one_call ? heldTools.filter(tool => tool !== "board-wait" && tool !== "ask-user") : heldTools;
     if (request.background_wait_id && (request.queued !== "leave" || request.queued_wait_id || request.resume_answer || request.original_input || request.continued_from))
       throw agentErrors.capability_unavailable("A background return cannot take personal input", { key: "common.error.invalid" });
     const checkReturn = request.background_wait_id ? await backgroundReturnGuard(adapter, session, request.background_wait_id, childSlot) : undefined;
@@ -795,7 +796,7 @@ export class AgentHost implements AgentHostApi {
     kept?.follow(adapter, handle.ref, error => { this.#parts!.failed(handle.ref.session_id, error); });
     // Not kept, it is told once more: nothing is lost by it.
     await handing?.started().catch(() => undefined);
-    this.dispatches(session.owner)?.began(handle.ref);
+    this.dispatches(session.owner)?.began(handle);
     return handle;
     } catch (error) { kept?.release(); disposeDispatch(); throw error; }
   }

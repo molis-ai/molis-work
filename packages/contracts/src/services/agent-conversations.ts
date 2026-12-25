@@ -50,7 +50,7 @@ export interface AgentForkOrigin { session: AgentSessionRef; run?: AgentRunRef }
  * What a plugin's `agent.conversation.done.done_action` is asked once no task of the goal is left to do. Its answer decides: `met` ends
  * the goal, `continue` sends the round on, `park` lets the round end while the goal waits, `stalled` counts as a reply that changed nothing.
  */
-export interface AgentGoalCheckInput { session: AgentSessionRef; run_id: string; goal: AgentGoalInput; board: AgentConversationBoardView }
+export interface AgentGoalCheckInput { session: AgentSessionRef; run_id: string; goal: AgentGoalInput & { /** When it was set: what was there before does not reach it. */ set_at: string }; board: AgentConversationBoardView }
 export interface AgentGoalCheckResult { status: "met" | "continue" | "park" | "stalled" }
 
 /** What a plugin's `agent.conversation.materials_action` is asked as each round of its conversations starts: which one, as which role, on what task. */
@@ -170,7 +170,7 @@ export function defineGoalCheckAction(capabilityId: string, permissions: readonl
     description: "Say whether a conversation's goal is reached, from what this plugin keeps. Asked once the goal's tasks are finished. Read only.", description_text: { key: "common.goal-check.description" },
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [...permissions], subject_kinds: [],
     input_type: GOAL_CHECK_INPUT_TYPE, output_type: GOAL_CHECK_OUTPUT_TYPE,
-    input_schema: { type: "object", required: ["session", "run_id", "goal", "board"], properties: { session, run_id: id, goal, board } },
+    input_schema: { type: "object", required: ["session", "run_id", "goal", "board"], properties: { session, run_id: id, goal: { ...goal, required: [...goal.required, "set_at"], properties: { ...goal.properties, set_at: id } }, board } },
     output_schema: { type: "object", required: ["status"], properties: { status: { enum: ["met", "continue", "park", "stalled"] } } } } };
 }
 

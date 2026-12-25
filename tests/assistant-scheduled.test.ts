@@ -14,8 +14,8 @@ const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", OTHER = "c0e291ad-8f48-46
 /** The two actions over a real conversation store; what the model runtime would say of a round is the test's. */
 function bench() {
   const store = new AssistantStore(new DatabaseSync(":memory:")), started: string[] = [];
-  const world = { state: "running" as AssistantWorkState, rounds: new Map<string, { phase: string; turns: unknown[] }>() };
-  const works = new AssistantScheduledWorks({ actorId: "person", store, projectTitle: async () => "甲项目", state: async () => world.state,
+  const world = { state: "running" as AssistantWorkState, parts: null as "running" | "waiting" | null, rounds: new Map<string, { phase: string; turns: unknown[] }>() };
+  const works = new AssistantScheduledWorks({ actorId: "person", store, projectTitle: async () => "甲项目", state: async () => world.state, goesOnFromParts: async () => world.parts,
     round: async (_work, runId) => { const round = world.rounds.get(runId); if (!round) throw new Error("unreadable"); return round as never; },
     start: async (work, text, _materials, _context, intent, caller) => {
       await caller.beforeStart();
@@ -53,6 +53,9 @@ test("125-4b a plugin hears only of the conversations its own times opened", asy
   b.world.state = "completed";
   b.world.rounds.set("run-1", { phase: "completed", turns: [said("办完了。")] });
   assert.deepEqual(await b.read(work_id), { work_id, state: "succeeded", reply: "办完了。" });
+  b.world.parts = "running";
+  assert.deepEqual(await b.read(work_id), { work_id, state: "running", reply: null }, "a part it handed out is still being done, and it goes on from that");
+  b.world.parts = null;
   const gone = { work_id, state: "gone", reply: null };
   assert.deepEqual(await b.read(work_id, OTHER), gone, "another plugin that may run the Assistant too");
   assert.deepEqual(await b.read(work_id, KEEPER, { host_plugin: undefined }), gone);

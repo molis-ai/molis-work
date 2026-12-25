@@ -1,4 +1,4 @@
-import { rankWorkLineEvents, placedWorkLineEvent, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
+import { rankWorkLineEvents, placedWorkLineEvent, toldOnce, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE,
@@ -131,12 +131,13 @@ export function backgroundTaskRow(task: unknown, source: Required<ActionReferenc
   const details = task.details.map(phraseOf), serves = task.serves.map(subjectOf), step = task.step === undefined ? undefined : phraseOf(task.step);
   const decisions = task.decisions.map(decision => decisionOf(decision, source));
   if (details.includes(null) || serves.includes(null) || step === null || decisions.includes(null) || new Set(decisions.map(decision => decision!.id)).size !== decisions.length) return null;
-  const held = heldReviewsOf(task);
+  const held = heldReviewsOf(task), carrying = record(task.carried_in) ? task.carried_in : null, carried = carrying && subjectOf(carrying);
+  if (task.carried_in !== undefined && !(carried && text(carrying!.plugin_id, 200))) return null;
   return { id: JSON.stringify([source.provider_id, source.capability_id, subject.kind, subject.id]), source, origin, subject, title: task.title, state: task.state as StateRingState,
     ...(step ? { step } : {}), details: details as BackgroundTaskPhrase[], waiting: task.waiting, ...(task.started_at === undefined ? {} : { started_at: task.started_at as string }), updated_at: task.updated_at,
     executor: { kind: executor.kind as BackgroundTask["executor"]["kind"], label: executor.label as string }, serves: serves as ActionSubject[], scope: task.scope,
     commands: task.commands.flatMap(command => { const offered = commandOf(command, source); return offered ? [offered] : []; }), decisions: decisions as BackgroundTaskDecision[], open: openOf(task.open),
-    ...(held ? { held_reviews: held } : {}),
+    ...(held ? { held_reviews: held } : {}), ...(carried ? { carried_in: { ...carried, plugin_id: carrying!.plugin_id as string } } : {}),
     ...(task.reports_to === "assistant" ? { reports_to: "assistant" as const } : {}) };
 }
 
@@ -168,7 +169,12 @@ const partlyRead = (output: unknown, rows: readonly SourceTaskRow[]): boolean =>
 async function rowsFrom(caller: ActionCallContext, client: Pick<ActionClient, "invoke">, view: ActionView, views: readonly ActionView[]): Promise<{ rows: SourceTaskRow[]; partly: boolean } | null> {
   const from = (output: unknown, kinds: readonly string[]) => { const rows = backgroundTaskRows(output, source, kinds); return rows && { rows, partly: partlyRead(output, rows) }; };
   const source = referenceOf(view), ask = (input: unknown) => untilCancelled(caller.signal, signal => client.invoke({ ...caller, query_only: true, signal }, source, input));
-  if (isTaskProvider(view)) return from(await ask({}), view.action.subject_kinds ?? []);
+  if (isTaskProvider(view)) {
+    const read = from(await ask({}), view.action.subject_kinds ?? []);
+    // Whose row stands for another one's is the platform's to say: a plugin that said it could take what somebody else asks from before the person.
+    if (view.provider.kind !== "system") for (const row of read?.rows ?? []) delete row.carried_in;
+    return read;
+  }
   const decide = views.find(other => isRunDecisionOf(other, source));
   return from(missedRunTasks(await ask(missedRunsWindow()), decide && referenceOf(decide)), [MISSED_RUN_KIND]);
 }
@@ -336,8 +342,8 @@ export async function readWorkLine(caller: ActionCallContext, client: ActionClie
 const inScope = (scope: ItemLineScope, subject: ActionSubject) => scope.subjects.has(subjectKey(subject));
 
 export async function readItemTasks(caller: ActionCallContext, client: ActionClient, directory?: readonly ActionView[]) {
-  const table = await readBackgroundTasks(caller, client, directory);
-  return { tasks: table.tasks.map(task => ({ subject: task.subject, serves: task.serves, waiting: task.waiting, running: !task.waiting && WORK_LINE_UNDER_WAY_STATES.includes(task.state) })) };
+  const { tasks } = toldOnce({ tasks: (await readBackgroundTasks(caller, client, directory)).tasks, events: [] });
+  return { tasks: tasks.map(task => ({ subject: task.subject, serves: task.carried_in ? [...task.serves, { kind: task.carried_in.kind, id: task.carried_in.id }] : task.serves, waiting: task.waiting, running: !task.waiting && WORK_LINE_UNDER_WAY_STATES.includes(task.state) })) };
 }
 
 function suggestionOf(scope: ItemLineScope, window: WorkEventWindow, events: readonly WorkLineEvent[]): WorkLineEvent {
@@ -386,9 +392,9 @@ function timeRoles(declared: OwnedPresentationObject): { title?: string; due?: s
 }
 
 export async function readWaiting(caller: ActionCallContext, client: ActionClient, window: WorkEventWindow): Promise<WaitingReadResult> {
-  const line = await readWorkLine(caller, client, window), tasks = line.table.tasks;
-  const waitingTasks = tasks.filter(task => task.waiting), onLine = new Set(line.events.filter(event => !event.along_the_way).map(event => subjectKey(event.subject)));
-  const items: WaitingItem[] = line.events.filter(event => event.waiting).map(event => {
+  const line = await readWorkLine(caller, client, window), { tasks, events } = toldOnce({ tasks: line.table.tasks, events: line.events });
+  const waitingTasks = tasks.filter(task => task.waiting), onLine = new Set(events.filter(event => !event.along_the_way).map(event => subjectKey(event.subject)));
+  const items: WaitingItem[] = events.filter(event => event.waiting).map(event => {
     const task = waitingTasks.find(candidate => candidate.serves.some(served => sameSubject(served, event.subject)));
     return { subject: event.subject, source: task ? "task" : "event", event_id: event.id, ...(task ? { task: task.subject } : {}), since: task?.updated_at ?? event.occurred_at, open: event.open };
   });

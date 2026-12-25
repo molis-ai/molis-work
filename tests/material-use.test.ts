@@ -1,7 +1,7 @@
 // 120-3: what became of a material a round was given, judged once for the Assistant and Coding from the round's own record.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { materialUse, mayHaveRead, type RecordedStep } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { materialUse, mayHaveRead, mayHaveReadLater, type RecordedStep } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { citedPositions } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { assistantCitedMaterials } from "@molis-ai/molis-work-app-workbench";
 import { buildRoundMaterialsHtml, type CodingRoundMaterialsRunInput } from "../plugins/native/coding/dist/page/recovery-parts.js";
@@ -21,7 +21,16 @@ test("a step that does not name the material may have read it: its owner's, the 
   assert.deepEqual([seen({ activity_kind: "file-read" }), seen({ activity_kind: "command" })], [[true, false, false, false], [true, false, false, false]]);
   assert.deepEqual(seen({ activity_kind: "capability-read", subject: { kind: "todo", id: "t1" } }), [false, true, false, false]);
   assert.deepEqual(seen({ provider_id: "system.materials" }), [true, true, true, false]);
+  assert.deepEqual([seen({ activity_kind: "subagent" }), seen({ activity_kind: "delegate" })], [[true, true, true, false], [true, true, true, false]], "what a helper read is in its own record");
   assert.equal(mayHaveRead(file, [{ state: "failed", activity_kind: "file-read" }, { state: "completed", activity_kind: "file-read", read_material_id: "other" }]), false, "neither one that failed nor one that says what it read");
+});
+
+test("a later round may have read it: given the same again, by a step that may have, or by reading a text of the conversation it does not name", () => {
+  const file = { subject: { kind: "workspace_file", id: "w:docs/plan.md" } }, reader = (more: object = {}) => ({ state: "completed", name: "read-round-text", ...more });
+  const later = (material: Parameters<typeof mayHaveReadLater>[0], ...rounds: (readonly RecordedStep[] | "again")[]) => mayHaveReadLater(material, rounds.map(round => ({ again: round === "again", steps: round === "again" ? [] : round })));
+  assert.deepEqual([later(file), later(file, [], []), later(file, [], "again"), later(file, [{ state: "completed", activity_kind: "file-read" }], [])], [false, false, true, true]);
+  assert.deepEqual([later({}, [reader()]), later({ file: true }, [reader()]), later(file, [reader()])], [true, true, false], "an object is not read that way");
+  assert.deepEqual([later({}, [reader({ read_material_id: "its-own" })]), later({}, [reader({ state: "failed" })])], [false, false], "a named one is of its own round");
 });
 
 for (const [name, read] of [["the shared renderer", citedPositions], ["the Assistant's own", assistantCitedMaterials]] as const) test(`what counts as cited is what ${name} draws as a marker: an address the Host issued, on a line the source has, outside code`, () => {
@@ -44,6 +53,11 @@ test("Coding's materials card: a finished round says cited or never opened; a ro
   assert.match(card(run("completed", plan)), /没打开过/u);
   assert.doesNotMatch(card(run("completed", { ...plan, activity: [{ name: "read-file", state: "completed", activity_kind: "file-read" }] })), /没打开过|没读原文/u, "the AI read files of the folder: it may have been this one");
   assert.match(card(run("completed", { activity: [{ name: "read", state: "failed", read_material_id: "a" }] })), /没打开过/u, "a read that failed opened nothing");
+  const after = (...later: CodingRoundMaterialsRunInput[]) => withPageText("zh", ["coding"], () => buildRoundMaterialsHtml(run("completed", plan), later));
+  assert.match(after(run("completed", { frozen: {}, activity: [{ name: "search", state: "completed", activity_kind: "web-search" }] })), /没打开过/u, "a later round that read nothing of the folder changes nothing");
+  assert.doesNotMatch(after(run("completed", { frozen: {}, activity: [{ name: "read", state: "completed", activity_kind: "file-read" }] })), /没打开过|没读原文/u, "a later round may have read it");
+  const listed = { frozen: { text_materials: [{ material_id: "list", overflow_materials: [{ material_id: "b", title: "计划", delivery: "on-demand" as const, material_ref: { subject: { kind: "workspace_file", id: "w:docs/plan.md" }, pin: { mode: "current" as const, read_revision: "r1" } } }] }] } };
+  assert.doesNotMatch(after(run("completed", listed)), /没打开过/u, "given again, also past the inline ones: the later round says what became of it");
   assert.match(card(run("completed", { turns: [{ kind: "assistant", text: "照[去年](#ref-ab-1-L2)的办。" }] })), /回答引用了/u);
   assert.doesNotMatch(card(run("completed", { turns: [{ kind: "user", text: "照[去年](#ref-ab-1-L2)的办。" }] })), /回答引用了/u, "the person's own words cite nothing for the AI");
 });

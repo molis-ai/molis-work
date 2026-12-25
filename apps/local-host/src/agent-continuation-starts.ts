@@ -37,6 +37,8 @@ export interface AgentContinuationStarts {
    * for the person, so what shows that session reads it again.
    */
   servePlugins(start: Start, held: (request: AgentContinuationStartRequest) => void): void;
+  /** Asked of every start first, whoever's session it is: it calls the owner's own start, or answers in its stead (`AgentWorks.goOn`). */
+  through(gate: (request: AgentContinuationStartRequest, start: () => Promise<AgentContinuationStartAnswer>) => Promise<AgentContinuationStartAnswer>): void;
 }
 
 /** What the hub needs of the Agent Host: its registered runtimes, and the continuation port each may have. */
@@ -55,7 +57,7 @@ export function agentContinuationStarts(host: ContinuationStartHost): AgentConti
   if (known) { known.serve(); return known.hub; }
   const owners = new Map<string, Start>();
   const ownerKey = (owner: AgentContinuationStartRequest["owner"]) => JSON.stringify([owner.plugin_id, owner.install_id]);
-  let plugins: { start: Start; held(request: AgentContinuationStartRequest): void } | undefined, served = false;
+  let plugins: { start: Start; held(request: AgentContinuationStartRequest): void } | undefined, gate: Parameters<AgentContinuationStarts["through"]>[0] = (_request, start) => start(), served = false;
   const hub: AgentContinuationStarts = {
     serve(owner, start) {
       const key = ownerKey(owner);
@@ -65,6 +67,7 @@ export function agentContinuationStarts(host: ContinuationStartHost): AgentConti
       return () => { if (owners.get(key) === start) owners.delete(key); };
     },
     servePlugins(start, held) { plugins = { start, held }; },
+    through(asked) { gate = asked; },
   };
   const startOf: Start = async request => {
     const own = owners.get(ownerKey(request.owner));
@@ -81,7 +84,7 @@ export function agentContinuationStarts(host: ContinuationStartHost): AgentConti
     served = true;
     host.adapter(RUNTIME).collaboration?.serveStarts(async request => {
       try {
-        const answer = await startOf(request);
+        const answer = await gate(request, () => startOf(request));
         startFailures.worked(request.session_id);
         return answer;
       } catch (error) { startFailures.failed(request.session_id, error, { session_id: request.session_id }); throw error; }

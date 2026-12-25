@@ -9,8 +9,7 @@ import { takenFor } from "@molis-ai/molis-work-service-agent-host";
 import { withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import { executorProviders, TO_CONTROL, WorkExecutor, type ExecutorControl } from "../work-executor.js";
-import { handing, handingPlugin } from "./assistant-handed.js";
-import { HOSTED_STATE } from "./assistant-hosted.js";
+import { handing, handingPlugin, HOSTED_STATE } from "./assistant-hosted.js";
 import { stateOf } from "./assistant-present.js";
 import type { HandedConversation } from "./handed-conversation.js";
 
@@ -73,7 +72,7 @@ export interface ExecutorHandedPorts {
 }
 
 /**
- * Who hands over: what the person started, as for `assistant.handed.*`, or work they let run with nobody there. The latter's call reaches only what the
+ * Who hands over: what the person started, as for work that leaves a plugin through `services.agents`, or work they let run with nobody there. The latter's call reaches only what the
  * platform's card listed (S-unattended-work), so it is here only when they read there that work on the project's files is handed over, and turned it on.
  */
 const alone = ({ principal }: ActionCallContext): string | undefined => principal.kind === "workflow" ? principal.workflow_id : undefined;

@@ -305,7 +305,7 @@ export function goalVerifier(deps: {
     const goal = await deps.readGoal(session.id);
     if (!goal) return { status: "park" };
     const { state: _state, ...input } = goal;
-    const answer = await check({ session: { runtime_id: deps.runtimeId, session_id: session.id }, run_id: run.id, goal: input, board: await deps.readView(session.id) }, signal);
+    const answer = await check({ session: { runtime_id: deps.runtimeId, session_id: session.id }, run_id: run.id, goal: { ...input, set_at: scope.set_at! }, board: await deps.readView(session.id) }, signal);
     return { status: answer.status };
   };
 }

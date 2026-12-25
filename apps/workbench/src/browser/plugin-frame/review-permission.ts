@@ -120,7 +120,7 @@ function validReviewQuery(query: UiPageReviewQuery): boolean {
   return Boolean(query && Array.isArray(query.runIds) && query.runIds.length <= 1000
     && query.runIds.every(id => typeof id === "string" && id.length <= 256)
     && [query.sessionId, query.workspaceId, query.runSession].every(id => id == null || typeof id === "string" && id.length <= 256)
-    && (query.limit === undefined || Number.isSafeInteger(query.limit) && query.limit >= 0 && query.limit <= 1000));
+    && (query.handing === undefined || query.handing === true) && (query.limit === undefined || Number.isSafeInteger(query.limit) && query.limit >= 0 && query.limit <= 1000));
 }
 
 export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement,
@@ -148,7 +148,7 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
   });
   const showEntry = async (id: number, entry: Slot, { query }: { query: UiPageReviewQuery }) => {
     await entry.show(entry.content, query.runIds.map(run_id => ({ run_id })), query.sessionId ?? null, query.workspaceId ?? null,
-      { runSession: query.runSession, limit: query.limit }, { lifetime: entry.lifetime, signal: entry.signal });
+      { runSession: query.runSession, handing: query.handing, limit: query.limit }, { lifetime: entry.lifetime, signal: entry.signal });
     if (entry.signal.aborted || slots.get(id) !== entry) return;
     layout(); entry.reportSize();
   };
@@ -171,6 +171,10 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
       }, () => {});
     }
   };
+  // What the plugin asks outside a round comes and goes without the page knowing of it.
+  scope.listen(document, "molis-work:attention", () => {
+    if (visible()) for (const [id, entry] of slots) { const latest = queries.get(id); if (latest?.query.handing) void showEntry(id, entry, latest).catch(() => {}); }
+  });
   const receive = async (message: ReviewMessage) => {
     if (!isSafePositiveId(message.id) || (message.type === "review-show" && !isSafePositiveId(message.nonce))) return;
     const id = message.id;

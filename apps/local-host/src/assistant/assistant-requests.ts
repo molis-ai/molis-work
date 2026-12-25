@@ -73,7 +73,7 @@ export class AssistantRequests {
     if (inserted) return { claimed: true };
     const row = this.db.prepare("SELECT state, result, work_id FROM assistant_requests WHERE actor_id=? AND request_id=?").get(actorId, requestId) as { state: string; result: string | null; work_id: string | null };
     if (workId !== undefined && row.work_id !== workId) throw assistantErrors.conflict("The request belongs to another Work", { key: "workbench.assistant-send.other-request" });
-    if (row.state === "not-sent") throw assistantErrors.state("This stop never reached its executor", { key: "workbench.subtask-conversation.action-failed" }, { control_accepted: false });
+    if (row.state === "not-sent") throw assistantErrors.state("This stop never reached its executor", { key: "common.conversation.action-failed" }, { control_accepted: false });
     if (row.state !== "done" || !row.result) throw assistantErrors.pending_request("The original request is unconfirmed; it was not repeated", { key: "workbench.assistant.error.pending-request" });
     const result = storedResult(row.result);
     const previous = result.outcome === "stopped" || result.outcome === "taken-back" ? result.outcome : undefined;

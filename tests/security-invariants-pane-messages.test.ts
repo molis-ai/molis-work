@@ -1846,6 +1846,14 @@ test("S-30 bindSideMessages checks visibilityProperty and gates side-view transf
   // 7. Unregister releases proxy registration.
   sendMsg(shelfWin, { type: "molis:side-transfer-unregister", frameId: 1 });
   assert.equal(releasedCount, 1);
+
+  // 8. A frame taken off the page has no window by the time its goodbye arrives (as Chrome does it): it is released all the same, and only by its own.
+  sendMsg(shelfWin, { type: "molis:side-transfer-register", frameId: 2 });
+  shelfFrame.contentWindow = null;
+  sendMsg(foreignWin, { type: "molis:side-transfer-unregister", frameId: 2 });
+  assert.equal(releasedCount, 1, "another window cannot end it");
+  sendMsg(shelfWin, { type: "molis:side-transfer-unregister", frameId: 2 });
+  assert.equal(releasedCount, 2, "a removed side view keeps nothing here");
 });
 
 test("childTransfer bounds pending pull landings and clears timers on arrival and dispose", () => {

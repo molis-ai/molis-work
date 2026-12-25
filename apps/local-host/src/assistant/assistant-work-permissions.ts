@@ -167,7 +167,7 @@ export async function stopOriginalRunWithSettlement(
           settle(false);
         }, runningWaitMs);
       } else {
-        timer = setTimeout(() => fail(assistantErrors.state("The original run has not settled after accepting stop", { key: "workbench.subtask-conversation.unknown" }, { control_accepted: true }, "check_result")), timeoutMs);
+        timer = setTimeout(() => fail(assistantErrors.state("The original run has not settled after accepting stop", { key: "common.conversation.unknown" }, { control_accepted: true }, "check_result")), timeoutMs);
       }
     }
     const settled = await waiting;

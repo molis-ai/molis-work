@@ -8,7 +8,7 @@
 
 开发时用[设计 Skill](../../skills/molis-design-ui/SKILL.md)定位任务，在[组件板](../../tooling/design-board/README.md)试用共享部件。下面的原型供比较方案和追溯决定，正式页面的交付情况查对应任务与实现。
 
-2026-11-21 按[路线书决定 60](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-60)收口存量原型：4 套原型工具统一收归 [`kit/`](kit/README.md)，已落地或被取代的 50 份历史设计稿全部移入 [`archive/`](archive/README.md)。此后新增的定样记在第 3 节。
+2026-11-21 按[路线书决定 60](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-60)收口存量原型：4 套原型工具统一收归 [`kit/`](kit/README.md)，已落地或被取代的 50 份历史设计稿全部移入 [`archive/`](archive/README.md)，之后落地的也陆续归到那里。此后新增的定样记在第 3 节。
 
 ## 1. 唯一共享原型实件（画新原型只引这里）
 
@@ -19,7 +19,6 @@
 - [工作台底栏 · Mention](workbench-mention/Mention.html) · [已选角色](workbench-mention/Mention.html?draft=multi) · [长稿与附件](workbench-mention/Mention.html?draft=long)。在本地浏览器中打开，输入 `@` 选择本条消息的角色。三种状态共用一页和组件板实件。仅供 91B-1 与 111-3a 组合设计参考，内容与操作均为模拟，不变更工作台约定或插件接入要求。
 - [组装层设计语言对照稿](composition-language/README.md)展示同一组内容的不同排法。现行口径见[页面组合](DESIGN.md#composition)，采用情况见[组件板任务](../../specs/archive/catalog-consolidation/spec.md)。
 - [逐屏打磨第一轮：高保真样稿（含第十三版底栏 `helm.html`）](screen-polish/README.md)
-- [Folio 配色定样](folio-baseline/README.md)
 
 ## 3. 按任务查找原型
 

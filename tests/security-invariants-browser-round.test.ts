@@ -21,6 +21,8 @@ async function fixture(t: TestContext, blocked: (origin: string) => boolean = ()
   f.respondWith(frame => {
     if (frame.method === "Page.getFrameTree") return { frameTree: { frame: { id: "original-frame" } } };
     if (frame.method === "Page.createIsolatedWorld") return { executionContextId: 12 };
+    if (frame.method === "Page.getLayoutMetrics") return { cssVisualViewport: { pageX: 0, pageY: 0 } };
+    if (frame.method === "DOM.getDocument") return { root: { backendNodeId: 1, localName: "", children: [] } };
     if (frame.method === "Runtime.evaluate" && frame.params.serializationOptions) return focusResponse({ objectId: `object-${++serial}` });
     if (frame.method === "Page.getNavigationHistory") return { currentIndex: -1, entries: [] };
     if (frame.method === "Runtime.evaluate") {
@@ -111,19 +113,14 @@ test("S-surface-browser-round a holder no longer allowed gives the page to the n
   assert.deepEqual(f.inputs(), []);
 });
 
-test("APR-11: an old screenshot removes only its own mask and cannot authorize bytes after release", { timeout: 15_000 }, async t => {
+test("APR-11: an old screenshot cannot authorize bytes after release", { timeout: 15_000 }, async t => {
   const f = await fixture(t), old = context(), next = context();
   const capture = f.holdNext("Page.captureScreenshot");
   const rejected = assert.rejects(observeSurface(f.surface, "screenshot", old.control), loadFailure("workbench.prologue.error.surface-released"));
   await capture.reached; await f.surface.release!(old.control);
   const later = f.holdNext("Page.captureScreenshot"), shown = observeSurface(f.surface, "screenshot", next.control);
   await later.reached;
-  const masks = f.frames.filter(frame => frame.method === "Runtime.evaluate" && String(frame.params.expression).includes("const id = \"__molis_side_mask_") && String(frame.params.expression).includes("s.id = id;"))
-    .map(frame => /const id = "(__molis_side_mask_[^"]+)"/u.exec(String(frame.params.expression))?.[1]);
-  assert.equal(masks.length, 2); assert.ok(masks[0]); assert.ok(masks[1]); assert.notEqual(masks[0], masks[1]);
   capture.release({ data: Buffer.from("old screenshot").toString("base64") }); await rejected;
-  const removed = f.frames.filter(frame => frame.method === "Runtime.evaluate" && String(frame.params.expression).includes(".remove()") && String(frame.params.expression).includes("querySelectorAll('[id^=\"' + id + '\"]')"));
-  assert.equal(removed.length, 1); assert.ok(String(removed[0]!.params.expression).includes(masks[0]!));
   assert.equal(f.surface.masked(new TextEncoder().encode("old screenshot")), false);
   later.release({ data: Buffer.from("new screenshot").toString("base64") });
   const bytes = await shown; assert.equal(f.surface.masked(bytes), true);

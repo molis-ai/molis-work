@@ -3,8 +3,8 @@
 //   node docs/design/kit/build.mjs           # regenerate kit.css, kit.js and dist/*
 //   node docs/design/kit/build.mjs --check   # verify tracked kit.css and kit.js are up to date (exits 1 on drift)
 // kit.css: VISUAL_FOUNDATION_STYLES (tokens, hue palette, tone aliases, coss controls, mw-* primitives, on-demand help,
-//   arrival parts, toast, state ring) + CRAFT_FINISH_STYLES + page parts (diff view, process fold, disclosure, interaction
-//   cards, input receipts, media zoom, copy feedback, overflow fade, tabular numbers, item rows, marks, skill/capability packs,
+//   arrival parts, toast, state ring) + CRAFT_FINISH_STYLES + page parts (diff view, conversation reading, disclosure,
+//   interaction cards, input receipts, media zoom, copy feedback, overflow fade, tabular numbers, item rows, marks, skill/capability packs,
 //   home page adoption).
 // kit.js: theme bootstrap, real renderers on window.mwKit, icon sprite, and client scripts (window.mwKitClient, window.mwKitClients).
 // dist/settings.css (gitignored): renderMolisWorkSettingsStylesheet() for prototypes on the settings page.
@@ -12,7 +12,7 @@ import { build } from "esbuild";
 import {
   VISUAL_FOUNDATION_STYLES, CRAFT_FINISH_STYLES, DIFF_VIEW_STYLES, DISCLOSURE_STYLES,
   INTERACTION_STYLES, INPUT_RECEIPTS_STYLES, MEDIA_ZOOM_STYLES,
-  COPY_FEEDBACK_STYLES, OVERFLOW_FADE_STYLES, NUMBER_STYLES, ITEM_ROW_STYLES,
+  COPY_FEEDBACK_STYLES, OVERFLOW_FADE_STYLES, NUMBER_STYLES, CONVERSATION_READING_STYLES, ITEM_ROW_STYLES,
   MARK_STYLES, SKILL_PACK_STYLES, CAPABILITY_PACK_STYLES, HOME_PAGE_ADOPTION_STYLES,
   DROP_ZONE_CLIENT_SCRIPT, ANCHORED_MENU_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT,
   renderIconSprite, VISUAL_FOUNDATION_CLIENT_SCRIPT, ARRIVAL_MOTION_CLIENT_SCRIPT,
@@ -29,14 +29,12 @@ const root = resolve(source, "../../..");
 const here = targetArg ? resolve(targetArg) : source;
 if (!check) mkdirSync(here, { recursive: true });
 const pages = await import(join(root, "apps/workbench/dist/page-assets.js"));
-const { processFold } = await import(join(root, "packages/plugin-sdk/dist/ui/process-fold.js"));
 
 // VISUAL_FOUNDATION_STYLES already includes ON_DEMAND_HELP_{PLUGIN,SHELL}_STYLES and renderPaletteTokens() for both themes;
 // do not append duplicate copies here.
 const css = [
   VISUAL_FOUNDATION_STYLES, CRAFT_FINISH_STYLES, DIFF_VIEW_STYLES, DISCLOSURE_STYLES, INTERACTION_STYLES, INPUT_RECEIPTS_STYLES,
-  MEDIA_ZOOM_STYLES, COPY_FEEDBACK_STYLES, OVERFLOW_FADE_STYLES, NUMBER_STYLES,
-  processFold("", { group: ".pf-group", groupBody: ".pf-group__body", step: ".pf-step", stepBody: ".pf-step__body" }),
+  MEDIA_ZOOM_STYLES, COPY_FEEDBACK_STYLES, OVERFLOW_FADE_STYLES, NUMBER_STYLES, CONVERSATION_READING_STYLES,
   // Item rows and their glyph square (the board's catalog-patterns.ts), then the board's list-and-detail parts: 08's skill packs and
   // 09's AI kits (state block, item group, cells, trail, icon counts, state rows, usage, sticky detail).
   ITEM_ROW_STYLES, MARK_STYLES, SKILL_PACK_STYLES, CAPABILITY_PACK_STYLES, HOME_PAGE_ADOPTION_STYLES,
@@ -48,11 +46,12 @@ const dsp = (p) => JSON.stringify(join(root, "packages/design-system/dist", p));
 const entry = `
 import * as ui from ${sdk("ui.js")};
 import { renderDiff, compareChange } from ${sdk("diff-view.js")};
-import { renderMenu, renderMenuItem, renderMenuGroup, renderPopover, renderTooltip } from ${dsp("primitives/overlay.js")};
-import { renderToggleGroup, renderTabs, renderCollapsible } from ${dsp("primitives/navigation.js")};
-import { renderNowBlock, renderPickRow, renderItemGroup, renderCells, renderDetailTrail, renderIconCounts, renderStateRows, renderUsage } from ${dsp("primitives/capability-pack.js")};
-import { renderCompareAdoptBar, renderCheckSummary, renderEditConflict } from ${dsp("primitives/home-page-adoption.js")};
-import { renderFileKind, renderFileRow, renderFileGroup, renderBarStatus, renderSteps } from ${dsp("primitives/arrival.js")};
+import {
+  renderMenu, renderMenuItem, renderMenuGroup, renderPopover, renderTooltip, renderToggleGroup, renderTabs, renderCollapsible,
+  renderNowBlock, renderPickRow, renderItemGroup, renderCells, renderDetailTrail, renderIconCounts, renderStateRows, renderUsage,
+  renderCompareAdoptBar, renderCheckSummary, renderEditConflict,
+  renderFileKind, renderFileRow, renderFileGroup, renderBarStatus, renderSteps,
+} from ${dsp("primitives/index.js")};
 window.mwKit = { ...ui, renderDiff, compareChange,
   renderMenu, renderMenuItem, renderMenuGroup, renderPopover, renderTooltip, renderToggleGroup, renderTabs, renderSteps,
   renderFileKind, renderFileRow, renderFileGroup, renderBarStatus, renderCollapsible,

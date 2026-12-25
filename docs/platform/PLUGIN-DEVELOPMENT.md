@@ -779,7 +779,7 @@ const selected = await readPluginContext(context.services.actions, "selection")
 | `page`, `selection`, `object` | The page they are on, the text they selected, the object they have open and where the cursor is in it |
 | `work` | The work the turn is for, by the name the workbench shows (the person's first words until it is named) |
 
-`pluginTurnAction` (`context.turn.read`) answers the turn's model, reply language and time zone.
+`readPluginTurn(actions)` (`context.turn.read`) answers the turn's model, reply language and time zone, or `null` outside a turn.
 
 - **You declare nothing and the person is not asked.** Every plugin may read every item until the person turns one off, for your plugin or for all of them, under "Settings › Permissions and allowances". The install sheet says so.
 - **Two empty answers.** `null`: there is no such thing here (no AI turn, or a turn without it). `undefined` from `readPluginContext`: the person keeps it from your plugin. Go on without it in both cases. Say what is missing only if the person has to supply it.

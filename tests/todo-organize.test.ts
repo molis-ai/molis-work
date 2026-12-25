@@ -11,11 +11,12 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import { checkPrologueLocalStructure } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
-import { TodoOrganizer, TODO_BATCH_SUBJECT_KIND, type TodoCandidateDecision, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, organizeParts, passageFound, todoActions, todoManifest, todoOrganizeActions as organize } from "@molis-ai/molis-work-plugin-todo";
+import { TodoOrganizer, TODO_BATCH_SUBJECT_KIND, TODO_PLUGIN_ID, type TodoCandidateDecision, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, organizeParts, passageFound, todoActions, todoManifest, todoOrganizeActions as organize } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { batchNoteRef } from "../plugins/native/todo/dist/shared.js";
 import { chinesePagePacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 /** Todo's words in Chinese for one test; the returned function puts the previous text context back. */
@@ -1090,4 +1091,13 @@ test("PR-41 / P0-31: Todo organize propagates reply.validateResult failure immed
   await assert.rejects(() => me2.invoke(organize.extract, { materials: [materials[0]!] }), { code: "actions.configuration_changed" });
   assert.equal(partCheckCalls, 2);
   assert.deepEqual(new TodoOrganizer(store).list({ actor: "user", actorId: "web-user" }, "all").items, []);
+});
+
+test("what was left out of a batch is counted in the right English form, one or several", () => {
+  const { text } = createTextReader({ locale: "en", packs: [shippedPagePack("todo", "en")] });
+  const said = (kind: "ignored_again" | "handled_again" | "unread_replies", count: number) => text({ owner: TODO_PLUGIN_ID, ...batchNoteRef({ kind, count }) });
+  assert.deepEqual([said("ignored_again", 1), said("handled_again", 1), said("unread_replies", 1)],
+    ["1 previously ignored item was omitted", "1 item already in your to-dos was omitted", "1 reply could not be structured into items and is kept below"]);
+  assert.deepEqual([said("ignored_again", 2), said("handled_again", 2), said("unread_replies", 2)],
+    ["2 previously ignored items were omitted", "2 items already in your to-dos were omitted", "2 replies could not be structured into items and are kept below"]);
 });

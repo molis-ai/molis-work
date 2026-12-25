@@ -41,7 +41,7 @@ export function materialSourceKey(material: Pick<TodoOrganizeMaterial, "subject"
 
 function formatBatchNote(entry: TodoBatchNoteEntry): string {
   const ref = batchNoteRef(entry, entry.kind === "material_unreadable" ? (tryUiText("todo.batch.material-fallback", { n: entry.index }) ?? `Material ${entry.index}`) : undefined);
-  const args = Object.fromEntries((ref.args ?? []).map(arg => [arg.name, "text" in arg ? arg.text : ""]));
+  const args = Object.fromEntries((ref.args ?? []).map(arg => [arg.name, "number" in arg ? arg.number : "text" in arg ? arg.text : ""]));
   switch (ref.key) {
     case "todo.batch.note.ignored-again": return tryUiText("todo.batch.note.ignored-again", args) ?? `${args.count} previously ignored items were omitted`;
     case "todo.batch.note.handled-again": return tryUiText("todo.batch.note.handled-again", args) ?? `${args.count} items already in your to-dos were omitted`;

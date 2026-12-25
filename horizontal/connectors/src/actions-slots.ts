@@ -335,7 +335,7 @@ export function connectorPluginSlotUsagesHandler(home: string, directory: Plugin
       return { usage_id: use.usage_id, title: `${manifest?.name ?? use.plugin_id} · ${manifest && declared ? connectorHost().text.plugin(manifest, resolve => resolveManifestText(pluginTextOwner(manifest), declared.reason, declared.reason_text, resolve)) : use.slot_id}`, enabled: found.connected, actions: [],
         detail: project === undefined
           ? readWorkbenchText("workbench.connectors.usage.installation")
-          : readWorkbenchText("workbench.connectors.usage.records", undefined, textArgs({ project, count: String(use.scopes.length) })) };
+          : readWorkbenchText("workbench.connectors.usage.records", undefined, textArgs({ project, count: use.scopes.length })) };
     }));
     return { usages };
   });

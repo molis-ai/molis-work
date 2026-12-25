@@ -8,7 +8,7 @@ const uiText = globalThis.t;
 function facts(recipe: ConfirmRecipe, count: number) {
   const local = isLocalRecipe(recipe);
   return {
-    read: uiText.text("shelf.confirm.copies-of-count", { count: String(count) }),
+    read: uiText.text("shelf.confirm.copies-of-count", { count }),
     write: uiText.text("shelf.confirm.save-a-new-result-keep"),
     network: local ? uiText.text("shelf.confirm.off") : uiText.text("shelf.confirm.send-materials-to-the-selected"),
     isolation: local ? uiText.text("shelf.confirm.on-device-extraction-not-sent") : uiText.text("shelf.confirm.no-terminal-or-file-writing"),
@@ -128,7 +128,7 @@ export function fillConfirm(page: ShelfPage): void {
   const title = confirmTitle(page, recipe);
   const option = recipe.recipe === "extract_text" ? undefined : recipe.choices?.find(choice => choice.id === pending.option);
   setText(bench, "[data-shelf-confirm-title]", option ? title + " · " + option.title : title);
-  setText(bench, "[data-shelf-confirm-count]", uiText.text("shelf.confirm.count", { count: String(picked.length) }));
+  setText(bench, "[data-shelf-confirm-count]", uiText.text("shelf.confirm.count", { count: picked.length }));
   setText(bench, "[data-shelf-confirm-out]", uiText.text("shelf.confirm.creates-name-your-original-file", { name: outputName(page, recipe) }));
   const fact = facts(recipe, picked.length);
   for (const key of ["read", "write", "network", "isolation"] as const) setText(bench, '[data-shelf-fact="' + key + '"]', fact[key]);

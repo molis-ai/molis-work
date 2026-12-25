@@ -59,7 +59,11 @@ for (const reason of ["先别加这个文件", undefined]) test(`CUI-25: in Codi
   await check("live");
   // The copy another device reads: what was said and done, without what was only for the model.
   const synced = savedAgentHistoryView(await at.adapter.savedHistory.read(session.session_id, owner, () => {}));
-  assert.deepEqual(synced.runs[0]!.messages.filter(message => message.role !== "tool").map(message => [message.role, message.text]), [["user", "新建 label.ts"], ["assistant", "没有新建这个文件。"]]);
+  const copy = synced.runs[0]!, copied = JSON.stringify(copy);
+  // This round was started here without proof of who wrote its task: then no words are shown as the person's.
+  assert.deepEqual([copy.requested, copy.turns.filter(turn => turn.kind !== "notice" && turn.text).map(turn => [turn.kind, turn.text])], [false, [["assistant", "没有新建这个文件。"]]]);
+  assert.ok(copy.activity.some(step => step.name === "write" && step.target === "label.ts" && step.ended_by === "person-declined"), "the refused step reads as refused on the other device too");
+  for (const internal of ["The person declined this action", "BEGIN_HOST_", "review-rejected", "This effect is denied", review.review_id]) assert.ok(!copied.includes(internal), `synced: ${internal}`);
   await at.adapter.close(); at.queue.close();
   at = await open();
   await at.adapter.readSession(session);

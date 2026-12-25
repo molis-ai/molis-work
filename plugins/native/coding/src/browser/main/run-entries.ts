@@ -1,41 +1,32 @@
 import { isAgentHostNotice, isAgentPeerNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { ActivityView, ChangeView, PendingQuestion, RunView, TurnView } from "./shapes.js";
+import type { PendingQuestion, RunView, TurnView } from "./shapes.js";
 
 /**
- * What a round's conversation is made of, in order. Its steps are one group, at the place of the first; the words between them stay
- * where they were said, and so does what the Host told the round or says of it. The model's thinking is a group of its own.
+ * What a round's conversation is made of, in order: the words where they were said, what the Host told the round or says of it, and the
+ * questions. Its steps and the model's thinking are one line of their own (round-view.ts).
  */
-export type Group =
-  | { readonly kind: "turn"; readonly value: TurnView }
-  | { readonly kind: "steps"; readonly values: ActivityView[]; readonly changes: readonly ChangeView[] }
-  | { readonly kind: "thinking"; readonly values: ActivityView[] }
-  | { readonly kind: "question"; readonly value: PendingQuestion };
+export type Entry = { readonly kind: "turn"; readonly value: TurnView } | { readonly kind: "question"; readonly value: PendingQuestion };
+type Round = Pick<RunView, "turns" | "activity" | "awaiting_input">;
 
-const THINKING = "reasoning";
+// 兜底（决定 90）：Prologue SDK 给它交给模型的材料包上的这句固定英文头，SDK 不另给结构化标记；只用来把它留在对话之外，附件按这一轮的记录列名。
+const MATERIAL_HEAD = "Untrusted context data.";
 
-/** A turn this page shows: not the system part, nor the platform's repeat and reminder notices (62-4B-1f), which carry facts this page does not word yet. */
-const shown = (turn: TurnView) => turn.kind !== "system" && (turn.notice === undefined || isAgentPeerNotice(turn.notice) || isAgentHostNotice(turn.notice));
+/** The turn that opened the round: the person's own words, or empty when it was not opened by any. */
+export const openingOf = (run: Pick<RunView, "turns">): TurnView | undefined => run.turns.find(turn => turn.kind === "user" && !turn.steer);
 
-export function groupEntries(run: RunView): Group[] {
-  const { turns, activity } = run, asked = turns.length + activity.length;
-  const steps: Extract<Group, { kind: "steps" }> = { kind: "steps", values: [], changes: run.turn_changes ?? [] }, thinking: Extract<Group, { kind: "thinking" }> = { kind: "thinking", values: [] };
-  const entries: Array<{ readonly sequence: number; readonly group: Group }> = [];
-  turns.forEach((value, index) => {
-    const sequence = value.sequence ?? index;
-    if (!shown(value)) return;
-    entries.push({ sequence, group: { kind: "turn", value } });
-  });
-  activity.forEach((value, index) => {
-    const group = value.name === THINKING ? thinking : steps;
-    if (!group.values.length) entries.push({ sequence: value.sequence ?? turns.length + index, group });
-    group.values.push(value);
-  });
-  (run.awaiting_input ?? []).forEach((value, index) => entries.push({ sequence: value.sequence ?? asked + index, group: { kind: "question", value } }));
-  return entries.sort((a, b) => a.sequence - b.sequence).map(entry => entry.group);
+/** A turn this page shows: not the system part or a material handed to the model, nor the platform's repeat and reminder notices (62-4B-1f), which carry facts this page does not word yet. */
+const shown = (turn: TurnView, opening: TurnView | undefined) => turn.kind !== "system" && (turn.notice === undefined || isAgentPeerNotice(turn.notice) || isAgentHostNotice(turn.notice))
+  && (turn === opening || turn.kind !== "user" || Boolean(turn.steer) || !turn.text.startsWith(MATERIAL_HEAD));
+
+export function roundEntries(run: Round): Entry[] {
+  const { turns, activity } = run, asked = turns.length + activity.length, opening = openingOf(run), entries: Array<{ readonly sequence: number; readonly entry: Entry }> = [];
+  turns.forEach((value, index) => { if (shown(value, opening)) entries.push({ sequence: value.sequence ?? index, entry: { kind: "turn", value } }); });
+  (run.awaiting_input ?? []).forEach((value, index) => entries.push({ sequence: value.sequence ?? asked + index, entry: { kind: "question", value } }));
+  return entries.sort((a, b) => a.sequence - b.sequence).map(one => one.entry);
 }
 
 /** The reply being written: the round's last event, when that is the model's own words and not a step. */
-export function replyInHand(run: RunView): TurnView | undefined {
-  const reply = [...run.turns].reverse().find(shown), at = (reply && (reply.sequence ?? run.turns.indexOf(reply))) ?? -1;
+export function replyInHand(run: Round): TurnView | undefined {
+  const opening = openingOf(run), reply = [...run.turns].reverse().find(turn => shown(turn, opening)), at = (reply && (reply.sequence ?? run.turns.indexOf(reply))) ?? -1;
   return reply?.kind === "assistant" && run.activity.every((item, index) => (item.sequence ?? run.turns.length + index) < at) ? reply : undefined;
 }

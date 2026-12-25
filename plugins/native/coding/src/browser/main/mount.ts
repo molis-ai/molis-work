@@ -2,7 +2,7 @@ import { type CodingHost, controls, drawComposer, renderMethods, api, sessionPat
 import { mountBoard, followBoard, showRound, tellColumn } from "./board.js";
 import { readCurrent, loadEarlier } from "./read.js";
 import { mountRecords, drawRecords, openRecord, showRecord } from "./records.js";
-import { openCodingItem, select, renderRuns, surfaceChanged } from "./select.js";
+import { openCodingItem, select, renderRuns, drawRounds, surfaceChanged } from "./select.js";
 import { mountComposerParts, createPage, mountFoundations, mountForms } from "./mount-core.js";
 import { mountComposer, mountRefresh } from "./mount-submit.js";
 import { mountFilesFace, paintDiffs } from "./results-index.js";
@@ -11,7 +11,6 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { part } from "../dom.js";
 import { renderGoalFace, renderGoalRows, renderArtifacts, returnFromChange } from "./goals.js";
 import { applyConfiguration, refreshState, rememberConfiguration, retitle } from "./configuration.js";
-import { showRoundDetails } from "../../page/timeline.js";
 import { onClick } from "./click.js";
 import { mountCodingComposer, stopRound } from "./composer-mount.js";
 import { bindSkillRedo, openMcp } from "./click-round.js";
@@ -38,7 +37,7 @@ export function mountCoding(host: CodingHost): void {
   if (!page) return;
   page.refs.hooks = {
     mountComposer: mountCodingComposer, applyConfiguration, refreshState, retitle,
-    renderRuns: (...drawn) => { renderRuns(...drawn); tellColumn(page); void followPull(page); }, drawRecords, openRecord, showRecord, followBoard, surfaceChanged, select,
+    renderRuns: (...drawn) => { renderRuns(...drawn); tellColumn(page); void followPull(page); }, drawRounds, drawRecords, openRecord, showRecord, followBoard, surfaceChanged, select,
     renderQuestions, stopRound, openMcp, promptCommands,
   };
   mountFoundations(page);
@@ -152,23 +151,6 @@ export function mountControlEvents(page: Page) {
   const { directory, lifetime, q, root, s, turns } = page;
   lifetime.listen(root, "click", event => { void onClick(page, event as MouseEvent); });
   bindSkillRedo(page);
-  // The browser's own find reached a round's folded details: they open as they do from their chevron, and stay so.
-  lifetime.listen(turns, "beforematch", event => {
-    const footer = event.target instanceof Element ? event.target.closest<HTMLElement>(".coding-run-footer") : null;
-    if (footer) showRoundDetails(footer, true);
-  });
-  // Isolate step focus decoration to the focused step row, never leaking to nested or outer steps (CUI-04).
-  lifetime.listen(turns, "focusin", event => {
-    if (event.target instanceof Element) event.target.closest<HTMLElement>("[data-mw-step]")?.setAttribute("data-step-focus", "");
-  });
-  lifetime.listen(turns, "focusout", event => {
-    const row = event.target instanceof Element && event.target.closest("[data-mw-step]");
-    if (!row) return;
-    const related = (event as FocusEvent).relatedTarget;
-    const release = () => { if (!row.contains(document.activeElement)) row.removeAttribute("data-step-focus"); };
-    if (related === null) queueMicrotask(release);
-    else if (!(related instanceof Node) || !row.contains(related)) row.removeAttribute("data-step-focus");
-  });
   lifetime.listen(part(directory, "[data-coding-search]"), "input", () => renderDirectory(page));
   // Late growth (a group opening) keeps a following reader at the newest line. For a review card the platform does that, where it gives it its room.
   lifetime.observe(new MutationObserver(() => { if (!s.reportRun) s.follow.pin(); }), turns, { childList: true, subtree: true, characterData: true });

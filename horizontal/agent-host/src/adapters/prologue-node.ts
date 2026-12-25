@@ -11,12 +11,12 @@ import { prepareInferenceCredential, PrologueCredentialBridge, withDispatchContr
 import { createPrologueInference, type TrackTextRun } from "./prologue-inference.js";
 import { createSessionMessages, sessionsReach } from "./prologue-messages.js";
 import { applyUnknownCommandOutcomes, createConfirmedPlanBoards, mergeStepFacts, shape, type PlanPlace, type StepFact, type StepFactLog } from "./prologue-confirmed-plan.js";
-import { restorePrologueRun, matchCommandReceipts, readCommandReceipt } from "./prologue-run-store.js";
+import { restorePrologueRun, readCommandEnds } from "./prologue-run-store.js";
 import { readSdkRunEvents } from "./prologue-refusals.js";
 import { createPrologueWaits, createWorkGraphs, registerWorkSteps } from "./prologue-work-graphs.js";
 import { unexecutedApprovalCallOf, type DispatchGuards, type NodeHost, type PrologueNodeAdapterOptions, type RoundState, readResource, readResourceText, createRoundState } from "./prologue-node-kit.js";
 import { claimsRun, type SessionIndexStore, createSessionIndexStore } from "./prologue-session-index.js";
-import { commandEndOf, acquirePrologueStorageOwner } from "./prologue-common.js";
+import { acquirePrologueStorageOwner } from "./prologue-common.js";
 import { TOOL_PROMPTS, toolReply, GATEWAY_FEEDBACK } from "../gateway-prompts.js";
 import { unconstrainedTextQuestions, answerPending, questionReader } from "./prologue-questions.js";
 import { createPrologueSavedHistory, type PrologueSavedHistoryPort, createPrologueRecovery } from "./prologue-recovery.js";
@@ -210,13 +210,8 @@ async function readPlanUnknownStepIds(
       ...(attempt.stop_category ? { stop_category: attempt.stop_category } : {}),
     }, waiting => unexecutedApprovalCallOf(runtime, runRef, waiting));
     const commands = stream.activity.filter(item => item.activity_kind === "command" && item.state === "completed");
-    const receipts = await matchCommandReceipts({ runtime, index, state }, sessionId, attempt.run_id!, new Set(commands.map(item => item.call_id))).catch(() => undefined);
-    for (const item of commands) {
-      const match = receipts?.get(item.call_id);
-      if (!match) continue;
-      const receipt = await readCommandReceipt(runtime, attempt.run_id!, match).catch(() => undefined);
-      if (receipt) item.command_end = commandEndOf(receipt);
-    }
+    const ends = await readCommandEnds({ runtime, index, state }, runRef, new Set(commands.map(item => item.call_id)));
+    for (const item of commands) if (Object.hasOwn(ends, item.call_id)) item.command_end = ends[item.call_id];
     projected = applyUnknownCommandOutcomes({ phase: stream.phase, activity: stream.activity }, projected);
   }
   return new Set(projected.nodes.filter(node => node.unknown_outcome).map(node => node.id));
@@ -654,7 +649,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       return written;
     } });
 
-  return Object.assign(adapter, { inference, savedHistory:createPrologueSavedHistory(runtime,index), pluginOperations, delegations, writeCheckers: createPrologueWriteCheckers(runtime), diagnostics: () => {
+  return Object.assign(adapter, { inference, savedHistory: createPrologueSavedHistory(runtime, index, { failures: run => port.readToolFailures!(run), ends: (run, ids) => readCommandEnds({ runtime, index, state }, run, ids) }), pluginOperations, delegations, writeCheckers: createPrologueWriteCheckers(runtime), diagnostics: () => {
     const seen = runtimeDiagnostics(runtime);
     const ours = [...boardFailures.map(entry => ({ kind: "conversation-board-resync-failed", code: null, detail: `board ${entry.board}: ${entry.error}` })), ...workGraphs.failures()];
     return { ...seen, ledger_failures: [...seen.ledger_failures, ...ours.map((entry, at) => ({ ...entry, seq: seen.ledger_failures.length + at + 1 }))] };

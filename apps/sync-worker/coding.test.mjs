@@ -3,6 +3,7 @@ import {runtimePersonalSync} from '../../tests/fixtures/runtime-personal-sync.ts
 import {codingSessions} from '../../tests/fixtures/coding-sessions.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -43,7 +44,8 @@ test('S-116 PCSYNC-15/22/23 actual Coding sessions and complete saved plans cros
  await source.setRuntimeSession(noEffect,project.project_id,'saved-session-0',runtime.session_id,'2026-10-19T00:01:00Z');
  const role={role_id:'reader',workspace:'business',execution:'read-only',prompts:[],host_tools:[]};
  for(const task of ['Original complete request','Follow-up — 后续问题']){
-  const handle=await adapter.start({...identity,workspace:'business',session:runtime,role_id:'reader',role,task}),deadline=Date.now()+15000;
+  // As Coding starts a round the person typed: with their own words beside what the model is sent.
+  const handle=await adapter.start({...identity,workspace:'business',session:runtime,role_id:'reader',role,task,original_input:{input_id:randomUUID(),text:task,written_by:'person',occurred_at:new Date().toISOString()}}),deadline=Date.now()+15000;
   for(;;){const run=await adapter.read(handle.ref);if(['completed','failed','stopped','cancelled'].includes(run.phase)){assert.equal(run.phase,'completed');break;}assert.ok(Date.now()<deadline);await new Promise(resolve=>setTimeout(resolve,5));}
  }
  await source.setState(noEffect,project.project_id,'saved-session-0','done','2026-10-19T00:02:00Z');
@@ -77,7 +79,7 @@ test('S-116 PCSYNC-15/22/23 actual Coding sessions and complete saved plans cros
  assert.equal(target.get(project.project_id,'saved-session-0').title,'A later saved title');assert.equal(target.plan(project.project_id,'saved-session-0').source.task,task);assert.equal(target.plan(project.project_id,'saved-session-0').revision,2);
  assert.deepEqual(target.inputs.read('saved-session-0'),{draft:task,question_drafts:{question:'Full unsent answer 0'},revision:2});
  assert.equal(source.get(project.project_id,'saved-session-0').runtime_session_id,runtime.session_id);
- const history=target.savedHistory(project.project_id,'saved-session-0');assert.equal(history.length,1);const view=savedAgentHistoryView(history[0]);assert.equal(view.runs.length,2);assert.match(JSON.stringify(view),/后续问题/);assert.match(JSON.stringify(view),/完整原始答复/);assert.equal(modelCalls,2,'receiver and preparation read saved events without any model execution');
+ const history=target.savedHistory(project.project_id,'saved-session-0');assert.equal(history.length,1);const view=savedAgentHistoryView(history[0]);assert.equal(view.runs.length,2);assert.deepEqual(view.runs.map(run=>[run.requested,run.turns[0].kind,run.turns[0].text]),[[true,'user','Original complete request'],[true,'user','Follow-up — 后续问题']]);assert.match(JSON.stringify(view),/后续问题/);assert.match(JSON.stringify(view),/完整原始答复/);assert.equal(modelCalls,2,'receiver and preparation read saved events without any model execution');
 });
 
 function modelResponse(text){

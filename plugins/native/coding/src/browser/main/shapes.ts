@@ -2,14 +2,14 @@ import type { InteractionQuestionView, InteractionStepRow } from "@molis-ai/moli
 import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { KeptImage } from "./goals.js";
+import type { RoundStep } from "../../page/round-reading.js";
 import type {
-  AgentActivityKind,
   AgentFrozenSkill,
   AgentMaterialChecklistItem,
   AgentMaterialDeliveryMode,
   AgentRunCodeIntelligence,
   AgentRunInstructions,
-  AgentRunRef,
+  AgentRunRef, AgentRunView,
   AgentRunUsage,
   AgentMcpServerView as McpServer,
   AgentMcpSourceRef as McpSourceRef,
@@ -84,20 +84,7 @@ export interface TurnView {
 }
 
 /** One tool call of a round. */
-export interface ActivityView {
-  readonly call_id: string;
-  readonly child_run?: AgentRunRef;
-  readonly name: string;
-  readonly activity_kind?: AgentActivityKind;
-  readonly target: string;
-  readonly state: string;
-  readonly ended_by?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentToolActivity["ended_by"];
-  readonly sequence?: number;
-  readonly output?: string;
-  /** With `name: "compaction"`: structured facts the timeline words from `common.agent.compaction.*`. */
-  readonly compaction?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentToolActivity["compaction"];
-  readonly at?: string | null;
-}
+export interface ActivityView extends RoundStep { readonly child_run?: AgentRunRef }
 
 /** A question the model asked and nobody has answered (src/routes-sessions.ts writes it). */
 export interface PendingQuestion {
@@ -217,7 +204,13 @@ export interface RunView {
   readonly skill_picks?: readonly SkillPick[];
   readonly started_at?: string | null;
   readonly ended_at?: string | null;
+  /** The commit the round's folder stood at when the round started, and the commits it gained until the round ended (start-round.ts). */
   readonly code_revision?: string | null;
+  readonly commits?: import("../../rounds.js").RoundCommits;
+  /** While it goes on: a model call waiting to try again, the last lines of the running command, the calls being written. */
+  readonly retry_wait?: AgentRunView["retry_wait"];
+  readonly command_preview?: AgentRunView["command_preview"];
+  readonly tool_previews?: AgentRunView["tool_previews"];
   /** The after-write checks whose receipts the round holds (write-checks.ts). */
   readonly write_checks?: readonly import("../../writers.js").CodingWriteCheck[];
   /** Set on the summary of a round the page has not opened. */

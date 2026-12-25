@@ -5,7 +5,7 @@ import test from "node:test";
 import { agentHostNoticeText, type AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { hostSupplement } from "@molis-ai/molis-work-service-agent-host";
 import { applyRunEvent, emptyPrologueStreamState, projectHostInput, queuedInput, supplementContext, supplementIdentity, type PrologueEvent, type SupplementContext } from "@molis-ai/molis-work-service-agent-host/testing";
-import { groupEntries } from "../plugins/native/coding/src/browser/main/run-entries.js";
+import { roundEntries } from "../plugins/native/coding/src/browser/main/run-entries.js";
 import { shownInQueue, spokenTurns } from "../apps/local-host/src/assistant/assistant-present.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
@@ -79,7 +79,7 @@ test("CUI-25: both pages word a message, a priority and a plan change, and leave
   const turns = [turn("declined", { notice: "review-declined" }), turn("unknown", { notice: "host-note" }),
     turn("letter", { notice: "session-message", other_session: { title: "调用方" } }), turn("priority", { notice: "session-priority", other_session: { title: "调用方" } }), turn("plan", { notice: "plan-updated" })];
   const kept = ["letter", "priority", "plan"];
-  assert.deepEqual(groupEntries({ turns, activity: [] } as never).flatMap(group => group.kind === "turn" ? [group.value.turn_id] : []), kept, "Coding");
+  assert.deepEqual(roundEntries({ turns, activity: [] } as never).flatMap(group => group.kind === "turn" ? [group.value.turn_id] : []), kept, "Coding");
   assert.deepEqual(spokenTurns(turns, {}, "").map(item => item.turn_id), kept, "the Assistant");
   for (const locale of ["zh", "en", "ja"]) {
     const read = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);

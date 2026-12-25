@@ -317,7 +317,7 @@ export function subtaskDom(root: HTMLElement, labels: () => MwSubtaskConversatio
     if (first) {
       const place = places.get(view.target);
       restoreOuter = place?.outerTop ?? 0;
-      if (place && !place.following) follower?.restore(place.top); else { follower?.resume(); thread.scrollTop = thread.scrollHeight; follower?.pin(); }
+      if (place && !place.following) follower?.restore(place.top); else { follower?.resume(); thread.scrollTop = thread.scrollHeight; follower?.toLatest(); follower?.pin(); }
       first = false;
     } else if (following) follower?.pin();
     else {

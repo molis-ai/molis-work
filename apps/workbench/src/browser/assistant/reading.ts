@@ -1,4 +1,5 @@
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isMiswrittenCall } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { AssistantActivity, AssistantRoundMemory, AssistantRoundResult, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { madeVerb, readTurn, renderTurn, type ReadingOutcome, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
@@ -93,12 +94,11 @@ function nextStep(round: Round, item: AssistantActivity, context: ReadingContext
  * action's form. The AI writes that call again at once; when one of that action goes through afterwards, the slip was its own and not the person's to
  * read about. What an owner itself refuses is a failure, whatever kind it gives it.
  */
-const MISWRITTEN = new Set(["TOOL_ARGUMENTS_INVALID", "actions.input_invalid"]);
 function sameThing(item: AssistantActivity, outcome: ReadingOutcome): string | undefined {
   if (item.verb === "file-change" || item.verb === "command") return item.target && item.target.length < 200 ? JSON.stringify([item.verb, item.target]) : undefined;
   if (!item.capability_id) return undefined;
   if (item.subject) return JSON.stringify([item.capability_id, subjectKey(item.subject)]);
-  return outcome === "done" || outcome === "failed" && MISWRITTEN.has(item.error_code ?? "") ? JSON.stringify([item.capability_id]) : undefined;
+  return outcome === "done" || outcome === "failed" && isMiswrittenCall(item) ? JSON.stringify([item.capability_id]) : undefined;
 }
 
 const SETTLED = { completed: "workbench.assistant-reading.checked-done", failed: "workbench.assistant-reading.checked-failed", "not-run": "workbench.assistant-reading.checked-not-run" };

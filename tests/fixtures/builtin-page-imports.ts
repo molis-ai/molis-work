@@ -111,7 +111,7 @@ try {
   assert.ok(pagesClient);
   const controls = [pagesClient, import.meta.resolve("@molis-ai/molis-work-plugin-coding/board-specimens"), import.meta.resolve("@molis-ai/molis-work-plugin-goals/page"),
     new URL("../../plugins/native/coding/src/browser/main/code-paint.ts", import.meta.url).href,
-    new URL("./page/timeline.js", import.meta.resolve("@molis-ai/molis-work-plugin-coding")).href,
+    new URL("./page/round-reading.js", import.meta.resolve("@molis-ai/molis-work-plugin-coding")).href,
     new URL("./page/recovery-parts.js", import.meta.resolve("@molis-ai/molis-work-plugin-coding")).href,
   ];
   for (const entry of controls) {

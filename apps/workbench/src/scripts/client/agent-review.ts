@@ -107,7 +107,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     const body=deck.querySelector('[data-deck-body]');if(body)body.hidden=folded;
     const checking=cards.some(card=>cardChoice(card) && cardChoice(card)!=='later' && pendingKey({review_id:cardId(card),version:card.dataset.agentReviewVersion}));
     const status=deck.querySelector('[data-deck-status]'),said=deckStatus.get(run) || (checking?{text:deckT("common.error.outcome-unknown"),alert:true}:null);
-    if(status){status.hidden=!said;status.setAttribute('role',said?.alert?'alert':'status');if(said?.error && typeof molisWorkRequest?.show==='function'){if(saidErrors.get(status)!==said.error){molisWorkRequest.show(status,said.error);saidErrors.set(status,said.error);}}else{saidErrors.delete(status);write(status,said?.text || '');}}
+    if(status){status.hidden=!said;status.setAttribute('role',said?.alert?'alert':'status');status.toggleAttribute('data-follow-head',Boolean(said?.alert));if(said?.error && typeof molisWorkRequest?.show==='function'){if(saidErrors.get(status)!==said.error){molisWorkRequest.show(status,said.error);saidErrors.set(status,said.error);}}else{saidErrors.delete(status);write(status,said?.text || '');}}
     const sheet=deck.querySelector('[data-deck-sheet]'),summary=deck.querySelector('[data-deck-summary]');
     if(sheet)sheet.hidden=page==='summary';if(summary)summary.hidden=page!=='summary';
     for(const card of cards){

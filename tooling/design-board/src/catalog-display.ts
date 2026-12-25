@@ -1,4 +1,4 @@
-import { escapeHtml, icon, renderAlert, renderButton, renderEmpty, renderSkeleton, renderStateRing, renderMenu, renderMenuItem, renderNote, renderNotice, renderNoticeBell, renderNoticeList, renderColumnChart, renderFigure, renderHeatGrid, renderShareBar, renderSparkline, renderSwitch, renderTrendChart, renderBadge, renderPopover, renderPresentationForm, renderSheet, say, type PresentationFormValues, renderCodingRoundMaterials, renderEnvChecklist, renderMaterialIssueRow, renderMaterialsFunnel, renderMaterialsTrack, renderRoundReportCard, renderScopeDeltaCard, renderTaskAttemptBudget, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, renderAlert, renderButton, renderEmpty, renderSkeleton, renderStateRing, renderMenu, renderMenuItem, renderNote, renderNotice, renderNoticeBell, renderNoticeList, renderColumnChart, renderFigure, renderHeatGrid, renderShareBar, renderSparkline, renderSwitch, renderTrendChart, renderBadge, renderPopover, renderPresentationForm, renderSheet, say, type PresentationFormValues, renderCodingRoundMaterials, renderEnvChecklist, renderMaterialIssueRow, renderMaterialsFunnel, renderMaterialsTrack, renderScopeDeltaCard, renderTaskAttemptBudget, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { compareChange, renderDiff, type DiffSides, type DiffViewLabels } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { section, specimen, type CatalogSay, mark } from "./catalog-parts.js";
 import type { FormKind, OwnedPresentationObject } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -405,32 +405,6 @@ export function recoverySections(say: CatalogSay = t): string {
     actions: [{ label: say("common.conversation.extend-budget"), variant: "secondary" }],
   });
 
-  const reportCard = renderRoundReportCard({
-    statusLabel: say("workbench.catalog-recovery.report-status"),
-    statusTone: "done",
-    statusIcon: "status-done",
-    finishedAtLabel: say("workbench.catalog-recovery.report-finished-at"),
-    headings: {
-      delivered: say("workbench.catalog-recovery.report-heading-delivered"),
-      verified: say("workbench.catalog-recovery.report-heading-verified"),
-      remaining: say("workbench.catalog-recovery.report-heading-remaining"),
-    },
-    codeRevisionTitle: say("workbench.catalog-recovery.report-revision-title"),
-    delivered: [
-      { state: "done", text: say("workbench.catalog-recovery.report-delivered-row") },
-    ],
-    verified: [
-      { state: "done", text: say("workbench.catalog-recovery.report-verified-row"), codeRevision: "a18c4f2 · 14:32", status: { label: say("workbench.catalog-recovery.report-verified-status"), tone: "done" } },
-    ],
-    remaining: [
-      { state: "idle", text: say("workbench.catalog-recovery.report-remaining-row"), quiet: true, badge: { label: say("workbench.catalog-recovery.preexisting-badge"), tone: "neutral" } },
-    ],
-    actions: [
-      { label: say("workbench.catalog-recovery.report-accept-action"), variant: "primary", icon: "check" },
-      { label: say("workbench.catalog-recovery.report-rerun-action"), variant: "secondary", icon: "refresh" },
-    ],
-  });
-
   const funnel = renderMaterialsFunnel([
     { label: say("workbench.catalog-recovery.funnel-discovered"), value: 18 },
     { label: say("workbench.catalog-recovery.funnel-selected"), value: 11 },
@@ -488,7 +462,6 @@ export function recoverySections(say: CatalogSay = t): string {
   return section("recovery-closures", say, `<div class="mw-catalog__specimens">
     ${mark("env-checklist", specimen(say("workbench.catalog-recovery.specimen-env"), envChecklist))}
     ${mark("task-attempt-budget", specimen(say("workbench.catalog-recovery.specimen-attempt"), attemptBudget))}
-    ${mark("round-report-card", specimen(say("workbench.catalog-recovery.specimen-report"), reportCard))}
     ${mark("materials-funnel-track", specimen(say("workbench.catalog-recovery.specimen-funnel"), `<div style="display:grid;gap:10px">${funnel}${trackRows}</div>`))}
     ${mark("scope-delta-card", specimen(say("workbench.catalog-recovery.specimen-delta"), scopeDelta))}
     ${mark("round-materials", specimen(say("workbench.catalog-recovery.specimen-materials"), roundMaterials))}

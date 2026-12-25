@@ -333,7 +333,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
   return { save, read, update, peek, supplement, ownedBy, listOf, remove, handouts };
 }
 
-function validRunTiming(value: unknown): value is PrologueRunTiming {
+export function validRunTiming(value: unknown): value is PrologueRunTiming {
   if (!value || typeof value !== "object") return false;
   const timing = value as PrologueRunTiming;
   const at = (value: unknown) => value === null || isIsoTimestamp(value);

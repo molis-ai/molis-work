@@ -70,7 +70,7 @@ test("CUI-01: a reply grows on the page over the stream, with no request for its
   assert.equal(await page.evaluate(`firstParagraph.isConnected && firstParagraph===${turn}.querySelector('p')`), true, "a closed paragraph stays the same node");
   reply!.end(CLOSE);
   await ended(runId);
-  await page.waitFor(`document.querySelector('[data-run="${runId}"] .coding-run-footer')?.dataset.state !== 'live' && !document.querySelector('[data-run="${runId}"]').hasAttribute('data-live')`);
+  await page.waitFor(`document.querySelector('[data-run="${runId}"] ')?.hasAttribute('data-live')===false`);
   assert.equal(await page.evaluate(`${turn}.querySelectorAll('p').length`), 2, "the finished reply reads as it was written");
 });
 

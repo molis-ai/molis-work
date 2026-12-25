@@ -26,7 +26,10 @@ function handsOut(answer: string, child: () => Promise<string>) {
   };
 }
 
-const endedActivity = (run: string) => `[data-run="${run}"]:not([data-live]) [data-coding-activity]`;
+/** An ended round's line, and its subtask's own step in it: the step leads to the subtask's conversation. */
+const endedLine = (run: string) => `[data-run="${run}"]:not([data-live]) > [data-coding-process]`;
+const childStep = (run: string) => `${endedLine(run)} .mw-process__step:has([data-coding-child-conversation])`;
+const QUEUED = "排队中";
 
 for (const narrow of [false, true]) test("a queued Coding subtask opens from the board and can be stopped before any child request, narrow=" + narrow, { timeout: 120_000 }, async t => {
   let calls = 0;
@@ -41,17 +44,16 @@ for (const narrow of [false, true]) test("a queued Coding subtask opens from the
   const queued = "[data-coding-tasks] button[data-task][data-state=queued]:not([data-task-fold],[data-step-change])";
   await side.waitFor(`document.querySelector(${JSON.stringify(queued)})?.textContent.includes('Count the steps')`, 30_000);
   await home.ended(ref);
-  const activity = endedActivity(ref.run_id);
-  await frame.waitFor(`document.querySelector('${activity} [data-kind=subagent] [data-mw-state=waiting]')`, 30_000);
-  assert.equal(await frame.evaluate(`!!document.querySelector('${activity} [data-mw-state=verify]')`), false,
-    "a confirmed queue entry is not an unknown result when the parent's reply ends");
+  const child = childStep(ref.run_id);
+  await frame.waitFor(`document.querySelector('${child}')?.textContent.includes('${QUEUED}')`, 30_000);
+  assert.deepEqual(await frame.evaluate(`[document.querySelector('${child}').dataset.state, !!document.querySelector('[data-run="${ref.run_id}"] .mw-unsettled'), document.querySelector('${endedLine(ref.run_id)} .mw-process__text').textContent.includes('Count the steps')]`), ["running", false, true],
+    "a confirmed queue entry is not an unknown result when the parent's reply ends, and the line says it still goes on");
   if (narrow) {
     await page.viewport(390, 900);
-    await frame.click(activity + " > summary");
+    await frame.click(endedLine(ref.run_id) + " summary");
     await frame.waitFor(`(() => {
-      const fold = document.querySelector('${activity}'), status = fold.querySelector('[data-kind=subagent] [data-mw-state=waiting]').parentElement;
-      const box = status.getBoundingClientRect();
-      return box.width > 0 && box.right <= fold.getBoundingClientRect().right + 1;
+      const box = document.querySelector('${child}').getBoundingClientRect();
+      return box.width > 0 && box.right <= document.querySelector('${endedLine(ref.run_id)}').getBoundingClientRect().right + 1;
     })()`);
     await page.viewport(600, 900);
     await page.evaluate(`document.querySelector(${JSON.stringify(column)}).closest('[data-side-block]').querySelector('[data-side-close]').click()`);
@@ -118,13 +120,13 @@ test("the same finished reply follows its child from queue to running to complet
   prefs.set(LOCAL_PERSON_ACTOR_ID, "budgets", JSON.stringify({ ...limits, activeDelegations: 0 }));
   const { ref, side } = await work("Ask a subtask to count the steps of the release checklist.");
   await home.ended(ref);
-  const child = endedActivity(ref.run_id) + " [data-kind=subagent]";
-  await frame.waitFor(`document.querySelector('${child} [data-mw-state=waiting]')`, 30_000);
+  const child = childStep(ref.run_id);
+  await frame.waitFor(`document.querySelector('${child}')?.textContent.includes('${QUEUED}')`, 30_000);
   prefs.set(LOCAL_PERSON_ACTOR_ID, "budgets", JSON.stringify(limits));
   await side.waitFor("document.querySelector('[data-coding-tasks] [data-task][data-state=running]')", 30_000);
-  await frame.waitFor(`document.querySelector('${child} [data-mw-state=running]')`, 30_000);
+  await frame.waitFor(`(step => step?.dataset.state === 'running' && !step.textContent.includes('${QUEUED}'))(document.querySelector('${child}'))`, 30_000);
   held.resolve();
-  await frame.waitFor(`document.querySelector('${child} [data-mw-state=done]')`, 30_000);
+  await frame.waitFor(`document.querySelector('${child}') && document.querySelector('${child}').dataset.state === undefined`, 30_000);
 });
 
 test("the task board opens beside the conversation when work is handed out, and in a tab where there is no room", { timeout: 240_000 }, async t => {
@@ -296,7 +298,7 @@ async function asksInSecondRound(t: TestContext, between: (frame: Awaited<Return
   });
   const { home, frame, start, work } = opened, { ref, side } = await work("Write the first part.");
   assert.equal((await home.ended(ref)).phase, "completed");
-  await frame.waitFor("document.querySelector('[data-coding-turns] [data-coding-report-open]')?.checkVisibility()", 30_000);
+  await frame.waitFor("Boolean(document.querySelector('[data-coding-outcome] [data-coding-report-open]'))", 30_000);
   await between(frame);
   await start("Write the second part.");
   await side.waitFor(`document.querySelector(${JSON.stringify(waitingTask)})`, 30_000);
@@ -306,7 +308,7 @@ async function asksInSecondRound(t: TestContext, between: (frame: Awaited<Return
 test("a press on a waiting task puts away the report read over the conversation and leads to the question", { timeout: 120_000 }, async t => {
   const reader = "document.querySelector('[data-coding-report-reader]').checkVisibility()";
   const { frame, side } = await asksInSecondRound(t, async frame => {
-    await frame.evaluate("document.querySelector('[data-coding-turns] [data-coding-report-open]').click()");
+    await frame.evaluate("document.querySelector('[data-coding-outcome] [data-coding-report-open]').click()");
     await frame.waitFor(reader, 30_000);
   });
   assert.equal(await frame.evaluate(reader), true, "the report is still being read");
@@ -497,7 +499,7 @@ for (const later of [0, 7]) test(`the round that carries out a plan is seen when
   await page.wait(TASK_COLUMN_SHOWN, { timeoutMs: 30_000 });
   beside.resolve();
   assert.equal((await home.ended(ref)).phase, "completed");
-  await frame.waitFor(`document.querySelector('[data-coding-turns] > [data-run="${ref.run_id}"] [data-coding-report-open]')`, 60_000);
+  await frame.waitFor(`document.querySelector('[data-coding-turns] > [data-run="${ref.run_id}"]:not([data-live])')`, 60_000);
   if (later) {
     // Opened again after more rounds than a conversation opens with, the round is only known by its summary.
     chatting = true;
@@ -657,14 +659,14 @@ test("each task of one round has a tab of its own, over a report too, and the li
   // A report stands over the conversation; a task opened then is what is seen.
   await frame.evaluate("document.querySelector('[data-record-tab]').click()");
   await frame.waitFor("document.querySelector('[data-coding-turns]').checkVisibility()", 30_000);
-  await frame.waitFor("document.querySelector('[data-coding-turns] [data-coding-report-open]')?.checkVisibility()", 30_000);
-  await frame.evaluate("document.querySelector('[data-coding-turns] [data-coding-report-open]').click()");
+  await frame.waitFor("Boolean(document.querySelector('[data-coding-outcome] [data-coding-report-open]'))", 30_000);
+  await frame.evaluate("document.querySelector('[data-coding-outcome] [data-coding-report-open]').click()");
   await frame.waitFor("document.querySelector('[data-coding-report-reader]').checkVisibility()", 30_000);
   await side.evaluate(line("first") + ".click()");
   await frame.waitFor("document.querySelector('[data-coding-turns]').checkVisibility() && !document.querySelector('[data-coding-report-reader]').checkVisibility()", 30_000);
 
   // So is one whose record is on show already, under the report.
-  await frame.evaluate("document.querySelector('[data-coding-turns] [data-coding-report-open]').click()");
+  await frame.evaluate("document.querySelector('[data-coding-outcome] [data-coding-report-open]').click()");
   await frame.waitFor("document.querySelector('[data-coding-report-reader]').checkVisibility()", 30_000);
   await side.evaluate(line("first") + ".click()");
   await frame.waitFor("document.querySelector('[data-coding-turns]').checkVisibility() && !document.querySelector('[data-coding-report-reader]').checkVisibility()", 30_000);

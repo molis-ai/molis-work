@@ -20,7 +20,7 @@ import { gitPullNotes } from "./pull-notes.js";
 import { gitPullSends } from "./pull-sends.js";
 import { gitSigning } from "./signing.js";
 import { gitDirectorySections, pageByKey, pageGitChanges, parsePorcelainStatus, projectGit } from "./porcelain.js";
-import { GIT_OPERATION_META_KEY, notRepository, operationMetaKey, proposalFingerprint, readStatusOrDiff, type GitPlatform, type OperationMeta } from "./vcs.js";
+import { GIT_OPERATION_META_KEY, notRepository, operationMetaKey, proposalFingerprint, readCommits, readStatusOrDiff, type GitPlatform, type OperationMeta } from "./vcs.js";
 import { listWriters, prepareIntegration, prepareWriter, prepareWriterRemoval, readIntegration, readIntegrationResults, removedWriters } from "./writers.js";
 
 /** A folder that is not made yet, or where the executor does not run: a calm answer, never an error. */
@@ -49,6 +49,7 @@ async function inspectRepository(platform: GitPlatform, query: WorkspaceGitQuery
   const context = platform.readContext(client);
   if (query.kind === "status" || query.kind === "diff") return readStatusOrDiff(context, query);
   try {
+    if (query.kind === "commits") return await readCommits(context, query);
     return query.kind === "summary" ? await readGitSummary(context, query.workspace_id) : await readConflictFile(context, query.workspace_id, query.path);
   } catch (error) {
     if (notRepository(error)) return answerNotRepository();

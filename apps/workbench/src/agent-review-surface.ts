@@ -388,7 +388,7 @@ function renderDeck(deck: string, rows: readonly AgentReviewRow[], p: AgentRevie
     </header>
     <p class="agent-review-deck__status" data-deck-status role="status" hidden></p>
     <div class="agent-review-deck__body" id="${id("body")}" data-deck-body>
-      <div class="agent-review-deck__sheet" data-deck-sheet>${cards}<div class="agent-review-deck__foot">${pager}<span class="agent-review-deck__gap"></span>${later}</div></div>
+      <div class="agent-review-deck__sheet" data-follow-head data-deck-sheet>${cards}<div class="agent-review-deck__foot">${pager}<span class="agent-review-deck__gap"></span>${later}</div></div>
       ${summary}
     </div>
     <template data-deck-rings>${DECK_RINGS.map(state => renderStateRing({ state })).join("")}</template>

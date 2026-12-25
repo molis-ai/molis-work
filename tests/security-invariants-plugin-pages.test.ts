@@ -971,7 +971,7 @@ test("A4-M S-47 the memory settings take no conversation from their address, nor
   const named = "memory_session_kind=coding&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_provider=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_id=session-1";
   // What a conversation did with memories is shown beside it, asked with that conversation's own binding.
   assert.equal(openSettingsAddress(`/settings/memory?${named}&session_ref=forged&scope=all&evil=1#raw`), "/settings/memory");
-  assert.equal(openSettingsAddress(`/projects/p1/settings/memory?${named}&actor=forged&scope=all&evil=1#raw`), "/projects/p1/settings/memory");
+  assert.equal(openSettingsAddress(`/projects/p1/settings/memory?${named}&actor=forged&scope=all&evil=1#raw`), "", "opened by its section alone: nothing of the address goes along");
   assert.deepEqual([PROJECT_SETTINGS_QUERY_EXTRAS.memory, PLATFORM_SETTINGS_QUERY.memory ?? ""], [undefined, ""]);
   assert.equal(openSettingsAddress(`/settings/models?${named}&evil=1`), "/settings/models");
 });

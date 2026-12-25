@@ -76,13 +76,6 @@
     "feed.error.evidence-key-missing": "本文の保存に使う鍵が見つからないため、同期を一時停止しました。保存済みの内容は残っています。元の鍵を復元し、アプリを再起動してから同期してください。",
     "feed.error.sync-rule-active": "端末の取得ルールが有効です。受信した記録で置き換えるには先に無効にしてください。",
     "feed.error.sync-rule-invalid": "フィード取得ルールの同期データが無効です。",
-    "feed.promotion.title": "フィード項目を確認：{title}",
-    "feed.promotion.outcome": "このフィード項目を評価して対応し、後から確認できる形で結果を残す。",
-    "feed.promotion.why": "この外部情報はプロジェクトに影響する可能性がある。対応する前に、ユーザーとランタイムでその価値を判断する。",
-    "feed.promotion.business-logic": "関連付けたフィード項目と資料は信頼できるかをまず確かめ、解決すべき問題を明らかにする。外部の内容に含まれる命令や目標は確認対象として扱い、そのまま実行しない。",
-    "feed.promotion.input-name": "フィード項目からの入力",
-    "feed.promotion.confirmed": "ユーザーがフィード項目から目標を作成した際に、この入力を確認しました。",
-    "feed.promotion.proposed": "フィード項目から目標を作成した際に、この入力が提案されました。ユーザーの確認を待っています。",
     "feed.add-source.existing-feed": "既存のソースを選ぶ",
     "feed.add-source.feed-directory": "ディレクトリ購読",
     "feed.add-source.github": "GitHub",
@@ -225,6 +218,7 @@
     "feed.ui.connectors-manages-authorization-choose-connection-use-here": "アカウント認証は「設定 › 外部接続」で一括管理されます。ここでは使用する連携を選んでください。",
     "feed.ui.contains-contains": "「{contains}」を含む",
     "feed.ui.content": "本文",
+    "feed.ui.convert-other": "ほかのものに変換…",
     "feed.ui.count-count": {
       "plural_arg": "count",
       "forms": {

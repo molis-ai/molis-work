@@ -347,7 +347,7 @@ test("Runtime MCP create persists runtime source, complete cursor and rejects ca
     // Naming its own channel is not a forgery; any other channel is refused before anything is written.
     assert.equal((await call("goals.create", { title: "自报来源", goal_id: "SELF-RUNTIME", source_kind: "runtime", idempotency_key: "self-runtime" })).goal.goal_id, "SELF-RUNTIME");
     const before = boardSnapshot(store, project_id);
-    for (const source_kind of ["web", "onboarding", "feed", "tree"]) {
+    for (const source_kind of ["web", "onboarding", "tree"]) {
       await assert.rejects(
         () => call("goals.create", {
           title: "伪造入口来源", goal_id: `FORGED-${source_kind}`, source_kind, idempotency_key: `forged-${source_kind}`,

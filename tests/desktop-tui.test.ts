@@ -1,3 +1,4 @@
+import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
 import { inboxFixture, readInboxFrame } from "./fixtures/inbox-frame.js";
 import { feedFixture, goalFixture, readFeedFrame } from "./workbench-renderer-fixture.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID, BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
@@ -946,14 +947,10 @@ test("Feed Item actions create one bound Goal and expose its source context to t
         state: string;
       } | undefined;
       assert.deepEqual(binding, {
-        source_type: "feed_item",
-        source_ref: "",
+        source_type: GOAL_PLUGIN_OBJECT_SOURCE,
+        source_ref: goalPluginObjectRef({ kind: "feed_item", id: "feed-item-test" }),
         state: "confirmed",
       });
-      const receipt = goalsApp.goalInputs.list()
-        .find((input) => input.goal_id === promotedBody.goal_id);
-      assert.equal(receipt?.source_ref, "feed-item:feed-item-test");
-      assert.equal(receipt?.state, "confirmed");
       const item = feedDb.prepare(`
         SELECT disposition, read_at FROM feed_items WHERE item_id = ?
       `).get("feed-item-test") as {
@@ -1482,7 +1479,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
       SELECT title FROM goals WHERE goal_id = ?
     `).get(goalId) as { title: string };
     const bindings = goalsApp.goalInputs.list()
-      .filter((input) => input.goal_id === goalId && input.source_type === "feed_item" && input.source_ref === `feed-item:${itemId}`);
+      .filter((input) => input.goal_id === goalId && input.source_type === GOAL_PLUGIN_OBJECT_SOURCE && input.source_ref === goalPluginObjectRef({ kind: "feed_item", id: itemId }));
     const materialCount = feedDb.prepare(`
       SELECT COUNT(*) AS count FROM feed_materials WHERE item_id = ?
     `).get(itemId) as { count: number };

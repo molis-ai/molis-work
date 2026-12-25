@@ -322,7 +322,7 @@ export class AssistantDispatch {
       } } : {}),
       beforeStart: async () => {
       await base.beforeStart?.(); await beforeStart?.(); assertStartCurrent();
-    }, assertBeforeStart: assertStartCurrent, assertBeforeDispatch: (purpose?: "stop-record") => { assertDispatchCurrent(); if (purpose !== "stop-record") memoryStands?.(); }, original_input, ...(replyLocale ? { reply_language: replyLanguage(replyLocale) } : {}) });
+    }, assertBeforeStart: assertStartCurrent, assertBeforeDispatch: (purpose?: "stop-record") => { assertDispatchCurrent(purpose); if (purpose !== "stop-record") memoryStands?.(); }, original_input, ...(replyLocale ? { reply_language: replyLanguage(replyLocale) } : {}) });
     let authority = startAuthority();
     const inputEffect = {
       beforeEffect: async () => { await authority.beforeStart?.(); },

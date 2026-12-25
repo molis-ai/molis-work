@@ -58,6 +58,8 @@ const ACTION_TEXT = {
   "cognia.draft.get": ["cognia.cap.draft-get.title", "cognia.cap.draft-get.description"],
   "cognia.draft.save": ["cognia.cap.draft-save.title", "cognia.cap.draft-save.description"],
   "cognia.draft.archive": ["cognia.cap.draft-archive.title", "cognia.cap.draft-archive.description"],
+  "cognia.recheck.list": ["cognia.cap.recheck-list.title", "cognia.cap.recheck-list.description"],
+  "cognia.recheck.settle": ["cognia.cap.recheck-settle.title", "cognia.cap.recheck-settle.description"],
   "cognia.search.entries": ["cognia.cap.search-entries.title", "cognia.cap.search-entries.description"],
   "cognia.subject.read": ["cognia.cap.subject-read.title", "cognia.cap.subject-read.description"],
   "cognia.files.entries": ["cognia.cap.files-entries.title", "cognia.cap.files-entries.description"],
@@ -77,11 +79,12 @@ const routes: PluginRouteDeclaration[] = [
   { route_id: "cognia.material.read", method: "GET", path: "/library/materials/:id", permission: "cognia:read" },
   { route_id: "cognia.download", method: "GET", path: "/library/materials/:id/download", permission: "cognia:read" },
   { route_id: "cognia.draft.read", method: "GET", path: "/library/drafts/:id", permission: "cognia:read" },
+  { route_id: "cognia.rechecks", method: "GET", path: "/library/rechecks", permission: "cognia:read" },
   ...[
     ["domain.create", "/domains"], ["domain.update", "/domains/:id/update"], ["domain.delete", "/domains/:id/delete"],
     ["source.update", "/sources/:id/update"], ["source.delete", "/sources/:id/delete"],
     ["material.create", "/materials"], ["material.update", "/materials/:id/update"], ["material.delete", "/materials/:id/delete"],
-    ["commit", "/import/commit"], ["cancel", "/import/cancel"], ["ai", "/ai"], ["draft.save", "/drafts/:id/save"], ["draft.archive", "/drafts/:id/delete"],
+    ["commit", "/import/commit"], ["cancel", "/import/cancel"], ["ai", "/ai"], ["draft.save", "/drafts/:id/save"], ["draft.archive", "/drafts/:id/delete"], ["recheck.settle", "/rechecks/:id/settle"],
   ].map(([name, path]): PluginRouteDeclaration => ({ route_id: `cognia.${name}`, method: "POST", path: `/library${path}`, permission: "cognia:write" })),
   { route_id: "cognia.preview", method: "POST", path: "/library/import/preview", permission: "cognia:write", max_body_bytes: 45_000_000 },
 ];

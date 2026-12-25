@@ -91,8 +91,8 @@ function start(page: CogniaPage, title: string, input: AskInput): Ask {
     if (!pressed?.matches("[data-cognia-ask-stop], [data-cognia-ask-drop], [data-cognia-ask-reword]")) return;
     drop(page, ask);
     // A question stopped is usually asked again in other words, so it is back in the box unless something else is being typed there.
-    const again = pressed.matches("[data-cognia-ask-reword]") || pressed.matches("[data-cognia-ask-stop]") && input.mode === "query" && !searchBox(page).value;
-    if (again) giveBack(page, input.question);
+    const again = pressed.matches("[data-cognia-ask-reword]") || pressed.matches("[data-cognia-ask-stop]") && !searchBox(page).value;
+    if (again && input.mode === "query") giveBack(page, input.question);
     searchBox(page).focus({ preventScroll: true });
   });
   page.asks = [ask, ...page.asks];
@@ -109,6 +109,13 @@ export function askQuestion(page: CogniaPage): void {
   renderAskLine(page);
   box.focus();
   void reload(page);
+}
+
+/** Writes a conclusion again from its materials as they are now. What comes back is a draft: the conclusion stays as it is until that is adopted. */
+export function askAgain(page: CogniaPage, id: string): void {
+  const item = page.state.rechecks.find(one => one.id === id);
+  if (!item || !page.state.ai_available || page.asks.some(ask => ask.control && "replaces" in ask.input && ask.input.replaces === id)) return;
+  start(page, item.title, { mode: "synthesize", replaces: id });
 }
 
 /* ---- putting a few materials together ---- */

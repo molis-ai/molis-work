@@ -75,6 +75,8 @@ class StandInCdp {
         case "Page.stopScreencast":
           this.casting = null;
           return {};
+        case "Page.getNavigationHistory":
+          return { currentIndex: 0, entries: [] };
         default:
           return {};
       }
